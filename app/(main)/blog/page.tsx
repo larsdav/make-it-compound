@@ -1,5 +1,17 @@
 import Link from "next/link";
-import { client } from "@/lib/sanity";
+import Image from "next/image";
+import PageHero from "@/components/layout/PageHero";
+import Avatar from "@/components/ui/Avatar";
+import { client, urlFor } from "@/lib/sanity";
+
+interface Category {
+  title: string;
+}
+
+interface Author {
+  name: string;
+  image: { asset: { _ref: string } } | null;
+}
 
 interface Post {
   _id: string;
@@ -7,15 +19,10 @@ interface Post {
   slug: { current: string };
   publishedAt: string | null;
   excerpt: string | null;
+  mainImage: { asset: { _ref: string }; alt?: string } | null;
+  categories: Category[] | null;
+  author: Author | null;
 }
-
-const categoryColors: Record<string, string> = {
-  Budgeting: "bg-emerald-100 text-emerald-700",
-  Investing: "bg-blue-100 text-blue-700",
-  "Debt Payoff": "bg-red-100 text-red-700",
-  Retirement: "bg-purple-100 text-purple-700",
-  Credit: "bg-amber-100 text-amber-700",
-};
 
 async function getPosts(): Promise<Post[]> {
   return client.fetch(
@@ -24,7 +31,10 @@ async function getPosts(): Promise<Post[]> {
       title,
       slug,
       publishedAt,
-      excerpt
+      excerpt,
+      mainImage,
+      "categories": categories[]->{ title },
+      "author": author->{ name, image }
     }`,
     {},
     { next: { revalidate: 60 } }
@@ -39,82 +49,201 @@ function formatDate(iso: string) {
   });
 }
 
+function CategoryTag({ title }: { title: string }) {
+  return (
+    <span className="inline-block bg-brand-gold/15 text-brand-black text-xs font-bold px-2.5 py-1 rounded-full">
+      {title}
+    </span>
+  );
+}
+
+function PostImagePlaceholder() {
+  return (
+    <div className="w-full h-full bg-brand-green-light flex items-center justify-center">
+      <svg className="w-10 h-10 text-brand-green/30" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+      </svg>
+    </div>
+  );
+}
+
 export default async function Blog() {
   const posts = await getPosts();
+  const [featured, ...rest] = posts;
 
   return (
     <>
-      <section className="bg-slate-900 text-white py-16 lg:py-20">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <span className="inline-block text-emerald-400 font-semibold text-sm uppercase tracking-wider mb-3">
-            Blog
-          </span>
-          <h1 className="text-4xl lg:text-5xl font-extrabold mb-3">
-            Free Financial Guidance
-          </h1>
-          <p className="text-slate-300 text-lg max-w-2xl">
-            Practical money advice for middle-income families — no jargon, no
-            gatekeeping, just clear steps you can take today.
-          </p>
-        </div>
-      </section>
+      {/* ── Hero ── */}
+      <PageHero
+        eyebrow="Blog"
+        headline="Financial Clarity for Real Families"
+        subtitle="Practical money advice — no jargon, no gatekeeping, just clear steps you can take today."
+      />
 
-      <section className="py-16 lg:py-24 bg-white">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="bg-brand-cream">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
+
           {posts.length === 0 ? (
             <div className="text-center py-24">
               <p className="text-slate-400 text-lg mb-2">No posts yet.</p>
               <p className="text-slate-400 text-sm">
                 Add your first post in{" "}
-                <Link
-                  href="/studio"
-                  className="text-emerald-600 hover:underline"
-                >
-                  Sanity Studio
+                <Link href="/studio" className="text-brand-green hover:underline">
+                  Sanity Studio →
                 </Link>
-                .
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {posts.map(({ _id, title, slug, publishedAt, excerpt }) => (
-                <Link
-                  key={_id}
-                  href={`/blog/${slug.current}`}
-                  className="group block bg-slate-50 rounded-2xl p-6 hover:shadow-md transition-shadow"
-                >
-                  <div className="text-xs text-slate-400 mb-3">
-                    {publishedAt ? formatDate(publishedAt) : "Draft"}
+            <>
+              {/* ── Featured post ── */}
+              <Link
+                href={`/blog/${featured.slug.current}`}
+                className="group block bg-white rounded-3xl overflow-hidden shadow-sm hover:shadow-md transition-shadow mb-16"
+              >
+                <div className="grid grid-cols-1 lg:grid-cols-2">
+                  {/* Image */}
+                  <div className="relative aspect-[16/9] lg:aspect-auto lg:min-h-[340px]">
+                    {featured.mainImage ? (
+                      <Image
+                        src={urlFor(featured.mainImage).width(900).height(600).url()}
+                        alt={featured.mainImage.alt ?? featured.title}
+                        fill
+                        className="object-cover"
+                      />
+                    ) : (
+                      <PostImagePlaceholder />
+                    )}
                   </div>
-                  <h2 className="font-bold text-slate-900 mb-2 group-hover:text-emerald-700 transition-colors leading-snug">
-                    {title}
-                  </h2>
-                  {excerpt && (
-                    <p className="text-sm text-slate-600 leading-relaxed line-clamp-3">
-                      {excerpt}
-                    </p>
-                  )}
-                </Link>
-              ))}
-            </div>
-          )}
 
-          <div className="mt-16 bg-emerald-50 rounded-2xl p-8 text-center">
-            <h3 className="text-2xl font-bold text-slate-900 mb-2">
-              Never Miss a Post
-            </h3>
-            <p className="text-slate-600 mb-5">
-              Join 5,000+ families getting weekly financial tips in their inbox.
-            </p>
-            <a
-              href="#"
-              className="inline-block bg-emerald-600 text-white px-6 py-3 rounded-xl font-semibold hover:bg-emerald-700 transition-colors"
-            >
-              Subscribe to the Newsletter
-            </a>
-          </div>
+                  {/* Copy */}
+                  <div className="p-8 lg:p-12 flex flex-col justify-center">
+                    <div className="flex items-center gap-3 mb-4">
+                      <span className="text-xs font-bold text-brand-gold uppercase tracking-wider">
+                        Featured Post
+                      </span>
+                      {featured.categories?.[0] && (
+                        <CategoryTag title={featured.categories[0].title} />
+                      )}
+                    </div>
+                    <h2 className="text-2xl lg:text-3xl font-bold text-brand-black leading-snug mb-3 group-hover:text-brand-green transition-colors">
+                      {featured.title}
+                    </h2>
+                    {featured.excerpt && (
+                      <p className="text-slate-600 leading-relaxed mb-6 line-clamp-3">
+                        {featured.excerpt}
+                      </p>
+                    )}
+                    <div className="flex items-center gap-3 mt-auto">
+                      {featured.author && (
+                        <Avatar name={featured.author.name} size="sm" />
+                      )}
+                      <div>
+                        {featured.author && (
+                          <p className="text-sm font-semibold text-brand-black">
+                            {featured.author.name}
+                          </p>
+                        )}
+                        {featured.publishedAt && (
+                          <p className="text-xs text-slate-400">
+                            {formatDate(featured.publishedAt)}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </Link>
+
+              {/* ── Email signup band ── */}
+              <div className="bg-brand-green rounded-3xl p-8 lg:p-10 mb-16 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
+                <div>
+                  <p className="text-brand-gold font-bold text-xs uppercase tracking-wider mb-1">
+                    Free Weekly Tips
+                  </p>
+                  <h3 className="text-xl font-bold text-white leading-snug">
+                    Never Miss a Post — Join 5,000+ Families
+                  </h3>
+                  <p className="text-white/70 text-sm mt-1">
+                    Practical money advice in your inbox every week. No spam.
+                  </p>
+                </div>
+                <form className="flex flex-col sm:flex-row gap-3 sm:shrink-0">
+                  <input
+                    type="email"
+                    name="email"
+                    placeholder="Enter your email"
+                    autoComplete="email"
+                    className="px-4 py-3 rounded-xl text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-gold min-w-0 w-full sm:w-56"
+                  />
+                  <button
+                    type="submit"
+                    className="shrink-0 bg-brand-gold text-brand-black font-bold px-6 py-3 rounded-xl hover:bg-amber-400 transition-colors text-sm whitespace-nowrap"
+                  >
+                    Subscribe Free
+                  </button>
+                </form>
+              </div>
+
+              {/* ── Post grid ── */}
+              {rest.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {rest.map(({ _id, title, slug, publishedAt, excerpt, mainImage, categories, author }) => (
+                    <Link
+                      key={_id}
+                      href={`/blog/${slug.current}`}
+                      className="group block bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-md transition-shadow flex flex-col"
+                    >
+                      {/* Cover */}
+                      <div className="relative aspect-[16/9]">
+                        {mainImage ? (
+                          <Image
+                            src={urlFor(mainImage).width(600).height(338).url()}
+                            alt={mainImage.alt ?? title}
+                            fill
+                            className="object-cover"
+                          />
+                        ) : (
+                          <PostImagePlaceholder />
+                        )}
+                      </div>
+
+                      {/* Content */}
+                      <div className="p-6 flex flex-col flex-1">
+                        <div className="flex items-center gap-2 mb-3">
+                          {categories?.[0] && (
+                            <CategoryTag title={categories[0].title} />
+                          )}
+                          {publishedAt && (
+                            <span className="text-xs text-slate-400">
+                              {formatDate(publishedAt)}
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="font-bold text-brand-black leading-snug mb-2 group-hover:text-brand-green transition-colors">
+                          {title}
+                        </h3>
+                        {excerpt && (
+                          <p className="text-sm text-slate-600 leading-relaxed line-clamp-3 flex-1 mb-4">
+                            {excerpt}
+                          </p>
+                        )}
+                        {author && (
+                          <div className="flex items-center gap-2 mt-auto pt-4 border-t border-stone-100">
+                            <Avatar name={author.name} size="sm" />
+                            <span className="text-xs font-medium text-slate-500">
+                              {author.name}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
         </div>
-      </section>
+      </div>
     </>
   );
 }

@@ -3,7 +3,28 @@ import Link from "next/link";
 import Image from "next/image";
 import { PortableText } from "@portabletext/react";
 import { client, urlFor } from "@/lib/sanity";
+import Avatar from "@/components/ui/Avatar";
 import Button from "@/components/ui/Button";
+import LeadMagnetCard from "@/components/marketing/LeadMagnetCard";
+import LeadMagnetInline from "@/components/marketing/LeadMagnetInline";
+import ShareButtons from "@/components/blog/ShareButtons";
+import { SITE_URL } from "@/lib/constants";
+
+interface Category {
+  title: string;
+}
+
+interface Author {
+  name: string;
+  image: { asset: { _ref: string } } | null;
+}
+
+interface RelatedPost {
+  _id: string;
+  title: string;
+  slug: { current: string };
+  publishedAt: string | null;
+}
 
 interface Post {
   _id: string;
@@ -13,6 +34,8 @@ interface Post {
   mainImage: { asset: { _ref: string }; alt?: string } | null;
   excerpt: string | null;
   body: unknown[] | null;
+  categories: Category[] | null;
+  author: Author | null;
 }
 
 async function getPost(slug: string): Promise<Post | null> {
@@ -24,9 +47,30 @@ async function getPost(slug: string): Promise<Post | null> {
       publishedAt,
       mainImage,
       excerpt,
-      body
+      body,
+      "categories": categories[]->{ title },
+      "author": author->{ name, image }
     }`,
     { slug },
+    { next: { revalidate: 60 } }
+  );
+}
+
+async function getRelatedPosts(currentId: string, categoryTitles: string[]): Promise<RelatedPost[]> {
+  if (!categoryTitles.length) {
+    return client.fetch(
+      `*[_type == "post" && _id != $currentId] | order(publishedAt desc) [0..2] {
+        _id, title, slug, publishedAt
+      }`,
+      { currentId },
+      { next: { revalidate: 60 } }
+    );
+  }
+  return client.fetch(
+    `*[_type == "post" && _id != $currentId && count((categories[]->title)[@ in $cats]) > 0] | order(publishedAt desc) [0..2] {
+      _id, title, slug, publishedAt
+    }`,
+    { currentId, cats: categoryTitles },
     { next: { revalidate: 60 } }
   );
 }
@@ -46,41 +90,6 @@ function formatDate(iso: string) {
   });
 }
 
-function SidebarLeadMagnet() {
-  return (
-    <div className="bg-brand-green rounded-2xl p-6 text-white sticky top-24">
-      <p className="text-brand-gold font-bold text-xs uppercase tracking-widest mb-2">
-        Free Download
-      </p>
-      <h3 className="text-lg font-bold leading-snug mb-3">
-        The Family Budget Starter Kit
-      </h3>
-      <p className="text-white/75 text-sm leading-relaxed mb-5">
-        The exact framework we use to help families take control of their money — budget template, debt planner, and savings tracker included.
-      </p>
-      <Button href="/free-budget-kit" variant="primary" size="sm" className="w-full">
-        Get the Free Kit
-      </Button>
-    </div>
-  );
-}
-
-function InlineCTA() {
-  return (
-    <div className="not-prose my-8 bg-brand-green-light border-l-4 border-brand-gold rounded-r-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-      <p className="text-slate-700 font-medium leading-snug">
-        Enjoying this? Grab the free Family Budget Starter Kit and put it into practice today.
-      </p>
-      <Link
-        href="/free-budget-kit"
-        className="shrink-0 inline-block bg-brand-gold text-brand-black text-sm font-bold px-5 py-2.5 rounded-xl hover:bg-amber-400 transition-colors"
-      >
-        Download Free Kit
-      </Link>
-    </div>
-  );
-}
-
 export default async function BlogPost({
   params,
 }: {
@@ -91,93 +100,185 @@ export default async function BlogPost({
 
   if (!post) notFound();
 
+  const categoryTitles = post.categories?.map((c) => c.title) ?? [];
+  const related = await getRelatedPosts(post._id, categoryTitles);
+
   const bodyArr = (post.body ?? []) as Parameters<typeof PortableText>[0]["value"];
   const firstChunk = Array.isArray(bodyArr) ? bodyArr.slice(0, 3) : [];
   const restChunk = Array.isArray(bodyArr) ? bodyArr.slice(3) : bodyArr;
   const hasBody = Array.isArray(bodyArr) ? bodyArr.length > 0 : !!bodyArr;
 
+  const postUrl = `${SITE_URL}/blog/${slug}`;
+
   return (
     <>
       {/* ── Hero ── */}
-      <div className="bg-brand-green text-white py-14 lg:py-20">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="relative bg-brand-green text-white">
+        {post.mainImage ? (
+          <>
+            <div className="absolute inset-0">
+              <Image
+                src={urlFor(post.mainImage).width(1400).height(560).url()}
+                alt={post.mainImage.alt ?? post.title}
+                fill
+                className="object-cover opacity-30"
+                priority
+              />
+            </div>
+            <div className="absolute inset-0 bg-gradient-to-t from-brand-green via-brand-green/70 to-brand-green/40" />
+          </>
+        ) : null}
+
+        <div className="relative max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
           <Link
             href="/blog"
             className="text-brand-gold text-sm font-medium hover:text-amber-300 mb-6 inline-block transition-colors"
           >
             ← All Posts
           </Link>
-          <h1 className="text-4xl lg:text-5xl font-bold leading-tight mb-4">
+
+          {/* Categories */}
+          {post.categories && post.categories.length > 0 && (
+            <div className="flex flex-wrap gap-2 mb-4">
+              {post.categories.map((cat) => (
+                <span
+                  key={cat.title}
+                  className="inline-block bg-brand-gold/20 text-brand-gold text-xs font-bold px-3 py-1 rounded-full"
+                >
+                  {cat.title}
+                </span>
+              ))}
+            </div>
+          )}
+
+          <h1 className="text-3xl lg:text-5xl font-bold leading-tight mb-6">
             {post.title}
           </h1>
-          {post.publishedAt && (
-            <p className="text-white/60 text-sm">{formatDate(post.publishedAt)}</p>
-          )}
+
+          {/* Author + date */}
+          <div className="flex items-center gap-3">
+            {post.author && (
+              <>
+                <Avatar
+                  name={post.author.name}
+                  src={
+                    post.author.image
+                      ? urlFor(post.author.image).width(64).height(64).url()
+                      : undefined
+                  }
+                  size="sm"
+                />
+                <div>
+                  <p className="text-sm font-semibold text-white">
+                    {post.author.name}
+                  </p>
+                  {post.publishedAt && (
+                    <p className="text-xs text-white/60">
+                      {formatDate(post.publishedAt)}
+                    </p>
+                  )}
+                </div>
+              </>
+            )}
+            {!post.author && post.publishedAt && (
+              <p className="text-white/60 text-sm">{formatDate(post.publishedAt)}</p>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* ── Main image ── */}
-      {post.mainImage && (
-        <div className="relative w-full max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 -mt-6 mb-0">
-          <div className="relative aspect-[16/9] rounded-2xl overflow-hidden shadow-xl">
-            <Image
-              src={urlFor(post.mainImage).width(1200).height(675).url()}
-              alt={post.mainImage.alt ?? post.title}
-              fill
-              className="object-cover"
-              priority
-            />
-          </div>
-        </div>
-      )}
-
       {/* ── Content + sidebar ── */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-12 items-start">
+      <div className="bg-brand-cream">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-16">
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-12 items-start">
 
-          {/* Article */}
-          <article>
-            {post.excerpt && (
-              <p className="text-xl text-slate-600 leading-relaxed mb-10 font-medium border-l-4 border-brand-gold pl-5">
-                {post.excerpt}
-              </p>
-            )}
+            {/* Article */}
+            <article>
+              {post.excerpt && (
+                <p className="text-xl text-slate-600 leading-relaxed mb-10 font-medium border-l-4 border-brand-gold pl-5">
+                  {post.excerpt}
+                </p>
+              )}
 
-            {hasBody ? (
-              <>
-                <div className="prose prose-lg prose-slate max-w-none prose-headings:font-bold prose-headings:text-brand-black prose-a:text-brand-green prose-a:no-underline hover:prose-a:underline">
-                  <PortableText value={firstChunk} />
+              {hasBody ? (
+                <>
+                  <div className="prose prose-lg prose-slate max-w-none prose-headings:font-bold prose-headings:text-brand-black prose-a:text-brand-green prose-a:no-underline hover:prose-a:underline">
+                    <PortableText value={firstChunk} />
+                  </div>
+
+                  <LeadMagnetInline />
+
+                  <div className="prose prose-lg prose-slate max-w-none prose-headings:font-bold prose-headings:text-brand-black prose-a:text-brand-green prose-a:no-underline hover:prose-a:underline">
+                    <PortableText value={restChunk} />
+                  </div>
+                </>
+              ) : (
+                <p className="text-slate-400 italic">This post has no body content yet.</p>
+              )}
+
+              {/* Share + back */}
+              <div className="mt-12 pt-8 border-t border-stone-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <ShareButtons url={postUrl} title={post.title} />
+                <Link
+                  href="/blog"
+                  className="text-brand-green font-semibold text-sm hover:text-brand-gold transition-colors"
+                >
+                  ← Back to all posts
+                </Link>
+              </div>
+            </article>
+
+            {/* Sidebar */}
+            <aside className="hidden lg:flex flex-col gap-6">
+              {/* Lead magnet */}
+              <LeadMagnetCard />
+
+              {/* Related posts */}
+              {related.length > 0 && (
+                <div className="bg-white rounded-2xl p-6 shadow-sm">
+                  <p className="text-xs font-bold text-brand-black uppercase tracking-widest mb-4">
+                    Related Posts
+                  </p>
+                  <ul className="space-y-4">
+                    {related.map((r) => (
+                      <li key={r._id}>
+                        <Link
+                          href={`/blog/${r.slug.current}`}
+                          className="block group"
+                        >
+                          <h4 className="text-sm font-semibold text-brand-black leading-snug group-hover:text-brand-green transition-colors mb-1">
+                            {r.title}
+                          </h4>
+                          {r.publishedAt && (
+                            <p className="text-xs text-slate-400">
+                              {formatDate(r.publishedAt)}
+                            </p>
+                          )}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
+              )}
 
-                {/* ── Inline lead magnet CTA ── */}
-                {firstChunk.length > 0 && <InlineCTA />}
+              {/* Work With Me CTA */}
+              <div className="bg-white rounded-2xl p-6 shadow-sm border-t-4 border-brand-gold">
+                <p className="text-xs font-bold text-brand-gold uppercase tracking-wider mb-2">
+                  Work With Me
+                </p>
+                <h3 className="text-base font-bold text-brand-black leading-snug mb-3">
+                  Ready to build a real financial plan?
+                </h3>
+                <p className="text-sm text-slate-600 leading-relaxed mb-4">
+                  Book a free 30-minute call and let's map out exactly what your next step should be.
+                </p>
+                <Button href="/book" variant="secondary" size="sm" className="w-full">
+                  Book a Free Call
+                </Button>
+              </div>
+            </aside>
 
-                <div className="prose prose-lg prose-slate max-w-none prose-headings:font-bold prose-headings:text-brand-black prose-a:text-brand-green prose-a:no-underline hover:prose-a:underline">
-                  <PortableText value={restChunk} />
-                </div>
-              </>
-            ) : (
-              <p className="text-slate-400 italic">This post has no body content yet.</p>
-            )}
-
-            <div className="mt-16 pt-8 border-t border-stone-100 flex items-center justify-between">
-              <Link
-                href="/blog"
-                className="text-brand-green font-semibold text-sm hover:text-brand-gold transition-colors"
-              >
-                ← Back to all posts
-              </Link>
-              <Button href="/book" variant="primary" size="sm">
-                Book a Free Call
-              </Button>
-            </div>
-          </article>
-
-          {/* Sidebar */}
-          <aside className="hidden lg:block">
-            <SidebarLeadMagnet />
-          </aside>
-
+          </div>
         </div>
       </div>
     </>

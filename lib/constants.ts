@@ -1,4 +1,6 @@
 export const SITE_NAME = "Make It Compound";
+export const SITE_URL =
+  process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com";
 export const SITE_TAGLINE = "Turning everyday dollars into lasting wealth.";
 
 export const NAV_LINKS = [
