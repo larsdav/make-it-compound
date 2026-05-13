@@ -15,10 +15,10 @@ export const NAV_LINKS = [
 export const FOOTER_RESOURCE_LINKS = [
   { label: "Free Family Budget Starter Kit", href: "/free-budget-kit" },
   { label: "Budget Template", href: "/resources" },
-  { label: "Debt Payoff Calculator", href: "/resources" },
-  { label: "Investment Starter Guide", href: "/resources" },
-  { label: "Retirement Checklist", href: "/resources" },
-  { label: "Credit Score Roadmap", href: "/resources" },
+  { label: "Debt Payoff Calculator", href: "/resources/debt-payoff-calculator" },
+  { label: "Investment Starter Guide", href: "/resources/investment-starter-guide.pdf" },
+  { label: "Retirement Checklist", href: "/resources/retirement-readiness-checklist.pdf" },
+  { label: "Credit Score Roadmap", href: "/resources/credit-score-roadmap.pdf" },
 ];
 
 export const SOCIAL_LINKS = {

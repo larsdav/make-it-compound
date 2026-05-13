@@ -68,20 +68,38 @@ export default function Footer() {
               Free Resources
             </h3>
             <ul className="space-y-2.5">
-              {FOOTER_RESOURCE_LINKS.map(({ label, href }, i) => (
-                <li key={label}>
-                  <Link
-                    href={href}
-                    className={`text-sm transition-colors ${
-                      i === 0
-                        ? "text-brand-gold font-semibold hover:text-amber-500"
-                        : "text-slate-500 hover:text-brand-green"
-                    }`}
-                  >
-                    {label}
-                  </Link>
-                </li>
-              ))}
+              {FOOTER_RESOURCE_LINKS.map(({ label, href }, i) => {
+                const isPdf = href.endsWith(".pdf");
+                return (
+                  <li key={label}>
+                    {isPdf ? (
+                      <a
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`text-sm transition-colors ${
+                          i === 0
+                            ? "text-brand-gold font-semibold hover:text-amber-500"
+                            : "text-slate-500 hover:text-brand-green"
+                        }`}
+                      >
+                        {label}
+                      </a>
+                    ) : (
+                      <Link
+                        href={href}
+                        className={`text-sm transition-colors ${
+                          i === 0
+                            ? "text-brand-gold font-semibold hover:text-amber-500"
+                            : "text-slate-500 hover:text-brand-green"
+                        }`}
+                      >
+                        {label}
+                      </Link>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
 

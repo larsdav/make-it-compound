@@ -1,0 +1,64 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import PageHero from "@/components/layout/PageHero";
+import DebtPayoffCalculator from "@/components/calculators/DebtPayoffCalculator";
+
+export const metadata: Metadata = {
+  title: "Debt Payoff Calculator — Free Tool",
+  description:
+    "Enter your balances, interest rates, and monthly payments — see exactly when you'll be debt-free and how much interest you'll save with the avalanche or snowball method.",
+  openGraph: {
+    title: "Free Debt Payoff Calculator | Make It Compound",
+    description:
+      "Find out exactly when you'll be debt-free. Compare minimum payments, debt snowball, and debt avalanche side by side.",
+  },
+};
+
+export default function DebtPayoffCalculatorPage() {
+  return (
+    <>
+      <PageHero
+        eyebrow="Free Tool"
+        headline="Debt Payoff Calculator"
+        subtitle="Enter your balances, interest rates, and monthly payments — see exactly when you'll be debt-free and how much interest you'll save."
+      />
+
+      <section className="bg-brand-cream py-16 lg:py-24">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+          <DebtPayoffCalculator />
+        </div>
+      </section>
+
+      {/* ── CTA ── */}
+      <section className="bg-brand-green py-16 lg:py-20">
+        <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+          <p className="text-brand-gold font-semibold text-sm uppercase tracking-wider mb-3">
+            Want a real plan?
+          </p>
+          <h2 className="text-3xl lg:text-4xl font-bold text-white leading-tight mb-4">
+            Turn These Numbers Into a Game Plan
+          </h2>
+          <p className="text-white/75 text-lg leading-relaxed mb-8">
+            A calculator shows the math. Coaching builds the habit. Book a free
+            intro call and we&apos;ll build your personalized debt payoff strategy
+            together.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-4 justify-center">
+            <Link
+              href="/book"
+              className="inline-flex items-center justify-center bg-brand-gold text-brand-black font-bold px-8 py-4 rounded-2xl hover:bg-amber-400 transition-colors text-sm"
+            >
+              Book a Free Intro Call
+            </Link>
+            <Link
+              href="/resources"
+              className="inline-flex items-center justify-center border-2 border-white text-white font-semibold px-8 py-4 rounded-2xl hover:bg-white hover:text-brand-green transition-colors text-sm"
+            >
+              More Free Tools
+            </Link>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}

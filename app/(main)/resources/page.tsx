@@ -27,6 +27,7 @@ const resources = [
     format: "Interactive Calculator",
     tag: "Debt Payoff",
     tagVariant: "default" as const,
+    href: "/resources/debt-payoff-calculator",
     icon: (
       <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
@@ -40,6 +41,7 @@ const resources = [
     format: "PDF",
     tag: "Investing",
     tagVariant: "green" as const,
+    href: "/resources/investment-starter-guide.pdf",
     icon: (
       <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
@@ -53,6 +55,7 @@ const resources = [
     format: "PDF",
     tag: "Retirement",
     tagVariant: "default" as const,
+    href: "/resources/retirement-readiness-checklist.pdf",
     icon: (
       <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -66,6 +69,7 @@ const resources = [
     format: "PDF",
     tag: "Credit",
     tagVariant: "gold" as const,
+    href: "/resources/credit-score-roadmap.pdf",
     icon: (
       <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
@@ -213,7 +217,7 @@ export default function Resources() {
             />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {resources.map(({ title, desc, type, format, tag, tagVariant, icon }) => (
+            {resources.map(({ title, desc, type, format, tag, tagVariant, href, icon }) => (
               <div key={title} className="bg-white rounded-2xl shadow-sm p-6 flex flex-col">
                 <div className="w-12 h-12 rounded-2xl bg-brand-green-light text-brand-green flex items-center justify-center mb-4 shrink-0">
                   {icon}
@@ -225,7 +229,9 @@ export default function Resources() {
                 <h3 className="font-bold text-brand-black mb-2 leading-snug text-sm">{title}</h3>
                 <p className="text-xs text-slate-600 leading-relaxed flex-1 mb-5">{desc}</p>
                 <a
-                  href="#"
+                  href={href ?? "#"}
+                  target={href && href.endsWith(".pdf") ? "_blank" : undefined}
+                  rel={href && href.endsWith(".pdf") ? "noopener noreferrer" : undefined}
                   className="block bg-brand-green text-white px-4 py-2.5 rounded-xl text-sm font-semibold text-center hover:bg-emerald-800 transition-colors"
                 >
                   {type} — Get It Free
