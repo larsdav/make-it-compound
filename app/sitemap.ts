@@ -15,19 +15,25 @@ const staticRoutes: MetadataRoute.Sitemap = [
 ];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const posts: { slug: { current: string }; publishedAt: string | null }[] =
-    await client.fetch(
-      `*[_type == "post"] | order(publishedAt desc) { slug, publishedAt }`,
-      {},
-      { next: { revalidate: 3600 } }
-    );
+  let blogRoutes: MetadataRoute.Sitemap = [];
 
-  const blogRoutes: MetadataRoute.Sitemap = posts.map(({ slug, publishedAt }) => ({
-    url: `${SITE_URL}/blog/${slug.current}`,
-    lastModified: publishedAt ? new Date(publishedAt) : new Date(),
-    priority: 0.7,
-    changeFrequency: "monthly" as const,
-  }));
+  try {
+    const posts: { slug: { current: string }; publishedAt: string | null }[] =
+      await client.fetch(
+        `*[_type == "post"] | order(publishedAt desc) { slug, publishedAt }`,
+        {},
+        { next: { revalidate: 3600 } }
+      );
+
+    blogRoutes = posts.map(({ slug, publishedAt }) => ({
+      url: `${SITE_URL}/blog/${slug.current}`,
+      lastModified: publishedAt ? new Date(publishedAt) : new Date(),
+      priority: 0.7,
+      changeFrequency: "monthly" as const,
+    }));
+  } catch {
+    // Sanity unavailable at build time — static routes still generated
+  }
 
   return [...staticRoutes, ...blogRoutes];
 }
