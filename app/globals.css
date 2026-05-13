@@ -3,9 +3,6 @@
 
 @theme inline {
   --font-sans: var(--font-inter);
-}
-
-@theme {
   --color-brand-green: #085041;
   --color-brand-gold: #EF9F27;
   --color-brand-cream: #FAF8F4;
