@@ -7,7 +7,7 @@ export const NAV_LINKS = [
   { label: "About", href: "/about" },
   { label: "Blog", href: "/blog" },
   { label: "Resources", href: "/resources" },
-  { label: "Courses", href: "/courses" },
+  //{ label: "Courses", href: "/courses" },
   { label: "Work With Me", href: "/work-with-me" },
   { label: "Contact", href: "/contact" },
 ];
