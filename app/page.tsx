@@ -1,4 +1,35 @@
 import Link from "next/link";
+import { client } from "@/lib/sanity";
+
+interface Post {
+  _id: string;
+  title: string;
+  slug: { current: string };
+  publishedAt: string | null;
+  excerpt: string | null;
+}
+
+async function getLatestPosts(): Promise<Post[]> {
+  return client.fetch(
+    `*[_type == "post"] | order(publishedAt desc) [0..2] {
+      _id,
+      title,
+      slug,
+      publishedAt,
+      excerpt
+    }`,
+    {},
+    { next: { revalidate: 60 } }
+  );
+}
+
+function formatDate(iso: string) {
+  return new Date(iso).toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+}
 
 const pillars = [
   {
@@ -40,31 +71,8 @@ const stats = [
   { value: "4.9 / 5", label: "Average Rating" },
 ];
 
-const blogPosts = [
-  {
-    title: "5 Budgeting Mistakes That Are Keeping You Broke",
-    excerpt:
-      "Most people budget wrong — here's how to fix it and actually stick to your plan.",
-    date: "May 8, 2026",
-    readTime: "5 min read",
-  },
-  {
-    title: "How to Start Investing With Just $100",
-    excerpt:
-      "You don't need thousands to get started. Here's the exact first step to take today.",
-    date: "May 2, 2026",
-    readTime: "7 min read",
-  },
-  {
-    title: "The Debt Avalanche Method Explained",
-    excerpt:
-      "Pay off your debt faster and save more in interest with this proven strategy.",
-    date: "Apr 25, 2026",
-    readTime: "6 min read",
-  },
-];
-
-export default function Home() {
+export default async function Home() {
+  const latestPosts = await getLatestPosts();
   return (
     <>
       {/* Hero */}
@@ -215,21 +223,23 @@ export default function Home() {
             </Link>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {blogPosts.map(({ title, excerpt, date, readTime }) => (
+            {latestPosts.map(({ _id, title, slug, publishedAt, excerpt }) => (
               <Link
-                key={title}
-                href="/blog"
+                key={_id}
+                href={`/blog/${slug.current}`}
                 className="group block bg-slate-50 rounded-2xl p-6 hover:bg-emerald-50 transition-colors"
               >
                 <div className="text-xs text-slate-400 mb-3">
-                  {date} · {readTime}
+                  {publishedAt ? formatDate(publishedAt) : "Draft"}
                 </div>
                 <h3 className="font-bold text-slate-900 mb-2 group-hover:text-emerald-700 transition-colors leading-snug">
                   {title}
                 </h3>
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  {excerpt}
-                </p>
+                {excerpt && (
+                  <p className="text-sm text-slate-600 leading-relaxed">
+                    {excerpt}
+                  </p>
+                )}
               </Link>
             ))}
           </div>

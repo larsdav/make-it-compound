@@ -1,0 +1,41 @@
+export const SITE_NAME = "Make It Compound";
+export const SITE_TAGLINE = "Turning everyday dollars into lasting wealth.";
+
+export const NAV_LINKS = [
+  { label: "About", href: "/about" },
+  { label: "Blog", href: "/blog" },
+  { label: "Resources", href: "/resources" },
+  { label: "Courses", href: "/courses" },
+  { label: "Work With Me", href: "/work-with-me" },
+];
+
+export const FOOTER_RESOURCE_LINKS = [
+  { label: "Budget Template", href: "/resources" },
+  { label: "Debt Payoff Calculator", href: "/resources" },
+  { label: "Investment Starter Guide", href: "/resources" },
+  { label: "Retirement Checklist", href: "/resources" },
+  { label: "Credit Score Roadmap", href: "/resources" },
+];
+
+export const SOCIAL_LINKS = {
+  youtube: process.env.NEXT_PUBLIC_YOUTUBE_CHANNEL_ID
+    ? `https://youtube.com/channel/${process.env.NEXT_PUBLIC_YOUTUBE_CHANNEL_ID}`
+    : "#",
+  instagram: "#",
+  linkedin: "#",
+};
+
+export const EXTERNAL_LINKS = {
+  calendly: process.env.NEXT_PUBLIC_CALENDLY_URL ?? "#",
+  teachable: process.env.NEXT_PUBLIC_TEACHABLE_URL ?? "#",
+  convertkitFormId: process.env.NEXT_PUBLIC_CONVERTKIT_FORM_ID ?? "",
+};
+
+export const BRAND_COLORS = {
+  green: "#085041",
+  gold: "#EF9F27",
+  cream: "#FAF8F4",
+  black: "#1A1A18",
+  white: "#FFFFFF",
+  greenLight: "#F0F7F4",
+} as const;
