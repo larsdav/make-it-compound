@@ -69,10 +69,10 @@ export default function Footer() {
             </h3>
             <ul className="space-y-2.5">
               {FOOTER_RESOURCE_LINKS.map(({ label, href }, i) => {
-                const isPdf = href.endsWith(".pdf");
+                const isFile = href.endsWith(".pdf") || href.endsWith(".xlsx");
                 return (
                   <li key={label}>
-                    {isPdf ? (
+                    {isFile ? (
                       <a
                         href={href}
                         target="_blank"

@@ -14,7 +14,7 @@ export const NAV_LINKS = [
 
 export const FOOTER_RESOURCE_LINKS = [
   { label: "Free Family Budget Starter Kit", href: "/free-budget-kit" },
-  { label: "Budget Template", href: "/resources" },
+  { label: "Budget Template", href: "/resources/Make_It_Compound_Family_Budget.xlsx" },
   { label: "Debt Payoff Calculator", href: "/resources/debt-payoff-calculator" },
   { label: "Investment Starter Guide", href: "/resources/investment-starter-guide.pdf" },
   { label: "Retirement Checklist", href: "/resources/retirement-readiness-checklist.pdf" },

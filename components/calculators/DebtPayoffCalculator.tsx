@@ -424,7 +424,7 @@ export default function DebtPayoffCalculator() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {strategies.map(({ key, label, description }) => {
               const r = results[key as Strategy];
-              const isBest = key === bestStrategy && key !== 'minimum' && hasValidData;
+              const isBest = key === bestStrategy && hasValidData;
               const savings =
                 key !== 'minimum' && results.minimum.months !== null
                   ? results.minimum.totalInterest - r.totalInterest
