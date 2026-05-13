@@ -43,6 +43,13 @@ export const postType = defineType({
       of: [defineArrayMember({type: 'reference', to: {type: 'category'}})],
     }),
     defineField({
+      name: 'excerpt',
+      type: 'text',
+      title: 'Excerpt',
+      rows: 3,
+      description: 'Short summary shown in blog listings and used as the meta description.',
+    }),
+    defineField({
       name: 'publishedAt',
       type: 'datetime',
     }),

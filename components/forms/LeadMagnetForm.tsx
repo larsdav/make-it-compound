@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 
 declare global {
@@ -9,22 +10,53 @@ declare global {
   }
 }
 
-export default function LeadMagnetForm() {
-  const [agreed, setAgreed] = useState(false);
+type Status = "idle" | "loading" | "error";
 
-  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
-    if (!agreed) {
-      e.preventDefault();
-      return;
+export default function LeadMagnetForm() {
+  const router = useRouter();
+  const [agreed, setAgreed] = useState(false);
+  const [status, setStatus] = useState<Status>("idle");
+  const [errorMsg, setErrorMsg] = useState("");
+
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!agreed) return;
+
+    const form = e.currentTarget;
+    const email = (form.elements.namedItem("email") as HTMLInputElement).value;
+    const firstName = (form.elements.namedItem("first_name") as HTMLInputElement).value;
+
+    setStatus("loading");
+    setErrorMsg("");
+
+    try {
+      const res = await fetch("/api/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, firstName }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setErrorMsg((data as { error?: string }).error ?? "Something went wrong, please try again.");
+        setStatus("error");
+        return;
+      }
+
+      window.gtag?.("event", "lead_magnet_download", {
+        event_category: "engagement",
+        event_label: "family_budget_kit",
+      });
+
+      router.push("/thank-you?type=kit");
+    } catch {
+      setErrorMsg("Network error — please check your connection and try again.");
+      setStatus("error");
     }
-    window.gtag?.("event", "lead_magnet_download", {
-      event_category: "engagement",
-      event_label: "family_budget_kit",
-    });
   }
 
   return (
-    <form className="space-y-3" onSubmit={handleSubmit}>
+    <form className="space-y-3" onSubmit={handleSubmit} noValidate>
       <div>
         <label
           htmlFor="first-name"
@@ -38,7 +70,8 @@ export default function LeadMagnetForm() {
           type="text"
           placeholder="Sarah"
           autoComplete="given-name"
-          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent"
+          disabled={status === "loading"}
+          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
         />
       </div>
       <div>
@@ -55,7 +88,8 @@ export default function LeadMagnetForm() {
           placeholder="sarah@example.com"
           autoComplete="email"
           required
-          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent"
+          disabled={status === "loading"}
+          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
         />
       </div>
 
@@ -66,6 +100,7 @@ export default function LeadMagnetForm() {
             type="checkbox"
             checked={agreed}
             onChange={(e) => setAgreed(e.target.checked)}
+            disabled={status === "loading"}
             className="sr-only"
           />
           <div
@@ -102,12 +137,28 @@ export default function LeadMagnetForm() {
         </span>
       </label>
 
+      {status === "error" && (
+        <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
+          {errorMsg}
+        </p>
+      )}
+
       <button
         type="submit"
-        disabled={!agreed}
-        className="w-full bg-brand-gold text-brand-black font-bold py-3.5 px-6 rounded-xl hover:bg-amber-400 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+        disabled={!agreed || status === "loading"}
+        className="w-full bg-brand-gold text-brand-black font-bold py-3.5 px-6 rounded-xl hover:bg-amber-400 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
       >
-        Send Me the Kit →
+        {status === "loading" ? (
+          <>
+            <svg className="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+            </svg>
+            Sending…
+          </>
+        ) : (
+          "Send Me the Kit →"
+        )}
       </button>
     </form>
   );
