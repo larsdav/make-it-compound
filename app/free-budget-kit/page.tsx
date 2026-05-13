@@ -172,21 +172,25 @@ export default function FreeBudgetKit() {
       </section>
 
       {/* ── Footer ── */}
-      <footer className="bg-white border-t border-stone-100 py-6 px-4 text-center">
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-4 text-xs text-slate-400">
-          <Link href="/" className="hover:text-brand-green transition-colors">
-            © {new Date().getFullYear()} Make It Compound
-          </Link>
-          <span className="hidden sm:inline">·</span>
-          <Link href="/about" className="hover:text-brand-green transition-colors">
-            About
-          </Link>
-          <span className="hidden sm:inline">·</span>
-          <Link href="/work-with-me" className="hover:text-brand-green transition-colors">
-            Work With Me
-          </Link>
-          <span className="hidden sm:inline">·</span>
-          <span>Your information is safe. We never sell or share your data.</span>
+      <footer className="bg-white border-t border-stone-100 py-6 px-4">
+        <div className="max-w-4xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-400">
+          <p>© {new Date().getFullYear()} Make It Compound. All rights reserved.</p>
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+            {[
+              { label: "Privacy Policy", href: "/privacy" },
+              { label: "Terms & Conditions", href: "/terms" },
+              { label: "Cookie Policy", href: "/cookies" },
+              { label: "Disclaimer", href: "/disclaimer" },
+            ].map(({ label, href }) => (
+              <Link
+                key={href}
+                href={href}
+                className="hover:text-brand-green transition-colors"
+              >
+                {label}
+              </Link>
+            ))}
+          </div>
         </div>
       </footer>
 

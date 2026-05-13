@@ -114,9 +114,22 @@ export default function Footer() {
           </div>
         </div>
 
-        <div className="border-t border-stone-200 mt-12 pt-6 flex flex-col sm:flex-row justify-between items-center gap-2 text-xs text-slate-400">
+        <div className="border-t border-stone-200 mt-12 pt-6 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-slate-400">
           <p>© {new Date().getFullYear()} Make It Compound. All rights reserved.</p>
-          <p>Built for families ready to build real wealth.</p>
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+            <Link href="/privacy" className="hover:text-brand-green transition-colors">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="hover:text-brand-green transition-colors">
+              Terms &amp; Conditions
+            </Link>
+            <Link href="/cookies" className="hover:text-brand-green transition-colors">
+              Cookie Policy
+            </Link>
+            <Link href="/disclaimer" className="hover:text-brand-green transition-colors">
+              Disclaimer
+            </Link>
+          </div>
         </div>
       </div>
     </footer>
