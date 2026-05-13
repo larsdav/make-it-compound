@@ -1,6 +1,14 @@
+import type { Metadata } from "next";
 import PageHero from "@/components/layout/PageHero";
 import SectionHeading from "@/components/ui/SectionHeading";
 import Button from "@/components/ui/Button";
+import JsonLd from "@/components/seo/JsonLd";
+
+export const metadata: Metadata = {
+  title: "About",
+  description:
+    "Meet David Larsen — CFEI-certified financial coach helping middle-income families take control of their money and build lasting wealth. Learn the story behind Make It Compound.",
+};
 
 const credentials = [
   {
@@ -199,6 +207,27 @@ export default function About() {
           </div>
         </div>
       </section>
+
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "Person",
+          name: "David Larsen",
+          url: "https://makeitcompound.com/about",
+          jobTitle: "Financial Coach",
+          worksFor: {
+            "@type": "Organization",
+            name: "Make It Compound",
+            url: "https://makeitcompound.com",
+          },
+          description:
+            "CFEI-certified financial coach helping middle-income families build lasting wealth through budgeting, debt payoff, and investing.",
+          sameAs: [
+            "https://youtube.com/makeitcompound",
+            "https://instagram.com/makeitcompound",
+          ],
+        }}
+      />
     </>
   );
 }

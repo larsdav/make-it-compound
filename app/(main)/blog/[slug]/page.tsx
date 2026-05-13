@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -8,6 +9,7 @@ import Button from "@/components/ui/Button";
 import LeadMagnetCard from "@/components/marketing/LeadMagnetCard";
 import LeadMagnetInline from "@/components/marketing/LeadMagnetInline";
 import ShareButtons from "@/components/blog/ShareButtons";
+import JsonLd from "@/components/seo/JsonLd";
 import { SITE_URL } from "@/lib/constants";
 
 interface Category {
@@ -82,6 +84,44 @@ export async function generateStaticParams() {
   return slugs.map(({ slug }) => ({ slug: slug.current }));
 }
 
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  const post: { title: string; excerpt: string | null; mainImage: { asset: { _ref: string } } | null } | null =
+    await client.fetch(
+      `*[_type == "post" && slug.current == $slug][0] { title, excerpt, mainImage }`,
+      { slug },
+      { next: { revalidate: 60 } }
+    );
+
+  if (!post) return { title: "Post Not Found" };
+
+  return {
+    title: post.title,
+    description: post.excerpt ?? undefined,
+    openGraph: {
+      title: post.title,
+      description: post.excerpt ?? undefined,
+      type: "article",
+      url: `${SITE_URL}/blog/${slug}`,
+      ...(post.mainImage && {
+        images: [
+          {
+            url: urlFor(post.mainImage).width(1200).height(630).url(),
+            width: 1200,
+            height: 630,
+          },
+        ],
+      }),
+    },
+    twitter: { card: "summary_large_image" },
+    alternates: { canonical: `/blog/${slug}` },
+  };
+}
+
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString("en-US", {
     year: "numeric",
@@ -109,6 +149,26 @@ export default async function BlogPost({
   const hasBody = Array.isArray(bodyArr) ? bodyArr.length > 0 : !!bodyArr;
 
   const postUrl = `${SITE_URL}/blog/${slug}`;
+
+  const blogPostingLd = {
+    "@context": "https://schema.org",
+    "@type": "BlogPosting",
+    headline: post.title,
+    description: post.excerpt ?? undefined,
+    url: postUrl,
+    datePublished: post.publishedAt ?? undefined,
+    author: post.author
+      ? { "@type": "Person", name: post.author.name }
+      : { "@type": "Person", name: "Make It Compound" },
+    publisher: {
+      "@type": "Organization",
+      name: "Make It Compound",
+      url: SITE_URL,
+    },
+    ...(post.mainImage && {
+      image: urlFor(post.mainImage).width(1200).height(630).url(),
+    }),
+  };
 
   return (
     <>
@@ -281,6 +341,8 @@ export default async function BlogPost({
           </div>
         </div>
       </div>
+
+      <JsonLd data={blogPostingLd} />
     </>
   );
 }

@@ -363,6 +363,25 @@ export default async function Home() {
         </div>
       </section>
 
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "Organization",
+          name: "Make It Compound",
+          url: "https://makeitcompound.com",
+          description:
+            "Financial coaching and education for middle-income families. Turning everyday dollars into lasting wealth.",
+          founder: {
+            "@type": "Person",
+            name: "David Larsen",
+          },
+          sameAs: [
+            "https://youtube.com/makeitcompound",
+            "https://instagram.com/makeitcompound",
+          ],
+        }}
+      />
+
       {/* ── 8. Final CTA ── */}
       <section className="bg-brand-green py-20 lg:py-28 text-white text-center">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
