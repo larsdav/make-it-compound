@@ -116,6 +116,7 @@ export default async function Blog() {
                         alt={featured.mainImage.alt ?? featured.title}
                         fill
                         className="object-cover"
+                        priority
                       />
                     ) : (
                       <PostImagePlaceholder />

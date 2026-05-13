@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import LeadMagnetForm from "@/components/forms/LeadMagnetForm";
 
 export const metadata: Metadata = {
   title: "Free Family Budget Starter Kit",
@@ -103,50 +104,11 @@ export default function FreeBudgetKit() {
               </ul>
 
               {/* ConvertKit form
-                  To activate: replace this form with your ConvertKit embed.
+                  To activate: replace LeadMagnetForm with your ConvertKit embed.
                   In ConvertKit → Forms → Inline Form → Embed → HTML.
-                  Set NEXT_PUBLIC_CONVERTKIT_FORM_ID in your env vars.
+                  The form fires a GA4 "lead_magnet_download" event on submit.
               */}
-              <form className="space-y-3">
-                <div>
-                  <label
-                    htmlFor="first-name"
-                    className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5"
-                  >
-                    First name
-                  </label>
-                  <input
-                    id="first-name"
-                    name="first_name"
-                    type="text"
-                    placeholder="Sarah"
-                    autoComplete="given-name"
-                    className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="email"
-                    className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5"
-                  >
-                    Email address
-                  </label>
-                  <input
-                    id="email"
-                    name="email"
-                    type="email"
-                    placeholder="sarah@example.com"
-                    autoComplete="email"
-                    className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  className="w-full bg-brand-gold text-brand-black font-bold py-3.5 px-6 rounded-xl hover:bg-amber-400 transition-colors text-sm"
-                >
-                  Send Me the Kit →
-                </button>
-              </form>
+              <LeadMagnetForm />
 
               <p className="text-xs text-slate-400 mt-4 leading-relaxed">
                 No spam, ever. Unsubscribe any time. By signing up you agree to
