@@ -1,10 +1,21 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import PageHero from "@/components/layout/PageHero";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import SectionHeading from "@/components/ui/SectionHeading";
 import Avatar from "@/components/ui/Avatar";
+import JsonLd from "@/components/seo/JsonLd";
 import { client } from "@/lib/sanity";
+
+export const metadata: Metadata = {
+  title: {
+    absolute: "Make It Compound | Personal Finance Coaching for Families",
+  },
+  description:
+    "Turning everyday dollars into lasting wealth. Financial coaching, courses, and free resources for middle-income families ready to build real financial confidence.",
+  alternates: { canonical: "/" },
+};
 
 interface Post {
   _id: string;

@@ -2,9 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = {
-  title: "Free Family Budget Starter Kit — Make It Compound",
+  title: "Free Family Budget Starter Kit",
   description:
-    "Download the free Family Budget Starter Kit — a zero-based budget template, debt tracker, and savings planner built for middle-income families.",
+    "Download the free Family Budget Starter Kit — zero-based budget template, debt payoff planner, and savings tracker. Built for middle-income families. Instant access, no credit card.",
+  openGraph: {
+    title: "Free Family Budget Starter Kit | Make It Compound",
+    description:
+      "Take control of your money this weekend. Get the zero-based budget template, debt planner, and savings tracker — 100% free.",
+  },
 };
 
 const included = [

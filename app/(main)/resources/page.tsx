@@ -1,7 +1,14 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import PageHero from "@/components/layout/PageHero";
 import SectionHeading from "@/components/ui/SectionHeading";
 import Badge from "@/components/ui/Badge";
+
+export const metadata: Metadata = {
+  title: "Free Resources",
+  description:
+    "Free financial tools for families — budget templates, debt payoff calculator, investment starter guide, retirement checklist, and more. Download everything for free.",
+};
 
 // ─── Data ────────────────────────────────────────────────────────────────────
 

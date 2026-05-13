@@ -1,7 +1,14 @@
+import type { Metadata } from "next";
 import PageHero from "@/components/layout/PageHero";
 import Card from "@/components/ui/Card";
 import SectionHeading from "@/components/ui/SectionHeading";
 import Button from "@/components/ui/Button";
+
+export const metadata: Metadata = {
+  title: "Work With Me",
+  description:
+    "1-on-1 financial coaching for middle-income families. Choose from a Clarity Call, a 3-month program, or full 6-month coaching. Book your free discovery call today.",
+};
 
 const packages = [
   {

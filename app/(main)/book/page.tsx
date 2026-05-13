@@ -1,5 +1,12 @@
+import type { Metadata } from "next";
 import Script from "next/script";
 import PageHero from "@/components/layout/PageHero";
+
+export const metadata: Metadata = {
+  title: "Book a Free Call",
+  description:
+    "Book a free 30-minute discovery call with a certified financial coach. No pressure, no pitch — just clarity on where you stand and your best next step.",
+};
 
 const CALENDLY_URL =
   process.env.NEXT_PUBLIC_CALENDLY_URL ?? "https://calendly.com/david-larsen-makeitcompound";

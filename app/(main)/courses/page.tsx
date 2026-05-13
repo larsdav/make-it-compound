@@ -1,8 +1,15 @@
+import type { Metadata } from "next";
 import PageHero from "@/components/layout/PageHero";
 import SectionHeading from "@/components/ui/SectionHeading";
 import Button from "@/components/ui/Button";
 import Accordion from "@/components/ui/Accordion";
 import { EXTERNAL_LINKS } from "@/lib/constants";
+
+export const metadata: Metadata = {
+  title: "Courses",
+  description:
+    "Self-paced financial courses for busy families. Learn budgeting, debt payoff, and investing at your own pace. Start seeing results immediately.",
+};
 
 const courses = [
   {

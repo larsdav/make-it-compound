@@ -1,8 +1,15 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import Image from "next/image";
 import PageHero from "@/components/layout/PageHero";
 import Avatar from "@/components/ui/Avatar";
 import { client, urlFor } from "@/lib/sanity";
+
+export const metadata: Metadata = {
+  title: "Blog",
+  description:
+    "Free financial guidance for middle-income families. Practical advice on budgeting, debt payoff, investing, and building wealth — no jargon, no gatekeeping.",
+};
 
 interface Category {
   title: string;

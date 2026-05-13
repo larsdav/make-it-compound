@@ -9,6 +9,7 @@ export const NAV_LINKS = [
   { label: "Resources", href: "/resources" },
   { label: "Courses", href: "/courses" },
   { label: "Work With Me", href: "/work-with-me" },
+  { label: "Contact", href: "/contact" },
 ];
 
 export const FOOTER_RESOURCE_LINKS = [

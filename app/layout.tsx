@@ -8,9 +8,32 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Make It Compound | Personal Finance Coaching",
+  title: {
+    default: "Make It Compound | Personal Finance Coaching for Families",
+    template: "%s | Make It Compound",
+  },
   description:
-    "Empowering middle-income families to build lasting wealth through smart financial decisions.",
+    "Turning everyday dollars into lasting wealth. Financial coaching, courses, and free tools for middle-income families ready to take control of their money.",
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com"
+  ),
+  openGraph: {
+    type: "website",
+    siteName: "Make It Compound",
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "Make It Compound — Turning everyday dollars into lasting wealth",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    site: "@makeitcompound",
+    creator: "@makeitcompound",
+  },
 };
 
 export default function RootLayout({

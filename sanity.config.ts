@@ -1,15 +1,18 @@
 import { defineConfig } from "sanity";
 import { structureTool } from "sanity/structure";
 import { visionTool } from "@sanity/vision";
-import { schemaTypes } from "./schemas";
+import { blockContentType } from "./sanity/schemaTypes/blockContentType";
+import { categoryType } from "./sanity/schemaTypes/categoryType";
+import { postType } from "./sanity/schemaTypes/postType";
+import { authorType } from "./sanity/schemaTypes/authorType";
 
 export default defineConfig({
   name: "make-it-compound",
   title: "Make It Compound",
-  projectId: process.env.NEXT_PUBLIC_SANITY_PROJECT_ID!,
-  dataset: process.env.NEXT_PUBLIC_SANITY_DATASET!,
+  projectId: "gyw86hod",
+  dataset: "production",
   plugins: [structureTool(), visionTool()],
   schema: {
-    types: schemaTypes,
+    types: [blockContentType, categoryType, postType, authorType],
   },
 });
