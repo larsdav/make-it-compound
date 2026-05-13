@@ -1,6 +1,5 @@
 name = "make-it-compound"
 compatibility_date = "2024-09-23"
-pages_build_output_dir = ".vercel/output/static"
 
 [vars]
 NEXT_PUBLIC_CONVERTKIT_FORM_ID = "9439571"
