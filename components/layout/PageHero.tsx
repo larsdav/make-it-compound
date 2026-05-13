@@ -13,6 +13,7 @@ interface PageHeroProps {
   headline: string;
   subtitle?: string;
   ctas?: CTA[];
+  footnote?: React.ReactNode;
   imageSlot?: React.ReactNode;
   align?: "left" | "center";
 }
@@ -22,6 +23,7 @@ export default function PageHero({
   headline,
   subtitle,
   ctas,
+  footnote,
   imageSlot,
   align = "left",
 }: PageHeroProps) {
@@ -56,6 +58,7 @@ export default function PageHero({
                   ))}
                 </div>
               )}
+              {footnote && <div className="mt-5">{footnote}</div>}
             </div>
             <div>{imageSlot}</div>
           </div>
@@ -88,6 +91,11 @@ export default function PageHero({
                     {label}
                   </Button>
                 ))}
+              </div>
+            )}
+            {footnote && (
+              <div className={`mt-5 ${centered ? "text-center" : ""}`}>
+                {footnote}
               </div>
             )}
           </div>

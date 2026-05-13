@@ -14,14 +14,15 @@ Run these in order, one at a time. Commit after each one works before moving to 
 | 4 | Book a Call | Primary conversion page |
 | 5 | About | Trust builder |
 | 6 | Lead Magnet Landing Page | Email list growth |
-| 7 | Courses | Revenue page |
-| 8 | Resources | SEO + email capture |
-| 9 | Blog | Long term SEO engine |
-| 10 | Contact / FAQ | Objection handling |
-| 11 | SEO + Metadata | Before any real traffic |
-| 12 | Thank You Page | Completes the funnel |
-| 13 | Performance + Analytics | Before launch |
-| 14 | 404 Page | Polish before launch |
+| 7 | Lead Magnet Site Integration | Wire it into the rest of the site |
+| 8 | Courses | Revenue page |
+| 9 | Resources | SEO + email capture |
+| 10 | Blog | Long term SEO engine |
+| 11 | Contact / FAQ | Objection handling |
+| 12 | SEO + Metadata | Before any real traffic |
+| 13 | Thank You Page | Completes the funnel |
+| 14 | Performance + Analytics | Before launch |
+| 15 | 404 Page | Polish before launch |
 
 ---
 
@@ -36,7 +37,8 @@ Create the following shared files:
 
 1. lib/constants.ts — brand colors, fonts, site name, 
    tagline, social links, nav links, Calendly URL, 
-   Teachable URL, ConvertKit form ID
+   Teachable URL, ConvertKit form ID, lead magnet URL 
+   (/free-budget-kit)
 
 2. components/ui/Button.tsx — variants: primary (gold), 
    secondary (outline green), ghost. Sizes: sm, md, lg.
@@ -54,20 +56,51 @@ Create the following shared files:
 6. components/ui/Avatar.tsx — circular image with 
    fallback initials
 
-7. components/layout/Header.tsx — sticky, logo left, 
-   nav center, Book a Call CTA right, mobile hamburger menu
+7. components/layout/AnnouncementBar.tsx — slim 
+   dismissable bar that sits above the header:
+   - Forest green background, gold text
+   - Text: "Free Download: The Family Budget Starter Kit →"
+   - Links to /free-budget-kit
+   - Dismissable with X button, state saved to 
+     localStorage so it stays dismissed on reload
 
-8. components/layout/Footer.tsx — 4 column grid: 
-   logo+tagline, quick links, resources, social icons. 
-   Warm off-white background.
+8. components/layout/Header.tsx — sticky, logo left, 
+   nav center, Book a Call CTA right, mobile hamburger menu.
+   Renders below AnnouncementBar.
 
-9. components/layout/PageHero.tsx — reusable hero 
-   with forest green background, headline, subtitle, 
-   optional CTA buttons, optional image slot
+9. components/layout/Footer.tsx — 4 column grid: 
+   logo+tagline, quick links, resources (include 
+   "Free Family Budget Starter Kit" link to 
+   /free-budget-kit), social icons. Warm off-white 
+   background.
 
-10. app/layout.tsx — wire up Header and Footer, 
-    set background to #FAF8F4, add Google Fonts 
-    (Inter for body, optional serif for headings)
+10. components/layout/PageHero.tsx — reusable hero 
+    with forest green background, headline, subtitle, 
+    optional CTA buttons, optional image slot
+
+11. components/shared/LeadMagnetCard.tsx — reusable 
+    lead magnet CTA card used in blog sidebar and 
+    throughout the site:
+    - Forest green background, white text
+    - Headline: "Free Download"
+    - Subheading: "The Family Budget Starter Kit"
+    - Description: "The exact framework we use to help 
+      families take control of their money"
+    - Gold CTA button: "Get the Free Kit"
+    - Links to /free-budget-kit
+
+12. components/shared/LeadMagnetInline.tsx — mid-content 
+    banner version of the lead magnet CTA:
+    - Light green surface background #F0F7F4
+    - Gold left border accent
+    - Text: "Enjoying this? Grab the free Family Budget 
+      Starter Kit and put it into practice today"
+    - Gold CTA button: "Download Free Kit"
+    - Links to /free-budget-kit
+
+13. app/layout.tsx — wire up AnnouncementBar, Header 
+    and Footer, set background to #FAF8F4, add Google 
+    Fonts (Inter for body, optional serif for headings)
 
 Color tokens to use throughout:
 - Forest green: #085041
@@ -92,8 +125,11 @@ Sections to build:
 1. Hero — full width, forest green background, large 
    headline, tagline "Make everyday dollars compound 
    into lasting wealth", two CTA buttons (Book a Call 
-   in gold, View Courses in outline), warm lifestyle 
-   image placeholder right side
+   in gold, View Courses in outline), below the buttons 
+   add a smaller ghost style link: "Or grab the free 
+   Family Budget Starter Kit →" linking to 
+   /free-budget-kit. Warm lifestyle image placeholder 
+   right side.
 
 2. Trust bar — simple row of social proof stats: 
    "200+ families helped", "4.9 star rating", 
@@ -114,7 +150,9 @@ Sections to build:
    from Sanity
 
 8. CTA section — forest green background, bold 
-   headline, gold Book a Call button
+   headline, gold Book a Call button, below it add: 
+   "Not ready yet? Start with the free kit →" as a 
+   gold text link to /free-budget-kit
 
 Make it feel like a premium coaching brand, 
 not a generic finance site. Warm, human, confident.
@@ -189,24 +227,85 @@ Build the About page for Make It Compound:
 Build a standalone lead magnet landing page at 
 /free-budget-kit for Make It Compound:
 
-- No header nav — focused conversion page
+- No header nav — focused conversion page only, 
+  show logo and a plain text link "Back to site"
+- No announcement bar on this page
 - Hero: bold headline "The Family Budget Starter Kit"
   subheadline about what's inside
-- What's included: 4-5 bullet points with checkmarks 
-  in gold
+- What's included: 4-5 bullet points with gold 
+  checkmarks:
+  - Monthly budget template (income, fixed, variable, 
+    savings)
+  - Debt payoff tracker
+  - 3-month savings challenge worksheet
+  - "Where does our money go?" spending audit guide
+  - Bonus: the exact questions to ask before every 
+    big purchase
 - Email capture form: first name + email + 
   gold "Send Me the Kit" button
   (ConvertKit embed placeholder)
+  On submit redirect to /thank-you?type=kit
 - Social proof: "Join 500+ families who've 
   downloaded this" 
 - Preview mockup: placeholder image of the kit
-- Simple footer with privacy note
+- Simple footer with privacy note: "No spam, ever. 
+  Unsubscribe anytime."
 - Forest green and gold throughout
 ```
 
 ---
 
-## 7. Courses
+## 7. Lead Magnet Site Integration
+> Run this after home page and blog are built.
+
+```
+Add the lead magnet "The Family Budget Starter Kit" 
+throughout the Make It Compound site in the following 
+locations:
+
+1. ANNOUNCEMENT BAR — confirm AnnouncementBar is 
+   rendering above the header on all pages except 
+   /free-budget-kit and /thank-you
+
+2. HOME PAGE HERO — confirm the ghost CTA link 
+   "Or grab the free Family Budget Starter Kit →" 
+   is present below the two main buttons
+
+3. HOME PAGE CTA SECTION — confirm the text link 
+   "Not ready yet? Start with the free kit →" is 
+   present below the Book a Call button
+
+4. FOOTER — confirm "Free Family Budget Starter Kit" 
+   link is present under the Resources column
+
+5. BLOG SIDEBAR — use the LeadMagnetCard component 
+   in the sidebar on every single blog post page
+
+6. BLOG INLINE CTA — use the LeadMagnetInline 
+   component after the 3rd paragraph on every 
+   single blog post page
+
+7. RESOURCES PAGE — make the lead magnet the 
+   featured hero card at the top:
+   - Full width, forest green background
+   - Large headline, description, mockup image 
+     placeholder right side
+   - Gold CTA button: "Download Free Kit"
+   - Email capture inline (first name + email)
+   - Links to /free-budget-kit
+
+8. 404 PAGE — add secondary text link at the bottom:
+   "Or grab the free Family Budget Starter Kit 
+   while you're here →" linking to /free-budget-kit
+
+Make sure all links point to /free-budget-kit.
+Keep messaging consistent: always "The Family Budget 
+Starter Kit" — never shorten or change the name.
+```
+
+---
+
+## 8. Courses
 
 ```
 Build the Courses page for Make It Compound:
@@ -227,16 +326,18 @@ Build the Courses page for Make It Compound:
 
 ---
 
-## 8. Resources
+## 9. Resources
 
 ```
 Build the Resources page for Make It Compound:
 
 - Hero with headline "Free Tools to Start Your 
   Financial Journey"
-- Featured lead magnet card: "The Family Budget 
-  Starter Kit" — large card, forest green background, 
-  gold CTA, email capture form
+- Featured lead magnet hero card at the top — 
+  full width, forest green background, large headline, 
+  description, mockup image placeholder right side, 
+  gold CTA "Download Free Kit", email capture inline 
+  (first name + email), links to /free-budget-kit
 - Secondary resources grid: 3-4 cards for free 
   guides/checklists (placeholders) with download CTA
 - YouTube section: "Watch & Learn" — 3 embedded 
@@ -247,7 +348,7 @@ Build the Resources page for Make It Compound:
 
 ---
 
-## 9. Blog
+## 10. Blog
 
 ```
 Build the blog index page and single post page for 
@@ -267,14 +368,18 @@ Single post (/blog/[slug]):
 - Large hero image with title overlaid
 - Author bio with avatar placeholder, date, read time
 - Prose body content (Tailwind prose class)
-- Sidebar with: related posts, email signup, 
-  "Work With Me" CTA card
+- Sidebar with: 
+  - LeadMagnetCard component (from design system)
+  - Related posts
+  - "Work With Me" CTA card
+- LeadMagnetInline component inserted after the 
+  3rd paragraph of every post
 - Social share buttons at the bottom
 ```
 
 ---
 
-## 10. Contact / FAQ
+## 11. Contact / FAQ
 
 ```
 Build a Contact and FAQ page for Make It Compound:
@@ -304,7 +409,7 @@ FAQ section below:
 
 ---
 
-## 11. SEO + Metadata
+## 12. SEO + Metadata
 
 ```
 Add SEO and metadata to the Make It Compound site:
@@ -316,11 +421,15 @@ Add SEO and metadata to the Make It Compound site:
    - Twitter card meta tags
    - Canonical URL
 
-2. Per-page metadata exports for all pages
+2. Per-page metadata exports for all pages.
+   For /free-budget-kit use:
+   - Title: "Free Family Budget Starter Kit | Make It Compound"
+   - Description focused on the download and what's inside
 
 3. Create a sitemap.ts at app/sitemap.ts 
-   that includes all static routes plus 
-   dynamic blog post slugs from Sanity
+   that includes all static routes including 
+   /free-budget-kit, plus dynamic blog post 
+   slugs from Sanity
 
 4. Create a robots.ts that blocks /studio 
    from indexing
@@ -333,17 +442,21 @@ Add SEO and metadata to the Make It Compound site:
 
 ---
 
-## 12. Thank You Page
+## 13. Thank You Page
 
 ```
 Build a thank you page at /thank-you for 
 Make It Compound:
 
-- Shown after booking a call or downloading 
-  a lead magnet
-- Warm celebratory tone — "You're on your way!"
-- Next steps: what to expect, how to prepare 
-  for the call
+- No announcement bar on this page
+- Two variants handled by query param:
+  ?type=kit — 
+    Headline: "Your kit is on its way!"
+    Message: warm confirmation, check your inbox,
+    next steps for using the budget kit
+  ?type=call — 
+    Headline: "You're on your way!"
+    Message: call is booked, how to prepare
 - While you wait section: 3 links to top blog 
   posts or YouTube videos
 - Follow on social CTA
@@ -352,14 +465,16 @@ Make It Compound:
 
 ---
 
-## 13. Performance + Analytics
+## 14. Performance + Analytics
 
 ```
 Add performance and analytics setup to 
 Make It Compound:
 
 1. Install and configure next/third-parties 
-   for Google Analytics (placeholder GA4 ID)
+   for Google Analytics (placeholder GA4 ID).
+   Track /free-budget-kit form submissions as 
+   a conversion event named "lead_magnet_download"
 
 2. Add Cloudflare Web Analytics script 
    (privacy-friendly, no cookies)
@@ -380,7 +495,7 @@ Make It Compound:
 
 ---
 
-## 14. 404 Page
+## 15. 404 Page
 
 ```
 Build a custom 404 page for Make It Compound:
@@ -392,6 +507,9 @@ Build a custom 404 page for Make It Compound:
 - Short message and 3 helpful links:
   Home, Blog, Book a Call
 - Gold CTA button back to home
+- Secondary text link below: "Or grab the free 
+  Family Budget Starter Kit while you're here →"
+  linking to /free-budget-kit
 ```
 
 ---

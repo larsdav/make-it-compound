@@ -10,6 +10,7 @@ export const NAV_LINKS = [
 ];
 
 export const FOOTER_RESOURCE_LINKS = [
+  { label: "Free Family Budget Starter Kit", href: "/free-budget-kit" },
   { label: "Budget Template", href: "/resources" },
   { label: "Debt Payoff Calculator", href: "/resources" },
   { label: "Investment Starter Guide", href: "/resources" },

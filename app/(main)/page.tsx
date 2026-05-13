@@ -145,6 +145,14 @@ export default async function Home() {
           { label: "Book a Free Call", href: "/book", variant: "primary" },
           { label: "View Courses", href: "/courses", variant: "light" },
         ]}
+        footnote={
+          <Link
+            href="/free-budget-kit"
+            className="text-white/60 text-sm underline underline-offset-4 hover:text-white transition-colors"
+          >
+            Or grab the free Family Budget Starter Kit
+          </Link>
+        }
         imageSlot={heroImageSlot}
       />
 
@@ -360,6 +368,14 @@ export default async function Home() {
           <Button href="/book" variant="primary" size="lg">
             Book Your Free Call
           </Button>
+          <p className="mt-6">
+            <Link
+              href="/free-budget-kit"
+              className="text-brand-gold text-sm hover:text-amber-300 transition-colors"
+            >
+              Not ready yet? Start with the free kit →
+            </Link>
+          </p>
         </div>
       </section>
     </>
