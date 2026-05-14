@@ -18,6 +18,8 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
 };
 
+export const revalidate = 3600;
+
 interface Post {
   _id: string;
   title: string;
@@ -320,31 +322,24 @@ export default async function Home() {
       </section> */}
 
       {/* ── 7. Latest from the Blog ── */}
-      <section className="py-20 lg:py-28 bg-brand-cream">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 mb-12">
-            <SectionHeading
-              eyebrow="Blog"
-              title="Free Financial Guidance"
-              subtitle="Practical money advice for middle-income families — no jargon, no gatekeeping."
-              align="left"
-              goldAccent
-            />
-            <Link
-              href="/blog"
-              className="text-brand-green font-semibold text-sm hover:text-brand-gold transition-colors whitespace-nowrap"
-            >
-              View all posts →
-            </Link>
-          </div>
-          {latestPosts.length === 0 ? (
-            <p className="text-slate-400 text-center py-12">
-              No posts yet.{" "}
-              <Link href="/studio" className="text-brand-green hover:underline">
-                Add one in Studio →
+      {latestPosts.length > 0 && (
+        <section className="py-20 lg:py-28 bg-brand-cream">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 mb-12">
+              <SectionHeading
+                eyebrow="Blog"
+                title="Free Financial Guidance"
+                subtitle="Practical money advice for middle-income families — no jargon, no gatekeeping."
+                align="left"
+                goldAccent
+              />
+              <Link
+                href="/blog"
+                className="text-brand-green font-semibold text-sm hover:text-brand-gold transition-colors whitespace-nowrap"
+              >
+                View all posts →
               </Link>
-            </p>
-          ) : (
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {latestPosts.map(({ _id, title, slug, publishedAt, excerpt }) => (
                 <Link key={_id} href={`/blog/${slug.current}`} className="group block">
@@ -364,9 +359,9 @@ export default async function Home() {
                 </Link>
               ))}
             </div>
-          )}
-        </div>
-      </section>
+          </div>
+        </section>
+      )}
 
       <JsonLd
         data={{

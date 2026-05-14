@@ -88,6 +88,8 @@ async function getRelatedPosts(currentId: string, categoryTitles: string[]): Pro
   );
 }
 
+export const revalidate = 3600;
+
 export async function generateStaticParams() {
   const slugs: { slug: { current: string } }[] = await client.fetch(
     `*[_type == "post"]{ slug }`
@@ -121,7 +123,7 @@ export async function generateMetadata({
       ...(post.mainImage && {
         images: [
           {
-            url: urlFor(post.mainImage).width(1200).height(630).url(),
+            url: urlFor(post.mainImage).width(1200).height(630).auto("format").quality(85).url(),
             width: 1200,
             height: 630,
           },
@@ -205,7 +207,7 @@ export default async function BlogPost({
       url: SITE_URL,
     },
     ...(post.mainImage && {
-      image: urlFor(post.mainImage).width(1200).height(630).url(),
+      image: urlFor(post.mainImage).width(1200).height(630).auto("format").quality(85).url(),
     }),
   };
 
@@ -217,7 +219,7 @@ export default async function BlogPost({
           <>
             <div className="absolute inset-0">
               <Image
-                src={urlFor(post.mainImage).width(1400).height(560).url()}
+                src={urlFor(post.mainImage).width(1400).height(560).auto("format").quality(80).url()}
                 alt={post.mainImage.alt ?? post.title}
                 fill
                 className="object-cover opacity-30"
@@ -263,7 +265,7 @@ export default async function BlogPost({
                   name={post.author.name}
                   src={
                     post.author.image
-                      ? urlFor(post.author.image).width(64).height(64).url()
+                      ? urlFor(post.author.image).width(64).height(64).auto("format").quality(85).url()
                       : undefined
                   }
                   size="sm"

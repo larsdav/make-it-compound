@@ -109,25 +109,29 @@ export default function Footer() {
               Connect
             </h3>
             <div className="flex gap-4 mb-6">
-              {socialItems.map(({ key, Icon, label }) => (
-                <a
-                  key={key}
-                  href={SOCIAL_LINKS[key]}
-                  aria-label={label}
-                  className="text-slate-400 hover:text-brand-green transition-colors"
-                >
-                  <Icon />
-                </a>
-              ))}
+              {socialItems
+                .filter(({ key }) => Boolean(SOCIAL_LINKS[key]))
+                .map(({ key, Icon, label }) => (
+                  <a
+                    key={key}
+                    href={SOCIAL_LINKS[key]}
+                    aria-label={`Follow on ${label}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-slate-400 hover:text-brand-green transition-colors"
+                  >
+                    <Icon />
+                  </a>
+                ))}
             </div>
             <p className="text-sm text-slate-500 mb-3">
-              Get weekly money tips in your inbox.
+              Not ready for coaching? Start with our free budget kit.
             </p>
             <Link
-              href="/book"
+              href="/free-budget-kit"
               className="inline-block bg-brand-gold text-brand-black text-sm font-semibold px-5 py-2.5 rounded-2xl hover:bg-amber-400 transition-colors"
             >
-              Book a Free Call
+              Get the Free Kit →
             </Link>
           </div>
         </div>

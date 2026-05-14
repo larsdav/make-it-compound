@@ -24,10 +24,11 @@ export const FOOTER_RESOURCE_LINKS = [
 export const SOCIAL_LINKS = {
   youtube: process.env.NEXT_PUBLIC_YOUTUBE_CHANNEL_ID
     ? `https://youtube.com/channel/${process.env.NEXT_PUBLIC_YOUTUBE_CHANNEL_ID}`
-    : "#",
-  instagram: "#",
-  linkedin: "#",
-};
+    : process.env.NEXT_PUBLIC_YOUTUBE_URL ?? "",
+  instagram: process.env.NEXT_PUBLIC_INSTAGRAM_URL ?? "",
+  linkedin: process.env.NEXT_PUBLIC_LINKEDIN_URL ?? "",
+  tiktok: process.env.NEXT_PUBLIC_TIKTOK_URL ?? "",
+} as const;
 
 export const EXTERNAL_LINKS = {
   calendly: process.env.NEXT_PUBLIC_CALENDLY_URL ?? "#",

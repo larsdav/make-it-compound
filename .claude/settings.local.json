@@ -12,7 +12,12 @@
       "Bash(npx tsc *)",
       "Bash(npm list *)",
       "Bash(npm outdated *)",
-      "Bash(npm install *)"
+      "Bash(npm install *)",
+      "Bash(Get-ChildItem -Path c:\\\\make-it-compound -Recurse -Directory -Depth 2)",
+      "Bash(Select-Object -ExpandProperty FullName)",
+      "Bash(Sort-Object)",
+      "Bash(xargs grep -l \"blur\")",
+      "Bash(xargs grep -l \"Image\")"
     ]
   }
 }

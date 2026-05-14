@@ -14,6 +14,7 @@ const packages = [
   {
     name: "Clarity Call",
     tagline: "One session. Real direction.",
+    price: "$297",
     desc: "Not sure where to start? This single focused session cuts through the noise and gives you a clear picture of where you stand and exactly what to do next.",
     includes: [
       "60-minute 1-on-1 coaching session",
@@ -27,6 +28,7 @@ const packages = [
   {
     name: "90-Day Coaching",
     tagline: "Weekly coaching. Real momentum.",
+    price: "Custom",
     desc: "The signature program. We work together week by week to build every piece of your financial life — budget, debt, investing, and the habits that make it stick.",
     includes: [
       "12 weekly 1-on-1 coaching sessions (60 min)",
@@ -43,6 +45,7 @@ const packages = [
   {
     name: "Family Financial Plan",
     tagline: "Complete. Comprehensive. Lasting.",
+    price: "Custom",
     desc: "The most thorough engagement I offer. We go deep on every aspect of your family's financial life — building a plan designed to serve you for years, not just months.",
     includes: [
       "Everything in 90-Day Coaching",
@@ -149,7 +152,7 @@ export default function WorkWithMe() {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {packages.map(({ name, tagline, desc, includes, cta, featured }) => (
+            {packages.map(({ name, tagline, price, desc, includes, cta, featured }) => (
               <div
                 key={name}
                 className={`relative flex flex-col bg-white rounded-2xl shadow-sm border-t-4 ${
@@ -168,7 +171,10 @@ export default function WorkWithMe() {
 
                 <div className="p-7 lg:p-8 flex flex-col flex-1">
                   <div className="mb-5">
-                    <h3 className="text-2xl font-bold text-brand-black mb-1">{name}</h3>
+                    <div className="flex items-start justify-between gap-3 mb-1">
+                      <h3 className="text-2xl font-bold text-brand-black">{name}</h3>
+                      <span className="text-brand-green font-bold text-lg shrink-0 mt-0.5">{price}</span>
+                    </div>
                     <p className="text-brand-gold font-semibold text-sm">{tagline}</p>
                   </div>
 
@@ -218,6 +224,9 @@ export default function WorkWithMe() {
             <a href="/book" className="text-brand-green font-medium hover:text-brand-gold transition-colors">
               Book a free call and we'll figure it out together.
             </a>
+          </p>
+          <p className="text-center text-xs text-slate-300 mt-3">
+            All packages invoiced directly · No subscriptions · Pricing discussed on your free discovery call
           </p>
         </div>
       </section>

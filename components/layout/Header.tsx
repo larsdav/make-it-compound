@@ -26,6 +26,13 @@ export default function Header() {
 
   return (
     <header className="sticky top-0 z-50 shadow-sm">
+      {/* Skip-to-content link for keyboard users */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-[60] focus:bg-brand-green focus:text-white focus:px-4 focus:py-2 focus:rounded-xl focus:shadow-lg focus:font-semibold focus:text-sm"
+      >
+        Skip to content
+      </a>
       {/* Announcement bar */}
       {!barDismissed && (
         <div className="bg-brand-green relative flex items-center justify-center px-4 py-2.5">
@@ -86,6 +93,8 @@ export default function Header() {
                 onClick={() => setMobileOpen(!mobileOpen)}
                 className="lg:hidden p-2.5 rounded-md text-slate-500 hover:text-brand-black"
                 aria-label="Toggle navigation"
+                aria-expanded={mobileOpen}
+                aria-controls="mobile-menu"
               >
                 {mobileOpen ? (
                   <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -103,7 +112,7 @@ export default function Header() {
 
         {/* Mobile menu */}
         {mobileOpen && (
-          <div className="lg:hidden border-t border-stone-100 bg-white px-4 pb-5 pt-3 space-y-1">
+          <div id="mobile-menu" className="lg:hidden border-t border-stone-100 bg-white px-4 pb-5 pt-3 space-y-1">
             {NAV_LINKS.map(({ label, href }) => (
               <Link
                 key={href}

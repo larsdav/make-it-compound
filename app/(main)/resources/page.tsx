@@ -78,29 +78,6 @@ const resources = [
   },
 ];
 
-// Replace videoId values with real YouTube video IDs when ready.
-// Format: youtube.com/watch?v=VIDEO_ID or youtu.be/VIDEO_ID
-const videos = [
-  {
-    videoId: "dQw4w9WgXcQ", // placeholder — replace with real ID
-    title: "How to Build Your First Zero-Based Budget",
-    desc: "A complete walkthrough of the exact budgeting method that helped 200+ families stop living paycheck to paycheck.",
-    duration: "12 min",
-  },
-  {
-    videoId: "dQw4w9WgXcQ", // placeholder — replace with real ID
-    title: "The Debt Avalanche vs Snowball: Which One is Right For You?",
-    desc: "We break down both methods with real numbers so you can pick the strategy that fits your personality and situation.",
-    duration: "9 min",
-  },
-  {
-    videoId: "dQw4w9WgXcQ", // placeholder — replace with real ID
-    title: "Investing 101: How to Start With Just $50/Month",
-    desc: "You don't need thousands to get started. Here's the exact first step every first-time investor should take.",
-    duration: "15 min",
-  },
-];
-
 // ─── Page ────────────────────────────────────────────────────────────────────
 
 export default function Resources() {
@@ -140,29 +117,12 @@ export default function Resources() {
                 ))}
               </ul>
 
-              {/* Inline email capture — replace with ConvertKit embed when ready */}
-              <form className="flex flex-col sm:flex-row gap-3">
-                <input
-                  type="text"
-                  name="first_name"
-                  placeholder="First name"
-                  autoComplete="given-name"
-                  className="flex-1 min-w-0 px-4 py-3 rounded-xl text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-gold"
-                />
-                <input
-                  type="email"
-                  name="email"
-                  placeholder="Email address"
-                  autoComplete="email"
-                  className="flex-1 min-w-0 px-4 py-3 rounded-xl text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-gold"
-                />
-                <button
-                  type="submit"
-                  className="shrink-0 bg-brand-gold text-brand-black font-bold px-6 py-3 rounded-xl hover:bg-amber-400 transition-colors text-sm whitespace-nowrap"
-                >
-                  Download Free Kit
-                </button>
-              </form>
+              <Link
+                href="/free-budget-kit"
+                className="inline-flex items-center gap-2 bg-brand-gold text-brand-black font-bold px-7 py-4 rounded-xl hover:bg-amber-400 transition-colors text-sm"
+              >
+                Download Free Kit →
+              </Link>
               <p className="text-white/40 text-xs mt-3">No spam. Unsubscribe any time.</p>
             </div>
 
@@ -245,90 +205,70 @@ export default function Resources() {
       {/* ── Watch & Learn ── */}
       <section className="py-20 lg:py-28 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 mb-12">
+          <div className="mb-12">
             <SectionHeading
               eyebrow="YouTube"
               title="Watch & Learn"
-              subtitle="Free financial education — new videos every week."
-              align="left"
+              subtitle="Free financial education — new videos every week on budgeting, debt, investing, and building real wealth."
               goldAccent
             />
-            <a
-              href={`https://youtube.com/channel/${process.env.NEXT_PUBLIC_YOUTUBE_CHANNEL_ID ?? ""}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-brand-green font-semibold text-sm hover:text-brand-gold transition-colors whitespace-nowrap"
-            >
-              View all videos →
-            </a>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {videos.map(({ videoId, title, desc, duration }) => (
-              <div key={title} className="flex flex-col">
-                {/* Video embed */}
-                <div className="relative aspect-video rounded-2xl overflow-hidden shadow-sm mb-4 bg-brand-black">
-                  <iframe
-                    src={`https://www.youtube-nocookie.com/embed/${videoId}`}
-                    title={title}
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                    allowFullScreen
-                    loading="lazy"
-                    className="absolute inset-0 w-full h-full"
-                  />
-                </div>
-                {/* Meta */}
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <h3 className="font-bold text-brand-black text-sm leading-snug mb-1">{title}</h3>
-                    <p className="text-xs text-slate-500 leading-relaxed">{desc}</p>
-                  </div>
-                  <span className="shrink-0 text-xs font-semibold text-slate-400 bg-slate-100 px-2 py-1 rounded-lg mt-0.5">
-                    {duration}
-                  </span>
-                </div>
+          <div className="bg-brand-black rounded-3xl p-10 lg:p-14 flex flex-col lg:flex-row items-center gap-10 text-center lg:text-left">
+            <div className="shrink-0 w-20 h-20 rounded-2xl bg-red-600 flex items-center justify-center">
+              <svg className="w-10 h-10 text-white" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M23.498 6.186a3.016 3.016 0 00-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 00.502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 002.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 002.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+              </svg>
+            </div>
+            <div className="flex-1">
+              <h3 className="text-2xl lg:text-3xl font-bold text-white mb-3 leading-snug">
+                Free Financial Education on YouTube
+              </h3>
+              <p className="text-white/70 leading-relaxed mb-8 max-w-lg mx-auto lg:mx-0">
+                Subscribe for weekly videos on budgeting, paying off debt, investing basics, and building wealth on a real family income.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start">
+                <a
+                  href={
+                    process.env.NEXT_PUBLIC_YOUTUBE_CHANNEL_ID
+                      ? `https://youtube.com/channel/${process.env.NEXT_PUBLIC_YOUTUBE_CHANNEL_ID}`
+                      : "https://youtube.com/@makeitcompound"
+                  }
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 bg-red-600 text-white font-bold px-6 py-3 rounded-xl hover:bg-red-700 transition-colors text-sm"
+                >
+                  <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M23.498 6.186a3.016 3.016 0 00-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 00.502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 002.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 002.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+                  </svg>
+                  Subscribe on YouTube
+                </a>
               </div>
-            ))}
+            </div>
           </div>
         </div>
       </section>
 
-      {/* ── Email signup band ── */}
+      {/* ── Lead magnet band ── */}
       <section className="bg-brand-green py-16 lg:py-20">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <p className="text-brand-gold font-semibold text-sm uppercase tracking-wider mb-3">
-            Stay in the loop
+            Start for free
           </p>
           <h2 className="text-3xl lg:text-4xl font-bold text-white leading-tight mb-4">
-            Get Weekly Money Tips — Free
+            Get the Family Budget Starter Kit
           </h2>
           <p className="text-white/75 text-lg leading-relaxed mb-10">
-            Join 5,000+ families getting practical financial guidance straight to their inbox every week. No jargon, no spam — just clear steps you can take today.
+            The exact framework I use with coaching clients — zero-based budget template, expense tracker, debt payoff planner, and savings goal tracker. Free.
           </p>
-
-          {/*
-            ConvertKit embed goes here.
-            In ConvertKit → Forms → select your form → Embed → HTML.
-            Replace the form below with the embed script or paste the inline form HTML.
-            Set NEXT_PUBLIC_CONVERTKIT_FORM_ID in your .env.local.
-          */}
-          <form className="flex flex-col sm:flex-row gap-3 max-w-lg mx-auto">
-            <input
-              type="email"
-              name="email"
-              placeholder="Enter your email address"
-              autoComplete="email"
-              className="flex-1 min-w-0 px-5 py-3.5 rounded-2xl text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-gold"
-            />
-            <button
-              type="submit"
-              className="shrink-0 bg-brand-gold text-brand-black font-bold px-7 py-3.5 rounded-2xl hover:bg-amber-400 transition-colors text-sm"
-            >
-              Subscribe Free
-            </button>
-          </form>
+          <Link
+            href="/free-budget-kit"
+            className="inline-block bg-brand-gold text-brand-black font-bold px-8 py-4 rounded-2xl hover:bg-amber-400 transition-colors text-sm"
+          >
+            Download Free Kit →
+          </Link>
           <p className="text-white/40 text-xs mt-4">
-            No spam. Unsubscribe any time. Join 5,000+ families.
+            Instant download · No credit card required
           </p>
         </div>
       </section>

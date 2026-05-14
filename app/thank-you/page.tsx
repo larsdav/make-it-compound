@@ -101,7 +101,7 @@ const socialLinks = [
   },
   {
     label: "TikTok",
-    href: "#",
+    href: SOCIAL_LINKS.tiktok,
     icon: (
       <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
         <path d="M19.59 6.69a4.83 4.83 0 01-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 01-2.88 2.5 2.89 2.89 0 01-2.89-2.89 2.89 2.89 0 012.89-2.89c.28 0 .54.04.79.1V9.01a6.32 6.32 0 00-.79-.05 6.34 6.34 0 00-6.34 6.34 6.34 6.34 0 006.34 6.34 6.34 6.34 0 006.33-6.34V8.69a8.18 8.18 0 004.78 1.52V6.79a4.85 4.85 0 01-1.01-.1z" />
@@ -120,6 +120,7 @@ export default async function ThankYou({
   const { type } = await searchParams;
   const variant = type === "call" ? variants.call : variants.kit;
   const posts = await getRecentPosts();
+  const activeSocials = socialLinks.filter(({ href }) => Boolean(href));
 
   return (
     <div className="min-h-screen flex flex-col bg-white">
@@ -209,74 +210,52 @@ export default async function ThankYou({
               ))}
             </div>
           ) : (
-            /* YouTube fallback when no blog posts exist yet */
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {[
-                {
-                  title: "How to Build Your First Zero-Based Budget",
-                  duration: "12 min",
-                },
-                {
-                  title: "The Debt Avalanche vs Snowball: Which Is Right for You?",
-                  duration: "9 min",
-                },
-                {
-                  title: "Investing 101: How to Start With Just $50/Month",
-                  duration: "15 min",
-                },
-              ].map(({ title, duration }) => (
-                <a
-                  key={title}
-                  href={SOCIAL_LINKS.youtube}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="group block bg-white rounded-2xl p-6 shadow-sm hover:shadow-md transition-shadow"
-                >
-                  <div className="w-8 h-8 rounded-lg bg-brand-green-light text-brand-green flex items-center justify-center mb-4">
-                    <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
-                      <path d="M23.498 6.186a3.016 3.016 0 00-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 00.502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 002.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 002.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
-                    </svg>
-                  </div>
-                  <h3 className="font-bold text-brand-black text-sm leading-snug mb-1 group-hover:text-brand-green transition-colors">
-                    {title}
-                  </h3>
-                  <span className="text-xs text-slate-400">{duration}</span>
-                </a>
-              ))}
+            <div className="text-center max-w-md mx-auto">
+              <p className="text-slate-600 mb-6">
+                More articles coming soon. In the meantime, head back to the home page or grab another free resource.
+              </p>
+              <Link
+                href="/resources"
+                className="inline-block bg-brand-gold text-brand-black font-bold px-6 py-3 rounded-2xl hover:bg-amber-400 transition-colors text-sm"
+              >
+                Browse Free Resources →
+              </Link>
             </div>
           )}
         </div>
       </section>
 
       {/* ── Follow on social ── */}
-      <section className="bg-brand-green py-14 px-4 text-center">
-        <div className="max-w-lg mx-auto">
-          <p className="text-brand-gold font-bold text-xs uppercase tracking-widest mb-3">
-            Stay connected
-          </p>
-          <h2 className="text-2xl font-bold text-white mb-2">
-            Follow for Weekly Money Tips
-          </h2>
-          <p className="text-white/70 text-sm mb-8">
-            Quick wins, real talk, and practical steps — across all platforms.
-          </p>
-          <div className="flex items-center justify-center gap-4">
-            {socialLinks.map(({ label, href, icon }) => (
-              <a
-                key={label}
-                href={href}
-                aria-label={label}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white px-5 py-2.5 rounded-xl text-sm font-semibold transition-colors"
-              >
-                {icon}
-                {label}
-              </a>
-            ))}
+      {activeSocials.length > 0 && (
+        <section className="bg-brand-green py-14 px-4 text-center">
+          <div className="max-w-lg mx-auto">
+            <p className="text-brand-gold font-bold text-xs uppercase tracking-widest mb-3">
+              Stay connected
+            </p>
+            <h2 className="text-2xl font-bold text-white mb-2">
+              Follow for Weekly Money Tips
+            </h2>
+            <p className="text-white/70 text-sm mb-8">
+              Quick wins, real talk, and practical steps — across all platforms.
+            </p>
+            <div className="flex items-center justify-center gap-4">
+              {activeSocials.map(({ label, href, icon }) => (
+                <a
+                  key={label}
+                  href={href}
+                  aria-label={`Follow on ${label}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-2 bg-white/10 hover:bg-white/20 text-white px-5 py-2.5 rounded-xl text-sm font-semibold transition-colors"
+                >
+                  {icon}
+                  {label}
+                </a>
+              ))}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* ── Footer ── */}
       <footer className="bg-white border-t border-stone-100 py-6 px-4 text-center">

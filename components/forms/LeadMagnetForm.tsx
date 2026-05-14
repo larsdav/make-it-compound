@@ -10,7 +10,7 @@ declare global {
   }
 }
 
-type Status = "idle" | "loading" | "error";
+type Status = "idle" | "loading" | "success" | "error";
 
 export default function LeadMagnetForm() {
   const router = useRouter();
@@ -48,7 +48,8 @@ export default function LeadMagnetForm() {
         event_label: "family_budget_kit",
       });
 
-      router.push("/thank-you?type=kit");
+      setStatus("success");
+      setTimeout(() => router.push("/thank-you?type=kit"), 700);
     } catch {
       setErrorMsg("Network error — please check your connection and try again.");
       setStatus("error");
@@ -70,7 +71,7 @@ export default function LeadMagnetForm() {
           type="text"
           placeholder="Sarah"
           autoComplete="given-name"
-          disabled={status === "loading"}
+          disabled={status === "loading" || status === "success"}
           className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
         />
       </div>
@@ -88,7 +89,7 @@ export default function LeadMagnetForm() {
           placeholder="sarah@example.com"
           autoComplete="email"
           required
-          disabled={status === "loading"}
+          disabled={status === "loading" || status === "success"}
           className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
         />
       </div>
@@ -100,7 +101,7 @@ export default function LeadMagnetForm() {
             type="checkbox"
             checked={agreed}
             onChange={(e) => setAgreed(e.target.checked)}
-            disabled={status === "loading"}
+            disabled={status === "loading" || status === "success"}
             className="sr-only"
           />
           <div
@@ -145,10 +146,14 @@ export default function LeadMagnetForm() {
 
       <button
         type="submit"
-        disabled={!agreed || status === "loading"}
-        className="w-full bg-brand-gold text-brand-black font-bold py-3.5 px-6 rounded-xl hover:bg-amber-400 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+        disabled={!agreed || status === "loading" || status === "success"}
+        className={`w-full font-bold py-3.5 px-6 rounded-xl transition-colors text-sm disabled:cursor-not-allowed flex items-center justify-center gap-2 ${
+          status === "success"
+            ? "bg-brand-green text-white"
+            : "bg-brand-gold text-brand-black hover:bg-amber-400 disabled:opacity-50"
+        }`}
       >
-        {status === "loading" ? (
+        {status === "loading" && (
           <>
             <svg className="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24">
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
@@ -156,9 +161,16 @@ export default function LeadMagnetForm() {
             </svg>
             Sending…
           </>
-        ) : (
-          "Send Me the Kit →"
         )}
+        {status === "success" && (
+          <>
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+            </svg>
+            Check your inbox!
+          </>
+        )}
+        {(status === "idle" || status === "error") && "Send Me the Kit →"}
       </button>
     </form>
   );

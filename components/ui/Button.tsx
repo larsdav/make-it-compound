@@ -39,7 +39,7 @@ export default function Button({
   onClick,
   ...props
 }: ButtonProps) {
-  const classes = `inline-flex items-center justify-center ${variantClasses[variant]} ${sizeClasses[size]} ${className}`;
+  const classes = `inline-flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-gold focus-visible:ring-offset-2 focus-visible:ring-offset-white ${variantClasses[variant]} ${sizeClasses[size]} ${className}`;
 
   if (href) {
     return (

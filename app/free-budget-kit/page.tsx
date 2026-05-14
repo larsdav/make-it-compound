@@ -55,7 +55,7 @@ export default function FreeBudgetKit() {
       {/* ── Main content card ── */}
       <section className="flex-1 px-4 -mt-12 pb-16">
         <div className="max-w-5xl mx-auto">
-          <div className="bg-white rounded-3xl shadow-lg overflow-hidden grid grid-cols-1 lg:grid-cols-2">
+          <div className="bg-white rounded-3xl shadow-lg overflow-hidden grid grid-cols-1 md:grid-cols-2">
 
             {/* Left — what's included + form */}
             <div className="p-8 lg:p-12">
@@ -117,7 +117,7 @@ export default function FreeBudgetKit() {
             </div>
 
             {/* Right — mockup preview */}
-            <div className="bg-brand-green-light lg:p-12 p-8 flex flex-col items-center justify-center gap-6">
+            <div className="bg-brand-green-light p-8 lg:p-12 flex flex-col items-center justify-center gap-6">
               {/* Kit mockup placeholder */}
               <div className="w-full max-w-xs">
                 <div className="bg-white rounded-2xl shadow-md p-6 mb-4 relative">

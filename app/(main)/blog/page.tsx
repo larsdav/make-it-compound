@@ -11,6 +11,8 @@ export const metadata: Metadata = {
     "Free financial guidance for middle-income families. Practical advice on budgeting, debt payoff, investing, and building wealth — no jargon, no gatekeeping.",
 };
 
+export const revalidate = 3600;
+
 interface Category {
   title: string;
 }
@@ -91,14 +93,17 @@ export default async function Blog() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24">
 
           {posts.length === 0 ? (
-            <div className="text-center py-24">
-              <p className="text-slate-400 text-lg mb-2">No posts yet.</p>
-              <p className="text-slate-400 text-sm">
-                Add your first post in{" "}
-                <Link href="/studio" className="text-brand-green hover:underline">
-                  Sanity Studio →
-                </Link>
+            <div className="text-center py-24 max-w-md mx-auto">
+              <p className="text-2xl font-bold text-brand-black mb-3">New posts coming soon.</p>
+              <p className="text-slate-500 mb-8 leading-relaxed">
+                In the meantime, grab the free Family Budget Starter Kit — it's the same framework I use with coaching clients.
               </p>
+              <Link
+                href="/free-budget-kit"
+                className="inline-block bg-brand-gold text-brand-black font-bold px-7 py-3.5 rounded-2xl hover:bg-amber-400 transition-colors text-sm"
+              >
+                Get the Free Kit →
+              </Link>
             </div>
           ) : (
             <>
@@ -112,7 +117,7 @@ export default async function Blog() {
                   <div className="relative aspect-[16/9] lg:aspect-auto lg:min-h-[340px]">
                     {featured.mainImage ? (
                       <Image
-                        src={urlFor(featured.mainImage).width(900).height(600).url()}
+                        src={urlFor(featured.mainImage).width(900).height(600).auto("format").quality(80).url()}
                         alt={featured.mainImage.alt ?? featured.title}
                         fill
                         className="object-cover"
@@ -163,34 +168,25 @@ export default async function Blog() {
                 </div>
               </Link>
 
-              {/* ── Email signup band ── */}
+              {/* ── Lead magnet band ── */}
               <div className="bg-brand-green rounded-3xl p-8 lg:p-10 mb-16 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
                 <div>
                   <p className="text-brand-gold font-bold text-xs uppercase tracking-wider mb-1">
-                    Free Weekly Tips
+                    Free Download
                   </p>
                   <h3 className="text-xl font-bold text-white leading-snug">
-                    Never Miss a Post — Join 5,000+ Families
+                    The Family Budget Starter Kit
                   </h3>
                   <p className="text-white/70 text-sm mt-1">
-                    Practical money advice in your inbox every week. No spam.
+                    The exact framework I use with coaching clients. Free.
                   </p>
                 </div>
-                <form className="flex flex-col sm:flex-row gap-3 sm:shrink-0">
-                  <input
-                    type="email"
-                    name="email"
-                    placeholder="Enter your email"
-                    autoComplete="email"
-                    className="px-4 py-3 rounded-xl text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-gold min-w-0 w-full sm:w-56"
-                  />
-                  <button
-                    type="submit"
-                    className="shrink-0 bg-brand-gold text-brand-black font-bold px-6 py-3 rounded-xl hover:bg-amber-400 transition-colors text-sm whitespace-nowrap"
-                  >
-                    Subscribe Free
-                  </button>
-                </form>
+                <Link
+                  href="/free-budget-kit"
+                  className="shrink-0 inline-block bg-brand-gold text-brand-black font-bold px-7 py-3.5 rounded-xl hover:bg-amber-400 transition-colors text-sm whitespace-nowrap"
+                >
+                  Get the Kit →
+                </Link>
               </div>
 
               {/* ── Post grid ── */}
@@ -206,7 +202,7 @@ export default async function Blog() {
                       <div className="relative aspect-[16/9]">
                         {mainImage ? (
                           <Image
-                            src={urlFor(mainImage).width(600).height(338).url()}
+                            src={urlFor(mainImage).width(600).height(338).auto("format").quality(80).url()}
                             alt={mainImage.alt ?? title}
                             fill
                             sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"

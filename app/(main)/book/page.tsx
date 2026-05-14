@@ -71,14 +71,51 @@ export default function Book() {
       <section className="bg-white py-16 lg:py-20">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
 
-          {/* Calendly inline embed */}
+          {/* Calendly inline embed (with loading placeholder Calendly replaces on hydrate) */}
           <div className="rounded-2xl overflow-hidden shadow-sm border border-stone-100">
             <div
               className="calendly-inline-widget"
               data-url={CALENDLY_URL}
               style={{ minWidth: "100%", height: "700px" }}
-            />
+            >
+              <div className="w-full h-full flex flex-col items-center justify-center bg-brand-cream gap-4">
+                <svg
+                  className="animate-spin w-8 h-8 text-brand-green"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <circle
+                    className="opacity-25"
+                    cx="12"
+                    cy="12"
+                    r="10"
+                    stroke="currentColor"
+                    strokeWidth="4"
+                  />
+                  <path
+                    className="opacity-75"
+                    fill="currentColor"
+                    d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
+                  />
+                </svg>
+                <p className="text-sm text-slate-500">Loading available times…</p>
+              </div>
+            </div>
           </div>
+          <noscript>
+            <p className="mt-4 text-center text-sm text-slate-500">
+              JavaScript is required to load the booking calendar.{" "}
+              <a
+                href={CALENDLY_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-brand-green underline"
+              >
+                Open the calendar directly →
+              </a>
+            </p>
+          </noscript>
 
           {/* Trust signals */}
           <div className="mt-12 grid grid-cols-1 sm:grid-cols-3 gap-6">
