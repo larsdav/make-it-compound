@@ -12,6 +12,17 @@ import ShareButtons from "@/components/blog/ShareButtons";
 import JsonLd from "@/components/seo/JsonLd";
 import { SITE_URL } from "@/lib/constants";
 
+function readingTime(body: unknown[]): string {
+  const text = body
+    .flatMap((block: any) =>
+      block._type === "block" ? (block.children ?? []).map((c: any) => c.text ?? "") : []
+    )
+    .join(" ");
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  const minutes = Math.max(1, Math.round(words / 200));
+  return `${minutes} min read`;
+}
+
 interface Category {
   title: string;
 }
@@ -261,16 +272,18 @@ export default async function BlogPost({
                   <p className="text-sm font-semibold text-white">
                     {post.author.name}
                   </p>
-                  {post.publishedAt && (
-                    <p className="text-xs text-white/60">
-                      {formatDate(post.publishedAt)}
-                    </p>
-                  )}
+                  <p className="text-xs text-white/60">
+                    {post.publishedAt && `${formatDate(post.publishedAt)} · `}
+                    {Array.isArray(post.body) && post.body.length > 0 && readingTime(post.body)}
+                  </p>
                 </div>
               </>
             )}
-            {!post.author && post.publishedAt && (
-              <p className="text-white/60 text-sm">{formatDate(post.publishedAt)}</p>
+            {!post.author && (
+              <p className="text-white/60 text-sm">
+                {post.publishedAt && `${formatDate(post.publishedAt)} · `}
+                {Array.isArray(post.body) && post.body.length > 0 && readingTime(post.body)}
+              </p>
             )}
           </div>
         </div>

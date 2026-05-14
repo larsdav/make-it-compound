@@ -12,9 +12,6 @@
 
 | Keyword | Difficulty | Content Type |
 |---|---|---|
-| family budget template for beginners | Low | How-to |
-| zero based budget example family of 4 | Low | How-to |
-| how to make a family budget that actually works | Medium | How-to |
 | monthly budget categories for families | Medium | List |
 | why do I always run out of money before payday | Low | Explainer |
 
@@ -22,7 +19,6 @@
 
 | Keyword | Difficulty | Content Type |
 |---|---|---|
-| debt avalanche vs snowball method explained | Medium | Explainer |
 | how to pay off debt on a middle income | Low | How-to |
 | how long to pay off $20000 in credit card debt | Low | How-to |
 | should I pay off debt or save first | Medium | Explainer |
