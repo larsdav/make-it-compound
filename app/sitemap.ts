@@ -7,7 +7,7 @@ const staticRoutes: MetadataRoute.Sitemap = [
   { url: `${SITE_URL}/about`, priority: 0.8, changeFrequency: "monthly" },
   { url: `${SITE_URL}/blog`, priority: 0.9, changeFrequency: "daily" },
   { url: `${SITE_URL}/resources`, priority: 0.8, changeFrequency: "weekly" },
-  { url: `${SITE_URL}/courses`, priority: 0.8, changeFrequency: "monthly" },
+  // { url: `${SITE_URL}/courses`, priority: 0.8, changeFrequency: "monthly" },
   { url: `${SITE_URL}/work-with-me`, priority: 0.9, changeFrequency: "monthly" },
   { url: `${SITE_URL}/book`, priority: 0.7, changeFrequency: "monthly" },
   { url: `${SITE_URL}/contact`, priority: 0.6, changeFrequency: "monthly" },

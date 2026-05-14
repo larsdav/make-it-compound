@@ -107,20 +107,20 @@ const steps = [
   },
 ];
 
-const testimonials = [
-  {
-    quote:
-      "I paid off $22,000 in debt in 18 months. I never thought that was possible for someone like me. The coaching didn't just change my finances — it changed how I think about money entirely.",
-    name: "Sarah M.",
-    location: "Dallas, TX",
-  },
-  {
-    quote:
-      "We finally have a budget that works AND we're investing for the first time in our lives. We went from fighting about money to actually having a plan together. We feel like we're winning.",
-    name: "Marcus & Tanya J.",
-    location: "Atlanta, GA",
-  },
-];
+// const testimonials = [
+//   {
+//     quote:
+//       "I paid off $22,000 in debt in 18 months. I never thought that was possible for someone like me. The coaching didn't just change my finances — it changed how I think about money entirely.",
+//     name: "Sarah M.",
+//     location: "Dallas, TX",
+//   },
+//   {
+//     quote:
+//       "We finally have a budget that works AND we're investing for the first time in our lives. We went from fighting about money to actually having a plan together. We feel like we're winning.",
+//     name: "Marcus & Tanya J.",
+//     location: "Atlanta, GA",
+//   },
+// ];
 
 export default function WorkWithMe() {
   return (
@@ -292,8 +292,8 @@ export default function WorkWithMe() {
         </div>
       </section>
 
-      {/* ── Testimonials ── */}
-      <section className="py-20 lg:py-28 bg-brand-green">
+      {/* ── Testimonials — hidden until real client testimonials are collected ── */}
+      {/* <section className="py-20 lg:py-28 bg-brand-green">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="mb-14 text-center">
             <span className="inline-block text-brand-gold font-semibold text-sm uppercase tracking-wider mb-3">
@@ -333,7 +333,7 @@ export default function WorkWithMe() {
             ))}
           </div>
         </div>
-      </section>
+      </section> */}
 
       {/* ── Final CTA ── */}
       <section className="py-20 lg:py-28 bg-brand-cream">

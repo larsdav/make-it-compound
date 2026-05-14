@@ -109,7 +109,7 @@ const faqs = [
   {
     question: "How much does it cost?",
     answer:
-      "Coaching packages start at $297 and vary based on the level of support you need. All packages are invoiced directly — no subscription traps. I also offer free resources, a blog, and self-paced courses if you're not ready for 1-on-1 coaching yet. Book a free call and we'll find the right fit for your budget.",
+      "Coaching packages start at $297 and vary based on the level of support you need. All packages are invoiced directly — no subscription traps. I also offer free resources and a blog if you're not ready for 1-on-1 coaching yet. Book a free call and we'll find the right fit for your budget.",
   },
   {
     question: "How is this different from a financial advisor?",
@@ -139,7 +139,7 @@ const faqs = [
   {
     question: "What if I'm not ready for 1-on-1 coaching?",
     answer:
-      "No problem at all. Start with the free Family Budget Starter Kit, explore the blog, or enroll in one of the self-paced courses. These are designed to give you real progress on your own timeline. When you're ready to move faster with personal support, I'll be here.",
+      "No problem at all. Start with the free Family Budget Starter Kit or explore the blog. These are designed to give you real progress on your own timeline. When you're ready to move faster with personal support, I'll be here.",
   },
 ];
 

@@ -14,7 +14,7 @@ export const metadata: Metadata = {
     template: "%s | Make It Compound",
   },
   description:
-    "Turning everyday dollars into lasting wealth. Financial coaching, courses, and free tools for middle-income families ready to take control of their money.",
+    "Turning everyday dollars into lasting wealth. Financial coaching and free tools for middle-income families ready to take control of their money.",
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com"
   ),

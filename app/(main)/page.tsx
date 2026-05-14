@@ -4,7 +4,7 @@ import PageHero from "@/components/layout/PageHero";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import SectionHeading from "@/components/ui/SectionHeading";
-import Avatar from "@/components/ui/Avatar";
+// import Avatar from "@/components/ui/Avatar";
 import JsonLd from "@/components/seo/JsonLd";
 import { client } from "@/lib/sanity";
 
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     absolute: "Make It Compound | Personal Finance Coaching for Families",
   },
   description:
-    "Turning everyday dollars into lasting wealth. Financial coaching, courses, and free resources for middle-income families ready to build real financial confidence.",
+    "Turning everyday dollars into lasting wealth. Financial coaching and free resources for middle-income families ready to build real financial confidence.",
   alternates: { canonical: "/" },
 };
 
@@ -47,11 +47,11 @@ function formatDate(iso: string) {
   });
 }
 
-const stats = [
-  { value: "200+", label: "Families helped" },
-  { value: "4.9★", label: "Average rating" },
-  { value: "5 yrs", label: "Experience" },
-];
+// const stats = [
+//   { value: "200+", label: "Families helped" },
+//   { value: "4.9★", label: "Average rating" },
+//   { value: "5 yrs", label: "Experience" },
+// ];
 
 const steps = [
   {
@@ -86,52 +86,52 @@ const steps = [
   },
 ];
 
-const testimonials = [
-  {
-    name: "Sarah M.",
-    location: "Dallas, TX",
-    quote:
-      "I paid off $22,000 in debt in 18 months. I never thought that was possible. The coaching changed everything.",
-  },
-  {
-    name: "Marcus & Tanya J.",
-    location: "Atlanta, GA",
-    quote:
-      "We finally have a budget that works AND we're investing for the first time. We feel like we're actually winning now.",
-  },
-  {
-    name: "Lisa R.",
-    location: "Phoenix, AZ",
-    quote:
-      "I went from dreading my bank account to checking it daily. The confidence I've built is priceless.",
-  },
-];
+// const testimonials = [
+//   {
+//     name: "Sarah M.",
+//     location: "Dallas, TX",
+//     quote:
+//       "I paid off $22,000 in debt in 18 months. I never thought that was possible. The coaching changed everything.",
+//   },
+//   {
+//     name: "Marcus & Tanya J.",
+//     location: "Atlanta, GA",
+//     quote:
+//       "We finally have a budget that works AND we're investing for the first time. We feel like we're actually winning now.",
+//   },
+//   {
+//     name: "Lisa R.",
+//     location: "Phoenix, AZ",
+//     quote:
+//       "I went from dreading my bank account to checking it daily. The confidence I've built is priceless.",
+//   },
+// ];
 
-const courses = [
-  {
-    title: "The Compound Wealth Blueprint",
-    desc: "The complete roadmap to building wealth on a middle income. Budgeting, saving, debt payoff, and investing — all in one place.",
-    meta: "6 weeks · 24 lessons",
-    price: "$297",
-    highlight: true,
-  },
-  {
-    title: "Debt-Free in 24 Months",
-    desc: "A proven system to eliminate consumer debt in two years or less, with calculators and weekly action steps.",
-    meta: "4 weeks · 16 lessons",
-    price: "$147",
-    highlight: false,
-  },
-  {
-    title: "Investing 101: From Zero to First Portfolio",
-    desc: "Open an account, pick your first funds, and automate your investing in 30 days.",
-    meta: "3 weeks · 12 lessons",
-    price: "$97",
-    highlight: false,
-  },
-];
+// const courses = [
+//   {
+//     title: "The Compound Wealth Blueprint",
+//     desc: "The complete roadmap to building wealth on a middle income. Budgeting, saving, debt payoff, and investing — all in one place.",
+//     meta: "6 weeks · 24 lessons",
+//     price: "$297",
+//     highlight: true,
+//   },
+//   {
+//     title: "Debt-Free in 24 Months",
+//     desc: "A proven system to eliminate consumer debt in two years or less, with calculators and weekly action steps.",
+//     meta: "4 weeks · 16 lessons",
+//     price: "$147",
+//     highlight: false,
+//   },
+//   {
+//     title: "Investing 101: From Zero to First Portfolio",
+//     desc: "Open an account, pick your first funds, and automate your investing in 30 days.",
+//     meta: "3 weeks · 12 lessons",
+//     price: "$97",
+//     highlight: false,
+//   },
+// ];
 
-const publications = ["Forbes", "NerdWallet", "Business Insider", "The Motley Fool", "CNBC"];
+// const publications = ["Forbes", "NerdWallet", "Business Insider", "The Motley Fool", "CNBC"];
 
 const heroImageSlot = (
   <div className="bg-white/10 rounded-3xl aspect-[4/3] flex flex-col items-center justify-center gap-3 text-white/30">
@@ -154,7 +154,7 @@ export default async function Home() {
         subtitle="Make everyday dollars compound into lasting wealth — with the income you already have."
         ctas={[
           { label: "Book a Free Call", href: "/book", variant: "primary" },
-          { label: "View Courses", href: "/courses", variant: "light" },
+          // { label: "View Courses", href: "/courses", variant: "light" },
         ]}
         footnote={
           <Link
@@ -167,8 +167,8 @@ export default async function Home() {
         imageSlot={heroImageSlot}
       />
 
-      {/* ── 2. Trust bar ── */}
-      <div className="bg-white border-b border-stone-100">
+      {/* ── 2. Trust bar — hidden until real stats are available ── */}
+      {/* <div className="bg-white border-b border-stone-100">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
           <div className="grid grid-cols-3 divide-x divide-stone-100 text-center">
             {stats.map(({ value, label }) => (
@@ -181,7 +181,7 @@ export default async function Home() {
             ))}
           </div>
         </div>
-      </div>
+      </div> */}
 
       {/* ── 3. How It Works ── */}
       <section className="py-20 lg:py-28 bg-brand-cream">
@@ -213,8 +213,8 @@ export default async function Home() {
         </div>
       </section>
 
-      {/* ── 4. As Seen In ── */}
-      <section className="py-12 bg-white border-y border-stone-100">
+      {/* ── 4. As Seen In — hidden until real press coverage exists ── */}
+      {/* <section className="py-12 bg-white border-y border-stone-100">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
           <p className="text-center text-xs font-bold text-slate-400 uppercase tracking-widest mb-8">
             As Seen In
@@ -230,10 +230,10 @@ export default async function Home() {
             ))}
           </div>
         </div>
-      </section>
+      </section> */}
 
-      {/* ── 5. Testimonials ── */}
-      <section className="py-20 lg:py-28 bg-brand-cream">
+      {/* ── 5. Testimonials — hidden until real client testimonials are collected ── */}
+      {/* <section className="py-20 lg:py-28 bg-brand-cream">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="mb-14">
             <SectionHeading
@@ -266,10 +266,10 @@ export default async function Home() {
             ))}
           </div>
         </div>
-      </section>
+      </section> */}
 
-      {/* ── 6. Courses Preview ── */}
-      <section className="py-20 lg:py-28 bg-white">
+      {/* ── 6. Courses Preview — hidden until courses are available ── */}
+      {/* <section className="py-20 lg:py-28 bg-white">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6 mb-12">
             <SectionHeading
@@ -312,7 +312,7 @@ export default async function Home() {
             ))}
           </div>
         </div>
-      </section>
+      </section> */}
 
       {/* ── 7. Latest from the Blog ── */}
       <section className="py-20 lg:py-28 bg-brand-cream">
