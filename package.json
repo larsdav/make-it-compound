@@ -11,6 +11,7 @@
   "dependencies": {
     "@sanity/icons": "^3.7.4",
     "@sanity/image-url": "^2.1.1",
+    "@sanity/table": "^2.0.1",
     "@sanity/vision": "^5.25.0",
     "@tailwindcss/typography": "^0.5.19",
     "next": "16.2.6",

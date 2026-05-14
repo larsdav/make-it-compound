@@ -141,6 +141,7 @@ const heroImageSlot = (
       alt="Family working on their finances together"
       fill
       priority
+      sizes="(max-width: 1024px) 100vw, 50vw"
       className="object-cover"
     />
   </div>
@@ -205,7 +206,7 @@ export default async function Home() {
                   <div className="w-14 h-14 rounded-2xl bg-brand-green-light text-brand-green flex items-center justify-center shrink-0">
                     {icon}
                   </div>
-                  <span className="text-6xl font-bold text-stone-200 leading-none select-none">
+                  <span className="text-4xl lg:text-6xl font-bold text-stone-200 leading-none select-none">
                     {number}
                   </span>
                 </div>

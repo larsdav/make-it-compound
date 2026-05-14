@@ -41,7 +41,7 @@ export default function PageHero({
                   {eyebrow}
                 </span>
               )}
-              <h1 className="text-4xl lg:text-5xl font-bold leading-tight mb-5">
+              <h1 className="text-3xl lg:text-5xl font-bold leading-tight mb-5">
                 {headline}
               </h1>
               {subtitle && (
@@ -74,7 +74,7 @@ export default function PageHero({
                 {eyebrow}
               </span>
             )}
-            <h1 className="text-4xl lg:text-5xl font-bold leading-tight mb-5">
+            <h1 className="text-3xl lg:text-5xl font-bold leading-tight mb-5">
               {headline}
             </h1>
             {subtitle && (

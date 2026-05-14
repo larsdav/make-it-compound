@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import { PortableText } from "@portabletext/react";
+import { PortableText, type PortableTextComponents } from "@portabletext/react";
 import { client, urlFor } from "@/lib/sanity";
 import Avatar from "@/components/ui/Avatar";
 import Button from "@/components/ui/Button";
@@ -148,6 +148,34 @@ export default async function BlogPost({
   const restChunk = Array.isArray(bodyArr) ? bodyArr.slice(3) : bodyArr;
   const hasBody = Array.isArray(bodyArr) ? bodyArr.length > 0 : !!bodyArr;
 
+  const portableTextComponents: PortableTextComponents = {
+    types: {
+      table: ({ value }: { value: { rows?: { cells?: string[] }[] } }) => (
+        <div className="overflow-x-auto my-8 rounded-xl border border-stone-200">
+          <table className="min-w-full text-sm text-left">
+            <tbody>
+              {value.rows?.map((row, rowIndex) => (
+                <tr key={rowIndex} className={rowIndex % 2 === 0 ? "bg-white" : "bg-stone-50"}>
+                  {row.cells?.map((cell, cellIndex) =>
+                    rowIndex === 0 ? (
+                      <th key={cellIndex} className="px-4 py-3 font-semibold text-brand-black border-b border-stone-200 whitespace-nowrap">
+                        {cell}
+                      </th>
+                    ) : (
+                      <td key={cellIndex} className="px-4 py-3 text-slate-700 border-b border-stone-100">
+                        {cell}
+                      </td>
+                    )
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ),
+    },
+  };
+
   const postUrl = `${SITE_URL}/blog/${slug}`;
 
   const blogPostingLd = {
@@ -183,6 +211,7 @@ export default async function BlogPost({
                 fill
                 className="object-cover opacity-30"
                 priority
+                sizes="100vw"
               />
             </div>
             <div className="absolute inset-0 bg-gradient-to-t from-brand-green via-brand-green/70 to-brand-green/40" />
@@ -263,13 +292,13 @@ export default async function BlogPost({
               {hasBody ? (
                 <>
                   <div className="prose prose-lg prose-slate max-w-none prose-headings:font-bold prose-headings:text-brand-black prose-a:text-brand-green prose-a:no-underline hover:prose-a:underline">
-                    <PortableText value={firstChunk} />
+                    <PortableText value={firstChunk} components={portableTextComponents} />
                   </div>
 
                   <LeadMagnetInline />
 
                   <div className="prose prose-lg prose-slate max-w-none prose-headings:font-bold prose-headings:text-brand-black prose-a:text-brand-green prose-a:no-underline hover:prose-a:underline">
-                    <PortableText value={restChunk} />
+                    <PortableText value={restChunk} components={portableTextComponents} />
                   </div>
                 </>
               ) : (

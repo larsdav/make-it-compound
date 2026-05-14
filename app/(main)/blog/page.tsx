@@ -117,6 +117,7 @@ export default async function Blog() {
                         fill
                         className="object-cover"
                         priority
+                        sizes="(max-width: 1024px) 100vw, 50vw"
                       />
                     ) : (
                       <PostImagePlaceholder />
@@ -208,6 +209,7 @@ export default async function Blog() {
                             src={urlFor(mainImage).width(600).height(338).url()}
                             alt={mainImage.alt ?? title}
                             fill
+                            sizes="(max-width: 768px) 100vw, (max-width: 1024px) 50vw, 33vw"
                             className="object-cover"
                           />
                         ) : (

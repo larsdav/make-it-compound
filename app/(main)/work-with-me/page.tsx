@@ -341,7 +341,7 @@ export default function WorkWithMe() {
           <p className="text-brand-green font-semibold text-sm uppercase tracking-wider mb-4">
             Your next step
           </p>
-          <h2 className="text-4xl lg:text-5xl font-bold text-brand-black leading-tight mb-5">
+          <h2 className="text-3xl lg:text-5xl font-bold text-brand-black leading-tight mb-5">
             One Conversation Can Change Everything
           </h2>
           <p className="text-slate-600 text-lg leading-relaxed mb-10">

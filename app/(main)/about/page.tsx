@@ -72,6 +72,7 @@ const portraitSlot = (
       alt="David Larsen — financial coach"
       fill
       priority
+      sizes="(max-width: 1024px) 100vw, 50vw"
       className="object-cover"
     />
   </div>
@@ -126,6 +127,7 @@ export default function About() {
                 src="/images/growup.jpg"
                 alt="Growing up — the origin story behind Make It Compound"
                 fill
+                sizes="(max-width: 1024px) 100vw, 50vw"
                 className="object-cover"
               />
             </div>
