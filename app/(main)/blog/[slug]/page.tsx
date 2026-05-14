@@ -54,7 +54,7 @@ async function getPost(slug: string): Promise<Post | null> {
       "author": author->{ name, image }
     }`,
     { slug },
-    { next: { revalidate: 60 } }
+    { cache: 'force-cache' }
   );
 }
 
@@ -65,7 +65,7 @@ async function getRelatedPosts(currentId: string, categoryTitles: string[]): Pro
         _id, title, slug, publishedAt
       }`,
       { currentId },
-      { next: { revalidate: 60 } }
+      { cache: 'force-cache' }
     );
   }
   return client.fetch(
@@ -73,7 +73,7 @@ async function getRelatedPosts(currentId: string, categoryTitles: string[]): Pro
       _id, title, slug, publishedAt
     }`,
     { currentId, cats: categoryTitles },
-    { next: { revalidate: 60 } }
+    { cache: 'force-cache' }
   );
 }
 
@@ -94,7 +94,7 @@ export async function generateMetadata({
     await client.fetch(
       `*[_type == "post" && slug.current == $slug][0] { title, excerpt, mainImage }`,
       { slug },
-      { next: { revalidate: 60 } }
+      { cache: 'force-cache' }
     );
 
   if (!post) return { title: "Post Not Found" };

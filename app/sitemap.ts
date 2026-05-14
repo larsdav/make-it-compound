@@ -22,7 +22,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       await client.fetch(
         `*[_type == "post"] | order(publishedAt desc) { slug, publishedAt }`,
         {},
-        { next: { revalidate: 3600 } }
+        { cache: 'force-cache' }
       );
 
     blogRoutes = posts.map(({ slug, publishedAt }) => ({

@@ -44,7 +44,7 @@ async function getPosts(): Promise<Post[]> {
       "author": author->{ name, image }
     }`,
     {},
-    { next: { revalidate: 60 } }
+    { cache: 'force-cache' }
   );
 }
 

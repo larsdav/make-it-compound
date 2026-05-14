@@ -23,7 +23,7 @@ async function getRecentPosts(): Promise<RecentPost[]> {
       _id, title, slug, excerpt
     }`,
     {},
-    { next: { revalidate: 3600 } }
+    { cache: 'force-cache' }
   );
 }
 

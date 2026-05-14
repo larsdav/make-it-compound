@@ -36,7 +36,7 @@ async function getLatestPosts(): Promise<Post[]> {
       excerpt
     }`,
     {},
-    { next: { revalidate: 60 } }
+    { cache: 'force-cache' }
   );
 }
 
