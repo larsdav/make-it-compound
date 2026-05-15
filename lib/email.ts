@@ -7,9 +7,14 @@ export function createResendClient() {
   return new Resend(apiKey);
 }
 
-export async function sendInviteEmail(email: string, inviteUrl: string) {
+export async function sendInviteEmail(
+  email: string,
+  inviteUrl: string,
+  firstName?: string | null,
+) {
   const resend = createResendClient();
   const fromDomain = process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
+  const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
 
   const { error } = await resend.emails.send({
     from: `${SITE_NAME} <${fromDomain}>`,
@@ -29,7 +34,7 @@ export async function sendInviteEmail(email: string, inviteUrl: string) {
     <div style="padding:40px 32px">
       <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#1A1A18">You&apos;re Invited</h1>
       <p style="margin:0 0 24px;font-size:15px;color:#475569;line-height:1.6">
-        Your financial coaching portal is ready. Click the button below to create your account and get started.
+        ${greeting} Your financial coaching portal is ready. Click the button below to create your account and get started.
       </p>
       <div style="text-align:center;margin:32px 0">
         <a href="${inviteUrl}"

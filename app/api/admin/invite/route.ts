@@ -34,11 +34,18 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Not authorized" }, { status: 403 });
   }
 
-  // 2. Validate email
+  // 2. Validate body
   let email: string;
+  let firstName: string | null = null;
+  let lastName: string | null = null;
+  let householdSize: number | null = null;
   try {
     const body = await request.json();
     email = String(body.email ?? "").trim().toLowerCase();
+    firstName = body.first_name ? String(body.first_name).trim() || null : null;
+    lastName  = body.last_name  ? String(body.last_name).trim()  || null : null;
+    const hs = parseInt(body.household_size ?? "");
+    householdSize = Number.isFinite(hs) && hs > 0 ? hs : null;
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
@@ -56,6 +63,9 @@ export async function POST(request: NextRequest) {
     token,
     invited_by: user.id,
     expires_at: expiresAt,
+    first_name: firstName,
+    last_name: lastName,
+    household_size: householdSize,
   });
   if (insertError) {
     return NextResponse.json({ error: insertError.message }, { status: 500 });
@@ -64,13 +74,13 @@ export async function POST(request: NextRequest) {
   await admin.from("audit_log").insert({
     actor_id: user.id,
     action: "invite_created",
-    metadata: { email },
+    metadata: { email, first_name: firstName, last_name: lastName },
   });
 
   const inviteUrl = `${SITE_URL}/auth/accept-invite/${token}`;
 
   try {
-    await sendInviteEmail(email, inviteUrl);
+    await sendInviteEmail(email, inviteUrl, firstName);
   } catch (emailErr) {
     // Email failure is non-fatal — admin can still share the link manually
     console.error("Invite email failed:", emailErr);

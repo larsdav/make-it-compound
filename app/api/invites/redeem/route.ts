@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
   const admin = createAdminClient();
   const { data: invite } = await admin
     .from("invites")
-    .select("id, email, expires_at, redeemed_at")
+    .select("id, email, expires_at, redeemed_at, first_name, last_name, household_size, invited_by")
     .eq("token", token)
     .maybeSingle();
 
@@ -38,10 +38,24 @@ export async function GET(request: NextRequest) {
     new Date(invite.expires_at) > new Date() &&
     invite.email.toLowerCase() === user.email?.toLowerCase()
   ) {
-    await admin
-      .from("invites")
-      .update({ redeemed_at: new Date().toISOString(), redeemed_by: user.id })
-      .eq("id", invite.id);
+    const fullName = [invite.first_name, invite.last_name].filter(Boolean).join(" ") || null;
+
+    await Promise.all([
+      admin
+        .from("invites")
+        .update({ redeemed_at: new Date().toISOString(), redeemed_by: user.id })
+        .eq("id", invite.id),
+      // Pre-populate profile with data the admin entered at invite time
+      admin
+        .from("profiles")
+        .update({
+          ...(fullName         ? { full_name: fullName }                     : {}),
+          ...(invite.household_size ? { household_size: invite.household_size } : {}),
+          ...(invite.invited_by     ? { invited_by: invite.invited_by }         : {}),
+          status: "active",
+        })
+        .eq("id", user.id),
+    ]);
   }
 
   return NextResponse.redirect(`${origin}/app`);

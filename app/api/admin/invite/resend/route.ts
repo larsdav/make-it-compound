@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
   // Fetch the invite — must exist and be un-redeemed
   const { data: invite, error: fetchError } = await admin
     .from("invites")
-    .select("id, email, redeemed_at")
+    .select("id, email, first_name, last_name, redeemed_at")
     .eq("id", id)
     .single();
 
@@ -66,7 +66,7 @@ export async function POST(request: NextRequest) {
   const inviteUrl = `${SITE_URL}/auth/accept-invite/${token}`;
 
   try {
-    await sendInviteEmail(invite.email, inviteUrl);
+    await sendInviteEmail(invite.email, inviteUrl, invite.first_name);
   } catch (emailErr) {
     console.error("Resend invite email failed:", emailErr);
     return NextResponse.json({ inviteUrl, expiresAt, email: invite.email, emailSent: false });

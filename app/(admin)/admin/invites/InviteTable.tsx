@@ -7,6 +7,9 @@ interface Invite {
   id: string;
   email: string;
   token: string;
+  first_name: string | null;
+  last_name: string | null;
+  household_size: number | null;
   expires_at: string;
   redeemed_at: string | null;
   created_at: string;
@@ -51,7 +54,17 @@ function InviteRow({ inv }: { inv: Invite }) {
   return (
     <>
       <tr className="hover:bg-stone-50 dark:hover:bg-gray-800">
-        <td className="px-6 py-4 font-medium text-brand-black dark:text-white">{inv.email}</td>
+        <td className="px-6 py-4">
+          {(inv.first_name || inv.last_name) && (
+            <p className="font-medium text-brand-black dark:text-white">
+              {[inv.first_name, inv.last_name].filter(Boolean).join(" ")}
+              {inv.household_size ? (
+                <span className="ml-1.5 text-xs text-slate-400">· {inv.household_size} person{inv.household_size !== 1 ? "s" : ""}</span>
+              ) : null}
+            </p>
+          )}
+          <p className="text-sm text-slate-500 dark:text-slate-400">{inv.email}</p>
+        </td>
         <td className="px-6 py-4">
           <span className={`inline-block text-xs font-semibold px-2.5 py-1 rounded-full ${status.cls}`}>
             {status.label}
@@ -110,7 +123,7 @@ export default function InviteTable({ invites }: { invites: Invite[] }) {
     <table className="w-full text-sm">
       <thead className="bg-stone-50 dark:bg-gray-800 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
         <tr>
-          <th className="text-left px-6 py-3">Email</th>
+          <th className="text-left px-6 py-3">Client</th>
           <th className="text-left px-6 py-3">Status</th>
           <th className="text-left px-6 py-3">Sent</th>
           <th className="text-left px-6 py-3">Expires</th>

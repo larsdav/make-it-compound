@@ -12,6 +12,9 @@ interface Invite {
   id: string;
   email: string;
   token: string;
+  first_name: string | null;
+  last_name: string | null;
+  household_size: number | null;
   expires_at: string;
   redeemed_at: string | null;
   created_at: string;
@@ -29,7 +32,7 @@ export default async function AdminInvitesPage() {
   const supabase = await createClient();
   const { data: invites } = await supabase
     .from("invites")
-    .select("id, email, token, expires_at, redeemed_at, created_at")
+    .select("id, email, token, first_name, last_name, household_size, expires_at, redeemed_at, created_at")
     .order("created_at", { ascending: false })
     .returns<Invite[]>();
 
