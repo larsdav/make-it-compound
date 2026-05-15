@@ -64,7 +64,7 @@ export default function NotFound() {
               href="/free-budget-kit"
               className="text-brand-green text-sm hover:text-brand-gold transition-colors"
             >
-              Or grab the free Family Budget Starter Kit while you're here →
+              Or grab the free Family Budget Starter Kit while you&apos;re here →
             </Link>
           </p>
         </div>

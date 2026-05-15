@@ -218,7 +218,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
         {step === 4 && (
           <div className="text-center space-y-4">
             <div className="text-5xl mb-2">🎉</div>
-            <h2 className="text-2xl font-bold text-brand-black dark:text-white">You're all set!</h2>
+            <h2 className="text-2xl font-bold text-brand-black dark:text-white">You&apos;re all set!</h2>
             <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
               Your financial dashboard is ready. Start by reviewing your accounts and setting a monthly budget.
             </p>

@@ -76,7 +76,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
       const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
       if (e.key === "/" && !isTyping) {
         e.preventDefault();
-        (window as any).__txnSearchFocus?.();
+        (window as unknown as Record<string, unknown>).__txnSearchFocus?.();
       }
       if (e.key === "n" && !isTyping) {
         e.preventDefault();

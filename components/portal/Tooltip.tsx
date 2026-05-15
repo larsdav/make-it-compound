@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 
 interface Props {
@@ -14,9 +14,7 @@ export default function Tooltip({ content, children, side = "top" }: Props) {
   const [coords, setCoords] = useState({ top: 0, left: 0 });
   const anchorRef = useRef<HTMLSpanElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [mounted, setMounted] = useState(false);
-
-  useLayoutEffect(() => { setMounted(true); }, []);
+  const [mounted] = useState(() => typeof document !== "undefined");
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
 
   const computeCoords = useCallback(() => {

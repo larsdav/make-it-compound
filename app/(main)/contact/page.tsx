@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import PageHero from "@/components/layout/PageHero";
 import Accordion from "@/components/ui/Accordion";
 import Button from "@/components/ui/Button";

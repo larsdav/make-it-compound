@@ -183,9 +183,9 @@ export default function About() {
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <div className="w-10 h-1 bg-brand-gold rounded-full mx-auto mb-10" />
           <blockquote className="text-3xl lg:text-5xl font-bold text-white leading-tight tracking-tight">
-            "Make everyday dollars{" "}
+            &quot;Make everyday dollars{" "}
             <span className="text-brand-gold">compound</span>{" "}
-            into lasting wealth."
+            into lasting wealth.&quot;
           </blockquote>
           <div className="w-10 h-1 bg-brand-gold rounded-full mx-auto mt-10 mb-8" />
           <p className="text-white/70 text-lg max-w-xl mx-auto leading-relaxed">

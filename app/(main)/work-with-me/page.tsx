@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import PageHero from "@/components/layout/PageHero";
-import Card from "@/components/ui/Card";
 import SectionHeading from "@/components/ui/SectionHeading";
 import Button from "@/components/ui/Button";
 import TrackedLink from "@/components/ui/TrackedLink";
@@ -183,7 +182,7 @@ export default function WorkWithMe() {
 
                   <div className="mb-8 flex-1">
                     <p className="text-xs font-bold text-brand-black uppercase tracking-widest mb-3">
-                      What's included
+                      What&apos;s included
                     </p>
                     <ul className="space-y-2.5">
                       {includes.map((item) => (
@@ -355,7 +354,7 @@ export default function WorkWithMe() {
             One Conversation Can Change Everything
           </h2>
           <p className="text-slate-600 text-lg leading-relaxed mb-10">
-            Book a free 30-minute discovery call. We'll talk about where you are,
+            Book a free 30-minute discovery call. We&apos;ll talk about where you are,
             where you want to go, and what the right path forward looks like for
             your family. No pressure. No pitch.
           </p>

@@ -238,7 +238,7 @@ export default function Courses() {
             Not sure where to start?
           </p>
           <h2 className="text-3xl lg:text-4xl font-bold text-white leading-tight mb-4">
-            Let's Figure It Out Together
+            Let&apos;s Figure It Out Together
           </h2>
           <p className="text-white/75 text-lg leading-relaxed mb-8">
             Book a free 30-minute call and I&apos;ll point you to the right course
@@ -271,7 +271,7 @@ export default function Courses() {
                 key={name}
                 className="bg-white rounded-2xl shadow-sm p-7 border-l-4 border-brand-gold"
               >
-                <p className="text-slate-700 leading-relaxed mb-5 text-sm">"{quote}"</p>
+                <p className="text-slate-700 leading-relaxed mb-5 text-sm">&quot;{quote}&quot;</p>
                 <div>
                   <p className="font-bold text-brand-black text-sm">{name}</p>
                   <p className="text-slate-400 text-xs">{location}</p>
