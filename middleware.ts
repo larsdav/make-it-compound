@@ -15,11 +15,21 @@ import { createServerClient } from "@supabase/ssr";
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // If Supabase env vars are not configured yet, do nothing — let the build
-  // succeed and let public pages keep working.
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+  const isAppRoute = pathname.startsWith("/app");
+  const isAdminRoute = pathname.startsWith("/admin");
+
+  // If Supabase env vars are not configured, still protect /app and /admin
+  // so unauthenticated users can't slip through to portal pages in production.
   if (!supabaseUrl || !supabaseAnonKey) {
+    if (isAppRoute || isAdminRoute) {
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = "/auth/sign-in";
+      redirectUrl.searchParams.set("next", pathname);
+      return NextResponse.redirect(redirectUrl);
+    }
     return NextResponse.next();
   }
 
@@ -45,9 +55,6 @@ export async function middleware(request: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  const isAppRoute = pathname.startsWith("/app");
-  const isAdminRoute = pathname.startsWith("/admin");
 
   if (!isAppRoute && !isAdminRoute) {
     return response;

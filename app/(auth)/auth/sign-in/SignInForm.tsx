@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Turnstile } from "@marsidev/react-turnstile";
 import { createClient } from "@/lib/supabase/client";
 
@@ -16,7 +16,14 @@ export default function SignInForm({
   const [status, setStatus] = useState<Status>("idle");
   const [errorMsg, setErrorMsg] = useState(initialError ?? "");
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
-  const [captchaToken, setCaptchaToken] = useState<string | null>(siteKey ? null : "dev");
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+    // If no Turnstile key, immediately allow form submission
+    if (!siteKey) setCaptchaToken("dev");
+  }, [siteKey]);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -92,7 +99,7 @@ export default function SignInForm({
         </p>
       )}
 
-      {siteKey && (
+      {mounted && siteKey && (
         <Turnstile
           siteKey={siteKey}
           onSuccess={(token) => setCaptchaToken(token)}
