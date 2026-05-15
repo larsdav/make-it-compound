@@ -22,8 +22,8 @@ function fmtFull(cents: number) {
 function CustomTooltip({ active, payload, label }: any) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="bg-white border border-stone-200 rounded-xl shadow-lg px-4 py-3 text-sm">
-      <p className="font-semibold text-brand-black mb-1">{label}</p>
+    <div className="bg-white dark:bg-gray-800 border border-stone-200 dark:border-gray-700 rounded-xl shadow-lg px-4 py-3 text-sm">
+      <p className="font-semibold text-brand-black dark:text-white mb-1">{label}</p>
       {payload.map((p: any) => (
         <p key={p.name} style={{ color: p.color ?? p.fill ?? p.stroke }}>
           {p.name}: {fmtFull(p.value)}
@@ -43,8 +43,8 @@ export default function DashboardCharts({ netWorthHistory, cashFlow }: Props) {
 
       {/* Net worth over time */}
       {showNetWorth && (
-        <div className="bg-white rounded-2xl shadow-sm px-6 py-5">
-          <p className="font-semibold text-brand-black mb-4">Net worth over time</p>
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-5">
+          <p className="font-semibold text-brand-black dark:text-white mb-4">Net worth over time</p>
           <ResponsiveContainer width="100%" height={160}>
             <AreaChart data={netWorthHistory}>
               <defs>
@@ -68,8 +68,8 @@ export default function DashboardCharts({ netWorthHistory, cashFlow }: Props) {
       )}
 
       {/* Cash flow */}
-      <div className="bg-white rounded-2xl shadow-sm px-6 py-5">
-        <p className="font-semibold text-brand-black mb-4">Cash flow · Last 6 months</p>
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-5">
+        <p className="font-semibold text-brand-black dark:text-white mb-4">Cash flow · Last 6 months</p>
         <ResponsiveContainer width="100%" height={160}>
           <BarChart data={cashFlow} barGap={2} barCategoryGap="30%">
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f5f5f4" />

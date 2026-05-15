@@ -1,20 +1,24 @@
 "use client";
 
+import { useState } from "react";
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  LineChart, Line, Legend, Cell,
+  ComposedChart, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  LineChart, Line, Legend, Cell, ReferenceLine,
 } from "recharts";
 
-interface CashFlowRow { month: string; income: number; expense: number; net: number; }
-interface CategoryRow  { name: string; icon: string; color: string; total: number; }
-interface AvgCatRow    { name: string; icon: string; color: string; avg: number; }
+interface CashFlowRow    { month: string; income: number; expense: number; net: number; }
+interface CategoryRow    { name: string; icon: string; color: string; total: number; }
+interface AvgCatRow      { name: string; icon: string; color: string; avg: number; }
+interface SavingsRateRow { month: string; income: number; expense: number; savings: number; rate: number | null; }
 
 interface Props {
   cashFlow:       CashFlowRow[];
+  yoyCashFlow?:   CashFlowRow[];
   topCategories:  CategoryRow[];
   trendData:      Record<string, number | string>[];
   top5Cats:       CategoryRow[];
   avgCategories:  AvgCatRow[];
+  savingsRate:    SavingsRateRow[];
 }
 
 function fmt(cents: number) {
@@ -27,15 +31,13 @@ function fmtTick(cents: number) {
 }
 
 const BRAND_GREEN = "#085041";
-const BRAND_GOLD  = "#EF9F27";
-
 const LINE_COLORS = ["#085041", "#EF9F27", "#3b82f6", "#ec4899", "#8b5cf6"];
 
 function CustomTooltipCents({ active, payload, label }: any) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="bg-white border border-stone-200 rounded-xl shadow-lg px-4 py-3 text-sm">
-      <p className="font-semibold text-brand-black mb-1">{label}</p>
+    <div className="bg-white dark:bg-gray-800 border border-stone-200 dark:border-gray-700 rounded-xl shadow-lg px-4 py-3 text-sm">
+      <p className="font-semibold text-brand-black dark:text-white mb-1">{label}</p>
       {payload.map((p: any) => (
         <p key={p.name} style={{ color: p.color ?? p.fill }}>
           {p.name}: {fmt(p.value)}
@@ -45,17 +47,37 @@ function CustomTooltipCents({ active, payload, label }: any) {
   );
 }
 
-export default function SpendingCharts({ cashFlow, topCategories, trendData, top5Cats, avgCategories }: Props) {
-  const totalSpend  = topCategories.reduce((s, c) => s + c.total, 0);
+export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, trendData, top5Cats, avgCategories, savingsRate }: Props) {
+  const totalSpend = topCategories.reduce((s, c) => s + c.total, 0);
+  const [showYoY, setShowYoY] = useState(false);
+
+  // Merge YoY data into cashFlow rows for ComposedChart
+  const cashFlowWithYoY = cashFlow.map((m, i) => ({
+    ...m,
+    yoyExpense: yoyCashFlow?.[i]?.expense ?? null,
+    yoyIncome:  yoyCashFlow?.[i]?.income  ?? null,
+  }));
+
+  const hasYoyData = !!yoyCashFlow?.some(m => m.income > 0 || m.expense > 0);
 
   return (
     <div className="space-y-8">
 
       {/* ── Cash flow bar chart ── */}
-      <div className="bg-white rounded-2xl shadow-sm p-6">
-        <h2 className="text-sm font-bold text-slate-500 uppercase tracking-widest mb-5">Income vs. Expenses · Last 6 months</h2>
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+        <div className="flex items-center justify-between mb-5">
+          <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">Income vs. Expenses · Last 6 months</h2>
+          {hasYoyData && (
+            <button
+              onClick={() => setShowYoY(!showYoY)}
+              className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors ${showYoY ? "bg-brand-green/10 text-brand-green" : "bg-stone-100 dark:bg-gray-700 text-slate-500 dark:text-slate-400 hover:bg-stone-200 dark:hover:bg-gray-600"}`}
+            >
+              {showYoY ? "Hiding" : "vs."} last year
+            </button>
+          )}
+        </div>
         <ResponsiveContainer width="100%" height={240}>
-          <BarChart data={cashFlow} barGap={4} barCategoryGap="30%">
+          <ComposedChart data={cashFlowWithYoY} barGap={4} barCategoryGap="30%">
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f5f5f4" />
             <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
             <YAxis tickFormatter={fmtTick} tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} width={48} />
@@ -63,17 +85,19 @@ export default function SpendingCharts({ cashFlow, topCategories, trendData, top
             <Legend wrapperStyle={{ fontSize: 12 }} />
             <Bar dataKey="income"  name="Income"   fill={BRAND_GREEN} radius={[4, 4, 0, 0]} />
             <Bar dataKey="expense" name="Expenses" fill="#f87171"     radius={[4, 4, 0, 0]} />
-          </BarChart>
+            {showYoY && <Line dataKey="yoyExpense" name="Expenses (last yr)" stroke="#f87171" strokeWidth={1.5} strokeDasharray="5 3" dot={false} />}
+            {showYoY && <Line dataKey="yoyIncome"  name="Income (last yr)"   stroke={BRAND_GREEN} strokeWidth={1.5} strokeDasharray="5 3" dot={false} />}
+          </ComposedChart>
         </ResponsiveContainer>
       </div>
 
       {/* ── Top spending categories (this month) ── */}
-      <div className="bg-white rounded-2xl shadow-sm p-6">
-        <h2 className="text-sm font-bold text-slate-500 uppercase tracking-widest mb-5">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+        <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-5">
           Top spending categories · This month
         </h2>
         {topCategories.length === 0 ? (
-          <p className="text-sm text-slate-400 text-center py-8">No expense transactions this month.</p>
+          <p className="text-sm text-slate-400 dark:text-slate-500 text-center py-8">No expense transactions this month.</p>
         ) : (
           <div className="space-y-3">
             {topCategories.map(c => {
@@ -83,18 +107,15 @@ export default function SpendingCharts({ cashFlow, topCategories, trendData, top
                   <div className="flex items-center justify-between mb-1.5">
                     <div className="flex items-center gap-2">
                       <span className="text-base">{c.icon}</span>
-                      <span className="text-sm font-medium text-brand-black">{c.name}</span>
+                      <span className="text-sm font-medium text-brand-black dark:text-white">{c.name}</span>
                     </div>
                     <div className="flex items-center gap-3 text-sm">
-                      <span className="text-slate-400">{pct.toFixed(0)}%</span>
-                      <span className="font-semibold text-brand-black w-20 text-right">{fmt(c.total)}</span>
+                      <span className="text-slate-400 dark:text-slate-500">{pct.toFixed(0)}%</span>
+                      <span className="font-semibold text-brand-black dark:text-white w-20 text-right">{fmt(c.total)}</span>
                     </div>
                   </div>
-                  <div className="w-full bg-stone-100 rounded-full h-2">
-                    <div
-                      className="h-2 rounded-full transition-all"
-                      style={{ width: `${pct}%`, backgroundColor: c.color || BRAND_GREEN }}
-                    />
+                  <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2">
+                    <div className="h-2 rounded-full transition-all" style={{ width: `${pct}%`, backgroundColor: c.color || BRAND_GREEN }} />
                   </div>
                 </div>
               );
@@ -105,8 +126,8 @@ export default function SpendingCharts({ cashFlow, topCategories, trendData, top
 
       {/* ── Month-over-month trend (top 5 categories) ── */}
       {top5Cats.length > 0 && (
-        <div className="bg-white rounded-2xl shadow-sm p-6">
-          <h2 className="text-sm font-bold text-slate-500 uppercase tracking-widest mb-5">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+          <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-5">
             Spending trends · Top categories
           </h2>
           <ResponsiveContainer width="100%" height={240}>
@@ -117,37 +138,88 @@ export default function SpendingCharts({ cashFlow, topCategories, trendData, top
               <Tooltip content={<CustomTooltipCents />} />
               <Legend wrapperStyle={{ fontSize: 12 }} />
               {top5Cats.map((cat, i) => (
-                <Line
-                  key={cat.name}
-                  type="monotone"
-                  dataKey={cat.name}
-                  stroke={LINE_COLORS[i % LINE_COLORS.length]}
-                  strokeWidth={2}
-                  dot={{ r: 3 }}
-                  activeDot={{ r: 5 }}
-                />
+                <Line key={cat.name} type="monotone" dataKey={cat.name}
+                  stroke={LINE_COLORS[i % LINE_COLORS.length]} strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
               ))}
             </LineChart>
           </ResponsiveContainer>
         </div>
       )}
 
+      {/* ── Savings rate by month ── */}
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+        <div className="flex items-start justify-between mb-5">
+          <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">Savings rate · Last 6 months</h2>
+          <div className="text-right">
+            {savingsRate.length > 0 && savingsRate[savingsRate.length - 1].rate !== null && (
+              <>
+                <p className={`text-2xl font-bold ${(savingsRate[savingsRate.length - 1].rate ?? 0) >= 0 ? "text-brand-green" : "text-rose-600"}`}>
+                  {savingsRate[savingsRate.length - 1].rate}%
+                </p>
+                <p className="text-xs text-slate-400 dark:text-slate-500">this month</p>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-3 mb-5">
+          {savingsRate.map(m => (
+            <div key={m.month} className="flex flex-col items-center bg-stone-50 dark:bg-gray-800 rounded-xl px-4 py-2.5 min-w-16">
+              <p className="text-xs text-slate-400 dark:text-slate-500 mb-1">{m.month}</p>
+              <p className={`text-sm font-bold ${
+                m.rate === null ? "text-slate-300 dark:text-slate-600" :
+                m.rate >= 20 ? "text-brand-green" :
+                m.rate >= 0 ? "text-amber-500" : "text-rose-600"
+              }`}>
+                {m.rate === null ? "—" : `${m.rate}%`}
+              </p>
+              <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
+                {m.rate === null ? "no income" : m.rate >= 20 ? "great" : m.rate >= 10 ? "good" : m.rate >= 0 ? "low" : "negative"}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        {savingsRate.some(m => m.rate !== null) ? (
+          <ResponsiveContainer width="100%" height={200}>
+            <LineChart data={savingsRate} margin={{ top: 5, right: 5, bottom: 0, left: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f5f5f4" />
+              <XAxis dataKey="month" tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
+              <YAxis tickFormatter={v => `${v}%`} tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} width={40} />
+              <ReferenceLine y={0} stroke="#e2e8f0" strokeDasharray="4 4" />
+              <ReferenceLine y={20} stroke="#085041" strokeDasharray="3 3" strokeOpacity={0.3} label={{ value: "20% target", position: "insideTopRight", fontSize: 10, fill: "#085041" }} />
+              <Tooltip
+                formatter={(val) => [`${val}%`, "Savings rate"]}
+                labelStyle={{ fontWeight: 600, color: "#1a1a18" }}
+                contentStyle={{ borderRadius: 12, border: "1px solid #e7e5e4", fontSize: 13 }}
+              />
+              <Line type="monotone" dataKey="rate" name="Savings rate"
+                stroke={BRAND_GREEN} strokeWidth={2.5}
+                dot={{ r: 4, fill: BRAND_GREEN }} activeDot={{ r: 6 }} connectNulls={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        ) : (
+          <p className="text-sm text-slate-400 dark:text-slate-500 text-center py-8">No income data yet to compute savings rate.</p>
+        )}
+
+        <p className="text-xs text-slate-400 dark:text-slate-500 mt-3">
+          Savings rate = (income − expenses) ÷ income. A rate of 20%+ is generally considered healthy.
+        </p>
+      </div>
+
       {/* ── Average monthly spend per category ── */}
-      <div className="bg-white rounded-2xl shadow-sm p-6">
-        <h2 className="text-sm font-bold text-slate-500 uppercase tracking-widest mb-5">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+        <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-5">
           Average monthly spend · Last 6 months
         </h2>
         {avgCategories.length === 0 ? (
-          <p className="text-sm text-slate-400 text-center py-8">Not enough data yet.</p>
+          <p className="text-sm text-slate-400 dark:text-slate-500 text-center py-8">Not enough data yet.</p>
         ) : (
           <ResponsiveContainer width="100%" height={280}>
             <BarChart data={avgCategories} layout="vertical" barCategoryGap="25%">
               <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f5f5f4" />
               <XAxis type="number" tickFormatter={fmtTick} tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-              <YAxis
-                type="category" dataKey="name" width={100}
-                tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false}
-              />
+              <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} />
               <Tooltip content={<CustomTooltipCents />} />
               <Bar dataKey="avg" name="Avg/month" radius={[0, 4, 4, 0]}>
                 {avgCategories.map((c, i) => (

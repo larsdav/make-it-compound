@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { upsertBudgets, deleteBudget, copyLastMonthBudget } from "@/app/(app)/actions";
+import { toast } from "sonner";
+import { upsertBudgets, deleteBudget, copyLastMonthBudget, toggleBudgetRollover } from "@/app/(app)/actions";
 
 type BudgetRow = {
   id: string;
   amount_cents: number;
   category_id: string;
+  rollover: boolean;
   categories: { id: string; name: string; icon: string; color: string; is_income: boolean } | null;
 };
 
@@ -24,6 +26,7 @@ interface Props {
   incomeBudgets: BudgetRow[];
   allCategories: Category[];
   spendByCat: Record<string, number>;
+  prevSpendByCat: Record<string, number>;
   incomeByCat: Record<string, number>;
   totalBudgeted: number;
   totalSpent: number;
@@ -47,7 +50,7 @@ const GROUPS: { label: string; names: string[] }[] = [
   { label: "Other",          names: [] },
 ];
 
-export default function BudgetEditor({ budgets, incomeBudgets, allCategories, spendByCat, incomeByCat, totalBudgeted, totalSpent, month, monthStart }: Props) {
+export default function BudgetEditor({ budgets, incomeBudgets, allCategories, spendByCat, prevSpendByCat, incomeByCat, totalBudgeted, totalSpent, month, monthStart }: Props) {
   const router = useRouter();
   const [editMode, setEditMode] = useState(false);
   const [amounts, setAmounts] = useState<Record<string, string>>(
@@ -87,7 +90,8 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
       }));
     const result = await upsertBudgets([...expenseItems, ...incomeItems]);
     setSaving(false);
-    if (result.error) { setError(result.error); return; }
+    if (result.error) { toast.error(result.error); setError(result.error); return; }
+    toast.success("Budget saved");
     setEditMode(false);
     router.refresh();
   }
@@ -101,7 +105,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
       amount_cents: Math.round(parseFloat(addIncomeAmount) * 100),
     }]);
     setSaving(false);
-    if (result.error) { setError(result.error); return; }
+    if (result.error) { toast.error(result.error); setError(result.error); return; }
     setAddIncomeCatId(""); setAddIncomeAmount("");
     router.refresh();
   }
@@ -115,14 +119,21 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
       amount_cents: Math.round(parseFloat(addAmount) * 100),
     }]);
     setSaving(false);
-    if (result.error) { setError(result.error); return; }
+    if (result.error) { toast.error(result.error); setError(result.error); return; }
     setAddCatId(""); setAddAmount("");
     router.refresh();
   }
 
   async function handleDelete(id: string) {
     const result = await deleteBudget(id);
-    if (result.error) { setError(result.error); return; }
+    if (result.error) { toast.error(result.error); setError(result.error); return; }
+    router.refresh();
+  }
+
+  async function handleToggleRollover(id: string, current: boolean) {
+    const result = await toggleBudgetRollover(id, !current);
+    if (result?.error) { toast.error(result.error); return; }
+    toast.success(current ? "Rollover disabled" : "Rollover enabled");
     router.refresh();
   }
 
@@ -146,17 +157,17 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
 
       {/* 1. Income section */}
       {(incomeBudgets.length > 0 || unbudgetedIncomeCats.length > 0) && (
-        <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
-          <div className="flex items-center justify-between px-6 py-3.5 bg-emerald-50 border-b border-emerald-100">
-            <p className="text-xs font-bold text-emerald-700 uppercase tracking-widest">Income</p>
-            <div className="flex items-center gap-3 text-xs text-slate-500">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+          <div className="flex items-center justify-between px-6 py-3.5 bg-emerald-50 dark:bg-emerald-950/30 border-b border-emerald-100 dark:border-emerald-900/40">
+            <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-widest">Income</p>
+            <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
               <span className="font-semibold text-brand-green">
                 {fmt(Object.values(incomeByCat).reduce((s, v) => s + v, 0))}
               </span>
               <span>of {fmt(incomeBudgets.reduce((s, b) => s + b.amount_cents, 0))} expected</span>
             </div>
           </div>
-          <div className="divide-y divide-stone-50">
+          <div className="divide-y divide-stone-50 dark:divide-gray-800">
             {incomeBudgets.map(b => {
               const cat = b.categories!;
               const received = incomeByCat[b.category_id] ?? 0;
@@ -169,11 +180,11 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-2.5">
                       <span className="text-lg w-6 text-center">{cat.icon}</span>
-                      <span className="text-sm font-medium text-brand-black">{cat.name}</span>
+                      <span className="text-sm font-medium text-brand-black dark:text-white">{cat.name}</span>
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-semibold text-brand-green">{fmt(received)}</span>
-                      <span className="text-slate-300 text-sm">/</span>
+                      <span className="text-slate-300 dark:text-slate-600 text-sm">/</span>
                       {editMode ? (
                         <div className="relative w-28">
                           <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs">$</span>
@@ -181,14 +192,14 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                             type="number" min="0" step="1"
                             value={incomeAmounts[b.category_id] ?? ""}
                             onChange={e => setIncomeAmounts(p => ({ ...p, [b.category_id]: e.target.value }))}
-                            className="w-full pl-5 pr-2 py-1 text-sm text-right border border-stone-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-green"
+                            className="w-full pl-5 pr-2 py-1 text-sm text-right border border-stone-200 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-green dark:bg-gray-800 dark:text-white"
                           />
                         </div>
                       ) : (
-                        <span className="text-slate-500 text-sm">{fmt(b.amount_cents)}</span>
+                        <span className="text-slate-500 dark:text-slate-400 text-sm">{fmt(b.amount_cents)}</span>
                       )}
                       {editMode && (
-                        <button onClick={() => handleDelete(b.id)} className="p-1 text-slate-300 hover:text-rose-500 transition-colors rounded">
+                        <button onClick={() => handleDelete(b.id)} className="p-1 text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors rounded">
                           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                           </svg>
@@ -197,7 +208,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                     </div>
                   </div>
                   {!editMode && (
-                    <div className="w-full bg-stone-100 rounded-full h-1.5">
+                    <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-1.5">
                       <div className="h-1.5 rounded-full bg-brand-green transition-all" style={{ width: `${pct}%` }} />
                     </div>
                   )}
@@ -205,11 +216,11 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
               );
             })}
             {unbudgetedIncomeCats.length > 0 && (
-              <div className="px-6 py-4 border-t border-stone-50">
+              <div className="px-6 py-4 border-t border-stone-50 dark:border-gray-800">
                 <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
                   <div className="flex-1">
                     <select value={addIncomeCatId} onChange={e => setAddIncomeCatId(e.target.value)}
-                      className="w-full px-3 py-2 border border-stone-200 rounded-xl text-sm bg-white text-brand-black focus:outline-none focus:ring-2 focus:ring-brand-green">
+                      className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green">
                       <option value="">Add income category…</option>
                       {unbudgetedIncomeCats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
                     </select>
@@ -219,7 +230,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
                       <input type="number" min="0" step="1" placeholder="0" value={addIncomeAmount}
                         onChange={e => setAddIncomeAmount(e.target.value)}
-                        className="w-full pl-7 pr-3 py-2 border border-stone-200 rounded-xl text-sm text-brand-black focus:outline-none focus:ring-2 focus:ring-brand-green" />
+                        className="w-full pl-7 pr-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green" />
                     </div>
                     <button onClick={handleAddIncomeRow} disabled={!addIncomeCatId || !addIncomeAmount || saving}
                       className="px-4 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-40">Add</button>
@@ -232,14 +243,14 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
       )}
 
       {/* 2. Overall remaining bar */}
-      <div className="bg-white rounded-2xl shadow-sm px-6 py-4">
-        <div className="flex justify-between text-xs text-slate-500 mb-2">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-4">
+        <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mb-2">
           <span>{fmt(totalSpent)} of {fmt(totalBudgeted)} spent</span>
           <span className={remaining < 0 ? "text-rose-600 font-semibold" : ""}>
             {remaining < 0 ? `${fmt(Math.abs(remaining))} over budget` : `${fmt(remaining)} remaining`}
           </span>
         </div>
-        <div className="w-full bg-stone-100 rounded-full h-2.5">
+        <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2.5">
           <div
             className={`h-2.5 rounded-full ${totalSpent > totalBudgeted ? "bg-rose-500" : "bg-brand-green"}`}
             style={{ width: `${totalBudgeted > 0 ? Math.min((totalSpent / totalBudgeted) * 100, 100) : 0}%` }}
@@ -249,12 +260,12 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
 
       {/* 3. Add category to budget */}
       {unbudgetedCats.length > 0 && (
-        <div className="bg-white rounded-2xl shadow-sm px-6 py-4">
-          <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3">Add category to budget</p>
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-4">
+          <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3">Add category to budget</p>
           <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
             <div className="flex-1">
               <select value={addCatId} onChange={e => setAddCatId(e.target.value)}
-                className="w-full px-3 py-2 border border-stone-200 rounded-xl text-sm bg-white text-brand-black focus:outline-none focus:ring-2 focus:ring-brand-green">
+                className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green">
                 <option value="">Select a category…</option>
                 {unbudgetedCats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
               </select>
@@ -264,7 +275,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
                 <input type="number" min="0" step="1" placeholder="0" value={addAmount}
                   onChange={e => setAddAmount(e.target.value)}
-                  className="w-full pl-7 pr-3 py-2 border border-stone-200 rounded-xl text-sm text-brand-black focus:outline-none focus:ring-2 focus:ring-brand-green" />
+                  className="w-full pl-7 pr-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green" />
               </div>
               <button onClick={handleAddRow} disabled={!addCatId || !addAmount || saving}
                 className="px-4 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-40">Add</button>
@@ -281,11 +292,11 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
               setSaving(true); setError("");
               const result = await copyLastMonthBudget(monthStart);
               setSaving(false);
-              if (result.error) setError(result.error);
-              else router.refresh();
+              if (result.error) { toast.error(result.error); setError(result.error); }
+              else { toast.success("Last month's budget copied"); router.refresh(); }
             }}
             disabled={saving}
-            className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-slate-500 border border-stone-200 rounded-xl hover:bg-stone-50 transition-colors disabled:opacity-50"
+            className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-slate-500 dark:text-slate-400 border border-stone-200 dark:border-gray-700 rounded-xl hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
@@ -296,7 +307,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
         {editMode ? (
           <>
             <button onClick={() => { setEditMode(false); setAmounts(Object.fromEntries(budgets.map(b => [b.category_id, (b.amount_cents / 100).toFixed(2)]))); setIncomeAmounts(Object.fromEntries(incomeBudgets.map(b => [b.category_id, (b.amount_cents / 100).toFixed(2)]))); }}
-              className="px-4 py-2 text-sm text-slate-500 hover:text-brand-black rounded-xl hover:bg-stone-100 transition-colors">
+              className="px-4 py-2 text-sm text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors">
               Cancel
             </button>
             <button onClick={handleSave} disabled={saving}
@@ -320,62 +331,92 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
         const groupBudgeted = group.rows.reduce((s, b) => s + b.amount_cents, 0);
         const groupSpent    = group.rows.reduce((s, b) => s + (spendByCat[b.category_id] ?? 0), 0);
         return (
-          <div key={group.label} className="bg-white rounded-2xl shadow-sm overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-3.5 bg-stone-50 border-b border-stone-100">
-              <p className="text-xs font-bold text-slate-500 uppercase tracking-widest">{group.label}</p>
-              <div className="flex items-center gap-3 text-xs text-slate-500">
-                <span className="font-semibold text-brand-black">{fmt(groupSpent)}</span>
+          <div key={group.label} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-3.5 bg-stone-50 dark:bg-gray-800 border-b border-stone-100 dark:border-gray-700">
+              <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">{group.label}</p>
+              <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+                <span className="font-semibold text-brand-black dark:text-white">{fmt(groupSpent)}</span>
                 <span>of {fmt(groupBudgeted)}</span>
               </div>
             </div>
-            <div className="divide-y divide-stone-50">
+            <div className="divide-y divide-stone-50 dark:divide-gray-800">
               {group.rows.map((b) => {
                 const cat   = b.categories!;
                 const spent = spendByCat[b.category_id] ?? 0;
                 const budgetAmt = editMode
                   ? Math.round(parseFloat(amounts[b.category_id] || "0") * 100)
                   : b.amount_cents;
-                const left  = budgetAmt - spent;
-                const over  = spent > budgetAmt;
-                const pct   = budgetAmt > 0 ? Math.min((spent / budgetAmt) * 100, 100) : 0;
+                const left      = budgetAmt - spent;
+                const over      = spent > budgetAmt;
+                const pct       = budgetAmt > 0 ? Math.min((spent / budgetAmt) * 100, 100) : 0;
+                const prevSpent = prevSpendByCat[b.category_id];
+                const delta     = prevSpent !== undefined ? spent - prevSpent : null;
                 return (
                   <div key={b.id} className="px-6 py-4">
                     <div className="flex items-center justify-between mb-2">
                       <div className="flex items-center gap-2.5">
                         <span className="text-lg w-6 text-center">{cat.icon}</span>
-                        <span className="text-sm font-medium text-brand-black">{cat.name}</span>
+                        <span className="text-sm font-medium text-brand-black dark:text-white">{cat.name}</span>
+                        {!editMode && b.rollover && (
+                          <span className="text-xs font-medium text-brand-green bg-brand-green/10 px-1.5 py-0.5 rounded-md">↻</span>
+                        )}
                       </div>
                       <div className="flex items-center gap-2">
-                        <span className={`text-sm font-semibold ${over ? "text-rose-600" : "text-brand-black"}`}>{fmt(spent)}</span>
-                        <span className="text-slate-300 text-sm">/</span>
+                        <span className={`text-sm font-semibold ${over ? "text-rose-600" : "text-brand-black dark:text-white"}`}>{fmt(spent)}</span>
+                        <span className="text-slate-300 dark:text-slate-600 text-sm">/</span>
                         {editMode ? (
                           <div className="relative w-28">
                             <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs">$</span>
                             <input type="number" min="0" step="1"
                               value={amounts[b.category_id] ?? ""}
                               onChange={e => setAmounts(p => ({ ...p, [b.category_id]: e.target.value }))}
-                              className="w-full pl-5 pr-2 py-1 text-sm text-right border border-stone-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-green" />
+                              className="w-full pl-5 pr-2 py-1 text-sm text-right border border-stone-200 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-green dark:bg-gray-800 dark:text-white" />
                           </div>
                         ) : (
-                          <span className="text-slate-500 text-sm">{fmt(b.amount_cents)}</span>
+                          <span className="text-slate-500 dark:text-slate-400 text-sm">{fmt(b.amount_cents)}</span>
                         )}
                         {editMode && (
-                          <button onClick={() => handleDelete(b.id)} className="p-1 text-slate-300 hover:text-rose-500 transition-colors rounded" title="Remove">
-                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                            </svg>
-                          </button>
+                          <>
+                            <button
+                              onClick={() => handleToggleRollover(b.id, b.rollover)}
+                              title={b.rollover ? "Rollover on — click to disable" : "Rollover off — click to enable"}
+                              className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md text-xs font-medium transition-colors ${
+                                b.rollover
+                                  ? "bg-brand-green/10 text-brand-green border border-brand-green/30"
+                                  : "text-slate-300 dark:text-slate-600 hover:text-slate-500 dark:hover:text-slate-400"
+                              }`}
+                            >
+                              <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                              </svg>
+                              {b.rollover ? "Rollover" : ""}
+                            </button>
+                            <button onClick={() => handleDelete(b.id)} className="p-1 text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors rounded" title="Remove">
+                              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                              </svg>
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
                     {!editMode && (
                       <>
-                        <div className="w-full bg-stone-100 rounded-full h-1.5">
+                        <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-1.5">
                           <div className={`h-1.5 rounded-full transition-all ${over ? "bg-rose-500" : "bg-brand-green"}`} style={{ width: `${pct}%` }} />
                         </div>
-                        <p className={`text-xs mt-1.5 ${over ? "text-rose-500 font-medium" : "text-slate-400"}`}>
-                          {over ? `${fmt(Math.abs(left))} over` : `${fmt(left)} left`}
-                        </p>
+                        <div className="flex items-center justify-between mt-1.5">
+                          <p className={`text-xs ${over ? "text-rose-500 font-medium" : "text-slate-400 dark:text-slate-500"}`}>
+                            {over ? `${fmt(Math.abs(left))} over` : `${fmt(left)} left`}
+                          </p>
+                          {delta !== null && (
+                            <p className={`text-xs ${delta === 0 ? "text-slate-400 dark:text-slate-500" : delta > 0 ? "text-rose-400" : "text-emerald-500"}`}>
+                              {delta === 0
+                                ? "same as last mo"
+                                : `${delta > 0 ? "+" : ""}${fmt(Math.abs(delta))} vs last mo`}
+                            </p>
+                          )}
+                        </div>
                       </>
                     )}
                   </div>

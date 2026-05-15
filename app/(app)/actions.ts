@@ -458,3 +458,456 @@ export async function archiveCategory(id: string, archive: boolean) {
   revalidatePath("/app/transactions");
   return {};
 }
+
+// ── Transactions (manual entry + bulk) ───────────────────────────────────────
+
+export type TransactionInput = {
+  date: string;
+  name: string;
+  amount: string;
+  category_id: string;
+  account_id: string;
+  notes: string;
+  is_income: boolean;
+};
+
+const transactionInputSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  name: z.string().min(1).max(200),
+  amount: z.string().regex(/^\d*\.?\d{0,2}$/),
+  category_id: z.string(),
+  account_id: z.string(),
+  notes: z.string().max(500),
+  is_income: z.boolean(),
+});
+
+export async function createTransaction(input: TransactionInput) {
+  if (!transactionInputSchema.safeParse(input).success) return { error: "Invalid input" };
+  const { supabase, user } = await getUser();
+
+  // Positive amount_cents = expense, negative = income (Plaid convention)
+  const amountCents = Math.round(parseFloat(input.amount || "0") * 100);
+  const finalAmount = input.is_income ? -amountCents : amountCents;
+
+  const { error } = await supabase.from("transactions").insert({
+    user_id: user.id,
+    date: input.date,
+    name: input.name,
+    merchant_name: input.name,
+    amount_cents: finalAmount,
+    category_id: input.category_id || null,
+    account_id: input.account_id || null,
+    notes: input.notes || null,
+    pending: false,
+    is_manual: true,
+  });
+
+  if (error) return { error: error.message };
+  revalidatePath("/app/transactions");
+  revalidatePath("/app/budget");
+  revalidatePath("/app");
+  return {};
+}
+
+export async function deleteTransaction(id: string) {
+  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  const { supabase, user } = await getUser();
+
+  const { error } = await supabase
+    .from("transactions")
+    .delete()
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .eq("is_manual", true); // safety: only allow deleting manually-created transactions
+
+  if (error) return { error: error.message };
+  revalidatePath("/app/transactions");
+  revalidatePath("/app/budget");
+  revalidatePath("/app");
+  return {};
+}
+
+export async function bulkUpdateTransactionCategory(ids: string[], category_id: string | null) {
+  if (!z.array(z.string().uuid()).min(1).safeParse(ids).success) return { error: "Invalid ids" };
+  if (category_id !== null && !z.string().uuid().safeParse(category_id).success) return { error: "Invalid category" };
+  const { supabase, user } = await getUser();
+
+  const { error } = await supabase
+    .from("transactions")
+    .update({ category_id })
+    .in("id", ids)
+    .eq("user_id", user.id);
+
+  if (error) return { error: error.message };
+  revalidatePath("/app/transactions");
+  revalidatePath("/app/budget");
+  revalidatePath("/app");
+  return {};
+}
+
+// ── Coaching Notes (admin only) ───────────────────────────────────────────────
+
+export async function updateCoachingNotes(clientId: string, notes: string) {
+  if (!z.string().uuid().safeParse(clientId).success) return { error: "Invalid id" };
+  if (!z.string().max(10000).safeParse(notes).success) return { error: "Notes too long" };
+
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/auth/sign-in");
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .single();
+
+  if (profile?.role !== "admin") return { error: "Unauthorized" };
+
+  const { error } = await supabase
+    .from("profiles")
+    .update({ coaching_notes: notes || null })
+    .eq("id", clientId);
+
+  if (error) return { error: error.message };
+  revalidatePath(`/admin/clients/${clientId}`);
+  return {};
+}
+
+// ── Summary Email ─────────────────────────────────────────────────────────────
+
+export async function sendSummaryEmail(clientId: string) {
+  if (!z.string().uuid().safeParse(clientId).success) return { error: "Invalid id" };
+
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/auth/sign-in");
+
+  const { data: adminProfile } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .single();
+  if (adminProfile?.role !== "admin") return { error: "Unauthorized" };
+
+  const resendKey = process.env.RESEND_API_KEY;
+  if (!resendKey) return { error: "Email service not configured (RESEND_API_KEY missing)" };
+
+  const now = new Date();
+  const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split("T")[0];
+  const monthLabel = now.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+
+  const [
+    { data: clientProfile },
+    { data: accounts },
+    { data: spendTxns },
+    { data: incomeTxns },
+    { data: budgets },
+    { data: goals },
+  ] = await Promise.all([
+    supabase.from("profiles").select("full_name").eq("id", clientId).single(),
+    supabase.from("accounts").select("type, current_balance_cents").eq("user_id", clientId),
+    supabase.from("transactions").select("amount_cents, category_id, categories(name)").eq("user_id", clientId).gte("date", monthStart).lte("date", monthEnd).gt("amount_cents", 0),
+    supabase.from("transactions").select("amount_cents").eq("user_id", clientId).gte("date", monthStart).lte("date", monthEnd).lt("amount_cents", 0),
+    supabase.from("budgets").select("amount_cents").eq("user_id", clientId).eq("month", monthStart),
+    supabase.from("goals").select("name, target_amount_cents, current_amount_cents").eq("user_id", clientId).eq("status", "active").limit(3),
+  ]);
+
+  const { data: clientUser } = await supabase.auth.admin.getUserById(clientId).catch(() => ({ data: null }));
+  const clientEmail = (clientUser as any)?.user?.email;
+  if (!clientEmail) return { error: "Could not find client email" };
+
+  const fmt = (c: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(c / 100);
+
+  const totalAssets = (accounts ?? []).filter(a => a.type === "depository" || a.type === "investment").reduce((s, a) => s + a.current_balance_cents, 0);
+  const totalDebt = (accounts ?? []).filter(a => a.type === "credit" || a.type === "loan").reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
+  const netWorth = totalAssets - totalDebt;
+  const totalSpent = (spendTxns ?? []).reduce((s, t) => s + t.amount_cents, 0);
+  const totalIncome = (incomeTxns ?? []).reduce((s, t) => s + Math.abs(t.amount_cents), 0);
+  const totalBudgeted = (budgets ?? []).reduce((s, b) => s + b.amount_cents, 0);
+
+  // Top 3 spending categories
+  const catSpend: Record<string, { name: string; total: number }> = {};
+  for (const t of spendTxns ?? []) {
+    const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string } | null | undefined;
+    if (!cat || !t.category_id) continue;
+    catSpend[t.category_id] = { name: cat.name, total: (catSpend[t.category_id]?.total ?? 0) + t.amount_cents };
+  }
+  const topCats = Object.values(catSpend).sort((a, b) => b.total - a.total).slice(0, 3);
+
+  const firstName = clientProfile?.full_name?.split(" ")[0] ?? "there";
+  const budgetStatus = totalBudgeted > 0
+    ? totalSpent <= totalBudgeted
+      ? `✅ On track — ${fmt(totalBudgeted - totalSpent)} remaining of your ${fmt(totalBudgeted)} budget.`
+      : `⚠️ Over budget by ${fmt(totalSpent - totalBudgeted)} this month.`
+    : "No budget set for this month.";
+
+  const html = `<!DOCTYPE html>
+<html>
+<body style="font-family: -apple-system, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #1a1a18;">
+  <div style="background: #085041; border-radius: 16px; padding: 28px; margin-bottom: 24px; color: white;">
+    <p style="margin: 0 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.1em; color: rgba(255,255,255,0.6);">Make It Compound · ${monthLabel}</p>
+    <p style="margin: 0 0 8px; font-size: 14px; color: rgba(255,255,255,0.8);">Hi ${firstName},</p>
+    <h1 style="margin: 0; font-size: 28px; font-weight: 700;">Net Worth: ${fmt(netWorth)}</h1>
+    <div style="display: flex; gap: 24px; margin-top: 16px; font-size: 13px;">
+      <span style="color: rgba(255,255,255,0.7);">Assets: <strong style="color:white">${fmt(totalAssets)}</strong></span>
+      <span style="color: rgba(255,255,255,0.7);">Debt: <strong style="color:white">${fmt(totalDebt)}</strong></span>
+    </div>
+  </div>
+
+  <div style="background: #f9f8f4; border-radius: 12px; padding: 20px; margin-bottom: 16px;">
+    <p style="margin: 0 0 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #6b7280;">Budget · ${monthLabel}</p>
+    <p style="margin: 0 0 8px; font-size: 14px;">${budgetStatus}</p>
+    <p style="margin: 0; font-size: 13px; color: #6b7280;">Income received: <strong style="color: #085041">${fmt(totalIncome)}</strong> · Spent: <strong>${fmt(totalSpent)}</strong></p>
+  </div>
+
+  ${topCats.length > 0 ? `
+  <div style="background: #f9f8f4; border-radius: 12px; padding: 20px; margin-bottom: 16px;">
+    <p style="margin: 0 0 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #6b7280;">Top spending</p>
+    ${topCats.map(c => `<p style="margin: 0 0 6px; font-size: 14px; display: flex; justify-content: space-between;"><span>${c.name}</span><strong>${fmt(c.total)}</strong></p>`).join("")}
+  </div>` : ""}
+
+  ${(goals ?? []).length > 0 ? `
+  <div style="background: #f9f8f4; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
+    <p style="margin: 0 0 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #6b7280;">Goals</p>
+    ${(goals ?? []).map(g => {
+      const pct = g.target_amount_cents > 0 ? Math.min(Math.round((g.current_amount_cents / g.target_amount_cents) * 100), 100) : 0;
+      return `<p style="margin: 0 0 6px; font-size: 14px;">${g.name}: <strong>${fmt(g.current_amount_cents)}</strong> / ${fmt(g.target_amount_cents)} <span style="color: #6b7280">(${pct}%)</span></p>`;
+    }).join("")}
+  </div>` : ""}
+
+  <div style="text-align: center; margin-top: 24px;">
+    <a href="${process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com"}/app" style="background: #085041; color: white; text-decoration: none; padding: 12px 28px; border-radius: 12px; font-weight: 600; font-size: 14px; display: inline-block;">View your portal →</a>
+  </div>
+  <p style="text-align: center; font-size: 11px; color: #9ca3af; margin-top: 20px;">Make It Compound · Financial Coaching</p>
+</body>
+</html>`;
+
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${resendKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: "Make It Compound <noreply@makeitcompound.com>",
+      to: [clientEmail],
+      subject: `Your ${monthLabel} financial summary`,
+      html,
+    }),
+  });
+
+  if (!response.ok) {
+    const err = await response.text();
+    return { error: `Email send failed: ${err}` };
+  }
+
+  await supabase.from("audit_log").insert({
+    actor_id: user.id,
+    action: "admin_send_summary_email",
+    target_user_id: clientId,
+    metadata: { month: monthLabel },
+  });
+
+  return {};
+}
+
+// ── Category Rules ────────────────────────────────────────────────────────────
+
+export type RuleInput = {
+  pattern: string;
+  match_type: string;
+  category_id: string;
+};
+
+const ruleSchema = z.object({
+  pattern: z.string().min(1).max(200),
+  match_type: z.enum(["contains", "startsWith", "exact"]),
+  category_id: z.string().uuid(),
+});
+
+export async function createCategoryRule(input: RuleInput) {
+  if (!ruleSchema.safeParse(input).success) return { error: "Invalid input" };
+  const { supabase, user } = await getUser();
+
+  const { error } = await supabase.from("category_rules").insert({
+    user_id: user.id,
+    pattern: input.pattern,
+    match_type: input.match_type,
+    category_id: input.category_id,
+  });
+
+  if (error) return { error: error.message };
+  revalidatePath("/app/settings/rules");
+  return {};
+}
+
+export async function deleteCategoryRule(id: string) {
+  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  const { supabase, user } = await getUser();
+
+  const { error } = await supabase.from("category_rules").delete().eq("id", id).eq("user_id", user.id);
+  if (error) return { error: error.message };
+  revalidatePath("/app/settings/rules");
+  return {};
+}
+
+export async function applyCategorizationRules() {
+  const { supabase, user } = await getUser();
+
+  const [{ data: rules }, { data: uncategorized }] = await Promise.all([
+    supabase.from("category_rules").select("*").eq("user_id", user.id),
+    supabase.from("transactions")
+      .select("id, name, merchant_name")
+      .eq("user_id", user.id)
+      .is("category_id", null),
+  ]);
+
+  if (!rules?.length || !uncategorized?.length) return { applied: 0 };
+
+  const updates: { id: string; category_id: string }[] = [];
+  for (const txn of uncategorized) {
+    const label = (txn.merchant_name || txn.name || "").toLowerCase();
+    for (const rule of rules) {
+      const pattern = rule.pattern.toLowerCase();
+      const matches =
+        rule.match_type === "exact" ? label === pattern :
+        rule.match_type === "startsWith" ? label.startsWith(pattern) :
+        label.includes(pattern);
+      if (matches) {
+        updates.push({ id: txn.id, category_id: rule.category_id });
+        break;
+      }
+    }
+  }
+
+  for (const u of updates) {
+    await supabase.from("transactions").update({ category_id: u.category_id }).eq("id", u.id).eq("user_id", user.id);
+  }
+
+  if (updates.length > 0) {
+    revalidatePath("/app/transactions");
+    revalidatePath("/app/budget");
+    revalidatePath("/app");
+  }
+  return { applied: updates.length };
+}
+
+// ── Budget Rollover ───────────────────────────────────────────────────────────
+
+export async function toggleBudgetRollover(budgetId: string, rollover: boolean) {
+  if (!z.string().uuid().safeParse(budgetId).success) return { error: "Invalid id" };
+  const { supabase, user } = await getUser();
+
+  const { error } = await supabase.from("budgets")
+    .update({ rollover })
+    .eq("id", budgetId).eq("user_id", user.id);
+
+  if (error) return { error: error.message };
+  revalidatePath("/app/budget");
+  return {};
+}
+
+// ── Split Transactions ────────────────────────────────────────────────────────
+
+export type SplitInput = { category_id: string | null; amount: string; note: string };
+
+const splitSchema = z.object({
+  category_id: z.string().uuid().nullable(),
+  amount: z.string().regex(/^\d*\.?\d{0,2}$/),
+  note: z.string().max(200),
+});
+
+export async function splitTransaction(transactionId: string, splits: SplitInput[]) {
+  if (!z.string().uuid().safeParse(transactionId).success) return { error: "Invalid id" };
+  if (!z.array(splitSchema).min(2).safeParse(splits).success) return { error: "Invalid splits" };
+
+  const { supabase, user } = await getUser();
+
+  // Verify the transaction belongs to this user
+  const { data: txn } = await supabase
+    .from("transactions").select("amount_cents").eq("id", transactionId).eq("user_id", user.id).single();
+  if (!txn) return { error: "Transaction not found" };
+
+  // Delete existing splits then insert new ones
+  await supabase.from("transaction_splits").delete().eq("transaction_id", transactionId);
+
+  const rows = splits.map(s => ({
+    transaction_id: transactionId,
+    user_id: user.id,
+    category_id: s.category_id || null,
+    amount_cents: Math.round(parseFloat(s.amount || "0") * 100) * (txn.amount_cents < 0 ? -1 : 1),
+    note: s.note || null,
+  }));
+
+  const { error } = await supabase.from("transaction_splits").insert(rows);
+  if (error) return { error: error.message };
+
+  // Mark transaction as split by nulling its category (splits carry the categories)
+  await supabase.from("transactions").update({ category_id: null }).eq("id", transactionId).eq("user_id", user.id);
+
+  revalidatePath("/app/transactions");
+  revalidatePath("/app/budget");
+  return {};
+}
+
+export async function unsplitTransaction(transactionId: string) {
+  if (!z.string().uuid().safeParse(transactionId).success) return { error: "Invalid id" };
+  const { supabase, user } = await getUser();
+
+  const { error } = await supabase.from("transaction_splits")
+    .delete().eq("transaction_id", transactionId).eq("user_id", user.id);
+
+  if (error) return { error: error.message };
+  revalidatePath("/app/transactions");
+  return {};
+}
+
+// ── CSV Import ────────────────────────────────────────────────────────────────
+
+export type CsvRow = { date: string; name: string; amount: string; is_income: boolean; category_id?: string };
+
+export async function importTransactions(rows: CsvRow[]) {
+  if (!z.array(z.object({
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    name: z.string().min(1).max(200),
+    amount: z.string().regex(/^\d*\.?\d{0,2}$/),
+    is_income: z.boolean(),
+    category_id: z.string().uuid().optional(),
+  })).min(1).max(500).safeParse(rows).success === false) return { error: "Invalid import data" };
+
+  const { supabase, user } = await getUser();
+
+  // Fetch category rules to auto-categorize
+  const { data: rules } = await supabase.from("category_rules").select("*").eq("user_id", user.id);
+
+  function matchRule(name: string): string | null {
+    if (!rules?.length) return null;
+    const label = name.toLowerCase();
+    for (const rule of rules) {
+      const p = rule.pattern.toLowerCase();
+      const m = rule.match_type === "exact" ? label === p : rule.match_type === "startsWith" ? label.startsWith(p) : label.includes(p);
+      if (m) return rule.category_id;
+    }
+    return null;
+  }
+
+  const inserts = rows.map(r => {
+    const amountCents = Math.round(parseFloat(r.amount || "0") * 100);
+    return {
+      user_id: user.id,
+      date: r.date,
+      name: r.name,
+      merchant_name: r.name,
+      amount_cents: r.is_income ? -amountCents : amountCents,
+      category_id: r.category_id || matchRule(r.name) || null,
+      pending: false,
+      is_manual: true,
+    };
+  });
+
+  const { error } = await supabase.from("transactions").insert(inserts);
+  if (error) return { error: error.message };
+
+  revalidatePath("/app/transactions");
+  revalidatePath("/app/budget");
+  revalidatePath("/app");
+  return { imported: inserts.length };
+}

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import PortalSidebar from "@/components/portal/PortalSidebar";
+import { ThemeProvider } from "@/components/portal/ThemeProvider";
 
 export default async function AppLayout({
   children,
@@ -22,11 +23,13 @@ export default async function AppLayout({
     .single();
 
   return (
-    <div className="min-h-screen flex bg-brand-cream">
-      <PortalSidebar isAdmin={profile?.role === "admin"} userEmail={user.email ?? ""} />
-      <main id="main-content" className="flex-1 min-w-0 pt-14 lg:pt-0">
-        {children}
-      </main>
-    </div>
+    <ThemeProvider>
+      <div className="min-h-screen flex bg-brand-cream dark:bg-gray-950">
+        <PortalSidebar isAdmin={profile?.role === "admin"} userEmail={user.email ?? ""} />
+        <main id="main-content" className="flex-1 min-w-0 pt-14 lg:pt-0">
+          {children}
+        </main>
+      </div>
+    </ThemeProvider>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { createAccount, updateAccount, deleteAccount, type AccountInput } from "@/app/(app)/actions";
 
 type Account = {
@@ -19,8 +20,8 @@ type Account = {
 const TYPES = ["depository", "credit", "loan", "investment", "other"];
 const SUBTYPES = ["checking", "savings", "credit card", "auto", "mortgage", "student", "money market", "other"];
 
-const inputCls = "w-full px-3 py-2 border border-stone-200 rounded-xl text-sm text-brand-black placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white";
-const labelCls = "block text-xs font-semibold text-slate-500 mb-1";
+const inputCls = "w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-gray-800";
+const labelCls = "block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1";
 
 const SUBTYPE_COLOR: Record<string, string> = {
   checking:      "bg-blue-50 text-blue-700",
@@ -47,7 +48,7 @@ function AccountForm({
   saving: boolean;
 }) {
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-stone-50 rounded-xl border border-stone-200">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-stone-50 dark:bg-gray-800 rounded-xl border border-stone-200 dark:border-gray-700">
       <div className="sm:col-span-2">
         <label className={labelCls}>Account name</label>
         <input name="name" type="text" defaultValue={initial?.name ?? ""} placeholder="Chase Checking" className={inputCls} form="acct-form" />
@@ -87,7 +88,7 @@ function AccountForm({
         </div>
       </div>
       <div className="sm:col-span-2 flex justify-end gap-2 pt-1">
-        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-slate-500 hover:text-brand-black rounded-xl hover:bg-stone-100 transition-colors">Cancel</button>
+        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-700 transition-colors">Cancel</button>
         <button type="submit" form="acct-form" disabled={saving} className="px-5 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50">
           {saving ? "Saving…" : "Save account"}
         </button>
@@ -109,7 +110,8 @@ export default function AccountsManager({ accounts }: { accounts: Account[] }) {
     const fd = new FormData(e.currentTarget);
     const result = await createAccount(Object.fromEntries(fd) as AccountInput);
     setSaving(false);
-    if (result.error) { setError(result.error); return; }
+    if (result.error) { toast.error(result.error); setError(result.error); return; }
+    toast.success("Account added");
     setShowAdd(false);
     router.refresh();
   }
@@ -120,7 +122,8 @@ export default function AccountsManager({ accounts }: { accounts: Account[] }) {
     const fd = new FormData(e.currentTarget);
     const result = await updateAccount(id, Object.fromEntries(fd) as AccountInput);
     setSaving(false);
-    if (result.error) { setError(result.error); return; }
+    if (result.error) { toast.error(result.error); setError(result.error); return; }
+    toast.success("Account updated");
     setEditId(null);
     router.refresh();
   }
@@ -128,7 +131,8 @@ export default function AccountsManager({ accounts }: { accounts: Account[] }) {
   async function handleDelete(id: string, name: string) {
     if (!confirm(`Delete "${name}"? This will also remove all linked transactions.`)) return;
     const result = await deleteAccount(id);
-    if (result.error) { setError(result.error); return; }
+    if (result.error) { toast.error(result.error); setError(result.error); return; }
+    toast.success("Account deleted");
     router.refresh();
   }
 
@@ -147,19 +151,19 @@ export default function AccountsManager({ accounts }: { accounts: Account[] }) {
         const groupBalance = accts.reduce((s, a) =>
           (a.type === "credit" || a.type === "loan") ? s - Math.abs(a.current_balance_cents) : s + a.current_balance_cents, 0);
         return (
-          <div key={institution} className="bg-white rounded-2xl shadow-sm overflow-hidden">
-            <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100">
+          <div key={institution} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-gray-800">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-brand-green/10 text-brand-green flex items-center justify-center font-bold text-sm">
                   {institution.slice(0, 2).toUpperCase()}
                 </div>
-                <p className="font-semibold text-brand-black">{institution}</p>
+                <p className="font-semibold text-brand-black dark:text-white">{institution}</p>
               </div>
-              <p className={`text-sm font-semibold ${groupBalance >= 0 ? "text-brand-black" : "text-rose-600"}`}>
+              <p className={`text-sm font-semibold ${groupBalance >= 0 ? "text-brand-black dark:text-white" : "text-rose-600"}`}>
                 {fmt(Math.abs(groupBalance))}
               </p>
             </div>
-            <div className="divide-y divide-stone-50">
+            <div className="divide-y divide-stone-50 dark:divide-gray-800">
               {accts.map(a => (
                 <div key={a.id}>
                   {editId === a.id ? (
@@ -168,31 +172,31 @@ export default function AccountsManager({ accounts }: { accounts: Account[] }) {
                       <AccountForm initial={a} onSave={async () => {}} onCancel={() => setEditId(null)} saving={saving} />
                     </div>
                   ) : (
-                    <div className="flex items-center gap-4 px-6 py-4 hover:bg-stone-50 transition-colors group">
+                    <div className="flex items-center gap-4 px-6 py-4 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors group">
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <p className="text-sm font-medium text-brand-black">{a.name}</p>
-                          {a.mask && <p className="text-xs text-slate-400">····{a.mask}</p>}
+                          <p className="text-sm font-medium text-brand-black dark:text-white">{a.name}</p>
+                          {a.mask && <p className="text-xs text-slate-400 dark:text-slate-500">····{a.mask}</p>}
                           {!a.is_manual && <span className="text-xs bg-blue-50 text-blue-600 font-medium px-1.5 py-0.5 rounded">Plaid</span>}
                         </div>
-                        <span className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full mt-1 capitalize ${SUBTYPE_COLOR[a.subtype] ?? "bg-stone-100 text-slate-600"}`}>
+                        <span className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full mt-1 capitalize ${SUBTYPE_COLOR[a.subtype] ?? "bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300"}`}>
                           {a.subtype}
                         </span>
                       </div>
                       <div className="text-right shrink-0">
-                        <p className={`text-sm font-semibold ${a.current_balance_cents < 0 ? "text-rose-600" : "text-brand-black"}`}>
+                        <p className={`text-sm font-semibold ${a.current_balance_cents < 0 ? "text-rose-600" : "text-brand-black dark:text-white"}`}>
                           {a.current_balance_cents < 0 ? "-" : ""}{fmt(Math.abs(a.current_balance_cents))}
                         </p>
                         {a.type === "credit" && a.available_balance_cents != null && (
-                          <p className="text-xs text-slate-400 mt-0.5">{fmt(a.available_balance_cents)} available</p>
+                          <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">{fmt(a.available_balance_cents)} available</p>
                         )}
                       </div>
                       {a.is_manual && (
                         <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-                          <button onClick={() => setEditId(a.id)} className="p-1.5 text-slate-400 hover:text-brand-green rounded-lg hover:bg-stone-100 transition-colors" title="Edit">
+                          <button onClick={() => setEditId(a.id)} className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors" title="Edit">
                             <EditIcon />
                           </button>
-                          <button onClick={() => handleDelete(a.id, a.name)} className="p-1.5 text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 transition-colors" title="Delete">
+                          <button onClick={() => handleDelete(a.id, a.name)} className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors" title="Delete">
                             <TrashIcon />
                           </button>
                         </div>
@@ -208,8 +212,8 @@ export default function AccountsManager({ accounts }: { accounts: Account[] }) {
 
       {/* Add account */}
       {showAdd ? (
-        <div className="bg-white rounded-2xl shadow-sm p-4">
-          <p className="text-sm font-semibold text-brand-black mb-3">Add manual account</p>
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-4">
+          <p className="text-sm font-semibold text-brand-black dark:text-white mb-3">Add manual account</p>
           <form id="acct-form" onSubmit={handleCreate} />
           <AccountForm onSave={async () => {}} onCancel={() => setShowAdd(false)} saving={saving} />
         </div>

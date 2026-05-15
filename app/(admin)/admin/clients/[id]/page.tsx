@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import CoachingNotesEditor from "./CoachingNotesEditor";
 
 export const metadata: Metadata = {
   title: "Client detail",
@@ -68,7 +69,7 @@ export default async function ClientDetailPage({
   ] = await Promise.all([
     supabase
       .from("profiles")
-      .select("id, full_name, status, household_size, monthly_income_cents, last_active_at, created_at")
+      .select("id, full_name, status, household_size, monthly_income_cents, last_active_at, created_at, coaching_notes")
       .eq("id", id)
       .maybeSingle(),
     supabase
@@ -216,10 +217,10 @@ export default async function ClientDetailPage({
       <div className="grid grid-cols-3 gap-4">
         {[
           { label: "Net Worth",    value: netWorth,    color: netWorth >= 0 ? "text-brand-green" : "text-rose-600" },
-          { label: "Total Assets", value: totalAssets, color: "text-brand-black" },
+          { label: "Total Assets", value: totalAssets, color: "text-brand-black dark:text-white" },
           { label: "Total Debt",   value: totalDebt,   color: "text-rose-600" },
         ].map(({ label, value, color }) => (
-          <div key={label} className="bg-white rounded-2xl shadow-sm px-5 py-4">
+          <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-5 py-4">
             <p className="text-xs text-slate-500 mb-1">{label}</p>
             <p className={`text-xl font-bold ${color}`}>{fmt(value)}</p>
           </div>
@@ -230,25 +231,25 @@ export default async function ClientDetailPage({
       <section>
         <h2 className="text-sm font-bold text-slate-500 uppercase tracking-widest mb-3">Accounts</h2>
         {accountList.length === 0 ? (
-          <div className="bg-white rounded-2xl shadow-sm px-6 py-8 text-center text-sm text-slate-400">No accounts linked yet.</div>
+          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-8 text-center text-sm text-slate-400 dark:text-slate-500">No accounts linked yet.</div>
         ) : (
           <div className="space-y-3">
             {Object.entries(byInstitution).map(([institution, accts]) => (
-              <div key={institution} className="bg-white rounded-2xl shadow-sm overflow-hidden">
-                <div className="px-6 py-3.5 bg-stone-50 border-b border-stone-100">
+              <div key={institution} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+                <div className="px-6 py-3.5 bg-stone-50 dark:bg-gray-800 border-b border-stone-100 dark:border-gray-700">
                   <p className="text-xs font-bold text-slate-500 uppercase tracking-widest">{institution}</p>
                 </div>
-                <div className="divide-y divide-stone-50">
+                <div className="divide-y divide-stone-50 dark:divide-gray-800">
                   {accts.map(a => (
                     <div key={a.id} className="px-6 py-4 flex items-center justify-between">
                       <div>
-                        <p className="text-sm font-medium text-brand-black">
+                        <p className="text-sm font-medium text-brand-black dark:text-white">
                           {a.name}{a.mask ? ` ···${a.mask}` : ""}
                         </p>
                         <p className="text-xs text-slate-400 capitalize">{a.subtype ?? a.type}</p>
                       </div>
                       <div className="text-right">
-                        <p className="text-sm font-semibold text-brand-black">{fmt(a.current_balance_cents)}</p>
+                        <p className="text-sm font-semibold text-brand-black dark:text-white">{fmt(a.current_balance_cents)}</p>
                         {a.available_balance_cents !== a.current_balance_cents && (
                           <p className="text-xs text-slate-400">{fmt(a.available_balance_cents)} avail.</p>
                         )}
@@ -274,15 +275,15 @@ export default async function ClientDetailPage({
         </div>
 
         {expenseBudgets.length === 0 ? (
-          <div className="bg-white rounded-2xl shadow-sm px-6 py-8 text-center text-sm text-slate-400">No budget set for this month.</div>
+          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-8 text-center text-sm text-slate-400 dark:text-slate-500">No budget set for this month.</div>
         ) : (
           <>
             {/* Overall bar */}
-            <div className="bg-white rounded-2xl shadow-sm px-6 py-4 mb-3">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-4 mb-3">
               <div className="flex justify-between text-xs text-slate-500 mb-2">
                 <span>{fmt(totalSpent)} of {fmt(totalBudgeted)} spent</span>
               </div>
-              <div className="w-full bg-stone-100 rounded-full h-2.5">
+              <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2.5">
                 <div
                   className={`h-2.5 rounded-full ${totalSpent > totalBudgeted ? "bg-rose-500" : "bg-brand-green"}`}
                   style={{ width: `${totalBudgeted > 0 ? Math.min((totalSpent / totalBudgeted) * 100, 100) : 0}%` }}
@@ -296,14 +297,14 @@ export default async function ClientDetailPage({
                 const groupSpent    = group.rows.reduce((s, b) => s + (spendByCat[b.category_id] ?? 0), 0);
                 return (
                   <div key={group.label} className="bg-white rounded-2xl shadow-sm overflow-hidden mb-3">
-                    <div className="flex items-center justify-between px-6 py-3.5 bg-stone-50 border-b border-stone-100">
+                    <div className="flex items-center justify-between px-6 py-3.5 bg-stone-50 dark:bg-gray-800 border-b border-stone-100 dark:border-gray-700">
                       <p className="text-xs font-bold text-slate-500 uppercase tracking-widest">{group.label}</p>
                       <div className="flex items-center gap-3 text-xs text-slate-500">
-                        <span className="font-semibold text-brand-black">{fmt(groupSpent)}</span>
+                        <span className="font-semibold text-brand-black dark:text-white">{fmt(groupSpent)}</span>
                         <span>of {fmt(groupBudgeted)}</span>
                       </div>
                     </div>
-                    <div className="divide-y divide-stone-50">
+                    <div className="divide-y divide-stone-50 dark:divide-gray-800">
                       {group.rows.map(b => {
                         const cat  = b.categories!;
                         const spent = spendByCat[b.category_id] ?? 0;
@@ -315,15 +316,15 @@ export default async function ClientDetailPage({
                             <div className="flex items-center justify-between mb-2">
                               <div className="flex items-center gap-2.5">
                                 <span className="text-lg w-6 text-center">{cat.icon}</span>
-                                <span className="text-sm font-medium text-brand-black">{cat.name}</span>
+                                <span className="text-sm font-medium text-brand-black dark:text-white">{cat.name}</span>
                               </div>
                               <div className="flex items-center gap-2 text-sm">
-                                <span className={`font-semibold ${over ? "text-rose-600" : "text-brand-black"}`}>{fmt(spent)}</span>
+                                <span className={`font-semibold ${over ? "text-rose-600" : "text-brand-black dark:text-white"}`}>{fmt(spent)}</span>
                                 <span className="text-slate-300">/</span>
                                 <span className="text-slate-500">{fmt(b.amount_cents)}</span>
                               </div>
                             </div>
-                            <div className="w-full bg-stone-100 rounded-full h-1.5">
+                            <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-1.5">
                               <div className={`h-1.5 rounded-full ${over ? "bg-rose-500" : "bg-brand-green"}`} style={{ width: `${pct}%` }} />
                             </div>
                             <p className={`text-xs mt-1.5 ${over ? "text-rose-500 font-medium" : "text-slate-400"}`}>
@@ -347,7 +348,7 @@ export default async function ClientDetailPage({
         <section>
           <h2 className="text-sm font-bold text-slate-500 uppercase tracking-widest mb-3">Goals</h2>
           {!goals || goals.length === 0 ? (
-            <div className="bg-white rounded-2xl shadow-sm px-6 py-8 text-center text-sm text-slate-400">No active goals.</div>
+            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-8 text-center text-sm text-slate-400 dark:text-slate-500">No active goals.</div>
           ) : (
             <div className="space-y-3">
               {goals.map(g => {
@@ -355,18 +356,18 @@ export default async function ClientDetailPage({
                   ? Math.min((g.current_amount_cents / g.target_amount_cents) * 100, 100)
                   : 0;
                 return (
-                  <div key={g.id} className="bg-white rounded-2xl shadow-sm px-6 py-4">
+                  <div key={g.id} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-4">
                     <div className="flex items-start justify-between mb-3">
                       <div>
-                        <p className="text-sm font-semibold text-brand-black">{g.name}</p>
+                        <p className="text-sm font-semibold text-brand-black dark:text-white">{g.name}</p>
                         <p className="text-xs text-slate-400 capitalize">{g.type.replace(/_/g, " ")}</p>
                       </div>
                       <div className="text-right">
-                        <p className="text-sm font-bold text-brand-black">{fmt(g.current_amount_cents)}</p>
+                        <p className="text-sm font-bold text-brand-black dark:text-white">{fmt(g.current_amount_cents)}</p>
                         <p className="text-xs text-slate-400">of {fmt(g.target_amount_cents)}</p>
                       </div>
                     </div>
-                    <div className="w-full bg-stone-100 rounded-full h-2">
+                    <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2">
                       <div className="h-2 rounded-full bg-brand-green transition-all" style={{ width: `${pct}%` }} />
                     </div>
                     <div className="flex justify-between mt-1.5 text-xs text-slate-400">
@@ -384,7 +385,7 @@ export default async function ClientDetailPage({
         <section>
           <h2 className="text-sm font-bold text-slate-500 uppercase tracking-widest mb-3">Debts</h2>
           {!debts || debts.length === 0 ? (
-            <div className="bg-white rounded-2xl shadow-sm px-6 py-8 text-center text-sm text-slate-400">No debts tracked.</div>
+            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-8 text-center text-sm text-slate-400 dark:text-slate-500">No debts tracked.</div>
           ) : (
             <div className="space-y-3">
               {debts.map(d => {
@@ -392,10 +393,10 @@ export default async function ClientDetailPage({
                   ? Math.min(((d.original_balance_cents - d.balance_cents) / d.original_balance_cents) * 100, 100)
                   : 0;
                 return (
-                  <div key={d.id} className="bg-white rounded-2xl shadow-sm px-6 py-4">
+                  <div key={d.id} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-4">
                     <div className="flex items-start justify-between mb-3">
                       <div>
-                        <p className="text-sm font-semibold text-brand-black">{d.name}</p>
+                        <p className="text-sm font-semibold text-brand-black dark:text-white">{d.name}</p>
                         <p className="text-xs text-slate-400 capitalize">
                           {d.type.replace(/_/g, " ")}
                           {d.apr_basis_points > 0 && ` · ${(d.apr_basis_points / 100).toFixed(2)}% APR`}
@@ -410,7 +411,7 @@ export default async function ClientDetailPage({
                     </div>
                     {d.original_balance_cents > 0 && (
                       <>
-                        <div className="w-full bg-stone-100 rounded-full h-2">
+                        <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2">
                           <div className="h-2 rounded-full bg-brand-green transition-all" style={{ width: `${paidOff}%` }} />
                         </div>
                         <p className="text-xs mt-1.5 text-slate-400">{paidOff.toFixed(0)}% paid off</p>
@@ -428,21 +429,21 @@ export default async function ClientDetailPage({
       <section>
         <h2 className="text-sm font-bold text-slate-500 uppercase tracking-widest mb-3">Recent Transactions</h2>
         {txDates.length === 0 ? (
-          <div className="bg-white rounded-2xl shadow-sm px-6 py-8 text-center text-sm text-slate-400">No transactions found.</div>
+          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-8 text-center text-sm text-slate-400 dark:text-slate-500">No transactions found.</div>
         ) : (
-          <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
             {txDates.map(date => (
               <div key={date}>
-                <div className="px-6 py-2.5 bg-stone-50 border-b border-stone-100">
+                <div className="px-6 py-2.5 bg-stone-50 dark:bg-gray-800 border-b border-stone-100 dark:border-gray-700">
                   <p className="text-xs font-bold text-slate-500 uppercase tracking-widest">{formatTxDate(date)}</p>
                 </div>
-                <div className="divide-y divide-stone-50">
+                <div className="divide-y divide-stone-50 dark:divide-gray-800">
                   {txByDate[date]!.map(t => {
                     const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string } | null | undefined;
                     return (
                       <div key={t.id} className="px-6 py-3.5 flex items-center gap-4">
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-brand-black truncate">
+                          <p className="text-sm font-medium text-brand-black dark:text-white truncate">
                             {t.merchant_name ?? t.name}
                           </p>
                           {cat && (
@@ -454,7 +455,7 @@ export default async function ClientDetailPage({
                             </span>
                           )}
                         </div>
-                        <p className={`text-sm font-semibold shrink-0 ${t.amount_cents < 0 ? "text-brand-green" : "text-brand-black"}`}>
+                        <p className={`text-sm font-semibold shrink-0 ${t.amount_cents < 0 ? "text-brand-green" : "text-brand-black dark:text-white"}`}>
                           {t.amount_cents < 0 ? "+" : ""}
                           {fmt(Math.abs(t.amount_cents))}
                         </p>
@@ -466,6 +467,14 @@ export default async function ClientDetailPage({
             ))}
           </div>
         )}
+      </section>
+
+      {/* ── Coaching Notes ─────────────────────────────────────── */}
+      <section>
+        <CoachingNotesEditor
+          clientId={id}
+          initialNotes={(client as any).coaching_notes ?? ""}
+        />
       </section>
     </div>
   );

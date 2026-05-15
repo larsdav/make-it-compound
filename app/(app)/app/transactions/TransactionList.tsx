@@ -1,0 +1,377 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import TransactionRow from "./TransactionRow";
+import {
+  createTransaction,
+  bulkUpdateTransactionCategory,
+  deleteTransaction,
+  type TransactionInput,
+} from "@/app/(app)/actions";
+
+interface Category {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+}
+
+interface Account {
+  id: string;
+  name: string;
+  mask: string | null;
+}
+
+interface Transaction {
+  id: string;
+  date: string;
+  name: string;
+  merchant_name: string | null;
+  amount_cents: number;
+  pending: boolean;
+  notes: string | null;
+  categories: { name: string; icon: string; color: string } | null;
+  accounts: { name: string; mask: string | null } | null;
+  category_id: string | null;
+  is_manual?: boolean;
+}
+
+interface Props {
+  grouped: Record<string, Transaction[]>;
+  dates: string[];
+  allCategories: Category[];
+  recurringSet: string[];
+  accounts: Account[];
+  activeMonth: string;
+}
+
+function fmt(cents: number) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+}
+
+function formatDateHeader(iso: string) {
+  const d = new Date(iso + "T12:00:00");
+  const today = new Date();
+  const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
+  if (iso === today.toISOString().split("T")[0]) return "Today";
+  if (iso === yesterday.toISOString().split("T")[0]) return "Yesterday";
+  return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+}
+
+const today = new Date().toISOString().split("T")[0];
+
+export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth }: Props) {
+  const router = useRouter();
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectMode, setSelectMode] = useState(false);
+  const [bulkCategoryId, setBulkCategoryId] = useState("");
+  const [bulkSaving, setBulkSaving] = useState(false);
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [addSaving, setAddSaving] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+
+  const recurringMerchants = new Set(recurringSet);
+
+  // Add form state
+  const [addForm, setAddForm] = useState<TransactionInput>({
+    date: today,
+    name: "",
+    amount: "",
+    category_id: "",
+    account_id: "",
+    notes: "",
+    is_income: false,
+  });
+
+  function toggleSelect(id: string) {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectAll() {
+    const allIds = dates.flatMap(d => grouped[d]!.map(t => t.id));
+    if (selectedIds.size === allIds.length) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(allIds));
+    }
+  }
+
+  async function handleBulkCategorize() {
+    if (!bulkCategoryId && bulkCategoryId !== "") return;
+    setBulkSaving(true);
+    await bulkUpdateTransactionCategory(
+      Array.from(selectedIds),
+      bulkCategoryId || null
+    );
+    setBulkSaving(false);
+    setSelectedIds(new Set());
+    setSelectMode(false);
+    setBulkCategoryId("");
+    router.refresh();
+  }
+
+  async function handleAddTransaction() {
+    if (!addForm.name.trim()) { setAddError("Name is required"); return; }
+    if (!addForm.amount || parseFloat(addForm.amount) <= 0) { setAddError("Amount must be greater than 0"); return; }
+    setAddSaving(true);
+    setAddError(null);
+    const result = await createTransaction(addForm);
+    setAddSaving(false);
+    if (result?.error) { setAddError(result.error); return; }
+    setShowAddForm(false);
+    setAddForm({ date: today, name: "", amount: "", category_id: "", account_id: "", notes: "", is_income: false });
+    router.refresh();
+  }
+
+  async function handleDeleteTransaction(id: string) {
+    if (!confirm("Delete this transaction?")) return;
+    await deleteTransaction(id);
+    router.refresh();
+  }
+
+  const totalSelected = selectedIds.size;
+
+  return (
+    <div>
+      {/* Action toolbar */}
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        <button
+          type="button"
+          onClick={() => setShowAddForm(v => !v)}
+          className="flex items-center gap-1.5 px-3.5 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+          </svg>
+          Add transaction
+        </button>
+        <button
+          type="button"
+          onClick={() => { setSelectMode(v => !v); setSelectedIds(new Set()); }}
+          className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-sm font-semibold transition-colors border ${
+            selectMode
+              ? "bg-brand-black text-white border-brand-black"
+              : "bg-white dark:bg-gray-900 border-stone-200 dark:border-gray-700 text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-gray-600"
+          }`}
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4" />
+          </svg>
+          {selectMode ? "Cancel selection" : "Select"}
+        </button>
+        {selectMode && dates.flatMap(d => grouped[d]!).length > 0 && (
+          <button
+            type="button"
+            onClick={toggleSelectAll}
+            className="text-xs text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white transition-colors"
+          >
+            {selectedIds.size === dates.flatMap(d => grouped[d]!).length ? "Deselect all" : "Select all"}
+          </button>
+        )}
+      </div>
+
+      {/* Add transaction form */}
+      {showAddForm && (
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-5 mb-4 border border-brand-green/20">
+          <h3 className="text-sm font-bold text-brand-black dark:text-white mb-4">Add transaction</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Date</label>
+              <input
+                type="date"
+                value={addForm.date}
+                onChange={e => setAddForm(f => ({ ...f, date: e.target.value }))}
+                className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Merchant / Name</label>
+              <input
+                type="text"
+                value={addForm.name}
+                onChange={e => setAddForm(f => ({ ...f, name: e.target.value }))}
+                placeholder="e.g. Whole Foods"
+                maxLength={200}
+                className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-green"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Amount</label>
+              <div className="flex gap-2 items-center">
+                <div className="relative flex-1">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={addForm.amount}
+                    onChange={e => setAddForm(f => ({ ...f, amount: e.target.value }))}
+                    placeholder="0.00"
+                    className="w-full pl-7 pr-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green"
+                  />
+                </div>
+                <div className="flex rounded-xl border border-stone-200 dark:border-gray-700 overflow-hidden shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setAddForm(f => ({ ...f, is_income: false }))}
+                    className={`px-3 py-2 text-xs font-semibold transition-colors ${!addForm.is_income ? "bg-brand-black text-white" : "bg-white dark:bg-gray-800 text-slate-500 dark:text-slate-400 hover:bg-stone-50 dark:hover:bg-gray-700"}`}
+                  >
+                    Expense
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAddForm(f => ({ ...f, is_income: true }))}
+                    className={`px-3 py-2 text-xs font-semibold transition-colors ${addForm.is_income ? "bg-brand-green text-white" : "bg-white dark:bg-gray-800 text-slate-500 dark:text-slate-400 hover:bg-stone-50 dark:hover:bg-gray-700"}`}
+                  >
+                    Income
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Category</label>
+              <select
+                value={addForm.category_id}
+                onChange={e => setAddForm(f => ({ ...f, category_id: e.target.value }))}
+                className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+              >
+                <option value="">Uncategorized</option>
+                {allCategories.map(c => (
+                  <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
+                ))}
+              </select>
+            </div>
+            {accounts.length > 0 && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Account</label>
+                <select
+                  value={addForm.account_id}
+                  onChange={e => setAddForm(f => ({ ...f, account_id: e.target.value }))}
+                  className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+                >
+                  <option value="">No account</option>
+                  {accounts.map(a => (
+                    <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ····${a.mask}` : ""}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div className={accounts.length > 0 ? "" : "sm:col-span-2"}>
+              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Notes</label>
+              <input
+                type="text"
+                value={addForm.notes}
+                onChange={e => setAddForm(f => ({ ...f, notes: e.target.value }))}
+                placeholder="Optional note"
+                maxLength={500}
+                className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-green"
+              />
+            </div>
+          </div>
+
+          {addError && <p className="text-xs text-rose-500 mt-3">{addError}</p>}
+
+          <div className="flex justify-end gap-2 mt-4">
+            <button
+              type="button"
+              onClick={() => { setShowAddForm(false); setAddError(null); }}
+              className="px-4 py-2 text-sm text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleAddTransaction}
+              disabled={addSaving}
+              className="px-5 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+            >
+              {addSaving ? "Saving…" : "Add transaction"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk action bar */}
+      {selectMode && totalSelected > 0 && (
+        <div className="bg-brand-black text-white rounded-2xl px-5 py-3.5 mb-4 flex flex-wrap items-center gap-3">
+          <span className="text-sm font-semibold">{totalSelected} selected</span>
+          <div className="flex-1 min-w-0 flex flex-wrap items-center gap-2">
+            <select
+              value={bulkCategoryId}
+              onChange={e => setBulkCategoryId(e.target.value)}
+              className="flex-1 min-w-36 px-3 py-1.5 bg-white/10 border border-white/20 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-brand-gold"
+            >
+              <option value="">Uncategorized</option>
+              {allCategories.map(c => (
+                <option key={c.id} value={c.id} className="text-brand-black bg-white">{c.icon} {c.name}</option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={handleBulkCategorize}
+              disabled={bulkSaving}
+              className="px-4 py-1.5 bg-brand-gold text-brand-black rounded-xl text-sm font-semibold hover:bg-amber-400 transition-colors disabled:opacity-50"
+            >
+              {bulkSaving ? "Applying…" : "Apply category"}
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSelectedIds(new Set())}
+            className="text-xs text-white/60 hover:text-white transition-colors"
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
+      {/* Transaction groups */}
+      <div className="space-y-6">
+        {dates.map(date => (
+          <div key={date}>
+            <div className="flex items-center gap-3 mb-3">
+              <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                {formatDateHeader(date)}
+              </p>
+              <div className="flex-1 h-px bg-stone-200 dark:bg-gray-700" />
+              <p className="text-xs text-slate-400 dark:text-slate-500">
+                {fmt(grouped[date]!.filter(t => t.amount_cents > 0).reduce((s, t) => s + t.amount_cents, 0))}
+              </p>
+            </div>
+
+            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-gray-800 overflow-hidden">
+              {grouped[date]!.map(t => (
+                <div key={t.id} className={`flex items-stretch ${selectMode ? "pr-0" : ""}`}>
+                  {selectMode && (
+                    <label className="flex items-center pl-4 pr-2 cursor-pointer shrink-0">
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.has(t.id)}
+                        onChange={() => toggleSelect(t.id)}
+                        className="w-4 h-4 accent-brand-green rounded"
+                      />
+                    </label>
+                  )}
+                  <div className="flex-1 min-w-0">
+                    <TransactionRow
+                      transaction={t}
+                      allCategories={allCategories}
+                      isRecurring={recurringMerchants.has((t.merchant_name ?? t.name).toLowerCase().trim())}
+                      isManual={t.is_manual ?? false}
+                      onDelete={t.is_manual ? handleDeleteTransaction : undefined}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

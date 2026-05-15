@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { updateProfile } from "@/app/(app)/actions";
 
 interface Props {
@@ -11,8 +12,8 @@ interface Props {
   email: string;
 }
 
-const inputCls = "w-full px-4 py-2.5 border border-stone-200 rounded-xl text-sm text-brand-black placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white";
-const labelCls = "block text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1.5";
+const inputCls = "w-full px-4 py-2.5 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-gray-800";
+const labelCls = "block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1.5";
 
 export default function SettingsForm({ fullName, householdSize, monthlyIncomeCents, email }: Props) {
   const router = useRouter();
@@ -32,7 +33,8 @@ export default function SettingsForm({ fullName, householdSize, monthlyIncomeCen
       monthly_income: fd.get("monthly_income") as string,
     });
     setSaving(false);
-    if (result.error) { setError(result.error); return; }
+    if (result.error) { toast.error(result.error); setError(result.error); return; }
+    toast.success("Profile saved");
     setSaved(true);
     router.refresh();
     setTimeout(() => setSaved(false), 3000);

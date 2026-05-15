@@ -1,0 +1,209 @@
+"use client";
+
+import { useState, useRef } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { importTransactions, type CsvRow } from "@/app/(app)/actions";
+
+type Category = { id: string; name: string; icon: string };
+
+type ParsedRow = { date: string; name: string; amount: string; is_income: boolean; category_id: string };
+
+export default function CsvImport({ categories }: { categories: Category[] }) {
+  const router = useRouter();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState<ParsedRow[]>([]);
+  const [importing, setImporting] = useState(false);
+  const [step, setStep] = useState<"upload" | "review">("upload");
+
+  // Column mapping state
+  const [dateCol, setDateCol] = useState("");
+  const [nameCol, setNameCol] = useState("");
+  const [amountCol, setAmountCol] = useState("");
+  const [headers, setHeaders] = useState<string[]>([]);
+  const [rawRows, setRawRows] = useState<Record<string, string>[]>([]);
+
+  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const Papa = (await import("papaparse")).default;
+    Papa.parse(file, {
+      header: true,
+      skipEmptyLines: true,
+      complete: (result) => {
+        const hdrs = result.meta.fields ?? [];
+        setHeaders(hdrs);
+        setRawRows(result.data as Record<string, string>[]);
+        // Auto-detect columns
+        const lower = hdrs.map(h => h.toLowerCase());
+        setDateCol(hdrs[lower.findIndex(h => h.includes("date"))] ?? "");
+        setNameCol(hdrs[lower.findIndex(h => h.includes("descr") || h.includes("name") || h.includes("merchant") || h.includes("payee"))] ?? "");
+        setAmountCol(hdrs[lower.findIndex(h => h.includes("amount") || h.includes("debit") || h.includes("credit"))] ?? "");
+      },
+    });
+  }
+
+  function buildRows() {
+    const parsed: ParsedRow[] = [];
+    for (const r of rawRows) {
+      const rawDate = r[dateCol]?.trim() ?? "";
+      const rawName = r[nameCol]?.trim() ?? "";
+      const rawAmount = r[amountCol]?.trim().replace(/[$,()]/g, "") ?? "";
+
+      // Normalize date to YYYY-MM-DD
+      let date = rawDate;
+      if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(rawDate)) {
+        const [m, d, y] = rawDate.split("/");
+        date = `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
+      } else if (/^\d{1,2}-\d{1,2}-\d{4}$/.test(rawDate)) {
+        const [m, d, y] = rawDate.split("-");
+        date = `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
+      }
+
+      const amount = Math.abs(parseFloat(rawAmount) || 0).toFixed(2);
+      const is_income = parseFloat(rawAmount) < 0;
+
+      if (!date || !rawName || !amount || amount === "0.00") continue;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+
+      parsed.push({ date, name: rawName, amount, is_income, category_id: "" });
+    }
+    return parsed;
+  }
+
+  function handleReview() {
+    if (!dateCol || !nameCol || !amountCol) { toast.error("Please map all required columns"); return; }
+    const parsed = buildRows();
+    if (parsed.length === 0) { toast.error("No valid rows found — check column mapping and date format"); return; }
+    setRows(parsed);
+    setStep("review");
+  }
+
+  async function handleImport() {
+    setImporting(true);
+    const validRows: CsvRow[] = rows.map(r => ({
+      date: r.date,
+      name: r.name,
+      amount: r.amount,
+      is_income: r.is_income,
+      category_id: r.category_id || undefined,
+    }));
+    const result = await importTransactions(validRows);
+    setImporting(false);
+    if ("error" in result && result.error) { toast.error(result.error); return; }
+    toast.success(`Imported ${(result as any).imported} transaction${(result as any).imported !== 1 ? "s" : ""}`);
+    setOpen(false);
+    setStep("upload");
+    setRows([]);
+    setRawRows([]);
+    setHeaders([]);
+    if (fileRef.current) fileRef.current.value = "";
+    router.refresh();
+  }
+
+  if (!open) {
+    return (
+      <button
+        onClick={() => setOpen(true)}
+        className="flex items-center gap-2 px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:border-brand-green hover:text-brand-green bg-white dark:bg-gray-800 transition-colors"
+      >
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+        </svg>
+        Import CSV
+      </button>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-gray-800 shrink-0">
+          <h2 className="text-base font-bold text-brand-black dark:text-white">
+            {step === "upload" ? "Import transactions from CSV" : `Review ${rows.length} transactions`}
+          </h2>
+          <button onClick={() => { setOpen(false); setStep("upload"); }} className="p-1.5 rounded-lg text-slate-400 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors">
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+          {step === "upload" ? (
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">CSV file</label>
+                <input ref={fileRef} type="file" accept=".csv" onChange={handleFile}
+                  className="block w-full text-sm text-slate-600 dark:text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-stone-200 dark:file:border-gray-600 file:text-xs file:font-semibold file:bg-stone-50 dark:file:bg-gray-800 file:text-brand-black dark:file:text-white hover:file:border-brand-green cursor-pointer" />
+                <p className="text-xs text-slate-400 mt-1">Accepts standard bank export CSV files. Negative amounts = income.</p>
+              </div>
+
+              {headers.length > 0 && (
+                <div className="space-y-3">
+                  <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-widest">Map columns ({rawRows.length} rows detected)</p>
+                  {[
+                    { label: "Date column", value: dateCol, set: setDateCol },
+                    { label: "Description/Merchant column", value: nameCol, set: setNameCol },
+                    { label: "Amount column", value: amountCol, set: setAmountCol },
+                  ].map(({ label, value, set }) => (
+                    <div key={label} className="flex items-center gap-3">
+                      <label className="text-sm text-slate-600 dark:text-slate-300 w-52 shrink-0">{label}</label>
+                      <select value={value} onChange={e => set(e.target.value)}
+                        className="flex-1 px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green">
+                        <option value="">Select…</option>
+                        {headers.map(h => <option key={h} value={h}>{h}</option>)}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-xs text-slate-500 dark:text-slate-400">Optionally assign categories. Rules will auto-apply on import.</p>
+              <div className="divide-y divide-stone-100 dark:divide-gray-800 rounded-xl border border-stone-100 dark:border-gray-800 overflow-hidden max-h-80 overflow-y-auto">
+                {rows.map((row, i) => (
+                  <div key={i} className="flex items-center gap-3 px-4 py-2.5">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-brand-black dark:text-white truncate">{row.name}</p>
+                      <p className="text-xs text-slate-400">{row.date}</p>
+                    </div>
+                    <p className={`text-sm font-semibold shrink-0 ${row.is_income ? "text-brand-green" : "text-brand-black dark:text-white"}`}>
+                      {row.is_income ? "+" : ""}${row.amount}
+                    </p>
+                    <select
+                      value={row.category_id}
+                      onChange={e => setRows(prev => prev.map((r, j) => j === i ? { ...r, category_id: e.target.value } : r))}
+                      className="text-xs px-2 py-1 border border-stone-200 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-1 focus:ring-brand-green"
+                    >
+                      <option value="">Auto</option>
+                      {categories.filter(c => !row.is_income).map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
+                    </select>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between px-6 py-4 border-t border-stone-100 dark:border-gray-800 shrink-0">
+          <button onClick={() => step === "review" ? setStep("upload") : setOpen(false)}
+            className="px-4 py-2 text-sm text-slate-500 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors">
+            {step === "review" ? "← Back" : "Cancel"}
+          </button>
+          {step === "upload" ? (
+            <button onClick={handleReview} disabled={!headers.length}
+              className="px-5 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 transition-colors disabled:opacity-50">
+              Review {rawRows.length > 0 ? `${rawRows.length} rows` : ""}
+            </button>
+          ) : (
+            <button onClick={handleImport} disabled={importing || rows.length === 0}
+              className="px-5 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 transition-colors disabled:opacity-50">
+              {importing ? "Importing…" : `Import ${rows.length} transactions`}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -38,27 +38,27 @@ export default async function AdminInvitesPage() {
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
           Admin
         </p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black leading-tight">
+        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white leading-tight">
           Invites
         </h1>
-        <p className="text-sm text-slate-600 mt-2">
+        <p className="text-sm text-slate-600 dark:text-slate-400 mt-2">
           Issue an invite link to a new coaching client. The link works once and expires in 14 days.
         </p>
       </header>
 
-      <section className="bg-white rounded-3xl shadow-sm p-8 mb-10">
+      <section className="bg-white dark:bg-gray-900 rounded-3xl shadow-sm dark:shadow-none p-8 mb-10">
         <InviteForm />
       </section>
 
-      <h2 className="text-lg font-bold text-brand-black mb-4">Recent invites</h2>
-      <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+      <h2 className="text-lg font-bold text-brand-black dark:text-white mb-4">Recent invites</h2>
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
         {!invites || invites.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-500">
             No invites yet.
           </div>
         ) : (
           <table className="w-full text-sm">
-            <thead className="bg-stone-50 text-xs font-bold text-slate-500 uppercase tracking-wider">
+            <thead className="bg-stone-50 dark:bg-gray-800 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               <tr>
                 <th className="text-left px-6 py-3">Email</th>
                 <th className="text-left px-6 py-3">Status</th>
@@ -66,7 +66,7 @@ export default async function AdminInvitesPage() {
                 <th className="text-left px-6 py-3">Expires</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-100">
+            <tbody className="divide-y divide-stone-100 dark:divide-gray-800">
               {invites.map((inv) => {
                 const expired = new Date(inv.expires_at) < new Date();
                 const status = inv.redeemed_at
@@ -76,15 +76,15 @@ export default async function AdminInvitesPage() {
                     : { label: "Pending", class: "bg-amber-50 text-amber-700" };
 
                 return (
-                  <tr key={inv.id} className="hover:bg-stone-50">
-                    <td className="px-6 py-4 font-medium text-brand-black">{inv.email}</td>
+                  <tr key={inv.id} className="hover:bg-stone-50 dark:hover:bg-gray-800">
+                    <td className="px-6 py-4 font-medium text-brand-black dark:text-white">{inv.email}</td>
                     <td className="px-6 py-4">
                       <span className={`inline-block text-xs font-semibold px-2.5 py-1 rounded-full ${status.class}`}>
                         {status.label}
                       </span>
                     </td>
-                    <td className="px-6 py-4 text-slate-500">{formatDate(inv.created_at)}</td>
-                    <td className="px-6 py-4 text-slate-500">{formatDate(inv.expires_at)}</td>
+                    <td className="px-6 py-4 text-slate-500 dark:text-slate-400">{formatDate(inv.created_at)}</td>
+                    <td className="px-6 py-4 text-slate-500 dark:text-slate-400">{formatDate(inv.expires_at)}</td>
                   </tr>
                 );
               })}

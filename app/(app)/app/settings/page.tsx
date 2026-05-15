@@ -20,16 +20,16 @@ export default async function SettingsPage() {
     <div className="max-w-2xl mx-auto px-6 lg:px-8 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-        <h1 className="text-2xl font-bold text-brand-black">Account settings</h1>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Account settings</h1>
       </div>
 
       {/* Profile */}
-      <div className="bg-white rounded-2xl shadow-sm p-6">
-        <h2 className="text-sm font-bold text-brand-black mb-5">Profile</h2>
-        <div className="mb-5 pb-5 border-b border-stone-100">
-          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Email</p>
-          <p className="text-sm text-brand-black">{user?.email}</p>
-          <p className="text-xs text-slate-400 mt-1">Email cannot be changed here. Contact your coach to update it.</p>
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-5">Profile</h2>
+        <div className="mb-5 pb-5 border-b border-stone-100 dark:border-gray-800">
+          <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1">Email</p>
+          <p className="text-sm text-brand-black dark:text-white">{user?.email}</p>
+          <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">Email cannot be changed here. Contact your coach to update it.</p>
         </div>
         <SettingsForm
           fullName={profile?.full_name ?? null}
@@ -40,23 +40,31 @@ export default async function SettingsPage() {
       </div>
 
       {/* Categories */}
-      <div className="bg-white rounded-2xl shadow-sm p-6">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-bold text-brand-black">Categories</h2>
-          <a
-            href="/app/settings/categories"
-            className="text-xs font-semibold text-brand-green hover:text-brand-green/80 transition-colors"
-          >
+          <h2 className="text-sm font-bold text-brand-black dark:text-white">Categories</h2>
+          <a href="/app/settings/categories" className="text-xs font-semibold text-brand-green hover:text-brand-green/80 transition-colors">
             Manage →
           </a>
         </div>
-        <p className="text-sm text-slate-500">Create, edit, or archive the categories used for your budget and transactions.</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">Create, edit, or archive the categories used for your budget and transactions.</p>
+      </div>
+
+      {/* Auto-categorization rules */}
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-sm font-bold text-brand-black dark:text-white">Auto-categorization rules</h2>
+          <a href="/app/settings/rules" className="text-xs font-semibold text-brand-green hover:text-brand-green/80 transition-colors">
+            Manage →
+          </a>
+        </div>
+        <p className="text-sm text-slate-500 dark:text-slate-400">Set rules to automatically assign categories to transactions based on merchant name.</p>
       </div>
 
       {/* Data & privacy */}
-      <div className="bg-white rounded-2xl shadow-sm p-6">
-        <h2 className="text-sm font-bold text-brand-black mb-3">Data & privacy</h2>
-        <p className="text-sm text-slate-500 leading-relaxed">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Data & privacy</h2>
+        <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
           When bank connections are enabled, you'll be able to disconnect linked accounts and delete all your data from this page. Contact your coach if you need data removed now.
         </p>
       </div>

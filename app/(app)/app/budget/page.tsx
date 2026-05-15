@@ -25,12 +25,22 @@ export default async function BudgetPage({
   const monthEnd    = new Date(year, mon, 0).toISOString().split("T")[0];
   const displayMonth = new Date(year, mon - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
 
+  // Last month for comparison
+  const prevDate       = new Date(year, mon - 2, 1);
+  const prevMonthStart = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, "0")}-01`;
+  const prevMonthEnd   = new Date(prevDate.getFullYear(), prevDate.getMonth() + 1, 0).toISOString().split("T")[0];
+
   const supabase = await createClient();
 
-  const [{ data: budgets }, { data: spendRows }, { data: allCategories }] = await Promise.all([
+  const [
+    { data: budgets },
+    { data: spendRows },
+    { data: allCategories },
+    { data: prevSpendRows },
+  ] = await Promise.all([
     supabase
       .from("budgets")
-      .select("id, amount_cents, category_id, categories(id, name, icon, color, is_income)")
+      .select("id, amount_cents, category_id, rollover, categories(id, name, icon, color, is_income)")
       .eq("month", monthStart),
     supabase
       .from("transactions")
@@ -42,6 +52,13 @@ export default async function BudgetPage({
       .select("id, name, icon, color, is_income")
       .eq("is_archived", false)
       .order("sort_order"),
+    // Last month's actual spend for comparison
+    supabase
+      .from("transactions")
+      .select("category_id, amount_cents")
+      .gte("date", prevMonthStart)
+      .lte("date", prevMonthEnd)
+      .gt("amount_cents", 0),
   ]);
 
   const spendByCat: Record<string, number> = {};
@@ -51,8 +68,16 @@ export default async function BudgetPage({
     }
   }
 
+  // Last month's spend per category
+  const prevSpendByCat: Record<string, number> = {};
+  for (const row of prevSpendRows ?? []) {
+    if (row.category_id) {
+      prevSpendByCat[row.category_id] = (prevSpendByCat[row.category_id] ?? 0) + row.amount_cents;
+    }
+  }
+
   type BudgetRow = {
-    id: string; amount_cents: number; category_id: string;
+    id: string; amount_cents: number; category_id: string; rollover: boolean;
     categories: { id: string; name: string; icon: string; color: string; is_income: boolean } | null;
   };
 
@@ -67,9 +92,11 @@ export default async function BudgetPage({
     }
   }
 
-  const totalBudgeted  = expenseBudgets.reduce((s, b) => s + b.amount_cents, 0);
-  const totalSpent     = expenseBudgets.reduce((s, b) => s + (spendByCat[b.category_id] ?? 0), 0);
-  const remaining      = totalBudgeted - totalSpent;
+  // totalBudgeted = sum of budgeted expense categories
+  // totalSpent = sum of actual spend in those same budgeted categories
+  const totalBudgeted = expenseBudgets.reduce((s, b) => s + b.amount_cents, 0);
+  const totalSpent    = expenseBudgets.reduce((s, b) => s + (spendByCat[b.category_id] ?? 0), 0);
+  const remaining     = totalBudgeted - totalSpent;
 
   const months = Array.from({ length: 6 }, (_, i) => {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
@@ -83,31 +110,31 @@ export default async function BudgetPage({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Budget</p>
-          <h1 className="text-2xl font-bold text-brand-black">{displayMonth}</h1>
+          <h1 className="text-2xl font-bold text-brand-black dark:text-white">{displayMonth}</h1>
         </div>
         <BudgetMonthPicker months={months} activeMonth={activeMonth} />
       </div>
 
-      {/* Summary */}
+      {/* Summary cards */}
       <div className="grid grid-cols-3 gap-4">
         {[
-          { label: "Budgeted",  value: totalBudgeted, color: "text-brand-black" },
-          { label: "Spent",     value: totalSpent,    color: totalSpent > totalBudgeted ? "text-rose-600" : "text-brand-black" },
+          { label: "Budgeted",  value: totalBudgeted, color: "text-brand-black dark:text-white" },
+          { label: "Spent",     value: totalSpent,    color: totalSpent > totalBudgeted ? "text-rose-600" : "text-brand-black dark:text-white" },
           { label: "Remaining", value: remaining,     color: remaining >= 0 ? "text-brand-green" : "text-rose-600" },
         ].map(({ label, value, color }) => (
-          <div key={label} className="bg-white rounded-2xl shadow-sm px-5 py-4">
-            <p className="text-xs text-slate-500 mb-1">{label}</p>
+          <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-5 py-4">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-1">{label}</p>
             <p className={`text-xl font-bold ${color}`}>{fmt(Math.abs(value))}</p>
           </div>
         ))}
       </div>
 
-      {/* Editable category groups */}
       <BudgetEditor
         budgets={expenseBudgets}
         incomeBudgets={incomeBudgets}
         allCategories={allCategories ?? []}
         spendByCat={spendByCat}
+        prevSpendByCat={prevSpendByCat}
         incomeByCat={incomeByCat}
         totalBudgeted={totalBudgeted}
         totalSpent={totalSpent}

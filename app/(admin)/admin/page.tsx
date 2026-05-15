@@ -47,7 +47,7 @@ export default async function AdminClientsPage() {
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
             Admin
           </p>
-          <h1 className="text-3xl lg:text-4xl font-bold text-brand-black leading-tight">
+          <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white leading-tight">
             Clients
           </h1>
         </div>
@@ -65,7 +65,7 @@ export default async function AdminClientsPage() {
         </p>
       )}
 
-      <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
         {!clients || clients.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-500">
             No clients yet.{" "}
@@ -75,7 +75,7 @@ export default async function AdminClientsPage() {
           </div>
         ) : (
           <table className="w-full text-sm">
-            <thead className="bg-stone-50 text-xs font-bold text-slate-500 uppercase tracking-wider">
+            <thead className="bg-stone-50 dark:bg-gray-800 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
               <tr>
                 <th className="text-left px-6 py-3">Client</th>
                 <th className="text-left px-6 py-3">Status</th>
@@ -84,10 +84,10 @@ export default async function AdminClientsPage() {
                 <th className="px-6 py-3"></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-100">
+            <tbody className="divide-y divide-stone-100 dark:divide-gray-800">
               {clients.map((c) => (
-                <tr key={c.id} className="hover:bg-stone-50">
-                  <td className="px-6 py-4 font-medium text-brand-black">
+                <tr key={c.id} className="hover:bg-stone-50 dark:hover:bg-gray-800">
+                  <td className="px-6 py-4 font-medium text-brand-black dark:text-white">
                     {c.full_name ?? "—"}
                   </td>
                   <td className="px-6 py-4">

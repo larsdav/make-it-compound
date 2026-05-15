@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import SpendingCharts from "./SpendingCharts";
+import MonthlyReportButton from "./MonthlyReportButton";
 
 export const metadata: Metadata = {
   title: "Analytics",
@@ -25,28 +26,56 @@ export default async function AnalyticsPage() {
     };
   }).reverse();
 
-  const sixMonthsAgo = months[0].start;
+  // Same 6 months last year (for YoY comparison)
+  const yoyMonths = months.map(m => {
+    const d = new Date(m.start);
+    const year = d.getFullYear() - 1;
+    const mon  = d.getMonth() + 1;
+    return {
+      label: m.label,
+      start: `${year}-${String(mon).padStart(2, "0")}-01`,
+      end:   new Date(year, mon, 0).toISOString().split("T")[0],
+    };
+  });
 
-  const [{ data: transactions }, { data: categories }] = await Promise.all([
+  const sixMonthsAgo    = months[0].start;
+  const yoySixMonthsAgo = yoyMonths[0].start;
+  const yoySixMonthsEnd = yoyMonths[yoyMonths.length - 1].end;
+
+  const [{ data: transactions }, { data: yoyTransactions }, { data: accounts }, { data: snapshots }] = await Promise.all([
     supabase
       .from("transactions")
       .select("date, amount_cents, category_id, categories(name, icon, color, is_income)")
       .gte("date", sixMonthsAgo)
       .order("date"),
     supabase
-      .from("categories")
-      .select("id, name, icon, color, is_income")
-      .eq("is_archived", false)
-      .order("sort_order"),
+      .from("transactions")
+      .select("date, amount_cents")
+      .gte("date", yoySixMonthsAgo)
+      .lte("date", yoySixMonthsEnd)
+      .order("date"),
+    supabase.from("accounts").select("type, current_balance_cents"),
+    supabase.from("net_worth_snapshots")
+      .select("month, net_worth_cents, assets_cents, debts_cents")
+      .order("month").limit(1),
   ]);
 
-  const txns = transactions ?? [];
+  const txns    = transactions ?? [];
+  const yoyTxns = yoyTransactions ?? [];
 
   // ── Cash flow by month ────────────────────────────────────────
   const cashFlow = months.map(m => {
     const monthTxns = txns.filter(t => t.date >= m.start && t.date <= m.end);
     const income  = monthTxns.filter(t => t.amount_cents < 0).reduce((s, t) => s + Math.abs(t.amount_cents), 0);
     const expense = monthTxns.filter(t => t.amount_cents > 0).reduce((s, t) => s + t.amount_cents, 0);
+    return { month: m.label, income, expense, net: income - expense };
+  });
+
+  // ── YoY cash flow ─────────────────────────────────────────────
+  const yoyCashFlow = yoyMonths.map(m => {
+    const mt = yoyTxns.filter(t => t.date >= m.start && t.date <= m.end);
+    const income  = mt.filter(t => t.amount_cents < 0).reduce((s, t) => s + Math.abs(t.amount_cents), 0);
+    const expense = mt.filter(t => t.amount_cents > 0).reduce((s, t) => s + t.amount_cents, 0);
     return { month: m.label, income, expense, net: income - expense };
   });
 
@@ -62,9 +91,7 @@ export default async function AnalyticsPage() {
     if (!spendByCat[t.category_id]) spendByCat[t.category_id] = { name: cat.name, icon: cat.icon, color: cat.color, total: 0 };
     spendByCat[t.category_id].total += t.amount_cents;
   }
-  const topCategories = Object.values(spendByCat)
-    .sort((a, b) => b.total - a.total)
-    .slice(0, 10);
+  const topCategories = Object.values(spendByCat).sort((a, b) => b.total - a.total).slice(0, 10);
 
   // ── Month-over-month by category (top 5) ─────────────────────
   const top5Cats = topCategories.slice(0, 5);
@@ -95,19 +122,52 @@ export default async function AnalyticsPage() {
     .sort((a, b) => b.avg - a.avg)
     .slice(0, 10);
 
+  // ── Savings rate by month ─────────────────────────────────────
+  const savingsRate = cashFlow.map(m => ({
+    month: m.month,
+    income: m.income,
+    expense: m.expense,
+    savings: m.income - m.expense,
+    rate: m.income > 0 ? Math.round(((m.income - m.expense) / m.income) * 100) : null,
+  }));
+
+  // ── Net worth for PDF report ──────────────────────────────────
+  const totalAssets = (accounts ?? []).filter(a => a.type === "depository" || a.type === "investment").reduce((s, a) => s + a.current_balance_cents, 0);
+  const totalDebt   = (accounts ?? []).filter(a => a.type === "credit" || a.type === "loan").reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
+  const currentMonth = months[months.length - 1];
+  const currentCashFlow = cashFlow[cashFlow.length - 1];
+
+  const reportData = {
+    month: currentMonth.label,
+    netWorth: totalAssets - totalDebt,
+    totalAssets,
+    totalDebt,
+    totalIncome: currentCashFlow?.income ?? 0,
+    totalSpent: currentCashFlow?.expense ?? 0,
+    totalBudgeted: 0,
+    savingsRate: savingsRate[savingsRate.length - 1]?.rate ?? null,
+    topCategories: topCategories.slice(0, 5),
+    cashFlow,
+  };
+
   return (
     <div className="max-w-4xl mx-auto px-6 lg:px-8 py-8 space-y-8">
-      <div>
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Analytics</p>
-        <h1 className="text-2xl font-bold text-brand-black">Spending insights</h1>
+      <div className="flex items-start justify-between flex-wrap gap-4">
+        <div>
+          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Analytics</p>
+          <h1 className="text-2xl font-bold text-brand-black dark:text-white">Spending insights</h1>
+        </div>
+        <MonthlyReportButton data={reportData} />
       </div>
 
       <SpendingCharts
         cashFlow={cashFlow}
+        yoyCashFlow={yoyCashFlow}
         topCategories={topCategories}
         trendData={trendData}
         top5Cats={top5Cats}
         avgCategories={avgCategories}
+        savingsRate={savingsRate}
       />
     </div>
   );

@@ -2,11 +2,18 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import {
   createGoal, updateGoal, deleteGoal,
   createDebt, updateDebt, deleteDebt,
   type GoalInput, type DebtInput,
 } from "@/app/(app)/actions";
+
+async function celebrate(name: string) {
+  const confetti = (await import("canvas-confetti")).default;
+  confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 }, colors: ["#085041", "#EF9F27", "#ffffff"] });
+  toast.success(`🎉 ${name} — complete!`, { description: "Amazing work reaching your goal!" });
+}
 
 type Goal = {
   id: string; name: string; type: string;
@@ -40,8 +47,8 @@ function monthsUntil(iso: string) {
   return Math.max(0, (t.getFullYear() - n.getFullYear()) * 12 + (t.getMonth() - n.getMonth()));
 }
 
-const inputCls = "w-full px-3 py-2 border border-stone-200 rounded-xl text-sm text-brand-black placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white";
-const labelCls = "block text-xs font-semibold text-slate-500 mb-1";
+const inputCls = "w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-gray-800";
+const labelCls = "block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1";
 
 function calcPayoff(balanceCents: number, aprBp: number, minPaymentCents: number) {
   if (balanceCents <= 0 || minPaymentCents <= 0) return null;
@@ -66,7 +73,7 @@ function GoalFormCard({ initial, accounts, onSave, onCancel, saving }: {
   onSave: (data: GoalInput) => Promise<void>; onCancel: () => void; saving: boolean;
 }) {
   return (
-    <div className="bg-stone-50 border border-stone-200 rounded-2xl p-5 space-y-4">
+    <div className="bg-stone-50 dark:bg-gray-800 border border-stone-200 dark:border-gray-700 rounded-2xl p-5 space-y-4">
       <div className="grid grid-cols-2 gap-4">
         <div className="col-span-2">
           <label className={labelCls}>Goal name</label>
@@ -111,7 +118,7 @@ function GoalFormCard({ initial, accounts, onSave, onCancel, saving }: {
         </div>
       </div>
       <div className="flex justify-end gap-2 pt-1">
-        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-slate-500 hover:text-brand-black rounded-xl hover:bg-stone-100 transition-colors">Cancel</button>
+        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-700 transition-colors">Cancel</button>
         <button type="submit" form="goal-form" disabled={saving} className="px-5 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50">
           {saving ? "Saving…" : "Save goal"}
         </button>
@@ -125,7 +132,7 @@ function DebtFormCard({ initial, accounts, onSave, onCancel, saving }: {
   onSave: (data: DebtInput) => Promise<void>; onCancel: () => void; saving: boolean;
 }) {
   return (
-    <div className="bg-stone-50 border border-stone-200 rounded-2xl p-5 space-y-4">
+    <div className="bg-stone-50 dark:bg-gray-800 border border-stone-200 dark:border-gray-700 rounded-2xl p-5 space-y-4">
       <div className="grid grid-cols-2 gap-4">
         <div className="col-span-2">
           <label className={labelCls}>Debt name</label>
@@ -186,7 +193,7 @@ function DebtFormCard({ initial, accounts, onSave, onCancel, saving }: {
         </div>
       </div>
       <div className="flex justify-end gap-2 pt-1">
-        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-slate-500 hover:text-brand-black rounded-xl hover:bg-stone-100 transition-colors">Cancel</button>
+        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-700 transition-colors">Cancel</button>
         <button type="submit" form="debt-form" disabled={saving} className="px-5 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50">
           {saving ? "Saving…" : "Save debt"}
         </button>
@@ -205,43 +212,53 @@ export default function GoalsDebtsManager({ goals, debts, accounts }: {
   const [showAddDebt, setShowAddDebt] = useState(false);
   const [editGoalId, setEditGoalId] = useState<string | null>(null);
   const [editDebtId, setEditDebtId] = useState<string | null>(null);
+  const [extraPayments, setExtraPayments] = useState<Record<string, string>>({});
 
   async function handleGoalSubmit(e: React.FormEvent<HTMLFormElement>, id?: string) {
     e.preventDefault();
     setSaving(true); setError("");
     const fd = new FormData(e.currentTarget);
-    // Convert month input (YYYY-MM) to date (YYYY-MM-01)
     const targetDateRaw = fd.get("target_date") as string;
+    const currentAmtStr = fd.get("current_amount") as string;
+    const targetAmtStr  = fd.get("target_amount") as string;
     const data: GoalInput = {
       name: fd.get("name") as string,
       type: fd.get("type") as string,
-      target_amount: fd.get("target_amount") as string,
-      current_amount: fd.get("current_amount") as string,
+      target_amount: targetAmtStr,
+      current_amount: currentAmtStr,
       target_date: targetDateRaw ? `${targetDateRaw}-01` : "",
       account_id: fd.get("account_id") as string,
     };
     const result = id ? await updateGoal(id, data) : await createGoal(data);
     setSaving(false);
-    if (result.error) { setError(result.error); return; }
+    if (result.error) { toast.error(result.error); setError(result.error); return; }
     setShowAddGoal(false); setEditGoalId(null);
+    const currentAmt = parseFloat(currentAmtStr) || 0;
+    const targetAmt  = parseFloat(targetAmtStr) || 0;
+    if (targetAmt > 0 && currentAmt >= targetAmt) {
+      celebrate(data.name);
+    } else {
+      toast.success(id ? "Goal updated" : "Goal added");
+    }
     router.refresh();
   }
 
   async function handleDeleteGoal(id: string, name: string) {
     if (!confirm(`Delete goal "${name}"?`)) return;
     const result = await deleteGoal(id);
-    if (result.error) setError(result.error);
-    else router.refresh();
+    if (result.error) { toast.error(result.error); setError(result.error); }
+    else { toast.success("Goal deleted"); router.refresh(); }
   }
 
   async function handleDebtSubmit(e: React.FormEvent<HTMLFormElement>, id?: string) {
     e.preventDefault();
     setSaving(true); setError("");
     const fd = new FormData(e.currentTarget);
+    const balanceStr = fd.get("balance") as string;
     const data: DebtInput = {
       name: fd.get("name") as string,
       type: fd.get("type") as string,
-      balance: fd.get("balance") as string,
+      balance: balanceStr,
       original_balance: fd.get("original_balance") as string,
       apr: fd.get("apr") as string,
       min_payment: fd.get("min_payment") as string,
@@ -250,16 +267,22 @@ export default function GoalsDebtsManager({ goals, debts, accounts }: {
     };
     const result = id ? await updateDebt(id, data) : await createDebt(data);
     setSaving(false);
-    if (result.error) { setError(result.error); return; }
+    if (result.error) { toast.error(result.error); setError(result.error); return; }
     setShowAddDebt(false); setEditDebtId(null);
+    const balance = parseFloat(balanceStr) || 0;
+    if (balance === 0) {
+      celebrate(data.name + " paid off");
+    } else {
+      toast.success(id ? "Debt updated" : "Debt added");
+    }
     router.refresh();
   }
 
   async function handleDeleteDebt(id: string, name: string) {
     if (!confirm(`Delete debt "${name}"?`)) return;
     const result = await deleteDebt(id);
-    if (result.error) setError(result.error);
-    else router.refresh();
+    if (result.error) { toast.error(result.error); setError(result.error); }
+    else { toast.success("Debt deleted"); router.refresh(); }
   }
 
   const totalDebt = debts.reduce((s, d) => s + d.balance_cents, 0);
@@ -272,7 +295,7 @@ export default function GoalsDebtsManager({ goals, debts, accounts }: {
       {/* ── Goals ── */}
       <section>
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-bold text-brand-black">Savings goals</h2>
+          <h2 className="text-lg font-bold text-brand-black dark:text-white">Savings goals</h2>
           <button onClick={() => { setShowAddGoal(true); setEditGoalId(null); }}
             className="flex items-center gap-1.5 text-sm font-semibold text-brand-green hover:text-brand-gold transition-colors">
             <span className="text-lg leading-none">+</span> Add goal
@@ -287,7 +310,7 @@ export default function GoalsDebtsManager({ goals, debts, accounts }: {
         )}
 
         {goals.length === 0 && !showAddGoal ? (
-          <div className="bg-white rounded-2xl shadow-sm p-8 text-center text-sm text-slate-500">No active goals yet.</div>
+          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-8 text-center text-sm text-slate-500 dark:text-slate-400">No active goals yet.</div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {goals.map(g => {
@@ -306,44 +329,44 @@ export default function GoalsDebtsManager({ goals, debts, accounts }: {
               }
 
               return (
-                <div key={g.id} className="bg-white rounded-2xl shadow-sm p-6 flex flex-col gap-4">
+                <div key={g.id} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6 flex flex-col gap-4">
                   <div className="flex items-start justify-between">
                     <div>
-                      <p className="font-bold text-brand-black">{g.name}</p>
-                      {g.accounts && <p className="text-xs text-slate-400 mt-0.5">{g.accounts.name}</p>}
+                      <p className="font-bold text-brand-black dark:text-white">{g.name}</p>
+                      {g.accounts && <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">{g.accounts.name}</p>}
                     </div>
                     <div className="flex items-center gap-1">
-                      <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${GOAL_TYPE_COLOR[g.type] ?? "bg-stone-100 text-slate-600"}`}>
+                      <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${GOAL_TYPE_COLOR[g.type] ?? "bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300"}`}>
                         {GOAL_TYPE_LABEL[g.type] ?? g.type}
                       </span>
-                      <button onClick={() => { setEditGoalId(g.id); setShowAddGoal(false); }} className="p-1.5 text-slate-300 hover:text-brand-green rounded-lg hover:bg-stone-100 transition-colors ml-1">
+                      <button onClick={() => { setEditGoalId(g.id); setShowAddGoal(false); }} className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors ml-1">
                         <EditIcon />
                       </button>
-                      <button onClick={() => handleDeleteGoal(g.id, g.name)} className="p-1.5 text-slate-300 hover:text-rose-500 rounded-lg hover:bg-rose-50 transition-colors">
+                      <button onClick={() => handleDeleteGoal(g.id, g.name)} className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors">
                         <TrashIcon />
                       </button>
                     </div>
                   </div>
                   <div>
                     <div className="flex justify-between items-end mb-2">
-                      <span className="text-2xl font-bold text-brand-black">{fmt(g.current_amount_cents)}</span>
-                      <span className="text-sm text-slate-400">of {fmt(g.target_amount_cents)}</span>
+                      <span className="text-2xl font-bold text-brand-black dark:text-white">{fmt(g.current_amount_cents)}</span>
+                      <span className="text-sm text-slate-400 dark:text-slate-500">of {fmt(g.target_amount_cents)}</span>
                     </div>
-                    <div className="w-full bg-stone-100 rounded-full h-2.5">
+                    <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2.5">
                       <div className="h-2.5 rounded-full bg-brand-green" style={{ width: `${progress}%` }} />
                     </div>
-                    <div className="flex justify-between text-xs text-slate-400 mt-1.5">
+                    <div className="flex justify-between text-xs text-slate-400 dark:text-slate-500 mt-1.5">
                       <span>{progress}% funded</span>
                       <span>{fmt(needed)} to go</span>
                     </div>
                   </div>
                   {g.target_date && (
                     <div className="bg-brand-green/5 border border-brand-green/10 rounded-xl px-4 py-3 text-xs space-y-1">
-                      <div className="flex justify-between text-slate-600">
+                      <div className="flex justify-between text-slate-600 dark:text-slate-300">
                         <span>Target date</span>
                         <span className="font-medium">{new Date(g.target_date + "T12:00:00").toLocaleDateString("en-US", { month: "long", year: "numeric" })}</span>
                       </div>
-                      {mos !== null && <div className="flex justify-between text-slate-600"><span>Time remaining</span><span className="font-medium">{mos} month{mos !== 1 ? "s" : ""}</span></div>}
+                      {mos !== null && <div className="flex justify-between text-slate-600 dark:text-slate-300"><span>Time remaining</span><span className="font-medium">{mos} month{mos !== 1 ? "s" : ""}</span></div>}
                       {monthlyAmt && monthlyAmt > 0 && (
                         <div className="flex justify-between text-brand-green font-semibold pt-0.5 border-t border-brand-green/10">
                           <span>Save per month</span><span>{fmt(monthlyAmt)}</span>
@@ -362,11 +385,11 @@ export default function GoalsDebtsManager({ goals, debts, accounts }: {
       <section>
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h2 className="text-lg font-bold text-brand-black">Debt payoff</h2>
+            <h2 className="text-lg font-bold text-brand-black dark:text-white">Debt payoff</h2>
             {debts.length > 0 && (
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Total: <span className="font-semibold text-rose-600">{fmt(totalDebt)}</span>
-                {" · "}Min payments: <span className="font-semibold">{fmt(totalMinPayment)}/mo</span>
+                {" · "}Min payments: <span className="font-semibold dark:text-white">{fmt(totalMinPayment)}/mo</span>
               </p>
             )}
           </div>
@@ -384,9 +407,9 @@ export default function GoalsDebtsManager({ goals, debts, accounts }: {
         )}
 
         {debts.length === 0 && !showAddDebt ? (
-          <div className="bg-white rounded-2xl shadow-sm p-8 text-center text-sm text-slate-500">No debts tracked.</div>
+          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-8 text-center text-sm text-slate-500 dark:text-slate-400">No debts tracked.</div>
         ) : (
-          <div className="bg-white rounded-2xl shadow-sm divide-y divide-stone-100 overflow-hidden">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none divide-y divide-stone-100 dark:divide-gray-800 overflow-hidden">
             {debts.map(d => {
               const paid = d.original_balance_cents - d.balance_cents;
               const progress = pct(paid, d.original_balance_cents);
@@ -402,47 +425,54 @@ export default function GoalsDebtsManager({ goals, debts, accounts }: {
               }
 
               const projection = calcPayoff(d.balance_cents, d.apr_basis_points, d.min_payment_cents);
+              const extraDollars = parseFloat(extraPayments[d.id] ?? "") || 0;
+              const extraCents = Math.round(extraDollars * 100);
+              const projectionExtra = extraCents > 0
+                ? calcPayoff(d.balance_cents, d.apr_basis_points, d.min_payment_cents + extraCents)
+                : null;
+              const monthsSaved = projection && projectionExtra ? projection.months - projectionExtra.months : null;
+              const interestSaved = projection && projectionExtra ? projection.totalInterestCents - projectionExtra.totalInterestCents : null;
 
               return (
                 <div key={d.id} className="px-6 py-5">
                   <div className="flex items-start justify-between mb-3">
                     <div>
-                      <p className="font-semibold text-brand-black">{d.name}</p>
+                      <p className="font-semibold text-brand-black dark:text-white">{d.name}</p>
                       <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-xs text-slate-400 capitalize">{d.type.replace(/_/g, " ")}</span>
+                        <span className="text-xs text-slate-400 dark:text-slate-500 capitalize">{d.type.replace(/_/g, " ")}</span>
                         {d.apr_basis_points > 0 && (
-                          <><span className="text-slate-200">·</span>
-                          <span className={`text-xs font-semibold ${d.apr_basis_points > 1500 ? "text-rose-600" : "text-slate-500"}`}>{apr}% APR</span></>
+                          <><span className="text-slate-200 dark:text-slate-700">·</span>
+                          <span className={`text-xs font-semibold ${d.apr_basis_points > 1500 ? "text-rose-600" : "text-slate-500 dark:text-slate-400"}`}>{apr}% APR</span></>
                         )}
-                        <span className="text-slate-200">·</span>
-                        <span className="text-xs px-1.5 py-0.5 rounded bg-stone-100 text-slate-500 capitalize">{d.payoff_strategy}</span>
+                        <span className="text-slate-200 dark:text-slate-700">·</span>
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-stone-100 dark:bg-gray-700 text-slate-500 dark:text-slate-400 capitalize">{d.payoff_strategy}</span>
                       </div>
                     </div>
                     <div className="flex items-start gap-1">
                       <div className="text-right mr-2">
                         <p className="font-bold text-rose-600">{fmt(d.balance_cents)}</p>
-                        <p className="text-xs text-slate-400 mt-0.5">Min: {fmt(d.min_payment_cents)}/mo</p>
+                        <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Min: {fmt(d.min_payment_cents)}/mo</p>
                       </div>
-                      <button onClick={() => { setEditDebtId(d.id); setShowAddDebt(false); }} className="p-1.5 text-slate-300 hover:text-brand-green rounded-lg hover:bg-stone-100 transition-colors">
+                      <button onClick={() => { setEditDebtId(d.id); setShowAddDebt(false); }} className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors">
                         <EditIcon />
                       </button>
-                      <button onClick={() => handleDeleteDebt(d.id, d.name)} className="p-1.5 text-slate-300 hover:text-rose-500 rounded-lg hover:bg-rose-50 transition-colors">
+                      <button onClick={() => handleDeleteDebt(d.id, d.name)} className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors">
                         <TrashIcon />
                       </button>
                     </div>
                   </div>
-                  <div className="w-full bg-stone-100 rounded-full h-2">
+                  <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2">
                     <div className="h-2 rounded-full bg-rose-400" style={{ width: `${progress}%` }} />
                   </div>
-                  <div className="flex justify-between text-xs text-slate-400 mt-1.5">
+                  <div className="flex justify-between text-xs text-slate-400 dark:text-slate-500 mt-1.5">
                     <span>{progress}% paid off</span>
                     <span>{fmt(paid)} of {fmt(d.original_balance_cents)} paid</span>
                   </div>
 
                   {projection && (
-                    <div className="mt-3 bg-rose-50 border border-rose-100 rounded-xl px-4 py-3 text-xs space-y-1.5">
-                      <p className="font-semibold text-rose-700 mb-1">Payoff projection · min payments only</p>
-                      <div className="flex justify-between text-slate-600">
+                    <div className="mt-3 bg-rose-50 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/40 rounded-xl px-4 py-3 text-xs space-y-1.5">
+                      <p className="font-semibold text-rose-700 dark:text-rose-400 mb-1">Payoff projection · min payments only</p>
+                      <div className="flex justify-between text-slate-600 dark:text-slate-300">
                         <span>Paid off in</span>
                         <span className="font-medium">
                           {projection.months >= 12
@@ -450,19 +480,61 @@ export default function GoalsDebtsManager({ goals, debts, accounts }: {
                             : `${projection.months} month${projection.months !== 1 ? "s" : ""}`}
                         </span>
                       </div>
-                      <div className="flex justify-between text-slate-600">
+                      <div className="flex justify-between text-slate-600 dark:text-slate-300">
                         <span>Payoff date</span>
                         <span className="font-medium">
                           {new Date(new Date().getFullYear(), new Date().getMonth() + projection.months, 1)
                             .toLocaleDateString("en-US", { month: "short", year: "numeric" })}
                         </span>
                       </div>
-                      <div className="flex justify-between text-rose-600 font-semibold pt-1 border-t border-rose-100">
+                      <div className="flex justify-between text-rose-600 font-semibold pt-1 border-t border-rose-100 dark:border-rose-900/40">
                         <span>Total interest paid</span>
                         <span>{fmt(projection.totalInterestCents)}</span>
                       </div>
                     </div>
                   )}
+
+                  {/* Extra payment simulator */}
+                  <div className="mt-3 border border-stone-200 dark:border-gray-700 rounded-xl px-4 py-3">
+                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">Extra payment simulator</p>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-slate-500 dark:text-slate-400">+$</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="10"
+                        placeholder="0"
+                        value={extraPayments[d.id] ?? ""}
+                        onChange={e => setExtraPayments(prev => ({ ...prev, [d.id]: e.target.value }))}
+                        className="w-24 px-2 py-1 border border-stone-200 dark:border-gray-600 rounded-lg text-xs text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-gray-800"
+                      />
+                      <span className="text-xs text-slate-400 dark:text-slate-500">extra/mo</span>
+                    </div>
+                    {projectionExtra && monthsSaved !== null && interestSaved !== null && (
+                      <div className="mt-2 space-y-1">
+                        <div className="flex justify-between text-xs">
+                          <span className="text-slate-500 dark:text-slate-400">New payoff</span>
+                          <span className="font-medium text-brand-green">
+                            {projectionExtra.months >= 12
+                              ? `${Math.floor(projectionExtra.months / 12)}y ${projectionExtra.months % 12}mo`
+                              : `${projectionExtra.months} month${projectionExtra.months !== 1 ? "s" : ""}`}
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-xs">
+                          <span className="text-slate-500 dark:text-slate-400">Time saved</span>
+                          <span className="font-semibold text-brand-green">
+                            {monthsSaved >= 12
+                              ? `${Math.floor(monthsSaved / 12)}y ${monthsSaved % 12}mo`
+                              : `${monthsSaved} month${monthsSaved !== 1 ? "s" : ""}`}
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-xs pt-1 border-t border-stone-100 dark:border-gray-700">
+                          <span className="text-slate-500 dark:text-slate-400">Interest saved</span>
+                          <span className="font-semibold text-brand-green">{fmt(interestSaved)}</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               );
             })}

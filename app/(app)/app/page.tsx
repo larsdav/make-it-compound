@@ -3,6 +3,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
 import DashboardCharts from "./DashboardCharts";
+import FinancialHealthScore from "@/components/portal/FinancialHealthScore";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -45,12 +46,12 @@ export default async function AppDashboard() {
       .select("amount_cents")
       .gte("date", monthStart).lte("date", monthEnd).lt("amount_cents", 0),
     supabase.from("budgets").select("amount_cents, category_id").eq("month", monthStart),
-    supabase.from("goals").select("name, type, target_amount_cents, current_amount_cents").eq("status", "active").limit(3),
+    supabase.from("goals").select("name, type, target_amount_cents, current_amount_cents").eq("status", "active"),
     supabase.from("transactions")
       .select("id, date, name, merchant_name, amount_cents, categories(name, icon, color)")
       .order("date", { ascending: false }).order("created_at", { ascending: false }).limit(5),
     supabase.from("transactions")
-      .select("date, amount_cents")
+      .select("date, amount_cents, merchant_name, name, categories(name, icon, color)")
       .gte("date", sixMonthsAgo)
       .order("date"),
     supabase.from("net_worth_snapshots")
@@ -110,6 +111,78 @@ export default async function AppDashboard() {
     return { month: m.label, income, expense };
   });
 
+  // Recurring transactions: merchants appearing in 2+ of the last 3 prior months
+  const priorMonths = Array.from({ length: 3 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - (i + 1), 1);
+    const yr = d.getFullYear();
+    const mo = d.getMonth() + 1;
+    return {
+      start: `${yr}-${String(mo).padStart(2, "0")}-01`,
+      end:   new Date(yr, mo, 0).toISOString().split("T")[0],
+    };
+  });
+
+  const merchantMonthCount: Record<string, { months: Set<string>; totalCents: number; count: number; icon: string; color: string }> = {};
+  for (const t of allTxns ?? []) {
+    if (t.amount_cents <= 0) continue;
+    const key = t.merchant_name || t.name;
+    if (!key) continue;
+    const inPrior = priorMonths.some(m => t.date >= m.start && t.date <= m.end);
+    if (!inPrior) continue;
+    const monthKey = t.date.slice(0, 7);
+    if (!merchantMonthCount[key]) merchantMonthCount[key] = { months: new Set(), totalCents: 0, count: 0, icon: "", color: "" };
+    merchantMonthCount[key].months.add(monthKey);
+    merchantMonthCount[key].totalCents += t.amount_cents;
+    merchantMonthCount[key].count++;
+    const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name?: string; icon?: string; color?: string } | null | undefined;
+    if (cat?.icon) merchantMonthCount[key].icon = cat.icon;
+    if (cat?.color) merchantMonthCount[key].color = cat.color;
+  }
+
+  const seenThisMonth = new Set(
+    (allTxns ?? [])
+      .filter(t => t.date >= monthStart && t.date <= monthEnd && t.amount_cents > 0)
+      .map(t => t.merchant_name || t.name)
+      .filter(Boolean)
+  );
+
+  const upcomingRecurring = Object.entries(merchantMonthCount)
+    .filter(([merchant, data]) => data.months.size >= 2 && !seenThisMonth.has(merchant))
+    .map(([merchant, data]) => ({
+      merchant,
+      icon: data.icon || "🔄",
+      color: data.color || "#94a3b8",
+      typicalCents: Math.round(data.totalCents / data.count),
+    }))
+    .sort((a, b) => b.typicalCents - a.typicalCents)
+    .slice(0, 8);
+
+  // Financial health inputs
+  const savingsRate = totalIncome > 0 ? Math.round(((totalIncome - totalSpent) / totalIncome) * 100) : null;
+  const budgetAdherence = totalBudgeted > 0 ? Math.round((totalSpent / totalBudgeted) * 100) : null;
+  const emergencyGoal = (goals ?? []).find(g => g.type === "emergency_fund");
+  const emergencyFundMonths = emergencyGoal && totalSpent > 0
+    ? Math.round((emergencyGoal.current_amount_cents / (totalSpent)) * 10) / 10
+    : null;
+  const sortedSnaps = (snapshots ?? []).slice().sort((a, b) => a.month.localeCompare(b.month));
+  const netWorthTrend: "up" | "down" | "flat" | null =
+    sortedSnaps.length >= 2
+      ? sortedSnaps[sortedSnaps.length - 1].net_worth_cents > sortedSnaps[sortedSnaps.length - 2].net_worth_cents
+        ? "up"
+        : sortedSnaps[sortedSnaps.length - 1].net_worth_cents < sortedSnaps[sortedSnaps.length - 2].net_worth_cents
+          ? "down"
+          : "flat"
+      : null;
+
+  // Projected month-end spend
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const daysElapsed = now.getDate();
+  const dailyAvg = daysElapsed > 0 ? totalSpent / daysElapsed : 0;
+  const projectedMonthEnd = Math.round(dailyAvg * daysInMonth);
+
+  // Top 3 goals for dashboard display
+  const displayGoals = (goals ?? []).filter(g => g.type !== "emergency_fund").slice(0, 3);
+
   // Net worth history for chart
   const netWorthHistory = (snapshots ?? []).map(s => ({
     month: new Date(s.month + "T12:00:00").toLocaleDateString("en-US", { month: "short", year: "2-digit" }),
@@ -124,8 +197,8 @@ export default async function AppDashboard() {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 21h18M5 21V10m4 11V10m6 11V10m4 11V10M3 10l9-7 9 7" />
           </svg>
         </div>
-        <h1 className="text-2xl font-bold text-brand-black mb-2">Welcome to your portal</h1>
-        <p className="text-slate-500 text-sm mb-8 max-w-md mx-auto">
+        <h1 className="text-2xl font-bold text-brand-black dark:text-white mb-2">Welcome to your portal</h1>
+        <p className="text-slate-500 dark:text-slate-400 text-sm mb-8 max-w-md mx-auto">
           Your financial overview will appear here once your coach sets up your accounts.
         </p>
         <div className="flex flex-wrap justify-center gap-3">
@@ -168,11 +241,11 @@ export default async function AppDashboard() {
 
       {/* ── Month budget bar ── */}
       {totalBudgeted > 0 && (
-        <div className="bg-white rounded-2xl shadow-sm px-6 py-5">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-5">
           <div className="flex items-center justify-between mb-3">
             <div>
-              <p className="font-semibold text-brand-black text-sm">{monthLabel} spending</p>
-              <p className="text-xs text-slate-400 mt-0.5">
+              <p className="font-semibold text-brand-black dark:text-white text-sm">{monthLabel} spending</p>
+              <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
                 {fmt(totalSpent)} spent of {fmt(totalBudgeted)} budgeted
               </p>
             </div>
@@ -182,28 +255,37 @@ export default async function AppDashboard() {
               </p>
             </div>
           </div>
-          <div className="w-full bg-stone-100 rounded-full h-2.5">
+          <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2.5">
             <div
               className={`h-2.5 rounded-full transition-all ${budgetOver ? "bg-rose-500" : "bg-brand-green"}`}
               style={{ width: `${budgetPct}%` }}
             />
           </div>
-          <div className="flex justify-between text-xs text-slate-400 mt-1.5">
+          <div className="flex justify-between text-xs text-slate-400 dark:text-slate-500 mt-1.5">
             <span>0%</span>
             <Link href="/app/budget" className="text-brand-green font-medium hover:text-brand-gold transition-colors">
               View budget →
             </Link>
             <span>100%</span>
           </div>
+          {daysElapsed < daysInMonth && (
+            <div className="mt-3 pt-3 border-t border-stone-100 dark:border-gray-800 flex items-center justify-between text-xs">
+              <span className="text-slate-400 dark:text-slate-500">Projected month-end</span>
+              <span className={`font-semibold ${projectedMonthEnd > totalBudgeted ? "text-rose-600" : "text-slate-600 dark:text-slate-300"}`}>
+                {fmt(projectedMonthEnd)}
+                {projectedMonthEnd > totalBudgeted && <span className="text-rose-500 ml-1">(over budget)</span>}
+              </span>
+            </div>
+          )}
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* ── Top categories ── */}
         {topCats.length > 0 && (
-          <div className="bg-white rounded-2xl shadow-sm px-6 py-5">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-5">
             <div className="flex items-center justify-between mb-5">
-              <p className="font-semibold text-brand-black">Top spending · {monthLabel}</p>
+              <p className="font-semibold text-brand-black dark:text-white">Top spending · {monthLabel}</p>
               <Link href="/app/transactions" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
                 All transactions →
               </Link>
@@ -216,11 +298,11 @@ export default async function AppDashboard() {
                     <div className="flex items-center justify-between mb-1">
                       <div className="flex items-center gap-2">
                         <span className="text-base w-6 text-center">{cat.icon}</span>
-                        <span className="text-sm text-slate-700">{cat.name}</span>
+                        <span className="text-sm text-slate-700 dark:text-slate-300">{cat.name}</span>
                       </div>
-                      <span className="text-sm font-semibold text-brand-black">{fmt(cat.total)}</span>
+                      <span className="text-sm font-semibold text-brand-black dark:text-white">{fmt(cat.total)}</span>
                     </div>
-                    <div className="w-full bg-stone-100 rounded-full h-1.5">
+                    <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-1.5">
                       <div className="h-1.5 rounded-full" style={{ width: `${barPct}%`, backgroundColor: cat.color }} />
                     </div>
                   </div>
@@ -231,27 +313,27 @@ export default async function AppDashboard() {
         )}
 
         {/* ── Goals ── */}
-        {(goals ?? []).length > 0 && (
-          <div className="bg-white rounded-2xl shadow-sm px-6 py-5">
+        {displayGoals.length > 0 && (
+          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-5">
             <div className="flex items-center justify-between mb-5">
-              <p className="font-semibold text-brand-black">Active goals</p>
+              <p className="font-semibold text-brand-black dark:text-white">Active goals</p>
               <Link href="/app/goals" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
                 View all →
               </Link>
             </div>
             <div className="space-y-5">
-              {(goals ?? []).map((g) => {
+              {displayGoals.map((g) => {
                 const p = Math.min(Math.round((g.current_amount_cents / g.target_amount_cents) * 100), 100);
                 return (
                   <div key={g.name}>
                     <div className="flex items-center justify-between mb-1.5">
-                      <p className="text-sm font-medium text-brand-black">{g.name}</p>
+                      <p className="text-sm font-medium text-brand-black dark:text-white">{g.name}</p>
                       <p className="text-sm font-bold text-brand-green">{p}%</p>
                     </div>
-                    <div className="w-full bg-stone-100 rounded-full h-2">
+                    <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2">
                       <div className="h-2 rounded-full bg-brand-green" style={{ width: `${p}%` }} />
                     </div>
-                    <p className="text-xs text-slate-400 mt-1">{fmt(g.current_amount_cents)} of {fmt(g.target_amount_cents)}</p>
+                    <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">{fmt(g.current_amount_cents)} of {fmt(g.target_amount_cents)}</p>
                   </div>
                 );
               })}
@@ -260,16 +342,57 @@ export default async function AppDashboard() {
         )}
       </div>
 
+      {/* ── Financial health score ── */}
+      <FinancialHealthScore
+        savingsRate={savingsRate}
+        budgetAdherence={budgetAdherence}
+        emergencyFundMonths={emergencyFundMonths}
+        debtToIncomeRatio={null}
+        netWorthTrend={netWorthTrend}
+      />
+
+      {/* ── Upcoming recurring ── */}
+      {upcomingRecurring.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+          <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-gray-800">
+            <div>
+              <p className="font-semibold text-brand-black dark:text-white">Due this month</p>
+              <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Recurring bills not yet seen in {monthLabel}</p>
+            </div>
+            <Link href="/app/transactions" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
+              Transactions →
+            </Link>
+          </div>
+          <div className="divide-y divide-stone-100 dark:divide-gray-800">
+            {upcomingRecurring.map((item) => (
+              <div key={item.merchant} className="flex items-center gap-4 px-6 py-3.5">
+                <div
+                  className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0"
+                  style={{ backgroundColor: `${item.color}18` }}
+                >
+                  {item.icon}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-brand-black dark:text-white truncate">{item.merchant}</p>
+                  <p className="text-xs text-slate-400 dark:text-slate-500">Recurring · typically {fmt(item.typicalCents)}</p>
+                </div>
+                <span className="text-xs font-medium text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full shrink-0">Pending</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* ── Recent transactions ── */}
       {(recentTxns ?? []).length > 0 && (
-        <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
-          <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100">
-            <p className="font-semibold text-brand-black">Recent transactions</p>
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+          <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-gray-800">
+            <p className="font-semibold text-brand-black dark:text-white">Recent transactions</p>
             <Link href="/app/transactions" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
               See all →
             </Link>
           </div>
-          <div className="divide-y divide-stone-100">
+          <div className="divide-y divide-stone-100 dark:divide-gray-800">
             {(recentTxns ?? []).map((t) => {
               const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string } | null | undefined;
               return (
@@ -281,10 +404,10 @@ export default async function AppDashboard() {
                     {cat?.icon ?? "💳"}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-brand-black truncate">{t.merchant_name ?? t.name}</p>
-                    <p className="text-xs text-slate-400">{cat?.name ?? "Uncategorized"} · {fmtDate(t.date)}</p>
+                    <p className="text-sm font-medium text-brand-black dark:text-white truncate">{t.merchant_name ?? t.name}</p>
+                    <p className="text-xs text-slate-400 dark:text-slate-500">{cat?.name ?? "Uncategorized"} · {fmtDate(t.date)}</p>
                   </div>
-                  <p className={`text-sm font-semibold shrink-0 ${t.amount_cents < 0 ? "text-brand-green" : "text-brand-black"}`}>
+                  <p className={`text-sm font-semibold shrink-0 ${t.amount_cents < 0 ? "text-brand-green" : "text-brand-black dark:text-white"}`}>
                     {t.amount_cents < 0 ? "+" : ""}{fmt(Math.abs(t.amount_cents))}
                   </p>
                 </div>

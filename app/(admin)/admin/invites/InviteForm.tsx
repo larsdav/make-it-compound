@@ -49,7 +49,7 @@ export default function InviteForm() {
         autoComplete="off"
         required
         disabled={status === "loading"}
-        className="flex-1 px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
+        className="flex-1 px-4 py-3 rounded-xl border border-stone-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
       />
       <button
         type="submit"
@@ -66,7 +66,7 @@ export default function InviteForm() {
       )}
       {status === "success" && inviteUrl && (
         <div className="basis-full bg-brand-green-light border border-brand-green/20 rounded-xl px-4 py-3 text-sm">
-          <p className="font-semibold text-brand-black mb-1">Invite created — share this link:</p>
+          <p className="font-semibold text-brand-black dark:text-white mb-1">Invite created — share this link:</p>
           <code className="break-all text-brand-green">{inviteUrl}</code>
         </div>
       )}

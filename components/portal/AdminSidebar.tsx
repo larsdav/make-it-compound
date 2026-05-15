@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import ThemeToggle from "@/components/portal/ThemeToggle";
 
 const NAV = [
   { label: "Clients",   href: "/admin" },
@@ -56,13 +57,16 @@ export default function AdminSidebar({ userEmail }: { userEmail: string }) {
 
         <div className="border-t border-white/10 p-4">
           <p className="text-xs text-white/40 truncate mb-2">{userEmail}</p>
-          <button
-            type="button"
-            onClick={signOut}
-            className="text-sm text-white/60 hover:text-white transition-colors"
-          >
-            Sign out
-          </button>
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={signOut}
+              className="text-sm text-white/60 hover:text-white transition-colors"
+            >
+              Sign out
+            </button>
+            <ThemeToggle />
+          </div>
         </div>
       </>
     );

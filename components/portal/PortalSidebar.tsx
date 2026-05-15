@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import ThemeToggle from "@/components/portal/ThemeToggle";
 
 const NAV = [
   { label: "Dashboard",    href: "/app",              icon: HomeIcon },
@@ -11,8 +12,9 @@ const NAV = [
   { label: "Transactions", href: "/app/transactions", icon: ListIcon },
   { label: "Budget",       href: "/app/budget",       icon: BudgetIcon },
   { label: "Goals & Debts",href: "/app/goals",        icon: GoalIcon },
-  { label: "Analytics",    href: "/app/analytics",    icon: ChartIcon },
-  { label: "Settings",     href: "/app/settings",     icon: GearIcon },
+  { label: "Analytics",     href: "/app/analytics",     icon: ChartIcon },
+  { label: "Subscriptions", href: "/app/subscriptions", icon: RepeatIcon },
+  { label: "Settings",      href: "/app/settings",      icon: GearIcon },
 ];
 
 export default function PortalSidebar({
@@ -47,10 +49,10 @@ export default function PortalSidebar({
                 className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
                   active
                     ? "bg-brand-green text-white"
-                    : "text-slate-600 hover:bg-stone-50 hover:text-brand-black"
+                    : "text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 hover:text-brand-black dark:hover:text-white"
                 }`}
               >
-                <span className={active ? "text-white" : "text-slate-400 group-hover:text-brand-green transition-colors"}>
+                <span className={active ? "text-white" : "text-slate-400 dark:text-slate-500 group-hover:text-brand-green transition-colors"}>
                   <Icon />
                 </span>
                 {label}
@@ -59,8 +61,8 @@ export default function PortalSidebar({
           })}
 
           {isAdmin && (
-            <div className="pt-4 mt-3 border-t border-stone-100 space-y-0.5">
-              <p className="px-3 pb-1 text-xs font-bold text-slate-400 uppercase tracking-widest">
+            <div className="pt-4 mt-3 border-t border-stone-100 dark:border-gray-800 space-y-0.5">
+              <p className="px-3 pb-1 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
                 Admin
               </p>
               <Link
@@ -69,7 +71,7 @@ export default function PortalSidebar({
                 className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
                   pathname.startsWith("/admin")
                     ? "bg-brand-gold/10 text-brand-gold"
-                    : "text-slate-600 hover:bg-amber-50 hover:text-brand-gold"
+                    : "text-slate-600 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
                 }`}
               >
                 <span className="text-brand-gold"><ShieldIcon /></span>
@@ -79,21 +81,24 @@ export default function PortalSidebar({
           )}
         </nav>
 
-        <div className="border-t border-stone-100 px-4 py-4">
+        <div className="border-t border-stone-100 dark:border-gray-800 px-4 py-4">
           <div className="flex items-center gap-3 mb-3">
             <div className="w-8 h-8 rounded-full bg-brand-green text-white flex items-center justify-center text-xs font-bold shrink-0">
               {initials}
             </div>
-            <p className="text-xs text-slate-500 truncate min-w-0">{userEmail}</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate min-w-0">{userEmail}</p>
           </div>
-          <button
-            type="button"
-            onClick={signOut}
-            className="flex items-center gap-2 text-xs text-slate-400 hover:text-rose-500 transition-colors w-full"
-          >
-            <SignOutIcon />
-            Sign out
-          </button>
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={signOut}
+              className="flex items-center gap-2 text-xs text-slate-400 dark:text-slate-500 hover:text-rose-500 transition-colors"
+            >
+              <SignOutIcon />
+              Sign out
+            </button>
+            <ThemeToggle />
+          </div>
         </div>
       </>
     );
@@ -102,33 +107,36 @@ export default function PortalSidebar({
   return (
     <>
       {/* Desktop sidebar */}
-      <aside className="hidden lg:flex flex-col w-60 shrink-0 bg-white border-r border-stone-200 min-h-screen sticky top-0 h-screen overflow-y-auto">
-        <div className="px-5 py-5 border-b border-stone-100">
+      <aside className="hidden lg:flex flex-col w-60 shrink-0 bg-white dark:bg-gray-900 border-r border-stone-200 dark:border-gray-700 min-h-screen sticky top-0 h-screen overflow-y-auto">
+        <div className="px-5 py-5 border-b border-stone-100 dark:border-gray-800">
           <Link href="/" className="block">
-            <span className="text-base font-bold text-brand-black tracking-tight">
+            <span className="text-base font-bold text-brand-black dark:text-white tracking-tight">
               Make It <span className="text-brand-green">Compound</span>
             </span>
-            <span className="block text-xs text-slate-400 mt-0.5">Client Portal</span>
+            <span className="block text-xs text-slate-400 dark:text-slate-500 mt-0.5">Client Portal</span>
           </Link>
         </div>
         <NavLinks />
       </aside>
 
       {/* Mobile top bar */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 z-40 bg-white border-b border-stone-200 h-14 flex items-center px-4 gap-3">
+      <div className="lg:hidden fixed top-0 left-0 right-0 z-40 bg-white dark:bg-gray-900 border-b border-stone-200 dark:border-gray-700 h-14 flex items-center px-4 gap-3">
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
-          className="p-1.5 rounded-lg text-slate-500 hover:bg-stone-100 transition-colors"
+          className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors"
           aria-label="Open menu"
         >
           <HamburgerIcon />
         </button>
         <Link href="/" className="block">
-          <span className="text-sm font-bold text-brand-black tracking-tight">
+          <span className="text-sm font-bold text-brand-black dark:text-white tracking-tight">
             Make It <span className="text-brand-green">Compound</span>
           </span>
         </Link>
+        <div className="ml-auto">
+          <ThemeToggle />
+        </div>
       </div>
 
       {/* Mobile drawer backdrop */}
@@ -142,21 +150,21 @@ export default function PortalSidebar({
 
       {/* Mobile drawer */}
       <div
-        className={`lg:hidden fixed inset-y-0 left-0 z-50 w-72 bg-white flex flex-col transform transition-transform duration-300 ease-in-out ${
+        className={`lg:hidden fixed inset-y-0 left-0 z-50 w-72 bg-white dark:bg-gray-900 flex flex-col transform transition-transform duration-300 ease-in-out ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
-        <div className="px-5 py-4 border-b border-stone-100 flex items-center justify-between shrink-0">
+        <div className="px-5 py-4 border-b border-stone-100 dark:border-gray-800 flex items-center justify-between shrink-0">
           <Link href="/" onClick={() => setMobileOpen(false)}>
-            <span className="text-base font-bold text-brand-black tracking-tight">
+            <span className="text-base font-bold text-brand-black dark:text-white tracking-tight">
               Make It <span className="text-brand-green">Compound</span>
             </span>
-            <span className="block text-xs text-slate-400 mt-0.5">Client Portal</span>
+            <span className="block text-xs text-slate-400 dark:text-slate-500 mt-0.5">Client Portal</span>
           </Link>
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
-            className="p-1.5 rounded-lg text-slate-400 hover:bg-stone-100 transition-colors"
+            className="p-1.5 rounded-lg text-slate-400 dark:text-slate-500 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors"
             aria-label="Close menu"
           >
             <XIcon />
@@ -222,6 +230,13 @@ function ChartIcon() {
     <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 3.055A9.001 9.001 0 1020.945 13H11V3.055z" />
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20.488 9H15V3.512A9.025 9.025 0 0120.488 9z" />
+    </svg>
+  );
+}
+function RepeatIcon() {
+  return (
+    <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
     </svg>
   );
 }
