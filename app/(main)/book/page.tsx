@@ -3,6 +3,7 @@ import Script from "next/script";
 import PageHero from "@/components/layout/PageHero";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/book" },
   title: "Book a Free Call",
   description:
     "Book a free 30-minute discovery call with a certified financial coach. No pressure, no pitch — just clarity on where you stand and your best next step.",

@@ -573,18 +573,11 @@ export async function updateCoachingNotes(clientId: string, notes: string) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/auth/sign-in");
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
-
-  if (profile?.role !== "admin") return { error: "Unauthorized" };
-
-  const { error } = await supabase
-    .from("profiles")
-    .update({ coaching_notes: notes || null })
-    .eq("id", clientId);
+  // set_coaching_notes RPC encrypts via pgp_sym_encrypt and enforces admin-only
+  const { error } = await supabase.rpc("set_coaching_notes", {
+    p_client_id: clientId,
+    p_notes: notes || null,
+  });
 
   if (error) return { error: error.message };
   revalidatePath(`/admin/clients/${clientId}`);

@@ -5,6 +5,7 @@ import SectionHeading from "@/components/ui/SectionHeading";
 import Badge from "@/components/ui/Badge";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/resources" },
   title: "Free Resources",
   description:
     "Free financial tools for families — budget templates, debt payoff calculator, investment starter guide, retirement checklist, and more. Download everything for free.",

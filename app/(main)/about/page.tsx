@@ -6,6 +6,7 @@ import Button from "@/components/ui/Button";
 import JsonLd from "@/components/seo/JsonLd";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/about" },
   title: "About",
   description:
     "Meet David Larsen — CFEI-certified financial coach helping middle-income families take control of their money and build lasting wealth. Learn the story behind Make It Compound.",

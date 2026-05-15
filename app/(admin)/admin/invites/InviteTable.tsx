@@ -21,7 +21,7 @@ function formatDate(iso: string) {
 function InviteRow({ inv }: { inv: Invite }) {
   const router = useRouter();
   const [resending, setResending] = useState(false);
-  const [result, setResult] = useState<{ url: string; expires: string } | null>(null);
+  const [result, setResult] = useState<{ url: string; expires: string; emailSent: boolean } | null>(null);
   const [error, setError] = useState("");
 
   const expired = new Date(inv.expires_at) < new Date();
@@ -44,7 +44,7 @@ function InviteRow({ inv }: { inv: Invite }) {
     const data = await res.json().catch(() => ({}));
     setResending(false);
     if (!res.ok) { setError(data.error ?? "Failed to resend."); return; }
-    setResult({ url: data.inviteUrl, expires: data.expiresAt });
+    setResult({ url: data.inviteUrl, expires: data.expiresAt, emailSent: data.emailSent ?? false });
     router.refresh();
   }
 
@@ -83,9 +83,13 @@ function InviteRow({ inv }: { inv: Invite }) {
             {result && (
               <div className="bg-brand-green-light border border-brand-green/20 rounded-xl px-4 py-3 text-sm">
                 <p className="font-semibold text-brand-black dark:text-white mb-1">
-                  New link for {inv.email} — expires {formatDate(result.expires)}:
+                  {result.emailSent
+                    ? `Email sent to ${inv.email} — expires ${formatDate(result.expires)}`
+                    : `Email failed — share this link manually (expires ${formatDate(result.expires)}):`}
                 </p>
-                <code className="break-all text-brand-green text-xs">{result.url}</code>
+                {!result.emailSent && (
+                  <code className="break-all text-brand-green text-xs">{result.url}</code>
+                )}
               </div>
             )}
           </td>

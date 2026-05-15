@@ -6,6 +6,7 @@ import Avatar from "@/components/ui/Avatar";
 import { client, urlFor } from "@/lib/sanity";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/blog" },
   title: "Blog",
   description:
     "Free financial guidance for middle-income families. Practical advice on budgeting, debt payoff, investing, and building wealth — no jargon, no gatekeeping.",

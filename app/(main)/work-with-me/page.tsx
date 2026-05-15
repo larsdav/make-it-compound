@@ -5,6 +5,7 @@ import Button from "@/components/ui/Button";
 import TrackedLink from "@/components/ui/TrackedLink";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/work-with-me" },
   title: "Work With Me",
   description:
     "1-on-1 financial coaching for middle-income families. Choose from a Clarity Call, a 3-month program, or full 6-month coaching. Book your free discovery call today.",

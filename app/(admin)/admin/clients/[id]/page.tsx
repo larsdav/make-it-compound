@@ -60,6 +60,7 @@ export default async function ClientDetailPage({
 
   const [
     { data: client },
+    { data: coachingNotesRaw },
     { data: accounts },
     { data: transactions },
     { data: budgets },
@@ -69,9 +70,10 @@ export default async function ClientDetailPage({
   ] = await Promise.all([
     supabase
       .from("profiles")
-      .select("id, full_name, status, household_size, monthly_income_cents, last_active_at, created_at, coaching_notes")
+      .select("id, full_name, status, household_size, monthly_income_cents, last_active_at, created_at")
       .eq("id", id)
       .maybeSingle(),
+    supabase.rpc("get_coaching_notes", { p_client_id: id }),
     supabase
       .from("accounts")
       .select("id, name, mask, type, subtype, institution_name, current_balance_cents, available_balance_cents, is_manual")
@@ -473,7 +475,7 @@ export default async function ClientDetailPage({
       <section>
         <CoachingNotesEditor
           clientId={id}
-          initialNotes={(client as Record<string, unknown>).coaching_notes as string ?? ""}
+          initialNotes={(coachingNotesRaw as string | null) ?? ""}
         />
       </section>
     </div>

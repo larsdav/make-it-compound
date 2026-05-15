@@ -45,7 +45,7 @@ export default async function AppDashboard() {
     supabase.from("transactions")
       .select("amount_cents")
       .gte("date", monthStart).lte("date", monthEnd).lt("amount_cents", 0),
-    supabase.from("budgets").select("amount_cents, category_id").eq("month", monthStart),
+    supabase.from("budgets").select("amount_cents, category_id, categories(name, icon)").eq("month", monthStart),
     supabase.from("goals").select("name, type, target_amount_cents, current_amount_cents").eq("status", "active"),
     supabase.from("transactions")
       .select("id, date, name, merchant_name, amount_cents, categories(name, icon, color)")
@@ -70,8 +70,9 @@ export default async function AppDashboard() {
     .reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
   const netWorth = totalAssets - totalDebt;
 
-  // Capture today's snapshot (upsert so it only writes once per month)
-  if (hasData) {
+  // Only upsert if no snapshot exists for this month yet
+  const snapshotExistsThisMonth = (snapshots ?? []).some(s => s.month === monthStart);
+  if (hasData && !snapshotExistsThisMonth) {
     await upsertNetWorthSnapshot(netWorth, totalAssets, totalDebt);
   }
 
@@ -91,6 +92,21 @@ export default async function AppDashboard() {
     catSpend[t.category_id].total += t.amount_cents;
   }
   const topCats = Object.values(catSpend).sort((a, b) => b.total - a.total).slice(0, 5);
+
+  // Per-category over-budget alerts (≥80% of limit)
+  const overBudgetCategories = (budgets ?? [])
+    .filter(b => b.amount_cents > 0 && b.category_id)
+    .map(b => {
+      const cat = (Array.isArray((b as { categories?: unknown }).categories)
+        ? ((b as { categories?: unknown[] }).categories ?? [])[0]
+        : (b as { categories?: unknown }).categories) as { name: string; icon: string } | null | undefined;
+      const spent = catSpend[b.category_id]?.total ?? 0;
+      const pct = spent / b.amount_cents;
+      return { name: cat?.name ?? "Category", icon: cat?.icon ?? "📊", spent, limit: b.amount_cents, pct };
+    })
+    .filter(c => c.pct >= 0.8)
+    .sort((a, b) => b.pct - a.pct)
+    .slice(0, 5);
 
   // Cash flow: last 6 months
   const months = Array.from({ length: 6 }, (_, i) => {
@@ -285,6 +301,37 @@ export default async function AppDashboard() {
           </div>
         </div>
       </div>
+
+      {/* ── Budget alerts ── */}
+      {overBudgetCategories.length > 0 && (
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-2xl px-5 py-4">
+          <div className="flex items-center gap-2 mb-3">
+            <svg className="w-4 h-4 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+            </svg>
+            <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Budget alert</p>
+          </div>
+          <div className="space-y-2">
+            {overBudgetCategories.map(c => (
+              <div key={c.name} className="flex items-center justify-between gap-4">
+                <span className="text-sm text-amber-800 dark:text-amber-300">
+                  {c.icon} {c.name}
+                </span>
+                <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                  c.pct >= 1
+                    ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400"
+                    : "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400"
+                }`}>
+                  {c.pct >= 1 ? "Over" : `${Math.round(c.pct * 100)}%`} · {fmt(c.spent)} / {fmt(c.limit)}
+                </span>
+              </div>
+            ))}
+          </div>
+          <Link href="/app/budget" className="inline-block mt-3 text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline">
+            View budget →
+          </Link>
+        </div>
+      )}
 
       {/* ── Onboarding checklist (dismisses when all done) ── */}
       {!onboardingComplete && (

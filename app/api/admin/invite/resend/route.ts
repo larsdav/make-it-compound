@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { SITE_URL } from "@/lib/constants";
+import { sendInviteEmail } from "@/lib/email";
 
 const INVITE_TTL_DAYS = 14;
 
@@ -62,9 +63,14 @@ export async function POST(request: NextRequest) {
     metadata: { email: invite.email, invite_id: id },
   });
 
-  return NextResponse.json({
-    inviteUrl: `${SITE_URL}/auth/accept-invite/${token}`,
-    expiresAt,
-    email: invite.email,
-  });
+  const inviteUrl = `${SITE_URL}/auth/accept-invite/${token}`;
+
+  try {
+    await sendInviteEmail(invite.email, inviteUrl);
+  } catch (emailErr) {
+    console.error("Resend invite email failed:", emailErr);
+    return NextResponse.json({ inviteUrl, expiresAt, email: invite.email, emailSent: false });
+  }
+
+  return NextResponse.json({ inviteUrl, expiresAt, email: invite.email, emailSent: true });
 }

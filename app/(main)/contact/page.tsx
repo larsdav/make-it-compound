@@ -5,6 +5,7 @@ import Button from "@/components/ui/Button";
 import { SOCIAL_LINKS } from "@/lib/constants";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/contact" },
   title: "Contact & FAQ",
   description:
     "Have a question about financial coaching? Browse the FAQ or reach out directly — book a call, send an email, or follow along on social media.",
@@ -161,9 +162,23 @@ const faqs = [
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
+const faqSchema = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: faqs.map(({ question, answer }) => ({
+    "@type": "Question",
+    name: question,
+    acceptedAnswer: { "@type": "Answer", text: answer },
+  })),
+};
+
 export default function Contact() {
   return (
     <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
+      />
       {/* ── Hero ── */}
       <PageHero
         eyebrow="Contact"

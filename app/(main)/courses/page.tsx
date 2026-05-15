@@ -6,6 +6,7 @@ import Accordion from "@/components/ui/Accordion";
 import { EXTERNAL_LINKS } from "@/lib/constants";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/courses" },
   title: "Courses",
   description:
     "Self-paced financial courses for busy families. Learn budgeting, debt payoff, and investing at your own pace. Start seeing results immediately.",

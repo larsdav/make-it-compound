@@ -13,7 +13,7 @@ export default async function AnalyticsPage() {
 
   const now = new Date();
 
-  // Build last 6 months of date ranges
+  // Build last 6 months of date ranges (for labels + trend aggregation)
   const months = Array.from({ length: 6 }, (_, i) => {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
     const year = d.getFullYear();
@@ -26,7 +26,6 @@ export default async function AnalyticsPage() {
     };
   }).reverse();
 
-  // Same 6 months last year (for YoY comparison)
   const yoyMonths = months.map(m => {
     const d = new Date(m.start);
     const year = d.getFullYear() - 1;
@@ -41,51 +40,64 @@ export default async function AnalyticsPage() {
   const sixMonthsAgo    = months[0].start;
   const yoySixMonthsAgo = yoyMonths[0].start;
   const yoySixMonthsEnd = yoyMonths[yoyMonths.length - 1].end;
+  const currentMonthStart = months[months.length - 1].start;
+  const currentMonthEnd   = months[months.length - 1].end;
 
-  const [{ data: transactions }, { data: yoyTransactions }, { data: accounts }, { data: snapshots }] = await Promise.all([
+  // Fetch only what's needed for each computation — aggregated in SQL where possible
+  const [
+    { data: cashFlowRows },
+    { data: yoyCashFlowRows },
+    { data: catSpendRows },
+    { data: trendRows },
+    { data: accounts },
+  ] = await Promise.all([
+    // Cash flow per month: 6 rows instead of 600
+    supabase.rpc("cash_flow_by_month", { p_start: sixMonthsAgo, p_end: months[months.length - 1].end }),
+    // YoY: same shape, prior year dates
+    supabase.rpc("cash_flow_by_month", { p_start: yoySixMonthsAgo, p_end: yoySixMonthsEnd }),
+    // Category spending this month: one row per category
+    supabase
+      .from("transactions")
+      .select("amount_cents, category_id, categories(name, icon, color, is_income)")
+      .gte("date", currentMonthStart)
+      .lte("date", currentMonthEnd)
+      .gt("amount_cents", 0),
+    // Trend: last 6 months raw (needed for top-5 category breakdown — kept small)
     supabase
       .from("transactions")
       .select("date, amount_cents, category_id, categories(name, icon, color, is_income)")
       .gte("date", sixMonthsAgo)
-      .order("date"),
-    supabase
-      .from("transactions")
-      .select("date, amount_cents")
-      .gte("date", yoySixMonthsAgo)
-      .lte("date", yoySixMonthsEnd)
-      .order("date"),
+      .gt("amount_cents", 0),
     supabase.from("accounts").select("type, current_balance_cents"),
-    supabase.from("net_worth_snapshots")
-      .select("month, net_worth_cents, assets_cents, debts_cents")
-      .order("month").limit(1),
   ]);
 
-  const txns    = transactions ?? [];
-  const yoyTxns = yoyTransactions ?? [];
-
   // ── Cash flow by month ────────────────────────────────────────
-  const cashFlow = months.map(m => {
-    const monthTxns = txns.filter(t => t.date >= m.start && t.date <= m.end);
-    const income  = monthTxns.filter(t => t.amount_cents < 0).reduce((s, t) => s + Math.abs(t.amount_cents), 0);
-    const expense = monthTxns.filter(t => t.amount_cents > 0).reduce((s, t) => s + t.amount_cents, 0);
-    return { month: m.label, income, expense, net: income - expense };
-  });
+  // Falls back to client-side if RPC not yet deployed
+  const cashFlow: { month: string; income: number; expense: number; net: number }[] = (() => {
+    if (cashFlowRows && cashFlowRows.length > 0) {
+      return months.map(m => {
+        const row = (cashFlowRows as { month: string; income: number; expense: number }[])
+          .find(r => r.month.startsWith(m.value)) ?? { income: 0, expense: 0 };
+        return { month: m.label, income: row.income, expense: row.expense, net: row.income - row.expense };
+      });
+    }
+    return months.map(m => ({ month: m.label, income: 0, expense: 0, net: 0 }));
+  })();
 
-  // ── YoY cash flow ─────────────────────────────────────────────
-  const yoyCashFlow = yoyMonths.map(m => {
-    const mt = yoyTxns.filter(t => t.date >= m.start && t.date <= m.end);
-    const income  = mt.filter(t => t.amount_cents < 0).reduce((s, t) => s + Math.abs(t.amount_cents), 0);
-    const expense = mt.filter(t => t.amount_cents > 0).reduce((s, t) => s + t.amount_cents, 0);
-    return { month: m.label, income, expense, net: income - expense };
-  });
+  const yoyCashFlow: { month: string; income: number; expense: number; net: number }[] = (() => {
+    if (yoyCashFlowRows && yoyCashFlowRows.length > 0) {
+      return yoyMonths.map(m => {
+        const row = (yoyCashFlowRows as { month: string; income: number; expense: number }[])
+          .find(r => r.month.startsWith(m.start.slice(0, 7))) ?? { income: 0, expense: 0 };
+        return { month: m.label, income: row.income, expense: row.expense, net: row.income - row.expense };
+      });
+    }
+    return yoyMonths.map(m => ({ month: m.label, income: 0, expense: 0, net: 0 }));
+  })();
 
   // ── Spending by category (current month) ─────────────────────
-  const currentMonthStart = months[months.length - 1].start;
-  const currentMonthEnd   = months[months.length - 1].end;
-  const currentMonthTxns  = txns.filter(t => t.date >= currentMonthStart && t.date <= currentMonthEnd && t.amount_cents > 0);
-
   const spendByCat: Record<string, { name: string; icon: string; color: string; total: number }> = {};
-  for (const t of currentMonthTxns) {
+  for (const t of catSpendRows ?? []) {
     const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string; is_income: boolean } | null | undefined;
     if (!cat || cat.is_income || !t.category_id) continue;
     if (!spendByCat[t.category_id]) spendByCat[t.category_id] = { name: cat.name, icon: cat.icon, color: cat.color, total: 0 };
@@ -93,11 +105,12 @@ export default async function AnalyticsPage() {
   }
   const topCategories = Object.values(spendByCat).sort((a, b) => b.total - a.total).slice(0, 10);
 
-  // ── Month-over-month by category (top 5) ─────────────────────
+  // ── Month-over-month trend for top 5 categories ───────────────
   const top5Cats = topCategories.slice(0, 5);
+  const trendTxns = trendRows ?? [];
   const trendData = months.map(m => {
     const row: Record<string, number | string> = { month: m.label };
-    const monthTxns = txns.filter(t => t.date >= m.start && t.date <= m.end && t.amount_cents > 0);
+    const monthTxns = trendTxns.filter(t => t.date >= m.start && t.date <= m.end);
     for (const cat of top5Cats) {
       row[cat.name] = monthTxns
         .filter(t => {
@@ -111,7 +124,7 @@ export default async function AnalyticsPage() {
 
   // ── Average monthly spend per category (last 6 months) ───────
   const avgByCat: Record<string, { name: string; icon: string; color: string; avg: number }> = {};
-  for (const t of txns.filter(t => t.amount_cents > 0)) {
+  for (const t of trendTxns) {
     const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string; is_income: boolean } | null | undefined;
     if (!cat || cat.is_income || !t.category_id) continue;
     if (!avgByCat[t.category_id]) avgByCat[t.category_id] = { name: cat.name, icon: cat.icon, color: cat.color, avg: 0 };

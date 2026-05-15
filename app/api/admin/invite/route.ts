@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { SITE_URL } from "@/lib/constants";
+import { sendInviteEmail } from "@/lib/email";
 
 const INVITE_TTL_DAYS = 14;
 
@@ -66,8 +67,15 @@ export async function POST(request: NextRequest) {
     metadata: { email },
   });
 
-  return NextResponse.json({
-    inviteUrl: `${SITE_URL}/auth/accept-invite/${token}`,
-    expiresAt,
-  });
+  const inviteUrl = `${SITE_URL}/auth/accept-invite/${token}`;
+
+  try {
+    await sendInviteEmail(email, inviteUrl);
+  } catch (emailErr) {
+    // Email failure is non-fatal — admin can still share the link manually
+    console.error("Invite email failed:", emailErr);
+    return NextResponse.json({ inviteUrl, expiresAt, emailSent: false });
+  }
+
+  return NextResponse.json({ inviteUrl, expiresAt, emailSent: true });
 }
