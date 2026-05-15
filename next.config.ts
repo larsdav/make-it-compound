@@ -14,4 +14,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
 };
 
+// Required by @opennextjs/cloudflare for local dev (no-op in production builds)
+import("@opennextjs/cloudflare").then((m) =>
+  m.initOpenNextCloudflareForDev()
+);
+
 export default nextConfig;
