@@ -21,6 +21,10 @@ jest.mock("@/lib/constants", () => ({
   SITE_URL: "https://makeitcompound.com",
 }));
 
+jest.mock("@/lib/email", () => ({
+  sendInviteEmail: jest.fn().mockResolvedValue(undefined),
+}));
+
 jest.mock("next/server", () => {
   const actual = jest.requireActual("next/server");
   return {

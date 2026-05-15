@@ -63,19 +63,28 @@ describe("GET /api/invites/redeem", () => {
       email: "client@example.com",
       expires_at: new Date(Date.now() + 86400000).toISOString(),
       redeemed_at: null,
+      first_name: "Jane",
+      last_name: "Smith",
+      household_size: 3,
+      invited_by: "admin-uuid",
     };
     const selectChain = {
       select: jest.fn().mockReturnThis(),
       eq: jest.fn().mockReturnThis(),
       maybeSingle: jest.fn().mockResolvedValue({ data: validInvite }),
     };
-    const updateChain = {
+    const inviteUpdateChain = {
+      update: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockResolvedValue({ error: null }),
+    };
+    const profileUpdateChain = {
       update: jest.fn().mockReturnThis(),
       eq: jest.fn().mockResolvedValue({ error: null }),
     };
     mockAdminFrom
       .mockReturnValueOnce(selectChain)
-      .mockReturnValueOnce(updateChain);
+      .mockReturnValueOnce(inviteUpdateChain)
+      .mockReturnValueOnce(profileUpdateChain);
 
     const { GET } = await import("@/app/api/invites/redeem/route");
     const res = await GET(buildRequest({ token: "valid-token" }));
