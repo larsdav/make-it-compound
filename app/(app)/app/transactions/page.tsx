@@ -15,9 +15,9 @@ const PAGE_SIZE = 50;
 export default async function TransactionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string; account?: string; q?: string; all?: string; page?: string }>;
+  searchParams: Promise<{ month?: string; account?: string; q?: string; all?: string; page?: string; from?: string; to?: string }>;
 }) {
-  const { month, account, q, all, page: pageParam } = await searchParams;
+  const { month, account, q, all, page: pageParam, from, to } = await searchParams;
   const supabase = await createClient();
 
   const now = new Date();
@@ -26,6 +26,9 @@ export default async function TransactionsPage({
   const monthStart  = `${year}-${String(mon).padStart(2, "0")}-01`;
   const monthEnd    = new Date(year, mon, 0).toISOString().split("T")[0];
   const crossMonth  = all === "1";
+  // Custom date range overrides month picker when both from+to are set
+  const dateFrom = from ?? (crossMonth ? undefined : monthStart);
+  const dateTo   = to   ?? (crossMonth ? undefined : monthEnd);
   const currentPage = Math.max(1, parseInt(pageParam ?? "1", 10));
   const offset      = (currentPage - 1) * PAGE_SIZE;
 
@@ -41,9 +44,8 @@ export default async function TransactionsPage({
         .order("date", { ascending: false })
         .order("created_at", { ascending: false })
         .range(offset, offset + PAGE_SIZE - 1);
-      if (!crossMonth) {
-        query = query.gte("date", monthStart).lte("date", monthEnd);
-      }
+      if (dateFrom) query = query.gte("date", dateFrom);
+      if (dateTo)   query = query.lte("date", dateTo);
       if (account) query = query.eq("account_id", account);
       if (q)       query = (query as any).or(`name.ilike.%${q}%,merchant_name.ilike.%${q}%`);
       return query;
@@ -128,6 +130,8 @@ export default async function TransactionsPage({
         totalIncome={totalIncome}
         totalSpend={totalSpend}
         crossMonth={crossMonth}
+        activeFrom={from ?? ""}
+        activeTo={to ?? ""}
       />
 
       {txns.length === 0 ? (

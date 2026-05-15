@@ -6,6 +6,7 @@ import TransactionRow from "./TransactionRow";
 import {
   createTransaction,
   bulkUpdateTransactionCategory,
+  bulkDeleteTransactions,
   deleteTransaction,
   type TransactionInput,
 } from "@/app/(app)/actions";
@@ -92,6 +93,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
   }, []);
   const [bulkCategoryId, setBulkCategoryId] = useState("");
   const [bulkSaving, setBulkSaving] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [addSaving, setAddSaving] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
@@ -136,6 +138,17 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
     setSelectedIds(new Set());
     setSelectMode(false);
     setBulkCategoryId("");
+    router.refresh();
+  }
+
+  async function handleBulkDelete() {
+    const ids = Array.from(selectedIds);
+    if (!confirm(`Delete ${ids.length} selected transaction${ids.length === 1 ? "" : "s"}? Only manually-added transactions will be removed.`)) return;
+    setBulkDeleting(true);
+    await bulkDeleteTransactions(ids);
+    setBulkDeleting(false);
+    setSelectedIds(new Set());
+    setSelectMode(false);
     router.refresh();
   }
 
@@ -344,6 +357,14 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
               {bulkSaving ? "Applying…" : "Apply category"}
             </button>
           </div>
+          <button
+            type="button"
+            onClick={handleBulkDelete}
+            disabled={bulkDeleting}
+            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-rose-500 text-white rounded-xl text-sm font-semibold hover:bg-rose-600 transition-colors disabled:opacity-50"
+          >
+            {bulkDeleting ? "Deleting…" : "Delete"}
+          </button>
           <button
             type="button"
             onClick={() => setSelectedIds(new Set())}

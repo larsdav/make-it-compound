@@ -18,6 +18,8 @@ interface Props {
   totalIncome: number;
   totalSpend: number;
   crossMonth: boolean;
+  activeFrom: string;
+  activeTo: string;
 }
 
 function fmt(cents: number) {
@@ -25,34 +27,62 @@ function fmt(cents: number) {
 }
 
 export default function TransactionFilters({
-  months, accounts, activeMonth, activeAccount, activeSearch, totalIncome, totalSpend, crossMonth,
+  months, accounts, activeMonth, activeAccount, activeSearch, totalIncome, totalSpend, crossMonth, activeFrom, activeTo,
 }: Props) {
   const router = useRouter();
   const [, startTransition] = useTransition();
   const [search, setSearch] = useState(activeSearch);
+  const [dateFrom, setDateFrom] = useState(activeFrom);
+  const [dateTo, setDateTo] = useState(activeTo);
+  const [showDateRange, setShowDateRange] = useState(!!activeFrom || !!activeTo);
   const searchRef = useRef<HTMLInputElement>(null);
 
   if (typeof window !== "undefined") {
     (window as any).__txnSearchFocus = () => searchRef.current?.focus();
   }
 
-  function buildUrl(overrides: { month?: string; account?: string; q?: string; all?: string }) {
+  function buildUrl(overrides: {
+    month?: string; account?: string; q?: string; all?: string;
+    from?: string; to?: string;
+  }) {
     const params = new URLSearchParams();
-    const isAll   = overrides.all    ?? (crossMonth ? "1" : "");
-    const month   = overrides.month  ?? activeMonth;
-    const account = overrides.account ?? activeAccount;
-    const q       = "q" in overrides ? overrides.q : search;
-    if (isAll) params.set("all", "1"); else params.set("month", month);
+    const isAll    = overrides.all     ?? (crossMonth ? "1" : "");
+    const month    = overrides.month   ?? activeMonth;
+    const account  = overrides.account ?? activeAccount;
+    const q        = "q"    in overrides ? overrides.q    : search;
+    const from     = "from" in overrides ? overrides.from : dateFrom;
+    const to       = "to"   in overrides ? overrides.to   : dateTo;
+
+    if (from && to) {
+      params.set("from", from);
+      params.set("to", to);
+    } else if (isAll) {
+      params.set("all", "1");
+    } else {
+      params.set("month", month);
+    }
     if (account) params.set("account", account);
     if (q) params.set("q", q);
     return `/app/transactions?${params.toString()}`;
   }
 
-  function navigate(overrides: { month?: string; account?: string; q?: string; all?: string }) {
+  function navigate(overrides: { month?: string; account?: string; q?: string; all?: string; from?: string; to?: string }) {
     startTransition(() => router.push(buildUrl(overrides)));
   }
 
+  function applyDateRange() {
+    if (dateFrom && dateTo) navigate({ from: dateFrom, to: dateTo });
+  }
+
+  function clearDateRange() {
+    setDateFrom("");
+    setDateTo("");
+    setShowDateRange(false);
+    navigate({ from: "", to: "" });
+  }
+
   const hasStats = totalIncome > 0 || totalSpend > 0;
+  const hasCustomRange = !!activeFrom && !!activeTo;
 
   return (
     <div className="bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-2xl shadow-sm dark:shadow-none mb-6 overflow-hidden">
@@ -75,29 +105,72 @@ export default function TransactionFilters({
         </div>
       </div>
 
-      {/* Divider */}
       <div className="border-t border-stone-100 dark:border-gray-800" />
 
       {/* Controls row */}
       <div className="px-4 py-2.5 flex flex-wrap items-center gap-2">
-        {/* Month picker */}
-        {!crossMonth && (
-          <select
-            value={activeMonth}
-            onChange={(e) => navigate({ month: e.target.value })}
-            onFocus={() => {
-              const idx = months.findIndex(m => m.value === activeMonth);
-              if (idx > 0)                 router.prefetch(buildUrl({ month: months[idx - 1].value }));
-              if (idx < months.length - 1) router.prefetch(buildUrl({ month: months[idx + 1].value }));
-            }}
-            className="text-sm border border-stone-200 dark:border-gray-600 rounded-lg px-3 py-1.5 bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
-          >
-            {months.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
-          </select>
+
+        {/* Date range picker (shown when toggled or active) */}
+        {showDateRange || hasCustomRange ? (
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <input
+              type="date"
+              value={dateFrom}
+              max={dateTo || undefined}
+              onChange={(e) => setDateFrom(e.target.value)}
+              onBlur={applyDateRange}
+              className="text-sm border border-stone-200 dark:border-gray-600 rounded-lg px-3 py-1.5 bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+            />
+            <span className="text-xs text-slate-400">to</span>
+            <input
+              type="date"
+              value={dateTo}
+              min={dateFrom || undefined}
+              onChange={(e) => setDateTo(e.target.value)}
+              onBlur={applyDateRange}
+              className="text-sm border border-stone-200 dark:border-gray-600 rounded-lg px-3 py-1.5 bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+            />
+            <button
+              type="button"
+              onClick={clearDateRange}
+              className="text-xs text-slate-400 hover:text-rose-500 transition-colors px-1"
+              title="Clear date range"
+            >
+              ✕
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Month picker */}
+            {!crossMonth && (
+              <select
+                value={activeMonth}
+                onChange={(e) => navigate({ month: e.target.value })}
+                className="text-sm border border-stone-200 dark:border-gray-600 rounded-lg px-3 py-1.5 bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+              >
+                {months.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+              </select>
+            )}
+
+            {/* Date range toggle button */}
+            {!crossMonth && (
+              <button
+                type="button"
+                onClick={() => setShowDateRange(true)}
+                title="Custom date range"
+                className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold border bg-white dark:bg-gray-800 border-stone-200 dark:border-gray-600 text-slate-500 dark:text-slate-400 hover:border-brand-green hover:text-brand-green transition-colors"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                </svg>
+                Range
+              </button>
+            )}
+          </>
         )}
 
         {/* Account picker */}
-        {!crossMonth && accounts.length > 0 && (
+        {accounts.length > 0 && (
           <select
             value={activeAccount}
             onChange={(e) => navigate({ account: e.target.value })}
@@ -111,26 +184,27 @@ export default function TransactionFilters({
         )}
 
         {/* All-months toggle */}
-        <button
-          type="button"
-          onClick={() => navigate(crossMonth ? { all: "" } : { all: "1" })}
-          title={crossMonth ? "Back to month view" : "Search across all months"}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-            crossMonth
-              ? "bg-brand-green text-white border-brand-green"
-              : "bg-white dark:bg-gray-800 border-stone-200 dark:border-gray-600 text-slate-500 dark:text-slate-400 hover:border-brand-green hover:text-brand-green"
-          }`}
-        >
-          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-          </svg>
-          {crossMonth ? "All time" : "All months"}
-        </button>
+        {!hasCustomRange && (
+          <button
+            type="button"
+            onClick={() => navigate(crossMonth ? { all: "" } : { all: "1" })}
+            title={crossMonth ? "Back to month view" : "Search across all months"}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+              crossMonth
+                ? "bg-brand-green text-white border-brand-green"
+                : "bg-white dark:bg-gray-800 border-stone-200 dark:border-gray-600 text-slate-500 dark:text-slate-400 hover:border-brand-green hover:text-brand-green"
+            }`}
+          >
+            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
+            {crossMonth ? "All time" : "All months"}
+          </button>
+        )}
 
-        {/* Spacer */}
         <div className="flex-1" />
 
-        {/* Summary stats — inline on the right */}
+        {/* Summary stats */}
         {hasStats && (
           <div className="flex items-center gap-2">
             {totalIncome > 0 && (
@@ -145,8 +219,10 @@ export default function TransactionFilters({
                 <span className="text-xs font-bold text-brand-black dark:text-white">{fmt(totalSpend)}</span>
               </div>
             )}
-            {crossMonth && (
-              <span className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">All months</span>
+            {(crossMonth || hasCustomRange) && (
+              <span className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">
+                {hasCustomRange ? `${activeFrom} – ${activeTo}` : "All months"}
+              </span>
             )}
           </div>
         )}

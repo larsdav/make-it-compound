@@ -545,6 +545,24 @@ export async function bulkUpdateTransactionCategory(ids: string[], category_id: 
   return {};
 }
 
+export async function bulkDeleteTransactions(ids: string[]) {
+  if (!z.array(z.string().uuid()).min(1).safeParse(ids).success) return { error: "Invalid ids" };
+  const { supabase, user } = await getUser();
+
+  const { error } = await supabase
+    .from("transactions")
+    .delete()
+    .in("id", ids)
+    .eq("user_id", user.id)
+    .eq("is_manual", true);
+
+  if (error) return { error: error.message };
+  revalidatePath("/app/transactions");
+  revalidatePath("/app/budget");
+  revalidatePath("/app");
+  return {};
+}
+
 // ── Coaching Notes (admin only) ───────────────────────────────────────────────
 
 export async function updateCoachingNotes(clientId: string, notes: string) {
