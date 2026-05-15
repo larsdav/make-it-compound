@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { z } from "zod";
 
 async function getUser() {
@@ -629,7 +630,8 @@ export async function sendSummaryEmail(clientId: string) {
     supabase.from("goals").select("name, target_amount_cents, current_amount_cents").eq("user_id", clientId).eq("status", "active").limit(3),
   ]);
 
-  const { data: clientUser } = await supabase.auth.admin.getUserById(clientId).catch(() => ({ data: null }));
+  const adminClient = createAdminClient();
+  const { data: clientUser } = await adminClient.auth.admin.getUserById(clientId).catch(() => ({ data: null }));
   const clientEmail = (clientUser as { user?: { email?: string } } | null)?.user?.email;
   if (!clientEmail) return { error: "Could not find client email" };
 

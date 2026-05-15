@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useEffect } from "react";
 import { useTheme } from "./ThemeProvider";
 import type { Theme } from "./ThemeProvider";
 
@@ -35,6 +36,8 @@ const OPTIONS: { value: Theme; label: string; icon: React.ReactNode }[] = [
 
 export default function ThemeToggle({ className = "" }: { className?: string }) {
   const { theme, setTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   return (
     <div className={`flex items-center gap-0.5 bg-stone-100 dark:bg-gray-800 rounded-lg p-0.5 ${className}`}>
@@ -45,7 +48,7 @@ export default function ThemeToggle({ className = "" }: { className?: string }) 
           title={opt.label}
           onClick={() => setTheme(opt.value)}
           className={`p-1.5 rounded-md transition-colors ${
-            theme === opt.value
+            mounted && theme === opt.value
               ? "bg-white dark:bg-gray-600 text-brand-black dark:text-white shadow-sm"
               : "text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
           }`}
