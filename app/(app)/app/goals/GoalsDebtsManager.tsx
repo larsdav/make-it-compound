@@ -43,6 +43,24 @@ function monthsUntil(iso: string) {
 const inputCls = "w-full px-3 py-2 border border-stone-200 rounded-xl text-sm text-brand-black placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white";
 const labelCls = "block text-xs font-semibold text-slate-500 mb-1";
 
+function calcPayoff(balanceCents: number, aprBp: number, minPaymentCents: number) {
+  if (balanceCents <= 0 || minPaymentCents <= 0) return null;
+  const monthlyRate = aprBp > 0 ? (aprBp / 100 / 100) / 12 : 0;
+  let balance = balanceCents;
+  let months = 0;
+  let totalInterest = 0;
+  // Safety cap at 600 months (50 years)
+  while (balance > 0 && months < 600) {
+    const interest = Math.round(balance * monthlyRate);
+    const payment  = Math.min(minPaymentCents, balance + interest);
+    totalInterest += interest;
+    balance = balance + interest - payment;
+    months++;
+  }
+  if (months >= 600) return null;
+  return { months, totalInterestCents: totalInterest };
+}
+
 function GoalFormCard({ initial, accounts, onSave, onCancel, saving }: {
   initial?: Partial<Goal>; accounts: Account[];
   onSave: (data: GoalInput) => Promise<void>; onCancel: () => void; saving: boolean;
@@ -383,6 +401,8 @@ export default function GoalsDebtsManager({ goals, debts, accounts }: {
                 );
               }
 
+              const projection = calcPayoff(d.balance_cents, d.apr_basis_points, d.min_payment_cents);
+
               return (
                 <div key={d.id} className="px-6 py-5">
                   <div className="flex items-start justify-between mb-3">
@@ -418,6 +438,31 @@ export default function GoalsDebtsManager({ goals, debts, accounts }: {
                     <span>{progress}% paid off</span>
                     <span>{fmt(paid)} of {fmt(d.original_balance_cents)} paid</span>
                   </div>
+
+                  {projection && (
+                    <div className="mt-3 bg-rose-50 border border-rose-100 rounded-xl px-4 py-3 text-xs space-y-1.5">
+                      <p className="font-semibold text-rose-700 mb-1">Payoff projection · min payments only</p>
+                      <div className="flex justify-between text-slate-600">
+                        <span>Paid off in</span>
+                        <span className="font-medium">
+                          {projection.months >= 12
+                            ? `${Math.floor(projection.months / 12)}y ${projection.months % 12}mo`
+                            : `${projection.months} month${projection.months !== 1 ? "s" : ""}`}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>Payoff date</span>
+                        <span className="font-medium">
+                          {new Date(new Date().getFullYear(), new Date().getMonth() + projection.months, 1)
+                            .toLocaleDateString("en-US", { month: "short", year: "numeric" })}
+                        </span>
+                      </div>
+                      <div className="flex justify-between text-rose-600 font-semibold pt-1 border-t border-rose-100">
+                        <span>Total interest paid</span>
+                        <span>{fmt(projection.totalInterestCents)}</span>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}

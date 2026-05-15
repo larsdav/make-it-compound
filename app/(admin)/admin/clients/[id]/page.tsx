@@ -130,7 +130,7 @@ export default async function ClientDetailPage({
     id: string; amount_cents: number; category_id: string;
     categories: { id: string; name: string; icon: string; color: string; is_income: boolean } | null;
   };
-  const expenseBudgets = ((budgets ?? []) as BudgetRow[]).filter(b => !b.categories?.is_income);
+  const expenseBudgets = ((budgets ?? []) as unknown as BudgetRow[]).filter(b => !b.categories?.is_income);
 
   const spendByCat: Record<string, number> = {};
   for (const row of spendRows ?? []) {

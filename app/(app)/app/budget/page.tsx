@@ -36,8 +36,7 @@ export default async function BudgetPage({
       .from("transactions")
       .select("category_id, amount_cents")
       .gte("date", monthStart)
-      .lte("date", monthEnd)
-      .gt("amount_cents", 0),
+      .lte("date", monthEnd),
     supabase
       .from("categories")
       .select("id, name, icon, color, is_income")
@@ -47,7 +46,9 @@ export default async function BudgetPage({
 
   const spendByCat: Record<string, number> = {};
   for (const row of spendRows ?? []) {
-    if (row.category_id) spendByCat[row.category_id] = (spendByCat[row.category_id] ?? 0) + row.amount_cents;
+    if (row.category_id && row.amount_cents > 0) {
+      spendByCat[row.category_id] = (spendByCat[row.category_id] ?? 0) + row.amount_cents;
+    }
   }
 
   type BudgetRow = {
@@ -56,6 +57,16 @@ export default async function BudgetPage({
   };
 
   const expenseBudgets = ((budgets ?? []) as BudgetRow[]).filter(b => !b.categories?.is_income);
+  const incomeBudgets  = ((budgets ?? []) as BudgetRow[]).filter(b => b.categories?.is_income);
+
+  const incomeByCat: Record<string, number> = {};
+  for (const row of spendRows ?? []) {
+    const cat = allCategories?.find(c => c.id === row.category_id);
+    if (row.category_id && cat?.is_income) {
+      incomeByCat[row.category_id] = (incomeByCat[row.category_id] ?? 0) + Math.abs(row.amount_cents);
+    }
+  }
+
   const totalBudgeted  = expenseBudgets.reduce((s, b) => s + b.amount_cents, 0);
   const totalSpent     = expenseBudgets.reduce((s, b) => s + (spendByCat[b.category_id] ?? 0), 0);
   const remaining      = totalBudgeted - totalSpent;
@@ -91,27 +102,15 @@ export default async function BudgetPage({
         ))}
       </div>
 
-      {/* Overall bar */}
-      <div className="bg-white rounded-2xl shadow-sm px-6 py-4">
-        <div className="flex justify-between text-xs text-slate-500 mb-2">
-          <span>{fmt(totalSpent)} of {fmt(totalBudgeted)} spent</span>
-          <span className={remaining < 0 ? "text-rose-600 font-semibold" : ""}>
-            {remaining < 0 ? `${fmt(Math.abs(remaining))} over budget` : `${fmt(remaining)} remaining`}
-          </span>
-        </div>
-        <div className="w-full bg-stone-100 rounded-full h-2.5">
-          <div
-            className={`h-2.5 rounded-full ${totalSpent > totalBudgeted ? "bg-rose-500" : "bg-brand-green"}`}
-            style={{ width: `${totalBudgeted > 0 ? Math.min((totalSpent / totalBudgeted) * 100, 100) : 0}%` }}
-          />
-        </div>
-      </div>
-
       {/* Editable category groups */}
       <BudgetEditor
         budgets={expenseBudgets}
+        incomeBudgets={incomeBudgets}
         allCategories={allCategories ?? []}
         spendByCat={spendByCat}
+        incomeByCat={incomeByCat}
+        totalBudgeted={totalBudgeted}
+        totalSpent={totalSpent}
         month={activeMonth}
         monthStart={monthStart}
       />

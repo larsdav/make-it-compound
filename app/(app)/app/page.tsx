@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
+import DashboardCharts from "./DashboardCharts";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -22,6 +24,9 @@ export default async function AppDashboard() {
   const monthEnd   = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split("T")[0];
   const monthLabel = now.toLocaleDateString("en-US", { month: "long", year: "numeric" });
 
+  // Last 6 months for cash flow
+  const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1).toISOString().split("T")[0];
+
   const [
     { data: accounts },
     { data: spendTxns },
@@ -29,6 +34,8 @@ export default async function AppDashboard() {
     { data: budgets },
     { data: goals },
     { data: recentTxns },
+    { data: allTxns },
+    { data: snapshots },
   ] = await Promise.all([
     supabase.from("accounts").select("type, current_balance_cents"),
     supabase.from("transactions")
@@ -42,6 +49,14 @@ export default async function AppDashboard() {
     supabase.from("transactions")
       .select("id, date, name, merchant_name, amount_cents, categories(name, icon, color)")
       .order("date", { ascending: false }).order("created_at", { ascending: false }).limit(5),
+    supabase.from("transactions")
+      .select("date, amount_cents")
+      .gte("date", sixMonthsAgo)
+      .order("date"),
+    supabase.from("net_worth_snapshots")
+      .select("month, net_worth_cents, assets_cents, debts_cents")
+      .order("month")
+      .limit(13),
   ]);
 
   const hasData = (accounts ?? []).length > 0;
@@ -53,6 +68,11 @@ export default async function AppDashboard() {
     .filter(a => a.type === "credit" || a.type === "loan")
     .reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
   const netWorth = totalAssets - totalDebt;
+
+  // Capture today's snapshot (upsert so it only writes once per month)
+  if (hasData) {
+    await upsertNetWorthSnapshot(netWorth, totalAssets, totalDebt);
+  }
 
   const totalSpent    = (spendTxns ?? []).reduce((s, t) => s + t.amount_cents, 0);
   const totalIncome   = (incomeTxns ?? []).reduce((s, t) => s + Math.abs(t.amount_cents), 0);
@@ -70,6 +90,31 @@ export default async function AppDashboard() {
     catSpend[t.category_id].total += t.amount_cents;
   }
   const topCats = Object.values(catSpend).sort((a, b) => b.total - a.total).slice(0, 5);
+
+  // Cash flow: last 6 months
+  const months = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - (5 - i), 1);
+    const yr = d.getFullYear();
+    const mo = d.getMonth() + 1;
+    return {
+      label: d.toLocaleDateString("en-US", { month: "short" }),
+      start: `${yr}-${String(mo).padStart(2, "0")}-01`,
+      end:   new Date(yr, mo, 0).toISOString().split("T")[0],
+    };
+  });
+
+  const cashFlow = months.map(m => {
+    const txns = (allTxns ?? []).filter(t => t.date >= m.start && t.date <= m.end);
+    const income  = txns.filter(t => t.amount_cents < 0).reduce((s, t) => s + Math.abs(t.amount_cents), 0);
+    const expense = txns.filter(t => t.amount_cents > 0).reduce((s, t) => s + t.amount_cents, 0);
+    return { month: m.label, income, expense };
+  });
+
+  // Net worth history for chart
+  const netWorthHistory = (snapshots ?? []).map(s => ({
+    month: new Date(s.month + "T12:00:00").toLocaleDateString("en-US", { month: "short", year: "2-digit" }),
+    netWorth: s.net_worth_cents,
+  }));
 
   if (!hasData) {
     return (
@@ -112,6 +157,9 @@ export default async function AppDashboard() {
           </div>
         </div>
       </div>
+
+      {/* ── Charts row: net worth history + cash flow ── */}
+      <DashboardCharts netWorthHistory={netWorthHistory} cashFlow={cashFlow} />
 
       {/* ── Month budget bar ── */}
       {totalBudgeted > 0 && (
@@ -156,7 +204,7 @@ export default async function AppDashboard() {
               </Link>
             </div>
             <div className="space-y-3">
-              {topCats.map((cat, i) => {
+              {topCats.map((cat) => {
                 const barPct = Math.round((cat.total / topCats[0].total) * 100);
                 return (
                   <div key={cat.name}>
@@ -168,10 +216,7 @@ export default async function AppDashboard() {
                       <span className="text-sm font-semibold text-brand-black">{fmt(cat.total)}</span>
                     </div>
                     <div className="w-full bg-stone-100 rounded-full h-1.5">
-                      <div
-                        className="h-1.5 rounded-full"
-                        style={{ width: `${barPct}%`, backgroundColor: cat.color }}
-                      />
+                      <div className="h-1.5 rounded-full" style={{ width: `${barPct}%`, backgroundColor: cat.color }} />
                     </div>
                   </div>
                 );

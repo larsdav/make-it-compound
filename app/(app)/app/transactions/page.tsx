@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import TransactionFilters from "./TransactionFilters";
+import TransactionRow from "./TransactionRow";
 
 export const metadata: Metadata = {
   title: "Transactions",
@@ -36,12 +37,16 @@ export default async function TransactionsPage({
   const monthStart    = `${year}-${String(mon).padStart(2, "0")}-01`;
   const monthEnd      = new Date(year, mon, 0).toISOString().split("T")[0];
 
-  const [{ data: accounts }, txnResult] = await Promise.all([
+  // Fetch 3 months of data to detect recurring transactions
+  const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 2, 1).toISOString().split("T")[0];
+
+  const [{ data: accounts }, { data: allCategories }, txnResult, { data: recurringData }] = await Promise.all([
     supabase.from("accounts").select("id, name, mask").order("name"),
+    supabase.from("categories").select("id, name, icon, color").eq("is_archived", false).order("sort_order"),
     (() => {
       let query = supabase
         .from("transactions")
-        .select("id, date, name, merchant_name, amount_cents, pending, account_id, categories(name, color, icon), accounts(name, mask)")
+        .select("id, date, name, merchant_name, amount_cents, pending, notes, category_id, account_id, categories(name, color, icon), accounts(name, mask)")
         .gte("date", monthStart)
         .lte("date", monthEnd)
         .order("date", { ascending: false })
@@ -51,9 +56,27 @@ export default async function TransactionsPage({
       if (q)       query = (query as any).or(`name.ilike.%${q}%,merchant_name.ilike.%${q}%`);
       return query;
     })(),
+    supabase.from("transactions")
+      .select("name, merchant_name, date")
+      .gte("date", threeMonthsAgo)
+      .gt("amount_cents", 0),
   ]);
 
   const txns = txnResult.data ?? [];
+
+  // Detect recurring: merchant appears in 2+ different calendar months in the last 3 months
+  const merchantMonths: Record<string, Set<string>> = {};
+  for (const t of recurringData ?? []) {
+    const key = (t.merchant_name ?? t.name).toLowerCase().trim();
+    const mo  = t.date.slice(0, 7);
+    if (!merchantMonths[key]) merchantMonths[key] = new Set();
+    merchantMonths[key].add(mo);
+  }
+  const recurringMerchants = new Set(
+    Object.entries(merchantMonths)
+      .filter(([, months]) => months.size >= 2)
+      .map(([name]) => name)
+  );
 
   // Build month navigation (last 6 months)
   const months = Array.from({ length: 6 }, (_, i) => {
@@ -112,51 +135,14 @@ export default async function TransactionsPage({
 
               {/* Transaction rows */}
               <div className="bg-white rounded-2xl shadow-sm divide-y divide-stone-50 overflow-hidden">
-                {grouped[date].map((t) => {
-                  const cat = t.categories as { name: string; icon: string; color: string } | null;
-                  const acct = t.accounts as { name: string; mask: string | null } | null;
-                  return (
-                    <div key={t.id} className="flex items-center gap-4 px-5 py-3.5 hover:bg-stone-50 transition-colors">
-                      {/* Category icon */}
-                      <div
-                        className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0"
-                        style={{ backgroundColor: cat?.color ? `${cat.color}18` : "#f5f5f4" }}
-                      >
-                        {cat?.icon ?? "💳"}
-                      </div>
-
-                      {/* Description */}
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm font-medium text-brand-black truncate">
-                          {t.merchant_name ?? t.name}
-                        </p>
-                        <div className="flex items-center gap-2 mt-0.5">
-                          {cat && (
-                            <span
-                              className="text-xs font-medium px-1.5 py-0.5 rounded-md"
-                              style={{ backgroundColor: `${cat.color}18`, color: cat.color }}
-                            >
-                              {cat.name}
-                            </span>
-                          )}
-                          {acct && (
-                            <span className="text-xs text-slate-400">
-                              {acct.name}{acct.mask ? ` ····${acct.mask}` : ""}
-                            </span>
-                          )}
-                          {t.pending && (
-                            <span className="text-xs text-amber-600 font-medium">Pending</span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Amount */}
-                      <p className={`text-sm font-semibold shrink-0 ${t.amount_cents < 0 ? "text-brand-green" : "text-brand-black"}`}>
-                        {t.amount_cents < 0 ? "+" : ""}{fmt(Math.abs(t.amount_cents))}
-                      </p>
-                    </div>
-                  );
-                })}
+                {grouped[date].map((t) => (
+                  <TransactionRow
+                    key={t.id}
+                    transaction={t as any}
+                    allCategories={allCategories ?? []}
+                    isRecurring={recurringMerchants.has((t.merchant_name ?? t.name).toLowerCase().trim())}
+                  />
+                ))}
               </div>
             </div>
           ))}
