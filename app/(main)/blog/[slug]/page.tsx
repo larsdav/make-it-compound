@@ -10,7 +10,26 @@ import LeadMagnetCard from "@/components/marketing/LeadMagnetCard";
 import LeadMagnetInline from "@/components/marketing/LeadMagnetInline";
 import ShareButtons from "@/components/blog/ShareButtons";
 import JsonLd from "@/components/seo/JsonLd";
+import TableOfContents, { type TocEntry } from "@/components/blog/TableOfContents";
 import { SITE_URL } from "@/lib/constants";
+
+function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, "")
+    .trim()
+    .replace(/\s+/g, "-");
+}
+
+function extractToc(body: unknown[]): TocEntry[] {
+  return body.flatMap((block: any) => {
+    if (block._type !== "block") return [];
+    if (block.style !== "h2" && block.style !== "h3") return [];
+    const text = (block.children ?? []).map((c: any) => c.text ?? "").join("");
+    if (!text) return [];
+    return [{ id: slugify(text), text, level: block.style === "h2" ? 2 : 3 }];
+  });
+}
 
 function readingTime(body: unknown[]): string {
   const text = body
@@ -160,8 +179,19 @@ export default async function BlogPost({
   const firstChunk = Array.isArray(bodyArr) ? bodyArr.slice(0, 3) : [];
   const restChunk = Array.isArray(bodyArr) ? bodyArr.slice(3) : bodyArr;
   const hasBody = Array.isArray(bodyArr) ? bodyArr.length > 0 : !!bodyArr;
+  const toc = Array.isArray(post.body) ? extractToc(post.body) : [];
 
   const portableTextComponents: PortableTextComponents = {
+    block: {
+      h2: ({ children }) => {
+        const text = typeof children === "string" ? children : Array.isArray(children) ? children.join("") : "";
+        return <h2 id={slugify(String(text))}>{children}</h2>;
+      },
+      h3: ({ children }) => {
+        const text = typeof children === "string" ? children : Array.isArray(children) ? children.join("") : "";
+        return <h3 id={slugify(String(text))}>{children}</h3>;
+      },
+    },
     types: {
       table: ({ value }: { value: { rows?: { cells?: string[] }[] } }) => (
         <div className="overflow-x-auto my-8 rounded-xl border border-stone-200">
@@ -320,6 +350,29 @@ export default async function BlogPost({
                 <p className="text-slate-400 italic">This post has no body content yet.</p>
               )}
 
+              {/* Related posts — mobile only (sidebar handles lg+) */}
+              {related.length > 0 && (
+                <div className="lg:hidden mt-10 pt-8 border-t border-stone-200">
+                  <p className="text-xs font-bold text-brand-black uppercase tracking-widest mb-4">
+                    Related Posts
+                  </p>
+                  <ul className="space-y-4">
+                    {related.map((r) => (
+                      <li key={r._id}>
+                        <Link href={`/blog/${r.slug.current}`} className="group">
+                          <h4 className="text-sm font-semibold text-brand-black leading-snug group-hover:text-brand-green transition-colors mb-1">
+                            {r.title}
+                          </h4>
+                          {r.publishedAt && (
+                            <p className="text-xs text-slate-400">{formatDate(r.publishedAt)}</p>
+                          )}
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               {/* Share + back */}
               <div className="mt-12 pt-8 border-t border-stone-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <ShareButtons url={postUrl} title={post.title} />
@@ -334,6 +387,9 @@ export default async function BlogPost({
 
             {/* Sidebar */}
             <aside className="hidden lg:flex flex-col gap-6">
+              {/* Table of contents */}
+              <TableOfContents entries={toc} />
+
               {/* Lead magnet */}
               <LeadMagnetCard />
 
