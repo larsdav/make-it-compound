@@ -57,7 +57,7 @@ export default async function AnalyticsPage() {
 
   const spendByCat: Record<string, { name: string; icon: string; color: string; total: number }> = {};
   for (const t of currentMonthTxns) {
-    const cat = t.categories as { name: string; icon: string; color: string; is_income: boolean } | null;
+    const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string; is_income: boolean } | null | undefined;
     if (!cat || cat.is_income || !t.category_id) continue;
     if (!spendByCat[t.category_id]) spendByCat[t.category_id] = { name: cat.name, icon: cat.icon, color: cat.color, total: 0 };
     spendByCat[t.category_id].total += t.amount_cents;
@@ -74,7 +74,7 @@ export default async function AnalyticsPage() {
     for (const cat of top5Cats) {
       row[cat.name] = monthTxns
         .filter(t => {
-          const tc = t.categories as { name: string } | null;
+          const tc = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string } | null | undefined;
           return tc?.name === cat.name;
         })
         .reduce((s, t) => s + t.amount_cents, 0);
@@ -85,7 +85,7 @@ export default async function AnalyticsPage() {
   // ── Average monthly spend per category (last 6 months) ───────
   const avgByCat: Record<string, { name: string; icon: string; color: string; avg: number }> = {};
   for (const t of txns.filter(t => t.amount_cents > 0)) {
-    const cat = t.categories as { name: string; icon: string; color: string; is_income: boolean } | null;
+    const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string; is_income: boolean } | null | undefined;
     if (!cat || cat.is_income || !t.category_id) continue;
     if (!avgByCat[t.category_id]) avgByCat[t.category_id] = { name: cat.name, icon: cat.icon, color: cat.color, avg: 0 };
     avgByCat[t.category_id].avg += t.amount_cents;

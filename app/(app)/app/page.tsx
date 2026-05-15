@@ -84,7 +84,7 @@ export default async function AppDashboard() {
   const catSpend: Record<string, { name: string; icon: string; color: string; total: number }> = {};
   for (const t of spendTxns ?? []) {
     if (!t.category_id) continue;
-    const cat = t.categories as { name: string; icon: string; color: string } | null;
+    const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string } | null | undefined;
     if (!cat) continue;
     if (!catSpend[t.category_id]) catSpend[t.category_id] = { ...cat, total: 0 };
     catSpend[t.category_id].total += t.amount_cents;
@@ -128,9 +128,14 @@ export default async function AppDashboard() {
         <p className="text-slate-500 text-sm mb-8 max-w-md mx-auto">
           Your financial overview will appear here once your coach sets up your accounts.
         </p>
-        <Link href="/app/accounts" className="inline-block bg-brand-green text-white font-semibold px-7 py-3 rounded-xl hover:bg-emerald-800 transition-colors text-sm">
-          View accounts →
-        </Link>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Link href="/app/onboarding" className="inline-block bg-brand-green text-white font-semibold px-7 py-3 rounded-xl hover:bg-emerald-800 transition-colors text-sm">
+            Get started →
+          </Link>
+          <Link href="/app/accounts" className="inline-block border border-brand-green text-brand-green font-semibold px-7 py-3 rounded-xl hover:bg-brand-green/5 transition-colors text-sm">
+            Add accounts
+          </Link>
+        </div>
       </div>
     );
   }
@@ -142,7 +147,7 @@ export default async function AppDashboard() {
       <div className="bg-brand-green rounded-2xl px-8 py-8 text-white">
         <p className="text-sm text-white/60 uppercase tracking-widest font-bold mb-1">Net Worth</p>
         <p className="text-5xl font-bold mb-4">{fmt(netWorth)}</p>
-        <div className="flex flex-wrap gap-6 text-sm">
+        <div className="flex flex-wrap gap-x-6 gap-y-3 text-sm">
           <div>
             <p className="text-white/60 mb-0.5">Assets</p>
             <p className="font-semibold">{fmt(totalAssets)}</p>
@@ -151,7 +156,7 @@ export default async function AppDashboard() {
             <p className="text-white/60 mb-0.5">Debt</p>
             <p className="font-semibold">{fmt(totalDebt)}</p>
           </div>
-          <div className="ml-auto text-right">
+          <div>
             <p className="text-white/60 mb-0.5">Income · {monthLabel}</p>
             <p className="font-semibold">{fmt(totalIncome)}</p>
           </div>
@@ -266,7 +271,7 @@ export default async function AppDashboard() {
           </div>
           <div className="divide-y divide-stone-100">
             {(recentTxns ?? []).map((t) => {
-              const cat = t.categories as { name: string; icon: string; color: string } | null;
+              const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string } | null | undefined;
               return (
                 <div key={t.id} className="flex items-center gap-4 px-6 py-3.5">
                   <div

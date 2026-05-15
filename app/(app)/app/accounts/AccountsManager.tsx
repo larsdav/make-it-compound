@@ -48,7 +48,7 @@ function AccountForm({
 }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-stone-50 rounded-xl border border-stone-200">
-      <div className="col-span-2">
+      <div className="sm:col-span-2">
         <label className={labelCls}>Account name</label>
         <input name="name" type="text" defaultValue={initial?.name ?? ""} placeholder="Chase Checking" className={inputCls} form="acct-form" />
       </div>
@@ -86,7 +86,7 @@ function AccountForm({
           <input name="available_balance" type="number" step="0.01" defaultValue={initial?.available_balance_cents != null ? (initial.available_balance_cents / 100).toFixed(2) : ""} placeholder="optional" className={`${inputCls} pl-6`} form="acct-form" />
         </div>
       </div>
-      <div className="col-span-2 flex justify-end gap-2 pt-1">
+      <div className="sm:col-span-2 flex justify-end gap-2 pt-1">
         <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-slate-500 hover:text-brand-black rounded-xl hover:bg-stone-100 transition-colors">Cancel</button>
         <button type="submit" form="acct-form" disabled={saving} className="px-5 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50">
           {saving ? "Saving…" : "Save account"}

@@ -34,7 +34,7 @@ export default async function GoalsPage() {
       </div>
 
       <GoalsDebtsManager
-        goals={goals ?? []}
+        goals={(goals ?? []) as any[]}
         debts={debts ?? []}
         accounts={accounts ?? []}
       />

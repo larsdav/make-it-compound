@@ -206,7 +206,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
             })}
             {unbudgetedIncomeCats.length > 0 && (
               <div className="px-6 py-4 border-t border-stone-50">
-                <div className="flex gap-3 items-end">
+                <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
                   <div className="flex-1">
                     <select value={addIncomeCatId} onChange={e => setAddIncomeCatId(e.target.value)}
                       className="w-full px-3 py-2 border border-stone-200 rounded-xl text-sm bg-white text-brand-black focus:outline-none focus:ring-2 focus:ring-brand-green">
@@ -214,14 +214,16 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                       {unbudgetedIncomeCats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
                     </select>
                   </div>
-                  <div className="w-32 relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
-                    <input type="number" min="0" step="1" placeholder="0" value={addIncomeAmount}
-                      onChange={e => setAddIncomeAmount(e.target.value)}
-                      className="w-full pl-7 pr-3 py-2 border border-stone-200 rounded-xl text-sm text-brand-black focus:outline-none focus:ring-2 focus:ring-brand-green" />
+                  <div className="flex gap-2">
+                    <div className="flex-1 sm:w-32 relative">
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
+                      <input type="number" min="0" step="1" placeholder="0" value={addIncomeAmount}
+                        onChange={e => setAddIncomeAmount(e.target.value)}
+                        className="w-full pl-7 pr-3 py-2 border border-stone-200 rounded-xl text-sm text-brand-black focus:outline-none focus:ring-2 focus:ring-brand-green" />
+                    </div>
+                    <button onClick={handleAddIncomeRow} disabled={!addIncomeCatId || !addIncomeAmount || saving}
+                      className="px-4 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-40">Add</button>
                   </div>
-                  <button onClick={handleAddIncomeRow} disabled={!addIncomeCatId || !addIncomeAmount || saving}
-                    className="px-4 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-40">Add</button>
                 </div>
               </div>
             )}
@@ -249,7 +251,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
       {unbudgetedCats.length > 0 && (
         <div className="bg-white rounded-2xl shadow-sm px-6 py-4">
           <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3">Add category to budget</p>
-          <div className="flex gap-3 items-end">
+          <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
             <div className="flex-1">
               <select value={addCatId} onChange={e => setAddCatId(e.target.value)}
                 className="w-full px-3 py-2 border border-stone-200 rounded-xl text-sm bg-white text-brand-black focus:outline-none focus:ring-2 focus:ring-brand-green">
@@ -257,14 +259,16 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                 {unbudgetedCats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
               </select>
             </div>
-            <div className="w-32 relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
-              <input type="number" min="0" step="1" placeholder="0" value={addAmount}
-                onChange={e => setAddAmount(e.target.value)}
-                className="w-full pl-7 pr-3 py-2 border border-stone-200 rounded-xl text-sm text-brand-black focus:outline-none focus:ring-2 focus:ring-brand-green" />
+            <div className="flex gap-2">
+              <div className="flex-1 sm:w-32 relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
+                <input type="number" min="0" step="1" placeholder="0" value={addAmount}
+                  onChange={e => setAddAmount(e.target.value)}
+                  className="w-full pl-7 pr-3 py-2 border border-stone-200 rounded-xl text-sm text-brand-black focus:outline-none focus:ring-2 focus:ring-brand-green" />
+              </div>
+              <button onClick={handleAddRow} disabled={!addCatId || !addAmount || saving}
+                className="px-4 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-40">Add</button>
             </div>
-            <button onClick={handleAddRow} disabled={!addCatId || !addAmount || saving}
-              className="px-4 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-40">Add</button>
           </div>
         </div>
       )}

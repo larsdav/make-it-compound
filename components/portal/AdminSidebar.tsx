@@ -1,17 +1,19 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
 const NAV = [
-  { label: "Clients", href: "/admin" },
-  { label: "Invites", href: "/admin/invites" },
+  { label: "Clients",   href: "/admin" },
+  { label: "Invites",   href: "/admin/invites" },
   { label: "Audit log", href: "/admin/audit" },
 ];
 
 export default function AdminSidebar({ userEmail }: { userEmail: string }) {
   const pathname = usePathname();
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   async function signOut() {
     const supabase = createClient();
@@ -19,53 +21,119 @@ export default function AdminSidebar({ userEmail }: { userEmail: string }) {
     window.location.href = "/auth/sign-in";
   }
 
-  return (
-    <aside className="hidden lg:flex flex-col w-64 shrink-0 bg-brand-black text-white min-h-screen">
-      <div className="px-6 py-5 border-b border-white/10">
-        <Link href="/" className="text-lg font-bold tracking-tight">
-          Make It <span className="text-brand-gold">Compound</span>
-        </Link>
-        <p className="text-xs text-brand-gold mt-1 uppercase tracking-widest">Admin</p>
-      </div>
+  function NavContent({ onNavigate }: { onNavigate?: () => void }) {
+    return (
+      <>
+        <nav className="flex-1 px-3 py-4 space-y-1">
+          {NAV.map(({ label, href }) => {
+            const active = pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`));
+            return (
+              <Link
+                key={href}
+                href={href}
+                onClick={onNavigate}
+                className={`block px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                  active
+                    ? "bg-white/10 text-brand-gold"
+                    : "text-white/70 hover:bg-white/5 hover:text-white"
+                }`}
+              >
+                {label}
+              </Link>
+            );
+          })}
 
-      <nav className="flex-1 px-3 py-4 space-y-1">
-        {NAV.map(({ label, href }) => {
-          const active = pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`));
-          return (
+          <div className="pt-4 mt-4 border-t border-white/10">
             <Link
-              key={href}
-              href={href}
-              className={`block px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                active
-                  ? "bg-white/10 text-brand-gold"
-                  : "text-white/70 hover:bg-white/5 hover:text-white"
-              }`}
+              href="/app"
+              onClick={onNavigate}
+              className="block px-3 py-2.5 rounded-xl text-sm font-medium text-white/70 hover:bg-white/5 hover:text-white transition-colors"
             >
-              {label}
+              ← Client view
             </Link>
-          );
-        })}
+          </div>
+        </nav>
 
-        <div className="pt-4 mt-4 border-t border-white/10">
-          <Link
-            href="/app"
-            className="block px-3 py-2.5 rounded-xl text-sm font-medium text-white/70 hover:bg-white/5 hover:text-white transition-colors"
+        <div className="border-t border-white/10 p-4">
+          <p className="text-xs text-white/40 truncate mb-2">{userEmail}</p>
+          <button
+            type="button"
+            onClick={signOut}
+            className="text-sm text-white/60 hover:text-white transition-colors"
           >
-            ← Client view
-          </Link>
+            Sign out
+          </button>
         </div>
-      </nav>
+      </>
+    );
+  }
 
-      <div className="border-t border-white/10 p-4">
-        <p className="text-xs text-white/40 truncate mb-2">{userEmail}</p>
+  return (
+    <>
+      {/* Desktop sidebar */}
+      <aside className="hidden lg:flex flex-col w-64 shrink-0 bg-brand-black text-white min-h-screen">
+        <div className="px-6 py-5 border-b border-white/10">
+          <Link href="/" className="text-lg font-bold tracking-tight">
+            Make It <span className="text-brand-gold">Compound</span>
+          </Link>
+          <p className="text-xs text-brand-gold mt-1 uppercase tracking-widest">Admin</p>
+        </div>
+        <NavContent />
+      </aside>
+
+      {/* Mobile top bar */}
+      <div className="lg:hidden fixed top-0 left-0 right-0 z-40 bg-brand-black text-white h-14 flex items-center px-4 gap-3">
         <button
           type="button"
-          onClick={signOut}
-          className="text-sm text-white/60 hover:text-white transition-colors"
+          onClick={() => setMobileOpen(true)}
+          className="p-1.5 rounded-lg text-white/60 hover:text-white transition-colors"
+          aria-label="Open menu"
         >
-          Sign out
+          <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
         </button>
+        <Link href="/" className="text-sm font-bold tracking-tight">
+          Make It <span className="text-brand-gold">Compound</span>
+        </Link>
+        <span className="text-xs text-brand-gold uppercase tracking-widest ml-1">Admin</span>
       </div>
-    </aside>
+
+      {/* Backdrop */}
+      {mobileOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
+          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Mobile drawer */}
+      <div
+        className={`lg:hidden fixed inset-y-0 left-0 z-50 w-72 bg-brand-black text-white flex flex-col transform transition-transform duration-300 ease-in-out ${
+          mobileOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between">
+          <div>
+            <Link href="/" onClick={() => setMobileOpen(false)} className="text-base font-bold tracking-tight">
+              Make It <span className="text-brand-gold">Compound</span>
+            </Link>
+            <p className="text-xs text-brand-gold mt-0.5 uppercase tracking-widest">Admin</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            className="p-1.5 rounded-lg text-white/40 hover:text-white transition-colors"
+            aria-label="Close menu"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        <NavContent onNavigate={() => setMobileOpen(false)} />
+      </div>
+    </>
   );
 }
