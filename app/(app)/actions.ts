@@ -929,3 +929,63 @@ export async function importTransactions(rows: CsvRow[]) {
   revalidatePath("/app");
   return { imported: inserts.length };
 }
+
+// ── Admin: client management ──────────────────────────────────────────────────
+
+async function requireAdmin() {
+  const { supabase, user } = await getUser();
+  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).single();
+  if (profile?.role !== "admin") throw new Error("Forbidden");
+  return { supabase, user };
+}
+
+const adminClientSchema = z.object({
+  full_name: z.string().max(100).optional(),
+  status: z.enum(["active", "invited", "paused"]).optional(),
+  household_size: z.coerce.number().int().min(1).max(20).nullable().optional(),
+  monthly_income_cents: z.coerce.number().int().min(0).max(100_000_00).nullable().optional(),
+});
+
+export async function adminUpdateClient(
+  clientId: string,
+  input: {
+    full_name?: string;
+    status?: "active" | "invited" | "paused";
+    household_size?: number | null;
+    monthly_income_cents?: number | null;
+  }
+) {
+  if (!z.string().uuid().safeParse(clientId).success) return { error: "Invalid client id" };
+  const parsed = adminClientSchema.safeParse(input);
+  if (!parsed.success) return { error: "Invalid input" };
+
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  const update: Record<string, unknown> = {};
+  if (input.full_name !== undefined) update.full_name = input.full_name || null;
+  if (input.status !== undefined) update.status = input.status;
+  if (input.household_size !== undefined) update.household_size = input.household_size;
+  if (input.monthly_income_cents !== undefined) update.monthly_income_cents = input.monthly_income_cents;
+
+  const { error } = await admin.from("profiles").update(update).eq("id", clientId);
+  if (error) return { error: error.message };
+
+  revalidatePath(`/admin/clients/${clientId}`);
+  revalidatePath("/admin");
+  return {};
+}
+
+export async function adminDeleteClient(clientId: string) {
+  if (!z.string().uuid().safeParse(clientId).success) return { error: "Invalid client id" };
+
+  await requireAdmin();
+  const admin = createAdminClient();
+
+  // Delete the auth user — cascades to profiles and all related data via FK on delete cascade
+  const { error } = await admin.auth.admin.deleteUser(clientId);
+  if (error) return { error: error.message };
+
+  revalidatePath("/admin");
+  return {};
+}

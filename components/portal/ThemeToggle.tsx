@@ -37,7 +37,7 @@ const OPTIONS: { value: Theme; label: string; icon: React.ReactNode }[] = [
 export default function ThemeToggle({ className = "" }: { className?: string }) {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
+  useEffect(() => { setMounted(true); }, []);
 
   return (
     <div className={`flex items-center gap-0.5 bg-stone-100 dark:bg-gray-800 rounded-lg p-0.5 ${className}`}>

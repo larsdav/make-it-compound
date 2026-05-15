@@ -4,6 +4,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { decryptNote } from "@/lib/encryption";
 import CoachingNotesEditor from "./CoachingNotesEditor";
+import ClientEditPanel from "./ClientEditPanel";
 
 export const metadata: Metadata = {
   title: "Client detail",
@@ -175,9 +176,20 @@ export default async function ClientDetailPage({
 
   return (
     <div className="max-w-5xl mx-auto px-6 lg:px-10 py-8 space-y-8">
-      <Link href="/admin" className="text-brand-green text-sm font-medium hover:text-brand-gold inline-flex items-center gap-1 transition-colors">
-        ← All clients
-      </Link>
+      <div className="flex items-center justify-between">
+        <Link href="/admin" className="text-brand-green text-sm font-medium hover:text-brand-gold inline-flex items-center gap-1 transition-colors">
+          ← All clients
+        </Link>
+        <ClientEditPanel
+          clientId={id}
+          initialData={{
+            full_name: client.full_name,
+            status: client.status as "active" | "invited" | "paused",
+            household_size: client.household_size,
+            monthly_income_cents: client.monthly_income_cents,
+          }}
+        />
+      </div>
 
       {/* ── Profile header ── */}
       <div className="bg-brand-green rounded-2xl p-6 text-white">
@@ -197,7 +209,7 @@ export default async function ClientDetailPage({
               {client.last_active_at && ` · Last active ${formatDate(client.last_active_at)}`}
             </p>
           </div>
-          <div className="flex gap-6 text-sm">
+          <div className="flex flex-wrap items-center gap-4 text-sm">
             {client.household_size && (
               <div>
                 <p className="text-white/60 text-xs uppercase tracking-widest mb-0.5">Household</p>
