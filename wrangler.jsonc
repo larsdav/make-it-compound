@@ -27,5 +27,15 @@
   },
   "observability": {
     "enabled": true
+  },
+  "vars": {
+    // These are overridden by secrets set in the Cloudflare dashboard.
+    // Values here are placeholders so the build doesn't fail locally without a .dev.vars file.
+    "NEXT_PUBLIC_SUPABASE_URL": "",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "",
+    "NEXT_PUBLIC_TURNSTILE_SITE_KEY": "",
+    "NEXT_PUBLIC_SANITY_PROJECT_ID": "",
+    "NEXT_PUBLIC_SANITY_DATASET": "production",
+    "NEXT_PUBLIC_SANITY_API_VERSION": "2026-05-12"
   }
 }
