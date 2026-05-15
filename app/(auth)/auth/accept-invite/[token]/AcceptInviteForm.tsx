@@ -15,7 +15,8 @@ export default function AcceptInviteForm({
 }) {
   const [status, setStatus] = useState<Status>("idle");
   const [errorMsg, setErrorMsg] = useState("");
-  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+  const [captchaToken, setCaptchaToken] = useState<string | null>(siteKey ? null : "dev");
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -33,7 +34,10 @@ export default function AcceptInviteForm({
 
     const { error } = await supabase.auth.signInWithOtp({
       email: invite.email,
-      options: { emailRedirectTo: redirectTo, captchaToken },
+      options: {
+        emailRedirectTo: redirectTo,
+        ...(siteKey ? { captchaToken } : {}),
+      },
     });
 
     if (error) {
@@ -76,12 +80,14 @@ export default function AcceptInviteForm({
             {errorMsg}
           </p>
         )}
-        <Turnstile
-          siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? ""}
-          onSuccess={(token) => setCaptchaToken(token)}
-          onExpire={() => setCaptchaToken(null)}
-          options={{ theme: "light" }}
-        />
+        {siteKey && (
+          <Turnstile
+            siteKey={siteKey}
+            onSuccess={(token) => setCaptchaToken(token)}
+            onExpire={() => setCaptchaToken(null)}
+            options={{ theme: "light" }}
+          />
+        )}
         <button
           type="submit"
           disabled={status === "loading" || !captchaToken}

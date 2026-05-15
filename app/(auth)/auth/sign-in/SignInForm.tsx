@@ -92,12 +92,14 @@ export default function SignInForm({
         </p>
       )}
 
-      <Turnstile
-        siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? ""}
-        onSuccess={(token) => setCaptchaToken(token)}
-        onExpire={() => setCaptchaToken(null)}
-        options={{ theme: "light" }}
-      />
+      {siteKey && (
+        <Turnstile
+          siteKey={siteKey}
+          onSuccess={(token) => setCaptchaToken(token)}
+          onExpire={() => setCaptchaToken(null)}
+          options={{ theme: "light" }}
+        />
+      )}
 
       <button
         type="submit"
