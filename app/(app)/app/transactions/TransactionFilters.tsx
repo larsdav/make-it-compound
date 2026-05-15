@@ -64,7 +64,7 @@ export default function TransactionFilters({
       </div>
 
       {/* Filters row */}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         <select
           value={activeMonth}
           onChange={(e) => navigate({ month: e.target.value })}
@@ -83,14 +83,17 @@ export default function TransactionFilters({
             <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ····${a.mask}` : ""}</option>
           ))}
         </select>
+      </div>
 
-        <div className="ml-auto flex items-center gap-4 text-sm">
-          <span className="text-slate-500">
-            Income: <span className="font-semibold text-brand-green">{fmt(totalIncome)}</span>
-          </span>
-          <span className="text-slate-500">
-            Spent: <span className="font-semibold text-brand-black">{fmt(totalSpend)}</span>
-          </span>
+      {/* Summary stats */}
+      <div className="flex items-center gap-4 text-sm">
+        <div className="bg-white border border-stone-200 rounded-xl px-3 py-2 flex items-center gap-2">
+          <span className="text-xs text-slate-400">Income</span>
+          <span className="font-semibold text-brand-green">{fmt(totalIncome)}</span>
+        </div>
+        <div className="bg-white border border-stone-200 rounded-xl px-3 py-2 flex items-center gap-2">
+          <span className="text-xs text-slate-400">Spent</span>
+          <span className="font-semibold text-brand-black">{fmt(totalSpend)}</span>
         </div>
       </div>
     </div>

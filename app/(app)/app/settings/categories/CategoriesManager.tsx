@@ -1,0 +1,309 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { createCategory, updateCategory, archiveCategory } from "@/app/(app)/actions";
+
+interface Category {
+  id: string;
+  name: string;
+  icon: string;
+  color: string;
+  is_income: boolean;
+  is_archived: boolean;
+  sort_order: number;
+}
+
+const PRESET_COLORS = [
+  "#085041", "#10b981", "#3b82f6", "#8b5cf6", "#f59e0b",
+  "#ef4444", "#ec4899", "#06b6d4", "#84cc16", "#f97316",
+];
+
+const PRESET_ICONS = ["🏠", "🛒", "🚗", "💊", "🎬", "🍔", "☕", "✈️", "💪", "📚", "🐾", "💰", "💳", "🎁", "🏋️", "💡", "📱", "🧴"];
+
+interface FormState {
+  name: string;
+  icon: string;
+  color: string;
+  is_income: boolean;
+}
+
+const DEFAULT_FORM: FormState = { name: "", icon: "💳", color: "#3b82f6", is_income: false };
+
+export default function CategoriesManager({ categories: initial }: { categories: Category[] }) {
+  const router = useRouter();
+  const [categories, setCategories] = useState(initial);
+  const [showForm, setShowForm] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [form, setForm] = useState<FormState>(DEFAULT_FORM);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+
+  const active = categories.filter(c => !c.is_archived);
+  const archived = categories.filter(c => c.is_archived);
+
+  function startEdit(cat: Category) {
+    setEditId(cat.id);
+    setForm({ name: cat.name, icon: cat.icon, color: cat.color, is_income: cat.is_income });
+    setShowForm(false);
+    setError(null);
+  }
+
+  function cancelEdit() {
+    setEditId(null);
+    setError(null);
+  }
+
+  function startNew() {
+    setEditId(null);
+    setForm(DEFAULT_FORM);
+    setShowForm(true);
+    setError(null);
+  }
+
+  async function handleSave() {
+    if (!form.name.trim()) { setError("Name is required"); return; }
+    setSaving(true);
+    setError(null);
+
+    const result = editId
+      ? await updateCategory(editId, form)
+      : await createCategory(form);
+
+    if (result?.error) {
+      setError(result.error);
+      setSaving(false);
+      return;
+    }
+
+    setSaving(false);
+    setEditId(null);
+    setShowForm(false);
+    router.refresh();
+  }
+
+  async function handleArchive(id: string, archive: boolean) {
+    setSaving(true);
+    await archiveCategory(id, archive);
+    setSaving(false);
+    router.refresh();
+  }
+
+  function CategoryForm() {
+    return (
+      <div className="bg-stone-50 rounded-xl p-4 border border-stone-200 space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Name</label>
+            <input
+              type="text"
+              value={form.name}
+              onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+              placeholder="e.g. Groceries"
+              maxLength={50}
+              className="w-full px-3 py-2 border border-stone-200 rounded-xl text-sm bg-white text-brand-black focus:outline-none focus:ring-2 focus:ring-brand-green"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Type</label>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setForm(f => ({ ...f, is_income: false }))}
+                className={`flex-1 py-2 rounded-xl text-sm font-medium border transition-colors ${!form.is_income ? "bg-brand-green text-white border-brand-green" : "border-stone-200 text-slate-500 hover:border-stone-300"}`}
+              >
+                Expense
+              </button>
+              <button
+                type="button"
+                onClick={() => setForm(f => ({ ...f, is_income: true }))}
+                className={`flex-1 py-2 rounded-xl text-sm font-medium border transition-colors ${form.is_income ? "bg-brand-green text-white border-brand-green" : "border-stone-200 text-slate-500 hover:border-stone-300"}`}
+              >
+                Income
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Icon</label>
+          <div className="flex flex-wrap gap-2">
+            {PRESET_ICONS.map(icon => (
+              <button
+                key={icon}
+                type="button"
+                onClick={() => setForm(f => ({ ...f, icon }))}
+                className={`w-9 h-9 rounded-lg text-base flex items-center justify-center transition-colors ${form.icon === icon ? "bg-brand-green/10 ring-2 ring-brand-green" : "bg-white border border-stone-200 hover:border-stone-300"}`}
+              >
+                {icon}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Color</label>
+          <div className="flex flex-wrap gap-2 items-center">
+            {PRESET_COLORS.map(color => (
+              <button
+                key={color}
+                type="button"
+                onClick={() => setForm(f => ({ ...f, color }))}
+                className={`w-7 h-7 rounded-full transition-transform ${form.color === color ? "ring-2 ring-offset-2 ring-slate-400 scale-110" : ""}`}
+                style={{ backgroundColor: color }}
+              />
+            ))}
+            <input
+              type="color"
+              value={form.color}
+              onChange={e => setForm(f => ({ ...f, color: e.target.value }))}
+              className="w-7 h-7 rounded-full cursor-pointer border-0 p-0 bg-transparent"
+              title="Custom color"
+            />
+          </div>
+        </div>
+
+        {error && <p className="text-xs text-rose-500">{error}</p>}
+
+        <div className="flex gap-2 justify-end">
+          <button
+            type="button"
+            onClick={() => { setShowForm(false); setEditId(null); setError(null); }}
+            className="px-4 py-2 text-sm text-slate-500 hover:text-slate-700 transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving}
+            className="px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+          >
+            {saving ? "Saving…" : editId ? "Save changes" : "Add category"}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Active categories */}
+      <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+        <div className="px-6 py-4 border-b border-stone-100 flex items-center justify-between">
+          <h2 className="text-sm font-bold text-brand-black">Active categories</h2>
+          <button
+            type="button"
+            onClick={startNew}
+            className="flex items-center gap-1.5 text-xs font-semibold text-brand-green hover:text-brand-green/80 transition-colors"
+          >
+            <span className="text-base leading-none">+</span> Add category
+          </button>
+        </div>
+
+        {showForm && !editId && (
+          <div className="px-6 py-4 border-b border-stone-100">
+            <CategoryForm />
+          </div>
+        )}
+
+        {active.length === 0 && !showForm ? (
+          <div className="px-6 py-8 text-center text-sm text-slate-400">
+            No categories yet. Add one above.
+          </div>
+        ) : (
+          <div className="divide-y divide-stone-50">
+            {active.map(cat => (
+              <div key={cat.id}>
+                {editId === cat.id ? (
+                  <div className="px-6 py-4">
+                    <CategoryForm />
+                  </div>
+                ) : (
+                  <div className="px-6 py-3.5 flex items-center gap-3">
+                    <div
+                      className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0"
+                      style={{ backgroundColor: `${cat.color}18` }}
+                    >
+                      {cat.icon}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-brand-black">{cat.name}</p>
+                      <p className="text-xs text-slate-400">{cat.is_income ? "Income" : "Expense"}</p>
+                    </div>
+                    <div
+                      className="w-4 h-4 rounded-full shrink-0"
+                      style={{ backgroundColor: cat.color }}
+                    />
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => startEdit(cat)}
+                        className="px-2.5 py-1.5 text-xs text-slate-500 hover:text-brand-black rounded-lg hover:bg-stone-50 transition-colors"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleArchive(cat.id, true)}
+                        disabled={saving}
+                        className="px-2.5 py-1.5 text-xs text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 transition-colors disabled:opacity-50"
+                      >
+                        Archive
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Archived categories */}
+      {archived.length > 0 && (
+        <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowArchived(v => !v)}
+            className="w-full px-6 py-4 flex items-center justify-between text-sm font-bold text-slate-400 hover:text-slate-600 transition-colors"
+          >
+            <span>Archived ({archived.length})</span>
+            <svg
+              className={`w-4 h-4 transition-transform ${showArchived ? "rotate-180" : ""}`}
+              fill="none" stroke="currentColor" viewBox="0 0 24 24"
+            >
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+            </svg>
+          </button>
+          {showArchived && (
+            <div className="divide-y divide-stone-50">
+              {archived.map(cat => (
+                <div key={cat.id} className="px-6 py-3.5 flex items-center gap-3 opacity-60">
+                  <div
+                    className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0"
+                    style={{ backgroundColor: `${cat.color}18` }}
+                  >
+                    {cat.icon}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-medium text-brand-black line-through">{cat.name}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleArchive(cat.id, false)}
+                    disabled={saving}
+                    className="px-2.5 py-1.5 text-xs text-slate-500 hover:text-brand-green rounded-lg hover:bg-stone-50 transition-colors disabled:opacity-50"
+                  >
+                    Restore
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

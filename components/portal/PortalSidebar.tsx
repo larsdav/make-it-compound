@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -22,6 +23,7 @@ export default function PortalSidebar({
   userEmail: string;
 }) {
   const pathname = usePathname();
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   async function signOut() {
     const supabase = createClient();
@@ -31,84 +33,158 @@ export default function PortalSidebar({
 
   const initials = userEmail.slice(0, 2).toUpperCase();
 
+  function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
+    return (
+      <>
+        <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
+          {NAV.map(({ label, href, icon: Icon }) => {
+            const active = pathname === href || (href !== "/app" && pathname.startsWith(href));
+            return (
+              <Link
+                key={href}
+                href={href}
+                onClick={onNavigate}
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
+                  active
+                    ? "bg-brand-green text-white"
+                    : "text-slate-600 hover:bg-stone-50 hover:text-brand-black"
+                }`}
+              >
+                <span className={active ? "text-white" : "text-slate-400 group-hover:text-brand-green transition-colors"}>
+                  <Icon />
+                </span>
+                {label}
+              </Link>
+            );
+          })}
+
+          {isAdmin && (
+            <div className="pt-4 mt-3 border-t border-stone-100 space-y-0.5">
+              <p className="px-3 pb-1 text-xs font-bold text-slate-400 uppercase tracking-widest">
+                Admin
+              </p>
+              <Link
+                href="/admin"
+                onClick={onNavigate}
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
+                  pathname.startsWith("/admin")
+                    ? "bg-brand-gold/10 text-brand-gold"
+                    : "text-slate-600 hover:bg-amber-50 hover:text-brand-gold"
+                }`}
+              >
+                <span className="text-brand-gold"><ShieldIcon /></span>
+                Admin Dashboard
+              </Link>
+            </div>
+          )}
+        </nav>
+
+        <div className="border-t border-stone-100 px-4 py-4">
+          <div className="flex items-center gap-3 mb-3">
+            <div className="w-8 h-8 rounded-full bg-brand-green text-white flex items-center justify-center text-xs font-bold shrink-0">
+              {initials}
+            </div>
+            <p className="text-xs text-slate-500 truncate min-w-0">{userEmail}</p>
+          </div>
+          <button
+            type="button"
+            onClick={signOut}
+            className="flex items-center gap-2 text-xs text-slate-400 hover:text-rose-500 transition-colors w-full"
+          >
+            <SignOutIcon />
+            Sign out
+          </button>
+        </div>
+      </>
+    );
+  }
+
   return (
-    <aside className="hidden lg:flex flex-col w-60 shrink-0 bg-white border-r border-stone-200 min-h-screen sticky top-0 h-screen overflow-y-auto">
-      {/* Logo */}
-      <div className="px-5 py-5 border-b border-stone-100">
+    <>
+      {/* Desktop sidebar */}
+      <aside className="hidden lg:flex flex-col w-60 shrink-0 bg-white border-r border-stone-200 min-h-screen sticky top-0 h-screen overflow-y-auto">
+        <div className="px-5 py-5 border-b border-stone-100">
+          <Link href="/" className="block">
+            <span className="text-base font-bold text-brand-black tracking-tight">
+              Make It <span className="text-brand-green">Compound</span>
+            </span>
+            <span className="block text-xs text-slate-400 mt-0.5">Client Portal</span>
+          </Link>
+        </div>
+        <NavLinks />
+      </aside>
+
+      {/* Mobile top bar */}
+      <div className="lg:hidden fixed top-0 left-0 right-0 z-40 bg-white border-b border-stone-200 h-14 flex items-center px-4 gap-3">
+        <button
+          type="button"
+          onClick={() => setMobileOpen(true)}
+          className="p-1.5 rounded-lg text-slate-500 hover:bg-stone-100 transition-colors"
+          aria-label="Open menu"
+        >
+          <HamburgerIcon />
+        </button>
         <Link href="/" className="block">
-          <span className="text-base font-bold text-brand-black tracking-tight">
+          <span className="text-sm font-bold text-brand-black tracking-tight">
             Make It <span className="text-brand-green">Compound</span>
           </span>
-          <span className="block text-xs text-slate-400 mt-0.5">Client Portal</span>
         </Link>
       </div>
 
-      {/* Nav */}
-      <nav className="flex-1 px-3 py-4 space-y-0.5">
-        {NAV.map(({ label, href, icon: Icon }) => {
-          const active = pathname === href || (href !== "/app" && pathname.startsWith(href));
-          return (
-            <Link
-              key={href}
-              href={href}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
-                active
-                  ? "bg-brand-green text-white"
-                  : "text-slate-600 hover:bg-stone-50 hover:text-brand-black"
-              }`}
-            >
-              <span className={active ? "text-white" : "text-slate-400 group-hover:text-brand-green transition-colors"}>
-                <Icon />
-              </span>
-              {label}
-            </Link>
-          );
-        })}
+      {/* Mobile drawer backdrop */}
+      {mobileOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-40 bg-black/40 backdrop-blur-sm"
+          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+        />
+      )}
 
-        {isAdmin && (
-          <div className="pt-4 mt-3 border-t border-stone-100 space-y-0.5">
-            <p className="px-3 pb-1 text-xs font-bold text-slate-400 uppercase tracking-widest">
-              Admin
-            </p>
-            <Link
-              href="/admin"
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
-                pathname.startsWith("/admin")
-                  ? "bg-brand-gold/10 text-brand-gold"
-                  : "text-slate-600 hover:bg-amber-50 hover:text-brand-gold"
-              }`}
-            >
-              <span className="text-brand-gold"><ShieldIcon /></span>
-              Admin Dashboard
-            </Link>
-          </div>
-        )}
-      </nav>
-
-      {/* User */}
-      <div className="border-t border-stone-100 px-4 py-4">
-        <div className="flex items-center gap-3 mb-3">
-          <div className="w-8 h-8 rounded-full bg-brand-green text-white flex items-center justify-center text-xs font-bold shrink-0">
-            {initials}
-          </div>
-          <p className="text-xs text-slate-500 truncate min-w-0">{userEmail}</p>
+      {/* Mobile drawer */}
+      <div
+        className={`lg:hidden fixed inset-y-0 left-0 z-50 w-72 bg-white flex flex-col transform transition-transform duration-300 ease-in-out ${
+          mobileOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="px-5 py-4 border-b border-stone-100 flex items-center justify-between shrink-0">
+          <Link href="/" onClick={() => setMobileOpen(false)}>
+            <span className="text-base font-bold text-brand-black tracking-tight">
+              Make It <span className="text-brand-green">Compound</span>
+            </span>
+            <span className="block text-xs text-slate-400 mt-0.5">Client Portal</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setMobileOpen(false)}
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-stone-100 transition-colors"
+            aria-label="Close menu"
+          >
+            <XIcon />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={signOut}
-          className="flex items-center gap-2 text-xs text-slate-400 hover:text-rose-500 transition-colors w-full"
-        >
-          <SignOutIcon />
-          Sign out
-        </button>
+        <NavLinks onNavigate={() => setMobileOpen(false)} />
       </div>
-    </aside>
+    </>
   );
 }
 
+function HamburgerIcon() {
+  return (
+    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
+    </svg>
+  );
+}
+function XIcon() {
+  return (
+    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+    </svg>
+  );
+}
 function HomeIcon() {
   return (
-    <svg className="w-4.5 h-4.5 w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+    <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7m-9 2v8a2 2 0 002 2h2a2 2 0 002-2v-4a2 2 0 012-2h2a2 2 0 012 2v4a2 2 0 002 2h2a2 2 0 002-2v-8M5 10v10" />
     </svg>
   );

@@ -110,6 +110,17 @@ export default async function ClientDetailPage({
 
   if (!client) notFound();
 
+  // ── Audit log ─────────────────────────────────────────────────
+  const { data: { user: adminUser } } = await supabase.auth.getUser();
+  if (adminUser) {
+    await supabase.from("audit_log").insert({
+      actor_id: adminUser.id,
+      action: "admin_view_client",
+      target_user_id: id,
+      metadata: { page: "client_detail" },
+    }).then(() => {});
+  }
+
   // ── Accounts summary ──────────────────────────────────────────
   const accountList = accounts ?? [];
   const totalAssets = accountList.filter(a => a.type === "depository" || a.type === "investment")
@@ -427,7 +438,7 @@ export default async function ClientDetailPage({
                 </div>
                 <div className="divide-y divide-stone-50">
                   {txByDate[date]!.map(t => {
-                    const cat = t.categories as { name: string; icon: string; color: string } | null;
+                    const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string } | null | undefined;
                     return (
                       <div key={t.id} className="px-6 py-3.5 flex items-center gap-4">
                         <div className="flex-1 min-w-0">

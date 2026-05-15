@@ -1,23 +1,32 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
 
 async function getUser() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/auth/sign-in");
   return { supabase, user };
 }
 
 // ── Profile ──────────────────────────────────────────────────────────────────
+
+const profileSchema = z.object({
+  full_name: z.string().max(100),
+  household_size: z.string().regex(/^\d*$/),
+  monthly_income: z.string().regex(/^\d*\.?\d{0,2}$/),
+});
 
 export async function updateProfile(input: {
   full_name: string;
   household_size: string;
   monthly_income: string;
 }) {
+  if (!profileSchema.safeParse(input).success) return { error: "Invalid input" };
   const { supabase, user } = await getUser();
-  if (!user) return { error: "Not authenticated" };
 
   const { error } = await supabase.from("profiles").update({
     full_name: input.full_name || null,
@@ -32,11 +41,17 @@ export async function updateProfile(input: {
 
 // ── Budget ───────────────────────────────────────────────────────────────────
 
+const budgetItemSchema = z.object({
+  category_id: z.string().uuid(),
+  month: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  amount_cents: z.number().int().min(0).max(100_000_00),
+});
+
 export async function upsertBudgets(
   items: { category_id: string; month: string; amount_cents: number }[]
 ) {
+  if (!z.array(budgetItemSchema).safeParse(items).success) return { error: "Invalid budget data" };
   const { supabase, user } = await getUser();
-  if (!user) return { error: "Not authenticated" };
 
   const rows = items.map(i => ({ ...i, user_id: user.id }));
   const { error } = await supabase
@@ -49,10 +64,9 @@ export async function upsertBudgets(
 }
 
 export async function copyLastMonthBudget(currentMonthStart: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(currentMonthStart)) return { error: "Invalid month" };
   const { supabase, user } = await getUser();
-  if (!user) return { error: "Not authenticated" };
 
-  // Compute previous month's start date
   const [year, mon] = currentMonthStart.split("-").map(Number);
   const prevDate = new Date(year, mon - 2, 1);
   const prevMonthStart = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, "0")}-01`;
@@ -82,8 +96,8 @@ export async function copyLastMonthBudget(currentMonthStart: string) {
 }
 
 export async function deleteBudget(id: string) {
+  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   const { supabase, user } = await getUser();
-  if (!user) return { error: "Not authenticated" };
 
   const { error } = await supabase.from("budgets").delete().eq("id", id).eq("user_id", user.id);
   if (error) return { error: error.message };
@@ -102,9 +116,18 @@ export type GoalInput = {
   account_id: string;
 };
 
+const goalSchema = z.object({
+  name: z.string().min(1).max(100),
+  type: z.string().max(50),
+  target_amount: z.string().regex(/^\d*\.?\d{0,2}$/),
+  current_amount: z.string().regex(/^\d*\.?\d{0,2}$/),
+  target_date: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/),
+  account_id: z.string(),
+});
+
 export async function createGoal(input: GoalInput) {
+  if (!goalSchema.safeParse(input).success) return { error: "Invalid input" };
   const { supabase, user } = await getUser();
-  if (!user) return { error: "Not authenticated" };
 
   const { error } = await supabase.from("goals").insert({
     user_id: user.id,
@@ -123,8 +146,9 @@ export async function createGoal(input: GoalInput) {
 }
 
 export async function updateGoal(id: string, input: GoalInput) {
+  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  if (!goalSchema.safeParse(input).success) return { error: "Invalid input" };
   const { supabase, user } = await getUser();
-  if (!user) return { error: "Not authenticated" };
 
   const { error } = await supabase.from("goals").update({
     name: input.name,
@@ -141,8 +165,8 @@ export async function updateGoal(id: string, input: GoalInput) {
 }
 
 export async function deleteGoal(id: string) {
+  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   const { supabase, user } = await getUser();
-  if (!user) return { error: "Not authenticated" };
 
   const { error } = await supabase.from("goals").delete().eq("id", id).eq("user_id", user.id);
   if (error) return { error: error.message };
@@ -163,9 +187,20 @@ export type DebtInput = {
   account_id: string;
 };
 
+const debtSchema = z.object({
+  name: z.string().min(1).max(100),
+  type: z.string().max(50),
+  balance: z.string().regex(/^\d*\.?\d{0,2}$/),
+  original_balance: z.string().regex(/^\d*\.?\d{0,2}$/),
+  apr: z.string().regex(/^\d*\.?\d{0,4}$/),
+  min_payment: z.string().regex(/^\d*\.?\d{0,2}$/),
+  payoff_strategy: z.enum(["avalanche", "snowball", ""]),
+  account_id: z.string(),
+});
+
 export async function createDebt(input: DebtInput) {
+  if (!debtSchema.safeParse(input).success) return { error: "Invalid input" };
   const { supabase, user } = await getUser();
-  if (!user) return { error: "Not authenticated" };
 
   const { error } = await supabase.from("debts").insert({
     user_id: user.id,
@@ -185,8 +220,9 @@ export async function createDebt(input: DebtInput) {
 }
 
 export async function updateDebt(id: string, input: DebtInput) {
+  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  if (!debtSchema.safeParse(input).success) return { error: "Invalid input" };
   const { supabase, user } = await getUser();
-  if (!user) return { error: "Not authenticated" };
 
   const { error } = await supabase.from("debts").update({
     name: input.name,
@@ -205,8 +241,8 @@ export async function updateDebt(id: string, input: DebtInput) {
 }
 
 export async function deleteDebt(id: string) {
+  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   const { supabase, user } = await getUser();
-  if (!user) return { error: "Not authenticated" };
 
   const { error } = await supabase.from("debts").delete().eq("id", id).eq("user_id", user.id);
   if (error) return { error: error.message };
@@ -217,8 +253,9 @@ export async function deleteDebt(id: string) {
 // ── Transactions ─────────────────────────────────────────────────────────────
 
 export async function updateTransactionCategory(id: string, category_id: string | null) {
+  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  if (category_id !== null && !z.string().uuid().safeParse(category_id).success) return { error: "Invalid category" };
   const { supabase, user } = await getUser();
-  if (!user) return { error: "Not authenticated" };
 
   const { error } = await supabase
     .from("transactions")
@@ -234,8 +271,9 @@ export async function updateTransactionCategory(id: string, category_id: string 
 }
 
 export async function updateTransactionNote(id: string, notes: string) {
+  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  if (!z.string().max(500).safeParse(notes).success) return { error: "Note too long" };
   const { supabase, user } = await getUser();
-  if (!user) return { error: "Not authenticated" };
 
   const { error } = await supabase
     .from("transactions")
@@ -252,7 +290,6 @@ export async function updateTransactionNote(id: string, notes: string) {
 
 export async function upsertNetWorthSnapshot(net_worth_cents: number, assets_cents: number, debts_cents: number) {
   const { supabase, user } = await getUser();
-  if (!user) return { error: "Not authenticated" };
 
   const now = new Date();
   const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
@@ -277,9 +314,19 @@ export type AccountInput = {
   available_balance: string;
 };
 
+const accountSchema = z.object({
+  name: z.string().min(1).max(100),
+  institution_name: z.string().max(100),
+  mask: z.string().max(10),
+  type: z.string().max(50),
+  subtype: z.string().max(50),
+  current_balance: z.string().regex(/^-?\d*\.?\d{0,2}$/),
+  available_balance: z.string().regex(/^-?\d*\.?\d{0,2}$/),
+});
+
 export async function createAccount(input: AccountInput) {
+  if (!accountSchema.safeParse(input).success) return { error: "Invalid input" };
   const { supabase, user } = await getUser();
-  if (!user) return { error: "Not authenticated" };
 
   const { error } = await supabase.from("accounts").insert({
     user_id: user.id,
@@ -301,8 +348,9 @@ export async function createAccount(input: AccountInput) {
 }
 
 export async function updateAccount(id: string, input: AccountInput) {
+  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  if (!accountSchema.safeParse(input).success) return { error: "Invalid input" };
   const { supabase, user } = await getUser();
-  if (!user) return { error: "Not authenticated" };
 
   const { error } = await supabase.from("accounts").update({
     name: input.name,
@@ -322,11 +370,91 @@ export async function updateAccount(id: string, input: AccountInput) {
 }
 
 export async function deleteAccount(id: string) {
+  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   const { supabase, user } = await getUser();
-  if (!user) return { error: "Not authenticated" };
 
   const { error } = await supabase.from("accounts").delete().eq("id", id).eq("user_id", user.id);
   if (error) return { error: error.message };
   revalidatePath("/app/accounts");
+  return {};
+}
+
+// ── Categories ────────────────────────────────────────────────────────────────
+
+export type CategoryInput = {
+  name: string;
+  icon: string;
+  color: string;
+  is_income?: boolean;
+};
+
+const categorySchema = z.object({
+  name: z.string().min(1).max(50),
+  icon: z.string().max(10),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  is_income: z.boolean().optional(),
+});
+
+export async function createCategory(input: CategoryInput) {
+  if (!categorySchema.safeParse(input).success) return { error: "Invalid input" };
+  const { supabase, user } = await getUser();
+
+  const { data: maxSort } = await supabase
+    .from("categories")
+    .select("sort_order")
+    .eq("user_id", user.id)
+    .order("sort_order", { ascending: false })
+    .limit(1)
+    .single();
+
+  const { error } = await supabase.from("categories").insert({
+    user_id: user.id,
+    name: input.name,
+    icon: input.icon,
+    color: input.color,
+    is_income: input.is_income ?? false,
+    is_archived: false,
+    sort_order: (maxSort?.sort_order ?? 0) + 1,
+  });
+
+  if (error) return { error: error.message };
+  revalidatePath("/app/settings/categories");
+  revalidatePath("/app/budget");
+  revalidatePath("/app/transactions");
+  return {};
+}
+
+export async function updateCategory(id: string, input: CategoryInput) {
+  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  if (!categorySchema.safeParse(input).success) return { error: "Invalid input" };
+  const { supabase, user } = await getUser();
+
+  const { error } = await supabase.from("categories").update({
+    name: input.name,
+    icon: input.icon,
+    color: input.color,
+    is_income: input.is_income ?? false,
+  }).eq("id", id).eq("user_id", user.id);
+
+  if (error) return { error: error.message };
+  revalidatePath("/app/settings/categories");
+  revalidatePath("/app/budget");
+  revalidatePath("/app/transactions");
+  return {};
+}
+
+export async function archiveCategory(id: string, archive: boolean) {
+  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  const { supabase, user } = await getUser();
+
+  const { error } = await supabase.from("categories")
+    .update({ is_archived: archive })
+    .eq("id", id)
+    .eq("user_id", user.id);
+
+  if (error) return { error: error.message };
+  revalidatePath("/app/settings/categories");
+  revalidatePath("/app/budget");
+  revalidatePath("/app/transactions");
   return {};
 }

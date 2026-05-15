@@ -1,0 +1,57 @@
+import { createClient } from "@/lib/supabase/server";
+import { NextRequest, NextResponse } from "next/server";
+
+export async function GET(req: NextRequest) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { searchParams } = req.nextUrl;
+  const month = searchParams.get("month");
+
+  if (!month || !/^\d{4}-\d{2}$/.test(month)) {
+    return NextResponse.json({ error: "Invalid month" }, { status: 400 });
+  }
+
+  const [year, mon] = month.split("-").map(Number);
+  const monthStart = `${year}-${String(mon).padStart(2, "0")}-01`;
+  const monthEnd = new Date(year, mon, 0).toISOString().split("T")[0];
+
+  const { data: txns, error } = await supabase
+    .from("transactions")
+    .select("date, name, merchant_name, amount_cents, pending, notes, categories(name), accounts(name, mask)")
+    .eq("user_id", user.id)
+    .gte("date", monthStart)
+    .lte("date", monthEnd)
+    .order("date", { ascending: false })
+    .order("created_at", { ascending: false });
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  const rows = [
+    ["Date", "Merchant", "Amount", "Category", "Account", "Pending", "Notes"],
+    ...(txns ?? []).map(t => {
+      const cat = Array.isArray(t.categories) ? t.categories[0] : t.categories;
+      const acct = Array.isArray(t.accounts) ? t.accounts[0] : t.accounts;
+      const amount = (t.amount_cents / 100).toFixed(2);
+      return [
+        t.date,
+        t.merchant_name ?? t.name,
+        t.amount_cents < 0 ? amount : `-${amount}`,
+        (cat as any)?.name ?? "",
+        acct ? `${(acct as any).name}${(acct as any).mask ? ` ····${(acct as any).mask}` : ""}` : "",
+        t.pending ? "Yes" : "No",
+        t.notes ?? "",
+      ];
+    }),
+  ];
+
+  const csv = rows.map(r => r.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
+
+  return new NextResponse(csv, {
+    headers: {
+      "Content-Type": "text/csv",
+      "Content-Disposition": `attachment; filename="transactions-${month}.csv"`,
+    },
+  });
+}

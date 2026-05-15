@@ -39,6 +39,20 @@ export default async function SettingsPage() {
         />
       </div>
 
+      {/* Categories */}
+      <div className="bg-white rounded-2xl shadow-sm p-6">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-sm font-bold text-brand-black">Categories</h2>
+          <a
+            href="/app/settings/categories"
+            className="text-xs font-semibold text-brand-green hover:text-brand-green/80 transition-colors"
+          >
+            Manage →
+          </a>
+        </div>
+        <p className="text-sm text-slate-500">Create, edit, or archive the categories used for your budget and transactions.</p>
+      </div>
+
       {/* Data & privacy */}
       <div className="bg-white rounded-2xl shadow-sm p-6">
         <h2 className="text-sm font-bold text-brand-black mb-3">Data & privacy</h2>

@@ -1,0 +1,238 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { updateProfile } from "@/app/(app)/actions";
+
+interface Props {
+  email: string;
+  profile: { full_name: string | null; monthly_income_cents: number | null; household_size: number | null } | null;
+  hasAccounts: boolean;
+  hasBudgets: boolean;
+}
+
+const STEPS = ["Welcome", "Profile", "Accounts", "Budget", "Done"];
+
+export default function OnboardingWizard({ email, profile, hasAccounts, hasBudgets }: Props) {
+  const router = useRouter();
+  const [step, setStep] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [fullName, setFullName] = useState(profile?.full_name ?? "");
+  const [householdSize, setHouseholdSize] = useState(
+    profile?.household_size ? String(profile.household_size) : ""
+  );
+  const [monthlyIncome, setMonthlyIncome] = useState(
+    profile?.monthly_income_cents ? String(profile.monthly_income_cents / 100) : ""
+  );
+
+  async function saveProfile() {
+    setSaving(true);
+    setError(null);
+    const result = await updateProfile({ full_name: fullName, household_size: householdSize, monthly_income: monthlyIncome });
+    setSaving(false);
+    if (result?.error) { setError(result.error); return; }
+    setStep(2);
+  }
+
+  const progressPct = Math.round((step / (STEPS.length - 1)) * 100);
+
+  return (
+    <div className="w-full max-w-lg">
+      {/* Progress */}
+      <div className="mb-8">
+        <div className="flex justify-between text-xs text-slate-400 mb-2">
+          <span>Step {step + 1} of {STEPS.length}</span>
+          <span>{STEPS[step]}</span>
+        </div>
+        <div className="h-1.5 bg-stone-200 rounded-full overflow-hidden">
+          <div
+            className="h-full bg-brand-green rounded-full transition-all duration-500"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+      </div>
+
+      <div className="bg-white rounded-2xl shadow-sm p-8">
+        {/* Step 0: Welcome */}
+        {step === 0 && (
+          <div className="text-center space-y-4">
+            <div className="text-5xl mb-2">👋</div>
+            <h1 className="text-2xl font-bold text-brand-black">Welcome to Make It Compound!</h1>
+            <p className="text-slate-500 leading-relaxed">
+              Let's get your financial dashboard set up. It only takes a few minutes.
+            </p>
+            <p className="text-xs text-slate-400">Signed in as {email}</p>
+            <button
+              onClick={() => setStep(1)}
+              className="mt-4 w-full py-3 bg-brand-green text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors"
+            >
+              Let's go →
+            </button>
+          </div>
+        )}
+
+        {/* Step 1: Profile */}
+        {step === 1 && (
+          <div className="space-y-5">
+            <div>
+              <h2 className="text-xl font-bold text-brand-black mb-1">Tell us about yourself</h2>
+              <p className="text-sm text-slate-500">This helps personalize your financial picture.</p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Your name</label>
+              <input
+                type="text"
+                value={fullName}
+                onChange={e => setFullName(e.target.value)}
+                placeholder="Jane Smith"
+                maxLength={100}
+                className="w-full px-3 py-2.5 border border-stone-200 rounded-xl text-sm text-brand-black focus:outline-none focus:ring-2 focus:ring-brand-green"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Household size</label>
+              <input
+                type="number"
+                value={householdSize}
+                onChange={e => setHouseholdSize(e.target.value)}
+                placeholder="2"
+                min="1"
+                max="20"
+                className="w-full px-3 py-2.5 border border-stone-200 rounded-xl text-sm text-brand-black focus:outline-none focus:ring-2 focus:ring-brand-green"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Monthly take-home income</label>
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-400">$</span>
+                <input
+                  type="number"
+                  value={monthlyIncome}
+                  onChange={e => setMonthlyIncome(e.target.value)}
+                  placeholder="5000"
+                  min="0"
+                  className="w-full pl-7 pr-3 py-2.5 border border-stone-200 rounded-xl text-sm text-brand-black focus:outline-none focus:ring-2 focus:ring-brand-green"
+                />
+              </div>
+            </div>
+
+            {error && <p className="text-xs text-rose-500">{error}</p>}
+
+            <div className="flex gap-3 pt-2">
+              <button
+                onClick={() => setStep(0)}
+                className="flex-1 py-2.5 border border-stone-200 rounded-xl text-sm font-medium text-slate-500 hover:border-stone-300 transition-colors"
+              >
+                Back
+              </button>
+              <button
+                onClick={saveProfile}
+                disabled={saving}
+                className="flex-1 py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+              >
+                {saving ? "Saving…" : "Continue →"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Step 2: Accounts */}
+        {step === 2 && (
+          <div className="space-y-5">
+            <div>
+              <h2 className="text-xl font-bold text-brand-black mb-1">Add your accounts</h2>
+              <p className="text-sm text-slate-500">Track your checking, savings, and credit cards in one place.</p>
+            </div>
+
+            {hasAccounts ? (
+              <div className="flex items-center gap-3 p-4 bg-emerald-50 rounded-xl border border-emerald-200">
+                <span className="text-xl">✓</span>
+                <p className="text-sm font-medium text-emerald-700">Accounts already added!</p>
+              </div>
+            ) : (
+              <div className="p-4 bg-stone-50 rounded-xl border border-stone-200 text-sm text-slate-500">
+                You can add your accounts manually from the Accounts page. Bank linking via Plaid is coming soon.
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2">
+              <Link
+                href="/app/accounts"
+                className="w-full py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold text-center hover:bg-brand-green/90 transition-colors"
+              >
+                {hasAccounts ? "Manage accounts" : "Add accounts →"}
+              </Link>
+              <button
+                onClick={() => setStep(3)}
+                className="w-full py-2.5 border border-stone-200 rounded-xl text-sm font-medium text-slate-500 hover:border-stone-300 transition-colors"
+              >
+                Skip for now
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Step 3: Budget */}
+        {step === 3 && (
+          <div className="space-y-5">
+            <div>
+              <h2 className="text-xl font-bold text-brand-black mb-1">Set your budget</h2>
+              <p className="text-sm text-slate-500">Assign monthly spending limits to your categories.</p>
+            </div>
+
+            {hasBudgets ? (
+              <div className="flex items-center gap-3 p-4 bg-emerald-50 rounded-xl border border-emerald-200">
+                <span className="text-xl">✓</span>
+                <p className="text-sm font-medium text-emerald-700">Budget already set up!</p>
+              </div>
+            ) : (
+              <div className="p-4 bg-stone-50 rounded-xl border border-stone-200 text-sm text-slate-500">
+                Head to the Budget page to set monthly limits for each spending category.
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2">
+              <Link
+                href="/app/budget"
+                className="w-full py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold text-center hover:bg-brand-green/90 transition-colors"
+              >
+                {hasBudgets ? "View budget" : "Set up budget →"}
+              </Link>
+              <button
+                onClick={() => setStep(4)}
+                className="w-full py-2.5 border border-stone-200 rounded-xl text-sm font-medium text-slate-500 hover:border-stone-300 transition-colors"
+              >
+                Skip for now
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Step 4: Done */}
+        {step === 4 && (
+          <div className="text-center space-y-4">
+            <div className="text-5xl mb-2">🎉</div>
+            <h2 className="text-2xl font-bold text-brand-black">You're all set!</h2>
+            <p className="text-slate-500 leading-relaxed">
+              Your financial dashboard is ready. Start by reviewing your accounts and setting a monthly budget.
+            </p>
+            <div className="flex flex-col gap-2 pt-2">
+              <Link
+                href="/app"
+                className="w-full py-3 bg-brand-green text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors"
+              >
+                Go to Dashboard →
+              </Link>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

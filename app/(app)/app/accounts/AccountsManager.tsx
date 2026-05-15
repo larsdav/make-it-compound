@@ -47,7 +47,7 @@ function AccountForm({
   saving: boolean;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-3 p-4 bg-stone-50 rounded-xl border border-stone-200">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 bg-stone-50 rounded-xl border border-stone-200">
       <div className="col-span-2">
         <label className={labelCls}>Account name</label>
         <input name="name" type="text" defaultValue={initial?.name ?? ""} placeholder="Chase Checking" className={inputCls} form="acct-form" />

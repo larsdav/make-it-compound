@@ -24,7 +24,7 @@ export default async function AppLayout({
   return (
     <div className="min-h-screen flex bg-brand-cream">
       <PortalSidebar isAdmin={profile?.role === "admin"} userEmail={user.email ?? ""} />
-      <main id="main-content" className="flex-1 min-w-0">
+      <main id="main-content" className="flex-1 min-w-0 pt-14 lg:pt-0">
         {children}
       </main>
     </div>
