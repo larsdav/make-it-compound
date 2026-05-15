@@ -136,7 +136,7 @@ export default function MonthlyReportButton({ data }: { data: ReportData }) {
       }
 
       // Footer
-      const pageCount = doc.getNumberOfPages();
+      const pageCount = (doc.internal as unknown as { getNumberOfPages: () => number }).getNumberOfPages();
       for (let i = 1; i <= pageCount; i++) {
         doc.setPage(i);
         doc.setFontSize(7);

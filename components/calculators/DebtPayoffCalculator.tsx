@@ -354,7 +354,11 @@ export default function DebtPayoffCalculator() {
         <div className="mt-8 pt-6 border-t border-slate-100">
           <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6">
             <div className="flex-1">
-              <p className="text-sm font-semibold text-brand-black mb-0.5">Extra monthly payment</p>
+              <Tooltip content="Any amount you can pay beyond all your minimums. Even $50–$100 extra per month can shave years off your payoff and save thousands in interest." side="top">
+                <p className="text-sm font-semibold text-brand-black mb-0.5 inline-flex items-center gap-1.5 cursor-default">
+                  Extra monthly payment <InfoIcon className="text-slate-400" />
+                </p>
+              </Tooltip>
               <p className="text-xs text-slate-500 leading-relaxed">
                 Any amount above your minimums you can throw at debt each month. Snowball and avalanche use this.
               </p>
@@ -444,7 +448,11 @@ export default function DebtPayoffCalculator() {
               <span className="self-start text-xs font-bold text-amber-700 uppercase tracking-wider bg-amber-100 px-2.5 py-1 rounded-full mb-4">
                 Best for Momentum
               </span>
-              <p className="text-sm font-bold text-brand-black mb-0.5">Debt Snowball</p>
+              <Tooltip content="Pay off your smallest balance first, regardless of interest rate. Each debt you eliminate frees up cash and motivation to tackle the next one." side="top">
+                <p className="text-sm font-bold text-brand-black mb-0.5 inline-flex items-center gap-1.5 cursor-default">
+                  Debt Snowball <InfoIcon className="text-slate-400" />
+                </p>
+              </Tooltip>
               <p className="text-xs text-slate-500 mb-5 leading-relaxed">
                 Smallest balance first — early wins build the habit that keeps you going.
               </p>
@@ -505,7 +513,11 @@ export default function DebtPayoffCalculator() {
               <span className="self-start text-xs font-bold text-brand-green uppercase tracking-wider bg-white px-2.5 py-1 rounded-full mb-4">
                 Lowest Cost
               </span>
-              <p className="text-sm font-bold text-brand-black mb-0.5">Debt Avalanche</p>
+              <Tooltip content="Pay off your highest interest rate first, regardless of balance size. This minimizes total interest paid — the mathematically optimal approach." side="top">
+                <p className="text-sm font-bold text-brand-black mb-0.5 inline-flex items-center gap-1.5 cursor-default">
+                  Debt Avalanche <InfoIcon className="text-slate-400" />
+                </p>
+              </Tooltip>
               <p className="text-xs text-slate-500 mb-5 leading-relaxed">
                 Highest interest rate first — mathematically minimizes what you pay.
               </p>
