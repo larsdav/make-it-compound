@@ -92,6 +92,6 @@ export const config = {
      *  - studio (Sanity)
      *  - api routes (they enforce their own auth)
      */
-    "/((?!_next/static|_next/image|favicon.ico|studio|api|.*\\.(?:png|jpg|jpeg|svg|webp|ico|xlsx|pdf)).*)",
+    "/((?!_next/static|_next/image|favicon.ico|studio|api|manifest.json|robots.txt|sitemap.xml|.*\\.(?:png|jpg|jpeg|svg|webp|ico|xlsx|pdf|json|xml|txt|woff|woff2)).*)",
   ],
 };

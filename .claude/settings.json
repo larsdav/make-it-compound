@@ -5,7 +5,11 @@
       "PowerShell(git -C \"c:\\\\make-it-compound\" commit --allow-empty -m \"Force rebuild with Supabase env vars\")",
       "PowerShell(git -C \"c:\\\\make-it-compound\" push)",
       "Bash(powershell -Command ' *)",
-      "Bash(npx jest *)"
+      "Bash(npx jest *)",
+      "Bash(Get-ChildItem -Path \"c:\\\\make-it-compound\\\\app\\\\\\(main\\\\\\)\" -Recurse -Directory)",
+      "Bash(Select-Object -First 20)",
+      "Bash(Get-ChildItem -Path \"c:\\\\make-it-compound\" -Recurse -Directory)",
+      "Bash(Select-Object -First 20 FullName)"
     ]
   }
 }
