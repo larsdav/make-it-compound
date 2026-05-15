@@ -2,34 +2,68 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 
-type Theme = "light" | "dark";
-const ThemeContext = createContext<{ theme: Theme; toggle: () => void }>({
-  theme: "light",
+export type Theme = "light" | "dark" | "system";
+
+interface ThemeCtx {
+  theme: Theme;
+  resolvedTheme: "light" | "dark";
+  setTheme: (t: Theme) => void;
+  toggle: () => void; // legacy: cycles light → dark → system
+}
+
+const ThemeContext = createContext<ThemeCtx>({
+  theme: "system",
+  resolvedTheme: "light",
+  setTheme: () => {},
   toggle: () => {},
 });
 
+function getResolved(theme: Theme): "light" | "dark" {
+  if (theme === "system") {
+    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  return theme;
+}
+
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setTheme] = useState<Theme>("light");
+  const [theme, setThemeState] = useState<Theme>("system");
+  const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
 
   useEffect(() => {
-    const stored = localStorage.getItem("mic-theme") as Theme | null;
-    const preferred = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-    const initial = stored ?? preferred;
-    setTheme(initial);
-    document.documentElement.classList.toggle("dark", initial === "dark");
+    const stored = (localStorage.getItem("mic-theme") as Theme | null) ?? "system";
+    const resolved = getResolved(stored);
+    setThemeState(stored);
+    setResolvedTheme(resolved);
+    document.documentElement.classList.toggle("dark", resolved === "dark");
+
+    // Listen for OS preference changes when in system mode
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    function handleOsChange() {
+      const current = (localStorage.getItem("mic-theme") as Theme | null) ?? "system";
+      if (current === "system") {
+        const r = mq.matches ? "dark" : "light";
+        setResolvedTheme(r);
+        document.documentElement.classList.toggle("dark", r === "dark");
+      }
+    }
+    mq.addEventListener("change", handleOsChange);
+    return () => mq.removeEventListener("change", handleOsChange);
   }, []);
 
+  function setTheme(t: Theme) {
+    const resolved = getResolved(t);
+    localStorage.setItem("mic-theme", t);
+    setThemeState(t);
+    setResolvedTheme(resolved);
+    document.documentElement.classList.toggle("dark", resolved === "dark");
+  }
+
   function toggle() {
-    setTheme(prev => {
-      const next = prev === "light" ? "dark" : "light";
-      localStorage.setItem("mic-theme", next);
-      document.documentElement.classList.toggle("dark", next === "dark");
-      return next;
-    });
+    setTheme(theme === "light" ? "dark" : theme === "dark" ? "system" : "light");
   }
 
   return (
-    <ThemeContext.Provider value={{ theme, toggle }}>
+    <ThemeContext.Provider value={{ theme, resolvedTheme, setTheme, toggle }}>
       {children}
     </ThemeContext.Provider>
   );

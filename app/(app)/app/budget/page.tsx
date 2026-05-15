@@ -97,6 +97,7 @@ export default async function BudgetPage({
   const totalBudgeted = expenseBudgets.reduce((s, b) => s + b.amount_cents, 0);
   const totalSpent    = expenseBudgets.reduce((s, b) => s + (spendByCat[b.category_id] ?? 0), 0);
   const remaining     = totalBudgeted - totalSpent;
+  const totalIncome   = Object.values(incomeByCat).reduce((s, v) => s + v, 0);
 
   const months = Array.from({ length: 6 }, (_, i) => {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
@@ -138,6 +139,7 @@ export default async function BudgetPage({
         incomeByCat={incomeByCat}
         totalBudgeted={totalBudgeted}
         totalSpent={totalSpent}
+        totalIncome={totalIncome}
         month={activeMonth}
         monthStart={monthStart}
       />

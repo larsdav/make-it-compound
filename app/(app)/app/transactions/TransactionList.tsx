@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import TransactionRow from "./TransactionRow";
 import {
@@ -44,6 +44,7 @@ interface Props {
   recurringSet: string[];
   accounts: Account[];
   activeMonth: string;
+  duplicateIds?: Set<string>;
 }
 
 function fmt(cents: number) {
@@ -61,13 +62,36 @@ function formatDateHeader(iso: string) {
 
 const today = new Date().toISOString().split("T")[0];
 
-export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth }: Props) {
+export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth, duplicateIds }: Props) {
   const router = useRouter();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectMode, setSelectMode] = useState(false);
+  const [showAddForm, setShowAddForm] = useState(false);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    function handleKey(e: KeyboardEvent) {
+      const tag = (e.target as HTMLElement).tagName;
+      const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+      if (e.key === "/" && !isTyping) {
+        e.preventDefault();
+        (window as any).__txnSearchFocus?.();
+      }
+      if (e.key === "n" && !isTyping) {
+        e.preventDefault();
+        setShowAddForm(v => !v);
+      }
+      if (e.key === "s" && !isTyping) {
+        e.preventDefault();
+        setSelectMode(v => !v);
+        setSelectedIds(new Set());
+      }
+    }
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, []);
   const [bulkCategoryId, setBulkCategoryId] = useState("");
   const [bulkSaving, setBulkSaving] = useState(false);
-  const [showAddForm, setShowAddForm] = useState(false);
   const [addSaving, setAddSaving] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
@@ -139,7 +163,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
   return (
     <div>
       {/* Action toolbar */}
-      <div className="flex flex-wrap items-center gap-2 mb-4">
+      <div className="flex flex-wrap items-center gap-2 mb-4" title="Keyboard shortcuts: n = new transaction, / = search, s = select mode">
         <button
           type="button"
           onClick={() => setShowAddForm(v => !v)}
@@ -363,6 +387,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                       allCategories={allCategories}
                       isRecurring={recurringMerchants.has((t.merchant_name ?? t.name).toLowerCase().trim())}
                       isManual={t.is_manual ?? false}
+                      isDuplicate={duplicateIds?.has(t.id) ?? false}
                       onDelete={t.is_manual ? handleDeleteTransaction : undefined}
                     />
                   </div>

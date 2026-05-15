@@ -35,6 +35,7 @@ interface Props {
   allCategories: Category[];
   isRecurring?: boolean;
   isManual?: boolean;
+  isDuplicate?: boolean;
   onDelete?: (id: string) => void;
 }
 
@@ -50,7 +51,7 @@ function makeSplitRows(amountCents: number): SplitInput[] {
   ];
 }
 
-export default function TransactionRow({ transaction: t, allCategories, isRecurring, isManual, onDelete }: Props) {
+export default function TransactionRow({ transaction: t, allCategories, isRecurring, isManual, isDuplicate, onDelete }: Props) {
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
   const [categoryId, setCategoryId] = useState(t.category_id ?? "");
@@ -67,10 +68,17 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
   const acct = t.accounts as { name: string; mask: string | null } | null;
 
   async function handleCategoryChange(newCatId: string) {
+    // Optimistic update — reflect change immediately, revert on error
+    const prev = categoryId;
     setCategoryId(newCatId);
     setSaving(true);
-    await updateTransactionCategory(t.id, newCatId || null);
+    const result = await updateTransactionCategory(t.id, newCatId || null);
     setSaving(false);
+    if ((result as any)?.error) {
+      setCategoryId(prev);
+      toast.error("Failed to update category");
+      return;
+    }
     router.refresh();
   }
 
@@ -158,6 +166,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             {t.pending && <span className="text-xs text-amber-600 font-medium">Pending</span>}
             {isRecurring && <span className="text-xs text-blue-500 font-medium">↻ Recurring</span>}
             {isManual && <span className="text-xs text-slate-400 dark:text-slate-500 font-medium">Manual</span>}
+            {isDuplicate && <span className="text-xs text-orange-500 font-semibold bg-orange-50 dark:bg-orange-950/30 px-1.5 py-0.5 rounded-md">⚠ Possible duplicate</span>}
             {t.notes && <span className="text-xs text-slate-400 dark:text-slate-500 italic truncate max-w-32">{t.notes}</span>}
           </div>
         </div>

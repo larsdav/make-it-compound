@@ -106,6 +106,32 @@ export default function PortalSidebar({
 
   return (
     <>
+      {/* Mobile bottom nav */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-gray-900 border-t border-stone-200 dark:border-gray-700 flex items-stretch h-16 safe-area-bottom">
+        {[
+          { label: "Home",     href: "/app",              icon: HomeIcon },
+          { label: "Txns",     href: "/app/transactions", icon: ListIcon },
+          { label: "Budget",   href: "/app/budget",       icon: BudgetIcon },
+          { label: "Goals",    href: "/app/goals",        icon: GoalIcon },
+          { label: "More",     href: "#",                 icon: HamburgerIcon, onClick: () => setMobileOpen(true) },
+        ].map(({ label, href, icon: Icon, onClick }) => {
+          const active = href !== "#" && (pathname === href || (href !== "/app" && pathname.startsWith(href)));
+          return (
+            <Link
+              key={label}
+              href={onClick ? "#" : href}
+              onClick={onClick}
+              className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+                active ? "text-brand-green" : "text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
+              }`}
+            >
+              <span className={active ? "text-brand-green" : ""}><Icon /></span>
+              {label}
+            </Link>
+          );
+        })}
+      </nav>
+
       {/* Desktop sidebar */}
       <aside className="hidden lg:flex flex-col w-60 shrink-0 bg-white dark:bg-gray-900 border-r border-stone-200 dark:border-gray-700 min-h-screen sticky top-0 h-screen overflow-y-auto">
         <div className="px-5 py-5 border-b border-stone-100 dark:border-gray-800">

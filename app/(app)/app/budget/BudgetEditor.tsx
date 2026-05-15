@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { upsertBudgets, deleteBudget, copyLastMonthBudget, toggleBudgetRollover } from "@/app/(app)/actions";
+import Tooltip, { InfoIcon } from "@/components/portal/Tooltip";
 
 type BudgetRow = {
   id: string;
@@ -30,6 +31,7 @@ interface Props {
   incomeByCat: Record<string, number>;
   totalBudgeted: number;
   totalSpent: number;
+  totalIncome: number;
   month: string; // "2025-05"
   monthStart: string; // "2025-05-01"
 }
@@ -50,7 +52,7 @@ const GROUPS: { label: string; names: string[] }[] = [
   { label: "Other",          names: [] },
 ];
 
-export default function BudgetEditor({ budgets, incomeBudgets, allCategories, spendByCat, prevSpendByCat, incomeByCat, totalBudgeted, totalSpent, month, monthStart }: Props) {
+export default function BudgetEditor({ budgets, incomeBudgets, allCategories, spendByCat, prevSpendByCat, incomeByCat, totalBudgeted, totalSpent, totalIncome, month, monthStart }: Props) {
   const router = useRouter();
   const [editMode, setEditMode] = useState(false);
   const [amounts, setAmounts] = useState<Record<string, string>>(
@@ -150,10 +152,50 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
   );
 
   const remaining = totalBudgeted - totalSpent;
+  const unallocated = totalIncome - totalBudgeted;
 
   return (
     <div className="space-y-3">
       {error && <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">{error}</p>}
+
+      {/* Ready to budget banner */}
+      {totalIncome > 0 && (
+        <div className={`rounded-2xl px-5 py-4 flex items-center justify-between gap-4 ${
+          unallocated > 0
+            ? "bg-brand-green text-white"
+            : unallocated < 0
+              ? "bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 text-rose-700 dark:text-rose-400"
+              : "bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/40 text-emerald-700 dark:text-emerald-400"
+        }`}>
+          <div className="flex items-center gap-3">
+            <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+              unallocated > 0 ? "bg-white/20" : unallocated < 0 ? "bg-rose-100 dark:bg-rose-900/30" : "bg-emerald-100 dark:bg-emerald-900/30"
+            }`}>
+              {unallocated > 0 ? "💰" : unallocated < 0 ? "⚠️" : "✅"}
+            </div>
+            <div>
+              <p className={`text-sm font-bold ${unallocated > 0 ? "text-white" : ""}`}>
+                {unallocated > 0
+                  ? `${fmt(unallocated)} ready to budget`
+                  : unallocated < 0
+                    ? `${fmt(Math.abs(unallocated))} over-allocated`
+                    : "Every dollar assigned"}
+              </p>
+              <p className={`text-xs mt-0.5 ${unallocated > 0 ? "text-white/70" : "opacity-70"}`}>
+                {unallocated > 0
+                  ? "Assign this to categories below so every dollar has a job"
+                  : unallocated < 0
+                    ? "Your budgeted expenses exceed income — reduce some categories"
+                    : `Income ${fmt(totalIncome)} fully allocated across ${budgets.length} categories`}
+              </p>
+            </div>
+          </div>
+          <div className={`text-right shrink-0 hidden sm:block`}>
+            <p className={`text-xs ${unallocated > 0 ? "text-white/60" : "opacity-60"}`}>Income</p>
+            <p className={`text-sm font-semibold ${unallocated > 0 ? "text-white" : ""}`}>{fmt(totalIncome)}</p>
+          </div>
+        </div>
+      )}
 
       {/* 1. Income section */}
       {(incomeBudgets.length > 0 || unbudgetedIncomeCats.length > 0) && (
@@ -377,6 +419,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                         )}
                         {editMode && (
                           <>
+                            <Tooltip content="Rollover: unspent budget carries forward to next month" side="top">
                             <button
                               onClick={() => handleToggleRollover(b.id, b.rollover)}
                               title={b.rollover ? "Rollover on — click to disable" : "Rollover off — click to enable"}
@@ -391,6 +434,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                               </svg>
                               {b.rollover ? "Rollover" : ""}
                             </button>
+                            </Tooltip>
                             <button onClick={() => handleDelete(b.id)} className="p-1 text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors rounded" title="Remove">
                               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />

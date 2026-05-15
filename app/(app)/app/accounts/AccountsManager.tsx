@@ -20,6 +20,10 @@ type Account = {
 const TYPES = ["depository", "credit", "loan", "investment", "other"];
 const SUBTYPES = ["checking", "savings", "credit card", "auto", "mortgage", "student", "money market", "other"];
 
+function capitalize(s: string) {
+  return s.replace(/\b\w/g, c => c.toUpperCase());
+}
+
 const inputCls = "w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-gray-800";
 const labelCls = "block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1";
 
@@ -64,13 +68,13 @@ function AccountForm({
       <div>
         <label className={labelCls}>Account type</label>
         <select name="type" defaultValue={initial?.type ?? "depository"} className={inputCls} form="acct-form">
-          {TYPES.map(t => <option key={t} value={t} className="capitalize">{t}</option>)}
+          {TYPES.map(t => <option key={t} value={t}>{capitalize(t)}</option>)}
         </select>
       </div>
       <div>
         <label className={labelCls}>Subtype</label>
         <select name="subtype" defaultValue={initial?.subtype ?? "checking"} className={inputCls} form="acct-form">
-          {SUBTYPES.map(t => <option key={t} value={t} className="capitalize">{t}</option>)}
+          {SUBTYPES.map(t => <option key={t} value={t}>{capitalize(t)}</option>)}
         </select>
       </div>
       <div>

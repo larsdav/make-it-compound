@@ -1,20 +1,23 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import TransactionFilters from "./TransactionFilters";
 import TransactionList from "./TransactionList";
-import CsvImport from "./CsvImport";
+import ActionsMenu from "./ActionsMenu";
 
 export const metadata: Metadata = {
   title: "Transactions",
   robots: { index: false, follow: false },
 };
 
+const PAGE_SIZE = 50;
+
 export default async function TransactionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string; account?: string; q?: string }>;
+  searchParams: Promise<{ month?: string; account?: string; q?: string; all?: string; page?: string }>;
 }) {
-  const { month, account, q } = await searchParams;
+  const { month, account, q, all, page: pageParam } = await searchParams;
   const supabase = await createClient();
 
   const now = new Date();
@@ -22,6 +25,9 @@ export default async function TransactionsPage({
   const [year, mon] = activeMonth.split("-").map(Number);
   const monthStart  = `${year}-${String(mon).padStart(2, "0")}-01`;
   const monthEnd    = new Date(year, mon, 0).toISOString().split("T")[0];
+  const crossMonth  = all === "1";
+  const currentPage = Math.max(1, parseInt(pageParam ?? "1", 10));
+  const offset      = (currentPage - 1) * PAGE_SIZE;
 
   const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 2, 1).toISOString().split("T")[0];
 
@@ -32,11 +38,12 @@ export default async function TransactionsPage({
       let query = supabase
         .from("transactions")
         .select("id, date, name, merchant_name, amount_cents, pending, notes, category_id, account_id, is_manual, categories(name, color, icon), accounts(name, mask)")
-        .gte("date", monthStart)
-        .lte("date", monthEnd)
         .order("date", { ascending: false })
         .order("created_at", { ascending: false })
-        .limit(500);
+        .range(offset, offset + PAGE_SIZE - 1);
+      if (!crossMonth) {
+        query = query.gte("date", monthStart).lte("date", monthEnd);
+      }
       if (account) query = query.eq("account_id", account);
       if (q)       query = (query as any).or(`name.ilike.%${q}%,merchant_name.ilike.%${q}%`);
       return query;
@@ -78,6 +85,22 @@ export default async function TransactionsPage({
   }
   const dates = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
 
+  // Duplicate detection: same merchant + same amount within 3 days
+  const duplicateIds = new Set<string>();
+  for (let i = 0; i < txns.length; i++) {
+    for (let j = i + 1; j < txns.length; j++) {
+      const a = txns[i], b = txns[j];
+      const dayDiff = Math.abs(new Date(a.date).getTime() - new Date(b.date).getTime()) / 86400000;
+      if (dayDiff > 3) break;
+      const aKey = (a.merchant_name ?? a.name).toLowerCase().trim();
+      const bKey = (b.merchant_name ?? b.name).toLowerCase().trim();
+      if (aKey === bKey && a.amount_cents === b.amount_cents && a.amount_cents > 0) {
+        duplicateIds.add(a.id);
+        duplicateIds.add(b.id);
+      }
+    }
+  }
+
   return (
     <div className="max-w-4xl mx-auto px-6 lg:px-8 py-8">
       <div className="mb-6 flex items-start justify-between gap-4">
@@ -86,17 +109,13 @@ export default async function TransactionsPage({
           <h1 className="text-2xl font-bold text-brand-black dark:text-white">Transaction history</h1>
         </div>
         <div className="flex items-center gap-2 mt-1 shrink-0">
-          <CsvImport categories={allCategories ?? []} />
-          <a
-            href={`/api/transactions/export?month=${activeMonth}`}
-            download
-            className="flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-gray-800 border border-stone-200 dark:border-gray-600 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-brand-green hover:text-brand-green transition-colors"
-          >
-            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-            </svg>
-            Export CSV
-          </a>
+          <ActionsMenu
+            month={activeMonth}
+            categories={allCategories ?? []}
+            transactions={txns as any}
+            totalIncome={totalIncome}
+            totalSpend={totalSpend}
+          />
         </div>
       </div>
 
@@ -108,6 +127,7 @@ export default async function TransactionsPage({
         activeSearch={q ?? ""}
         totalIncome={totalIncome}
         totalSpend={totalSpend}
+        crossMonth={crossMonth}
       />
 
       {txns.length === 0 ? (
@@ -119,20 +139,70 @@ export default async function TransactionsPage({
             recurringSet={recurringSet}
             accounts={accounts ?? []}
             activeMonth={activeMonth}
+            duplicateIds={new Set()}
           />
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-10 text-center text-sm text-slate-500 dark:text-slate-400 mt-4">
-            No transactions found for this period.
+          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-10 text-center mt-4">
+            <div className="w-12 h-12 rounded-2xl bg-stone-100 dark:bg-gray-800 flex items-center justify-center mx-auto mb-3 text-2xl">📋</div>
+            <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No transactions yet</p>
+            <p className="text-xs text-slate-400 dark:text-slate-500 mb-4 max-w-xs mx-auto">
+              {q || account ? "No results match your filters — try adjusting the month or search." : "Add your first transaction or change the month above."}
+            </p>
+            {!q && !account && (
+              <button
+                type="button"
+                onClick={undefined}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
+              >
+                ↑ Add a transaction above
+              </button>
+            )}
           </div>
         </div>
       ) : (
-        <TransactionList
-          grouped={grouped as any}
-          dates={dates}
-          allCategories={allCategories ?? []}
-          recurringSet={recurringSet}
-          accounts={accounts ?? []}
-          activeMonth={activeMonth}
-        />
+        <>
+          <TransactionList
+            grouped={grouped as any}
+            dates={dates}
+            allCategories={allCategories ?? []}
+            recurringSet={recurringSet}
+            accounts={accounts ?? []}
+            activeMonth={activeMonth}
+            duplicateIds={duplicateIds}
+          />
+
+          {/* Pagination */}
+          {(txns.length === PAGE_SIZE || currentPage > 1) && (
+            <div className="flex items-center justify-center gap-2 mt-6">
+              {currentPage > 1 && (
+                <Link
+                  href={`/app/transactions?${new URLSearchParams({
+                    ...(crossMonth ? { all: "1" } : { month: activeMonth }),
+                    ...(q ? { q } : {}),
+                    ...(account ? { account } : {}),
+                    page: String(currentPage - 1),
+                  }).toString()}`}
+                  className="flex items-center gap-1.5 px-4 py-2 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:border-brand-green hover:text-brand-green transition-colors"
+                >
+                  ← Prev
+                </Link>
+              )}
+              <span className="text-sm text-slate-400 dark:text-slate-500 px-2">Page {currentPage}</span>
+              {txns.length === PAGE_SIZE && (
+                <Link
+                  href={`/app/transactions?${new URLSearchParams({
+                    ...(crossMonth ? { all: "1" } : { month: activeMonth }),
+                    ...(q ? { q } : {}),
+                    ...(account ? { account } : {}),
+                    page: String(currentPage + 1),
+                  }).toString()}`}
+                  className="flex items-center gap-1.5 px-4 py-2 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:border-brand-green hover:text-brand-green transition-colors"
+                >
+                  Next →
+                </Link>
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

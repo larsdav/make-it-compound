@@ -9,10 +9,19 @@ interface Props {
 
 export default function BudgetMonthPicker({ months, activeMonth }: Props) {
   const router = useRouter();
+
+  // Prefetch adjacent months so navigation feels instant
+  function prefetchAdjacent() {
+    const idx = months.findIndex(m => m.value === activeMonth);
+    if (idx > 0)                  router.prefetch(`/app/budget?month=${months[idx - 1].value}`);
+    if (idx < months.length - 1)  router.prefetch(`/app/budget?month=${months[idx + 1].value}`);
+  }
+
   return (
     <select
       value={activeMonth}
       onChange={(e) => router.push(`/app/budget?month=${e.target.value}`)}
+      onFocus={prefetchAdjacent}
       className="text-sm border border-stone-200 dark:border-gray-600 rounded-xl px-3 py-2 bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
     >
       {months.map(m => (

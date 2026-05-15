@@ -183,6 +183,57 @@ export default async function AppDashboard() {
   // Top 3 goals for dashboard display
   const displayGoals = (goals ?? []).filter(g => g.type !== "emergency_fund").slice(0, 3);
 
+  // Spending anomalies: compare current month vs 3-month avg
+  const prevThreeMonths = Array.from({ length: 3 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - (i + 1), 1);
+    const yr = d.getFullYear();
+    const mo = d.getMonth() + 1;
+    return {
+      start: `${yr}-${String(mo).padStart(2, "0")}-01`,
+      end:   new Date(yr, mo, 0).toISOString().split("T")[0],
+    };
+  });
+  const prevCatMonthly: Record<string, number[]> = {};
+  for (const t of allTxns ?? []) {
+    if (t.amount_cents <= 0) continue;
+    const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string } | null | undefined;
+    if (!cat?.name) continue;
+    const inPrev = prevThreeMonths.some(m => t.date >= m.start && t.date <= m.end);
+    if (!inPrev) continue;
+    const moKey = t.date.slice(0, 7);
+    if (!prevCatMonthly[cat.name]) prevCatMonthly[cat.name] = [];
+    // accumulate per month
+    const existing = prevCatMonthly[cat.name];
+    // we use a simple sum-per-period approach
+    (prevCatMonthly[cat.name] as any).__months = (prevCatMonthly[cat.name] as any).__months ?? {};
+    (prevCatMonthly[cat.name] as any).__months[moKey] = ((prevCatMonthly[cat.name] as any).__months[moKey] ?? 0) + t.amount_cents;
+  }
+  const anomalies: { name: string; icon: string; color: string; current: number; avg: number; pctOver: number }[] = [];
+  for (const cat of Object.values(catSpend)) {
+    const months = (prevCatMonthly[cat.name] as any)?.__months as Record<string, number> | undefined;
+    if (!months) continue;
+    const vals = Object.values(months);
+    if (vals.length < 2) continue;
+    const avg = vals.reduce((s, v) => s + v, 0) / vals.length;
+    if (avg < 1000) continue; // ignore tiny categories
+    const pctOver = ((cat.total - avg) / avg) * 100;
+    if (pctOver > 30) anomalies.push({ name: cat.name, icon: cat.icon, color: cat.color, current: cat.total, avg, pctOver });
+  }
+  anomalies.sort((a, b) => b.pctOver - a.pctOver);
+
+  // Onboarding checklist
+  const hasAccounts = (accounts ?? []).length > 0;
+  const hasTransactions = (recentTxns ?? []).length > 0;
+  const hasBudget = (budgets ?? []).length > 0;
+  const hasGoals = (goals ?? []).length > 0;
+  const onboardingComplete = hasAccounts && hasTransactions && hasBudget && hasGoals;
+  const onboardingSteps = [
+    { label: "Add an account",        done: hasAccounts,    href: "/app/accounts" },
+    { label: "Log a transaction",     done: hasTransactions, href: "/app/transactions" },
+    { label: "Set up your budget",    done: hasBudget,      href: "/app/budget" },
+    { label: "Create your first goal",done: hasGoals,       href: "/app/goals" },
+  ];
+
   // Net worth history for chart
   const netWorthHistory = (snapshots ?? []).map(s => ({
     month: new Date(s.month + "T12:00:00").toLocaleDateString("en-US", { month: "short", year: "2-digit" }),
@@ -235,6 +286,61 @@ export default async function AppDashboard() {
           </div>
         </div>
       </div>
+
+      {/* ── Onboarding checklist (dismisses when all done) ── */}
+      {!onboardingComplete && (
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-5">
+          <p className="font-semibold text-brand-black dark:text-white mb-1">Get started</p>
+          <p className="text-xs text-slate-400 dark:text-slate-500 mb-4">Complete these steps to unlock your full financial picture.</p>
+          <div className="space-y-2.5">
+            {onboardingSteps.map(step => (
+              <div key={step.label} className="flex items-center gap-3">
+                <div className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border-2 ${
+                  step.done ? "bg-brand-green border-brand-green" : "border-stone-300 dark:border-gray-600"
+                }`}>
+                  {step.done && (
+                    <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+                    </svg>
+                  )}
+                </div>
+                {step.done ? (
+                  <span className="text-sm text-slate-400 dark:text-slate-500 line-through">{step.label}</span>
+                ) : (
+                  <Link href={step.href} className="text-sm text-brand-black dark:text-white hover:text-brand-green transition-colors font-medium">
+                    {step.label} →
+                  </Link>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* ── Spending anomalies ── */}
+      {anomalies.length > 0 && (
+        <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 rounded-2xl px-6 py-4">
+          <div className="flex items-center gap-2 mb-3">
+            <span className="text-lg">⚠️</span>
+            <p className="font-semibold text-amber-800 dark:text-amber-400">Spending spike detected</p>
+          </div>
+          <div className="space-y-2">
+            {anomalies.slice(0, 3).map(a => (
+              <div key={a.name} className="flex items-center justify-between gap-4">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-sm">{a.icon}</span>
+                  <span className="text-sm text-amber-900 dark:text-amber-300 font-medium truncate">{a.name}</span>
+                </div>
+                <div className="flex items-center gap-2 shrink-0 text-xs">
+                  <span className="text-amber-700 dark:text-amber-400">{fmt(a.current)} this mo</span>
+                  <span className="text-amber-500 dark:text-amber-600">vs {fmt(Math.round(a.avg))} avg</span>
+                  <span className="font-bold text-rose-600">+{Math.round(a.pctOver)}%</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* ── Charts row: net worth history + cash flow ── */}
       <DashboardCharts netWorthHistory={netWorthHistory} cashFlow={cashFlow} />
