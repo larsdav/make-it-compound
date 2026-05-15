@@ -3,6 +3,7 @@ import PageHero from "@/components/layout/PageHero";
 import Card from "@/components/ui/Card";
 import SectionHeading from "@/components/ui/SectionHeading";
 import Button from "@/components/ui/Button";
+import TrackedLink from "@/components/ui/TrackedLink";
 
 export const metadata: Metadata = {
   title: "Work With Me",
@@ -221,9 +222,9 @@ export default function WorkWithMe() {
 
           <p className="text-center text-sm text-slate-400 mt-8">
             Not sure which package is right for you?{" "}
-            <a href="/book" className="text-brand-green font-medium hover:text-brand-gold transition-colors">
+            <TrackedLink href="/book" className="text-brand-green font-medium hover:text-brand-gold transition-colors">
               Book a free call and we'll figure it out together.
-            </a>
+            </TrackedLink>
           </p>
           <p className="text-center text-xs text-slate-300 mt-3">
             All packages invoiced directly · No subscriptions · Pricing discussed on your free discovery call

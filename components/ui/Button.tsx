@@ -1,5 +1,8 @@
+"use client";
+
 import Link from "next/link";
 import type { ComponentPropsWithoutRef } from "react";
+import { trackCtaClick } from "@/lib/analytics";
 
 type Variant = "primary" | "secondary" | "ghost" | "light";
 type Size = "sm" | "md" | "lg";
@@ -43,7 +46,14 @@ export default function Button({
 
   if (href) {
     return (
-      <Link href={href} className={classes} onClick={onClick}>
+      <Link
+        href={href}
+        className={classes}
+        onClick={() => {
+          trackCtaClick(href);
+          onClick?.();
+        }}
+      >
         {children}
       </Link>
     );

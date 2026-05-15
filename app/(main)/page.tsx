@@ -3,6 +3,7 @@ import Link from "next/link";
 import Image from "next/image";
 import PageHero from "@/components/layout/PageHero";
 import Button from "@/components/ui/Button";
+import TrackedLink from "@/components/ui/TrackedLink";
 import Card from "@/components/ui/Card";
 import SectionHeading from "@/components/ui/SectionHeading";
 // import Avatar from "@/components/ui/Avatar";
@@ -164,12 +165,12 @@ export default async function Home() {
           // { label: "View Courses", href: "/courses", variant: "light" },
         ]}
         footnote={
-          <Link
+          <TrackedLink
             href="/free-budget-kit"
             className="text-white/60 text-sm underline underline-offset-4 hover:text-white transition-colors"
           >
             Or grab the free Family Budget Starter Kit
-          </Link>
+          </TrackedLink>
         }
         imageSlot={heroImageSlot}
       />
