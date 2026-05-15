@@ -30,6 +30,9 @@ interface Post {
 }
 
 async function getLatestPosts(): Promise<Post[]> {
+  if (!process.env.NEXT_PUBLIC_SANITY_PROJECT_ID || process.env.NEXT_PUBLIC_SANITY_PROJECT_ID === "placeholder") {
+    return [];
+  }
   return client.fetch(
     `*[_type == "post"] | order(publishedAt desc) [0..2] {
       _id,

@@ -113,6 +113,9 @@ async function getRelatedPosts(currentId: string, categoryTitles: string[]): Pro
 export const revalidate = 3600;
 
 export async function generateStaticParams() {
+  if (!process.env.NEXT_PUBLIC_SANITY_PROJECT_ID || process.env.NEXT_PUBLIC_SANITY_PROJECT_ID === "placeholder") {
+    return [];
+  }
   const slugs: { slug: { current: string } }[] = await client.fetch(
     `*[_type == "post"]{ slug }`
   );
