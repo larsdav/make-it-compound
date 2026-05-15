@@ -26,7 +26,7 @@ export default function MonthlyReportButton({ data }: { data: ReportData }) {
   async function generatePDF() {
     setGenerating(true);
     try {
-      const { jsPDF } = await import("jspdf");
+      const { default: jsPDF } = await import("jspdf");
       const autoTable = (await import("jspdf-autotable")).default;
 
       const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });

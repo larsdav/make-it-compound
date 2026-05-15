@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
+import Tooltip, { InfoIcon } from '@/components/portal/Tooltip';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -273,9 +274,20 @@ export default function DebtPayoffCalculator() {
         <h2 className="text-lg font-bold text-brand-black mb-6">Your Debts</h2>
 
         <div className="hidden md:grid md:grid-cols-[1fr_138px_112px_138px_36px] gap-3 mb-2 px-1">
-          {['Debt Name', 'Balance', 'APR (%)', 'Min. Payment', ''].map(h => (
+          {(['Debt Name', 'Balance'] as const).map(h => (
             <span key={h} className="text-xs font-semibold text-slate-400 uppercase tracking-wide">{h}</span>
           ))}
+          <Tooltip content="Annual Percentage Rate — your yearly interest rate. Higher APR means more interest accrues each month." side="top">
+            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wide inline-flex items-center gap-1 cursor-default">
+              APR (%) <InfoIcon className="text-slate-300" />
+            </span>
+          </Tooltip>
+          <Tooltip content="The minimum payment your lender requires each month. Paying only the minimum keeps you in debt the longest." side="top">
+            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wide inline-flex items-center gap-1 cursor-default">
+              Min. Payment <InfoIcon className="text-slate-300" />
+            </span>
+          </Tooltip>
+          <span />
         </div>
 
         <div className="space-y-4 md:space-y-2">
