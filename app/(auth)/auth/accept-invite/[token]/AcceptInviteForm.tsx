@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Turnstile } from "@marsidev/react-turnstile";
 import { createClient } from "@/lib/supabase/client";
 
 type Status = "idle" | "loading" | "sent" | "error";
@@ -14,9 +15,11 @@ export default function AcceptInviteForm({
 }) {
   const [status, setStatus] = useState<Status>("idle");
   const [errorMsg, setErrorMsg] = useState("");
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!captchaToken) return;
     setStatus("loading");
     setErrorMsg("");
 
@@ -30,7 +33,7 @@ export default function AcceptInviteForm({
 
     const { error } = await supabase.auth.signInWithOtp({
       email: invite.email,
-      options: { emailRedirectTo: redirectTo },
+      options: { emailRedirectTo: redirectTo, captchaToken },
     });
 
     if (error) {
@@ -73,9 +76,15 @@ export default function AcceptInviteForm({
             {errorMsg}
           </p>
         )}
+        <Turnstile
+          siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? ""}
+          onSuccess={(token) => setCaptchaToken(token)}
+          onExpire={() => setCaptchaToken(null)}
+          options={{ theme: "light" }}
+        />
         <button
           type="submit"
-          disabled={status === "loading"}
+          disabled={status === "loading" || !captchaToken}
           className="w-full bg-brand-gold text-brand-black font-bold py-3.5 px-6 rounded-xl hover:bg-amber-400 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
         >
           {status === "loading" ? (

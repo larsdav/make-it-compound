@@ -1,17 +1,43 @@
 import type { Metadata } from "next";
+import { createClient } from "@/lib/supabase/server";
+import GoalsDebtsManager from "./GoalsDebtsManager";
 
-export const metadata: Metadata = { title: "Goals", robots: { index: false, follow: false } };
+export const metadata: Metadata = {
+  title: "Goals & Debts",
+  robots: { index: false, follow: false },
+};
 
-export default function GoalsPage() {
+export default async function GoalsPage() {
+  const supabase = await createClient();
+
+  const [{ data: goals }, { data: debts }, { data: accounts }] = await Promise.all([
+    supabase
+      .from("goals")
+      .select("id, name, type, target_amount_cents, current_amount_cents, target_date, status, accounts(name)")
+      .eq("status", "active")
+      .order("created_at"),
+    supabase
+      .from("debts")
+      .select("id, name, type, balance_cents, original_balance_cents, apr_basis_points, min_payment_cents, payoff_strategy")
+      .order("apr_basis_points", { ascending: false }),
+    supabase
+      .from("accounts")
+      .select("id, name, mask")
+      .order("name"),
+  ]);
+
   return (
-    <div className="max-w-5xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <h1 className="text-3xl font-bold text-brand-black mb-2">Goals & debts</h1>
-      <p className="text-sm text-slate-600 mb-8">
-        Savings goals, emergency fund progress, and debt payoff plans.
-      </p>
-      <div className="bg-white rounded-3xl shadow-sm p-10 text-center text-sm text-slate-500">
-        Goals & debt tracking arrive in Phase 5.
+    <div className="max-w-4xl mx-auto px-6 lg:px-8 py-8">
+      <div className="mb-6">
+        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Goals & Debts</p>
+        <h1 className="text-2xl font-bold text-brand-black">Goals & Debts</h1>
       </div>
+
+      <GoalsDebtsManager
+        goals={goals ?? []}
+        debts={debts ?? []}
+        accounts={accounts ?? []}
+      />
     </div>
   );
 }

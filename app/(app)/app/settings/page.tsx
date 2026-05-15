@@ -1,39 +1,51 @@
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
+import SettingsForm from "./SettingsForm";
 
-export const metadata: Metadata = { title: "Settings", robots: { index: false, follow: false } };
+export const metadata: Metadata = {
+  title: "Settings",
+  robots: { index: false, follow: false },
+};
 
 export default async function SettingsPage() {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { data: { user } } = await supabase.auth.getUser();
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("full_name, household_size, monthly_income_cents")
+    .eq("id", user!.id)
+    .single();
 
   return (
-    <div className="max-w-2xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <h1 className="text-3xl font-bold text-brand-black mb-8">Settings</h1>
+    <div className="max-w-2xl mx-auto px-6 lg:px-8 py-8 space-y-6">
+      <div>
+        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
+        <h1 className="text-2xl font-bold text-brand-black">Account settings</h1>
+      </div>
 
-      <section className="bg-white rounded-3xl shadow-sm p-8 mb-6">
-        <h2 className="text-sm font-bold text-brand-black uppercase tracking-widest mb-4">
-          Account
-        </h2>
-        <dl className="space-y-3 text-sm">
-          <div className="flex justify-between">
-            <dt className="text-slate-500">Email</dt>
-            <dd className="font-medium text-brand-black">{user?.email}</dd>
-          </div>
-        </dl>
-      </section>
+      {/* Profile */}
+      <div className="bg-white rounded-2xl shadow-sm p-6">
+        <h2 className="text-sm font-bold text-brand-black mb-5">Profile</h2>
+        <div className="mb-5 pb-5 border-b border-stone-100">
+          <p className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-1">Email</p>
+          <p className="text-sm text-brand-black">{user?.email}</p>
+          <p className="text-xs text-slate-400 mt-1">Email cannot be changed here. Contact your coach to update it.</p>
+        </div>
+        <SettingsForm
+          fullName={profile?.full_name ?? null}
+          householdSize={profile?.household_size ?? null}
+          monthlyIncomeCents={profile?.monthly_income_cents ?? null}
+          email={user?.email ?? ""}
+        />
+      </div>
 
-      <section className="bg-white rounded-3xl shadow-sm p-8">
-        <h2 className="text-sm font-bold text-brand-black uppercase tracking-widest mb-4">
-          Data & privacy
-        </h2>
-        <p className="text-sm text-slate-600 leading-relaxed mb-4">
-          Disconnect linked banks and delete your data at any time. Full
-          self-service controls arrive alongside Plaid integration in Phase 2.
+      {/* Data & privacy */}
+      <div className="bg-white rounded-2xl shadow-sm p-6">
+        <h2 className="text-sm font-bold text-brand-black mb-3">Data & privacy</h2>
+        <p className="text-sm text-slate-500 leading-relaxed">
+          When bank connections are enabled, you'll be able to disconnect linked accounts and delete all your data from this page. Contact your coach if you need data removed now.
         </p>
-      </section>
+      </div>
     </div>
   );
 }

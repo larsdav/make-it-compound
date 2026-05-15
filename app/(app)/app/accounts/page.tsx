@@ -1,20 +1,51 @@
 import type { Metadata } from "next";
+import { createClient } from "@/lib/supabase/server";
+import AccountsManager from "./AccountsManager";
 
 export const metadata: Metadata = {
   title: "Accounts",
   robots: { index: false, follow: false },
 };
 
-export default function AccountsPage() {
+function fmt(cents: number) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+}
+
+export default async function AccountsPage() {
+  const supabase = await createClient();
+  const { data: accounts } = await supabase
+    .from("accounts")
+    .select("id, name, mask, type, subtype, institution_name, current_balance_cents, available_balance_cents, is_manual")
+    .order("institution_name")
+    .order("type")
+    .order("name");
+
+  const list = accounts ?? [];
+  const totalAssets = list.filter(a => a.type === "depository" || a.type === "investment").reduce((s, a) => s + a.current_balance_cents, 0);
+  const totalDebt   = list.filter(a => a.type === "credit" || a.type === "loan").reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
+  const netWorth    = totalAssets - totalDebt;
+
   return (
-    <div className="max-w-5xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <h1 className="text-3xl font-bold text-brand-black mb-2">Linked accounts</h1>
-      <p className="text-sm text-slate-600 mb-8">
-        Bank, credit card, and savings accounts connected via Plaid.
-      </p>
-      <div className="bg-white rounded-3xl shadow-sm p-10 text-center text-sm text-slate-500">
-        Plaid Link integration arrives in Phase 2.
+    <div className="max-w-4xl mx-auto px-6 lg:px-8 py-8 space-y-6">
+      <div>
+        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Accounts</p>
+        <h1 className="text-2xl font-bold text-brand-black">Your accounts</h1>
       </div>
+
+      <div className="grid grid-cols-3 gap-4">
+        {[
+          { label: "Net Worth",    value: netWorth,    color: "text-brand-green" },
+          { label: "Total Assets", value: totalAssets, color: "text-brand-black" },
+          { label: "Total Debt",   value: totalDebt,   color: "text-rose-600"   },
+        ].map(({ label, value, color }) => (
+          <div key={label} className="bg-white rounded-2xl shadow-sm px-5 py-4">
+            <p className="text-xs text-slate-500 mb-1">{label}</p>
+            <p className={`text-xl font-bold ${color}`}>{fmt(value)}</p>
+          </div>
+        ))}
+      </div>
+
+      <AccountsManager accounts={list} />
     </div>
   );
 }

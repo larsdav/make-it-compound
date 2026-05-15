@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(git -C \"c:\\\\make-it-compound\" status)",
+      "PowerShell(git -C \"c:\\\\make-it-compound\" commit --allow-empty -m \"Force rebuild with Supabase env vars\")",
+      "PowerShell(git -C \"c:\\\\make-it-compound\" push)"
+    ]
+  }
+}

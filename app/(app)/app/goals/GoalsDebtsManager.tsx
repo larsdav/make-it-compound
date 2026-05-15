@@ -1,0 +1,436 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  createGoal, updateGoal, deleteGoal,
+  createDebt, updateDebt, deleteDebt,
+  type GoalInput, type DebtInput,
+} from "@/app/(app)/actions";
+
+type Goal = {
+  id: string; name: string; type: string;
+  target_amount_cents: number; current_amount_cents: number;
+  target_date: string | null; status: string;
+  accounts: { name: string } | null;
+};
+
+type Debt = {
+  id: string; name: string; type: string;
+  balance_cents: number; original_balance_cents: number;
+  apr_basis_points: number; min_payment_cents: number;
+  payoff_strategy: string;
+};
+
+type Account = { id: string; name: string; mask: string | null };
+
+const GOAL_TYPES = ["savings", "emergency_fund", "sinking_fund", "debt_payoff"];
+const DEBT_TYPES = ["credit_card", "student_loan", "auto", "mortgage", "personal", "medical", "other"];
+const GOAL_TYPE_LABEL: Record<string, string> = { savings: "Savings Goal", emergency_fund: "Emergency Fund", sinking_fund: "Sinking Fund", debt_payoff: "Debt Payoff" };
+const GOAL_TYPE_COLOR: Record<string, string> = { savings: "bg-blue-50 text-blue-700", emergency_fund: "bg-brand-green/10 text-brand-green", sinking_fund: "bg-amber-50 text-amber-700", debt_payoff: "bg-rose-50 text-rose-700" };
+
+function fmt(cents: number) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+}
+function pct(current: number, target: number) {
+  return target > 0 ? Math.min(Math.round((current / target) * 100), 100) : 0;
+}
+function monthsUntil(iso: string) {
+  const t = new Date(iso + "T12:00:00"), n = new Date();
+  return Math.max(0, (t.getFullYear() - n.getFullYear()) * 12 + (t.getMonth() - n.getMonth()));
+}
+
+const inputCls = "w-full px-3 py-2 border border-stone-200 rounded-xl text-sm text-brand-black placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white";
+const labelCls = "block text-xs font-semibold text-slate-500 mb-1";
+
+function GoalFormCard({ initial, accounts, onSave, onCancel, saving }: {
+  initial?: Partial<Goal>; accounts: Account[];
+  onSave: (data: GoalInput) => Promise<void>; onCancel: () => void; saving: boolean;
+}) {
+  return (
+    <div className="bg-stone-50 border border-stone-200 rounded-2xl p-5 space-y-4">
+      <div className="grid grid-cols-2 gap-4">
+        <div className="col-span-2">
+          <label className={labelCls}>Goal name</label>
+          <input name="name" form="goal-form" type="text" defaultValue={initial?.name ?? ""} placeholder="Emergency Fund" className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls}>Type</label>
+          <select name="type" form="goal-form" defaultValue={initial?.type ?? "savings"} className={inputCls}>
+            {GOAL_TYPES.map(t => <option key={t} value={t}>{GOAL_TYPE_LABEL[t] ?? t}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className={labelCls}>Linked account (optional)</label>
+          <select name="account_id" form="goal-form" defaultValue={initial?.accounts ? "" : ""} className={inputCls}>
+            <option value="">None</option>
+            {accounts.map(a => <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ····${a.mask}` : ""}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className={labelCls}>Target amount</label>
+          <div className="relative">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
+            <input name="target_amount" form="goal-form" type="number" min="0" step="0.01"
+              defaultValue={initial?.target_amount_cents != null ? (initial.target_amount_cents / 100).toFixed(2) : ""}
+              placeholder="10000.00" className={`${inputCls} pl-7`} />
+          </div>
+        </div>
+        <div>
+          <label className={labelCls}>Current amount saved</label>
+          <div className="relative">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
+            <input name="current_amount" form="goal-form" type="number" min="0" step="0.01"
+              defaultValue={initial?.current_amount_cents != null ? (initial.current_amount_cents / 100).toFixed(2) : "0"}
+              placeholder="0.00" className={`${inputCls} pl-7`} />
+          </div>
+        </div>
+        <div className="col-span-2">
+          <label className={labelCls}>Target date (optional)</label>
+          <input name="target_date" form="goal-form" type="month"
+            defaultValue={initial?.target_date ? initial.target_date.slice(0, 7) : ""}
+            className={inputCls} />
+        </div>
+      </div>
+      <div className="flex justify-end gap-2 pt-1">
+        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-slate-500 hover:text-brand-black rounded-xl hover:bg-stone-100 transition-colors">Cancel</button>
+        <button type="submit" form="goal-form" disabled={saving} className="px-5 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50">
+          {saving ? "Saving…" : "Save goal"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function DebtFormCard({ initial, accounts, onSave, onCancel, saving }: {
+  initial?: Partial<Debt>; accounts: Account[];
+  onSave: (data: DebtInput) => Promise<void>; onCancel: () => void; saving: boolean;
+}) {
+  return (
+    <div className="bg-stone-50 border border-stone-200 rounded-2xl p-5 space-y-4">
+      <div className="grid grid-cols-2 gap-4">
+        <div className="col-span-2">
+          <label className={labelCls}>Debt name</label>
+          <input name="name" form="debt-form" type="text" defaultValue={initial?.name ?? ""} placeholder="Chase Freedom Visa" className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls}>Type</label>
+          <select name="type" form="debt-form" defaultValue={initial?.type ?? "credit_card"} className={inputCls}>
+            {DEBT_TYPES.map(t => <option key={t} value={t} className="capitalize">{t.replace(/_/g, " ")}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className={labelCls}>Linked account (optional)</label>
+          <select name="account_id" form="debt-form" className={inputCls}>
+            <option value="">None</option>
+            {accounts.map(a => <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ····${a.mask}` : ""}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className={labelCls}>Current balance</label>
+          <div className="relative">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
+            <input name="balance" form="debt-form" type="number" min="0" step="0.01"
+              defaultValue={initial?.balance_cents != null ? (initial.balance_cents / 100).toFixed(2) : ""}
+              placeholder="5000.00" className={`${inputCls} pl-7`} />
+          </div>
+        </div>
+        <div>
+          <label className={labelCls}>Original balance</label>
+          <div className="relative">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
+            <input name="original_balance" form="debt-form" type="number" min="0" step="0.01"
+              defaultValue={initial?.original_balance_cents != null ? (initial.original_balance_cents / 100).toFixed(2) : ""}
+              placeholder="5000.00" className={`${inputCls} pl-7`} />
+          </div>
+        </div>
+        <div>
+          <label className={labelCls}>APR (%)</label>
+          <input name="apr" form="debt-form" type="number" min="0" step="0.01"
+            defaultValue={initial?.apr_basis_points != null ? (initial.apr_basis_points / 100).toFixed(2) : ""}
+            placeholder="21.99" className={inputCls} />
+        </div>
+        <div>
+          <label className={labelCls}>Min monthly payment</label>
+          <div className="relative">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
+            <input name="min_payment" form="debt-form" type="number" min="0" step="0.01"
+              defaultValue={initial?.min_payment_cents != null ? (initial.min_payment_cents / 100).toFixed(2) : ""}
+              placeholder="35.00" className={`${inputCls} pl-7`} />
+          </div>
+        </div>
+        <div>
+          <label className={labelCls}>Payoff strategy</label>
+          <select name="payoff_strategy" form="debt-form" defaultValue={initial?.payoff_strategy ?? "avalanche"} className={inputCls}>
+            <option value="avalanche">Avalanche (highest APR first)</option>
+            <option value="snowball">Snowball (lowest balance first)</option>
+          </select>
+        </div>
+      </div>
+      <div className="flex justify-end gap-2 pt-1">
+        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-slate-500 hover:text-brand-black rounded-xl hover:bg-stone-100 transition-colors">Cancel</button>
+        <button type="submit" form="debt-form" disabled={saving} className="px-5 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50">
+          {saving ? "Saving…" : "Save debt"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default function GoalsDebtsManager({ goals, debts, accounts }: {
+  goals: Goal[]; debts: Debt[]; accounts: Account[];
+}) {
+  const router = useRouter();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [showAddGoal, setShowAddGoal] = useState(false);
+  const [showAddDebt, setShowAddDebt] = useState(false);
+  const [editGoalId, setEditGoalId] = useState<string | null>(null);
+  const [editDebtId, setEditDebtId] = useState<string | null>(null);
+
+  async function handleGoalSubmit(e: React.FormEvent<HTMLFormElement>, id?: string) {
+    e.preventDefault();
+    setSaving(true); setError("");
+    const fd = new FormData(e.currentTarget);
+    // Convert month input (YYYY-MM) to date (YYYY-MM-01)
+    const targetDateRaw = fd.get("target_date") as string;
+    const data: GoalInput = {
+      name: fd.get("name") as string,
+      type: fd.get("type") as string,
+      target_amount: fd.get("target_amount") as string,
+      current_amount: fd.get("current_amount") as string,
+      target_date: targetDateRaw ? `${targetDateRaw}-01` : "",
+      account_id: fd.get("account_id") as string,
+    };
+    const result = id ? await updateGoal(id, data) : await createGoal(data);
+    setSaving(false);
+    if (result.error) { setError(result.error); return; }
+    setShowAddGoal(false); setEditGoalId(null);
+    router.refresh();
+  }
+
+  async function handleDeleteGoal(id: string, name: string) {
+    if (!confirm(`Delete goal "${name}"?`)) return;
+    const result = await deleteGoal(id);
+    if (result.error) setError(result.error);
+    else router.refresh();
+  }
+
+  async function handleDebtSubmit(e: React.FormEvent<HTMLFormElement>, id?: string) {
+    e.preventDefault();
+    setSaving(true); setError("");
+    const fd = new FormData(e.currentTarget);
+    const data: DebtInput = {
+      name: fd.get("name") as string,
+      type: fd.get("type") as string,
+      balance: fd.get("balance") as string,
+      original_balance: fd.get("original_balance") as string,
+      apr: fd.get("apr") as string,
+      min_payment: fd.get("min_payment") as string,
+      payoff_strategy: fd.get("payoff_strategy") as string,
+      account_id: fd.get("account_id") as string,
+    };
+    const result = id ? await updateDebt(id, data) : await createDebt(data);
+    setSaving(false);
+    if (result.error) { setError(result.error); return; }
+    setShowAddDebt(false); setEditDebtId(null);
+    router.refresh();
+  }
+
+  async function handleDeleteDebt(id: string, name: string) {
+    if (!confirm(`Delete debt "${name}"?`)) return;
+    const result = await deleteDebt(id);
+    if (result.error) setError(result.error);
+    else router.refresh();
+  }
+
+  const totalDebt = debts.reduce((s, d) => s + d.balance_cents, 0);
+  const totalMinPayment = debts.reduce((s, d) => s + d.min_payment_cents, 0);
+
+  return (
+    <div className="space-y-8">
+      {error && <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">{error}</p>}
+
+      {/* ── Goals ── */}
+      <section>
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="text-lg font-bold text-brand-black">Savings goals</h2>
+          <button onClick={() => { setShowAddGoal(true); setEditGoalId(null); }}
+            className="flex items-center gap-1.5 text-sm font-semibold text-brand-green hover:text-brand-gold transition-colors">
+            <span className="text-lg leading-none">+</span> Add goal
+          </button>
+        </div>
+
+        {showAddGoal && (
+          <div className="mb-4">
+            <form id="goal-form" onSubmit={e => handleGoalSubmit(e)} />
+            <GoalFormCard accounts={accounts} onSave={async () => {}} onCancel={() => setShowAddGoal(false)} saving={saving} />
+          </div>
+        )}
+
+        {goals.length === 0 && !showAddGoal ? (
+          <div className="bg-white rounded-2xl shadow-sm p-8 text-center text-sm text-slate-500">No active goals yet.</div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {goals.map(g => {
+              const progress = pct(g.current_amount_cents, g.target_amount_cents);
+              const mos = g.target_date ? monthsUntil(g.target_date) : null;
+              const needed = Math.max(0, g.target_amount_cents - g.current_amount_cents);
+              const monthlyAmt = mos && mos > 0 ? Math.ceil(needed / mos) : null;
+
+              if (editGoalId === g.id) {
+                return (
+                  <div key={g.id} className="md:col-span-2">
+                    <form id="goal-form" onSubmit={e => handleGoalSubmit(e, g.id)} />
+                    <GoalFormCard initial={g} accounts={accounts} onSave={async () => {}} onCancel={() => setEditGoalId(null)} saving={saving} />
+                  </div>
+                );
+              }
+
+              return (
+                <div key={g.id} className="bg-white rounded-2xl shadow-sm p-6 flex flex-col gap-4">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <p className="font-bold text-brand-black">{g.name}</p>
+                      {g.accounts && <p className="text-xs text-slate-400 mt-0.5">{g.accounts.name}</p>}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${GOAL_TYPE_COLOR[g.type] ?? "bg-stone-100 text-slate-600"}`}>
+                        {GOAL_TYPE_LABEL[g.type] ?? g.type}
+                      </span>
+                      <button onClick={() => { setEditGoalId(g.id); setShowAddGoal(false); }} className="p-1.5 text-slate-300 hover:text-brand-green rounded-lg hover:bg-stone-100 transition-colors ml-1">
+                        <EditIcon />
+                      </button>
+                      <button onClick={() => handleDeleteGoal(g.id, g.name)} className="p-1.5 text-slate-300 hover:text-rose-500 rounded-lg hover:bg-rose-50 transition-colors">
+                        <TrashIcon />
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex justify-between items-end mb-2">
+                      <span className="text-2xl font-bold text-brand-black">{fmt(g.current_amount_cents)}</span>
+                      <span className="text-sm text-slate-400">of {fmt(g.target_amount_cents)}</span>
+                    </div>
+                    <div className="w-full bg-stone-100 rounded-full h-2.5">
+                      <div className="h-2.5 rounded-full bg-brand-green" style={{ width: `${progress}%` }} />
+                    </div>
+                    <div className="flex justify-between text-xs text-slate-400 mt-1.5">
+                      <span>{progress}% funded</span>
+                      <span>{fmt(needed)} to go</span>
+                    </div>
+                  </div>
+                  {g.target_date && (
+                    <div className="bg-brand-green/5 border border-brand-green/10 rounded-xl px-4 py-3 text-xs space-y-1">
+                      <div className="flex justify-between text-slate-600">
+                        <span>Target date</span>
+                        <span className="font-medium">{new Date(g.target_date + "T12:00:00").toLocaleDateString("en-US", { month: "long", year: "numeric" })}</span>
+                      </div>
+                      {mos !== null && <div className="flex justify-between text-slate-600"><span>Time remaining</span><span className="font-medium">{mos} month{mos !== 1 ? "s" : ""}</span></div>}
+                      {monthlyAmt && monthlyAmt > 0 && (
+                        <div className="flex justify-between text-brand-green font-semibold pt-0.5 border-t border-brand-green/10">
+                          <span>Save per month</span><span>{fmt(monthlyAmt)}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* ── Debts ── */}
+      <section>
+        <div className="flex items-center justify-between mb-4">
+          <div>
+            <h2 className="text-lg font-bold text-brand-black">Debt payoff</h2>
+            {debts.length > 0 && (
+              <p className="text-xs text-slate-500 mt-0.5">
+                Total: <span className="font-semibold text-rose-600">{fmt(totalDebt)}</span>
+                {" · "}Min payments: <span className="font-semibold">{fmt(totalMinPayment)}/mo</span>
+              </p>
+            )}
+          </div>
+          <button onClick={() => { setShowAddDebt(true); setEditDebtId(null); }}
+            className="flex items-center gap-1.5 text-sm font-semibold text-brand-green hover:text-brand-gold transition-colors">
+            <span className="text-lg leading-none">+</span> Add debt
+          </button>
+        </div>
+
+        {showAddDebt && (
+          <div className="mb-4">
+            <form id="debt-form" onSubmit={e => handleDebtSubmit(e)} />
+            <DebtFormCard accounts={accounts} onSave={async () => {}} onCancel={() => setShowAddDebt(false)} saving={saving} />
+          </div>
+        )}
+
+        {debts.length === 0 && !showAddDebt ? (
+          <div className="bg-white rounded-2xl shadow-sm p-8 text-center text-sm text-slate-500">No debts tracked.</div>
+        ) : (
+          <div className="bg-white rounded-2xl shadow-sm divide-y divide-stone-100 overflow-hidden">
+            {debts.map(d => {
+              const paid = d.original_balance_cents - d.balance_cents;
+              const progress = pct(paid, d.original_balance_cents);
+              const apr = (d.apr_basis_points / 100).toFixed(2);
+
+              if (editDebtId === d.id) {
+                return (
+                  <div key={d.id} className="p-4">
+                    <form id="debt-form" onSubmit={e => handleDebtSubmit(e, d.id)} />
+                    <DebtFormCard initial={d} accounts={accounts} onSave={async () => {}} onCancel={() => setEditDebtId(null)} saving={saving} />
+                  </div>
+                );
+              }
+
+              return (
+                <div key={d.id} className="px-6 py-5">
+                  <div className="flex items-start justify-between mb-3">
+                    <div>
+                      <p className="font-semibold text-brand-black">{d.name}</p>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <span className="text-xs text-slate-400 capitalize">{d.type.replace(/_/g, " ")}</span>
+                        {d.apr_basis_points > 0 && (
+                          <><span className="text-slate-200">·</span>
+                          <span className={`text-xs font-semibold ${d.apr_basis_points > 1500 ? "text-rose-600" : "text-slate-500"}`}>{apr}% APR</span></>
+                        )}
+                        <span className="text-slate-200">·</span>
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-stone-100 text-slate-500 capitalize">{d.payoff_strategy}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-start gap-1">
+                      <div className="text-right mr-2">
+                        <p className="font-bold text-rose-600">{fmt(d.balance_cents)}</p>
+                        <p className="text-xs text-slate-400 mt-0.5">Min: {fmt(d.min_payment_cents)}/mo</p>
+                      </div>
+                      <button onClick={() => { setEditDebtId(d.id); setShowAddDebt(false); }} className="p-1.5 text-slate-300 hover:text-brand-green rounded-lg hover:bg-stone-100 transition-colors">
+                        <EditIcon />
+                      </button>
+                      <button onClick={() => handleDeleteDebt(d.id, d.name)} className="p-1.5 text-slate-300 hover:text-rose-500 rounded-lg hover:bg-rose-50 transition-colors">
+                        <TrashIcon />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="w-full bg-stone-100 rounded-full h-2">
+                    <div className="h-2 rounded-full bg-rose-400" style={{ width: `${progress}%` }} />
+                  </div>
+                  <div className="flex justify-between text-xs text-slate-400 mt-1.5">
+                    <span>{progress}% paid off</span>
+                    <span>{fmt(paid)} of {fmt(d.original_balance_cents)} paid</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function EditIcon() {
+  return <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>;
+}
+function TrashIcon() {
+  return <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>;
+}
