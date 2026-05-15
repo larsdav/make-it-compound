@@ -15,6 +15,16 @@ import { createServerClient } from "@supabase/ssr";
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // Pass through all static/public assets immediately — never run auth on these.
+  if (
+    pathname === "/manifest.json" ||
+    pathname === "/robots.txt" ||
+    pathname === "/sitemap.xml" ||
+    /\.(?:png|jpg|jpeg|svg|webp|ico|gif|woff|woff2|ttf|otf|eot|pdf|json|xml|txt|csv|xlsx)$/i.test(pathname)
+  ) {
+    return NextResponse.next();
+  }
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
