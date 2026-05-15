@@ -19,12 +19,13 @@ function fmtFull(cents: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(cents / 100);
 }
 
-function CustomTooltip({ active, payload, label }: any) {
+interface TooltipPayloadEntry { name: string; value: number; color?: string; fill?: string; stroke?: string; }
+function CustomTooltip({ active, payload, label }: { active?: boolean; payload?: TooltipPayloadEntry[]; label?: string }) {
   if (!active || !payload?.length) return null;
   return (
     <div className="bg-white dark:bg-gray-800 border border-stone-200 dark:border-gray-700 rounded-xl shadow-lg px-4 py-3 text-sm">
       <p className="font-semibold text-brand-black dark:text-white mb-1">{label}</p>
-      {payload.map((p: any) => (
+      {payload.map((p: TooltipPayloadEntry) => (
         <p key={p.name} style={{ color: p.color ?? p.fill ?? p.stroke }}>
           {p.name}: {fmtFull(p.value)}
         </p>

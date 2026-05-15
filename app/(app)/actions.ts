@@ -632,7 +632,7 @@ export async function sendSummaryEmail(clientId: string) {
   ]);
 
   const { data: clientUser } = await supabase.auth.admin.getUserById(clientId).catch(() => ({ data: null }));
-  const clientEmail = (clientUser as any)?.user?.email;
+  const clientEmail = (clientUser as { user?: { email?: string } } | null)?.user?.email;
   if (!clientEmail) return { error: "Could not find client email" };
 
   const fmt = (c: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(c / 100);

@@ -85,9 +85,9 @@ export async function GET() {
     .select("id, name, subtype");
   if (accErr) return NextResponse.json({ error: accErr.message }, { status: 500 });
 
-  const checking = accounts?.find(a => a.subtype === "checking")?.id!;
-  const savings  = accounts?.find(a => a.subtype === "savings")?.id!;
-  const credit   = accounts?.find(a => a.subtype === "credit card")?.id!;
+  const checking = accounts?.find(a => a.subtype === "checking")?.id ?? "";
+  const savings  = accounts?.find(a => a.subtype === "savings")?.id ?? "";
+  const credit   = accounts?.find(a => a.subtype === "credit card")?.id ?? "";
 
   // ── 3. Transactions (90 days) ─────────────────────────────────────────────
   const today = new Date();

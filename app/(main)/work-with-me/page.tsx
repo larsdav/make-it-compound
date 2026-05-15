@@ -223,7 +223,7 @@ export default function WorkWithMe() {
           <p className="text-center text-sm text-slate-400 mt-8">
             Not sure which package is right for you?{" "}
             <TrackedLink href="/book" className="text-brand-green font-medium hover:text-brand-gold transition-colors">
-              Book a free call and we'll figure it out together.
+              Book a free call and we&apos;ll figure it out together.
             </TrackedLink>
           </p>
           <p className="text-center text-xs text-slate-300 mt-3">

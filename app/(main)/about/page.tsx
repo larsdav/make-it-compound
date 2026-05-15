@@ -108,16 +108,16 @@ export default function About() {
                 My family worked hard. We made decent money. But we never seemed to get ahead. No investments, no emergency fund, credit cards that never got paid off. Money was a source of stress, not security.
               </p>
               <p>
-                When I got my first real job, I repeated every pattern I'd grown up with. I spent what I made, avoided looking at my accounts, and told myself I'd figure it out someday.
+                When I got my first real job, I repeated every pattern I&apos;d grown up with. I spent what I made, avoided looking at my accounts, and told myself I&apos;d figure it out someday.
               </p>
               <p>
                 Someday came when I hit rock bottom — $40,000 in debt, no savings, and no idea where my paycheck was going. That was my wake-up call.
               </p>
               <p>
-                I spent years learning everything I could about personal finance. I paid off every dollar of debt. I built a real emergency fund. I started investing. And then I realized — <span className="text-brand-black font-semibold">this isn't complicated. It just needs to be explained the right way, by someone who actually understands what it's like to be a regular family trying to get ahead.</span>
+                I spent years learning everything I could about personal finance. I paid off every dollar of debt. I built a real emergency fund. I started investing. And then I realized — <span className="text-brand-black font-semibold">this isn&apos;t complicated. It just needs to be explained the right way, by someone who actually understands what it&apos;s like to be a regular family trying to get ahead.</span>
               </p>
               <p>
-                That's why I became a coach. And that's why I'm here for you.
+                That&apos;s why I became a coach. And that&apos;s why I&apos;m here for you.
               </p>
             </div>
 

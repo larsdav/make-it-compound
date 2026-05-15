@@ -206,7 +206,7 @@ export default function Contact() {
               Questions I Get All the Time
             </h2>
             <p className="text-slate-600 leading-relaxed">
-              Don't see yours? Book a free call and ask me directly.
+              Don&apos;t see yours? Book a free call and ask me directly.
             </p>
           </div>
 
@@ -217,7 +217,7 @@ export default function Contact() {
           {/* Bottom CTA */}
           <div className="mt-14 text-center">
             <p className="text-slate-600 mb-5">
-              Still have questions? Let's talk it through.
+              Still have questions? Let&apos;s talk it through.
             </p>
             <Button href="/book" variant="primary" size="lg">
               Book a Free 30-Minute Call

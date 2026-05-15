@@ -62,14 +62,14 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
             <div className="text-5xl mb-2">👋</div>
             <h1 className="text-2xl font-bold text-brand-black dark:text-white">Welcome to Make It Compound!</h1>
             <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
-              Let's get your financial dashboard set up. It only takes a few minutes.
+              Let&apos;s get your financial dashboard set up. It only takes a few minutes.
             </p>
             <p className="text-xs text-slate-400 dark:text-slate-500">Signed in as {email}</p>
             <button
               onClick={() => setStep(1)}
               className="mt-4 w-full py-3 bg-brand-green text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors"
             >
-              Let's go →
+              Let&apos;s go →
             </button>
           </div>
         )}

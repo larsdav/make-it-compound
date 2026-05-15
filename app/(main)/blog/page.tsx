@@ -96,7 +96,7 @@ export default async function Blog() {
             <div className="text-center py-24 max-w-md mx-auto">
               <p className="text-2xl font-bold text-brand-black mb-3">New posts coming soon.</p>
               <p className="text-slate-500 mb-8 leading-relaxed">
-                In the meantime, grab the free Family Budget Starter Kit — it's the same framework I use with coaching clients.
+                In the meantime, grab the free Family Budget Starter Kit — it&apos;s the same framework I use with coaching clients.
               </p>
               <Link
                 href="/free-budget-kit"

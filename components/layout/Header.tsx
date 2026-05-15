@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Button from "@/components/ui/Button";
@@ -10,14 +10,11 @@ const BAR_KEY = "mic-budget-kit-bar-dismissed";
 
 export default function Header() {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [barDismissed, setBarDismissed] = useState(true); // hidden until mounted
+  const [barDismissed, setBarDismissed] = useState(() => {
+    if (typeof window === "undefined") return true;
+    return localStorage.getItem(BAR_KEY) === "1";
+  });
   const pathname = usePathname();
-
-  useEffect(() => {
-    if (localStorage.getItem(BAR_KEY) !== "1") {
-      setBarDismissed(false);
-    }
-  }, []);
 
   function dismissBar() {
     setBarDismissed(true);

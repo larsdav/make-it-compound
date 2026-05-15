@@ -17,10 +17,8 @@ export default function SignInForm({
   const [errorMsg, setErrorMsg] = useState(initialError ?? "");
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    setMounted(true);
     // If no Turnstile key, immediately allow form submission
     if (!siteKey) setCaptchaToken("dev");
   }, [siteKey]);
@@ -99,7 +97,7 @@ export default function SignInForm({
         </p>
       )}
 
-      {mounted && siteKey && (
+      {siteKey && (
         <Turnstile
           siteKey={siteKey}
           onSuccess={(token) => setCaptchaToken(token)}

@@ -74,7 +74,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     setSaving(true);
     const result = await updateTransactionCategory(t.id, newCatId || null);
     setSaving(false);
-    if ((result as any)?.error) {
+    if ((result as { error?: string } | null)?.error) {
       setCategoryId(prev);
       toast.error("Failed to update category");
       return;

@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import RulesManager from "./RulesManager";
 
+type Rule = { id: string; pattern: string; match_type: string; category_id: string; categories: { name: string; icon: string; color: string } | null };
+
 export const metadata: Metadata = { title: "Auto-categorization Rules", robots: { index: false, follow: false } };
 
 export default async function RulesPage() {
@@ -29,7 +31,7 @@ export default async function RulesPage() {
         </p>
       </div>
       <RulesManager
-        rules={(rules ?? []) as any[]}
+        rules={(rules ?? []) as unknown as Rule[]}
         categories={categories ?? []}
       />
     </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, useRef } from "react";
+import { useState, useTransition, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 
 interface Account {
@@ -37,9 +37,9 @@ export default function TransactionFilters({
   const [showDateRange, setShowDateRange] = useState(!!activeFrom || !!activeTo);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  if (typeof window !== "undefined") {
-    (window as any).__txnSearchFocus = () => searchRef.current?.focus();
-  }
+  useEffect(() => {
+    (window as unknown as Record<string, unknown>).__txnSearchFocus = () => searchRef.current?.focus();
+  }, []);
 
   function buildUrl(overrides: {
     month?: string; account?: string; q?: string; all?: string;

@@ -80,7 +80,7 @@ export default function FreeBudgetKit() {
 
               {/* What's included */}
               <h2 className="text-lg font-bold text-brand-black mb-4">
-                What's inside:
+                What&apos;s inside:
               </h2>
               <ul className="space-y-3 mb-10">
                 {included.map((item) => (

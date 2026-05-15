@@ -17,6 +17,84 @@ const NAV = [
   { label: "Settings",      href: "/app/settings",      icon: GearIcon },
 ];
 
+interface NavLinksProps {
+  pathname: string;
+  isAdmin: boolean;
+  userEmail: string;
+  onNavigate?: () => void;
+  onSignOut: () => void;
+}
+
+function NavLinks({ pathname, isAdmin, userEmail, onNavigate, onSignOut }: NavLinksProps) {
+  const initials = userEmail.slice(0, 2).toUpperCase();
+  return (
+    <>
+      <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
+        {NAV.map(({ label, href, icon: Icon }) => {
+          const active = pathname === href || (href !== "/app" && pathname.startsWith(href));
+          return (
+            <Link
+              key={href}
+              href={href}
+              onClick={onNavigate}
+              className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
+                active
+                  ? "bg-brand-green text-white"
+                  : "text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 hover:text-brand-black dark:hover:text-white"
+              }`}
+            >
+              <span className={active ? "text-white" : "text-slate-400 dark:text-slate-500 group-hover:text-brand-green transition-colors"}>
+                <Icon />
+              </span>
+              {label}
+            </Link>
+          );
+        })}
+
+        {isAdmin && (
+          <div className="pt-4 mt-3 border-t border-stone-100 dark:border-gray-800 space-y-0.5">
+            <p className="px-3 pb-1 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+              Admin
+            </p>
+            <Link
+              href="/admin"
+              onClick={onNavigate}
+              className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
+                pathname.startsWith("/admin")
+                  ? "bg-brand-gold/10 text-brand-gold"
+                  : "text-slate-600 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
+              }`}
+            >
+              <span className="text-brand-gold"><ShieldIcon /></span>
+              Admin Dashboard
+            </Link>
+          </div>
+        )}
+      </nav>
+
+      <div className="border-t border-stone-100 dark:border-gray-800 px-4 py-4">
+        <div className="flex items-center gap-3 mb-3">
+          <div className="w-8 h-8 rounded-full bg-brand-green text-white flex items-center justify-center text-xs font-bold shrink-0">
+            {initials}
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400 truncate min-w-0">{userEmail}</p>
+        </div>
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="flex items-center gap-2 text-xs text-slate-400 dark:text-slate-500 hover:text-rose-500 transition-colors"
+          >
+            <SignOutIcon />
+            Sign out
+          </button>
+          <ThemeToggle />
+        </div>
+      </div>
+    </>
+  );
+}
+
 export default function PortalSidebar({
   isAdmin,
   userEmail,
@@ -31,77 +109,6 @@ export default function PortalSidebar({
     const supabase = createClient();
     await supabase.auth.signOut();
     window.location.href = "/auth/sign-in";
-  }
-
-  const initials = userEmail.slice(0, 2).toUpperCase();
-
-  function NavLinks({ onNavigate }: { onNavigate?: () => void }) {
-    return (
-      <>
-        <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
-          {NAV.map(({ label, href, icon: Icon }) => {
-            const active = pathname === href || (href !== "/app" && pathname.startsWith(href));
-            return (
-              <Link
-                key={href}
-                href={href}
-                onClick={onNavigate}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
-                  active
-                    ? "bg-brand-green text-white"
-                    : "text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 hover:text-brand-black dark:hover:text-white"
-                }`}
-              >
-                <span className={active ? "text-white" : "text-slate-400 dark:text-slate-500 group-hover:text-brand-green transition-colors"}>
-                  <Icon />
-                </span>
-                {label}
-              </Link>
-            );
-          })}
-
-          {isAdmin && (
-            <div className="pt-4 mt-3 border-t border-stone-100 dark:border-gray-800 space-y-0.5">
-              <p className="px-3 pb-1 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
-                Admin
-              </p>
-              <Link
-                href="/admin"
-                onClick={onNavigate}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
-                  pathname.startsWith("/admin")
-                    ? "bg-brand-gold/10 text-brand-gold"
-                    : "text-slate-600 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
-                }`}
-              >
-                <span className="text-brand-gold"><ShieldIcon /></span>
-                Admin Dashboard
-              </Link>
-            </div>
-          )}
-        </nav>
-
-        <div className="border-t border-stone-100 dark:border-gray-800 px-4 py-4">
-          <div className="flex items-center gap-3 mb-3">
-            <div className="w-8 h-8 rounded-full bg-brand-green text-white flex items-center justify-center text-xs font-bold shrink-0">
-              {initials}
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate min-w-0">{userEmail}</p>
-          </div>
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={signOut}
-              className="flex items-center gap-2 text-xs text-slate-400 dark:text-slate-500 hover:text-rose-500 transition-colors"
-            >
-              <SignOutIcon />
-              Sign out
-            </button>
-            <ThemeToggle />
-          </div>
-        </div>
-      </>
-    );
   }
 
   return (
@@ -142,7 +149,7 @@ export default function PortalSidebar({
             <span className="block text-xs text-slate-400 dark:text-slate-500 mt-0.5">Client Portal</span>
           </Link>
         </div>
-        <NavLinks />
+        <NavLinks pathname={pathname} isAdmin={isAdmin} userEmail={userEmail} onSignOut={signOut} />
       </aside>
 
       {/* Mobile top bar */}
@@ -196,7 +203,7 @@ export default function PortalSidebar({
             <XIcon />
           </button>
         </div>
-        <NavLinks onNavigate={() => setMobileOpen(false)} />
+        <NavLinks pathname={pathname} isAdmin={isAdmin} userEmail={userEmail} onNavigate={() => setMobileOpen(false)} onSignOut={signOut} />
       </div>
     </>
   );

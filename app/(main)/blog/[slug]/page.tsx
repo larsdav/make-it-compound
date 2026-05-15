@@ -21,21 +21,24 @@ function slugify(text: string): string {
     .replace(/\s+/g, "-");
 }
 
+interface BodyBlock { _type: string; style?: string; children?: { text?: string }[] }
 function extractToc(body: unknown[]): TocEntry[] {
-  return body.flatMap((block: any) => {
-    if (block._type !== "block") return [];
-    if (block.style !== "h2" && block.style !== "h3") return [];
-    const text = (block.children ?? []).map((c: any) => c.text ?? "").join("");
+  return body.flatMap((block: unknown) => {
+    const b = block as BodyBlock;
+    if (b._type !== "block") return [];
+    if (b.style !== "h2" && b.style !== "h3") return [];
+    const text = (b.children ?? []).map((c) => c.text ?? "").join("");
     if (!text) return [];
-    return [{ id: slugify(text), text, level: block.style === "h2" ? 2 : 3 }];
+    return [{ id: slugify(text), text, level: b.style === "h2" ? 2 : 3 }];
   });
 }
 
 function readingTime(body: unknown[]): string {
   const text = body
-    .flatMap((block: any) =>
-      block._type === "block" ? (block.children ?? []).map((c: any) => c.text ?? "") : []
-    )
+    .flatMap((block: unknown) => {
+      const b = block as BodyBlock;
+      return b._type === "block" ? (b.children ?? []).map((c) => c.text ?? "") : [];
+    })
     .join(" ");
   const words = text.trim().split(/\s+/).filter(Boolean).length;
   const minutes = Math.max(1, Math.round(words / 200));
@@ -430,7 +433,7 @@ export default async function BlogPost({
                   Ready to build a real financial plan?
                 </h3>
                 <p className="text-sm text-slate-600 leading-relaxed mb-4">
-                  Book a free 30-minute call and let's map out exactly what your next step should be.
+                  Book a free 30-minute call and let&apos;s map out exactly what your next step should be.
                 </p>
                 <Button href="/book" variant="secondary" size="sm" className="w-full">
                   Book a Free Call

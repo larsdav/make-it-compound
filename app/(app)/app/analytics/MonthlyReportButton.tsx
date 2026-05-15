@@ -116,7 +116,7 @@ export default function MonthlyReportButton({ data }: { data: ReportData }) {
       }
 
       // Cash flow table
-      const afterCats = (doc as any).lastAutoTable?.finalY ?? 170;
+      const afterCats = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? 170;
       if (afterCats < 220) {
         doc.setFontSize(8);
         doc.setFont("helvetica", "bold");

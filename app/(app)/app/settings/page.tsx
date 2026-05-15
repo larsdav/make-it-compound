@@ -65,7 +65,7 @@ export default async function SettingsPage() {
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Data & privacy</h2>
         <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-          When bank connections are enabled, you'll be able to disconnect linked accounts and delete all your data from this page. Contact your coach if you need data removed now.
+          When bank connections are enabled, you&apos;ll be able to disconnect linked accounts and delete all your data from this page. Contact your coach if you need data removed now.
         </p>
       </div>
     </div>

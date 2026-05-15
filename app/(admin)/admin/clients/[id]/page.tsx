@@ -473,7 +473,7 @@ export default async function ClientDetailPage({
       <section>
         <CoachingNotesEditor
           clientId={id}
-          initialNotes={(client as any).coaching_notes ?? ""}
+          initialNotes={(client as Record<string, unknown>).coaching_notes as string ?? ""}
         />
       </section>
     </div>

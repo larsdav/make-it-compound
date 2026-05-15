@@ -20,22 +20,26 @@ const ThemeContext = createContext<ThemeCtx>({
 
 function getResolved(theme: Theme): "light" | "dark" {
   if (theme === "system") {
+    if (typeof window === "undefined") return "light";
     return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }
   return theme;
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>("system");
-  const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light");
+  const [theme, setThemeState] = useState<Theme>(() => {
+    if (typeof window === "undefined") return "system";
+    return (localStorage.getItem("mic-theme") as Theme | null) ?? "system";
+  });
+  const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">(() => getResolved(
+    typeof window === "undefined" ? "system" : ((localStorage.getItem("mic-theme") as Theme | null) ?? "system")
+  ));
 
   useEffect(() => {
-    const stored = (localStorage.getItem("mic-theme") as Theme | null) ?? "system";
-    const resolved = getResolved(stored);
-    setThemeState(stored);
-    setResolvedTheme(resolved);
-    document.documentElement.classList.toggle("dark", resolved === "dark");
+    document.documentElement.classList.toggle("dark", resolvedTheme === "dark");
+  }, [resolvedTheme]);
 
+  useEffect(() => {
     // Listen for OS preference changes when in system mode
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     function handleOsChange() {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import TransactionRow from "./TransactionRow";
 import {
@@ -63,7 +63,7 @@ function formatDateHeader(iso: string) {
 
 const today = new Date().toISOString().split("T")[0];
 
-export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth, duplicateIds }: Props) {
+export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds }: Props) {
   const router = useRouter();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectMode, setSelectMode] = useState(false);

@@ -190,7 +190,7 @@ export default function Courses() {
                       <p className="text-slate-600 leading-relaxed text-sm mb-6">{desc}</p>
 
                       <p className="text-xs font-bold text-brand-black uppercase tracking-widest mb-3">
-                        What you'll learn
+                        What you&apos;ll learn
                       </p>
                       <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                         {learns.map((item) => (
@@ -241,7 +241,7 @@ export default function Courses() {
             Let's Figure It Out Together
           </h2>
           <p className="text-white/75 text-lg leading-relaxed mb-8">
-            Book a free 30-minute call and I'll point you to the right course
+            Book a free 30-minute call and I&apos;ll point you to the right course
             for your situation — no upsell, no pressure.
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
@@ -295,7 +295,7 @@ export default function Courses() {
           <Accordion items={faqs} />
           <div className="mt-12 text-center">
             <p className="text-slate-500 text-sm mb-4">
-              Still have questions? I'm happy to help.
+              Still have questions? I&apos;m happy to help.
             </p>
             <Button href="/book" variant="secondary" size="md">
               Book a Free Call

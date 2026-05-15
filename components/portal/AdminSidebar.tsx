@@ -12,6 +12,63 @@ const NAV = [
   { label: "Audit log", href: "/admin/audit" },
 ];
 
+interface NavContentProps {
+  pathname: string;
+  userEmail: string;
+  onNavigate?: () => void;
+  onSignOut: () => void;
+}
+
+function NavContent({ pathname, userEmail, onNavigate, onSignOut }: NavContentProps) {
+  return (
+    <>
+      <nav className="flex-1 px-3 py-4 space-y-1">
+        {NAV.map(({ label, href }) => {
+          const active = pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`));
+          return (
+            <Link
+              key={href}
+              href={href}
+              onClick={onNavigate}
+              className={`block px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                active
+                  ? "bg-white/10 text-brand-gold"
+                  : "text-white/70 hover:bg-white/5 hover:text-white"
+              }`}
+            >
+              {label}
+            </Link>
+          );
+        })}
+
+        <div className="pt-4 mt-4 border-t border-white/10">
+          <Link
+            href="/app"
+            onClick={onNavigate}
+            className="block px-3 py-2.5 rounded-xl text-sm font-medium text-white/70 hover:bg-white/5 hover:text-white transition-colors"
+          >
+            ← Client view
+          </Link>
+        </div>
+      </nav>
+
+      <div className="border-t border-white/10 p-4">
+        <p className="text-xs text-white/40 truncate mb-2">{userEmail}</p>
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={onSignOut}
+            className="text-sm text-white/60 hover:text-white transition-colors"
+          >
+            Sign out
+          </button>
+          <ThemeToggle />
+        </div>
+      </div>
+    </>
+  );
+}
+
 export default function AdminSidebar({ userEmail }: { userEmail: string }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -20,56 +77,6 @@ export default function AdminSidebar({ userEmail }: { userEmail: string }) {
     const supabase = createClient();
     await supabase.auth.signOut();
     window.location.href = "/auth/sign-in";
-  }
-
-  function NavContent({ onNavigate }: { onNavigate?: () => void }) {
-    return (
-      <>
-        <nav className="flex-1 px-3 py-4 space-y-1">
-          {NAV.map(({ label, href }) => {
-            const active = pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`));
-            return (
-              <Link
-                key={href}
-                href={href}
-                onClick={onNavigate}
-                className={`block px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                  active
-                    ? "bg-white/10 text-brand-gold"
-                    : "text-white/70 hover:bg-white/5 hover:text-white"
-                }`}
-              >
-                {label}
-              </Link>
-            );
-          })}
-
-          <div className="pt-4 mt-4 border-t border-white/10">
-            <Link
-              href="/app"
-              onClick={onNavigate}
-              className="block px-3 py-2.5 rounded-xl text-sm font-medium text-white/70 hover:bg-white/5 hover:text-white transition-colors"
-            >
-              ← Client view
-            </Link>
-          </div>
-        </nav>
-
-        <div className="border-t border-white/10 p-4">
-          <p className="text-xs text-white/40 truncate mb-2">{userEmail}</p>
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={signOut}
-              className="text-sm text-white/60 hover:text-white transition-colors"
-            >
-              Sign out
-            </button>
-            <ThemeToggle />
-          </div>
-        </div>
-      </>
-    );
   }
 
   return (
@@ -82,7 +89,7 @@ export default function AdminSidebar({ userEmail }: { userEmail: string }) {
           </Link>
           <p className="text-xs text-brand-gold mt-1 uppercase tracking-widest">Admin</p>
         </div>
-        <NavContent />
+        <NavContent pathname={pathname} userEmail={userEmail} onSignOut={signOut} />
       </aside>
 
       {/* Mobile top bar */}
@@ -136,7 +143,7 @@ export default function AdminSidebar({ userEmail }: { userEmail: string }) {
             </svg>
           </button>
         </div>
-        <NavContent onNavigate={() => setMobileOpen(false)} />
+        <NavContent pathname={pathname} userEmail={userEmail} onNavigate={() => setMobileOpen(false)} onSignOut={signOut} />
       </div>
     </>
   );

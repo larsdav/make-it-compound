@@ -17,7 +17,7 @@ export default function BlogPostError({
           </svg>
         </div>
         <h2 className="text-xl font-bold text-brand-black mb-2">
-          Couldn't load this post
+          Couldn&apos;t load this post
         </h2>
         <p className="text-slate-600 text-sm mb-6 leading-relaxed">
           Something went wrong fetching this article. Try refreshing — or browse all posts.

@@ -193,7 +193,7 @@ export default async function AppDashboard() {
       end:   new Date(yr, mo, 0).toISOString().split("T")[0],
     };
   });
-  const prevCatMonthly: Record<string, number[]> = {};
+  const prevCatMonthly: Record<string, { __months?: Record<string, number> }> = {};
   for (const t of allTxns ?? []) {
     if (t.amount_cents <= 0) continue;
     const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string } | null | undefined;
@@ -201,16 +201,15 @@ export default async function AppDashboard() {
     const inPrev = prevThreeMonths.some(m => t.date >= m.start && t.date <= m.end);
     if (!inPrev) continue;
     const moKey = t.date.slice(0, 7);
-    if (!prevCatMonthly[cat.name]) prevCatMonthly[cat.name] = [];
-    // accumulate per month
-    const existing = prevCatMonthly[cat.name];
+    if (!prevCatMonthly[cat.name]) prevCatMonthly[cat.name] = {};
     // we use a simple sum-per-period approach
-    (prevCatMonthly[cat.name] as any).__months = (prevCatMonthly[cat.name] as any).__months ?? {};
-    (prevCatMonthly[cat.name] as any).__months[moKey] = ((prevCatMonthly[cat.name] as any).__months[moKey] ?? 0) + t.amount_cents;
+    const catEntry = prevCatMonthly[cat.name];
+    if (!catEntry.__months) catEntry.__months = {};
+    catEntry.__months[moKey] = (catEntry.__months[moKey] ?? 0) + t.amount_cents;
   }
   const anomalies: { name: string; icon: string; color: string; current: number; avg: number; pctOver: number }[] = [];
   for (const cat of Object.values(catSpend)) {
-    const months = (prevCatMonthly[cat.name] as any)?.__months as Record<string, number> | undefined;
+    const months = prevCatMonthly[cat.name]?.__months as Record<string, number> | undefined;
     if (!months) continue;
     const vals = Object.values(months);
     if (vals.length < 2) continue;

@@ -38,8 +38,8 @@ export async function GET(req: NextRequest) {
         t.date,
         t.merchant_name ?? t.name,
         t.amount_cents < 0 ? amount : `-${amount}`,
-        (cat as any)?.name ?? "",
-        acct ? `${(acct as any).name}${(acct as any).mask ? ` ····${(acct as any).mask}` : ""}` : "",
+        (cat as { name?: string } | null | undefined)?.name ?? "",
+        acct ? `${(acct as { name?: string; mask?: string | null }).name}${(acct as { name?: string; mask?: string | null }).mask ? ` ····${(acct as { name?: string; mask?: string | null }).mask}` : ""}` : "",
         t.pending ? "Yes" : "No",
         t.notes ?? "",
       ];

@@ -92,7 +92,7 @@ export default function CsvImport({ categories, compact }: { categories: Categor
     const result = await importTransactions(validRows);
     setImporting(false);
     if ("error" in result && result.error) { toast.error(result.error); return; }
-    toast.success(`Imported ${(result as any).imported} transaction${(result as any).imported !== 1 ? "s" : ""}`);
+    toast.success(`Imported ${(result as { imported: number }).imported} transaction${(result as { imported: number }).imported !== 1 ? "s" : ""}`);
     setOpen(false);
     setStep("upload");
     setRows([]);

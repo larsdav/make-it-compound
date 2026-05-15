@@ -70,9 +70,9 @@ export default function ActionsMenu({ month, categories, transactions, totalInco
       const rows = transactions.map(t => [
         t.date,
         t.merchant_name ?? t.name,
-        (t.categories as any)?.name ?? "Uncategorized",
-        (t.accounts as any)?.name
-          ? `${(t.accounts as any).name}${(t.accounts as any).mask ? ` ····${(t.accounts as any).mask}` : ""}`
+        (t.categories as { name?: string } | null)?.name ?? "Uncategorized",
+        (t.accounts as { name?: string; mask?: string | null } | null)?.name
+          ? `${(t.accounts as { name?: string; mask?: string | null }).name}${(t.accounts as { name?: string; mask?: string | null }).mask ? ` ····${(t.accounts as { name?: string; mask?: string | null }).mask}` : ""}`
           : "—",
         t.amount_cents < 0 ? `+${fmt(Math.abs(t.amount_cents))}` : fmt(t.amount_cents),
       ]);

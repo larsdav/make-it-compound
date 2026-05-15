@@ -20,7 +20,7 @@ export default function BlogError({
           Something went wrong
         </h2>
         <p className="text-slate-600 text-sm mb-6 leading-relaxed">
-          We couldn't load the blog right now. Try refreshing or come back in a moment.
+          We couldn&apos;t load the blog right now. Try refreshing or come back in a moment.
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <button

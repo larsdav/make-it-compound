@@ -335,7 +335,6 @@ function CostOfDebtCalculator() {
     const opportunityCost = (() => {
       let balance = 0;
       for (let i = 0; i < n; i++) {
-        const monthlyInterestCharge = balance > 0 ? 0 : 0; // reset each iteration
         balance = (balance + totalInterest / n) * (1 + 0.07 / 12);
       }
       return balance - totalInterest;

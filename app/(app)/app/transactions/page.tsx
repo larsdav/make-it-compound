@@ -47,7 +47,7 @@ export default async function TransactionsPage({
       if (dateFrom) query = query.gte("date", dateFrom);
       if (dateTo)   query = query.lte("date", dateTo);
       if (account) query = query.eq("account_id", account);
-      if (q)       query = (query as any).or(`name.ilike.%${q}%,merchant_name.ilike.%${q}%`);
+      if (q)       query = (query as unknown as { or: (filter: string) => typeof query }).or(`name.ilike.%${q}%,merchant_name.ilike.%${q}%`);
       return query;
     })(),
     supabase.from("transactions")
@@ -114,7 +114,7 @@ export default async function TransactionsPage({
           <ActionsMenu
             month={activeMonth}
             categories={allCategories ?? []}
-            transactions={txns as any}
+            transactions={txns as unknown as { date: string; name: string; merchant_name: string | null; amount_cents: number; categories: { name: string } | null; accounts: { name: string; mask: string | null } | null }[]}
             totalIncome={totalIncome}
             totalSpend={totalSpend}
           />
@@ -165,7 +165,7 @@ export default async function TransactionsPage({
       ) : (
         <>
           <TransactionList
-            grouped={grouped as any}
+            grouped={grouped as unknown as Record<string, { id: string; date: string; name: string; merchant_name: string | null; amount_cents: number; pending: boolean; notes: string | null; categories: { name: string; icon: string; color: string } | null; accounts: { name: string; mask: string | null } | null; category_id: string | null; is_manual?: boolean }[]>}
             dates={dates}
             allCategories={allCategories ?? []}
             recurringSet={recurringSet}
