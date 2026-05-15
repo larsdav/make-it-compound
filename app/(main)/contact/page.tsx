@@ -71,11 +71,17 @@ const socialIcons = {
       <path d="M19.59 6.69a4.83 4.83 0 01-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 01-2.88 2.5 2.89 2.89 0 01-2.89-2.89 2.89 2.89 0 012.89-2.89c.28 0 .54.04.79.1V9.01a6.32 6.32 0 00-.79-.05 6.34 6.34 0 00-6.34 6.34 6.34 6.34 0 006.34 6.34 6.34 6.34 0 006.33-6.34V8.69a8.18 8.18 0 004.78 1.52V6.79a4.85 4.85 0 01-1.01-.1z" />
     </svg>
   ),
+  facebook: (
+    <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24v-8.437H7.078v-3.49h3.047V9.413c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.49h-2.796V24C19.612 23.094 24 18.1 24 12.073z" />
+    </svg>
+  ),
 };
 
 function SocialLinks() {
   const links = [
     { key: "instagram" as const, label: "Instagram", url: SOCIAL_LINKS.instagram },
+    { key: "facebook" as const, label: "Facebook Group", url: SOCIAL_LINKS.facebook },
     { key: "youtube" as const, label: "YouTube", url: SOCIAL_LINKS.youtube },
     { key: "tiktok" as const, label: "TikTok", url: SOCIAL_LINKS.tiktok },
   ].filter((s) => s.url);

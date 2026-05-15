@@ -25,7 +25,8 @@ export const SOCIAL_LINKS = {
   youtube: process.env.NEXT_PUBLIC_YOUTUBE_CHANNEL_ID
     ? `https://youtube.com/channel/${process.env.NEXT_PUBLIC_YOUTUBE_CHANNEL_ID}`
     : process.env.NEXT_PUBLIC_YOUTUBE_URL ?? "",
-  instagram: process.env.NEXT_PUBLIC_INSTAGRAM_URL ?? "",
+  instagram: process.env.NEXT_PUBLIC_INSTAGRAM_URL ?? "https://www.instagram.com/makeitcompound/",
+  facebook: process.env.NEXT_PUBLIC_FACEBOOK_URL ?? "https://www.facebook.com/groups/1545069240470835",
   linkedin: process.env.NEXT_PUBLIC_LINKEDIN_URL ?? "",
   tiktok: process.env.NEXT_PUBLIC_TIKTOK_URL ?? "",
 } as const;

@@ -1,0 +1,71 @@
+import type { Metadata } from "next";
+import { createClient } from "@/lib/supabase/server";
+
+export const metadata: Metadata = {
+  title: "Admin · Audit log",
+  robots: { index: false, follow: false },
+};
+
+interface AuditRow {
+  id: string;
+  actor_id: string | null;
+  action: string;
+  target_user_id: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export default async function AuditLogPage() {
+  const supabase = await createClient();
+  const { data: rows } = await supabase
+    .from("audit_log")
+    .select("id, actor_id, action, target_user_id, metadata, created_at")
+    .order("created_at", { ascending: false })
+    .limit(200)
+    .returns<AuditRow[]>();
+
+  return (
+    <div className="max-w-5xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
+      <header className="mb-10">
+        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
+          Admin
+        </p>
+        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black leading-tight">
+          Audit log
+        </h1>
+        <p className="text-sm text-slate-600 mt-2">
+          Append-only record of admin actions. Most recent 200.
+        </p>
+      </header>
+
+      <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+        {!rows || rows.length === 0 ? (
+          <div className="p-10 text-center text-sm text-slate-500">No entries yet.</div>
+        ) : (
+          <table className="w-full text-sm">
+            <thead className="bg-stone-50 text-xs font-bold text-slate-500 uppercase tracking-wider">
+              <tr>
+                <th className="text-left px-6 py-3">When</th>
+                <th className="text-left px-6 py-3">Action</th>
+                <th className="text-left px-6 py-3">Metadata</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-100">
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td className="px-6 py-3 text-slate-500 whitespace-nowrap">
+                    {new Date(r.created_at).toLocaleString()}
+                  </td>
+                  <td className="px-6 py-3 font-medium text-brand-black">{r.action}</td>
+                  <td className="px-6 py-3 text-slate-500 font-mono text-xs">
+                    {JSON.stringify(r.metadata)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
