@@ -821,8 +821,20 @@ export async function applyCategorizationRules() {
     }
   }
 
+  // Batch updates: group by category_id so we do one UPDATE per distinct category
+  // instead of one UPDATE per transaction (K queries instead of N).
+  const byCat = new Map<string, string[]>();
   for (const u of updates) {
-    const { error } = await supabase.from("transactions").update({ category_id: u.category_id }).eq("id", u.id).eq("user_id", user.id);
+    const ids = byCat.get(u.category_id) ?? [];
+    ids.push(u.id);
+    byCat.set(u.category_id, ids);
+  }
+  for (const [category_id, ids] of byCat) {
+    const { error } = await supabase
+      .from("transactions")
+      .update({ category_id })
+      .in("id", ids)
+      .eq("user_id", user.id);
     if (error) return { error: error.message, applied: 0 };
   }
 

@@ -26,7 +26,8 @@ export async function GET(req: NextRequest) {
     .gte("date", monthStart)
     .lte("date", monthEnd)
     .order("date", { ascending: false })
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    .limit(5000);
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 

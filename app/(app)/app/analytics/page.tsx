@@ -1,7 +1,17 @@
 import type { Metadata } from "next";
+import dynamic from "next/dynamic";
 import { createClient } from "@/lib/supabase/server";
-import SpendingCharts from "./SpendingCharts";
 import MonthlyReportButton from "./MonthlyReportButton";
+
+const SpendingCharts = dynamic(() => import("./SpendingCharts"), {
+  ssr: false,
+  loading: () => (
+    <div className="space-y-4">
+      <div className="h-72 bg-stone-100 dark:bg-gray-800 rounded-2xl animate-pulse" />
+      <div className="h-56 bg-stone-100 dark:bg-gray-800 rounded-2xl animate-pulse" />
+    </div>
+  ),
+});
 
 export const metadata: Metadata = {
   title: "Analytics",
@@ -62,12 +72,14 @@ export default async function AnalyticsPage() {
       .gte("date", currentMonthStart)
       .lte("date", currentMonthEnd)
       .gt("amount_cents", 0),
-    // Trend: last 6 months raw (needed for top-5 category breakdown — kept small)
+    // Trend: last 6 months raw (needed for top-5 category breakdown).
+    // Capped at 2000 rows — beyond this the chart aggregates are indistinguishable.
     supabase
       .from("transactions")
       .select("date, amount_cents, category_id, categories(name, icon, color, is_income)")
       .gte("date", sixMonthsAgo)
-      .gt("amount_cents", 0),
+      .gt("amount_cents", 0)
+      .limit(2000),
     supabase.from("accounts").select("type, current_balance_cents"),
   ]);
 

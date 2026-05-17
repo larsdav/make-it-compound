@@ -1,9 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { createClient } from "@/lib/supabase/server";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
-import DashboardCharts from "./DashboardCharts";
 import FinancialHealthScore from "@/components/portal/FinancialHealthScore";
+
+const DashboardCharts = dynamic(() => import("./DashboardCharts"), {
+  ssr: false,
+  loading: () => <div className="h-64 bg-stone-100 dark:bg-gray-800 rounded-2xl animate-pulse" />,
+});
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -53,7 +58,8 @@ export default async function AppDashboard() {
     supabase.from("transactions")
       .select("date, amount_cents, merchant_name, name, categories(name, icon, color)")
       .gte("date", sixMonthsAgo)
-      .order("date"),
+      .order("date")
+      .limit(2000),
     supabase.from("net_worth_snapshots")
       .select("month, net_worth_cents, assets_cents, debts_cents")
       .order("month")
