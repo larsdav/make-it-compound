@@ -8,6 +8,7 @@ import { z } from "zod";
 import { encryptNote, decryptNote, encryptAccountMask } from "@/lib/encryption";
 import { auditAction } from "@/lib/audit";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
+import type { GoalType, DebtType, PayoffStrategy, AccountType, AccountSubtype, CategoryRuleMatchType, ProfileUpdate } from "@/supabase/types";
 
 async function getUser() {
   const supabase = await createClient();
@@ -137,12 +138,12 @@ export async function createGoal(input: GoalInput) {
   const { error } = await supabase.from("goals").insert({
     user_id: user.id,
     name: input.name,
-    type: input.type,
+    type: input.type as GoalType,
     target_amount_cents: Math.round(parseFloat(input.target_amount || "0") * 100),
     current_amount_cents: Math.round(parseFloat(input.current_amount || "0") * 100),
     target_date: input.target_date || null,
     account_id: input.account_id || null,
-    status: "active",
+    status: "active" as const,
   });
 
   if (error) return { error: error.message };
@@ -157,7 +158,7 @@ export async function updateGoal(id: string, input: GoalInput) {
 
   const { error } = await supabase.from("goals").update({
     name: input.name,
-    type: input.type,
+    type: input.type as GoalType,
     target_amount_cents: Math.round(parseFloat(input.target_amount || "0") * 100),
     current_amount_cents: Math.round(parseFloat(input.current_amount || "0") * 100),
     target_date: input.target_date || null,
@@ -210,12 +211,12 @@ export async function createDebt(input: DebtInput) {
   const { error } = await supabase.from("debts").insert({
     user_id: user.id,
     name: input.name,
-    type: input.type,
+    type: input.type as DebtType,
     balance_cents: Math.round(parseFloat(input.balance || "0") * 100),
     original_balance_cents: Math.round(parseFloat(input.original_balance || "0") * 100),
     apr_basis_points: Math.round(parseFloat(input.apr || "0") * 100),
     min_payment_cents: Math.round(parseFloat(input.min_payment || "0") * 100),
-    payoff_strategy: input.payoff_strategy,
+    payoff_strategy: (input.payoff_strategy || "avalanche") as PayoffStrategy,
     account_id: input.account_id || null,
   });
 
@@ -231,12 +232,12 @@ export async function updateDebt(id: string, input: DebtInput) {
 
   const { error } = await supabase.from("debts").update({
     name: input.name,
-    type: input.type,
+    type: input.type as DebtType,
     balance_cents: Math.round(parseFloat(input.balance || "0") * 100),
     original_balance_cents: Math.round(parseFloat(input.original_balance || "0") * 100),
     apr_basis_points: Math.round(parseFloat(input.apr || "0") * 100),
     min_payment_cents: Math.round(parseFloat(input.min_payment || "0") * 100),
-    payoff_strategy: input.payoff_strategy,
+    payoff_strategy: (input.payoff_strategy || "avalanche") as PayoffStrategy,
     account_id: input.account_id || null,
   }).eq("id", id).eq("user_id", user.id);
 
@@ -338,8 +339,8 @@ export async function createAccount(input: AccountInput) {
     name: input.name,
     institution_name: input.institution_name || null,
     mask: input.mask ? encryptAccountMask(input.mask) : null,
-    type: input.type,
-    subtype: input.subtype,
+    type: input.type as AccountType,
+    subtype: input.subtype as AccountSubtype,
     current_balance_cents: Math.round(parseFloat(input.current_balance || "0") * 100),
     available_balance_cents: input.available_balance
       ? Math.round(parseFloat(input.available_balance) * 100)
@@ -362,8 +363,8 @@ export async function updateAccount(id: string, input: AccountInput) {
     name: input.name,
     institution_name: input.institution_name || null,
     mask: input.mask ? encryptAccountMask(input.mask) : null,
-    type: input.type,
-    subtype: input.subtype,
+    type: input.type as AccountType,
+    subtype: input.subtype as AccountSubtype,
     current_balance_cents: Math.round(parseFloat(input.current_balance || "0") * 100),
     available_balance_cents: input.available_balance
       ? Math.round(parseFloat(input.available_balance) * 100)
@@ -402,8 +403,8 @@ export async function deleteAccount(id: string) {
 
 export type CategoryInput = {
   name: string;
-  icon: string;
-  color: string;
+  icon: string | null;
+  color: string | null;
   is_income?: boolean;
 };
 
@@ -515,7 +516,7 @@ export async function createTransaction(input: TransactionInput) {
     merchant_name: input.name,
     amount_cents: finalAmount,
     category_id: input.category_id || null,
-    account_id: input.account_id || null,
+    account_id: input.account_id,
     notes: input.notes || null,
     pending: false,
     is_manual: true,
@@ -649,7 +650,7 @@ export async function sendSummaryEmail(clientId: string) {
   ] = await Promise.all([
     supabase.from("profiles").select("full_name").eq("id", clientId).single(),
     supabase.from("accounts").select("type, current_balance_cents").eq("user_id", clientId),
-    supabase.from("transactions").select("amount_cents, category_id, categories(name)").eq("user_id", clientId).gte("date", monthStart).lte("date", monthEnd).gt("amount_cents", 0),
+    supabase.from("transactions").select("amount_cents, category_id, categories(name)").eq("user_id", clientId).gte("date", monthStart).lte("date", monthEnd).gt("amount_cents", 0) as unknown as Promise<{ data: { amount_cents: number; category_id: string | null; categories: { name: string } | { name: string }[] | null }[] | null; error: unknown }>,
     supabase.from("transactions").select("amount_cents").eq("user_id", clientId).gte("date", monthStart).lte("date", monthEnd).lt("amount_cents", 0),
     supabase.from("budgets").select("amount_cents").eq("user_id", clientId).eq("month", monthStart),
     supabase.from("goals").select("name, target_amount_cents, current_amount_cents").eq("user_id", clientId).eq("status", "active").limit(3),
@@ -743,7 +744,7 @@ export async function sendSummaryEmail(clientId: string) {
   }
 
   await supabase.from("audit_log").insert({
-    actor_id: user.id,
+    user_id: user.id,
     action: "admin_send_summary_email",
     target_user_id: clientId,
     metadata: { month: monthLabel },
@@ -773,7 +774,7 @@ export async function createCategoryRule(input: RuleInput) {
   const { error } = await supabase.from("category_rules").insert({
     user_id: user.id,
     pattern: input.pattern,
-    match_type: input.match_type,
+    match_type: input.match_type as CategoryRuleMatchType,
     category_id: input.category_id,
   });
 
@@ -919,7 +920,7 @@ export async function unsplitTransaction(transactionId: string) {
 
 // ── CSV Import ────────────────────────────────────────────────────────────────
 
-export type CsvRow = { date: string; name: string; amount: string; is_income: boolean; category_id?: string };
+export type CsvRow = { date: string; name: string; amount: string; is_income: boolean; account_id: string; category_id?: string };
 
 export async function importTransactions(rows: CsvRow[]) {
   if (!z.array(z.object({
@@ -927,6 +928,7 @@ export async function importTransactions(rows: CsvRow[]) {
     name: z.string().min(1).max(200),
     amount: z.string().regex(/^\d*\.?\d{0,2}$/),
     is_income: z.boolean(),
+    account_id: z.string().uuid(),
     category_id: z.string().uuid().optional(),
   })).min(1).max(500).safeParse(rows).success === false) return { error: "Invalid import data" };
 
@@ -950,6 +952,7 @@ export async function importTransactions(rows: CsvRow[]) {
     const amountCents = Math.round(parseFloat(r.amount || "0") * 100);
     return {
       user_id: user.id,
+      account_id: r.account_id,
       date: r.date,
       name: r.name,
       merchant_name: r.name,
@@ -1007,7 +1010,7 @@ export async function adminUpdateClient(
   if (input.household_size !== undefined) update.household_size = input.household_size;
   if (input.monthly_income_cents !== undefined) update.monthly_income_cents = input.monthly_income_cents;
 
-  const { error } = await admin.from("profiles").update(update).eq("id", clientId);
+  const { error } = await admin.from("profiles").update(update as ProfileUpdate).eq("id", clientId);
   if (error) return { error: error.message };
 
   void auditAction({ userId: adminUser.id, action: "admin.update_client", resourceType: "user", resourceId: clientId, success: true });

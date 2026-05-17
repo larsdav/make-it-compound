@@ -45,7 +45,7 @@ export default async function AppDashboard() {
     supabase.from("transactions")
       .select("amount_cents")
       .gte("date", monthStart).lte("date", monthEnd).lt("amount_cents", 0),
-    supabase.from("budgets").select("amount_cents, category_id, categories(name, icon)").eq("month", monthStart),
+    supabase.from("budgets").select("amount_cents, category_id, categories(name, icon)").eq("month", monthStart) as unknown as Promise<{ data: { amount_cents: number; category_id: string; categories: { name: string; icon: string } | { name: string; icon: string }[] | null }[] | null; error: unknown }>,
     supabase.from("goals").select("name, type, target_amount_cents, current_amount_cents").eq("status", "active"),
     supabase.from("transactions")
       .select("id, date, name, merchant_name, amount_cents, categories(name, icon, color)")

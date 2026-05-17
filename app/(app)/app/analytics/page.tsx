@@ -61,7 +61,7 @@ export default async function AnalyticsPage() {
       .select("amount_cents, category_id, categories(name, icon, color, is_income)")
       .gte("date", currentMonthStart)
       .lte("date", currentMonthEnd)
-      .gt("amount_cents", 0),
+      .gt("amount_cents", 0) as unknown as Promise<{ data: { amount_cents: number; category_id: string | null; categories: { name: string; icon: string; color: string; is_income: boolean } | { name: string; icon: string; color: string; is_income: boolean }[] | null }[] | null; error: unknown }>,
     // Trend: last 6 months raw (needed for top-5 category breakdown).
     // Capped at 2000 rows — beyond this the chart aggregates are indistinguishable.
     supabase
@@ -69,7 +69,7 @@ export default async function AnalyticsPage() {
       .select("date, amount_cents, category_id, categories(name, icon, color, is_income)")
       .gte("date", sixMonthsAgo)
       .gt("amount_cents", 0)
-      .limit(2000),
+      .limit(2000) as unknown as Promise<{ data: { date: string; amount_cents: number; category_id: string | null; categories: { name: string; icon: string; color: string; is_income: boolean } | { name: string; icon: string; color: string; is_income: boolean }[] | null }[] | null; error: unknown }>,
     supabase.from("accounts").select("type, current_balance_cents"),
   ]);
 

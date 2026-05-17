@@ -5,8 +5,8 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createCategoryRule, deleteCategoryRule, applyCategorizationRules } from "@/app/(app)/actions";
 
-type Rule = { id: string; pattern: string; match_type: string; category_id: string; categories: { name: string; icon: string; color: string } | null };
-type Category = { id: string; name: string; icon: string; color: string; is_income: boolean };
+type Rule = { id: string; pattern: string; match_type: string; category_id: string; categories: { name: string; icon: string | null; color: string } | null };
+type Category = { id: string; name: string; icon: string | null; color: string | null; is_income: boolean };
 
 const MATCH_LABELS: Record<string, string> = { contains: "contains", startsWith: "starts with", exact: "exactly matches" };
 

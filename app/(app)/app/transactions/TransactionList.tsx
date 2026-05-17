@@ -15,8 +15,8 @@ import {
 interface Category {
   id: string;
   name: string;
-  icon: string;
-  color: string;
+  icon: string | null;
+  color: string | null;
 }
 
 interface Account {
@@ -33,7 +33,7 @@ interface Transaction {
   amount_cents: number;
   pending: boolean;
   notes: string | null;
-  categories: { name: string; icon: string; color: string } | null;
+  categories: { name: string; icon: string | null; color: string | null } | null;
   accounts: { name: string; mask: string | null } | null;
   category_id: string | null;
   is_manual?: boolean;

@@ -119,6 +119,7 @@ export default async function TransactionsPage({
           <ActionsMenu
             month={activeMonth}
             categories={allCategories ?? []}
+            accounts={decryptedAccounts.map(a => ({ id: a.id, name: a.name }))}
             transactions={txns as unknown as { date: string; name: string; merchant_name: string | null; amount_cents: number; categories: { name: string } | null; accounts: { name: string; mask: string | null } | null }[]}
             totalIncome={totalIncome}
             totalSpend={totalSpend}
@@ -170,7 +171,7 @@ export default async function TransactionsPage({
       ) : (
         <>
           <TransactionList
-            grouped={grouped as unknown as Record<string, { id: string; date: string; name: string; merchant_name: string | null; amount_cents: number; pending: boolean; notes: string | null; categories: { name: string; icon: string; color: string } | null; accounts: { name: string; mask: string | null } | null; category_id: string | null; is_manual?: boolean }[]>}
+            grouped={grouped as unknown as Record<string, { id: string; date: string; name: string; merchant_name: string | null; amount_cents: number; pending: boolean; notes: string | null; categories: { name: string; icon: string | null; color: string | null } | null; accounts: { name: string; mask: string | null } | null; category_id: string | null; is_manual?: boolean }[]>}
             dates={dates}
             allCategories={allCategories ?? []}
             recurringSet={recurringSet}

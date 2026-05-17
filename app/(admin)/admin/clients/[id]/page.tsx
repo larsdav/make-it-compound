@@ -117,7 +117,7 @@ export default async function ClientDetailPage({
   const { data: { user: adminUser } } = await supabase.auth.getUser();
   if (adminUser) {
     await supabase.from("audit_log").insert({
-      actor_id: adminUser.id,
+      user_id: adminUser.id,
       action: "admin_view_client",
       target_user_id: id,
       metadata: { page: "client_detail" },
@@ -266,7 +266,7 @@ export default async function ClientDetailPage({
                       </div>
                       <div className="text-right">
                         <p className="text-sm font-semibold text-brand-black dark:text-white">{fmt(a.current_balance_cents)}</p>
-                        {a.available_balance_cents !== a.current_balance_cents && (
+                        {a.available_balance_cents != null && a.available_balance_cents !== a.current_balance_cents && (
                           <p className="text-xs text-slate-400">{fmt(a.available_balance_cents)} avail.</p>
                         )}
                       </div>

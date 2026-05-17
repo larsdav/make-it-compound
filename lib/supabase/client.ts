@@ -1,11 +1,8 @@
 import { createBrowserClient } from "@supabase/ssr";
+import type { Database } from "@/supabase/types";
 
-/**
- * Browser-side Supabase client. Uses the anon key + RLS for security.
- * Safe to call in Client Components and event handlers.
- */
 export function createClient() {
-  return createBrowserClient(
+  return createBrowserClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
   );

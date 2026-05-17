@@ -8,8 +8,8 @@ import { createCategory, updateCategory, archiveCategory } from "@/app/(app)/act
 interface Category {
   id: string;
   name: string;
-  icon: string;
-  color: string;
+  icon: string | null;
+  color: string | null;
   is_income: boolean;
   is_archived: boolean;
   sort_order: number;
@@ -24,8 +24,8 @@ const PRESET_ICONS = ["🏠", "🛒", "🚗", "💊", "🎬", "🍔", "☕", "�
 
 interface FormState {
   name: string;
-  icon: string;
-  color: string;
+  icon: string | null;
+  color: string | null;
   is_income: boolean;
 }
 
@@ -124,7 +124,7 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
           <input
             id="cat-color-custom"
             type="color"
-            value={form.color}
+            value={form.color ?? "#3b82f6"}
             onChange={e => setForm(f => ({ ...f, color: e.target.value }))}
             className="w-7 h-7 rounded-full cursor-pointer border-0 p-0 bg-transparent"
             title="Custom color"
@@ -273,7 +273,7 @@ export default function CategoriesManager({ categories: initial }: { categories:
                     </div>
                     <div
                       className="w-4 h-4 rounded-full shrink-0"
-                      style={{ backgroundColor: cat.color }}
+                      style={{ backgroundColor: cat.color ?? undefined }}
                     />
                     <div className="flex items-center gap-1 shrink-0">
                       <button

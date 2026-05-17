@@ -1,0 +1,301 @@
+// Auto-derived from supabase/migrations — update when schema changes.
+// Run `npx supabase gen types typescript --project-id <id>` to regenerate
+// from live DB once SUPABASE_ACCESS_TOKEN is set.
+
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
+
+// ── Enums ────────────────────────────────────────────────────────────────────
+
+export type UserRole = "client" | "admin";
+export type ClientStatus = "invited" | "active" | "paused";
+export type AccountType = "depository" | "credit" | "loan" | "investment" | "other";
+export type AccountSubtype =
+  | "checking"
+  | "savings"
+  | "credit card"
+  | "auto"
+  | "mortgage"
+  | "student"
+  | "home equity"
+  | "money market"
+  | "cd"
+  | "other";
+export type GoalType = "savings" | "emergency_fund" | "sinking_fund" | "debt_payoff";
+export type GoalStatus = "active" | "completed" | "paused";
+export type DebtType =
+  | "credit_card"
+  | "student_loan"
+  | "auto"
+  | "mortgage"
+  | "personal"
+  | "medical"
+  | "other";
+export type PayoffStrategy = "avalanche" | "snowball";
+export type PlaidItemStatus = "active" | "needs_reauth" | "disconnected";
+export type CategoryRuleMatchType = "contains" | "startsWith" | "exact";
+
+// ── Row types ─────────────────────────────────────────────────────────────────
+
+export type Profile = {
+  id: string;
+  full_name: string | null;
+  role: UserRole;
+  status: ClientStatus;
+  household_size: number | null;
+  monthly_income_cents: number | null;
+  coaching_notes: string | null;
+  invited_by: string | null;
+  last_active_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type Invite = {
+  id: string;
+  email: string;
+  token: string;
+  invited_by: string | null;
+  expires_at: string;
+  redeemed_at: string | null;
+  redeemed_by: string | null;
+  created_at: string;
+  first_name: string | null;
+  last_name: string | null;
+  household_size: number | null;
+}
+
+export type Account = {
+  id: string;
+  user_id: string;
+  name: string;
+  mask: string | null;
+  type: AccountType;
+  subtype: AccountSubtype;
+  institution_name: string | null;
+  institution_id: string | null;
+  current_balance_cents: number;
+  available_balance_cents: number | null;
+  is_manual: boolean;
+  plaid_account_id: string | null;
+  plaid_item_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type Category = {
+  id: string;
+  user_id: string;
+  name: string;
+  parent_id: string | null;
+  icon: string | null;
+  color: string | null;
+  is_income: boolean;
+  is_archived: boolean;
+  sort_order: number;
+  created_at: string;
+}
+
+export type Transaction = {
+  id: string;
+  user_id: string;
+  account_id: string;
+  category_id: string | null;
+  date: string;
+  amount_cents: number;
+  merchant_name: string | null;
+  name: string;
+  pending: boolean;
+  notes: string | null;
+  plaid_transaction_id: string | null;
+  is_manual: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type Budget = {
+  id: string;
+  user_id: string;
+  category_id: string;
+  month: string;
+  amount_cents: number;
+  rollover: boolean;
+  rollover_cents: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export type Goal = {
+  id: string;
+  user_id: string;
+  account_id: string | null;
+  name: string;
+  type: GoalType;
+  target_amount_cents: number;
+  current_amount_cents: number;
+  target_date: string | null;
+  status: GoalStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+export type Debt = {
+  id: string;
+  user_id: string;
+  account_id: string | null;
+  name: string;
+  type: DebtType;
+  balance_cents: number;
+  original_balance_cents: number;
+  apr_basis_points: number;
+  min_payment_cents: number;
+  payoff_strategy: PayoffStrategy;
+  created_at: string;
+  updated_at: string;
+}
+
+export type NetWorthSnapshot = {
+  id: string;
+  user_id: string;
+  month: string;
+  net_worth_cents: number;
+  assets_cents: number;
+  debts_cents: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export type CategoryRule = {
+  id: string;
+  user_id: string;
+  pattern: string;
+  match_type: CategoryRuleMatchType;
+  category_id: string;
+  created_at: string;
+}
+
+export type TransactionSplit = {
+  id: string;
+  transaction_id: string;
+  user_id: string;
+  category_id: string | null;
+  amount_cents: number;
+  note: string | null;
+  created_at: string;
+}
+
+export type PlaidItem = {
+  id: string;
+  user_id: string;
+  item_id: string;
+  access_token_encrypted: string;
+  institution_id: string | null;
+  institution_name: string | null;
+  cursor: string | null;
+  status: PlaidItemStatus;
+  last_synced_at: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type AuditLog = {
+  id: string;
+  user_id: string | null;
+  action: string;
+  target_user_id: string | null;
+  metadata: Json;
+  resource_type: string | null;
+  resource_id: string | null;
+  ip_address: string | null;
+  user_agent: string | null;
+  success: boolean;
+  created_at: string;
+}
+
+// ── Insert types (omit generated fields) ─────────────────────────────────────
+
+export type ProfileInsert = Pick<Profile, "id"> & Partial<Omit<Profile, "id" | "created_at" | "updated_at">>;
+export type AccountInsert = Omit<Account, "id" | "created_at" | "updated_at" | "plaid_account_id" | "plaid_item_id" | "institution_id" | "is_manual"> & { plaid_account_id?: string | null; plaid_item_id?: string | null; institution_id?: string | null; is_manual?: boolean };
+export type CategoryInsert = Omit<Category, "id" | "created_at" | "sort_order" | "is_archived" | "parent_id" | "is_income"> & { sort_order?: number; is_archived?: boolean; parent_id?: string | null; is_income?: boolean };
+export type TransactionInsert = Omit<Transaction, "id" | "created_at" | "updated_at" | "category_id" | "merchant_name" | "notes" | "plaid_transaction_id" | "pending" | "is_manual"> & { category_id?: string | null; merchant_name?: string | null; notes?: string | null; plaid_transaction_id?: string | null; pending?: boolean; is_manual?: boolean };
+export type BudgetInsert = Omit<Budget, "id" | "created_at" | "updated_at" | "rollover" | "rollover_cents"> & { rollover?: boolean; rollover_cents?: number };
+export type GoalInsert = Omit<Goal, "id" | "created_at" | "updated_at">;
+export type DebtInsert = Omit<Debt, "id" | "created_at" | "updated_at">;
+export type NetWorthSnapshotInsert = Omit<NetWorthSnapshot, "id" | "created_at" | "updated_at">;
+export type CategoryRuleInsert = Omit<CategoryRule, "id" | "created_at">;
+export type TransactionSplitInsert = Omit<TransactionSplit, "id" | "created_at">;
+export type PlaidItemInsert = Omit<PlaidItem, "id" | "created_at" | "updated_at">;
+export type AuditLogInsert = Omit<AuditLog, "id" | "created_at" | "resource_type" | "resource_id" | "ip_address" | "user_agent" | "success" | "user_id" | "target_user_id" | "metadata"> & { user_id?: string | null; target_user_id?: string | null; metadata?: Json; resource_type?: string | null; resource_id?: string | null; ip_address?: string | null; user_agent?: string | null; success?: boolean };
+export type InviteInsert = Omit<Invite, "id" | "created_at" | "redeemed_at" | "redeemed_by"> & { redeemed_at?: string | null; redeemed_by?: string | null };
+
+// ── Update types (all optional except id) ────────────────────────────────────
+
+export type AccountUpdate = Partial<Omit<Account, "id" | "user_id" | "created_at">>;
+export type CategoryUpdate = Partial<Omit<Category, "id" | "user_id" | "created_at">>;
+export type TransactionUpdate = Partial<Omit<Transaction, "id" | "user_id" | "created_at">>;
+export type BudgetUpdate = Partial<Omit<Budget, "id" | "user_id" | "created_at">>;
+export type GoalUpdate = Partial<Omit<Goal, "id" | "user_id" | "created_at">>;
+export type DebtUpdate = Partial<Omit<Debt, "id" | "user_id" | "created_at">>;
+export type PlaidItemUpdate = Partial<Omit<PlaidItem, "id" | "user_id" | "created_at">>;
+export type ProfileUpdate = Partial<Omit<Profile, "id" | "created_at">>;
+export type InviteUpdate = Partial<Omit<Invite, "id" | "created_at">>;
+
+// ── Database helper type (mirrors Supabase CLI output shape) ─────────────────
+// Each table entry includes Relationships: [] as required by the Supabase
+// client's GenericTable constraint.
+
+type R = { Relationships: never[] };
+
+export type Database = {
+  public: {
+    Views: Record<string, never>;
+    Functions: {
+      cash_flow_by_month: {
+        Args: { p_start: string; p_end: string };
+        Returns: { month: string; income: number; expense: number }[];
+      };
+      spending_by_category: {
+        Args: { p_start: string; p_end: string };
+        Returns: { category_id: string; category_name: string; total_cents: number }[];
+      };
+    };
+    Tables: {
+      profiles: { Row: Profile; Insert: ProfileInsert; Update: ProfileUpdate } & R;
+      invites: { Row: Invite; Insert: InviteInsert; Update: InviteUpdate } & R;
+      accounts: { Row: Account; Insert: AccountInsert; Update: AccountUpdate } & R;
+      categories: { Row: Category; Insert: CategoryInsert; Update: CategoryUpdate } & R;
+      transactions: { Row: Transaction; Insert: TransactionInsert; Update: TransactionUpdate } & R;
+      budgets: { Row: Budget; Insert: BudgetInsert; Update: BudgetUpdate } & R;
+      goals: { Row: Goal; Insert: GoalInsert; Update: GoalUpdate } & R;
+      debts: { Row: Debt; Insert: DebtInsert; Update: DebtUpdate } & R;
+      net_worth_snapshots: {
+        Row: NetWorthSnapshot;
+        Insert: NetWorthSnapshotInsert;
+        Update: Partial<Omit<NetWorthSnapshot, "id" | "user_id" | "created_at">>;
+      } & R;
+      category_rules: {
+        Row: CategoryRule;
+        Insert: CategoryRuleInsert;
+        Update: Partial<Omit<CategoryRule, "id" | "user_id" | "created_at">>;
+      } & R;
+      transaction_splits: {
+        Row: TransactionSplit;
+        Insert: TransactionSplitInsert;
+        Update: Partial<Omit<TransactionSplit, "id" | "created_at">>;
+      } & R;
+      plaid_items: { Row: PlaidItem; Insert: PlaidItemInsert; Update: PlaidItemUpdate } & R;
+      audit_log: { Row: AuditLog; Insert: AuditLogInsert; Update: Record<string, never> } & R;
+    };
+    Enums: {
+      user_role: UserRole;
+      client_status: ClientStatus;
+      account_type: AccountType;
+      account_subtype: AccountSubtype;
+      goal_type: GoalType;
+      goal_status: GoalStatus;
+      debt_type: DebtType;
+      payoff_strategy: PayoffStrategy;
+      plaid_item_status: PlaidItemStatus;
+    };
+  };
+}

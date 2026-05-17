@@ -24,6 +24,7 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { type NextRequest } from "next/server";
+import type { Json } from "@/supabase/types";
 
 export type AuditAction =
   // Auth
@@ -88,7 +89,7 @@ export interface AuditEntry {
   resourceType?: ResourceType;
   resourceId?: string;
   success?: boolean;
-  metadata?: Record<string, unknown>;
+  metadata?: Json;
 }
 
 function extractRequestContext(req: NextRequest | null): { ip: string | null; userAgent: string | null } {

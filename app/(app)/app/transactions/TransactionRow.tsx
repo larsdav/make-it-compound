@@ -14,8 +14,8 @@ import type { SplitInput } from "@/app/(app)/actions";
 interface Category {
   id: string;
   name: string;
-  icon: string;
-  color: string;
+  icon: string | null;
+  color: string | null;
 }
 
 interface Transaction {
@@ -25,7 +25,7 @@ interface Transaction {
   amount_cents: number;
   pending: boolean;
   notes: string | null;
-  categories: { name: string; icon: string; color: string } | null;
+  categories: { name: string; icon: string | null; color: string | null } | null;
   accounts: { name: string; mask: string | null } | null;
   category_id: string | null;
 }
@@ -153,7 +153,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             {cat && (
               <span
                 className="text-xs font-medium px-1.5 py-0.5 rounded-md"
-                style={{ backgroundColor: `${cat.color}18`, color: cat.color }}
+                style={{ backgroundColor: cat.color ? `${cat.color}18` : undefined, color: cat.color ?? undefined }}
               >
                 {cat.name}
               </span>

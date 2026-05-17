@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: updateError.message }, { status: 500 });
 
   await admin.from("audit_log").insert({
-    actor_id: user.id,
+    user_id: user.id,
     action: "invite_resent",
     metadata: { email: invite.email, invite_id: id },
   });

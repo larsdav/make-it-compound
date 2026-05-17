@@ -70,7 +70,7 @@ export async function POST(request: NextRequest) {
   }
 
   await admin.from("audit_log").insert({
-    actor_id: user.id,
+    user_id: user.id,
     action: "invite_created",
     metadata: { email, first_name: firstName, last_name: lastName },
   });

@@ -8,13 +8,6 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-interface Invite {
-  id: string;
-  email: string;
-  expires_at: string;
-  redeemed_at: string | null;
-}
-
 export default async function AcceptInvitePage({
   params,
 }: {
@@ -27,7 +20,7 @@ export default async function AcceptInvitePage({
     .from("invites")
     .select("id, email, expires_at, redeemed_at")
     .eq("token", token)
-    .maybeSingle<Invite>();
+    .maybeSingle();
 
   const now = new Date();
   const expired = invite ? new Date(invite.expires_at) < now : false;

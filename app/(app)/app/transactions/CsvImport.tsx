@@ -5,17 +5,20 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { importTransactions, type CsvRow } from "@/app/(app)/actions";
 
-type Category = { id: string; name: string; icon: string };
+type Category = { id: string; name: string; icon: string | null };
+type AccountOption = { id: string; name: string };
 
 type ParsedRow = { date: string; name: string; amount: string; is_income: boolean; category_id: string };
 
-export default function CsvImport({ categories, compact }: { categories: Category[]; compact?: boolean }) {
+export default function CsvImport({ categories, accounts, compact }: { categories: Category[]; accounts: AccountOption[]; compact?: boolean }) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<ParsedRow[]>([]);
   const [importing, setImporting] = useState(false);
   const [step, setStep] = useState<"upload" | "review">("upload");
+
+  const [selectedAccountId, setSelectedAccountId] = useState(accounts[0]?.id ?? "");
 
   // Column mapping state
   const [dateCol, setDateCol] = useState("");
@@ -73,6 +76,7 @@ export default function CsvImport({ categories, compact }: { categories: Categor
   }
 
   function handleReview() {
+    if (!selectedAccountId) { toast.error("Please select an account"); return; }
     if (!dateCol || !nameCol || !amountCol) { toast.error("Please map all required columns"); return; }
     const parsed = buildRows();
     if (parsed.length === 0) { toast.error("No valid rows found — check column mapping and date format"); return; }
@@ -87,6 +91,7 @@ export default function CsvImport({ categories, compact }: { categories: Categor
       name: r.name,
       amount: r.amount,
       is_income: r.is_income,
+      account_id: selectedAccountId,
       category_id: r.category_id || undefined,
     }));
     const result = await importTransactions(validRows);
@@ -144,6 +149,14 @@ export default function CsvImport({ categories, compact }: { categories: Categor
         <div className="flex-1 overflow-y-auto p-6 space-y-5">
           {step === "upload" ? (
             <>
+              <div>
+                <label htmlFor="csv-account" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">Account <span className="text-rose-500">*</span></label>
+                <select id="csv-account" value={selectedAccountId} onChange={e => setSelectedAccountId(e.target.value)}
+                  className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green mb-4">
+                  <option value="">Select account…</option>
+                  {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+              </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">CSV file</label>
                 <input ref={fileRef} type="file" accept=".csv" onChange={handleFile}

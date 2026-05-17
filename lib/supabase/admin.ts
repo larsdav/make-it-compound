@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import type { Database } from "@/supabase/types";
 
 /**
  * Service-role Supabase client — BYPASSES Row-Level Security.
@@ -21,7 +22,7 @@ export function createAdminClient() {
     );
   }
 
-  return createClient(url, serviceKey, {
+  return createClient<Database>(url, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 }

@@ -12,14 +12,14 @@ type BudgetRow = {
   amount_cents: number;
   category_id: string;
   rollover: boolean;
-  categories: { id: string; name: string; icon: string; color: string; is_income: boolean } | null;
+  categories: { id: string; name: string; icon: string | null; color: string | null; is_income: boolean } | null;
 };
 
 type Category = {
   id: string;
   name: string;
-  icon: string;
-  color: string;
+  icon: string | null;
+  color: string | null;
   is_income: boolean;
 };
 

@@ -3,7 +3,8 @@
 import { useState, useRef, useEffect } from "react";
 import CsvImport from "./CsvImport";
 
-type Category = { id: string; name: string; icon: string };
+type Category = { id: string; name: string; icon: string | null };
+type AccountOption = { id: string; name: string };
 
 interface Transaction {
   date: string;
@@ -17,6 +18,7 @@ interface Transaction {
 interface Props {
   month: string;
   categories: Category[];
+  accounts: AccountOption[];
   transactions: Transaction[];
   totalIncome: number;
   totalSpend: number;
@@ -26,7 +28,7 @@ function fmt(cents: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 }
 
-export default function ActionsMenu({ month, categories, transactions, totalIncome, totalSpend }: Props) {
+export default function ActionsMenu({ month, categories, accounts, transactions, totalIncome, totalSpend }: Props) {
   const [open, setOpen] = useState(false);
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -114,7 +116,7 @@ export default function ActionsMenu({ month, categories, transactions, totalInco
         <div className="absolute right-0 top-full mt-1.5 w-52 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl shadow-lg z-30 py-1.5 overflow-hidden">
           <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-slate-400 dark:text-slate-500">Import</p>
           <div className="px-1">
-            <CsvImport categories={categories} compact />
+            <CsvImport categories={categories} accounts={accounts} compact />
           </div>
 
           <div className="my-1.5 border-t border-stone-100 dark:border-gray-800" />
