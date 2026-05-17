@@ -118,6 +118,11 @@ The marketing site drives discovery and email capture. Users log in via magic li
 - Error responses are generic — no stack traces, no internal field names
 - Request size limits on all endpoints
 - Rate limiting via Cloudflare on all routes
+- `/api/health` is gated by the `x-health-token` header. Requests without a
+  token, or with a wrong token, return **404 with no body** (not 401/403) so
+  the endpoint cannot be confirmed to exist. The successful body is
+  `{ status, timestamp }` only — no env names, no version, no error
+  detail. See [docs/health-check.md](docs/health-check.md).
 
 ### Rate Limiting
 - Magic link generation: max 5 requests per email per 15 minutes
@@ -254,7 +259,7 @@ Alerts sent to admin email via environment variable.
 - Sentry configured for frontend and server-side error tracking
 - User context included in Sentry — financial data excluded
 - Slow API responses tracked (threshold: 2 seconds)
-- Health check endpoint at `/api/health` — returns Supabase connection status and timestamp, no internal details
+- Health check endpoint at `/api/health` — gated by `x-health-token`; returns `{ status, timestamp }` only, never env or error details. Unauthorized callers see 404
 
 ---
 
@@ -333,6 +338,7 @@ SANITY_API_TOKEN=
 # App
 NEXT_PUBLIC_APP_URL=
 ADMIN_ALERT_EMAIL=
+HEALTH_CHECK_SECRET=                # Random 32+ char token — uptime monitor and CI send this as x-health-token. Generate with: openssl rand -hex 32. Must also be set as a GitHub Actions repository secret of the same name.
 
 # Marketing
 NEXT_PUBLIC_CALENDLY_URL=
@@ -349,6 +355,7 @@ SENTRY_AUTH_TOKEN=
 - `SUPABASE_SERVICE_ROLE_KEY` and `ENCRYPTION_KEY` are server-side only — never prefixed with `NEXT_PUBLIC_`
 - Separate values for development, staging, and production
 - Cloudflare Pages environment variables set per environment in the dashboard
+- `HEALTH_CHECK_SECRET` must also be configured as a GitHub Actions repository secret (Settings → Secrets and variables → Actions) so the post-deploy smoke test can call `/api/health`. Same value in CF Pages, GitHub Actions, and the uptime monitor.
 
 ---
 

@@ -1,88 +1,121 @@
-import { NextResponse } from "next/server";
-import { validateEnv } from "@/lib/env";
-import { getPlaidCircuitBreakerSnapshot } from "@/lib/plaid";
-import { getPlaidResilienceConfig, getSupabaseResilienceConfig } from "@/lib/resilience";
-import { retrySupabaseWithTimeout } from "@/lib/supabase/retry";
+/**
+ * GET /api/health — gated uptime probe
+ *
+ * Auth: requires `x-health-token` header matching HEALTH_CHECK_SECRET.
+ * Any other request — including no token, wrong token, or missing env
+ * config — returns 404 with no body. We deliberately avoid 401/403 so
+ * probes cannot confirm the endpoint exists or that the secret is the
+ * blocking factor.
+ *
+ * Rate limit: 10 requests / minute / IP at the application layer, on top
+ * of any Cloudflare rate limiting configured for the route. Excess
+ * requests get 429.
+ *
+ * Success body:
+ *   { status: "ok",       timestamp: "2026-05-17T…Z" }   200
+ *   { status: "degraded", timestamp: "2026-05-17T…Z" }   503
+ *
+ * No environment-variable status, version, database name, or error
+ * message is ever returned. Failures are logged server-side only.
+ */
+
+import { NextResponse, type NextRequest } from "next/server";
+import { timingSafeEqual } from "node:crypto";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { rateLimit } from "@/lib/rate-limit";
+
+const HEALTH_RATE_LIMIT_MAX        = 10;
+const HEALTH_RATE_LIMIT_WINDOW_MS  = 60_000;
 
 /**
- * GET /api/health
- * Returns environment, connectivity, circuit-breaker, and resilience-config status.
- * Useful for diagnosing production deployment issues.
- * Always returns 200 so Cloudflare Pages doesn't mark the deployment unhealthy.
+ * Build a fresh 404 with empty body per request. We don't cache a module-level
+ * constant because a NextResponse body is a one-shot ReadableStream — reusing
+ * one across requests leaves it in an already-consumed state.
  */
-export async function GET() {
-  const { ok: envOk, missing, warnings } = validateEnv();
+function notFound(): NextResponse {
+  return new NextResponse(null, { status: 404 });
+}
 
-  const checks: Record<string, boolean | string | null> = {
-    supabase_url:          !!process.env.NEXT_PUBLIC_SUPABASE_URL,
-    supabase_anon_key:     !!process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-    supabase_service_role: !!process.env.SUPABASE_SERVICE_ROLE_KEY,
-    encryption_key:        !!process.env.DATA_ENCRYPTION_KEY,
-    resend:                !!process.env.RESEND_API_KEY,
-    plaid:                 !!(process.env.PLAID_CLIENT_ID && process.env.PLAID_SECRET),
-    site_url:              process.env.NEXT_PUBLIC_SITE_URL ?? "(using default)",
-    sanity_project:        !!process.env.NEXT_PUBLIC_SANITY_PROJECT_ID,
-    supabase_reachable:    null,
-  };
+/**
+ * Constant-time token comparison.
+ *
+ *   • Different-length inputs return false immediately. Length leaks but
+ *     content does not — this is acceptable since the secret length is fixed.
+ *   • timingSafeEqual rejects unequal-length Buffers, so we pad to equal length.
+ *   • Reads HEALTH_CHECK_SECRET at call time so rotating it doesn't require
+ *     a redeploy of the route module.
+ */
+function tokenMatches(headerValue: string | null): boolean {
+  const expected = process.env.HEALTH_CHECK_SECRET;
+  if (!expected) return false;          // fail closed if env not configured
+  if (!headerValue) return false;
+  if (headerValue.length !== expected.length) return false;
 
-  // Supabase connectivity check — with retry + timeout for reliability
-  if (process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
-    const url    = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const apiKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  try {
+    return timingSafeEqual(Buffer.from(headerValue), Buffer.from(expected));
+  } catch {
+    return false;
+  }
+}
 
-    const result = await retrySupabaseWithTimeout(() =>
-      fetch(`${url}/rest/v1/`, {
-        headers: {
-          apikey:        apiKey,
-          Authorization: `Bearer ${apiKey}`,
-        },
-      }).then(async (res) => ({
-        data:  res.ok || res.status === 400 ? true : null,
-        error: res.ok || res.status === 400 ? null : { message: `HTTP ${res.status}` },
-      }))
-    );
+function getIp(req: NextRequest): string {
+  return (
+    req.headers.get("cf-connecting-ip") ??
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    "unknown"
+  );
+}
 
-    checks.supabase_reachable = result.error ? false : true;
+export async function GET(req: NextRequest) {
+  // ── Rate limit (defense in depth on top of Cloudflare) ─────────────────────
+  // Per-IP — the same rate-limit store used by auth endpoints. Run BEFORE
+  // token validation so a flood of invalid attempts can't burn CPU.
+  const ip = getIp(req);
+  const limit = rateLimit(`health:ip:${ip}`, HEALTH_RATE_LIMIT_MAX, HEALTH_RATE_LIMIT_WINDOW_MS);
+  if (!limit.allowed) {
+    return new NextResponse(null, {
+      status: 429,
+      headers: { "Retry-After": String(Math.ceil((limit.resetAt - Date.now()) / 1000)) },
+    });
   }
 
-  // Plaid circuit-breaker state
-  const cbSnapshot   = getPlaidCircuitBreakerSnapshot();
-  const plaidConfig  = getPlaidResilienceConfig();
-  const supabaseConf = getSupabaseResilienceConfig();
+  // ── Token gate ─────────────────────────────────────────────────────────────
+  // Missing or wrong → 404 with no body. We deliberately do not 401/403.
+  if (!tokenMatches(req.headers.get("x-health-token"))) {
+    return notFound();
+  }
 
-  return NextResponse.json(
-    {
-      ok:          envOk && checks.supabase_reachable === true,
-      env_ok:      envOk,
-      missing_vars: missing,
-      warnings,
-      checks,
-      circuit_breakers: {
-        plaid: {
-          state:                cbSnapshot.state,
-          consecutive_failures: cbSnapshot.consecutiveFailures,
-          opened_at:            cbSnapshot.openedAt,
-          threshold:            cbSnapshot.threshold,
-          reset_ms:             cbSnapshot.resetMs,
-        },
-      },
-      resilience_config: {
-        plaid: {
-          retry_max:                 plaidConfig.maxAttempts,
-          retry_base_delay_ms:       plaidConfig.baseDelayMs,
-          retry_max_delay_ms:        plaidConfig.maxDelayMs,
-          request_timeout_ms:        plaidConfig.timeoutMs,
-          circuit_breaker_threshold: plaidConfig.cbThreshold,
-          circuit_breaker_reset_ms:  plaidConfig.cbResetMs,
-        },
-        supabase: {
-          retry_max:           supabaseConf.maxAttempts,
-          retry_base_delay_ms: supabaseConf.baseDelayMs,
-          request_timeout_ms:  supabaseConf.timeoutMs,
-        },
-      },
-      timestamp: new Date().toISOString(),
-    },
-    { status: 200 }
-  );
+  // ── Supabase probe ─────────────────────────────────────────────────────────
+  // Single-row, single-column query against the dedicated health_check table.
+  // Uses the service-role admin client so RLS doesn't block the read.
+  try {
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from("health_check")
+      .select("id")
+      .eq("id", 1)
+      .single();
+
+    if (error || data?.id !== 1) {
+      // Log server-side only — never return the detail to the caller.
+      console.error("[health] supabase probe failed:", error?.message ?? "no row returned");
+      return NextResponse.json(
+        { status: "degraded", timestamp: new Date().toISOString() },
+        { status: 503 },
+      );
+    }
+
+    return NextResponse.json(
+      { status: "ok", timestamp: new Date().toISOString() },
+      { status: 200 },
+    );
+  } catch (err) {
+    // Catches missing-env exceptions from createAdminClient and any unexpected
+    // thrown error from the Supabase client. Logged server-side; body stays bare.
+    console.error("[health] probe threw:", err instanceof Error ? err.message : err);
+    return NextResponse.json(
+      { status: "degraded", timestamp: new Date().toISOString() },
+      { status: 503 },
+    );
+  }
 }

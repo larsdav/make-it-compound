@@ -86,6 +86,11 @@ const optionalSchema = z.object({
   // Background jobs (cron trigger shared secret)
   JOBS_TRIGGER_SECRET: z.string().min(32, "JOBS_TRIGGER_SECRET must be at least 32 chars.").optional(),
 
+  // Health-check shared secret. Sent as `x-health-token` by the uptime
+  // monitor and CI smoke test; requests without a matching value get 404
+  // (not 401/403) so probes can't even confirm the endpoint exists.
+  HEALTH_CHECK_SECRET: z.string().min(32, "HEALTH_CHECK_SECRET must be at least 32 chars.").optional(),
+
   // Monitoring
   SENTRY_DSN:        z.string().optional(),
   SENTRY_AUTH_TOKEN: z.string().optional(),

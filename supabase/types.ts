@@ -395,6 +395,11 @@ export type Database = {
         Insert: DataExportInsert;
         Update: Partial<Omit<DataExport, "id" | "user_id" | "requested_at">>;
       } & R;
+      health_check: {
+        Row:    { id: number };
+        Insert: { id: number };
+        Update: { id?: number };
+      } & R;
     };
     Enums: {
       user_role: UserRole;
