@@ -145,7 +145,7 @@ export default function RulesManager({ rules, categories }: { rules: Rule[]; cat
                   )}
                   <button
                     onClick={() => handleDelete(rule.id)}
-                    className="p-1.5 text-slate-300 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-900/20 transition-colors shrink-0"
+                    className="p-2 text-slate-300 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-900/20 transition-colors shrink-0 min-w-[44px] min-h-[44px] flex items-center justify-center"
                     aria-label={`Delete rule: ${rule.pattern}`}
                   >
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">

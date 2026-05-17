@@ -133,8 +133,8 @@ export default function TransactionFilters({
             <button
               type="button"
               onClick={clearDateRange}
-              className="text-xs text-slate-400 hover:text-rose-500 transition-colors px-1"
-              title="Clear date range"
+              className="text-xs text-slate-400 hover:text-rose-500 transition-colors p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg"
+              aria-label="Clear date range"
             >
               ✕
             </button>

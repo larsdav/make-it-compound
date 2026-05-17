@@ -5,10 +5,10 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
   title: "Privacy Policy",
   description:
-    "How Make It Compound collects, uses, and protects your personal information.",
+    "How Make It Compound collects, uses, and protects your personal information — including financial data in the client portal.",
 };
 
-const LAST_UPDATED = "May 13, 2026";
+const LAST_UPDATED = "May 17, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Privacy() {
@@ -41,8 +41,14 @@ export default function Privacy() {
               business helping middle-income families take control of their money and
               build lasting wealth. This Privacy Policy explains how we collect, use,
               and protect information about you when you visit{" "}
-              <a href="https://makeitcompound.com">makeitcompound.com</a> or interact
-              with our services.
+              <a href="https://makeitcompound.com">makeitcompound.com</a>, use our
+              client portal, or interact with our services.
+            </p>
+            <p>
+              This policy covers both our <strong>public marketing website</strong> and
+              our <strong>private client portal</strong> — a financial dashboard available
+              to coaching clients by invitation only. Where practices differ between the
+              two, we note that clearly.
             </p>
             <p>
               If you have questions about this policy, you can reach us at{" "}
@@ -52,7 +58,7 @@ export default function Privacy() {
             {/* 2. Information We Collect */}
             <h2>2. Information We Collect</h2>
 
-            <h3>Information you give us</h3>
+            <h3>Information you give us — public site</h3>
             <p>
               We collect information you voluntarily provide when you:
             </p>
@@ -77,6 +83,33 @@ export default function Privacy() {
               </li>
             </ul>
 
+            <h3>Information you give us — client portal</h3>
+            <p>
+              Coaching clients who access the client portal may provide and store
+              additional financial information, including:
+            </p>
+            <ul>
+              <li>
+                <strong>Account information</strong> — Bank account names, last-four
+                digits of account numbers, account type, and account balances that
+                you enter manually or that are imported via Plaid (see Section 5).
+              </li>
+              <li>
+                <strong>Transaction data</strong> — Financial transactions imported
+                via bank connection or uploaded by CSV, including merchant names,
+                amounts, and dates.
+              </li>
+              <li>
+                <strong>Budget and goal data</strong> — Monthly spending limits,
+                savings goals, debt balances, and progress toward financial targets
+                that you enter manually.
+              </li>
+              <li>
+                <strong>Profile information</strong> — Your name, household size,
+                and estimated monthly income that you provide during onboarding.
+              </li>
+            </ul>
+
             <h3>Information collected automatically</h3>
             <p>
               When you visit our site, we and our service providers may automatically
@@ -94,15 +127,18 @@ export default function Privacy() {
               <strong>Cloudflare Web Analytics</strong>. Cloudflare Web Analytics is
               privacy-friendly and does not use cookies or track individuals across
               sites. Google Analytics may use cookies — see the Cookies section below.
+              Analytics tracking is limited to the public marketing site and does not
+              apply inside the client portal.
             </p>
 
             <h3>Cookies</h3>
             <p>
               We use a small number of cookies to make the site work properly and to
               understand how visitors use it. Google Analytics sets cookies to
-              distinguish users and track sessions. You can control cookies through
-              your browser settings. Disabling cookies may affect some site
-              functionality. For a full list of cookies we use, see our{" "}
+              distinguish users and track sessions. The client portal uses cookies
+              managed by Supabase solely for authentication and session management —
+              these are strictly necessary and contain no financial data. You can
+              control cookies through your browser settings. For a full list, see our{" "}
               <Link href="/cookies">Cookie Policy</Link>.
             </p>
 
@@ -113,16 +149,110 @@ export default function Privacy() {
               <li>Deliver the Family Budget Starter Kit and other free resources you requested</li>
               <li>Send our email newsletter with financial tips and updates (ConvertKit)</li>
               <li>Respond to your questions and inquiries</li>
-              <li>Improve our website and content based on how visitors use the site</li>
-              <li>Operate and maintain our services</li>
+              <li>Operate, maintain, and improve our services</li>
+              <li>
+                <strong>Client portal only:</strong> Power your personal financial
+                dashboard — displaying account balances, transactions, budgets, goals,
+                and financial health analytics visible only to you and your coach.
+              </li>
+              <li>
+                <strong>Client portal only:</strong> Allow your coach to view and
+                annotate your financial picture to provide personalized coaching guidance.
+              </li>
             </ul>
             <p>
-              <strong>We never sell your personal data to third parties.</strong> We
-              do not share your information with advertisers or data brokers.
+              <strong>We never sell your personal data — including financial data — to third parties.</strong>{" "}
+              We do not share your information with advertisers or data brokers.
             </p>
 
-            {/* 4. Email Marketing */}
-            <h2>4. Email Marketing</h2>
+            {/* 4. How We Store and Protect Your Data */}
+            <h2>4. How We Store and Protect Your Data</h2>
+            <p>
+              All client portal data — including account information, transactions,
+              budgets, and goals — is stored in <strong>Supabase</strong>, a
+              managed database platform hosted on AWS infrastructure in the United
+              States. Supabase provides:
+            </p>
+            <ul>
+              <li>Encryption of data at rest (AES-256) and in transit (TLS 1.2+)</li>
+              <li>Row-level security policies that ensure each user can only access their own data</li>
+              <li>Regular automated backups</li>
+              <li>SOC 2 Type II compliance</li>
+            </ul>
+            <p>
+              Bank account numbers are <strong>never stored in full</strong>. Where
+              account masking digits (last four) are stored, they are encrypted at the
+              application level before being written to the database.
+            </p>
+            <p>
+              Access to your financial data inside the portal is limited to:
+            </p>
+            <ul>
+              <li>You, when you are logged in</li>
+              <li>Your assigned coach, who has limited administrative access for coaching purposes only</li>
+              <li>Supabase infrastructure personnel, subject to their own strict access controls and privacy commitments</li>
+            </ul>
+
+            {/* 5. Plaid and Bank Connections */}
+            <h2>5. Plaid and Bank Connections</h2>
+            <p>
+              When you choose to connect a bank account to the client portal, we use{" "}
+              <strong>Plaid Technologies, Inc.</strong> to facilitate that connection.
+              Plaid is a trusted financial data network used by thousands of financial
+              applications.
+            </p>
+            <p>
+              <strong>How it works:</strong> When you initiate a bank connection, a
+              secure Plaid window opens in your browser. You log in to your bank
+              directly through Plaid — your bank credentials are entered into Plaid&apos;s
+              interface, never sent to or stored by Make It Compound. Plaid then
+              provides us with a secure access token that allows us to retrieve account
+              balances and transactions on your behalf.
+            </p>
+            <p>
+              <strong>What Plaid shares with us:</strong>
+            </p>
+            <ul>
+              <li>Account names and last-four digits of account numbers</li>
+              <li>Account balances (current and available)</li>
+              <li>Transaction history (merchant name, amount, date, category)</li>
+              <li>Account type and institution name</li>
+            </ul>
+            <p>
+              <strong>What Plaid does not share with us:</strong> Your full account
+              numbers, routing numbers, Social Security number, or bank login credentials.
+              We never see or store your bank username or password.
+            </p>
+            <p>
+              Your use of Plaid is also governed by the{" "}
+              <a
+                href="https://plaid.com/legal/#end-user-privacy-policy"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Plaid Privacy Policy
+              </a>
+              . You can disconnect your bank accounts at any time from the Accounts
+              page in the portal, which revokes our access token and stops further
+              data retrieval. You can also manage app connections directly through{" "}
+              <a
+                href="https://my.plaid.com"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Plaid&apos;s consumer portal
+              </a>
+              .
+            </p>
+            <p>
+              Plaid access tokens are stored encrypted in our database. We use Plaid
+              solely to retrieve your financial data for display in your coaching
+              portal — we do not use it for credit decisions, marketing profiling, or
+              any purpose other than powering your personal financial dashboard.
+            </p>
+
+            {/* 6. Email Marketing */}
+            <h2>6. Email Marketing</h2>
             <p>
               Our email newsletter is powered by{" "}
               <strong>ConvertKit</strong> (Kit). When you subscribe, your name and
@@ -132,94 +262,79 @@ export default function Privacy() {
             <p>
               You can <strong>unsubscribe at any time</strong> by clicking the
               unsubscribe link at the bottom of any email we send. We will never send
-              you emails you did not opt in to receive.
-            </p>
-            <p>
-              For more information on how ConvertKit handles your data, see the{" "}
-              <a
-                href="https://kit.com/privacy"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                ConvertKit Privacy Policy
-              </a>
-              .
+              you emails you did not opt in to receive. Client portal users receive
+              system notifications only (e.g., magic link sign-in emails) — they are
+              not added to marketing lists without separate opt-in.
             </p>
 
-            {/* 5. Third-Party Services */}
-            <h2>5. Third-Party Services</h2>
+            {/* 7. Third-Party Services */}
+            <h2>7. Third-Party Services</h2>
             <p>
               We use the following third-party services to operate Make It Compound.
-              Each service collects and processes data according to its own privacy
-              policy.
+              Each service collects and processes data according to its own privacy policy.
             </p>
             <ul>
               <li>
+                <strong>Supabase</strong> — Database, authentication, and storage for
+                the client portal.{" "}
+                <a href="https://supabase.com/privacy" target="_blank" rel="noopener noreferrer">
+                  Supabase Privacy Policy
+                </a>
+              </li>
+              <li>
+                <strong>Plaid</strong> — Bank account connection and transaction data
+                retrieval (client portal only).{" "}
+                <a href="https://plaid.com/legal/#end-user-privacy-policy" target="_blank" rel="noopener noreferrer">
+                  Plaid Privacy Policy
+                </a>
+              </li>
+              <li>
                 <strong>Google Analytics</strong> — Site analytics and traffic
-                measurement.{" "}
-                <a
-                  href="https://policies.google.com/privacy"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
+                measurement (marketing site only).{" "}
+                <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">
                   Google Privacy Policy
                 </a>
               </li>
               <li>
-                <strong>Cloudflare</strong> — Website hosting and privacy-friendly
-                analytics.{" "}
-                <a
-                  href="https://www.cloudflare.com/privacypolicy/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
+                <strong>Cloudflare</strong> — Website hosting and privacy-friendly analytics.{" "}
+                <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">
                   Cloudflare Privacy Policy
                 </a>
               </li>
               <li>
-                <strong>ConvertKit (Kit)</strong> — Email marketing and list
-                management.{" "}
-                <a
-                  href="https://kit.com/privacy"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
+                <strong>ConvertKit (Kit)</strong> — Email marketing and list management.{" "}
+                <a href="https://kit.com/privacy" target="_blank" rel="noopener noreferrer">
                   ConvertKit Privacy Policy
                 </a>
               </li>
               <li>
                 <strong>Calendly</strong> — Appointment booking for coaching calls.{" "}
-                <a
-                  href="https://calendly.com/privacy"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
+                <a href="https://calendly.com/privacy" target="_blank" rel="noopener noreferrer">
                   Calendly Privacy Policy
                 </a>
               </li>
               <li>
                 <strong>Teachable</strong> — Online course hosting and delivery.{" "}
-                <a
-                  href="https://teachable.com/privacy-policy"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
+                <a href="https://teachable.com/privacy-policy" target="_blank" rel="noopener noreferrer">
                   Teachable Privacy Policy
                 </a>
               </li>
             </ul>
-            <p>
-              We are not responsible for the privacy practices of these third-party
-              services. We encourage you to review their policies directly.
-            </p>
 
-            {/* 6. Data Retention */}
-            <h2>6. Data Retention</h2>
+            {/* 8. Data Retention */}
+            <h2>8. Data Retention</h2>
             <p>
               We retain your personal information for as long as necessary to provide
               our services or as required by law.
             </p>
             <ul>
+              <li>
+                <strong>Client portal data</strong> — Your financial data (accounts,
+                transactions, budgets, goals) is retained for the duration of your
+                active coaching relationship. When your portal access is removed or
+                you request deletion, your data is deleted from our database. Supabase
+                backups are purged on a rolling schedule (typically 30 days).
+              </li>
               <li>
                 <strong>Email subscribers</strong> — We keep your email address and
                 name until you unsubscribe or request deletion.
@@ -235,8 +350,8 @@ export default function Privacy() {
               </li>
             </ul>
 
-            {/* 7. Your Rights */}
-            <h2>7. Your Rights</h2>
+            {/* 9. Your Rights and Data Deletion */}
+            <h2>9. Your Rights and Data Deletion</h2>
             <p>
               Depending on your location, you may have the right to:
             </p>
@@ -248,13 +363,21 @@ export default function Privacy() {
               <li>Lodge a complaint with a data protection authority</li>
             </ul>
             <p>
-              To make any of these requests, email us at{" "}
+              <strong>To request deletion of your portal data:</strong> Email us at{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> with the subject
+              line &ldquo;Data Deletion Request&rdquo; and the email address associated
+              with your account. We will delete your account, financial data, and
+              revoke any Plaid connections within <strong>30 days</strong> and confirm
+              when complete.
+            </p>
+            <p>
+              To make any other privacy request, email us at{" "}
               <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>. We will
               respond within a reasonable timeframe.
             </p>
 
-            {/* 8. Children's Privacy */}
-            <h2>8. Children&apos;s Privacy</h2>
+            {/* 10. Children's Privacy */}
+            <h2>10. Children&apos;s Privacy</h2>
             <p>
               Make It Compound is not directed at children under the age of 13. We do
               not knowingly collect personal information from children. If you believe
@@ -262,18 +385,19 @@ export default function Privacy() {
               contact us immediately and we will take steps to delete that information.
             </p>
 
-            {/* 9. Changes to This Policy */}
-            <h2>9. Changes to This Policy</h2>
+            {/* 11. Changes */}
+            <h2>11. Changes to This Policy</h2>
             <p>
               We may update this Privacy Policy from time to time to reflect changes
               in our practices or applicable law. When we do, we will revise the
-              &ldquo;Last updated&rdquo; date at the top of this page. We encourage
-              you to review this page periodically. Continued use of the site after
-              any changes constitutes your acceptance of the updated policy.
+              &ldquo;Last updated&rdquo; date at the top of this page. For material
+              changes affecting client portal users, we will notify you by email.
+              Continued use of the site or portal after any changes constitutes your
+              acceptance of the updated policy.
             </p>
 
-            {/* 10. Contact */}
-            <h2>10. Contact Us</h2>
+            {/* 12. Contact */}
+            <h2>12. Contact Us</h2>
             <p>
               If you have questions, concerns, or requests related to this Privacy
               Policy or how we handle your data, please contact us:
@@ -297,11 +421,11 @@ export default function Privacy() {
             ← Back to Make It Compound
           </Link>
           <div className="flex gap-5">
+            <Link href="/terms" className="hover:text-brand-green transition-colors">
+              Terms
+            </Link>
             <Link href="/contact" className="hover:text-brand-green transition-colors">
               Contact
-            </Link>
-            <Link href="/blog" className="hover:text-brand-green transition-colors">
-              Blog
             </Link>
             <Link href="/book" className="hover:text-brand-green transition-colors">
               Book a Call

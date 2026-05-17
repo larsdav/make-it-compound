@@ -281,7 +281,7 @@ export default async function AppDashboard() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-6 lg:px-8 py-8 space-y-6">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
       {/* ── Net worth hero ── */}
       <div className="bg-brand-green rounded-2xl px-8 py-8 text-white">

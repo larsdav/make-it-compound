@@ -619,7 +619,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       <button
                         onClick={() => { setEditGoalId(g.id); setShowAddGoal(false); setEditGoalErrors(BLANK_GOAL_ERRORS); }}
                         disabled={deletingGoalId === g.id}
-                        className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors ml-1 disabled:opacity-30"
+                        className="p-2 text-slate-300 dark:text-slate-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors ml-1 disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                         aria-label={`Edit goal ${g.name}`}
                       >
                         <EditIcon />
@@ -627,7 +627,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       <button
                         onClick={() => handleDeleteGoal(g.id, g.name)}
                         disabled={deletingGoalId === g.id}
-                        className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30"
+                        className="p-2 text-slate-300 dark:text-slate-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                         aria-label={`Delete goal ${g.name}`}
                       >
                         {deletingGoalId === g.id
@@ -776,7 +776,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       <button
                         onClick={() => { setEditDebtId(d.id); setShowAddDebt(false); setEditDebtErrors(BLANK_DEBT_ERRORS); }}
                         disabled={deletingDebtId === d.id}
-                        className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30"
+                        className="p-2 text-slate-300 dark:text-slate-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                         aria-label={`Edit debt ${d.name}`}
                       >
                         <EditIcon />
@@ -784,7 +784,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       <button
                         onClick={() => handleDeleteDebt(d.id, d.name)}
                         disabled={deletingDebtId === d.id}
-                        className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30"
+                        className="p-2 text-slate-300 dark:text-slate-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                         aria-label={`Delete debt ${d.name}`}
                       >
                         {deletingDebtId === d.id

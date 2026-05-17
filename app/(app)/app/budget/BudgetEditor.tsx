@@ -251,7 +251,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                         <span className="text-slate-500 dark:text-slate-400 text-sm">{fmt(b.amount_cents)}</span>
                       )}
                       {editMode && (
-                        <button onClick={() => handleDelete(b.id)} className="p-1 text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors rounded" aria-label={`Remove ${b.categories?.name ?? "income category"} from budget`}>
+                        <button onClick={() => handleDelete(b.id)} className="p-2 text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors rounded min-w-[36px] min-h-[36px] flex items-center justify-center" aria-label={`Remove ${b.categories?.name ?? "income category"} from budget`}>
                           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                           </svg>
@@ -456,7 +456,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                               {b.rollover ? "Rollover" : ""}
                             </button>
                             </Tooltip>
-                            <button onClick={() => handleDelete(b.id)} className="p-1 text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors rounded" title="Remove" aria-label={`Remove ${b.categories?.name ?? "category"} from budget`}>
+                            <button onClick={() => handleDelete(b.id)} className="p-2 text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors rounded min-w-[36px] min-h-[36px] flex items-center justify-center" title="Remove" aria-label={`Remove ${b.categories?.name ?? "category"} from budget`}>
                               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                               </svg>

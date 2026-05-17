@@ -63,7 +63,7 @@ function InviteRow({ inv }: { inv: Invite }) {
               ) : null}
             </p>
           )}
-          <p className="text-sm text-slate-500 dark:text-slate-400">{inv.email}</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400 truncate max-w-[200px]">{inv.email}</p>
         </td>
         <td className="px-6 py-4">
           <span className={`inline-block text-xs font-semibold px-2.5 py-1 rounded-full ${status.cls}`}>
@@ -120,19 +120,21 @@ export default function InviteTable({ invites }: { invites: Invite[] }) {
   }
 
   return (
-    <table className="w-full text-sm">
-      <thead className="bg-stone-50 dark:bg-gray-800 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-        <tr>
-          <th className="text-left px-6 py-3">Client</th>
-          <th className="text-left px-6 py-3">Status</th>
-          <th className="text-left px-6 py-3">Sent</th>
-          <th className="text-left px-6 py-3">Expires</th>
-          <th className="text-left px-6 py-3"></th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-stone-100 dark:divide-gray-800">
-        {invites.map((inv) => <InviteRow key={inv.id} inv={inv} />)}
-      </tbody>
-    </table>
+    <div className="overflow-x-auto">
+      <table className="w-full text-sm min-w-[540px]">
+        <thead className="bg-stone-50 dark:bg-gray-800 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+          <tr>
+            <th className="text-left px-6 py-3">Client</th>
+            <th className="text-left px-6 py-3">Status</th>
+            <th className="text-left px-6 py-3">Sent</th>
+            <th className="text-left px-6 py-3">Expires</th>
+            <th className="text-left px-6 py-3"></th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-stone-100 dark:divide-gray-800">
+          {invites.map((inv) => <InviteRow key={inv.id} inv={inv} />)}
+        </tbody>
+      </table>
+    </div>
   );
 }

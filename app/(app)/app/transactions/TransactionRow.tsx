@@ -259,44 +259,49 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
               </div>
 
               {splits.map((s, i) => (
-                <div key={i} className="grid grid-cols-[1fr_auto_1fr_auto] gap-2 items-center">
-                  <select
-                    value={s.category_id ?? ""}
-                    onChange={e => updateSplit(i, "category_id", e.target.value)}
-                    className="px-2 py-1.5 border border-stone-200 dark:border-gray-600 rounded-lg text-xs bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-green"
-                  >
-                    <option value="">Uncategorized</option>
-                    {allCategories.map(c => (
-                      <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
-                    ))}
-                  </select>
-                  <div className="relative w-24">
-                    <span className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 text-xs">$</span>
-                    <input
-                      type="number" min="0" step="0.01"
-                      value={s.amount}
-                      onChange={e => updateSplit(i, "amount", e.target.value)}
-                      className="w-full pl-5 pr-2 py-1.5 border border-stone-200 dark:border-gray-600 rounded-lg text-xs text-right text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-1 focus:ring-brand-green"
-                    />
+                <div key={i} className="space-y-1.5 sm:space-y-0 sm:grid sm:grid-cols-[1fr_auto_1fr_auto] sm:gap-2 sm:items-center">
+                  <div className="flex gap-2 sm:contents">
+                    <select
+                      value={s.category_id ?? ""}
+                      onChange={e => updateSplit(i, "category_id", e.target.value)}
+                      className="flex-1 min-w-0 px-2 py-2 border border-stone-200 dark:border-gray-600 rounded-lg text-xs bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-green"
+                    >
+                      <option value="">Uncategorized</option>
+                      {allCategories.map(c => (
+                        <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
+                      ))}
+                    </select>
+                    <div className="relative w-24 shrink-0">
+                      <span className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 text-xs">$</span>
+                      <input
+                        type="number" min="0" step="0.01"
+                        value={s.amount}
+                        onChange={e => updateSplit(i, "amount", e.target.value)}
+                        className="w-full pl-5 pr-2 py-2 border border-stone-200 dark:border-gray-600 rounded-lg text-xs text-right text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-1 focus:ring-brand-green"
+                      />
+                    </div>
                   </div>
-                  <input
-                    type="text"
-                    value={s.note}
-                    onChange={e => updateSplit(i, "note", e.target.value)}
-                    placeholder="Note (optional)"
-                    maxLength={200}
-                    className="px-2 py-1.5 border border-stone-200 dark:border-gray-600 rounded-lg text-xs text-brand-black dark:text-white dark:bg-gray-800 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-brand-green"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removeSplitRow(i)}
-                    disabled={splits.length <= 2}
-                    className="p-1 text-slate-300 dark:text-slate-600 hover:text-rose-500 disabled:opacity-30 transition-colors"
-                  >
-                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                  </button>
+                  <div className="flex gap-2 sm:contents">
+                    <input
+                      type="text"
+                      value={s.note}
+                      onChange={e => updateSplit(i, "note", e.target.value)}
+                      placeholder="Note (optional)"
+                      maxLength={200}
+                      className="flex-1 min-w-0 px-2 py-2 border border-stone-200 dark:border-gray-600 rounded-lg text-xs text-brand-black dark:text-white dark:bg-gray-800 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-1 focus:ring-brand-green"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeSplitRow(i)}
+                      disabled={splits.length <= 2}
+                      aria-label={`Remove split ${i + 1}`}
+                      className="p-2 text-slate-300 dark:text-slate-600 hover:text-rose-500 disabled:opacity-30 transition-colors shrink-0"
+                    >
+                      <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  </div>
                 </div>
               ))}
 

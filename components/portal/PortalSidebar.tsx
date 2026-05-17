@@ -145,7 +145,7 @@ export default function PortalSidebar({
             <Link
               key={label}
               href={href}
-              className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+              className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium transition-colors ${
                 active ? "text-brand-green" : "text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
               }`}
               aria-current={active ? "page" : undefined}
@@ -161,7 +161,7 @@ export default function PortalSidebar({
           onClick={() => setMobileOpen(true)}
           aria-haspopup="dialog"
           aria-expanded={mobileOpen}
-          className="flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+          className="flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
         >
           <span aria-hidden="true"><HamburgerIcon /></span>
           More
@@ -186,7 +186,7 @@ export default function PortalSidebar({
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
-          className="p-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors"
+          className="p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
           aria-label="Open menu"
         >
           <HamburgerIcon />
@@ -231,7 +231,7 @@ export default function PortalSidebar({
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
-            className="p-1.5 rounded-lg text-slate-400 dark:text-slate-500 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors"
+            className="p-2 rounded-lg text-slate-400 dark:text-slate-500 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
             aria-label="Close menu"
           >
             <XIcon />

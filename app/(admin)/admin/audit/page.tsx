@@ -42,28 +42,30 @@ export default async function AuditLogPage() {
         {!rows || rows.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-500">No entries yet.</div>
         ) : (
-          <table className="w-full text-sm">
-            <thead className="bg-stone-50 dark:bg-gray-800 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-              <tr>
-                <th className="text-left px-6 py-3">When</th>
-                <th className="text-left px-6 py-3">Action</th>
-                <th className="text-left px-6 py-3">Metadata</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-stone-100 dark:divide-gray-800">
-              {rows.map((r) => (
-                <tr key={r.id}>
-                  <td className="px-6 py-3 text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                    {new Date(r.created_at).toLocaleString()}
-                  </td>
-                  <td className="px-6 py-3 font-medium text-brand-black dark:text-white">{r.action}</td>
-                  <td className="px-6 py-3 text-slate-500 dark:text-slate-400 font-mono text-xs">
-                    {JSON.stringify(r.metadata)}
-                  </td>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm min-w-[500px]">
+              <thead className="bg-stone-50 dark:bg-gray-800 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                <tr>
+                  <th className="text-left px-6 py-3 whitespace-nowrap">When</th>
+                  <th className="text-left px-6 py-3">Action</th>
+                  <th className="text-left px-6 py-3">Metadata</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-stone-100 dark:divide-gray-800">
+                {rows.map((r) => (
+                  <tr key={r.id}>
+                    <td className="px-6 py-3 text-slate-500 dark:text-slate-400 whitespace-nowrap text-xs">
+                      {new Date(r.created_at).toLocaleString()}
+                    </td>
+                    <td className="px-6 py-3 font-medium text-brand-black dark:text-white">{r.action}</td>
+                    <td className="px-6 py-3 text-slate-500 dark:text-slate-400 font-mono text-xs max-w-[240px] truncate">
+                      {JSON.stringify(r.metadata)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

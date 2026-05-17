@@ -35,6 +35,18 @@ export default async function SignInPage({
           </a>
           .
         </p>
+
+        <p className="text-xs text-slate-400 mt-4 text-center leading-relaxed">
+          By signing in you agree to our{" "}
+          <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors">
+            Terms &amp; Conditions
+          </a>{" "}
+          and{" "}
+          <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors">
+            Privacy Policy
+          </a>
+          .
+        </p>
       </div>
     </div>
   );

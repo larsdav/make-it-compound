@@ -292,6 +292,8 @@ export default function AccountsManager({ accounts: initialAccounts }: { account
     groups[key].push(a);
   }
 
+  const hasPlaidAccounts = accounts.some(a => !a.is_manual);
+
   return (
     <div className="space-y-4">
       {serverError && (
@@ -315,6 +317,9 @@ export default function AccountsManager({ accounts: initialAccounts }: { account
           </button>
         </div>
       )}
+
+      {/* Plaid explainer — shown when Plaid-linked accounts are present */}
+      {hasPlaidAccounts && <PlaidInfoCard />}
 
       {Object.entries(groups).map(([institution, accts]) => {
         const groupBalance = accts.reduce((s, a) =>
@@ -377,7 +382,7 @@ export default function AccountsManager({ accounts: initialAccounts }: { account
                           <button
                             onClick={() => { setEditId(a.id); setEditFieldErrors({ name: null, mask: null, current_balance: null, available_balance: null }); }}
                             disabled={deletingId === a.id}
-                            className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30"
+                            className="p-2 text-slate-400 dark:text-slate-500 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                             aria-label={`Edit ${a.name}`}
                           >
                             <EditIcon />
@@ -385,7 +390,7 @@ export default function AccountsManager({ accounts: initialAccounts }: { account
                           <button
                             onClick={() => handleDelete(a.id, a.name)}
                             disabled={deletingId === a.id}
-                            className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30"
+                            className="p-2 text-slate-400 dark:text-slate-500 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                             aria-label={`Delete ${a.name}`}
                           >
                             {deletingId === a.id
@@ -424,6 +429,51 @@ export default function AccountsManager({ accounts: initialAccounts }: { account
           <span className="text-lg leading-none" aria-hidden="true">+</span> Add account
         </button>
       )}
+    </div>
+  );
+}
+
+function PlaidInfoCard() {
+  return (
+    <div className="bg-blue-50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800/40 rounded-2xl px-5 py-4">
+      <div className="flex items-start gap-3">
+        <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center shrink-0 mt-0.5">
+          <svg className="w-4 h-4 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
+          </svg>
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-semibold text-blue-800 dark:text-blue-300 mb-1">
+            Your accounts are connected via Plaid
+          </p>
+          <p className="text-xs text-blue-700 dark:text-blue-400 leading-relaxed">
+            <strong>Plaid</strong> is a secure financial data service trusted by thousands of
+            apps — including Venmo, Acorns, and Robinhood. It connects your bank to this
+            portal so your balances and transactions stay up to date automatically.
+          </p>
+          <div className="mt-3 space-y-1.5 text-xs text-blue-700 dark:text-blue-400">
+            <div className="flex items-start gap-2">
+              <span className="text-blue-500 mt-0.5 shrink-0" aria-hidden="true">✓</span>
+              <span>Your bank login credentials are entered directly on Plaid&apos;s secure site — never seen or stored by Make It Compound.</span>
+            </div>
+            <div className="flex items-start gap-2">
+              <span className="text-blue-500 mt-0.5 shrink-0" aria-hidden="true">✓</span>
+              <span>We only receive account names, last-4 digits, balances, and transactions — never full account numbers.</span>
+            </div>
+            <div className="flex items-start gap-2">
+              <span className="text-blue-500 mt-0.5 shrink-0" aria-hidden="true">✓</span>
+              <span>You can disconnect any account at any time — your coach can remove it, or you can manage connections at{" "}
+                <a href="https://my.plaid.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-blue-600 dark:hover:text-blue-300">my.plaid.com</a>.
+              </span>
+            </div>
+          </div>
+          <p className="mt-3 text-xs text-blue-600 dark:text-blue-500">
+            <a href="/privacy#plaid-and-bank-connections" target="_blank" rel="noopener noreferrer" className="underline hover:text-blue-800 dark:hover:text-blue-300">
+              Read our full data privacy policy →
+            </a>
+          </p>
+        </div>
+      </div>
     </div>
   );
 }

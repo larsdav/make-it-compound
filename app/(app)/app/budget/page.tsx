@@ -107,7 +107,7 @@ export default async function BudgetPage({
   });
 
   return (
-    <div className="max-w-4xl mx-auto px-6 lg:px-8 py-8 space-y-6">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Budget</p>
@@ -117,15 +117,15 @@ export default async function BudgetPage({
       </div>
 
       {/* Summary cards */}
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-3 gap-3">
         {[
           { label: "Budgeted",  value: totalBudgeted, color: "text-brand-black dark:text-white" },
           { label: "Spent",     value: totalSpent,    color: totalSpent > totalBudgeted ? "text-rose-600" : "text-brand-black dark:text-white" },
           { label: "Remaining", value: remaining,     color: remaining >= 0 ? "text-brand-green" : "text-rose-600" },
         ].map(({ label, value, color }) => (
-          <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-5 py-4">
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-1">{label}</p>
-            <p className={`text-xl font-bold ${color}`}>{fmt(Math.abs(value))}</p>
+          <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-3 py-3 sm:px-5 sm:py-4">
+            <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 mb-0.5 sm:mb-1">{label}</p>
+            <p className={`text-base sm:text-xl font-bold truncate ${color}`}>{fmt(Math.abs(value))}</p>
           </div>
         ))}
       </div>

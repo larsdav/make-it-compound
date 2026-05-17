@@ -18,7 +18,7 @@ export default async function CategoriesPage() {
     .order("sort_order");
 
   return (
-    <div className="max-w-2xl mx-auto px-6 lg:px-8 py-8 space-y-6">
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
         <h1 className="text-2xl font-bold text-brand-black dark:text-white">Categories</h1>

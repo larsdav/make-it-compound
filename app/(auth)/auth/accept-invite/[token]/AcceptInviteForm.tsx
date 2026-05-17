@@ -15,12 +15,16 @@ export default function AcceptInviteForm({
 }) {
   const [status, setStatus] = useState<Status>("idle");
   const [errorMsg, setErrorMsg] = useState("");
+  const [tosAccepted, setTosAccepted] = useState(false);
+  const [tosError, setTosError] = useState(false);
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const [captchaToken, setCaptchaToken] = useState<string | null>(siteKey ? null : "dev");
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!captchaToken) return;
+    if (!tosAccepted) { setTosError(true); return; }
+    setTosError(false);
     setStatus("loading");
     setErrorMsg("");
 
@@ -88,6 +92,35 @@ export default function AcceptInviteForm({
             options={{ theme: "light" }}
           />
         )}
+        <div className="space-y-1">
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={tosAccepted}
+              onChange={e => { setTosAccepted(e.target.checked); setTosError(false); }}
+              className="mt-0.5 w-4 h-4 rounded border-stone-300 text-brand-green focus:ring-brand-green shrink-0"
+              aria-describedby={tosError ? "tos-error" : undefined}
+              aria-invalid={tosError}
+            />
+            <span className="text-xs text-slate-600 leading-relaxed">
+              I agree to the{" "}
+              <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+                Terms &amp; Conditions
+              </a>{" "}
+              and{" "}
+              <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+                Privacy Policy
+              </a>
+              , including the use of Plaid to connect bank accounts and storage of my financial data.
+            </span>
+          </label>
+          {tosError && (
+            <p id="tos-error" className="text-xs text-rose-600 pl-7" role="alert">
+              You must accept the Terms &amp; Conditions to continue.
+            </p>
+          )}
+        </div>
+
         <button
           type="submit"
           disabled={status === "loading" || !captchaToken}

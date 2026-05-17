@@ -171,7 +171,7 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
           <h2 id="csv-dialog-title" className="text-base font-bold text-brand-black dark:text-white">
             {step === "upload" ? "Import transactions from CSV" : `Review ${rows.length} transactions`}
           </h2>
-          <button onClick={() => { setOpen(false); setStep("upload"); triggerRef.current?.focus(); }} aria-label="Close import dialog" className="p-1.5 rounded-lg text-slate-400 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors">
+          <button onClick={() => { setOpen(false); setStep("upload"); triggerRef.current?.focus(); }} aria-label="Close import dialog" className="p-2 rounded-lg text-slate-400 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center">
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
@@ -202,10 +202,10 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
                     { label: "Description/Merchant column", value: nameCol, set: setNameCol },
                     { label: "Amount column", value: amountCol, set: setAmountCol },
                   ].map(({ label, value, set }) => (
-                    <div key={label} className="flex items-center gap-3">
-                      <label className="text-sm text-slate-600 dark:text-slate-300 w-52 shrink-0">{label}</label>
+                    <div key={label} className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3">
+                      <label className="text-sm text-slate-600 dark:text-slate-300 sm:w-52 sm:shrink-0">{label}</label>
                       <select value={value} onChange={e => set(e.target.value)}
-                        className="flex-1 px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green">
+                        className="w-full sm:flex-1 px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green">
                         <option value="">Select…</option>
                         {headers.map(h => <option key={h} value={h}>{h}</option>)}
                       </select>

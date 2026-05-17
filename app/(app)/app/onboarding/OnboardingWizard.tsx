@@ -28,6 +28,8 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
   const [saving, setSaving] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({ full_name: null, household_size: null, monthly_income: null });
+  const [tosAccepted, setTosAccepted] = useState(false);
+  const [tosError, setTosError] = useState(false);
 
   const [fullName, setFullName] = useState(profile?.full_name ?? "");
   const [householdSize, setHouseholdSize] = useState(
@@ -77,18 +79,55 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
       </div>
 
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-8">
-        {/* Step 0: Welcome */}
+        {/* Step 0: Welcome + ToS */}
         {step === 0 && (
-          <div className="text-center space-y-4">
-            <div className="text-5xl mb-2" aria-hidden="true">👋</div>
-            <h1 className="text-2xl font-bold text-brand-black dark:text-white">Welcome to Make It Compound!</h1>
-            <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
-              Let&apos;s get your financial dashboard set up. It only takes a few minutes.
-            </p>
-            <p className="text-xs text-slate-400 dark:text-slate-500">Signed in as {email}</p>
+          <div className="space-y-5">
+            <div className="text-center">
+              <div className="text-5xl mb-2" aria-hidden="true">👋</div>
+              <h1 className="text-2xl font-bold text-brand-black dark:text-white">Welcome to Make It Compound!</h1>
+              <p className="text-slate-500 dark:text-slate-400 leading-relaxed mt-2">
+                Let&apos;s get your financial dashboard set up. It only takes a few minutes.
+              </p>
+              <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">Signed in as {email}</p>
+            </div>
+
+            {/* Terms acceptance */}
+            <div className="bg-stone-50 dark:bg-gray-800 rounded-xl p-4 border border-stone-200 dark:border-gray-700 space-y-3">
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Before we begin</p>
+              <label className="flex items-start gap-3 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={tosAccepted}
+                  onChange={e => { setTosAccepted(e.target.checked); setTosError(false); }}
+                  className="mt-0.5 w-4 h-4 rounded border-stone-300 text-brand-green focus:ring-brand-green shrink-0"
+                  aria-describedby={tosError ? "ob-tos-error" : undefined}
+                  aria-invalid={tosError}
+                />
+                <span className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  I agree to the{" "}
+                  <Link href="/terms" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+                    Terms &amp; Conditions
+                  </Link>{" "}
+                  and{" "}
+                  <Link href="/privacy" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+                    Privacy Policy
+                  </Link>
+                  , including storage of financial data and use of Plaid for optional bank connections.
+                </span>
+              </label>
+              {tosError && (
+                <p id="ob-tos-error" className="text-xs text-rose-600 pl-7" role="alert">
+                  Please accept the Terms &amp; Conditions to continue.
+                </p>
+              )}
+            </div>
+
             <button
-              onClick={() => setStep(1)}
-              className="mt-4 w-full py-3 bg-brand-green text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors"
+              onClick={() => {
+                if (!tosAccepted) { setTosError(true); return; }
+                setStep(1);
+              }}
+              className="w-full py-3 bg-brand-green text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors"
             >
               Let&apos;s go →
             </button>
@@ -200,8 +239,19 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
                 <p className="text-sm font-medium text-emerald-700 dark:text-emerald-400">Accounts already added!</p>
               </div>
             ) : (
-              <div className="p-4 bg-stone-50 dark:bg-gray-800 rounded-xl border border-stone-200 dark:border-gray-700 text-sm text-slate-500 dark:text-slate-400">
-                You can add your accounts manually from the Accounts page. Bank linking via Plaid is coming soon.
+              <div className="space-y-3">
+                <div className="p-4 bg-stone-50 dark:bg-gray-800 rounded-xl border border-stone-200 dark:border-gray-700 text-sm text-slate-500 dark:text-slate-400">
+                  Add your checking, savings, credit cards, and loans to see your full financial picture. You can enter them manually now, or your coach may connect them via Plaid.
+                </div>
+                <div className="p-4 bg-blue-50 dark:bg-blue-950/20 rounded-xl border border-blue-200 dark:border-blue-800/40">
+                  <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 mb-1.5">What is Plaid?</p>
+                  <p className="text-xs text-blue-700 dark:text-blue-400 leading-relaxed">
+                    Plaid is a secure service that connects bank accounts to financial apps — used by Venmo, Robinhood, and thousands of others. If your coach links your bank via Plaid, your credentials go directly to Plaid (never to us), and we only receive balances and transactions. You can disconnect at any time.
+                  </p>
+                  <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 dark:text-blue-500 underline hover:text-blue-800 dark:hover:text-blue-300 mt-1.5 inline-block">
+                    See our Privacy Policy →
+                  </a>
+                </div>
               </div>
             )}
 
