@@ -115,14 +115,50 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  if (isAdminRoute) {
+  // Bundle role + onboarding + deletion checks into one profile query.
+  // Skipped for the onboarding page itself (else infinite redirect) and the
+  // deletion-scheduled page (so users can reach the cancel flow).
+  const isOnboardingRoute        = pathname.startsWith("/app/onboarding");
+  const isDeletionScheduledRoute = pathname.startsWith("/auth/deletion-scheduled");
+  const needsProfileCheck = isAppRoute || isAdminRoute;
+
+  if (needsProfileCheck) {
     const { data: profile } = await supabase
       .from("profiles")
-      .select("role")
+      .select("role, onboarding_completed_at, deletion_scheduled_at")
       .eq("id", user.id)
       .single();
 
-    if (profile?.role !== "admin") {
+    // ── Scheduled-deletion gate ─────────────────────────────────────────────
+    // Account is in the 7-day grace window — pull them to the cancel page so
+    // they can either cancel or sign out. Sessions were already revoked at
+    // schedule time, but a fresh sign-in would land here.
+    if (
+      profile?.deletion_scheduled_at &&
+      new Date(profile.deletion_scheduled_at).getTime() > Date.now() &&
+      !isDeletionScheduledRoute
+    ) {
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = "/auth/deletion-scheduled";
+      redirectUrl.search   = "";
+      return NextResponse.redirect(redirectUrl);
+    }
+
+    // ── Onboarding gate ─────────────────────────────────────────────────────
+    // Block direct-URL access to portal pages until the wizard is complete.
+    if (
+      isAppRoute &&
+      !profile?.onboarding_completed_at &&
+      !isOnboardingRoute
+    ) {
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = "/app/onboarding";
+      redirectUrl.search   = "";
+      return NextResponse.redirect(redirectUrl);
+    }
+
+    // ── Admin gate ──────────────────────────────────────────────────────────
+    if (isAdminRoute && profile?.role !== "admin") {
       const redirectUrl = request.nextUrl.clone();
       redirectUrl.pathname = "/app";
       return NextResponse.redirect(redirectUrl);

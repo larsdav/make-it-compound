@@ -36,6 +36,8 @@ export type CategoryRuleMatchType = "contains" | "startsWith" | "exact";
 export type WebhookEventStatus = "received" | "processing" | "processed" | "failed" | "dead_letter";
 export type SyncJobStatus = "pending" | "processing" | "completed" | "failed" | "dead_letter";
 export type SyncJobTrigger = "webhook" | "reconciliation" | "manual" | "initial";
+export type DataExportFormat = "json" | "csv";
+export type DataExportStatus = "pending" | "processing" | "completed" | "failed" | "dead_letter";
 
 // ── Row types ─────────────────────────────────────────────────────────────────
 
@@ -49,6 +51,10 @@ export type Profile = {
   coaching_notes: string | null;
   invited_by: string | null;
   last_active_at: string | null;
+  onboarding_step: number;
+  onboarding_completed_at: string | null;
+  deletion_requested_at: string | null;
+  deletion_scheduled_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -237,6 +243,22 @@ export type TransactionsSyncJob = {
   updated_at: string;
 }
 
+export type DataExport = {
+  id: string;
+  user_id: string;
+  format: DataExportFormat;
+  status: DataExportStatus;
+  requested_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  attempts: number;
+  last_error: string | null;
+  row_counts: Json | null;
+  recipient_email: string | null;
+  file_url: string | null;
+  file_size_bytes: number | null;
+}
+
 export type FailedWebhook = {
   id: string;
   webhook_event_id: string | null;
@@ -279,6 +301,7 @@ export type TransactionSplitInsert = Omit<TransactionSplit, "id" | "created_at">
 export type PlaidItemInsert = Omit<PlaidItem, "id" | "created_at" | "updated_at">;
 export type AuditLogInsert = Omit<AuditLog, "id" | "created_at" | "resource_type" | "resource_id" | "ip_address" | "user_agent" | "success" | "user_id" | "target_user_id" | "metadata"> & { user_id?: string | null; target_user_id?: string | null; metadata?: Json; resource_type?: string | null; resource_id?: string | null; ip_address?: string | null; user_agent?: string | null; success?: boolean };
 export type InviteInsert = Omit<Invite, "id" | "created_at" | "redeemed_at" | "redeemed_by"> & { redeemed_at?: string | null; redeemed_by?: string | null };
+export type DataExportInsert = Omit<DataExport, "id" | "requested_at" | "started_at" | "completed_at" | "attempts" | "last_error" | "row_counts" | "file_url" | "file_size_bytes" | "status"> & { status?: DataExportStatus; started_at?: string | null; completed_at?: string | null; attempts?: number; last_error?: string | null; row_counts?: Json | null; file_url?: string | null; file_size_bytes?: number | null };
 export type WebhookEventInsert = Omit<WebhookEvent, "id" | "received_at" | "status" | "attempts" | "last_attempt_at" | "last_error" | "processed_at"> & { status?: WebhookEventStatus; attempts?: number; last_attempt_at?: string | null; last_error?: string | null; processed_at?: string | null };
 export type TransactionsSyncJobInsert = Omit<TransactionsSyncJob, "id" | "created_at" | "updated_at" | "scheduled_at" | "status" | "started_at" | "completed_at" | "attempts" | "last_error" | "cursor_before" | "cursor_after" | "stats"> & { scheduled_at?: string; status?: SyncJobStatus; started_at?: string | null; completed_at?: string | null; attempts?: number; last_error?: string | null; cursor_before?: string | null; cursor_after?: string | null; stats?: Json | null };
 export type FailedWebhookInsert = Omit<FailedWebhook, "id" | "failed_at" | "admin_notified" | "admin_notified_at"> & { admin_notified?: boolean; admin_notified_at?: string | null };
@@ -320,6 +343,10 @@ export type Database = {
       mark_failed_webhook_notified: {
         Args: { p_id: string };
         Returns: void;
+      };
+      claim_next_data_export: {
+        Args: Record<string, never>;
+        Returns: DataExport | null;
       };
     };
     Tables: {
@@ -363,6 +390,11 @@ export type Database = {
         Insert: FailedWebhookInsert;
         Update: Partial<Omit<FailedWebhook, "id" | "failed_at">>;
       } & R;
+      data_exports: {
+        Row: DataExport;
+        Insert: DataExportInsert;
+        Update: Partial<Omit<DataExport, "id" | "user_id" | "requested_at">>;
+      } & R;
     };
     Enums: {
       user_role: UserRole;
@@ -377,6 +409,8 @@ export type Database = {
       webhook_event_status: WebhookEventStatus;
       sync_job_status: SyncJobStatus;
       sync_job_trigger: SyncJobTrigger;
+      data_export_format: DataExportFormat;
+      data_export_status: DataExportStatus;
     };
   };
 }

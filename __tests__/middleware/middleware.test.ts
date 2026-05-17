@@ -50,9 +50,24 @@ describe("middleware", () => {
     jest.resetModules();
     mockNextResponseNext.mockClear();
     mockNextResponseRedirect.mockClear();
+    mockFrom.mockReset();
     // Default: no MFA enrolled — AAL1 on both levels, no redirect needed
     mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
       data: { currentLevel: "aal1", nextLevel: "aal1" },
+    });
+    // Default profile lookup: onboarded, no scheduled deletion, role=client.
+    // Individual tests override this with mockFrom.mockReturnValue(...) for
+    // role-specific cases.
+    mockFrom.mockReturnValue({
+      select: jest.fn().mockReturnThis(),
+      eq:     jest.fn().mockReturnThis(),
+      single: jest.fn().mockResolvedValue({
+        data: {
+          role:                    "client",
+          onboarding_completed_at: "2026-01-01T00:00:00Z",
+          deletion_scheduled_at:   null,
+        },
+      }),
     });
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.supabase.co";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test-anon-key";

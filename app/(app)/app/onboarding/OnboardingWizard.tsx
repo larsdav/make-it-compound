@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { updateProfile } from "@/app/(app)/actions";
+import { setOnboardingStep, completeOnboarding } from "./actions";
 import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/validation";
 
 interface Props {
@@ -11,25 +12,28 @@ interface Props {
   profile: { full_name: string | null; monthly_income_cents: number | null; household_size: number | null } | null;
   hasAccounts: boolean;
   hasBudgets: boolean;
+  /** Step to resume on (clamped server-side to a valid index). */
+  initialStep: number;
 }
 
-const STEPS = ["Welcome", "Profile", "Accounts", "Budget", "Done"];
+const STEPS = ["Welcome", "Profile", "Accounts", "Budget", "Done"] as const;
 
 type FieldErrors = { full_name: string | null; household_size: string | null; monthly_income: string | null };
 
-const inputCls = "w-full px-3 py-2.5 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green";
+const inputCls    = "w-full px-3 py-2.5 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green";
 const inputErrCls = "w-full px-3 py-2.5 border border-rose-400 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-rose-400";
-const labelCls = "block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5";
-const errCls = "text-xs text-rose-500 mt-1";
+const labelCls    = "block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5";
+const errCls      = "text-xs text-rose-500 mt-1";
 
-export default function OnboardingWizard({ email, profile, hasAccounts, hasBudgets }: Props) {
+export default function OnboardingWizard({ email, profile, hasAccounts, hasBudgets, initialStep }: Props) {
   const router = useRouter();
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(initialStep);
   const [saving, setSaving] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({ full_name: null, household_size: null, monthly_income: null });
   const [tosAccepted, setTosAccepted] = useState(false);
   const [tosError, setTosError] = useState(false);
+  const [, startTransition] = useTransition();
 
   const [fullName, setFullName] = useState(profile?.full_name ?? "");
   const [householdSize, setHouseholdSize] = useState(
@@ -39,9 +43,21 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
     profile?.monthly_income_cents ? String(profile.monthly_income_cents / 100) : ""
   );
 
+  /**
+   * Move to a new step AND persist it server-side. The local optimistic
+   * update is what the user sees immediately; the server call records the
+   * transition for resume + analytics. We don't surface server errors here
+   * because the persistence is non-blocking — if it fails the user just
+   * resumes on the previous step next time.
+   */
+  function goToStep(next: number) {
+    setStep(next);
+    startTransition(() => { void setOnboardingStep({ step: next }); });
+  }
+
   function validateProfile(): FieldErrors {
     return {
-      full_name: validateRequired(fullName, "Your name"),
+      full_name:      validateRequired(fullName, "Your name"),
       household_size: validateHouseholdSize(householdSize),
       monthly_income: monthlyIncome.trim() ? validateAmount(monthlyIncome, "Monthly income", { allowZero: true }) : null,
     };
@@ -57,7 +73,19 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
     const result = await updateProfile({ full_name: fullName, household_size: householdSize, monthly_income: monthlyIncome });
     setSaving(false);
     if (result?.error) { setServerError(result.error); return; }
-    setStep(2);
+    goToStep(2);
+  }
+
+  async function finishOnboarding() {
+    setSaving(true);
+    const result = await completeOnboarding();
+    setSaving(false);
+    if (result?.error) {
+      setServerError(result.error);
+      return;
+    }
+    router.push("/app");
+    router.refresh();
   }
 
   const progressPct = Math.round((step / (STEPS.length - 1)) * 100);
@@ -91,7 +119,6 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
               <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">Signed in as {email}</p>
             </div>
 
-            {/* Terms acceptance */}
             <div className="bg-stone-50 dark:bg-gray-800 rounded-xl p-4 border border-stone-200 dark:border-gray-700 space-y-3">
               <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Before we begin</p>
               <label className="flex items-start gap-3 cursor-pointer">
@@ -125,7 +152,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
             <button
               onClick={() => {
                 if (!tosAccepted) { setTosError(true); return; }
-                setStep(1);
+                goToStep(1);
               }}
               className="w-full py-3 bg-brand-green text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors"
             >
@@ -208,7 +235,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
 
             <div className="flex gap-3 pt-2">
               <button
-                onClick={() => setStep(0)}
+                onClick={() => goToStep(0)}
                 className="flex-1 py-2.5 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-600 transition-colors"
               >
                 Back
@@ -243,15 +270,69 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
                 <div className="p-4 bg-stone-50 dark:bg-gray-800 rounded-xl border border-stone-200 dark:border-gray-700 text-sm text-slate-500 dark:text-slate-400">
                   Add your checking, savings, credit cards, and loans to see your full financial picture. You can enter them manually now, or your coach may connect them via Plaid.
                 </div>
-                <div className="p-4 bg-blue-50 dark:bg-blue-950/20 rounded-xl border border-blue-200 dark:border-blue-800/40">
-                  <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 mb-1.5">What is Plaid?</p>
-                  <p className="text-xs text-blue-700 dark:text-blue-400 leading-relaxed">
-                    Plaid is a secure service that connects bank accounts to financial apps — used by Venmo, Robinhood, and thousands of others. If your coach links your bank via Plaid, your credentials go directly to Plaid (never to us), and we only receive balances and transactions. You can disconnect at any time.
-                  </p>
-                  <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 dark:text-blue-500 underline hover:text-blue-800 dark:hover:text-blue-300 mt-1.5 inline-block">
-                    See our Privacy Policy →
-                  </a>
-                </div>
+
+                {/* Plaid explanation — what it is, what it does, what it never sees */}
+                <details className="bg-blue-50 dark:bg-blue-950/20 rounded-xl border border-blue-200 dark:border-blue-800/40 overflow-hidden group">
+                  <summary className="p-4 cursor-pointer list-none flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-semibold text-blue-700 dark:text-blue-400 mb-1">About Plaid bank connections</p>
+                      <p className="text-xs text-blue-700 dark:text-blue-400 leading-relaxed">
+                        If your coach connects your bank, we use Plaid — a service that powers Venmo, Robinhood, and 8,000+ apps.
+                      </p>
+                    </div>
+                    <span className="text-blue-700 dark:text-blue-400 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true">▾</span>
+                  </summary>
+
+                  <div className="px-4 pb-4 space-y-3 text-xs text-blue-700 dark:text-blue-400 leading-relaxed">
+                    <div>
+                      <p className="font-semibold mb-1">What is Plaid?</p>
+                      <p>
+                        Plaid is a regulated financial-data network that lets you securely share read-only access to your bank
+                        accounts with apps you choose. It&apos;s used by major banks, brokers, and budgeting apps.
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="font-semibold mb-1">Why we need bank access</p>
+                      <p>
+                        With Plaid, your transactions and balances sync automatically — no manual entry, no spreadsheets.
+                        Your coach can see the same picture you do, so coaching sessions focus on decisions rather than data entry.
+                      </p>
+                    </div>
+
+                    <div>
+                      <p className="font-semibold mb-1">What we receive</p>
+                      <ul className="list-disc list-inside space-y-0.5 ml-1">
+                        <li>Account names, types, and balances</li>
+                        <li>Transaction history (date, amount, merchant)</li>
+                        <li>The institution name</li>
+                      </ul>
+                    </div>
+
+                    <div>
+                      <p className="font-semibold mb-1">What we never see</p>
+                      <ul className="list-disc list-inside space-y-0.5 ml-1">
+                        <li>Your bank username or password — those go directly to Plaid</li>
+                        <li>The ability to move money — Plaid grants read-only access</li>
+                        <li>Your full account number</li>
+                      </ul>
+                    </div>
+
+                    <div>
+                      <p className="font-semibold mb-1">Control</p>
+                      <p>
+                        You can disconnect any bank from your Accounts page at any time — instantly revoking access at Plaid
+                        and deleting the synced data. Deleting your account does the same automatically.
+                      </p>
+                    </div>
+
+                    <div className="pt-1">
+                      <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-blue-600 dark:text-blue-500 underline hover:text-blue-800 dark:hover:text-blue-300">
+                        Read our full Privacy Policy →
+                      </a>
+                    </div>
+                  </div>
+                </details>
               </div>
             )}
 
@@ -263,7 +344,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
                 {hasAccounts ? "Manage accounts" : "Add accounts →"}
               </Link>
               <button
-                onClick={() => setStep(3)}
+                onClick={() => goToStep(3)}
                 className="w-full py-2.5 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-600 transition-colors"
               >
                 Skip for now
@@ -299,7 +380,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
                 {hasBudgets ? "View budget" : "Set up budget →"}
               </Link>
               <button
-                onClick={() => setStep(4)}
+                onClick={() => goToStep(4)}
                 className="w-full py-2.5 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-600 transition-colors"
               >
                 Skip for now
@@ -316,13 +397,22 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
             <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
               Your financial dashboard is ready. Start by reviewing your accounts and setting a monthly budget.
             </p>
+
+            {serverError && (
+              <p className="text-xs text-rose-500 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2" role="alert">
+                {serverError}
+              </p>
+            )}
+
             <div className="flex flex-col gap-2 pt-2">
-              <Link
-                href="/app"
-                className="w-full py-3 bg-brand-green text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors"
+              <button
+                onClick={finishOnboarding}
+                disabled={saving}
+                aria-disabled={saving}
+                className="w-full py-3 bg-brand-green text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors disabled:opacity-50"
               >
-                Go to Dashboard →
-              </Link>
+                {saving ? "Finishing up…" : "Go to Dashboard →"}
+              </button>
             </div>
           </div>
         )}

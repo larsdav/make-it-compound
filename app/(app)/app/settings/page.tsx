@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import SettingsForm from "./SettingsForm";
 import MfaPanel from "./MfaPanel";
 import DeleteAccountPanel from "./DeleteAccountPanel";
+import DataExportPanel from "./DataExportPanel";
 
 export const metadata: Metadata = {
   title: "Settings",
@@ -12,11 +13,24 @@ export const metadata: Metadata = {
 export default async function SettingsPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  const [{ data: profile }, { data: factors }] = await Promise.all([
+  const [{ data: profile }, { data: factors }, { data: recentExportsRaw }] = await Promise.all([
     supabase.from("profiles").select("full_name, household_size, monthly_income_cents").eq("id", user!.id).single(),
     supabase.auth.mfa.listFactors(),
+    supabase
+      .from("data_exports")
+      .select("id, format, status, requested_at, completed_at")
+      .eq("user_id", user!.id)
+      .order("requested_at", { ascending: false })
+      .limit(5),
   ]);
   const totpFactor = factors?.totp?.find(f => f.status === "verified") ?? null;
+  const recentExports = (recentExportsRaw ?? []).map(e => ({
+    id:           e.id,
+    format:       e.format as "json" | "csv",
+    status:       e.status as string,
+    requested_at: e.requested_at,
+    completed_at: e.completed_at,
+  }));
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -67,6 +81,12 @@ export default async function SettingsPage() {
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-5">Security</h2>
         <MfaPanel enrolled={!!totpFactor} factorId={totpFactor?.id ?? null} />
+      </div>
+
+      {/* Data export */}
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Export your data</h2>
+        <DataExportPanel email={user?.email ?? ""} recentExports={recentExports} />
       </div>
 
       {/* Data & privacy / Account deletion */}

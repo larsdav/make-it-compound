@@ -65,10 +65,19 @@ export type AuditAction =
   // Profile / settings
   | "profile.update"
   | "settings.update"
+  // Onboarding
+  | "onboarding.step_advanced"
+  | "onboarding.completed"
   // Account deletion
   | "account_deletion.initiated"
+  | "account_deletion.scheduled"
+  | "account_deletion.canceled"
   | "account_deletion.completed"
   | "account_deletion.failed"
+  // Data export
+  | "data_export.requested"
+  | "data_export.completed"
+  | "data_export.failed"
   // Admin actions
   | "admin.view_client"
   | "admin.update_client"
@@ -88,7 +97,8 @@ export type ResourceType =
   | "category"
   | "net_worth_snapshot"
   | "webhook_event"
-  | "sync_job";
+  | "sync_job"
+  | "data_export";
 
 export interface AuditEntry {
   userId: string | null;

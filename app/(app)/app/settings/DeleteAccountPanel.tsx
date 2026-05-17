@@ -42,7 +42,10 @@ export default function DeleteAccountPanel() {
   return (
     <div>
       <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed mb-4">
-        Permanently delete your account and all associated data — transactions, accounts, budgets, goals, and bank connections. This action cannot be undone.
+        Schedule your account for deletion. We&apos;ll wait 7 days before permanently
+        erasing your data — you can cancel any time during that window. After
+        the grace period, your transactions, accounts, budgets, goals, and any
+        bank connections will be permanently removed.
       </p>
 
       {!open ? (
@@ -56,13 +59,17 @@ export default function DeleteAccountPanel() {
       ) : (
         <div className="border border-rose-200 dark:border-rose-800 rounded-xl p-5 space-y-4 bg-rose-50/40 dark:bg-rose-950/20">
           <div>
-            <p className="text-sm font-semibold text-rose-700 dark:text-rose-400 mb-1">This will permanently delete:</p>
+            <p className="text-sm font-semibold text-rose-700 dark:text-rose-400 mb-1">After the 7-day grace period, this will permanently delete:</p>
             <ul className="text-sm text-rose-600 dark:text-rose-400 list-disc list-inside space-y-0.5 opacity-80">
               <li>All transactions and financial history</li>
               <li>All accounts, budgets, goals, and debts</li>
               <li>All linked bank connections (disconnected from Plaid)</li>
               <li>Your profile and account credentials</li>
             </ul>
+            <p className="text-xs text-rose-600 dark:text-rose-400 mt-2 opacity-80">
+              You&apos;ll receive a confirmation email and be signed out everywhere.
+              Sign back in within 7 days to cancel.
+            </p>
           </div>
 
           <div>
@@ -107,7 +114,7 @@ export default function DeleteAccountPanel() {
               aria-describedby={!ready ? "delete-confirm-hint" : undefined}
               className="px-4 py-2 text-sm font-semibold text-white bg-rose-600 rounded-xl hover:bg-rose-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              {loading ? "Deleting…" : "Permanently delete account"}
+              {loading ? "Scheduling…" : "Schedule deletion"}
             </button>
           </div>
         </div>
