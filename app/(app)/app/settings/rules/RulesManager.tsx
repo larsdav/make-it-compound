@@ -17,12 +17,15 @@ export default function RulesManager({ rules, categories }: { rules: Rule[]; cat
   const [matchType, setMatchType] = useState("contains");
   const [categoryId, setCategoryId] = useState("");
   const [saving, setSaving] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
 
   const inputCls = "px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green";
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
-    if (!pattern.trim() || !categoryId) return;
+    if (!pattern.trim()) { setAddError("Merchant pattern is required"); return; }
+    if (!categoryId) { setAddError("Please select a category"); return; }
+    setAddError(null);
     setSaving(true);
     const result = await createCategoryRule({ pattern: pattern.trim(), match_type: matchType, category_id: categoryId });
     setSaving(false);
@@ -51,27 +54,43 @@ export default function RulesManager({ rules, categories }: { rules: Rule[]; cat
       {/* Add rule form */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
         <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-4">New rule</h2>
-        <form onSubmit={handleAdd} className="flex flex-wrap gap-3 items-end">
+        <form onSubmit={handleAdd} className="flex flex-wrap gap-3 items-end" noValidate aria-label="New categorization rule">
           <div className="flex-1 min-w-40">
-            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">If merchant name…</label>
+            <label htmlFor="rule-pattern" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
+              If merchant name… <span className="text-rose-500" aria-hidden="true">*</span>
+            </label>
             <input
+              id="rule-pattern"
               value={pattern}
-              onChange={e => setPattern(e.target.value)}
+              onChange={e => { setPattern(e.target.value); setAddError(null); }}
               placeholder="e.g. Amazon, Whole Foods"
+              aria-required="true"
+              aria-describedby={addError ? "rule-add-err" : undefined}
+              aria-invalid={!!addError && !pattern.trim()}
               className={`${inputCls} w-full`}
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Match type</label>
-            <select value={matchType} onChange={e => setMatchType(e.target.value)} className={inputCls}>
+            <label htmlFor="rule-match-type" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Match type</label>
+            <select id="rule-match-type" value={matchType} onChange={e => setMatchType(e.target.value)} className={inputCls}>
               <option value="contains">contains</option>
               <option value="startsWith">starts with</option>
               <option value="exact">exactly matches</option>
             </select>
           </div>
           <div className="flex-1 min-w-40">
-            <label className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">Assign category</label>
-            <select value={categoryId} onChange={e => setCategoryId(e.target.value)} className={`${inputCls} w-full`}>
+            <label htmlFor="rule-category" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
+              Assign category <span className="text-rose-500" aria-hidden="true">*</span>
+            </label>
+            <select
+              id="rule-category"
+              value={categoryId}
+              onChange={e => { setCategoryId(e.target.value); setAddError(null); }}
+              aria-required="true"
+              aria-describedby={addError ? "rule-add-err" : undefined}
+              aria-invalid={!!addError && !categoryId}
+              className={`${inputCls} w-full`}
+            >
               <option value="">Select…</option>
               {categories.filter(c => !c.is_income).map(c => (
                 <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
@@ -80,12 +99,14 @@ export default function RulesManager({ rules, categories }: { rules: Rule[]; cat
           </div>
           <button
             type="submit"
-            disabled={saving || !pattern.trim() || !categoryId}
+            disabled={saving}
+            aria-disabled={saving}
             className="px-5 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 transition-colors disabled:opacity-50"
           >
             {saving ? "Adding…" : "Add rule"}
           </button>
         </form>
+        {addError && <p id="rule-add-err" className="text-xs text-rose-600 mt-2" role="alert">{addError}</p>}
       </div>
 
       {/* Rules list */}
@@ -125,7 +146,7 @@ export default function RulesManager({ rules, categories }: { rules: Rule[]; cat
                   <button
                     onClick={() => handleDelete(rule.id)}
                     className="p-1.5 text-slate-300 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-900/20 transition-colors shrink-0"
-                    title="Delete rule"
+                    aria-label={`Delete rule: ${rule.pattern}`}
                   >
                     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />

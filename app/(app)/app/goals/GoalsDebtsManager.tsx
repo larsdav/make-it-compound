@@ -8,6 +8,7 @@ import {
   createDebt, updateDebt, deleteDebt,
   type GoalInput, type DebtInput,
 } from "@/app/(app)/actions";
+import { validateRequired, validateAmount, validateApr, hasErrors } from "@/lib/validation";
 
 async function celebrate(name: string) {
   const confetti = (await import("canvas-confetti")).default;
@@ -31,6 +32,24 @@ type Debt = {
 
 type Account = { id: string; name: string; mask: string | null };
 
+type GoalFieldErrors = {
+  name: string | null;
+  target_amount: string | null;
+  current_amount: string | null;
+  target_date: string | null;
+};
+
+type DebtFieldErrors = {
+  name: string | null;
+  balance: string | null;
+  original_balance: string | null;
+  apr: string | null;
+  min_payment: string | null;
+};
+
+const BLANK_GOAL_ERRORS: GoalFieldErrors = { name: null, target_amount: null, current_amount: null, target_date: null };
+const BLANK_DEBT_ERRORS: DebtFieldErrors = { name: null, balance: null, original_balance: null, apr: null, min_payment: null };
+
 const GOAL_TYPES = ["savings", "emergency_fund", "sinking_fund", "debt_payoff"];
 const DEBT_TYPES = ["credit_card", "student_loan", "auto", "mortgage", "personal", "medical", "other"];
 const GOAL_TYPE_LABEL: Record<string, string> = { savings: "Savings Goal", emergency_fund: "Emergency Fund", sinking_fund: "Sinking Fund", debt_payoff: "Debt Payoff" };
@@ -48,7 +67,9 @@ function monthsUntil(iso: string) {
 }
 
 const inputCls = "w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-gray-800";
+const inputErrCls = "w-full px-3 py-2 border border-rose-400 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-rose-400 bg-white dark:bg-gray-800";
 const labelCls = "block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1";
+const errCls = "text-xs text-rose-600 mt-1";
 
 function calcPayoff(balanceCents: number, aprBp: number, minPaymentCents: number) {
   if (balanceCents <= 0 || minPaymentCents <= 0) return null;
@@ -56,7 +77,6 @@ function calcPayoff(balanceCents: number, aprBp: number, minPaymentCents: number
   let balance = balanceCents;
   let months = 0;
   let totalInterest = 0;
-  // Safety cap at 600 months (50 years)
   while (balance > 0 && months < 600) {
     const interest = Math.round(balance * monthlyRate);
     const payment  = Math.min(minPaymentCents, balance + interest);
@@ -68,58 +88,127 @@ function calcPayoff(balanceCents: number, aprBp: number, minPaymentCents: number
   return { months, totalInterestCents: totalInterest };
 }
 
-function GoalFormCard({ initial, accounts, onSave, onCancel, saving }: {
-  initial?: Partial<Goal>; accounts: Account[];
-  onSave: (data: GoalInput) => Promise<void>; onCancel: () => void; saving: boolean;
+function GoalFormCard({
+  formId, initial, accounts, onSave, onCancel, saving, fieldErrors, onFieldChange,
+}: {
+  formId: string;
+  initial?: Partial<Goal>;
+  accounts: Account[];
+  onSave: (data: GoalInput) => Promise<void>;
+  onCancel: () => void;
+  saving: boolean;
+  fieldErrors: GoalFieldErrors;
+  onFieldChange: (field: keyof GoalFieldErrors) => void;
 }) {
   return (
     <div className="bg-stone-50 dark:bg-gray-800 border border-stone-200 dark:border-gray-700 rounded-2xl p-5 space-y-4">
       <div className="grid grid-cols-2 gap-4">
         <div className="col-span-2">
-          <label className={labelCls}>Goal name</label>
-          <input name="name" form="goal-form" type="text" defaultValue={initial?.name ?? ""} placeholder="Emergency Fund" className={inputCls} />
+          <label htmlFor={`${formId}-name`} className={labelCls}>
+            Goal name <span className="text-rose-500" aria-hidden="true">*</span>
+          </label>
+          <input
+            id={`${formId}-name`}
+            name="name"
+            form={formId}
+            type="text"
+            defaultValue={initial?.name ?? ""}
+            placeholder="Emergency Fund"
+            maxLength={100}
+            aria-required="true"
+            aria-describedby={fieldErrors.name ? `${formId}-name-err` : undefined}
+            aria-invalid={!!fieldErrors.name}
+            onChange={() => onFieldChange("name")}
+            className={fieldErrors.name ? inputErrCls : inputCls}
+          />
+          {fieldErrors.name && <p id={`${formId}-name-err`} className={errCls} role="alert">{fieldErrors.name}</p>}
         </div>
         <div>
-          <label className={labelCls}>Type</label>
-          <select name="type" form="goal-form" defaultValue={initial?.type ?? "savings"} className={inputCls}>
+          <label htmlFor={`${formId}-type`} className={labelCls}>Type</label>
+          <select id={`${formId}-type`} name="type" form={formId} defaultValue={initial?.type ?? "savings"} className={inputCls}>
             {GOAL_TYPES.map(t => <option key={t} value={t}>{GOAL_TYPE_LABEL[t] ?? t}</option>)}
           </select>
         </div>
         <div>
-          <label className={labelCls}>Linked account (optional)</label>
-          <select name="account_id" form="goal-form" defaultValue={initial?.accounts ? "" : ""} className={inputCls}>
+          <label htmlFor={`${formId}-account`} className={labelCls}>Linked account (optional)</label>
+          <select id={`${formId}-account`} name="account_id" form={formId} defaultValue="" className={inputCls}>
             <option value="">None</option>
             {accounts.map(a => <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ····${a.mask}` : ""}</option>)}
           </select>
         </div>
         <div>
-          <label className={labelCls}>Target amount</label>
+          <label htmlFor={`${formId}-target`} className={labelCls}>
+            Target amount <span className="text-rose-500" aria-hidden="true">*</span>
+          </label>
           <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
-            <input name="target_amount" form="goal-form" type="number" min="0" step="0.01"
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+            <input
+              id={`${formId}-target`}
+              name="target_amount"
+              form={formId}
+              type="number"
+              min="0.01"
+              max="999999999"
+              step="0.01"
               defaultValue={initial?.target_amount_cents != null ? (initial.target_amount_cents / 100).toFixed(2) : ""}
-              placeholder="10000.00" className={`${inputCls} pl-7`} />
+              placeholder="10000.00"
+              aria-required="true"
+              aria-describedby={fieldErrors.target_amount ? `${formId}-target-err` : undefined}
+              aria-invalid={!!fieldErrors.target_amount}
+              onChange={() => onFieldChange("target_amount")}
+              className={`${fieldErrors.target_amount ? inputErrCls : inputCls} pl-7`}
+            />
           </div>
+          {fieldErrors.target_amount && <p id={`${formId}-target-err`} className={errCls} role="alert">{fieldErrors.target_amount}</p>}
         </div>
         <div>
-          <label className={labelCls}>Current amount saved</label>
+          <label htmlFor={`${formId}-current`} className={labelCls}>Current amount saved</label>
           <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
-            <input name="current_amount" form="goal-form" type="number" min="0" step="0.01"
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+            <input
+              id={`${formId}-current`}
+              name="current_amount"
+              form={formId}
+              type="number"
+              min="0"
+              max="999999999"
+              step="0.01"
               defaultValue={initial?.current_amount_cents != null ? (initial.current_amount_cents / 100).toFixed(2) : "0"}
-              placeholder="0.00" className={`${inputCls} pl-7`} />
+              placeholder="0.00"
+              aria-describedby={fieldErrors.current_amount ? `${formId}-current-err` : undefined}
+              aria-invalid={!!fieldErrors.current_amount}
+              onChange={() => onFieldChange("current_amount")}
+              className={`${fieldErrors.current_amount ? inputErrCls : inputCls} pl-7`}
+            />
           </div>
+          {fieldErrors.current_amount && <p id={`${formId}-current-err`} className={errCls} role="alert">{fieldErrors.current_amount}</p>}
         </div>
         <div className="col-span-2">
-          <label className={labelCls}>Target date (optional)</label>
-          <input name="target_date" form="goal-form" type="month"
+          <label htmlFor={`${formId}-date`} className={labelCls}>Target date (optional)</label>
+          <input
+            id={`${formId}-date`}
+            name="target_date"
+            form={formId}
+            type="month"
             defaultValue={initial?.target_date ? initial.target_date.slice(0, 7) : ""}
-            className={inputCls} />
+            aria-describedby={fieldErrors.target_date ? `${formId}-date-err` : `${formId}-date-hint`}
+            aria-invalid={!!fieldErrors.target_date}
+            onChange={() => onFieldChange("target_date")}
+            className={fieldErrors.target_date ? inputErrCls : inputCls}
+          />
+          <p id={`${formId}-date-hint`} className="text-xs text-slate-400 mt-1">Leave blank for no target date</p>
+          {fieldErrors.target_date && <p id={`${formId}-date-err`} className={errCls} role="alert">{fieldErrors.target_date}</p>}
         </div>
       </div>
       <div className="flex justify-end gap-2 pt-1">
         <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-700 transition-colors">Cancel</button>
-        <button type="submit" form="goal-form" disabled={saving} className="px-5 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50">
+        <button
+          type="submit"
+          form={formId}
+          disabled={saving}
+          aria-disabled={saving}
+          className="px-5 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50"
+        >
           {saving ? "Saving…" : "Save goal"}
         </button>
       </div>
@@ -127,66 +216,146 @@ function GoalFormCard({ initial, accounts, onSave, onCancel, saving }: {
   );
 }
 
-function DebtFormCard({ initial, accounts, onSave, onCancel, saving }: {
-  initial?: Partial<Debt>; accounts: Account[];
-  onSave: (data: DebtInput) => Promise<void>; onCancel: () => void; saving: boolean;
+function DebtFormCard({
+  formId, initial, accounts, onSave, onCancel, saving, fieldErrors, onFieldChange,
+}: {
+  formId: string;
+  initial?: Partial<Debt>;
+  accounts: Account[];
+  onSave: (data: DebtInput) => Promise<void>;
+  onCancel: () => void;
+  saving: boolean;
+  fieldErrors: DebtFieldErrors;
+  onFieldChange: (field: keyof DebtFieldErrors) => void;
 }) {
   return (
     <div className="bg-stone-50 dark:bg-gray-800 border border-stone-200 dark:border-gray-700 rounded-2xl p-5 space-y-4">
       <div className="grid grid-cols-2 gap-4">
         <div className="col-span-2">
-          <label className={labelCls}>Debt name</label>
-          <input name="name" form="debt-form" type="text" defaultValue={initial?.name ?? ""} placeholder="Chase Freedom Visa" className={inputCls} />
+          <label htmlFor={`${formId}-name`} className={labelCls}>
+            Debt name <span className="text-rose-500" aria-hidden="true">*</span>
+          </label>
+          <input
+            id={`${formId}-name`}
+            name="name"
+            form={formId}
+            type="text"
+            defaultValue={initial?.name ?? ""}
+            placeholder="Chase Freedom Visa"
+            maxLength={100}
+            aria-required="true"
+            aria-describedby={fieldErrors.name ? `${formId}-name-err` : undefined}
+            aria-invalid={!!fieldErrors.name}
+            onChange={() => onFieldChange("name")}
+            className={fieldErrors.name ? inputErrCls : inputCls}
+          />
+          {fieldErrors.name && <p id={`${formId}-name-err`} className={errCls} role="alert">{fieldErrors.name}</p>}
         </div>
         <div>
-          <label className={labelCls}>Type</label>
-          <select name="type" form="debt-form" defaultValue={initial?.type ?? "credit_card"} className={inputCls}>
+          <label htmlFor={`${formId}-type`} className={labelCls}>Type</label>
+          <select id={`${formId}-type`} name="type" form={formId} defaultValue={initial?.type ?? "credit_card"} className={inputCls}>
             {DEBT_TYPES.map(t => <option key={t} value={t} className="capitalize">{t.replace(/_/g, " ")}</option>)}
           </select>
         </div>
         <div>
-          <label className={labelCls}>Linked account (optional)</label>
-          <select name="account_id" form="debt-form" className={inputCls}>
+          <label htmlFor={`${formId}-account`} className={labelCls}>Linked account (optional)</label>
+          <select id={`${formId}-account`} name="account_id" form={formId} className={inputCls}>
             <option value="">None</option>
             {accounts.map(a => <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ····${a.mask}` : ""}</option>)}
           </select>
         </div>
         <div>
-          <label className={labelCls}>Current balance</label>
+          <label htmlFor={`${formId}-balance`} className={labelCls}>
+            Current balance <span className="text-rose-500" aria-hidden="true">*</span>
+          </label>
           <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
-            <input name="balance" form="debt-form" type="number" min="0" step="0.01"
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+            <input
+              id={`${formId}-balance`}
+              name="balance"
+              form={formId}
+              type="number"
+              min="0"
+              max="999999999"
+              step="0.01"
               defaultValue={initial?.balance_cents != null ? (initial.balance_cents / 100).toFixed(2) : ""}
-              placeholder="5000.00" className={`${inputCls} pl-7`} />
+              placeholder="5000.00"
+              aria-required="true"
+              aria-describedby={fieldErrors.balance ? `${formId}-balance-err` : undefined}
+              aria-invalid={!!fieldErrors.balance}
+              onChange={() => onFieldChange("balance")}
+              className={`${fieldErrors.balance ? inputErrCls : inputCls} pl-7`}
+            />
           </div>
+          {fieldErrors.balance && <p id={`${formId}-balance-err`} className={errCls} role="alert">{fieldErrors.balance}</p>}
         </div>
         <div>
-          <label className={labelCls}>Original balance</label>
+          <label htmlFor={`${formId}-original`} className={labelCls}>Original balance</label>
           <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
-            <input name="original_balance" form="debt-form" type="number" min="0" step="0.01"
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+            <input
+              id={`${formId}-original`}
+              name="original_balance"
+              form={formId}
+              type="number"
+              min="0"
+              max="999999999"
+              step="0.01"
               defaultValue={initial?.original_balance_cents != null ? (initial.original_balance_cents / 100).toFixed(2) : ""}
-              placeholder="5000.00" className={`${inputCls} pl-7`} />
+              placeholder="5000.00"
+              aria-describedby={fieldErrors.original_balance ? `${formId}-original-err` : undefined}
+              aria-invalid={!!fieldErrors.original_balance}
+              onChange={() => onFieldChange("original_balance")}
+              className={`${fieldErrors.original_balance ? inputErrCls : inputCls} pl-7`}
+            />
           </div>
+          {fieldErrors.original_balance && <p id={`${formId}-original-err`} className={errCls} role="alert">{fieldErrors.original_balance}</p>}
         </div>
         <div>
-          <label className={labelCls}>APR (%)</label>
-          <input name="apr" form="debt-form" type="number" min="0" step="0.01"
+          <label htmlFor={`${formId}-apr`} className={labelCls}>APR (%)</label>
+          <input
+            id={`${formId}-apr`}
+            name="apr"
+            form={formId}
+            type="number"
+            min="0"
+            max="100"
+            step="0.01"
             defaultValue={initial?.apr_basis_points != null ? (initial.apr_basis_points / 100).toFixed(2) : ""}
-            placeholder="21.99" className={inputCls} />
+            placeholder="21.99"
+            aria-describedby={fieldErrors.apr ? `${formId}-apr-err` : `${formId}-apr-hint`}
+            aria-invalid={!!fieldErrors.apr}
+            onChange={() => onFieldChange("apr")}
+            className={fieldErrors.apr ? inputErrCls : inputCls}
+          />
+          <p id={`${formId}-apr-hint`} className="text-xs text-slate-400 mt-1">Annual percentage rate, 0–100</p>
+          {fieldErrors.apr && <p id={`${formId}-apr-err`} className={errCls} role="alert">{fieldErrors.apr}</p>}
         </div>
         <div>
-          <label className={labelCls}>Min monthly payment</label>
+          <label htmlFor={`${formId}-payment`} className={labelCls}>Min monthly payment</label>
           <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
-            <input name="min_payment" form="debt-form" type="number" min="0" step="0.01"
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+            <input
+              id={`${formId}-payment`}
+              name="min_payment"
+              form={formId}
+              type="number"
+              min="0"
+              max="999999999"
+              step="0.01"
               defaultValue={initial?.min_payment_cents != null ? (initial.min_payment_cents / 100).toFixed(2) : ""}
-              placeholder="35.00" className={`${inputCls} pl-7`} />
+              placeholder="35.00"
+              aria-describedby={fieldErrors.min_payment ? `${formId}-payment-err` : undefined}
+              aria-invalid={!!fieldErrors.min_payment}
+              onChange={() => onFieldChange("min_payment")}
+              className={`${fieldErrors.min_payment ? inputErrCls : inputCls} pl-7`}
+            />
           </div>
+          {fieldErrors.min_payment && <p id={`${formId}-payment-err`} className={errCls} role="alert">{fieldErrors.min_payment}</p>}
         </div>
         <div>
-          <label className={labelCls}>Payoff strategy</label>
-          <select name="payoff_strategy" form="debt-form" defaultValue={initial?.payoff_strategy ?? "avalanche"} className={inputCls}>
+          <label htmlFor={`${formId}-strategy`} className={labelCls}>Payoff strategy</label>
+          <select id={`${formId}-strategy`} name="payoff_strategy" form={formId} defaultValue={initial?.payoff_strategy ?? "avalanche"} className={inputCls}>
             <option value="avalanche">Avalanche (highest APR first)</option>
             <option value="snowball">Snowball (lowest balance first)</option>
           </select>
@@ -194,7 +363,13 @@ function DebtFormCard({ initial, accounts, onSave, onCancel, saving }: {
       </div>
       <div className="flex justify-end gap-2 pt-1">
         <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-700 transition-colors">Cancel</button>
-        <button type="submit" form="debt-form" disabled={saving} className="px-5 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50">
+        <button
+          type="submit"
+          form={formId}
+          disabled={saving}
+          aria-disabled={saving}
+          className="px-5 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50"
+        >
           {saving ? "Saving…" : "Save debt"}
         </button>
       </div>
@@ -209,7 +384,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
   const [goals, setGoals] = useState(initialGoals);
   const [debts, setDebts] = useState(initialDebts);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [serverError, setServerError] = useState("");
   const [showAddGoal, setShowAddGoal] = useState(false);
   const [showAddDebt, setShowAddDebt] = useState(false);
   const [editGoalId, setEditGoalId] = useState<string | null>(null);
@@ -217,11 +392,50 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
   const [deletingGoalId, setDeletingGoalId] = useState<string | null>(null);
   const [deletingDebtId, setDeletingDebtId] = useState<string | null>(null);
   const [extraPayments, setExtraPayments] = useState<Record<string, string>>({});
+  const [addGoalErrors, setAddGoalErrors] = useState<GoalFieldErrors>(BLANK_GOAL_ERRORS);
+  const [editGoalErrors, setEditGoalErrors] = useState<GoalFieldErrors>(BLANK_GOAL_ERRORS);
+  const [addDebtErrors, setAddDebtErrors] = useState<DebtFieldErrors>(BLANK_DEBT_ERRORS);
+  const [editDebtErrors, setEditDebtErrors] = useState<DebtFieldErrors>(BLANK_DEBT_ERRORS);
+
+  function validateGoalForm(fd: FormData): GoalFieldErrors {
+    const targetDate = (fd.get("target_date") as string ?? "").trim();
+    const currentAmt = fd.get("current_amount") as string ?? "";
+    return {
+      name: validateRequired(fd.get("name") as string ?? "", "Goal name"),
+      target_amount: validateAmount(fd.get("target_amount") as string ?? "", "Target amount", { allowZero: false }),
+      current_amount: currentAmt.trim() ? validateAmount(currentAmt, "Current amount", { allowZero: true }) : null,
+      target_date: (() => {
+        if (!targetDate) return null;
+        // month input gives YYYY-MM — check it's not in the past
+        const d = new Date(targetDate + "-01T12:00:00");
+        if (isNaN(d.getTime())) return "Target date is not valid";
+        const today = new Date(); today.setDate(1); today.setHours(0, 0, 0, 0);
+        if (d < today) return "Target date cannot be in the past";
+        return null;
+      })(),
+    };
+  }
+
+  function validateDebtForm(fd: FormData): DebtFieldErrors {
+    const origBalance = fd.get("original_balance") as string ?? "";
+    const minPayment  = fd.get("min_payment") as string ?? "";
+    return {
+      name: validateRequired(fd.get("name") as string ?? "", "Debt name"),
+      balance: validateAmount(fd.get("balance") as string ?? "", "Current balance", { allowZero: true }),
+      original_balance: origBalance.trim() ? validateAmount(origBalance, "Original balance", { allowZero: true }) : null,
+      apr: validateApr(fd.get("apr") as string ?? ""),
+      min_payment: minPayment.trim() ? validateAmount(minPayment, "Min payment", { allowZero: true }) : null,
+    };
+  }
 
   async function handleGoalSubmit(e: React.FormEvent<HTMLFormElement>, id?: string) {
     e.preventDefault();
-    setSaving(true); setError("");
     const fd = new FormData(e.currentTarget);
+    const errors = validateGoalForm(fd);
+    if (id) setEditGoalErrors(errors); else setAddGoalErrors(errors);
+    if (hasErrors(errors)) return;
+
+    setSaving(true); setServerError("");
     const targetDateRaw = fd.get("target_date") as string;
     const currentAmtStr = fd.get("current_amount") as string;
     const targetAmtStr  = fd.get("target_amount") as string;
@@ -235,7 +449,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
     };
     const result = id ? await updateGoal(id, data) : await createGoal(data);
     setSaving(false);
-    if (result.error) { toast.error(result.error); setError(result.error); return; }
+    if (result.error) { toast.error(result.error); setServerError(result.error); return; }
     setShowAddGoal(false); setEditGoalId(null);
     const currentAmt = parseFloat(currentAmtStr) || 0;
     const targetAmt  = parseFloat(targetAmtStr) || 0;
@@ -249,7 +463,6 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
 
   async function handleDeleteGoal(id: string, name: string) {
     if (!confirm(`Delete goal "${name}"?`)) return;
-    // Optimistic removal
     setDeletingGoalId(id);
     const prev = goals;
     setGoals(g => g.filter(x => x.id !== id));
@@ -258,7 +471,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
     if (result.error) {
       setGoals(prev);
       toast.error(result.error);
-      setError(result.error);
+      setServerError(result.error);
     } else {
       toast.success("Goal deleted");
       router.refresh();
@@ -267,8 +480,12 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
 
   async function handleDebtSubmit(e: React.FormEvent<HTMLFormElement>, id?: string) {
     e.preventDefault();
-    setSaving(true); setError("");
     const fd = new FormData(e.currentTarget);
+    const errors = validateDebtForm(fd);
+    if (id) setEditDebtErrors(errors); else setAddDebtErrors(errors);
+    if (hasErrors(errors)) return;
+
+    setSaving(true); setServerError("");
     const balanceStr = fd.get("balance") as string;
     const data: DebtInput = {
       name: fd.get("name") as string,
@@ -282,7 +499,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
     };
     const result = id ? await updateDebt(id, data) : await createDebt(data);
     setSaving(false);
-    if (result.error) { toast.error(result.error); setError(result.error); return; }
+    if (result.error) { toast.error(result.error); setServerError(result.error); return; }
     setShowAddDebt(false); setEditDebtId(null);
     const balance = parseFloat(balanceStr) || 0;
     if (balance === 0) {
@@ -295,7 +512,6 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
 
   async function handleDeleteDebt(id: string, name: string) {
     if (!confirm(`Delete debt "${name}"?`)) return;
-    // Optimistic removal
     setDeletingDebtId(id);
     const prev = debts;
     setDebts(d => d.filter(x => x.id !== id));
@@ -304,7 +520,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
     if (result.error) {
       setDebts(prev);
       toast.error(result.error);
-      setError(result.error);
+      setServerError(result.error);
     } else {
       toast.success("Debt deleted");
       router.refresh();
@@ -316,28 +532,42 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
 
   return (
     <div className="space-y-8">
-      {error && <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">{error}</p>}
+      {serverError && (
+        <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3" role="alert">
+          {serverError}
+        </p>
+      )}
 
       {/* ── Goals ── */}
-      <section>
+      <section aria-label="Savings goals">
         <div className="flex items-center justify-between mb-4">
           <h2 className="text-lg font-bold text-brand-black dark:text-white">Savings goals</h2>
-          <button onClick={() => { setShowAddGoal(true); setEditGoalId(null); }}
-            className="flex items-center gap-1.5 text-sm font-semibold text-brand-green hover:text-brand-gold transition-colors">
-            <span className="text-lg leading-none">+</span> Add goal
+          <button
+            onClick={() => { setShowAddGoal(true); setEditGoalId(null); setAddGoalErrors(BLANK_GOAL_ERRORS); }}
+            className="flex items-center gap-1.5 text-sm font-semibold text-brand-green hover:text-brand-gold transition-colors"
+          >
+            <span className="text-lg leading-none" aria-hidden="true">+</span> Add goal
           </button>
         </div>
 
         {showAddGoal && (
           <div className="mb-4">
-            <form id="goal-form" onSubmit={e => handleGoalSubmit(e)} />
-            <GoalFormCard accounts={accounts} onSave={async () => {}} onCancel={() => setShowAddGoal(false)} saving={saving} />
+            <form id="add-goal-form" onSubmit={e => handleGoalSubmit(e)} noValidate aria-label="Add goal" />
+            <GoalFormCard
+              formId="add-goal-form"
+              accounts={accounts}
+              onSave={async () => {}}
+              onCancel={() => { setShowAddGoal(false); setAddGoalErrors(BLANK_GOAL_ERRORS); }}
+              saving={saving}
+              fieldErrors={addGoalErrors}
+              onFieldChange={field => setAddGoalErrors(f => ({ ...f, [field]: null }))}
+            />
           </div>
         )}
 
         {goals.length === 0 && !showAddGoal ? (
           <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-10 text-center">
-            <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl">🎯</div>
+            <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🎯</div>
             <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No goals yet</p>
             <p className="text-xs text-slate-400 dark:text-slate-500 mb-5 max-w-xs mx-auto">
               Set a savings target — emergency fund, vacation, home down payment — and track your progress month by month.
@@ -346,7 +576,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
               onClick={() => setShowAddGoal(true)}
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
             >
-              <span className="text-lg leading-none">+</span> Add your first goal
+              <span className="text-lg leading-none" aria-hidden="true">+</span> Add your first goal
             </button>
           </div>
         ) : (
@@ -360,8 +590,17 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
               if (editGoalId === g.id) {
                 return (
                   <div key={g.id} className="md:col-span-2">
-                    <form id="goal-form" onSubmit={e => handleGoalSubmit(e, g.id)} />
-                    <GoalFormCard initial={g} accounts={accounts} onSave={async () => {}} onCancel={() => setEditGoalId(null)} saving={saving} />
+                    <form id={`edit-goal-${g.id}`} onSubmit={e => handleGoalSubmit(e, g.id)} noValidate aria-label={`Edit goal ${g.name}`} />
+                    <GoalFormCard
+                      formId={`edit-goal-${g.id}`}
+                      initial={g}
+                      accounts={accounts}
+                      onSave={async () => {}}
+                      onCancel={() => { setEditGoalId(null); setEditGoalErrors(BLANK_GOAL_ERRORS); }}
+                      saving={saving}
+                      fieldErrors={editGoalErrors}
+                      onFieldChange={field => setEditGoalErrors(f => ({ ...f, [field]: null }))}
+                    />
                   </div>
                 );
               }
@@ -377,11 +616,23 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${GOAL_TYPE_COLOR[g.type] ?? "bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300"}`}>
                         {GOAL_TYPE_LABEL[g.type] ?? g.type}
                       </span>
-                      <button onClick={() => { setEditGoalId(g.id); setShowAddGoal(false); }} disabled={deletingGoalId === g.id} className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors ml-1 disabled:opacity-30">
+                      <button
+                        onClick={() => { setEditGoalId(g.id); setShowAddGoal(false); setEditGoalErrors(BLANK_GOAL_ERRORS); }}
+                        disabled={deletingGoalId === g.id}
+                        className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors ml-1 disabled:opacity-30"
+                        aria-label={`Edit goal ${g.name}`}
+                      >
                         <EditIcon />
                       </button>
-                      <button onClick={() => handleDeleteGoal(g.id, g.name)} disabled={deletingGoalId === g.id} className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30">
-                        {deletingGoalId === g.id ? <span className="w-4 h-4 border-2 border-rose-300 border-t-rose-500 rounded-full animate-spin inline-block" /> : <TrashIcon />}
+                      <button
+                        onClick={() => handleDeleteGoal(g.id, g.name)}
+                        disabled={deletingGoalId === g.id}
+                        className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30"
+                        aria-label={`Delete goal ${g.name}`}
+                      >
+                        {deletingGoalId === g.id
+                          ? <span className="w-4 h-4 border-2 border-rose-300 border-t-rose-500 rounded-full animate-spin inline-block" aria-hidden="true" />
+                          : <TrashIcon />}
                       </button>
                     </div>
                   </div>
@@ -390,7 +641,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       <span className="text-2xl font-bold text-brand-black dark:text-white">{fmt(g.current_amount_cents)}</span>
                       <span className="text-sm text-slate-400 dark:text-slate-500">of {fmt(g.target_amount_cents)}</span>
                     </div>
-                    <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2.5">
+                    <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2.5" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`${g.name} progress`}>
                       <div className="h-2.5 rounded-full bg-brand-green" style={{ width: `${progress}%` }} />
                     </div>
                     <div className="flex justify-between text-xs text-slate-400 dark:text-slate-500 mt-1.5">
@@ -420,7 +671,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
       </section>
 
       {/* ── Debts ── */}
-      <section>
+      <section aria-label="Debt payoff">
         <div className="flex items-center justify-between mb-4">
           <div>
             <h2 className="text-lg font-bold text-brand-black dark:text-white">Debt payoff</h2>
@@ -431,22 +682,32 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
               </p>
             )}
           </div>
-          <button onClick={() => { setShowAddDebt(true); setEditDebtId(null); }}
-            className="flex items-center gap-1.5 text-sm font-semibold text-brand-green hover:text-brand-gold transition-colors">
-            <span className="text-lg leading-none">+</span> Add debt
+          <button
+            onClick={() => { setShowAddDebt(true); setEditDebtId(null); setAddDebtErrors(BLANK_DEBT_ERRORS); }}
+            className="flex items-center gap-1.5 text-sm font-semibold text-brand-green hover:text-brand-gold transition-colors"
+          >
+            <span className="text-lg leading-none" aria-hidden="true">+</span> Add debt
           </button>
         </div>
 
         {showAddDebt && (
           <div className="mb-4">
-            <form id="debt-form" onSubmit={e => handleDebtSubmit(e)} />
-            <DebtFormCard accounts={accounts} onSave={async () => {}} onCancel={() => setShowAddDebt(false)} saving={saving} />
+            <form id="add-debt-form" onSubmit={e => handleDebtSubmit(e)} noValidate aria-label="Add debt" />
+            <DebtFormCard
+              formId="add-debt-form"
+              accounts={accounts}
+              onSave={async () => {}}
+              onCancel={() => { setShowAddDebt(false); setAddDebtErrors(BLANK_DEBT_ERRORS); }}
+              saving={saving}
+              fieldErrors={addDebtErrors}
+              onFieldChange={field => setAddDebtErrors(f => ({ ...f, [field]: null }))}
+            />
           </div>
         )}
 
         {debts.length === 0 && !showAddDebt ? (
           <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-10 text-center">
-            <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center mx-auto mb-4 text-2xl">💳</div>
+            <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">💳</div>
             <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No debts tracked</p>
             <p className="text-xs text-slate-400 dark:text-slate-500 mb-5 max-w-xs mx-auto">
               Add your credit cards, loans, and other debts to see your payoff timeline and choose the best strategy.
@@ -455,7 +716,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
               onClick={() => setShowAddDebt(true)}
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
             >
-              <span className="text-lg leading-none">+</span> Add a debt
+              <span className="text-lg leading-none" aria-hidden="true">+</span> Add a debt
             </button>
           </div>
         ) : (
@@ -468,8 +729,17 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
               if (editDebtId === d.id) {
                 return (
                   <div key={d.id} className="p-4">
-                    <form id="debt-form" onSubmit={e => handleDebtSubmit(e, d.id)} />
-                    <DebtFormCard initial={d} accounts={accounts} onSave={async () => {}} onCancel={() => setEditDebtId(null)} saving={saving} />
+                    <form id={`edit-debt-${d.id}`} onSubmit={e => handleDebtSubmit(e, d.id)} noValidate aria-label={`Edit debt ${d.name}`} />
+                    <DebtFormCard
+                      formId={`edit-debt-${d.id}`}
+                      initial={d}
+                      accounts={accounts}
+                      onSave={async () => {}}
+                      onCancel={() => { setEditDebtId(null); setEditDebtErrors(BLANK_DEBT_ERRORS); }}
+                      saving={saving}
+                      fieldErrors={editDebtErrors}
+                      onFieldChange={field => setEditDebtErrors(f => ({ ...f, [field]: null }))}
+                    />
                   </div>
                 );
               }
@@ -491,10 +761,10 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       <div className="flex items-center gap-2 mt-0.5">
                         <span className="text-xs text-slate-400 dark:text-slate-500 capitalize">{d.type.replace(/_/g, " ")}</span>
                         {d.apr_basis_points > 0 && (
-                          <><span className="text-slate-200 dark:text-slate-700">·</span>
+                          <><span className="text-slate-200 dark:text-slate-700" aria-hidden="true">·</span>
                           <span className={`text-xs font-semibold ${d.apr_basis_points > 1500 ? "text-rose-600" : "text-slate-500 dark:text-slate-400"}`}>{apr}% APR</span></>
                         )}
-                        <span className="text-slate-200 dark:text-slate-700">·</span>
+                        <span className="text-slate-200 dark:text-slate-700" aria-hidden="true">·</span>
                         <span className="text-xs px-1.5 py-0.5 rounded bg-stone-100 dark:bg-gray-700 text-slate-500 dark:text-slate-400 capitalize">{d.payoff_strategy}</span>
                       </div>
                     </div>
@@ -503,15 +773,27 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                         <p className="font-bold text-rose-600">{fmt(d.balance_cents)}</p>
                         <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Min: {fmt(d.min_payment_cents)}/mo</p>
                       </div>
-                      <button onClick={() => { setEditDebtId(d.id); setShowAddDebt(false); }} disabled={deletingDebtId === d.id} className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30">
+                      <button
+                        onClick={() => { setEditDebtId(d.id); setShowAddDebt(false); setEditDebtErrors(BLANK_DEBT_ERRORS); }}
+                        disabled={deletingDebtId === d.id}
+                        className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30"
+                        aria-label={`Edit debt ${d.name}`}
+                      >
                         <EditIcon />
                       </button>
-                      <button onClick={() => handleDeleteDebt(d.id, d.name)} disabled={deletingDebtId === d.id} className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30">
-                        {deletingDebtId === d.id ? <span className="w-4 h-4 border-2 border-rose-300 border-t-rose-500 rounded-full animate-spin inline-block" /> : <TrashIcon />}
+                      <button
+                        onClick={() => handleDeleteDebt(d.id, d.name)}
+                        disabled={deletingDebtId === d.id}
+                        className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30"
+                        aria-label={`Delete debt ${d.name}`}
+                      >
+                        {deletingDebtId === d.id
+                          ? <span className="w-4 h-4 border-2 border-rose-300 border-t-rose-500 rounded-full animate-spin inline-block" aria-hidden="true" />
+                          : <TrashIcon />}
                       </button>
                     </div>
                   </div>
-                  <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2">
+                  <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`${d.name} payoff progress`}>
                     <div className="h-2 rounded-full bg-rose-400" style={{ width: `${progress}%` }} />
                   </div>
                   <div className="flex justify-between text-xs text-slate-400 dark:text-slate-500 mt-1.5">
@@ -546,16 +828,19 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
 
                   {/* Extra payment simulator */}
                   <div className="mt-3 border border-stone-200 dark:border-gray-700 rounded-xl px-4 py-3">
-                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">Extra payment simulator</p>
+                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2" id={`extra-label-${d.id}`}>Extra payment simulator</p>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs text-slate-500 dark:text-slate-400">+$</span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400" aria-hidden="true">+$</span>
                       <input
                         type="number"
                         min="0"
+                        max="999999999"
                         step="10"
                         placeholder="0"
                         value={extraPayments[d.id] ?? ""}
                         onChange={e => setExtraPayments(prev => ({ ...prev, [d.id]: e.target.value }))}
+                        aria-labelledby={`extra-label-${d.id}`}
+                        aria-label={`Extra monthly payment for ${d.name}`}
                         className="w-24 px-2 py-1 border border-stone-200 dark:border-gray-600 rounded-lg text-xs text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-gray-800"
                       />
                       <span className="text-xs text-slate-400 dark:text-slate-500">extra/mo</span>
@@ -596,8 +881,8 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
 }
 
 function EditIcon() {
-  return <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>;
+  return <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>;
 }
 function TrashIcon() {
-  return <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>;
+  return <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>;
 }

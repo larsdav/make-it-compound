@@ -66,21 +66,28 @@ export default function DeleteAccountPanel() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
+            <label htmlFor="delete-confirm-input" className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
               Type <span className="font-mono text-rose-600">{CONFIRM_PHRASE}</span> to confirm
             </label>
             <input
+              id="delete-confirm-input"
               type="text"
               value={confirm}
               onChange={e => setConfirm(e.target.value)}
               placeholder={CONFIRM_PHRASE}
+              autoComplete="off"
+              aria-required="true"
+              aria-describedby="delete-confirm-hint"
               className="w-full px-3 py-2 text-sm border border-stone-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-brand-black dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-400"
               disabled={loading}
             />
+            <p id="delete-confirm-hint" className="sr-only">
+              You must type the exact phrase &ldquo;{CONFIRM_PHRASE}&rdquo; to enable the delete button
+            </p>
           </div>
 
           {error && (
-            <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>
+            <p className="text-xs text-rose-600 dark:text-rose-400" role="alert">{error}</p>
           )}
 
           <div className="flex gap-3">
@@ -96,6 +103,8 @@ export default function DeleteAccountPanel() {
               type="button"
               onClick={handleDelete}
               disabled={!ready || loading}
+              aria-disabled={!ready || loading}
+              aria-describedby={!ready ? "delete-confirm-hint" : undefined}
               className="px-4 py-2 text-sm font-semibold text-white bg-rose-600 rounded-xl hover:bg-rose-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {loading ? "Deleting…" : "Permanently delete account"}

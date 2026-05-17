@@ -42,26 +42,36 @@ interface CategoryFormProps {
 }
 
 function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }: CategoryFormProps) {
+  const nameId = editId ? `cat-name-edit-${editId}` : "cat-name-new";
+  const errId = error ? (editId ? `cat-err-edit-${editId}` : "cat-err-new") : undefined;
+
   return (
     <div className="bg-stone-50 dark:bg-gray-800 rounded-xl p-4 border border-stone-200 dark:border-gray-700 space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Name</label>
+          <label htmlFor={nameId} className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+            Name <span className="text-rose-500" aria-hidden="true">*</span>
+          </label>
           <input
+            id={nameId}
             type="text"
             value={form.name}
             onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
             placeholder="e.g. Groceries"
             maxLength={50}
+            aria-required="true"
+            aria-describedby={errId}
+            aria-invalid={!!error}
             className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-900 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
           />
         </div>
         <div>
-          <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Type</label>
-          <div className="flex gap-2">
+          <p className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5" id="cat-type-label">Type</p>
+          <div className="flex gap-2" role="group" aria-labelledby="cat-type-label">
             <button
               type="button"
               onClick={() => setForm(f => ({ ...f, is_income: false }))}
+              aria-pressed={!form.is_income}
               className={`flex-1 py-2 rounded-xl text-sm font-medium border transition-colors ${!form.is_income ? "bg-brand-green text-white border-brand-green" : "border-stone-200 dark:border-gray-600 text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-500"}`}
             >
               Expense
@@ -69,6 +79,7 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
             <button
               type="button"
               onClick={() => setForm(f => ({ ...f, is_income: true }))}
+              aria-pressed={form.is_income}
               className={`flex-1 py-2 rounded-xl text-sm font-medium border transition-colors ${form.is_income ? "bg-brand-green text-white border-brand-green" : "border-stone-200 dark:border-gray-600 text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-500"}`}
             >
               Income
@@ -78,44 +89,51 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
       </div>
 
       <div>
-        <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Icon</label>
-        <div className="flex flex-wrap gap-2">
+        <p className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5" id="cat-icon-label">Icon</p>
+        <div className="flex flex-wrap gap-2" role="radiogroup" aria-labelledby="cat-icon-label">
           {PRESET_ICONS.map(icon => (
             <button
               key={icon}
               type="button"
               onClick={() => setForm(f => ({ ...f, icon }))}
+              aria-pressed={form.icon === icon}
+              aria-label={`Icon ${icon}`}
               className={`w-9 h-9 rounded-lg text-base flex items-center justify-center transition-colors ${form.icon === icon ? "bg-brand-green/10 ring-2 ring-brand-green" : "bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 hover:border-stone-300 dark:hover:border-gray-600"}`}
             >
-              {icon}
+              <span aria-hidden="true">{icon}</span>
             </button>
           ))}
         </div>
       </div>
 
       <div>
-        <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Color</label>
-        <div className="flex flex-wrap gap-2 items-center">
+        <p className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5" id="cat-color-label">Color</p>
+        <div className="flex flex-wrap gap-2 items-center" role="radiogroup" aria-labelledby="cat-color-label">
           {PRESET_COLORS.map(color => (
             <button
               key={color}
               type="button"
               onClick={() => setForm(f => ({ ...f, color }))}
+              aria-pressed={form.color === color}
+              aria-label={`Color ${color}`}
               className={`w-7 h-7 rounded-full transition-transform ${form.color === color ? "ring-2 ring-offset-2 ring-slate-400 scale-110" : ""}`}
               style={{ backgroundColor: color }}
             />
           ))}
+          <label htmlFor="cat-color-custom" className="sr-only">Custom color</label>
           <input
+            id="cat-color-custom"
             type="color"
             value={form.color}
             onChange={e => setForm(f => ({ ...f, color: e.target.value }))}
             className="w-7 h-7 rounded-full cursor-pointer border-0 p-0 bg-transparent"
             title="Custom color"
+            aria-label="Custom color picker"
           />
         </div>
       </div>
 
-      {error && <p className="text-xs text-rose-500">{error}</p>}
+      {error && <p id={errId} className="text-xs text-rose-500" role="alert">{error}</p>}
 
       <div className="flex gap-2 justify-end">
         <button
@@ -129,6 +147,7 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
           type="button"
           onClick={onSave}
           disabled={saving}
+          aria-disabled={saving}
           className="px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
         >
           {saving ? "Saving…" : editId ? "Save changes" : "Add category"}

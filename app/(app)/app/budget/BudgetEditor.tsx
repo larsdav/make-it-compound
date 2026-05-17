@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { upsertBudgets, deleteBudget, copyLastMonthBudget, toggleBudgetRollover } from "@/app/(app)/actions";
 import Tooltip, { InfoIcon } from "@/components/portal/Tooltip";
+import { validateAmount } from "@/lib/validation";
 
 type BudgetRow = {
   id: string;
@@ -73,6 +74,8 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
   );
   const [addIncomeCatId, setAddIncomeCatId] = useState("");
   const [addIncomeAmount, setAddIncomeAmount] = useState("");
+  const [addRowError, setAddRowError] = useState<string | null>(null);
+  const [addIncomeRowError, setAddIncomeRowError] = useState<string | null>(null);
 
   async function handleSave() {
     setSaving(true); setError("");
@@ -99,7 +102,10 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
   }
 
   async function handleAddIncomeRow() {
-    if (!addIncomeCatId || !addIncomeAmount) return;
+    if (!addIncomeCatId) { setAddIncomeRowError("Please select a category"); return; }
+    const amtErr = validateAmount(addIncomeAmount, "Amount", { allowZero: false });
+    if (amtErr) { setAddIncomeRowError(amtErr); return; }
+    setAddIncomeRowError(null);
     setSaving(true);
     const result = await upsertBudgets([{
       category_id: addIncomeCatId,
@@ -113,7 +119,10 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
   }
 
   async function handleAddRow() {
-    if (!addCatId || !addAmount) return;
+    if (!addCatId) { setAddRowError("Please select a category"); return; }
+    const amtErr = validateAmount(addAmount, "Amount", { allowZero: false });
+    if (amtErr) { setAddRowError(amtErr); return; }
+    setAddRowError(null);
     setSaving(true);
     const result = await upsertBudgets([{
       category_id: addCatId,
@@ -229,11 +238,12 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                       <span className="text-slate-300 dark:text-slate-600 text-sm">/</span>
                       {editMode ? (
                         <div className="relative w-28">
-                          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs">$</span>
+                          <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs" aria-hidden="true">$</span>
                           <input
-                            type="number" min="0" step="1"
+                            type="number" min="0" max="999999999" step="1"
                             value={incomeAmounts[b.category_id] ?? ""}
                             onChange={e => setIncomeAmounts(p => ({ ...p, [b.category_id]: e.target.value }))}
+                            aria-label={`Budget amount for ${b.categories?.name ?? "income"}`}
                             className="w-full pl-5 pr-2 py-1 text-sm text-right border border-stone-200 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-green dark:bg-gray-800 dark:text-white"
                           />
                         </div>
@@ -241,8 +251,8 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                         <span className="text-slate-500 dark:text-slate-400 text-sm">{fmt(b.amount_cents)}</span>
                       )}
                       {editMode && (
-                        <button onClick={() => handleDelete(b.id)} className="p-1 text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors rounded">
-                          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <button onClick={() => handleDelete(b.id)} className="p-1 text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors rounded" aria-label={`Remove ${b.categories?.name ?? "income category"} from budget`}>
+                          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                           </svg>
                         </button>
@@ -261,7 +271,9 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
               <div className="px-6 py-4 border-t border-stone-50 dark:border-gray-800">
                 <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
                   <div className="flex-1">
-                    <select value={addIncomeCatId} onChange={e => setAddIncomeCatId(e.target.value)}
+                    <label htmlFor="add-income-cat-select" className="sr-only">Income category</label>
+                    <select id="add-income-cat-select" value={addIncomeCatId} onChange={e => { setAddIncomeCatId(e.target.value); setAddIncomeRowError(null); }}
+                      aria-describedby={addIncomeRowError ? "add-income-row-err" : undefined}
                       className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green">
                       <option value="">Add income category…</option>
                       {unbudgetedIncomeCats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
@@ -269,15 +281,18 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                   </div>
                   <div className="flex gap-2">
                     <div className="flex-1 sm:w-32 relative">
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
-                      <input type="number" min="0" step="1" placeholder="0" value={addIncomeAmount}
-                        onChange={e => setAddIncomeAmount(e.target.value)}
+                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+                      <label htmlFor="add-income-amount" className="sr-only">Expected income amount</label>
+                      <input id="add-income-amount" type="number" min="0" max="999999999" step="1" placeholder="0" value={addIncomeAmount}
+                        onChange={e => { setAddIncomeAmount(e.target.value); setAddIncomeRowError(null); }}
+                        aria-describedby={addIncomeRowError ? "add-income-row-err" : undefined}
                         className="w-full pl-7 pr-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green" />
                     </div>
-                    <button onClick={handleAddIncomeRow} disabled={!addIncomeCatId || !addIncomeAmount || saving}
+                    <button onClick={handleAddIncomeRow} disabled={saving}
                       className="px-4 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-40">Add</button>
                   </div>
                 </div>
+                {addIncomeRowError && <p id="add-income-row-err" className="text-xs text-rose-600 mt-1.5" role="alert">{addIncomeRowError}</p>}
               </div>
             )}
           </div>
@@ -303,10 +318,12 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
       {/* 3. Add category to budget */}
       {unbudgetedCats.length > 0 && (
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-4">
-          <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3">Add category to budget</p>
+          <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3" id="add-cat-label">Add category to budget</p>
           <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
             <div className="flex-1">
-              <select value={addCatId} onChange={e => setAddCatId(e.target.value)}
+              <label htmlFor="add-cat-select" className="sr-only">Category</label>
+              <select id="add-cat-select" value={addCatId} onChange={e => { setAddCatId(e.target.value); setAddRowError(null); }}
+                aria-describedby={addRowError ? "add-row-err" : undefined}
                 className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green">
                 <option value="">Select a category…</option>
                 {unbudgetedCats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
@@ -314,15 +331,18 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
             </div>
             <div className="flex gap-2">
               <div className="flex-1 sm:w-32 relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
-                <input type="number" min="0" step="1" placeholder="0" value={addAmount}
-                  onChange={e => setAddAmount(e.target.value)}
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+                <label htmlFor="add-cat-amount" className="sr-only">Budget amount</label>
+                <input id="add-cat-amount" type="number" min="0" max="999999999" step="1" placeholder="0" value={addAmount}
+                  onChange={e => { setAddAmount(e.target.value); setAddRowError(null); }}
+                  aria-describedby={addRowError ? "add-row-err" : undefined}
                   className="w-full pl-7 pr-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green" />
               </div>
-              <button onClick={handleAddRow} disabled={!addCatId || !addAmount || saving}
+              <button onClick={handleAddRow} disabled={saving}
                 className="px-4 py-2 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-40">Add</button>
             </div>
           </div>
+          {addRowError && <p id="add-row-err" className="text-xs text-rose-600 mt-1.5" role="alert">{addRowError}</p>}
         </div>
       )}
 
@@ -408,10 +428,11 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                         <span className="text-slate-300 dark:text-slate-600 text-sm">/</span>
                         {editMode ? (
                           <div className="relative w-28">
-                            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs">$</span>
-                            <input type="number" min="0" step="1"
+                            <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs" aria-hidden="true">$</span>
+                            <input type="number" min="0" max="999999999" step="1"
                               value={amounts[b.category_id] ?? ""}
                               onChange={e => setAmounts(p => ({ ...p, [b.category_id]: e.target.value }))}
+                              aria-label={`Budget amount for ${b.categories?.name ?? "category"}`}
                               className="w-full pl-5 pr-2 py-1 text-sm text-right border border-stone-200 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-green dark:bg-gray-800 dark:text-white" />
                           </div>
                         ) : (
@@ -435,8 +456,8 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                               {b.rollover ? "Rollover" : ""}
                             </button>
                             </Tooltip>
-                            <button onClick={() => handleDelete(b.id)} className="p-1 text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors rounded" title="Remove">
-                              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <button onClick={() => handleDelete(b.id)} className="p-1 text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors rounded" title="Remove" aria-label={`Remove ${b.categories?.name ?? "category"} from budget`}>
+                              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                               </svg>
                             </button>
