@@ -1,4 +1,7 @@
 export const SITE_NAME = "Make It Compound";
+
+export const INVITE_TTL_DAYS = 14;
+export const AUTH_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 export const SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com";
 export const SITE_TAGLINE = "Turning everyday dollars into lasting wealth.";

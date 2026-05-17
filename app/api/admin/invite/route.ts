@@ -2,10 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { randomBytes } from "node:crypto";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { SITE_URL } from "@/lib/constants";
+import { SITE_URL, INVITE_TTL_DAYS } from "@/lib/constants";
 import { sendInviteEmail } from "@/lib/email";
-
-const INVITE_TTL_DAYS = 14;
 
 /**
  * POST /api/admin/invite

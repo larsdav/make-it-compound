@@ -1,0 +1,33 @@
+"use client";
+
+import { useEffect } from "react";
+
+export default function SettingsError({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  useEffect(() => {
+    if (error.digest) console.error("[settings error]", error.digest);
+  }, [error]);
+
+  return (
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-16 text-center">
+      <p className="text-4xl mb-4">⚠️</p>
+      <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
+        Couldn&apos;t load settings
+      </h2>
+      <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">
+        There was a problem loading your settings. Please try again.
+      </p>
+      <button
+        onClick={reset}
+        className="px-5 py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
+      >
+        Try again
+      </button>
+    </div>
+  );
+}

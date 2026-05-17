@@ -5,14 +5,13 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/rate-limit";
 import { detectFailedLoginBurst } from "@/lib/anomaly";
+import { AUTH_RATE_LIMIT_AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { z } from "zod";
 
 const schema = z.object({
   email: z.string().email(),
   redirectTo: z.string().url(),
 });
-
-const WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 
 export async function requestMagicLink(input: { email: string; redirectTo: string }) {
   const parsed = schema.safeParse(input);
@@ -27,14 +26,14 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
     headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ??
     "unknown";
 
-  const ipLimit = rateLimit(`signin:ip:${ip}`, 10, WINDOW_MS);
+  const ipLimit = rateLimit(`signin:ip:${ip}`, 10, AUTH_RATE_LIMIT_WINDOW_MS);
   if (!ipLimit.allowed) {
     void detectFailedLoginBurst({ ip, userAgent: (await headers()).get("user-agent") });
     return { error: "Too many requests. Please wait a few minutes and try again." };
   }
 
   // Rate limit by email — max 5 magic links per email per 15 min
-  const emailLimit = rateLimit(`signin:email:${email.toLowerCase()}`, 5, WINDOW_MS);
+  const emailLimit = rateLimit(`signin:email:${email.toLowerCase()}`, 5, AUTH_RATE_LIMIT_WINDOW_MS);
   if (!emailLimit.allowed) {
     return { error: "Too many requests. Please wait a few minutes and try again." };
   }

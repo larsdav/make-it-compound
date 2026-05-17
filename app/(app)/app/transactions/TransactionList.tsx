@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import TransactionRow from "./TransactionRow";
 import {
   createTransaction,
@@ -130,11 +131,15 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
   async function handleBulkCategorize() {
     if (!bulkCategoryId && bulkCategoryId !== "") return;
     setBulkSaving(true);
-    await bulkUpdateTransactionCategory(
+    const result = await bulkUpdateTransactionCategory(
       Array.from(selectedIds),
       bulkCategoryId || null
     );
     setBulkSaving(false);
+    if (result?.error) {
+      toast.error(result.error);
+      return;
+    }
     setSelectedIds(new Set());
     setSelectMode(false);
     setBulkCategoryId("");
@@ -145,8 +150,12 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
     const ids = Array.from(selectedIds);
     if (!confirm(`Delete ${ids.length} selected transaction${ids.length === 1 ? "" : "s"}? Only manually-added transactions will be removed.`)) return;
     setBulkDeleting(true);
-    await bulkDeleteTransactions(ids);
+    const result = await bulkDeleteTransactions(ids);
     setBulkDeleting(false);
+    if (result?.error) {
+      toast.error(result.error);
+      return;
+    }
     setSelectedIds(new Set());
     setSelectMode(false);
     router.refresh();
@@ -167,7 +176,11 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
 
   async function handleDeleteTransaction(id: string) {
     if (!confirm("Delete this transaction?")) return;
-    await deleteTransaction(id);
+    const result = await deleteTransaction(id);
+    if (result?.error) {
+      toast.error(result.error);
+      return;
+    }
     router.refresh();
   }
 

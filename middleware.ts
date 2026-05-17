@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { rateLimit } from "@/lib/rate-limit";
+import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 
 /**
  * Runs on every request matched by `config.matcher` below.
@@ -14,7 +15,6 @@ import { rateLimit } from "@/lib/rate-limit";
  * Marketing pages, the studio, and auth pages are untouched.
  */
 const AUTH_PATHS = ["/auth/callback", "/auth/mfa", "/api/auth/"];
-const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -37,7 +37,7 @@ export async function middleware(request: NextRequest) {
       request.headers.get("cf-connecting-ip") ??
       request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
       "unknown";
-    const result = rateLimit(`auth:ip:${ip}`, 10, RATE_LIMIT_WINDOW_MS);
+    const result = rateLimit(`auth:ip:${ip}`, 10, AUTH_RATE_LIMIT_WINDOW_MS);
     if (!result.allowed) {
       return new NextResponse("Too many requests", {
         status: 429,

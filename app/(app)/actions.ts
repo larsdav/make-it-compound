@@ -822,7 +822,8 @@ export async function applyCategorizationRules() {
   }
 
   for (const u of updates) {
-    await supabase.from("transactions").update({ category_id: u.category_id }).eq("id", u.id).eq("user_id", user.id);
+    const { error } = await supabase.from("transactions").update({ category_id: u.category_id }).eq("id", u.id).eq("user_id", user.id);
+    if (error) return { error: error.message, applied: 0 };
   }
 
   if (updates.length > 0) {
@@ -884,7 +885,8 @@ export async function splitTransaction(transactionId: string, splits: SplitInput
   if (error) return { error: error.message };
 
   // Mark transaction as split by nulling its category (splits carry the categories)
-  await supabase.from("transactions").update({ category_id: null }).eq("id", transactionId).eq("user_id", user.id);
+  const { error: markError } = await supabase.from("transactions").update({ category_id: null }).eq("id", transactionId).eq("user_id", user.id);
+  if (markError) return { error: markError.message };
 
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
