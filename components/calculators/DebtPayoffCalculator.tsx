@@ -80,35 +80,37 @@ function simulate(
 
     // Accrue interest
     for (let i = 0; i < debts.length; i++) {
-      if (balances[i] > 0.01) {
-        const interest = balances[i] * (debts[i].apr / 100 / 12);
+      const bal = balances[i]!;
+      const debt = debts[i]!;
+      if (bal > 0.01) {
+        const interest = bal * (debt.apr / 100 / 12);
         totalInterest += interest;
-        balances[i] += interest;
+        balances[i] = bal + interest;
       }
     }
 
     if (strategy === 'minimum') {
       for (let i = 0; i < debts.length; i++) {
-        if (balances[i] > 0.01) {
-          const pay = Math.min(debts[i].minPayment, balances[i]);
-          balances[i] -= pay;
-          if (balances[i] < 0.01) balances[i] = 0;
+        const bal = balances[i]!;
+        if (bal > 0.01) {
+          const pay = Math.min(debts[i]!.minPayment, bal);
+          balances[i] = bal - pay < 0.01 ? 0 : bal - pay;
         }
       }
     } else {
-      const activeIdx = debts.map((_, i) => i).filter(i => balances[i] > 0.01);
+      const activeIdx = debts.map((_, i) => i).filter(i => balances[i]! > 0.01);
       if (activeIdx.length === 0) break;
 
-      let targetIdx = activeIdx[0];
+      let targetIdx = activeIdx[0]!;
       if (strategy === 'avalanche') {
         targetIdx = activeIdx.reduce(
-          (best, i) => debts[i].apr > debts[best].apr ? i : best,
-          activeIdx[0]
+          (best, i) => debts[i]!.apr > debts[best]!.apr ? i : best,
+          activeIdx[0]!
         );
       } else {
         targetIdx = activeIdx.reduce(
-          (best, i) => balances[i] < balances[best] ? i : best,
-          activeIdx[0]
+          (best, i) => balances[i]! < balances[best]! ? i : best,
+          activeIdx[0]!
         );
       }
 
@@ -117,23 +119,23 @@ function simulate(
 
       for (let i = 0; i < debts.length; i++) {
         if (i === targetIdx) continue;
-        if (balances[i] > 0.01) {
-          const pay = Math.min(debts[i].minPayment, balances[i]);
-          balances[i] -= pay;
+        const bal = balances[i]!;
+        if (bal > 0.01) {
+          const pay = Math.min(debts[i]!.minPayment, bal);
+          balances[i] = bal - pay < 0.01 ? 0 : bal - pay;
           used += pay;
-          if (balances[i] < 0.01) balances[i] = 0;
         }
       }
 
-      const targetPay = Math.min(totalBudget - used, balances[targetIdx]);
-      balances[targetIdx] -= targetPay;
-      if (balances[targetIdx] < 0.01) balances[targetIdx] = 0;
+      const targetBal = balances[targetIdx]!;
+      const targetPay = Math.min(totalBudget - used, targetBal);
+      balances[targetIdx] = targetBal - targetPay < 0.01 ? 0 : targetBal - targetPay;
     }
 
     // Record the first month any debt is eliminated
     if (firstDebtPaidOffMonth === null) {
       for (let i = 0; i < debts.length; i++) {
-        if (hadBalance[i] && balances[i] === 0) {
+        if (hadBalance[i]! && balances[i] === 0) {
           firstDebtPaidOffMonth = month;
           break;
         }

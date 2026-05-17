@@ -20,14 +20,14 @@ describe("LoanCalculators — tab navigation", () => {
 
   it("switches to APY Calculator when APY tab is clicked", async () => {
     render(<LoanCalculators />);
-    const apyTab = screen.getAllByRole("button", { name: /APY/i })[0];
+    const apyTab = screen.getAllByRole("button", { name: /APY/i })[0]!;
     await userEvent.click(apyTab);
     expect(screen.getAllByText("APY Calculator").length).toBeGreaterThan(0);
   });
 
   it("switches to Cost of Debt when Cost tab is clicked", async () => {
     render(<LoanCalculators />);
-    const costTab = screen.getAllByRole("button", { name: /Cost/i })[0];
+    const costTab = screen.getAllByRole("button", { name: /Cost/i })[0]!;
     await userEvent.click(costTab);
     expect(screen.getAllByText("Cost of Debt").length).toBeGreaterThan(0);
   });
@@ -96,7 +96,7 @@ describe("APR Calculator", () => {
 describe("APY Calculator", () => {
   async function renderAPY() {
     render(<LoanCalculators />);
-    const apyTab = screen.getAllByRole("button", { name: /APY/i })[0];
+    const apyTab = screen.getAllByRole("button", { name: /APY/i })[0]!;
     await userEvent.click(apyTab);
   }
 
@@ -156,7 +156,7 @@ describe("APY Calculator", () => {
 describe("Cost of Debt Calculator", () => {
   async function renderCOD() {
     render(<LoanCalculators />);
-    const costTab = screen.getAllByRole("button", { name: /Cost/i })[0];
+    const costTab = screen.getAllByRole("button", { name: /Cost/i })[0]!;
     await userEvent.click(costTab);
   }
 
@@ -231,7 +231,7 @@ describe("Cost of Debt Calculator", () => {
 describe("APY math", () => {
   it("APY > APR for daily compounding", async () => {
     render(<LoanCalculators />);
-    const apyTab = screen.getAllByRole("button", { name: /APY/i })[0];
+    const apyTab = screen.getAllByRole("button", { name: /APY/i })[0]!;
     await userEvent.click(apyTab);
     // Default 4.5% APR daily compounded should show APY > 4.5%
     // We just check the APY text appears and the callout exists
@@ -242,7 +242,7 @@ describe("APY math", () => {
 describe("Cost of Debt — amortisation table rows", () => {
   it("shows at least 4 rows (months 1, 2, 3, and final)", async () => {
     render(<LoanCalculators />);
-    const costTab = screen.getAllByRole("button", { name: /Cost/i })[0];
+    const costTab = screen.getAllByRole("button", { name: /Cost/i })[0]!;
     await userEvent.click(costTab);
     const table = screen.getByRole("table");
     const rows = within(table).getAllByRole("row");

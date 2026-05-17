@@ -70,7 +70,7 @@ describe("DebtPayoffCalculator", () => {
   it("removes a debt row when remove is clicked", async () => {
     render(<DebtPayoffCalculator />);
     const beforeCount = screen.getAllByRole("button", { name: /remove debt/i }).length;
-    const firstRemove = screen.getAllByRole("button", { name: /remove debt/i })[0];
+    const firstRemove = screen.getAllByRole("button", { name: /remove debt/i })[0]!;
     await userEvent.click(firstRemove);
     const afterCount = screen.getAllByRole("button", { name: /remove debt/i }).length;
     // 2 buttons removed (mobile + desktop versions of the same row)
@@ -134,7 +134,7 @@ describe("DebtPayoffCalculator", () => {
     render(<DebtPayoffCalculator />);
     const aprInputs = document.querySelectorAll<HTMLInputElement>("input[max='100']");
     if (aprInputs.length > 0) {
-      fireEvent.change(aprInputs[0], { target: { value: "0" } });
+      fireEvent.change(aprInputs[0]!, { target: { value: "0" } });
     }
     expect(document.body).toBeInTheDocument();
   });

@@ -211,43 +211,8 @@ export default function Terms() {
               results for any other person.
             </p>
 
-            {/* 7. Online Courses */}
-            <h2>7. Online Courses</h2>
-
-            <h3>Platform</h3>
-            <p>
-              Our online courses are hosted and sold through{" "}
-              <a href="https://teachable.com" target="_blank" rel="noopener noreferrer">
-                Teachable
-              </a>
-              . By purchasing a course, you also agree to{" "}
-              <a href="https://teachable.com/terms-of-use" target="_blank" rel="noopener noreferrer">
-                Teachable&apos;s Terms of Use
-              </a>
-              .
-            </p>
-
-            <h3>Refund Policy</h3>
-            <p>
-              <em>
-                [Placeholder — update before launch. Example: &ldquo;We offer a 14-day
-                money-back guarantee on all course purchases. If you are not satisfied,
-                contact us within 14 days of purchase for a full refund. No refunds
-                are available after 14 days or if more than 50% of the course has been
-                completed.&rdquo;]
-              </em>
-            </p>
-
-            <h3>Personal Use Only</h3>
-            <p>
-              All course materials — including videos, worksheets, templates, and
-              written content — are licensed to you for personal, non-commercial use
-              only. You may not share your login credentials, copy, redistribute,
-              sublicense, or resell course materials in any form.
-            </p>
-
             {/* 8. Free Resources */}
-            <h2>8. Free Resources</h2>
+            <h2>7. Free Resources</h2>
             <p>
               Free downloads, including the Family Budget Starter Kit and any other
               templates, guides, or checklists offered on this Site, are provided for
@@ -261,7 +226,7 @@ export default function Terms() {
             </p>
 
             {/* 9. Intellectual Property */}
-            <h2>9. Intellectual Property</h2>
+            <h2>8. Intellectual Property</h2>
             <p>
               All content on this Site and in the client portal — including text,
               graphics, logos, videos, course materials, blog posts, free downloads,
@@ -277,7 +242,7 @@ export default function Terms() {
             </p>
 
             {/* 10. Email List */}
-            <h2>10. Email List</h2>
+            <h2>9. Email List</h2>
             <p>
               By submitting your email address on this Site, you agree to receive emails
               from Make It Compound related to the resource or service you signed up for.
@@ -290,7 +255,7 @@ export default function Terms() {
             </p>
 
             {/* 11. Termination */}
-            <h2>11. Termination of Portal Access</h2>
+            <h2>10. Termination of Portal Access</h2>
             <p>
               Portal access may be terminated or suspended:
             </p>
@@ -313,7 +278,7 @@ export default function Terms() {
             </p>
 
             {/* 12. Limitation of Liability */}
-            <h2>12. Limitation of Liability</h2>
+            <h2>11. Limitation of Liability</h2>
             <p>
               To the fullest extent permitted by law, Make It Compound and its owner
               shall not be liable for any indirect, incidental, special, consequential,
@@ -339,24 +304,17 @@ export default function Terms() {
             </p>
 
             {/* 13. Governing Law */}
-            <h2>13. Governing Law</h2>
-            <p>
-              <em>
-                [Placeholder — specify your state or country before launch. Example:
-                &ldquo;These Terms are governed by and construed in accordance with
-                the laws of the State of [State], United States, without regard to
-                its conflict of law provisions.&rdquo;]
-              </em>
-            </p>
+            <h2>12. Governing Law</h2>
+
             <p>
               Any disputes arising from these Terms or your use of the Site shall be
               resolved through good-faith negotiation. If negotiation fails, disputes
               shall be subject to the exclusive jurisdiction of the courts located in
-              [jurisdiction].
+              Minnesota.
             </p>
 
             {/* 14. Changes to These Terms */}
-            <h2>14. Changes to These Terms</h2>
+            <h2>13. Changes to These Terms</h2>
             <p>
               We may update these Terms &amp; Conditions at any time. When we do, we
               will revise the &ldquo;Last updated&rdquo; date at the top of this page.
@@ -366,7 +324,7 @@ export default function Terms() {
             </p>
 
             {/* 15. Contact */}
-            <h2>15. Contact Us</h2>
+            <h2>14. Contact Us</h2>
             <p>
               If you have questions about these Terms &amp; Conditions, please contact us:
             </p>

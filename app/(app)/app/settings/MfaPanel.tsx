@@ -27,7 +27,7 @@ export default function MfaPanel({ enrolled, factorId }: Props) {
       if (e.key !== "Tab" || !dialogRef.current) return;
       const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>("button, [href], input, [tabindex]:not([tabindex='-1'])")).filter(el => !el.hasAttribute("disabled"));
       if (focusable.length === 0) return;
-      const first = focusable[0], last = focusable[focusable.length - 1];
+      const first = focusable[0]!, last = focusable[focusable.length - 1]!;
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }
@@ -46,7 +46,7 @@ export default function MfaPanel({ enrolled, factorId }: Props) {
       const supabase = createClient();
       const { error } = await supabase.auth.mfa.unenroll({ factorId });
       if (error) {
-        setError(error.message);
+        setError("Couldn't remove the authenticator. Please try again or contact support.");
         setConfirmRemove(false);
       } else {
         router.refresh();

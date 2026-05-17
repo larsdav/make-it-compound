@@ -57,12 +57,12 @@ function formatDateHeader(iso: string) {
   const d = new Date(iso + "T12:00:00");
   const today = new Date();
   const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1);
-  if (iso === today.toISOString().split("T")[0]) return "Today";
-  if (iso === yesterday.toISOString().split("T")[0]) return "Yesterday";
+  if (iso === today.toISOString().split("T")[0]!) return "Today";
+  if (iso === yesterday.toISOString().split("T")[0]!) return "Yesterday";
   return d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
 }
 
-const today = new Date().toISOString().split("T")[0];
+const today = new Date().toISOString().split("T")[0]!;
 
 export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds }: Props) {
   const router = useRouter();
@@ -244,7 +244,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
               <input
                 type="text"
                 value={addForm.name}
-                onChange={e => setAddForm(f => ({ ...f, name: e.target.value }))}
+                onChange={e => { setAddForm(f => ({ ...f, name: e.target.value })); setAddError(null); }}
                 placeholder="e.g. Whole Foods"
                 maxLength={200}
                 className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-green"
@@ -260,7 +260,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                     min="0"
                     step="0.01"
                     value={addForm.amount}
-                    onChange={e => setAddForm(f => ({ ...f, amount: e.target.value }))}
+                    onChange={e => { setAddForm(f => ({ ...f, amount: e.target.value })); setAddError(null); }}
                     placeholder="0.00"
                     className="w-full pl-7 pr-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green"
                   />

@@ -8,6 +8,7 @@ import { z } from "zod";
 import { encryptNote, decryptNote, encryptAccountMask } from "@/lib/encryption";
 import { auditAction } from "@/lib/audit";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
+import { toUserMessage } from "@/lib/errors";
 import type { GoalType, DebtType, PayoffStrategy, AccountType, AccountSubtype, CategoryRuleMatchType, ProfileUpdate } from "@/supabase/types";
 
 async function getUser() {
@@ -39,7 +40,7 @@ export async function updateProfile(input: {
     monthly_income_cents: input.monthly_income ? Math.round(parseFloat(input.monthly_income) * 100) : null,
   }).eq("id", user.id);
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   void auditAction({ userId: user.id, action: "profile.update", resourceType: "profile", resourceId: user.id, success: true });
   revalidatePath("/app/settings");
   return {};
@@ -64,7 +65,7 @@ export async function upsertBudgets(
     .from("budgets")
     .upsert(rows, { onConflict: "user_id,category_id,month" });
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/budget");
   return {};
 }
@@ -73,7 +74,7 @@ export async function copyLastMonthBudget(currentMonthStart: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(currentMonthStart)) return { error: "Invalid month" };
   const { supabase, user } = await getUser();
 
-  const [year, mon] = currentMonthStart.split("-").map(Number);
+  const [year, mon] = currentMonthStart.split("-").map(Number) as [number, number];
   const prevDate = new Date(year, mon - 2, 1);
   const prevMonthStart = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, "0")}-01`;
 
@@ -96,7 +97,7 @@ export async function copyLastMonthBudget(currentMonthStart: string) {
     .from("budgets")
     .upsert(rows, { onConflict: "user_id,category_id,month" });
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/budget");
   return {};
 }
@@ -106,7 +107,7 @@ export async function deleteBudget(id: string) {
   const { supabase, user } = await getUser();
 
   const { error } = await supabase.from("budgets").delete().eq("id", id).eq("user_id", user.id);
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/budget");
   return {};
 }
@@ -146,7 +147,7 @@ export async function createGoal(input: GoalInput) {
     status: "active" as const,
   });
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/goals");
   return {};
 }
@@ -165,7 +166,7 @@ export async function updateGoal(id: string, input: GoalInput) {
     account_id: input.account_id || null,
   }).eq("id", id).eq("user_id", user.id);
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/goals");
   return {};
 }
@@ -175,7 +176,7 @@ export async function deleteGoal(id: string) {
   const { supabase, user } = await getUser();
 
   const { error } = await supabase.from("goals").delete().eq("id", id).eq("user_id", user.id);
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/goals");
   return {};
 }
@@ -220,7 +221,7 @@ export async function createDebt(input: DebtInput) {
     account_id: input.account_id || null,
   });
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/goals");
   return {};
 }
@@ -241,7 +242,7 @@ export async function updateDebt(id: string, input: DebtInput) {
     account_id: input.account_id || null,
   }).eq("id", id).eq("user_id", user.id);
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/goals");
   return {};
 }
@@ -251,7 +252,7 @@ export async function deleteDebt(id: string) {
   const { supabase, user } = await getUser();
 
   const { error } = await supabase.from("debts").delete().eq("id", id).eq("user_id", user.id);
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/goals");
   return {};
 }
@@ -269,7 +270,7 @@ export async function updateTransactionCategory(id: string, category_id: string 
     .eq("id", id)
     .eq("user_id", user.id);
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
@@ -287,7 +288,7 @@ export async function updateTransactionNote(id: string, notes: string) {
     .eq("id", id)
     .eq("user_id", user.id);
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/transactions");
   return {};
 }
@@ -304,7 +305,7 @@ export async function upsertNetWorthSnapshot(net_worth_cents: number, assets_cen
     .from("net_worth_snapshots")
     .upsert({ user_id: user.id, month, net_worth_cents, assets_cents, debts_cents }, { onConflict: "user_id,month" });
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   return {};
 }
 
@@ -348,7 +349,7 @@ export async function createAccount(input: AccountInput) {
     is_manual: true,
   });
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   void auditAction({ userId: user.id, action: "account.create", resourceType: "account", success: true });
   revalidatePath("/app/accounts");
   return {};
@@ -371,7 +372,7 @@ export async function updateAccount(id: string, input: AccountInput) {
       : null,
   }, { count: "exact" }).eq("id", id).eq("user_id", user.id);
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   if (count === 0) {
     void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "account" });
     return { error: "Account not found." };
@@ -388,7 +389,7 @@ export async function deleteAccount(id: string) {
   const { error, count } = await supabase.from("accounts").delete({ count: "exact" }).eq("id", id).eq("user_id", user.id);
   if (error) {
     void auditAction({ userId: user.id, action: "account.delete", resourceType: "account", resourceId: id, success: false });
-    return { error: error.message };
+    return { error: toUserMessage(error) };
   }
   if (count === 0) {
     void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "account" });
@@ -437,7 +438,7 @@ export async function createCategory(input: CategoryInput) {
     sort_order: (maxSort?.sort_order ?? 0) + 1,
   });
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/settings/categories");
   revalidatePath("/app/budget");
   revalidatePath("/app/transactions");
@@ -456,7 +457,7 @@ export async function updateCategory(id: string, input: CategoryInput) {
     is_income: input.is_income ?? false,
   }).eq("id", id).eq("user_id", user.id);
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/settings/categories");
   revalidatePath("/app/budget");
   revalidatePath("/app/transactions");
@@ -472,7 +473,7 @@ export async function archiveCategory(id: string, archive: boolean) {
     .eq("id", id)
     .eq("user_id", user.id);
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/settings/categories");
   revalidatePath("/app/budget");
   revalidatePath("/app/transactions");
@@ -522,7 +523,7 @@ export async function createTransaction(input: TransactionInput) {
     is_manual: true,
   });
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   void auditAction({ userId: user.id, action: "transaction.create", resourceType: "transaction", success: true });
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
@@ -541,7 +542,7 @@ export async function deleteTransaction(id: string) {
     .eq("user_id", user.id)
     .eq("is_manual", true); // safety: only allow deleting manually-created transactions
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   if (count === 0) {
     void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "transaction" });
     return { error: "Transaction not found." };
@@ -564,7 +565,7 @@ export async function bulkUpdateTransactionCategory(ids: string[], category_id: 
     .in("id", ids)
     .eq("user_id", user.id);
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   void auditAction({ userId: user.id, action: "transaction.bulk_update", resourceType: "transaction", success: true, metadata: { count: ids.length } });
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
@@ -583,7 +584,7 @@ export async function bulkDeleteTransactions(ids: string[]) {
     .eq("user_id", user.id)
     .eq("is_manual", true);
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   void auditAction({ userId: user.id, action: "transaction.delete", resourceType: "transaction", success: true, metadata: { count: ids.length } });
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
@@ -611,7 +612,7 @@ export async function updateCoachingNotes(clientId: string, notes: string) {
     .update({ coaching_notes: stored })
     .eq("id", clientId);
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath(`/admin/clients/${clientId}`);
   return {};
 }
@@ -637,9 +638,10 @@ export async function sendSummaryEmail(clientId: string) {
 
   const now = new Date();
   const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
-  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split("T")[0];
+  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split("T")[0]!;
   const monthLabel = now.toLocaleDateString("en-US", { month: "long", year: "numeric" });
 
+  const adminClient = createAdminClient();
   const [
     { data: clientProfile },
     { data: accounts },
@@ -647,6 +649,7 @@ export async function sendSummaryEmail(clientId: string) {
     { data: incomeTxns },
     { data: budgets },
     { data: goals },
+    { data: clientUser },
   ] = await Promise.all([
     supabase.from("profiles").select("full_name").eq("id", clientId).single(),
     supabase.from("accounts").select("type, current_balance_cents").eq("user_id", clientId),
@@ -654,10 +657,9 @@ export async function sendSummaryEmail(clientId: string) {
     supabase.from("transactions").select("amount_cents").eq("user_id", clientId).gte("date", monthStart).lte("date", monthEnd).lt("amount_cents", 0),
     supabase.from("budgets").select("amount_cents").eq("user_id", clientId).eq("month", monthStart),
     supabase.from("goals").select("name, target_amount_cents, current_amount_cents").eq("user_id", clientId).eq("status", "active").limit(3),
+    adminClient.auth.admin.getUserById(clientId).catch(() => ({ data: null })),
   ]);
 
-  const adminClient = createAdminClient();
-  const { data: clientUser } = await adminClient.auth.admin.getUserById(clientId).catch(() => ({ data: null }));
   const clientEmail = (clientUser as { user?: { email?: string } } | null)?.user?.email;
   if (!clientEmail) return { error: "Could not find client email" };
 
@@ -778,7 +780,7 @@ export async function createCategoryRule(input: RuleInput) {
     category_id: input.category_id,
   });
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/settings/rules");
   return {};
 }
@@ -788,7 +790,7 @@ export async function deleteCategoryRule(id: string) {
   const { supabase, user } = await getUser();
 
   const { error } = await supabase.from("category_rules").delete().eq("id", id).eq("user_id", user.id);
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/settings/rules");
   return {};
 }
@@ -797,7 +799,7 @@ export async function applyCategorizationRules() {
   const { supabase, user } = await getUser();
 
   const [{ data: rules }, { data: uncategorized }] = await Promise.all([
-    supabase.from("category_rules").select("*").eq("user_id", user.id),
+    supabase.from("category_rules").select("id, pattern, match_type, category_id").eq("user_id", user.id),
     supabase.from("transactions")
       .select("id, name, merchant_name")
       .eq("user_id", user.id)
@@ -836,7 +838,7 @@ export async function applyCategorizationRules() {
       .update({ category_id })
       .in("id", ids)
       .eq("user_id", user.id);
-    if (error) return { error: error.message, applied: 0 };
+    if (error) return { error: toUserMessage(error), applied: 0 };
   }
 
   if (updates.length > 0) {
@@ -857,7 +859,7 @@ export async function toggleBudgetRollover(budgetId: string, rollover: boolean) 
     .update({ rollover })
     .eq("id", budgetId).eq("user_id", user.id);
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/budget");
   return {};
 }
@@ -895,7 +897,7 @@ export async function splitTransaction(transactionId: string, splits: SplitInput
   }));
 
   const { error } = await supabase.from("transaction_splits").insert(rows);
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
 
   // Mark transaction as split by nulling its category (splits carry the categories)
   const { error: markError } = await supabase.from("transactions").update({ category_id: null }).eq("id", transactionId).eq("user_id", user.id);
@@ -913,7 +915,7 @@ export async function unsplitTransaction(transactionId: string) {
   const { error } = await supabase.from("transaction_splits")
     .delete().eq("transaction_id", transactionId).eq("user_id", user.id);
 
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
   revalidatePath("/app/transactions");
   return {};
 }
@@ -935,7 +937,7 @@ export async function importTransactions(rows: CsvRow[]) {
   const { supabase, user } = await getUser();
 
   // Fetch category rules to auto-categorize
-  const { data: rules } = await supabase.from("category_rules").select("*").eq("user_id", user.id);
+  const { data: rules } = await supabase.from("category_rules").select("id, pattern, match_type, category_id").eq("user_id", user.id);
 
   function matchRule(name: string): string | null {
     if (!rules?.length) return null;
@@ -964,7 +966,7 @@ export async function importTransactions(rows: CsvRow[]) {
   });
 
   const { error } = await supabase.from("transactions").insert(inserts);
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
 
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
@@ -1011,7 +1013,7 @@ export async function adminUpdateClient(
   if (input.monthly_income_cents !== undefined) update.monthly_income_cents = input.monthly_income_cents;
 
   const { error } = await admin.from("profiles").update(update as ProfileUpdate).eq("id", clientId);
-  if (error) return { error: error.message };
+  if (error) return { error: toUserMessage(error) };
 
   void auditAction({ userId: adminUser.id, action: "admin.update_client", resourceType: "user", resourceId: clientId, success: true });
   revalidatePath(`/admin/clients/${clientId}`);
@@ -1036,7 +1038,7 @@ export async function adminDeleteClient(clientId: string) {
   const { error } = await admin.auth.admin.deleteUser(clientId);
   if (error) {
     void auditAction({ userId: adminUser.id, action: "admin.delete_client", resourceType: "user", resourceId: clientId, success: false, metadata: { error: "deleteUser failed" } });
-    return { error: error.message };
+    return { error: toUserMessage(error) };
   }
 
   void auditAction({ userId: adminUser.id, action: "admin.delete_client", resourceType: "user", resourceId: clientId, success: true });

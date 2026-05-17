@@ -12,7 +12,13 @@ export default async function SignInPage({
 }: {
   searchParams: Promise<{ next?: string; error?: string }>;
 }) {
-  const { next, error } = await searchParams;
+  const { next, error: errorCode } = await searchParams;
+
+  const ERROR_MESSAGES: Record<string, string> = {
+    link_invalid: "That sign-in link has expired or already been used. Request a new one below.",
+    missing_code: "The sign-in link was incomplete. Please request a new one.",
+  };
+  const initialError = errorCode ? (ERROR_MESSAGES[errorCode] ?? "Something went wrong. Please try signing in again.") : undefined;
 
   return (
     <div className="w-full max-w-md">
@@ -22,7 +28,7 @@ export default async function SignInPage({
           Enter your email and we&apos;ll send you a magic link. No password needed.
         </p>
 
-        <SignInForm nextPath={next} initialError={error} />
+        <SignInForm nextPath={next} initialError={initialError} />
 
         <p className="text-xs text-slate-400 mt-8 text-center leading-relaxed">
           Client portal access is invite-only. If you&apos;re a coaching client and

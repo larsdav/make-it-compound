@@ -152,10 +152,10 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
         <div className="flex items-start justify-between mb-5">
           <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">Savings rate · Last 6 months</h2>
           <div className="text-right">
-            {savingsRate.length > 0 && savingsRate[savingsRate.length - 1].rate !== null && (
+            {savingsRate.length > 0 && savingsRate[savingsRate.length - 1]!.rate !== null && (
               <>
-                <p className={`text-2xl font-bold ${(savingsRate[savingsRate.length - 1].rate ?? 0) >= 0 ? "text-brand-green" : "text-rose-600"}`}>
-                  {savingsRate[savingsRate.length - 1].rate}%
+                <p className={`text-2xl font-bold ${(savingsRate[savingsRate.length - 1]!.rate ?? 0) >= 0 ? "text-brand-green" : "text-rose-600"}`}>
+                  {savingsRate[savingsRate.length - 1]!.rate}%
                 </p>
                 <p className="text-xs text-slate-400 dark:text-slate-500">this month</p>
               </>

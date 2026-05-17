@@ -32,7 +32,7 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
       if (e.key !== "Tab" || !dialogRef.current) return;
       const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>("button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])"));
       if (focusable.length === 0) return;
-      const first = focusable[0], last = focusable[focusable.length - 1];
+      const first = focusable[0]!, last = focusable[focusable.length - 1]!;
       if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     }
@@ -77,10 +77,10 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
       // Normalize date to YYYY-MM-DD
       let date = rawDate;
       if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(rawDate)) {
-        const [m, d, y] = rawDate.split("/");
+        const [m, d, y] = rawDate.split("/") as [string, string, string];
         date = `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
       } else if (/^\d{1,2}-\d{1,2}-\d{4}$/.test(rawDate)) {
-        const [m, d, y] = rawDate.split("-");
+        const [m, d, y] = rawDate.split("-") as [string, string, string];
         date = `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`;
       }
 

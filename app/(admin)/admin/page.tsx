@@ -59,7 +59,7 @@ export default async function AdminClientsPage() {
 
       {error && (
         <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3 mb-6">
-          Couldn&apos;t load clients: {error.message}
+          Couldn&apos;t load clients. Please refresh the page or contact support if the problem persists.
         </p>
       )}
 

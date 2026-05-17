@@ -23,9 +23,9 @@ export default async function TransactionsPage({
 
   const now = new Date();
   const activeMonth = month ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  const [year, mon] = activeMonth.split("-").map(Number);
+  const [year, mon] = activeMonth.split("-").map(Number) as [number, number];
   const monthStart  = `${year}-${String(mon).padStart(2, "0")}-01`;
-  const monthEnd    = new Date(year, mon, 0).toISOString().split("T")[0];
+  const monthEnd    = new Date(year, mon, 0).toISOString().split("T")[0]!;
   const crossMonth  = all === "1";
   // Custom date range overrides month picker when both from+to are set
   const dateFrom = from ?? (crossMonth ? undefined : monthStart);
@@ -88,7 +88,7 @@ export default async function TransactionsPage({
   const grouped: Record<string, typeof txns> = {};
   for (const t of txns) {
     if (!grouped[t.date]) grouped[t.date] = [];
-    grouped[t.date].push(t);
+    grouped[t.date]!.push(t);
   }
   const dates = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
 
@@ -96,7 +96,7 @@ export default async function TransactionsPage({
   const duplicateIds = new Set<string>();
   for (let i = 0; i < txns.length; i++) {
     for (let j = i + 1; j < txns.length; j++) {
-      const a = txns[i], b = txns[j];
+      const a = txns[i]!, b = txns[j]!;
       const dayDiff = Math.abs(new Date(a.date).getTime() - new Date(b.date).getTime()) / 86400000;
       if (dayDiff > 3) break;
       const aKey = (a.merchant_name ?? a.name).toLowerCase().trim();

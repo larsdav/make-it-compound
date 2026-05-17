@@ -17,7 +17,7 @@ export default function TableOfContents({ entries }: { entries: TocEntry[] }) {
     const observer = new IntersectionObserver(
       (obs) => {
         const visible = obs.filter((e) => e.isIntersecting);
-        if (visible.length) setActiveId(visible[0].target.id);
+        if (visible.length) setActiveId(visible[0]!.target.id);
       },
       { rootMargin: "0px 0px -60% 0px", threshold: 0 }
     );

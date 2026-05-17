@@ -22,9 +22,7 @@ export async function GET(request: NextRequest) {
   const { error } = await supabase.auth.exchangeCodeForSession(code);
 
   if (error) {
-    return NextResponse.redirect(
-      `${origin}/auth/sign-in?error=${encodeURIComponent(error.message)}`
-    );
+    return NextResponse.redirect(`${origin}/auth/sign-in?error=link_invalid`);
   }
 
   const { data: { user } } = await supabase.auth.getUser();

@@ -40,22 +40,26 @@ export async function GET(request: NextRequest) {
   ) {
     const fullName = [invite.first_name, invite.last_name].filter(Boolean).join(" ") || null;
 
-    await Promise.all([
-      admin
-        .from("invites")
-        .update({ redeemed_at: new Date().toISOString(), redeemed_by: user.id })
-        .eq("id", invite.id),
-      // Pre-populate profile with data the admin entered at invite time
-      admin
-        .from("profiles")
-        .update({
-          ...(fullName         ? { full_name: fullName }                     : {}),
-          ...(invite.household_size ? { household_size: invite.household_size } : {}),
-          ...(invite.invited_by     ? { invited_by: invite.invited_by }         : {}),
-          status: "active",
-        })
-        .eq("id", user.id),
-    ]);
+    try {
+      await Promise.all([
+        admin
+          .from("invites")
+          .update({ redeemed_at: new Date().toISOString(), redeemed_by: user.id })
+          .eq("id", invite.id),
+        // Pre-populate profile with data the admin entered at invite time
+        admin
+          .from("profiles")
+          .update({
+            ...(fullName              ? { full_name: fullName }                     : {}),
+            ...(invite.household_size ? { household_size: invite.household_size }   : {}),
+            ...(invite.invited_by     ? { invited_by: invite.invited_by }           : {}),
+            status: "active",
+          })
+          .eq("id", user.id),
+      ]);
+    } catch {
+      // Non-fatal: user is authenticated; redirect to app and let onboarding handle any gaps
+    }
   }
 
   return NextResponse.redirect(`${origin}/app`);

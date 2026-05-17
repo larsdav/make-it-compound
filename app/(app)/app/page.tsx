@@ -22,11 +22,11 @@ export default async function AppDashboard() {
   const supabase = await createClient();
   const now = new Date();
   const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
-  const monthEnd   = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split("T")[0];
+  const monthEnd   = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split("T")[0]!;
   const monthLabel = now.toLocaleDateString("en-US", { month: "long", year: "numeric" });
 
   // Last 6 months for cash flow
-  const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1).toISOString().split("T")[0];
+  const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1).toISOString().split("T")[0]!;
 
   const [
     { data: accounts },
@@ -90,7 +90,7 @@ export default async function AppDashboard() {
     const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string } | null | undefined;
     if (!cat) continue;
     if (!catSpend[t.category_id]) catSpend[t.category_id] = { ...cat, total: 0 };
-    catSpend[t.category_id].total += t.amount_cents;
+    catSpend[t.category_id]!.total += t.amount_cents;
   }
   const topCats = Object.values(catSpend).sort((a, b) => b.total - a.total).slice(0, 5);
 
@@ -117,7 +117,7 @@ export default async function AppDashboard() {
     return {
       label: d.toLocaleDateString("en-US", { month: "short" }),
       start: `${yr}-${String(mo).padStart(2, "0")}-01`,
-      end:   new Date(yr, mo, 0).toISOString().split("T")[0],
+      end:   new Date(yr, mo, 0).toISOString().split("T")[0]!,
     };
   });
 
@@ -135,7 +135,7 @@ export default async function AppDashboard() {
     const mo = d.getMonth() + 1;
     return {
       start: `${yr}-${String(mo).padStart(2, "0")}-01`,
-      end:   new Date(yr, mo, 0).toISOString().split("T")[0],
+      end:   new Date(yr, mo, 0).toISOString().split("T")[0]!,
     };
   });
 
@@ -184,9 +184,9 @@ export default async function AppDashboard() {
   const sortedSnaps = (snapshots ?? []).slice().sort((a, b) => a.month.localeCompare(b.month));
   const netWorthTrend: "up" | "down" | "flat" | null =
     sortedSnaps.length >= 2
-      ? sortedSnaps[sortedSnaps.length - 1].net_worth_cents > sortedSnaps[sortedSnaps.length - 2].net_worth_cents
+      ? sortedSnaps[sortedSnaps.length - 1]!.net_worth_cents > sortedSnaps[sortedSnaps.length - 2]!.net_worth_cents
         ? "up"
-        : sortedSnaps[sortedSnaps.length - 1].net_worth_cents < sortedSnaps[sortedSnaps.length - 2].net_worth_cents
+        : sortedSnaps[sortedSnaps.length - 1]!.net_worth_cents < sortedSnaps[sortedSnaps.length - 2]!.net_worth_cents
           ? "down"
           : "flat"
       : null;
@@ -207,7 +207,7 @@ export default async function AppDashboard() {
     const mo = d.getMonth() + 1;
     return {
       start: `${yr}-${String(mo).padStart(2, "0")}-01`,
-      end:   new Date(yr, mo, 0).toISOString().split("T")[0],
+      end:   new Date(yr, mo, 0).toISOString().split("T")[0]!,
     };
   });
   const prevCatMonthly: Record<string, { __months?: Record<string, number> }> = {};
@@ -220,7 +220,7 @@ export default async function AppDashboard() {
     const moKey = t.date.slice(0, 7);
     if (!prevCatMonthly[cat.name]) prevCatMonthly[cat.name] = {};
     // we use a simple sum-per-period approach
-    const catEntry = prevCatMonthly[cat.name];
+    const catEntry = prevCatMonthly[cat.name]!;
     if (!catEntry.__months) catEntry.__months = {};
     catEntry.__months[moKey] = (catEntry.__months[moKey] ?? 0) + t.amount_cents;
   }
@@ -445,7 +445,7 @@ export default async function AppDashboard() {
             </div>
             <div className="space-y-3">
               {topCats.map((cat) => {
-                const barPct = Math.round((cat.total / topCats[0].total) * 100);
+                const barPct = Math.round((cat.total / topCats[0]!.total) * 100);
                 return (
                   <div key={cat.name}>
                     <div className="flex items-center justify-between mb-1">

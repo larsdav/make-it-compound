@@ -13,8 +13,8 @@ export default function BudgetMonthPicker({ months, activeMonth }: Props) {
   // Prefetch adjacent months so navigation feels instant
   function prefetchAdjacent() {
     const idx = months.findIndex(m => m.value === activeMonth);
-    if (idx > 0)                  router.prefetch(`/app/budget?month=${months[idx - 1].value}`);
-    if (idx < months.length - 1)  router.prefetch(`/app/budget?month=${months[idx + 1].value}`);
+    if (idx > 0)                  router.prefetch(`/app/budget?month=${months[idx - 1]!.value}`);
+    if (idx < months.length - 1)  router.prefetch(`/app/budget?month=${months[idx + 1]!.value}`);
   }
 
   return (

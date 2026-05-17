@@ -13,8 +13,9 @@ export default async function AnalyticsPage() {
 
   const now = new Date();
 
+  type MonthRange = { value: string; label: string; start: string; end: string };
   // Build last 6 months of date ranges (for labels + trend aggregation)
-  const months = Array.from({ length: 6 }, (_, i) => {
+  const months: MonthRange[] = Array.from({ length: 6 }, (_, i) => {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
     const year = d.getFullYear();
     const mon  = d.getMonth() + 1;
@@ -22,26 +23,26 @@ export default async function AnalyticsPage() {
       value: `${year}-${String(mon).padStart(2, "0")}`,
       label: d.toLocaleDateString("en-US", { month: "short", year: "numeric" }),
       start: `${year}-${String(mon).padStart(2, "0")}-01`,
-      end:   new Date(year, mon, 0).toISOString().split("T")[0],
+      end:   new Date(year, mon, 0).toISOString().split("T")[0] ?? "",
     };
   }).reverse();
 
-  const yoyMonths = months.map(m => {
+  const yoyMonths: { label: string; start: string; end: string }[] = months.map(m => {
     const d = new Date(m.start);
     const year = d.getFullYear() - 1;
     const mon  = d.getMonth() + 1;
     return {
       label: m.label,
       start: `${year}-${String(mon).padStart(2, "0")}-01`,
-      end:   new Date(year, mon, 0).toISOString().split("T")[0],
+      end:   new Date(year, mon, 0).toISOString().split("T")[0] ?? "",
     };
   });
 
-  const sixMonthsAgo    = months[0].start;
-  const yoySixMonthsAgo = yoyMonths[0].start;
-  const yoySixMonthsEnd = yoyMonths[yoyMonths.length - 1].end;
-  const currentMonthStart = months[months.length - 1].start;
-  const currentMonthEnd   = months[months.length - 1].end;
+  const sixMonthsAgo    = months[0]!.start;
+  const yoySixMonthsAgo = yoyMonths[0]!.start;
+  const yoySixMonthsEnd = yoyMonths[yoyMonths.length - 1]!.end;
+  const currentMonthStart = months[months.length - 1]!.start;
+  const currentMonthEnd   = months[months.length - 1]!.end;
 
   // Fetch only what's needed for each computation — aggregated in SQL where possible
   const [
@@ -52,7 +53,7 @@ export default async function AnalyticsPage() {
     { data: accounts },
   ] = await Promise.all([
     // Cash flow per month: 6 rows instead of 600
-    supabase.rpc("cash_flow_by_month", { p_start: sixMonthsAgo, p_end: months[months.length - 1].end }),
+    supabase.rpc("cash_flow_by_month", { p_start: sixMonthsAgo, p_end: months[months.length - 1]!.end }),
     // YoY: same shape, prior year dates
     supabase.rpc("cash_flow_by_month", { p_start: yoySixMonthsAgo, p_end: yoySixMonthsEnd }),
     // Category spending this month: one row per category
@@ -103,7 +104,7 @@ export default async function AnalyticsPage() {
     const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string; is_income: boolean } | null | undefined;
     if (!cat || cat.is_income || !t.category_id) continue;
     if (!spendByCat[t.category_id]) spendByCat[t.category_id] = { name: cat.name, icon: cat.icon, color: cat.color, total: 0 };
-    spendByCat[t.category_id].total += t.amount_cents;
+    spendByCat[t.category_id]!.total += t.amount_cents;
   }
   const topCategories = Object.values(spendByCat).sort((a, b) => b.total - a.total).slice(0, 10);
 
@@ -130,7 +131,7 @@ export default async function AnalyticsPage() {
     const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string; is_income: boolean } | null | undefined;
     if (!cat || cat.is_income || !t.category_id) continue;
     if (!avgByCat[t.category_id]) avgByCat[t.category_id] = { name: cat.name, icon: cat.icon, color: cat.color, avg: 0 };
-    avgByCat[t.category_id].avg += t.amount_cents;
+    avgByCat[t.category_id]!.avg += t.amount_cents;
   }
   const avgCategories = Object.values(avgByCat)
     .map(c => ({ ...c, avg: Math.round(c.avg / 6) }))
@@ -149,7 +150,7 @@ export default async function AnalyticsPage() {
   // ── Net worth for PDF report ──────────────────────────────────
   const totalAssets = (accounts ?? []).filter(a => a.type === "depository" || a.type === "investment").reduce((s, a) => s + a.current_balance_cents, 0);
   const totalDebt   = (accounts ?? []).filter(a => a.type === "credit" || a.type === "loan").reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
-  const currentMonth = months[months.length - 1];
+  const currentMonth = months[months.length - 1]!;
   const currentCashFlow = cashFlow[cashFlow.length - 1];
 
   const reportData = {

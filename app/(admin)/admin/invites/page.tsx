@@ -34,6 +34,7 @@ export default async function AdminInvitesPage() {
     .from("invites")
     .select("id, email, token, first_name, last_name, household_size, expires_at, redeemed_at, created_at")
     .order("created_at", { ascending: false })
+    .limit(500)
     .returns<Invite[]>();
 
   return (

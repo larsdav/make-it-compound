@@ -45,7 +45,7 @@ export default function AcceptInviteForm({
     });
 
     if (error) {
-      setErrorMsg(error.message);
+      setErrorMsg("Couldn't send the magic link. Please try again or contact support.");
       setStatus("error");
       return;
     }

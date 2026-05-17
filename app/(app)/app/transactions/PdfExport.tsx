@@ -32,7 +32,7 @@ export default function PdfExport({ month, transactions, totalIncome, totalSpend
       const { default: autoTable } = await import("jspdf-autotable");
 
       const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-      const [year, mon] = month.split("-").map(Number);
+      const [year, mon] = month.split("-").map(Number) as [number, number];
       const monthLabel = new Date(year, mon - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
 
       // Header

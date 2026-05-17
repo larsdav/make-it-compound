@@ -20,15 +20,15 @@ export default async function BudgetPage({
   const { month } = await searchParams;
   const now = new Date();
   const activeMonth = month ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  const [year, mon] = activeMonth.split("-").map(Number);
+  const [year, mon] = activeMonth.split("-").map(Number) as [number, number];
   const monthStart  = `${year}-${String(mon).padStart(2, "0")}-01`;
-  const monthEnd    = new Date(year, mon, 0).toISOString().split("T")[0];
+  const monthEnd    = new Date(year, mon, 0).toISOString().split("T")[0]!;
   const displayMonth = new Date(year, mon - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
 
   // Last month for comparison
   const prevDate       = new Date(year, mon - 2, 1);
   const prevMonthStart = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, "0")}-01`;
-  const prevMonthEnd   = new Date(prevDate.getFullYear(), prevDate.getMonth() + 1, 0).toISOString().split("T")[0];
+  const prevMonthEnd   = new Date(prevDate.getFullYear(), prevDate.getMonth() + 1, 0).toISOString().split("T")[0]!;
 
   const supabase = await createClient();
 

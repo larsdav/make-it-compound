@@ -172,7 +172,8 @@ export async function GET() {
     }
   }
 
-  const { error: txnErr } = await admin.from("transactions").insert(txns);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error: txnErr } = await admin.from("transactions").insert(txns as any);
   if (txnErr) return NextResponse.json({ error: txnErr.message }, { status: 500 });
 
   // ── 4. Budgets for current month ──────────────────────────────────────────
@@ -199,7 +200,8 @@ export async function GET() {
     .filter(b => cat[b.name])
     .map(b => ({ user_id: uid, category_id: cat[b.name], month: monthStart, amount_cents: b.amount_cents }));
 
-  const { error: budgetErr } = await admin.from("budgets").insert(budgets);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { error: budgetErr } = await admin.from("budgets").insert(budgets as any);
   if (budgetErr) return NextResponse.json({ error: budgetErr.message }, { status: 500 });
 
   // ── 5. Goals ──────────────────────────────────────────────────────────────
@@ -208,14 +210,14 @@ export async function GET() {
       user_id: uid, account_id: savings,
       name: "Emergency Fund", type: "emergency_fund",
       target_amount_cents: 1800000, current_amount_cents: 1250000,
-      target_date: new Date(today.getFullYear(), today.getMonth() + 6, 1).toISOString().split("T")[0],
+      target_date: new Date(today.getFullYear(), today.getMonth() + 6, 1).toISOString().split("T")[0]!,
       status: "active",
     },
     {
       user_id: uid, account_id: null,
       name: "Family Vacation", type: "sinking_fund",
       target_amount_cents: 500000, current_amount_cents: 85000,
-      target_date: new Date(today.getFullYear() + 1, 5, 1).toISOString().split("T")[0],
+      target_date: new Date(today.getFullYear() + 1, 5, 1).toISOString().split("T")[0]!,
       status: "active",
     },
   ]);

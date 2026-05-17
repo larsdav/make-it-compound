@@ -23,13 +23,18 @@ function slugify(text: string): string {
 
 interface BodyBlock { _type: string; style?: string; children?: { text?: string }[] }
 function extractToc(body: unknown[]): TocEntry[] {
+  const seen = new Map<string, number>();
   return body.flatMap((block: unknown) => {
     const b = block as BodyBlock;
     if (b._type !== "block") return [];
     if (b.style !== "h2" && b.style !== "h3") return [];
     const text = (b.children ?? []).map((c) => c.text ?? "").join("");
     if (!text) return [];
-    return [{ id: slugify(text), text, level: b.style === "h2" ? 2 : 3 }];
+    const base = slugify(text);
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    const id = count === 0 ? base : `${base}-${count}`;
+    return [{ id, text, level: b.style === "h2" ? 2 : 3 }];
   });
 }
 
@@ -187,15 +192,21 @@ export default async function BlogPost({
   const hasBody = Array.isArray(bodyArr) ? bodyArr.length > 0 : !!bodyArr;
   const toc = Array.isArray(post.body) ? extractToc(post.body) : [];
 
+  // Build an ordered list of heading IDs matching the toc (same deduplication logic).
+  // The renderer pops IDs in document order so each heading gets its unique anchor.
+  const headingIds = toc.map((e) => e.id);
+  let headingIdx = 0;
+  function nextHeadingId(): string {
+    return headingIds[headingIdx++] ?? "";
+  }
+
   const portableTextComponents: PortableTextComponents = {
     block: {
       h2: ({ children }) => {
-        const text = typeof children === "string" ? children : Array.isArray(children) ? children.join("") : "";
-        return <h2 id={slugify(String(text))}>{children}</h2>;
+        return <h2 id={nextHeadingId()}>{children}</h2>;
       },
       h3: ({ children }) => {
-        const text = typeof children === "string" ? children : Array.isArray(children) ? children.join("") : "";
-        return <h3 id={slugify(String(text))}>{children}</h3>;
+        return <h3 id={nextHeadingId()}>{children}</h3>;
       },
     },
     types: {

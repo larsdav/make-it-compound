@@ -82,7 +82,7 @@ function PostImagePlaceholder() {
 
 export default async function Blog() {
   const posts = await getPosts();
-  const [featured, ...rest] = posts;
+  const [featured, ...rest] = posts as [typeof posts[0], ...typeof posts];
 
   return (
     <>

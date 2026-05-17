@@ -48,7 +48,7 @@ async function verifyPlaidSignature(req: NextRequest, rawBody: string): Promise<
 
   try {
     // Decode the JWT header to get the key ID
-    const [headerB64] = token.split(".");
+    const [headerB64] = token.split(".") as [string, ...string[]];
     const headerJson = Buffer.from(headerB64, "base64url").toString("utf8");
     const { kid } = JSON.parse(headerJson) as { kid?: string };
     if (!kid) return { valid: false, reason: "missing_kid_in_jwt" };

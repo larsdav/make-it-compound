@@ -9,7 +9,19 @@
       "Bash(Get-ChildItem -Path \"c:\\\\make-it-compound\\\\app\\\\\\(main\\\\\\)\" -Recurse -Directory)",
       "Bash(Select-Object -First 20)",
       "Bash(Get-ChildItem -Path \"c:\\\\make-it-compound\" -Recurse -Directory)",
-      "Bash(Select-Object -First 20 FullName)"
+      "Bash(Select-Object -First 20 FullName)",
+      "Bash(xargs wc -l)",
+      "Bash(awk '$1 > 200 {print}')",
+      "Bash(xargs grep -l \"\\\\.then\\\\\\(\\\\|catch\\(\")",
+      "Bash(grep -n \"select\\\\\\(\\\\\"\\\\\\\\*\\\\\"\\\\\\)\" \"c:/make-it-compound/app/\\(app\\)/actions.ts\")",
+      "Bash(Get-ChildItem -Path \"C:\\\\make-it-compound\\\\app\\\\\\(app\\)\\\\app\" -Directory)",
+      "Bash(Select-Object Name)",
+      "Bash(ls -la \"C:\\\\\\\\make-it-compound\\\\\\\\app\\\\\\\\\\(app\\)\\\\\\\\app\\\\\\\\\")",
+      "Bash(Get-ChildItem -Path \"C:\\\\make-it-compound\" -Recurse -Directory -Name)",
+      "Bash(python -c \"import json,sys; d=json.load\\(sys.stdin\\); print\\(f'Total: {d[\\\\\"metadata\\\\\"][\\\\\"vulnerabilities\\\\\"][\\\\\"total\\\\\"]}, High: {d[\\\\\"metadata\\\\\"][\\\\\"vulnerabilities\\\\\"][\\\\\"high\\\\\"]}, Critical: {d[\\\\\"metadata\\\\\"][\\\\\"vulnerabilities\\\\\"][\\\\\"critical\\\\\"]}'\\)\")",
+      "Bash(cd \"c:/make-it-compound\" && npx tsc --noEmit 2>&1 | grep \"error TS\" > /tmp/tsc_errors.txt 2>&1; cat /tmp/tsc_errors.txt | wc -l)",
+      "Read(//tmp/**)",
+      "Bash(npx eslint *)"
     ]
   }
 }
