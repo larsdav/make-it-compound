@@ -202,16 +202,20 @@ function DebtFormCard({ initial, accounts, onSave, onCancel, saving }: {
   );
 }
 
-export default function GoalsDebtsManager({ goals, debts, accounts }: {
+export default function GoalsDebtsManager({ goals: initialGoals, debts: initialDebts, accounts }: {
   goals: Goal[]; debts: Debt[]; accounts: Account[];
 }) {
   const router = useRouter();
+  const [goals, setGoals] = useState(initialGoals);
+  const [debts, setDebts] = useState(initialDebts);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [showAddGoal, setShowAddGoal] = useState(false);
   const [showAddDebt, setShowAddDebt] = useState(false);
   const [editGoalId, setEditGoalId] = useState<string | null>(null);
   const [editDebtId, setEditDebtId] = useState<string | null>(null);
+  const [deletingGoalId, setDeletingGoalId] = useState<string | null>(null);
+  const [deletingDebtId, setDeletingDebtId] = useState<string | null>(null);
   const [extraPayments, setExtraPayments] = useState<Record<string, string>>({});
 
   async function handleGoalSubmit(e: React.FormEvent<HTMLFormElement>, id?: string) {
@@ -245,9 +249,20 @@ export default function GoalsDebtsManager({ goals, debts, accounts }: {
 
   async function handleDeleteGoal(id: string, name: string) {
     if (!confirm(`Delete goal "${name}"?`)) return;
+    // Optimistic removal
+    setDeletingGoalId(id);
+    const prev = goals;
+    setGoals(g => g.filter(x => x.id !== id));
     const result = await deleteGoal(id);
-    if (result.error) { toast.error(result.error); setError(result.error); }
-    else { toast.success("Goal deleted"); router.refresh(); }
+    setDeletingGoalId(null);
+    if (result.error) {
+      setGoals(prev);
+      toast.error(result.error);
+      setError(result.error);
+    } else {
+      toast.success("Goal deleted");
+      router.refresh();
+    }
   }
 
   async function handleDebtSubmit(e: React.FormEvent<HTMLFormElement>, id?: string) {
@@ -280,9 +295,20 @@ export default function GoalsDebtsManager({ goals, debts, accounts }: {
 
   async function handleDeleteDebt(id: string, name: string) {
     if (!confirm(`Delete debt "${name}"?`)) return;
+    // Optimistic removal
+    setDeletingDebtId(id);
+    const prev = debts;
+    setDebts(d => d.filter(x => x.id !== id));
     const result = await deleteDebt(id);
-    if (result.error) { toast.error(result.error); setError(result.error); }
-    else { toast.success("Debt deleted"); router.refresh(); }
+    setDeletingDebtId(null);
+    if (result.error) {
+      setDebts(prev);
+      toast.error(result.error);
+      setError(result.error);
+    } else {
+      toast.success("Debt deleted");
+      router.refresh();
+    }
   }
 
   const totalDebt = debts.reduce((s, d) => s + d.balance_cents, 0);
@@ -310,7 +336,19 @@ export default function GoalsDebtsManager({ goals, debts, accounts }: {
         )}
 
         {goals.length === 0 && !showAddGoal ? (
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-8 text-center text-sm text-slate-500 dark:text-slate-400">No active goals yet.</div>
+          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-10 text-center">
+            <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl">🎯</div>
+            <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No goals yet</p>
+            <p className="text-xs text-slate-400 dark:text-slate-500 mb-5 max-w-xs mx-auto">
+              Set a savings target — emergency fund, vacation, home down payment — and track your progress month by month.
+            </p>
+            <button
+              onClick={() => setShowAddGoal(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
+            >
+              <span className="text-lg leading-none">+</span> Add your first goal
+            </button>
+          </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {goals.map(g => {
@@ -339,11 +377,11 @@ export default function GoalsDebtsManager({ goals, debts, accounts }: {
                       <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${GOAL_TYPE_COLOR[g.type] ?? "bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300"}`}>
                         {GOAL_TYPE_LABEL[g.type] ?? g.type}
                       </span>
-                      <button onClick={() => { setEditGoalId(g.id); setShowAddGoal(false); }} className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors ml-1">
+                      <button onClick={() => { setEditGoalId(g.id); setShowAddGoal(false); }} disabled={deletingGoalId === g.id} className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors ml-1 disabled:opacity-30">
                         <EditIcon />
                       </button>
-                      <button onClick={() => handleDeleteGoal(g.id, g.name)} className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors">
-                        <TrashIcon />
+                      <button onClick={() => handleDeleteGoal(g.id, g.name)} disabled={deletingGoalId === g.id} className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30">
+                        {deletingGoalId === g.id ? <span className="w-4 h-4 border-2 border-rose-300 border-t-rose-500 rounded-full animate-spin inline-block" /> : <TrashIcon />}
                       </button>
                     </div>
                   </div>
@@ -407,7 +445,19 @@ export default function GoalsDebtsManager({ goals, debts, accounts }: {
         )}
 
         {debts.length === 0 && !showAddDebt ? (
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-8 text-center text-sm text-slate-500 dark:text-slate-400">No debts tracked.</div>
+          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-10 text-center">
+            <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center mx-auto mb-4 text-2xl">💳</div>
+            <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No debts tracked</p>
+            <p className="text-xs text-slate-400 dark:text-slate-500 mb-5 max-w-xs mx-auto">
+              Add your credit cards, loans, and other debts to see your payoff timeline and choose the best strategy.
+            </p>
+            <button
+              onClick={() => setShowAddDebt(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
+            >
+              <span className="text-lg leading-none">+</span> Add a debt
+            </button>
+          </div>
         ) : (
           <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none divide-y divide-stone-100 dark:divide-gray-800 overflow-hidden">
             {debts.map(d => {
@@ -453,11 +503,11 @@ export default function GoalsDebtsManager({ goals, debts, accounts }: {
                         <p className="font-bold text-rose-600">{fmt(d.balance_cents)}</p>
                         <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Min: {fmt(d.min_payment_cents)}/mo</p>
                       </div>
-                      <button onClick={() => { setEditDebtId(d.id); setShowAddDebt(false); }} className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors">
+                      <button onClick={() => { setEditDebtId(d.id); setShowAddDebt(false); }} disabled={deletingDebtId === d.id} className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30">
                         <EditIcon />
                       </button>
-                      <button onClick={() => handleDeleteDebt(d.id, d.name)} className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors">
-                        <TrashIcon />
+                      <button onClick={() => handleDeleteDebt(d.id, d.name)} disabled={deletingDebtId === d.id} className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30">
+                        {deletingDebtId === d.id ? <span className="w-4 h-4 border-2 border-rose-300 border-t-rose-500 rounded-full animate-spin inline-block" /> : <TrashIcon />}
                       </button>
                     </div>
                   </div>

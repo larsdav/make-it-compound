@@ -101,11 +101,13 @@ function AccountForm({
   );
 }
 
-export default function AccountsManager({ accounts }: { accounts: Account[] }) {
+export default function AccountsManager({ accounts: initialAccounts }: { accounts: Account[] }) {
   const router = useRouter();
+  const [accounts, setAccounts] = useState(initialAccounts);
   const [showAdd, setShowAdd] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   async function handleCreate(e: React.FormEvent<HTMLFormElement>) {
@@ -134,8 +136,18 @@ export default function AccountsManager({ accounts }: { accounts: Account[] }) {
 
   async function handleDelete(id: string, name: string) {
     if (!confirm(`Delete "${name}"? This will also remove all linked transactions.`)) return;
+    // Optimistic: remove from list immediately, restore on error
+    setDeletingId(id);
+    const prev = accounts;
+    setAccounts(a => a.filter(x => x.id !== id));
     const result = await deleteAccount(id);
-    if (result.error) { toast.error(result.error); setError(result.error); return; }
+    setDeletingId(null);
+    if (result.error) {
+      setAccounts(prev);
+      toast.error(result.error);
+      setError(result.error);
+      return;
+    }
     toast.success("Account deleted");
     router.refresh();
   }
@@ -150,6 +162,22 @@ export default function AccountsManager({ accounts }: { accounts: Account[] }) {
   return (
     <div className="space-y-4">
       {error && <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">{error}</p>}
+
+      {accounts.length === 0 && !showAdd && (
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-10 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl">🏦</div>
+          <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No accounts yet</p>
+          <p className="text-xs text-slate-400 dark:text-slate-500 mb-5 max-w-xs mx-auto">
+            Add your checking, savings, credit cards, and loans to track your complete financial picture.
+          </p>
+          <button
+            onClick={() => setShowAdd(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
+          >
+            <span className="text-lg leading-none">+</span> Add your first account
+          </button>
+        </div>
+      )}
 
       {Object.entries(groups).map(([institution, accts]) => {
         const groupBalance = accts.reduce((s, a) =>
@@ -197,11 +225,11 @@ export default function AccountsManager({ accounts }: { accounts: Account[] }) {
                       </div>
                       {a.is_manual && (
                         <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity shrink-0">
-                          <button onClick={() => setEditId(a.id)} className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors" title="Edit">
+                          <button onClick={() => setEditId(a.id)} disabled={deletingId === a.id} className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30" title="Edit">
                             <EditIcon />
                           </button>
-                          <button onClick={() => handleDelete(a.id, a.name)} className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors" title="Delete">
-                            <TrashIcon />
+                          <button onClick={() => handleDelete(a.id, a.name)} disabled={deletingId === a.id} className="p-1.5 text-slate-400 dark:text-slate-500 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30" title="Delete">
+                            {deletingId === a.id ? <span className="w-4 h-4 border-2 border-rose-300 border-t-rose-500 rounded-full animate-spin inline-block" /> : <TrashIcon />}
                           </button>
                         </div>
                       )}
