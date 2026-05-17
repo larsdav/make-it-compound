@@ -982,6 +982,11 @@ export async function adminDeleteClient(clientId: string) {
   await requireAdmin();
   const admin = createAdminClient();
 
+  // Revoke all active sessions before deletion so any open tabs are
+  // immediately signed out. signOut with scope "others" on the admin client
+  // invalidates every refresh token for the user.
+  await admin.auth.admin.signOut(clientId, "others");
+
   // Delete the auth user — cascades to profiles and all related data via FK on delete cascade
   const { error } = await admin.auth.admin.deleteUser(clientId);
   if (error) return { error: error.message };

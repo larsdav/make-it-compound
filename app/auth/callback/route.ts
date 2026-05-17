@@ -2,9 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
 /**
- * Supabase OTP / magic-link callback. The email link looks like:
- *   /auth/callback?code=XXXXX&next=/app
- * We exchange the code for a session cookie, then redirect to `next`.
+ * Supabase OTP / magic-link callback.
+ * After exchanging the code we check MFA status:
+ *   - No factors enrolled  → enroll flow (/auth/mfa/enroll)
+ *   - Factor enrolled, AAL1 → verify flow (/auth/mfa)
+ *   - Already AAL2          → proceed to `next`
  */
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
@@ -24,5 +26,23 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  return NextResponse.redirect(`${origin}${next}`);
+  // Check current assurance level and enrolled factors
+  const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  const currentLevel = aalData?.currentLevel;
+  const nextLevel = aalData?.nextLevel;
+
+  // Already at AAL2 — no MFA step needed
+  if (currentLevel === "aal2") {
+    return NextResponse.redirect(`${origin}${next}`);
+  }
+
+  // Has enrolled factors but hasn't completed MFA challenge yet
+  if (nextLevel === "aal2") {
+    const redirectTo = encodeURIComponent(next);
+    return NextResponse.redirect(`${origin}/auth/mfa?next=${redirectTo}`);
+  }
+
+  // No factors enrolled — send to enrollment
+  const redirectTo = encodeURIComponent(next);
+  return NextResponse.redirect(`${origin}/auth/mfa/enroll?next=${redirectTo}`);
 }

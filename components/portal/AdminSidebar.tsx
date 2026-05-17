@@ -3,7 +3,6 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { createClient } from "@/lib/supabase/client";
 import ThemeToggle from "@/components/portal/ThemeToggle";
 
 const NAV = [
@@ -74,8 +73,7 @@ export default function AdminSidebar({ userEmail }: { userEmail: string }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   async function signOut() {
-    const supabase = createClient();
-    await supabase.auth.signOut();
+    await fetch("/api/auth/sign-out", { method: "POST" });
     window.location.href = "/auth/sign-in";
   }
 

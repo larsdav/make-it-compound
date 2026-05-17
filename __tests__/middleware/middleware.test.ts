@@ -5,12 +5,16 @@ import { NextRequest } from "next/server";
 
 const mockGetUser = jest.fn();
 const mockFrom = jest.fn();
+const mockGetAuthenticatorAssuranceLevel = jest.fn();
 const mockNextResponseNext = jest.fn();
 const mockNextResponseRedirect = jest.fn();
 
 jest.mock("@supabase/ssr", () => ({
   createServerClient: jest.fn().mockReturnValue({
-    auth: { getUser: mockGetUser },
+    auth: {
+      getUser: mockGetUser,
+      mfa: { getAuthenticatorAssuranceLevel: mockGetAuthenticatorAssuranceLevel },
+    },
     from: mockFrom,
   }),
 }));
@@ -46,6 +50,10 @@ describe("middleware", () => {
     jest.resetModules();
     mockNextResponseNext.mockClear();
     mockNextResponseRedirect.mockClear();
+    // Default: no MFA enrolled — AAL1 on both levels, no redirect needed
+    mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+      data: { currentLevel: "aal1", nextLevel: "aal1" },
+    });
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.supabase.co";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test-anon-key";
   });
@@ -142,6 +150,38 @@ describe("middleware", () => {
     delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/about"));
+    expect(mockNextResponseRedirect).not.toHaveBeenCalled();
+  });
+
+  it("redirects to /auth/mfa when user has MFA enrolled but session is AAL1", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid" } } });
+    mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+      data: { currentLevel: "aal1", nextLevel: "aal2" },
+    });
+    const { middleware } = await import("@/middleware");
+    await middleware(makeRequest("/app"));
+    expect(mockNextResponseRedirect).toHaveBeenCalledWith(
+      expect.stringContaining("/auth/mfa")
+    );
+  });
+
+  it("allows AAL2 session to access /app without MFA redirect", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid" } } });
+    mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+      data: { currentLevel: "aal2", nextLevel: "aal2" },
+    });
+    const { middleware } = await import("@/middleware");
+    await middleware(makeRequest("/app"));
+    expect(mockNextResponseRedirect).not.toHaveBeenCalled();
+  });
+
+  it("does not redirect /auth/mfa itself to avoid loop", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid" } } });
+    mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+      data: { currentLevel: "aal1", nextLevel: "aal2" },
+    });
+    const { middleware } = await import("@/middleware");
+    await middleware(makeRequest("/auth/mfa"));
     expect(mockNextResponseRedirect).not.toHaveBeenCalled();
   });
 });

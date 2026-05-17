@@ -1,0 +1,79 @@
+"use server";
+
+import { headers } from "next/headers";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { rateLimit } from "@/lib/rate-limit";
+import { z } from "zod";
+
+const schema = z.object({
+  email: z.string().email(),
+  redirectTo: z.string().url(),
+});
+
+const WINDOW_MS = 15 * 60 * 1000; // 15 minutes
+
+export async function requestMagicLink(input: { email: string; redirectTo: string }) {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) return { error: "Invalid request." };
+
+  const { email, redirectTo } = parsed.data;
+
+  // Rate limit by IP — max 10 attempts per IP per 15 min
+  const headerStore = await headers();
+  const ip =
+    headerStore.get("cf-connecting-ip") ??
+    headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    "unknown";
+
+  const ipLimit = rateLimit(`signin:ip:${ip}`, 10, WINDOW_MS);
+  if (!ipLimit.allowed) {
+    return { error: "Too many requests. Please wait a few minutes and try again." };
+  }
+
+  // Rate limit by email — max 5 magic links per email per 15 min
+  const emailLimit = rateLimit(`signin:email:${email.toLowerCase()}`, 5, WINDOW_MS);
+  if (!emailLimit.allowed) {
+    return { error: "Too many requests. Please wait a few minutes and try again." };
+  }
+
+  // Check against the admin client (bypasses RLS) so this can't be probed
+  // from the browser. Allow the request only if the email belongs to:
+  //   1. An existing auth user, OR
+  //   2. A pending invite that hasn't expired and hasn't been redeemed
+  const admin = createAdminClient();
+
+  const [{ data: authUsers }, { data: invite }] = await Promise.all([
+    admin.auth.admin.listUsers({ perPage: 1000 }),
+    admin
+      .from("invites")
+      .select("id, expires_at, redeemed_at")
+      .eq("email", email.toLowerCase())
+      .is("redeemed_at", null)
+      .gt("expires_at", new Date().toISOString())
+      .maybeSingle(),
+  ]);
+
+  const existingUser = authUsers?.users.some(
+    u => u.email?.toLowerCase() === email.toLowerCase()
+  );
+
+  // Return identical empty success response whether the email exists or not —
+  // prevents account enumeration via timing or response differences.
+  if (!existingUser && !invite) {
+    return {};
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signInWithOtp({
+    email,
+    options: {
+      emailRedirectTo: redirectTo,
+      shouldCreateUser: false,
+    },
+  });
+
+  // Don't leak Supabase-specific error messages to the client
+  if (error) return { error: "Something went wrong. Please try again." };
+  return {};
+}

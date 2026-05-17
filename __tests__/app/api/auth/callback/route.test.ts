@@ -1,11 +1,13 @@
 import { NextRequest } from "next/server";
 
 const mockExchangeCodeForSession = jest.fn();
+const mockGetAuthenticatorAssuranceLevel = jest.fn();
 
 jest.mock("@/lib/supabase/server", () => ({
   createClient: jest.fn().mockResolvedValue({
     auth: {
       exchangeCodeForSession: mockExchangeCodeForSession,
+      mfa: { getAuthenticatorAssuranceLevel: mockGetAuthenticatorAssuranceLevel },
     },
   }),
 }));
@@ -28,6 +30,10 @@ describe("GET /auth/callback", () => {
   beforeEach(() => {
     jest.resetModules();
     mockExchangeCodeForSession.mockResolvedValue({ data: {}, error: null });
+    // Default: no MFA enrolled — redirect to enroll
+    mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+      data: { currentLevel: "aal1", nextLevel: "aal1" },
+    });
   });
 
   async function callRoute(params: Record<string, string>) {
@@ -43,15 +49,36 @@ describe("GET /auth/callback", () => {
     expect(res.url).toContain("error=missing_code");
   });
 
-  it("redirects to /app on successful code exchange", async () => {
+  it("redirects to /auth/mfa/enroll when no MFA factor is enrolled", async () => {
     const res = await callRoute({ code: "valid-code" });
-    expect(res.url).toContain("/app");
-    expect(res.url).not.toContain("error=");
+    expect(res.url).toContain("/auth/mfa/enroll");
   });
 
-  it("redirects to next param path after success", async () => {
+  it("redirects to /auth/mfa when MFA is enrolled but session is AAL1", async () => {
+    mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+      data: { currentLevel: "aal1", nextLevel: "aal2" },
+    });
+    const res = await callRoute({ code: "valid-code" });
+    expect(res.url).toContain("/auth/mfa");
+    expect(res.url).not.toContain("/enroll");
+  });
+
+  it("redirects to /app when session is already AAL2", async () => {
+    mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+      data: { currentLevel: "aal2", nextLevel: "aal2" },
+    });
+    const res = await callRoute({ code: "valid-code" });
+    expect(res.url).toContain("/app");
+    expect(res.url).not.toContain("/auth/mfa");
+  });
+
+  it("preserves next param in MFA redirect", async () => {
+    mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+      data: { currentLevel: "aal1", nextLevel: "aal2" },
+    });
     const res = await callRoute({ code: "valid-code", next: "/app/budget" });
-    expect(res.url).toContain("/app/budget");
+    expect(res.url).toContain("/auth/mfa");
+    expect(res.url).toContain("next=");
   });
 
   it("redirects to sign-in with error when exchange fails", async () => {

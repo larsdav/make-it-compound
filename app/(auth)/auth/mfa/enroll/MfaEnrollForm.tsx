@@ -1,0 +1,200 @@
+"use client";
+
+import { useState, useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
+import { createClient } from "@/lib/supabase/client";
+
+export default function MfaEnrollForm({ next }: { next: string }) {
+  const router = useRouter();
+  const [factorId, setFactorId] = useState<string | null>(null);
+  const [qrCode, setQrCode] = useState<string | null>(null);
+  const [secret, setSecret] = useState<string | null>(null);
+  const [showSecret, setShowSecret] = useState(false);
+  const [code, setCode] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [enrolling, setEnrolling] = useState(true);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    async function enroll() {
+      const supabase = createClient();
+
+      const { data: existing } = await supabase.auth.mfa.listFactors();
+      const totpFactors = existing?.totp ?? [];
+
+      // If a verified factor already exists the user should be at /auth/mfa, not here.
+      // This can happen if the server-side redirect missed it (e.g. race condition).
+      const hasVerified = totpFactors.some(f => f.status === "verified");
+      if (hasVerified) {
+        router.replace(`/auth/mfa?next=${encodeURIComponent(next)}`);
+        return;
+      }
+
+      // Clean up any leftover unverified factors from previous incomplete enrollments.
+      // Only unverified factors can be removed at AAL1 — verified ones require AAL2.
+      for (const f of totpFactors) {
+        await supabase.auth.mfa.unenroll({ factorId: f.id });
+      }
+
+      const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp", issuer: "Make It Compound" });
+      if (error || !data) {
+        setError(error?.message ?? "Could not start enrollment.");
+        setEnrolling(false);
+        return;
+      }
+
+      setFactorId(data.id);
+      setQrCode(data.totp.qr_code);
+      setSecret(data.totp.secret);
+      setEnrolling(false);
+      setTimeout(() => inputRef.current?.focus(), 100);
+    }
+
+    enroll();
+  }, []);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const digits = code.replace(/\s/g, "");
+    if (digits.length !== 6 || !factorId) return;
+
+    setLoading(true);
+    setError("");
+
+    const supabase = createClient();
+
+    const { data: challenge, error: challengeErr } = await supabase.auth.mfa.challenge({ factorId });
+    if (challengeErr || !challenge) {
+      setError(challengeErr?.message ?? "Could not create challenge.");
+      setLoading(false);
+      return;
+    }
+
+    const { error: verifyErr } = await supabase.auth.mfa.verify({
+      factorId,
+      challengeId: challenge.id,
+      code: digits,
+    });
+
+    if (verifyErr) {
+      setError("Incorrect code — double-check your app's time sync and try again.");
+      setCode("");
+      setLoading(false);
+      inputRef.current?.focus();
+      return;
+    }
+
+    // Enrollment verified — session is now AAL2
+    router.replace(next);
+  }
+
+  if (enrolling) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <svg className="animate-spin w-8 h-8 text-brand-green" fill="none" viewBox="0 0 24 24">
+          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (error && !factorId) {
+    return (
+      <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
+        {error}
+      </p>
+    );
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-6">
+      {/* Step 1 — Scan QR */}
+      <div>
+        <p className="text-xs font-bold text-brand-black uppercase tracking-widest mb-3">
+          Step 1 — Scan with your authenticator app
+        </p>
+        <p className="text-sm text-slate-500 mb-4">
+          Open Google Authenticator, Authy, 1Password, or any TOTP app and scan the QR code below.
+        </p>
+
+        {qrCode && (
+          <div className="flex flex-col items-center gap-4">
+            <div className="bg-white p-3 rounded-2xl border border-stone-200 shadow-sm inline-block">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={qrCode}
+                alt="TOTP QR code — scan with your authenticator app"
+                width={180}
+                height={180}
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setShowSecret(v => !v)}
+              className="text-xs text-brand-green font-semibold hover:text-brand-gold transition-colors"
+            >
+              {showSecret ? "Hide" : "Can't scan? Enter the code manually"}
+            </button>
+
+            {showSecret && secret && (
+              <div className="w-full bg-stone-50 border border-stone-200 rounded-xl p-4">
+                <p className="text-xs text-slate-500 mb-1">Manual entry key:</p>
+                <p className="font-mono text-sm text-brand-black break-all select-all">{secret}</p>
+                <p className="text-xs text-slate-400 mt-2">
+                  In your app, choose &ldquo;Enter setup key&rdquo; and paste this value. Set type to &ldquo;Time-based&rdquo;.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Step 2 — Confirm code */}
+      <div>
+        <p className="text-xs font-bold text-brand-black uppercase tracking-widest mb-3">
+          Step 2 — Enter the 6-digit code to confirm
+        </p>
+        <input
+          ref={inputRef}
+          type="text"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="\d{6}"
+          maxLength={6}
+          value={code}
+          onChange={e => setCode(e.target.value.replace(/\D/g, ""))}
+          placeholder="000000"
+          disabled={loading}
+          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-300 text-2xl tracking-[0.5em] text-center font-mono focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
+        />
+      </div>
+
+      {error && (
+        <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
+          {error}
+        </p>
+      )}
+
+      <button
+        type="submit"
+        disabled={loading || code.length < 6}
+        className="w-full bg-brand-green text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+      >
+        {loading ? (
+          <>
+            <svg className="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24">
+              <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+              <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+            </svg>
+            Confirming…
+          </>
+        ) : (
+          "Enable two-factor authentication →"
+        )}
+      </button>
+    </form>
+  );
+}

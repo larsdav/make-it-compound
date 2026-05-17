@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { rateLimit } from "@/lib/rate-limit";
 
 /**
  * Runs on every request matched by `config.matcher` below.
@@ -12,6 +13,9 @@ import { createServerClient } from "@supabase/ssr";
  *
  * Marketing pages, the studio, and auth pages are untouched.
  */
+const AUTH_PATHS = ["/auth/callback", "/auth/mfa", "/api/auth/"];
+const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -23,6 +27,26 @@ export async function middleware(request: NextRequest) {
     /\.(?:png|jpg|jpeg|svg|webp|ico|gif|woff|woff2|ttf|otf|eot|pdf|json|xml|txt|csv|xlsx)$/i.test(pathname)
   ) {
     return NextResponse.next();
+  }
+
+  // Rate limit authentication endpoints — 10 requests per IP per 15 minutes.
+  // Covers: magic-link callback, MFA verify, MFA enroll, sign-out.
+  const isAuthEndpoint = AUTH_PATHS.some(p => pathname.startsWith(p));
+  if (isAuthEndpoint) {
+    const ip =
+      request.headers.get("cf-connecting-ip") ??
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+      "unknown";
+    const result = rateLimit(`auth:ip:${ip}`, 10, RATE_LIMIT_WINDOW_MS);
+    if (!result.allowed) {
+      return new NextResponse("Too many requests", {
+        status: 429,
+        headers: {
+          "Retry-After": String(Math.ceil((result.resetAt - Date.now()) / 1000)),
+          "Content-Type": "text/plain",
+        },
+      });
+    }
   }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -75,6 +99,20 @@ export async function middleware(request: NextRequest) {
     redirectUrl.pathname = "/auth/sign-in";
     redirectUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(redirectUrl);
+  }
+
+  // MFA gate: if the user has enrolled a TOTP factor but hasn't completed the
+  // MFA challenge this session, redirect to the verify page.
+  // Skip MFA pages themselves to avoid a redirect loop.
+  const isMfaRoute = pathname.startsWith("/auth/mfa");
+  if (!isMfaRoute) {
+    const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (aalData?.nextLevel === "aal2" && aalData.currentLevel !== "aal2") {
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = "/auth/mfa";
+      redirectUrl.searchParams.set("next", pathname);
+      return NextResponse.redirect(redirectUrl);
+    }
   }
 
   if (isAdminRoute) {

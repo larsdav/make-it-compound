@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import SettingsForm from "./SettingsForm";
+import MfaPanel from "./MfaPanel";
 
 export const metadata: Metadata = {
   title: "Settings",
@@ -10,11 +11,11 @@ export const metadata: Metadata = {
 export default async function SettingsPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("full_name, household_size, monthly_income_cents")
-    .eq("id", user!.id)
-    .single();
+  const [{ data: profile }, { data: factors }] = await Promise.all([
+    supabase.from("profiles").select("full_name, household_size, monthly_income_cents").eq("id", user!.id).single(),
+    supabase.auth.mfa.listFactors(),
+  ]);
+  const totpFactor = factors?.totp?.find(f => f.status === "verified") ?? null;
 
   return (
     <div className="max-w-2xl mx-auto px-6 lg:px-8 py-8 space-y-6">
@@ -59,6 +60,12 @@ export default async function SettingsPage() {
           </a>
         </div>
         <p className="text-sm text-slate-500 dark:text-slate-400">Set rules to automatically assign categories to transactions based on merchant name.</p>
+      </div>
+
+      {/* Security */}
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-5">Security</h2>
+        <MfaPanel enrolled={!!totpFactor} factorId={totpFactor?.id ?? null} />
       </div>
 
       {/* Data & privacy */}

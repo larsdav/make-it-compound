@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Turnstile } from "@marsidev/react-turnstile";
-import { createClient } from "@/lib/supabase/client";
+import { requestMagicLink } from "./actions";
 
 type Status = "idle" | "loading" | "sent" | "error";
 
@@ -29,21 +29,14 @@ export default function SignInForm({
     setStatus("loading");
     setErrorMsg("");
 
-    const supabase = createClient();
     const redirectTo = `${window.location.origin}/auth/callback${
       nextPath ? `?next=${encodeURIComponent(nextPath)}` : ""
     }`;
 
-    const { error } = await supabase.auth.signInWithOtp({
-      email,
-      options: {
-        emailRedirectTo: redirectTo,
-        ...(siteKey ? { captchaToken } : {}),
-      },
-    });
+    const result = await requestMagicLink({ email, redirectTo });
 
-    if (error) {
-      setErrorMsg(error.message);
+    if (result?.error) {
+      setErrorMsg(result.error);
       setStatus("error");
       return;
     }
