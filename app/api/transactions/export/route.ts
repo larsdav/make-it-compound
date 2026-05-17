@@ -2,18 +2,17 @@ import { createClient } from "@/lib/supabase/server";
 import { decryptAccountMask } from "@/lib/encryption";
 import { detectReadRateBurst } from "@/lib/anomaly";
 import { NextRequest, NextResponse } from "next/server";
+import { validateQuery } from "@/lib/validate";
+import { transactionExportQuerySchema } from "@/schemas/api";
 
 export async function GET(req: NextRequest) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { searchParams } = req.nextUrl;
-  const month = searchParams.get("month");
-
-  if (!month || !/^\d{4}-\d{2}$/.test(month)) {
-    return NextResponse.json({ error: "Invalid month" }, { status: 400 });
-  }
+  const parsed = validateQuery(req.nextUrl.searchParams, transactionExportQuerySchema);
+  if (!parsed.ok) return parsed.response;
+  const { month } = parsed.data;
 
   const [year, mon] = month.split("-").map(Number) as [number, number];
   const monthStart = `${year}-${String(mon).padStart(2, "0")}-01`;

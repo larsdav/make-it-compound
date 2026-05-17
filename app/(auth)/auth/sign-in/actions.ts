@@ -6,15 +6,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/rate-limit";
 import { detectFailedLoginBurst } from "@/lib/anomaly";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
-import { z } from "zod";
-
-const schema = z.object({
-  email: z.string().email(),
-  redirectTo: z.string().url(),
-});
+import { requestMagicLinkSchema } from "@/schemas/api";
 
 export async function requestMagicLink(input: { email: string; redirectTo: string }) {
-  const parsed = schema.safeParse(input);
+  const parsed = requestMagicLinkSchema.safeParse(input);
   if (!parsed.success) return { error: "Invalid request." };
 
   const { email, redirectTo } = parsed.data;

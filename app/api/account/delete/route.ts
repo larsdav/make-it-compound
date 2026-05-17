@@ -23,11 +23,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
 import { decryptPlaidAccessToken } from "@/lib/encryption";
 import { writeAuditLog } from "@/lib/audit";
-import { z } from "zod";
-
-const bodySchema = z.object({
-  confirm: z.literal("delete my account"),
-});
+import { validateBody } from "@/lib/validate";
+import { accountDeleteRequestSchema } from "@/schemas/api";
 
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
@@ -38,20 +35,8 @@ export async function POST(req: NextRequest) {
   }
 
   // Parse and validate confirmation string — prevents accidental deletion
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
-  }
-
-  const parsed = bodySchema.safeParse(body);
-  if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Send { "confirm": "delete my account" } to confirm deletion.' },
-      { status: 400 }
-    );
-  }
+  const parsed = await validateBody(req, accountDeleteRequestSchema);
+  if (!parsed.ok) return parsed.response;
 
   const admin = createAdminClient();
 

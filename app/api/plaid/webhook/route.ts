@@ -15,6 +15,9 @@ import { importJWK, jwtVerify } from "jose";
 import { createPlaidClient, callPlaid } from "@/lib/plaid";
 import { detectPlaidWebhookTamper } from "@/lib/anomaly";
 import { writeAuditLog } from "@/lib/audit";
+import { validateResponse } from "@/lib/validate";
+import { plaidVerificationKeySchema } from "@/schemas/plaid";
+import { plaidWebhookEnvelopeSchema } from "@/schemas/api";
 
 function getIp(req: NextRequest): string | null {
   return (
@@ -53,11 +56,14 @@ async function verifyPlaidSignature(req: NextRequest, rawBody: string): Promise<
     const { kid } = JSON.parse(headerJson) as { kid?: string };
     if (!kid) return { valid: false, reason: "missing_kid_in_jwt" };
 
-    // Fetch the verification key from Plaid — wrapped with retry + timeout.
+    // Fetch the verification key from Plaid — wrapped with retry + timeout,
+    // and validate the response shape so a Plaid API change can't silently
+    // break signature verification.
     const { data: keyData } = await callPlaid(() =>
       plaid.webhookVerificationKeyGet({ key_id: kid })
     );
-    const key = keyData.key;
+    const validated = validateResponse(keyData, plaidVerificationKeySchema, { throwOnFail: false });
+    const key = validated.key;
 
     const publicKey = await importJWK(key as Parameters<typeof importJWK>[0], key.alg as string);
 
@@ -96,21 +102,26 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid webhook signature" }, { status: 400 });
   }
 
-  let payload: Record<string, unknown>;
+  let rawPayload: unknown;
   try {
-    payload = JSON.parse(rawBody) as Record<string, unknown>;
+    rawPayload = JSON.parse(rawBody);
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const webhookType = payload.webhook_type as string | undefined;
-  const webhookCode = payload.webhook_code as string | undefined;
+  // Validate the webhook envelope — type, code, and item_id all bounded.
+  const envelope = plaidWebhookEnvelopeSchema.safeParse(rawPayload);
+  if (!envelope.success) {
+    return NextResponse.json({ error: "Invalid webhook payload" }, { status: 400 });
+  }
+
+  const { webhook_type: webhookType, webhook_code: webhookCode, item_id } = envelope.data;
 
   void writeAuditLog(req, {
     userId: null,
     action: "plaid.sync",
     resourceType: "plaid_item",
-    resourceId: payload.item_id as string | undefined,
+    resourceId: item_id,
     success: true,
     metadata: { webhook_type: webhookType, webhook_code: webhookCode },
   });

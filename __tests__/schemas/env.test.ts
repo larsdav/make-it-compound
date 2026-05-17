@@ -1,0 +1,95 @@
+/**
+ * Tests for schemas/env.ts — the environment variable validator.
+ */
+
+import { safeParseEnv, parseEnv } from "@/schemas/env";
+
+const VALID_ENV = {
+  NEXT_PUBLIC_SUPABASE_URL:      "https://example.supabase.co",
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9XXX",
+  SUPABASE_SERVICE_ROLE_KEY:     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9YYY",
+  DATA_ENCRYPTION_KEY:           "a".repeat(64),
+  RESEND_API_KEY:                "re_xxxxxxxxxxxxx",
+};
+
+describe("safeParseEnv", () => {
+  it("returns ok=true when all required vars are present and valid", () => {
+    const r = safeParseEnv(VALID_ENV);
+    expect(r.ok).toBe(true);
+    expect(r.errors).toEqual([]);
+    expect(r.data).not.toBeNull();
+  });
+
+  it("reports missing required vars", () => {
+    const r = safeParseEnv({ ...VALID_ENV, DATA_ENCRYPTION_KEY: undefined });
+    expect(r.ok).toBe(false);
+    expect(r.errors.some((e) => e.variable === "DATA_ENCRYPTION_KEY")).toBe(true);
+  });
+
+  it("rejects DATA_ENCRYPTION_KEY that is not 64 hex chars", () => {
+    const r = safeParseEnv({ ...VALID_ENV, DATA_ENCRYPTION_KEY: "short" });
+    expect(r.ok).toBe(false);
+    expect(r.errors.some((e) => e.variable === "DATA_ENCRYPTION_KEY")).toBe(true);
+  });
+
+  it("rejects DATA_ENCRYPTION_KEY with non-hex characters", () => {
+    const r = safeParseEnv({ ...VALID_ENV, DATA_ENCRYPTION_KEY: "z".repeat(64) });
+    expect(r.ok).toBe(false);
+    expect(r.errors.some((e) => e.variable === "DATA_ENCRYPTION_KEY")).toBe(true);
+  });
+
+  it("rejects an invalid Supabase URL", () => {
+    const r = safeParseEnv({ ...VALID_ENV, NEXT_PUBLIC_SUPABASE_URL: "not a url" });
+    expect(r.ok).toBe(false);
+    expect(r.errors.some((e) => e.variable === "NEXT_PUBLIC_SUPABASE_URL")).toBe(true);
+  });
+
+  it("warns when only one half of the Plaid pair is set", () => {
+    const r = safeParseEnv({ ...VALID_ENV, PLAID_CLIENT_ID: "c-1234567890" });
+    expect(r.ok).toBe(true);
+    expect(r.warnings.some((w) => w.includes("PLAID_SECRET missing"))).toBe(true);
+  });
+
+  it("warns when both Plaid vars are absent (banking disabled)", () => {
+    const r = safeParseEnv(VALID_ENV);
+    expect(r.warnings.some((w) => w.includes("Plaid not configured"))).toBe(true);
+  });
+
+  it("warns when production NODE_ENV pairs with non-production PLAID_ENV", () => {
+    const r = safeParseEnv({
+      ...VALID_ENV,
+      NODE_ENV:          "production",
+      PLAID_CLIENT_ID:   "c-1234567890",
+      PLAID_SECRET:      "s-1234567890",
+      PLAID_ENV:         "sandbox",
+    });
+    expect(r.warnings.some((w) => w.includes("NODE_ENV is production"))).toBe(true);
+  });
+
+  it("rejects non-numeric resilience overrides", () => {
+    const r = safeParseEnv({ ...VALID_ENV, PLAID_RETRY_MAX: "not-a-number" });
+    expect(r.ok).toBe(false);
+    expect(r.errors.some((e) => e.variable === "PLAID_RETRY_MAX")).toBe(true);
+  });
+
+  it("accepts valid numeric resilience overrides", () => {
+    const r = safeParseEnv({
+      ...VALID_ENV,
+      PLAID_RETRY_MAX:          "5",
+      PLAID_REQUEST_TIMEOUT_MS: "15000",
+    });
+    expect(r.ok).toBe(true);
+  });
+});
+
+describe("parseEnv (throwing)", () => {
+  it("returns the parsed data on success", () => {
+    const env = parseEnv(VALID_ENV);
+    expect(env.NEXT_PUBLIC_SUPABASE_URL).toBe("https://example.supabase.co");
+  });
+
+  it("throws on failure with a readable summary", () => {
+    expect(() => parseEnv({})).toThrow(/Environment validation failed/);
+    expect(() => parseEnv({})).toThrow(/NEXT_PUBLIC_SUPABASE_URL/);
+  });
+});

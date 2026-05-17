@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { invitesRedeemQuerySchema } from "@/schemas/api";
 
 /**
  * Marks an invite as redeemed for the currently-signed-in user.
@@ -9,10 +10,14 @@ import { createAdminClient } from "@/lib/supabase/admin";
  */
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
-  const token = searchParams.get("token");
-  if (!token) {
+
+  // Token-shape validation. We redirect on bad input rather than 400ing
+  // because this is a navigation endpoint, not an API call.
+  const tokenParse = invitesRedeemQuerySchema.safeParse({ token: searchParams.get("token") ?? "" });
+  if (!tokenParse.success) {
     return NextResponse.redirect(`${origin}/app`);
   }
+  const { token } = tokenParse.data;
 
   const supabase = await createClient();
   const {

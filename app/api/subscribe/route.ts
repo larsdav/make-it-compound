@@ -1,20 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { validateBody } from "@/lib/validate";
+import { subscribeRequestSchema } from "@/schemas/api";
 
 export async function POST(request: NextRequest) {
-  let email: string | undefined;
-  let firstName: string | undefined;
+  const parsed = await validateBody(request, subscribeRequestSchema);
+  if (!parsed.ok) return parsed.response;
 
-  try {
-    const body = await request.json();
-    email = body.email;
-    firstName = body.firstName;
-  } catch {
-    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
-  }
-
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return NextResponse.json({ error: "Valid email is required" }, { status: 400 });
-  }
+  const { email, firstName } = parsed.data;
 
   const apiKey = process.env.CONVERTKIT_API_KEY;
   const formId = process.env.NEXT_PUBLIC_CONVERTKIT_FORM_ID;
@@ -30,7 +22,7 @@ export async function POST(request: NextRequest) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        api_key: apiKey,
+        api_key:    apiKey,
         email,
         first_name: firstName ?? "",
       }),

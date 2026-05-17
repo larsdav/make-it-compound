@@ -1,0 +1,159 @@
+/**
+ * Zod schema for every environment variable the app reads.
+ *
+ * Two views of the same set of variables:
+ *   • `envSchema`        — strict (everything required for production)
+ *   • `envSchemaRuntime` — lenient (allows dev/test runs without Plaid etc.)
+ *
+ * Call `parseEnv(process.env)` at startup to assert all required vars exist
+ * and have the right shape. `safeParseEnv()` returns structured errors instead
+ * of throwing — used by /api/health.
+ */
+
+import { z } from "zod";
+
+// ── Reusable bits ─────────────────────────────────────────────────────────────
+
+const httpsOrLocalhost = z
+  .string()
+  .url()
+  .refine((u) => u.startsWith("https://") || u.startsWith("http://localhost"), {
+    message: "Must use HTTPS (or http://localhost for development).",
+  });
+
+const positiveIntString = z
+  .string()
+  .regex(/^\d+$/, "Must be a positive integer.")
+  .refine((s) => parseInt(s, 10) > 0, "Must be greater than zero.");
+
+const plaidEnv = z.enum(["sandbox", "development", "production"]);
+
+// ── Core required vars ────────────────────────────────────────────────────────
+
+const requiredSchema = z.object({
+  NEXT_PUBLIC_SUPABASE_URL:      httpsOrLocalhost,
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(20, "Supabase anon key looks too short."),
+  SUPABASE_SERVICE_ROLE_KEY:     z.string().min(20, "Supabase service-role key looks too short."),
+  DATA_ENCRYPTION_KEY:           z
+    .string()
+    .regex(/^[0-9a-fA-F]+$/, "Must be a hex string (generate with `openssl rand -hex 32`).")
+    .length(64, "Must be exactly 32 bytes = 64 hex chars."),
+  RESEND_API_KEY:                z.string().min(10, "Resend API key looks too short."),
+});
+
+// ── Optional / feature-flagged vars ───────────────────────────────────────────
+
+const optionalSchema = z.object({
+  // Plaid — required only when Plaid features are exercised at runtime
+  PLAID_CLIENT_ID:    z.string().min(10).optional(),
+  PLAID_SECRET:       z.string().min(10).optional(),
+  PLAID_ENV:          plaidEnv.optional(),
+  PLAID_WEBHOOK_SECRET: z.string().optional(),
+
+  // Resilience tuning — all default in code if absent
+  PLAID_RETRY_MAX:                 positiveIntString.optional(),
+  PLAID_RETRY_BASE_DELAY_MS:       positiveIntString.optional(),
+  PLAID_RETRY_MAX_DELAY_MS:        positiveIntString.optional(),
+  PLAID_REQUEST_TIMEOUT_MS:        positiveIntString.optional(),
+  PLAID_CIRCUIT_BREAKER_THRESHOLD: positiveIntString.optional(),
+  PLAID_CIRCUIT_BREAKER_RESET_MS:  positiveIntString.optional(),
+  SUPABASE_RETRY_MAX:              positiveIntString.optional(),
+  SUPABASE_RETRY_BASE_DELAY_MS:    positiveIntString.optional(),
+  SUPABASE_REQUEST_TIMEOUT_MS:     positiveIntString.optional(),
+
+  // Email
+  RESEND_FROM_EMAIL: z.string().email().optional(),
+
+  // Sanity (CMS)
+  NEXT_PUBLIC_SANITY_PROJECT_ID: z.string().optional(),
+  NEXT_PUBLIC_SANITY_DATASET:    z.string().optional(),
+  SANITY_API_TOKEN:              z.string().optional(),
+
+  // App
+  NEXT_PUBLIC_SITE_URL: httpsOrLocalhost.optional(),
+  NEXT_PUBLIC_APP_URL:  httpsOrLocalhost.optional(),
+  ADMIN_ALERT_EMAIL:    z.string().email().optional(),
+
+  // Marketing
+  NEXT_PUBLIC_CALENDLY_URL:         httpsOrLocalhost.optional(),
+  NEXT_PUBLIC_TEACHABLE_URL:        httpsOrLocalhost.optional(),
+  NEXT_PUBLIC_YOUTUBE_CHANNEL_ID:   z.string().optional(),
+
+  // ConvertKit (newsletter)
+  CONVERTKIT_API_KEY:               z.string().optional(),
+  NEXT_PUBLIC_CONVERTKIT_FORM_ID:   z.string().optional(),
+
+  // Monitoring
+  SENTRY_DSN:        z.string().optional(),
+  SENTRY_AUTH_TOKEN: z.string().optional(),
+
+  // Standard Next.js
+  NODE_ENV: z.enum(["development", "test", "production"]).optional(),
+});
+
+/**
+ * Full env schema — required vars merged with optional ones.
+ * Unknown extra vars are allowed (env contains many platform-injected values).
+ */
+export const envSchema = requiredSchema.merge(optionalSchema);
+
+export type Env = z.infer<typeof envSchema>;
+
+// ── Parse helpers ─────────────────────────────────────────────────────────────
+
+export interface EnvParseError {
+  variable: string;
+  message: string;
+}
+
+export interface EnvParseResult {
+  ok: boolean;
+  data: Env | null;
+  errors: EnvParseError[];
+  /** Names of optional features that are missing one or more vars. */
+  warnings: string[];
+}
+
+/**
+ * Validate process.env (or any environment-like record).
+ * Returns structured errors and warnings — never throws.
+ */
+export function safeParseEnv(env: Record<string, string | undefined>): EnvParseResult {
+  const result = envSchema.safeParse(env);
+  const warnings: string[] = [];
+
+  // Detect feature-level partial configuration
+  if (env.PLAID_CLIENT_ID && !env.PLAID_SECRET) warnings.push("PLAID_CLIENT_ID set but PLAID_SECRET missing.");
+  if (env.PLAID_SECRET    && !env.PLAID_CLIENT_ID) warnings.push("PLAID_SECRET set but PLAID_CLIENT_ID missing.");
+  if (!env.PLAID_CLIENT_ID && !env.PLAID_SECRET)   warnings.push("Plaid not configured — banking features disabled.");
+  if (!env.RESEND_FROM_EMAIL) warnings.push("RESEND_FROM_EMAIL not set — emails will use the default sender.");
+  if (env.NODE_ENV === "production" && env.PLAID_ENV !== "production") {
+    warnings.push(`PLAID_ENV="${env.PLAID_ENV ?? "(unset)"}" but NODE_ENV is production — verify this is intentional.`);
+  }
+
+  if (result.success) {
+    return { ok: true, data: result.data, errors: [], warnings };
+  }
+
+  const errors: EnvParseError[] = result.error.issues.map((issue) => ({
+    variable: issue.path.join(".") || "(root)",
+    message:  issue.message,
+  }));
+
+  return { ok: false, data: null, errors, warnings };
+}
+
+/** Parse env — throws a helpful error if anything required is missing or malformed. */
+export function parseEnv(env: Record<string, string | undefined>): Env {
+  const result = safeParseEnv(env);
+  if (result.ok && result.data) return result.data;
+
+  const summary = result.errors
+    .map((e) => `  • ${e.variable}: ${e.message}`)
+    .join("\n");
+
+  throw new Error(
+    `Environment validation failed:\n${summary}\n\n` +
+    "Check your .env.local or Cloudflare Pages environment settings."
+  );
+}

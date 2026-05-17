@@ -4,6 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { SITE_URL, INVITE_TTL_DAYS } from "@/lib/constants";
 import { sendInviteEmail } from "@/lib/email";
+import { validateBody } from "@/lib/validate";
+import { adminInviteRequestSchema } from "@/schemas/api";
 
 /**
  * POST /api/admin/invite
@@ -32,24 +34,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Not authorized" }, { status: 403 });
   }
 
-  // 2. Validate body
-  let email: string;
-  let firstName: string | null = null;
-  let lastName: string | null = null;
-  let householdSize: number | null = null;
-  try {
-    const body = await request.json();
-    email = String(body.email ?? "").trim().toLowerCase();
-    firstName = body.first_name ? String(body.first_name).trim() || null : null;
-    lastName  = body.last_name  ? String(body.last_name).trim()  || null : null;
-    const hs = parseInt(body.household_size ?? "");
-    householdSize = Number.isFinite(hs) && hs > 0 ? hs : null;
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return NextResponse.json({ error: "Valid email required" }, { status: 400 });
-  }
+  // 2. Validate body via shared schema
+  const parsed = await validateBody(request, adminInviteRequestSchema);
+  if (!parsed.ok) return parsed.response;
+  const { email } = parsed.data;
+  const firstName     = parsed.data.first_name     ?? null;
+  const lastName      = parsed.data.last_name      ?? null;
+  const householdSize = parsed.data.household_size ?? null;
 
   // 3. Generate URL-safe single-use token + insert row using service role
   const token = randomBytes(32).toString("base64url");

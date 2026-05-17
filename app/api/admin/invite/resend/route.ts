@@ -4,6 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { SITE_URL, INVITE_TTL_DAYS } from "@/lib/constants";
 import { sendInviteEmail } from "@/lib/email";
+import { validateBody } from "@/lib/validate";
+import { adminInviteResendRequestSchema } from "@/schemas/api";
 
 /**
  * POST /api/admin/invite/resend
@@ -21,14 +23,9 @@ export async function POST(request: NextRequest) {
   if (profile?.role !== "admin")
     return NextResponse.json({ error: "Not authorized" }, { status: 403 });
 
-  let id: string;
-  try {
-    const body = await request.json();
-    id = String(body.id ?? "").trim();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
-  if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });
+  const parsed = await validateBody(request, adminInviteResendRequestSchema);
+  if (!parsed.ok) return parsed.response;
+  const { id } = parsed.data;
 
   const admin = createAdminClient();
 
