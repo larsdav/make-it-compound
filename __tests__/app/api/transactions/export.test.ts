@@ -71,8 +71,7 @@ describe("GET /api/transactions/export", () => {
     };
     const orderMock = jest.fn();
     orderMock
-      .mockReturnValueOnce({ order: jest.fn().mockResolvedValue(finalData) })
-      .mockResolvedValue(finalData);
+      .mockReturnValueOnce({ order: jest.fn().mockReturnValue({ limit: jest.fn().mockResolvedValue(finalData) }) });
     const chainMock = {
       select: jest.fn().mockReturnThis(),
       eq: jest.fn().mockReturnThis(),
@@ -91,8 +90,7 @@ describe("GET /api/transactions/export", () => {
     mockGetUser.mockResolvedValue({ data: { user: mockUser } });
     const errorData = { data: null, error: { message: "DB error" } };
     const orderMock = jest.fn()
-      .mockReturnValueOnce({ order: jest.fn().mockResolvedValue(errorData) })
-      .mockResolvedValue(errorData);
+      .mockReturnValueOnce({ order: jest.fn().mockReturnValue({ limit: jest.fn().mockResolvedValue(errorData) }) });
     const chainMock = {
       select: jest.fn().mockReturnThis(),
       eq: jest.fn().mockReturnThis(),

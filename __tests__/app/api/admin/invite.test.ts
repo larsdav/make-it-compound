@@ -19,6 +19,8 @@ jest.mock("@/lib/supabase/admin", () => ({
 
 jest.mock("@/lib/constants", () => ({
   SITE_URL: "https://makeitcompound.com",
+  INVITE_TTL_DAYS: 14,
+  AUTH_RATE_LIMIT_WINDOW_MS: 900000,
 }));
 
 jest.mock("@/lib/email", () => ({
