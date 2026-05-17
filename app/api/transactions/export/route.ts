@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { decryptAccountMask } from "@/lib/encryption";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(req: NextRequest) {
@@ -39,7 +40,7 @@ export async function GET(req: NextRequest) {
         t.merchant_name ?? t.name,
         t.amount_cents < 0 ? amount : `-${amount}`,
         (cat as { name?: string } | null | undefined)?.name ?? "",
-        acct ? `${(acct as { name?: string; mask?: string | null }).name}${(acct as { name?: string; mask?: string | null }).mask ? ` ····${(acct as { name?: string; mask?: string | null }).mask}` : ""}` : "",
+        acct ? `${(acct as { name?: string; mask?: string | null }).name}${(acct as { name?: string; mask?: string | null }).mask ? ` ····${decryptAccountMask((acct as { name?: string; mask?: string | null }).mask!)}` : ""}` : "",
         t.pending ? "Yes" : "No",
         t.notes ?? "",
       ];

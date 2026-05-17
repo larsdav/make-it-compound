@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
+import { decryptAccountMask } from "@/lib/encryption";
 import AccountsManager from "./AccountsManager";
 
 export const metadata: Metadata = {
@@ -20,7 +21,10 @@ export default async function AccountsPage() {
     .order("type")
     .order("name");
 
-  const list = accounts ?? [];
+  const list = (accounts ?? []).map(a => ({
+    ...a,
+    mask: a.mask ? decryptAccountMask(a.mask) : null,
+  }));
   const totalAssets = list.filter(a => a.type === "depository" || a.type === "investment").reduce((s, a) => s + a.current_balance_cents, 0);
   const totalDebt   = list.filter(a => a.type === "credit" || a.type === "loan").reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
   const netWorth    = totalAssets - totalDebt;

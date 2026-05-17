@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { z } from "zod";
+import { encryptNote, decryptNote, encryptAccountMask } from "@/lib/encryption";
 
 async function getUser() {
   const supabase = await createClient();
@@ -333,7 +334,7 @@ export async function createAccount(input: AccountInput) {
     user_id: user.id,
     name: input.name,
     institution_name: input.institution_name || null,
-    mask: input.mask || null,
+    mask: input.mask ? encryptAccountMask(input.mask) : null,
     type: input.type,
     subtype: input.subtype,
     current_balance_cents: Math.round(parseFloat(input.current_balance || "0") * 100),
@@ -356,7 +357,7 @@ export async function updateAccount(id: string, input: AccountInput) {
   const { error } = await supabase.from("accounts").update({
     name: input.name,
     institution_name: input.institution_name || null,
-    mask: input.mask || null,
+    mask: input.mask ? encryptAccountMask(input.mask) : null,
     type: input.type,
     subtype: input.subtype,
     current_balance_cents: Math.round(parseFloat(input.current_balance || "0") * 100),
@@ -577,7 +578,6 @@ export async function updateCoachingNotes(clientId: string, notes: string) {
   const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).single();
   if (profile?.role !== "admin") return { error: "Unauthorized" };
 
-  const { encryptNote } = await import("@/lib/encryption");
   const stored = notes ? encryptNote(notes) : null;
 
   const { error } = await supabase

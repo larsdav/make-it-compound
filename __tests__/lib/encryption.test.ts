@@ -1,0 +1,127 @@
+import {
+  encrypt,
+  decrypt,
+  isEncrypted,
+  encryptPlaidAccessToken,
+  decryptPlaidAccessToken,
+  encryptPlaidCursor,
+  decryptPlaidCursor,
+  encryptAccountMask,
+  decryptAccountMask,
+  encryptNote,
+  decryptNote,
+} from "@/lib/encryption";
+
+const PLAINTEXT = "super-secret-value-123";
+const KEY = "a-sufficiently-long-test-passphrase-for-aes256";
+
+beforeEach(() => {
+  process.env.DATA_ENCRYPTION_KEY = KEY;
+});
+
+afterEach(() => {
+  delete process.env.DATA_ENCRYPTION_KEY;
+});
+
+describe("encrypt / decrypt round-trip", () => {
+  const domains = ["coaching_notes", "plaid_access_token", "plaid_cursor", "account_mask"] as const;
+
+  for (const domain of domains) {
+    it(`round-trips correctly for domain: ${domain}`, () => {
+      const ciphertext = encrypt(PLAINTEXT, domain);
+      expect(ciphertext).not.toBe(PLAINTEXT);
+      expect(ciphertext.startsWith("enc:v1:")).toBe(true);
+      expect(decrypt(ciphertext, domain)).toBe(PLAINTEXT);
+    });
+
+    it(`produces different ciphertext on each call for domain: ${domain}`, () => {
+      const c1 = encrypt(PLAINTEXT, domain);
+      const c2 = encrypt(PLAINTEXT, domain);
+      expect(c1).not.toBe(c2); // random IV means each call differs
+    });
+  }
+
+  it("domain keys are distinct — cross-domain decrypt returns garbage, not plaintext", () => {
+    const ciphertext = encrypt(PLAINTEXT, "coaching_notes");
+    // Decrypting with a different domain key should not return the original plaintext
+    const result = decrypt(ciphertext, "plaid_access_token");
+    expect(result).not.toBe(PLAINTEXT);
+  });
+});
+
+describe("plaintext passthrough when key is absent", () => {
+  beforeEach(() => {
+    delete process.env.DATA_ENCRYPTION_KEY;
+  });
+
+  it("encrypt returns the original string", () => {
+    expect(encrypt(PLAINTEXT, "account_mask")).toBe(PLAINTEXT);
+  });
+
+  it("decrypt returns stored value as-is when it is not an enc:v1: value", () => {
+    expect(decrypt(PLAINTEXT, "account_mask")).toBe(PLAINTEXT);
+  });
+
+  it("decrypt returns raw ciphertext when key is absent", () => {
+    // Re-set key temporarily to produce a real ciphertext, then remove key
+    process.env.DATA_ENCRYPTION_KEY = KEY;
+    const ciphertext = encrypt(PLAINTEXT, "account_mask");
+    delete process.env.DATA_ENCRYPTION_KEY;
+    // Without the key, decrypt gives back the raw ciphertext
+    expect(decrypt(ciphertext, "account_mask")).toBe(ciphertext);
+  });
+});
+
+describe("isEncrypted", () => {
+  it("returns true for enc:v1: prefixed values", () => {
+    const ciphertext = encrypt(PLAINTEXT, "account_mask");
+    expect(isEncrypted(ciphertext)).toBe(true);
+  });
+
+  it("returns false for plaintext", () => {
+    expect(isEncrypted(PLAINTEXT)).toBe(false);
+    expect(isEncrypted("")).toBe(false);
+    expect(isEncrypted("enc:v2:something")).toBe(false);
+  });
+});
+
+describe("tampered ciphertext", () => {
+  it("returns the raw stored value when ciphertext is corrupted", () => {
+    const ciphertext = encrypt(PLAINTEXT, "coaching_notes");
+    const tampered = ciphertext.slice(0, -4) + "xxxx";
+    // Tampered auth tag causes decryption to fail — raw value returned
+    expect(decrypt(tampered, "coaching_notes")).toBe(tampered);
+  });
+});
+
+describe("empty / falsy input", () => {
+  it("encrypt returns empty string for empty input", () => {
+    expect(encrypt("", "account_mask")).toBe("");
+  });
+
+  it("decrypt returns empty string for empty input", () => {
+    expect(decrypt("", "account_mask")).toBe("");
+  });
+});
+
+describe("domain-specific convenience wrappers", () => {
+  it("encryptPlaidAccessToken / decryptPlaidAccessToken", () => {
+    const ct = encryptPlaidAccessToken(PLAINTEXT);
+    expect(decryptPlaidAccessToken(ct)).toBe(PLAINTEXT);
+  });
+
+  it("encryptPlaidCursor / decryptPlaidCursor", () => {
+    const ct = encryptPlaidCursor(PLAINTEXT);
+    expect(decryptPlaidCursor(ct)).toBe(PLAINTEXT);
+  });
+
+  it("encryptAccountMask / decryptAccountMask", () => {
+    const ct = encryptAccountMask("1234");
+    expect(decryptAccountMask(ct)).toBe("1234");
+  });
+
+  it("encryptNote / decryptNote", () => {
+    const ct = encryptNote("client has 3 kids and $40k in CC debt");
+    expect(decryptNote(ct)).toBe("client has 3 kids and $40k in CC debt");
+  });
+});

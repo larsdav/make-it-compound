@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
+import { decryptAccountMask } from "@/lib/encryption";
 import GoalsDebtsManager from "./GoalsDebtsManager";
 
 export const metadata: Metadata = {
@@ -26,6 +27,11 @@ export default async function GoalsPage() {
       .order("name"),
   ]);
 
+  const decryptedAccounts = (accounts ?? []).map(a => ({
+    ...a,
+    mask: a.mask ? decryptAccountMask(a.mask) : null,
+  }));
+
   return (
     <div className="max-w-4xl mx-auto px-6 lg:px-8 py-8">
       <div className="mb-6">
@@ -36,7 +42,7 @@ export default async function GoalsPage() {
       <GoalsDebtsManager
         goals={(goals ?? []) as unknown as { id: string; name: string; type: string; target_amount_cents: number; current_amount_cents: number; target_date: string | null; status: string; accounts: { name: string } | null }[]}
         debts={debts ?? []}
-        accounts={accounts ?? []}
+        accounts={decryptedAccounts}
       />
     </div>
   );

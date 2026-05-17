@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { decryptAccountMask } from "@/lib/encryption";
 import TransactionFilters from "./TransactionFilters";
 import TransactionList from "./TransactionList";
 import ActionsMenu from "./ActionsMenu";
@@ -57,6 +58,10 @@ export default async function TransactionsPage({
   ]);
 
   const txns = txnResult.data ?? [];
+  const decryptedAccounts = (accounts ?? []).map(a => ({
+    ...a,
+    mask: a.mask ? decryptAccountMask(a.mask) : null,
+  }));
 
   // Detect recurring: merchant appears in 2+ different calendar months
   const merchantMonths: Record<string, Set<string>> = {};
@@ -123,7 +128,7 @@ export default async function TransactionsPage({
 
       <TransactionFilters
         months={months}
-        accounts={accounts ?? []}
+        accounts={decryptedAccounts}
         activeMonth={activeMonth}
         activeAccount={account ?? ""}
         activeSearch={q ?? ""}
@@ -141,7 +146,7 @@ export default async function TransactionsPage({
             dates={[]}
             allCategories={allCategories ?? []}
             recurringSet={recurringSet}
-            accounts={accounts ?? []}
+            accounts={decryptedAccounts}
             activeMonth={activeMonth}
             duplicateIds={new Set()}
           />
@@ -169,7 +174,7 @@ export default async function TransactionsPage({
             dates={dates}
             allCategories={allCategories ?? []}
             recurringSet={recurringSet}
-            accounts={accounts ?? []}
+            accounts={decryptedAccounts}
             activeMonth={activeMonth}
             duplicateIds={duplicateIds}
           />

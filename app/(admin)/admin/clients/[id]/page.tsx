@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { decryptNote } from "@/lib/encryption";
+import { decryptNote, decryptAccountMask } from "@/lib/encryption";
 import CoachingNotesEditor from "./CoachingNotesEditor";
 import ClientEditPanel from "./ClientEditPanel";
 
@@ -125,7 +125,10 @@ export default async function ClientDetailPage({
   }
 
   // ── Accounts summary ──────────────────────────────────────────
-  const accountList = accounts ?? [];
+  const accountList = (accounts ?? []).map(a => ({
+    ...a,
+    mask: a.mask ? decryptAccountMask(a.mask) : null,
+  }));
   const totalAssets = accountList.filter(a => a.type === "depository" || a.type === "investment")
     .reduce((s, a) => s + a.current_balance_cents, 0);
   const totalDebt   = accountList.filter(a => a.type === "credit" || a.type === "loan")
