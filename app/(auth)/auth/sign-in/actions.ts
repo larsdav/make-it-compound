@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/rate-limit";
 import { detectFailedLoginBurst } from "@/lib/anomaly";
-import { AUTH_RATE_LIMIT_AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
+import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { z } from "zod";
 
 const schema = z.object({

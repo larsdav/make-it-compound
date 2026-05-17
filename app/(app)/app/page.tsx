@@ -1,14 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import dynamic from "next/dynamic";
 import { createClient } from "@/lib/supabase/server";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
+import DashboardCharts from "./DashboardChartsLazy";
 import FinancialHealthScore from "@/components/portal/FinancialHealthScore";
-
-const DashboardCharts = dynamic(() => import("./DashboardCharts"), {
-  ssr: false,
-  loading: () => <div className="h-64 bg-stone-100 dark:bg-gray-800 rounded-2xl animate-pulse" />,
-});
 
 export const metadata: Metadata = {
   title: "Dashboard",

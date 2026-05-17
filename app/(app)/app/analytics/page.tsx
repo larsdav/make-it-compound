@@ -1,17 +1,7 @@
 import type { Metadata } from "next";
-import dynamic from "next/dynamic";
 import { createClient } from "@/lib/supabase/server";
+import SpendingCharts from "./SpendingChartsLazy";
 import MonthlyReportButton from "./MonthlyReportButton";
-
-const SpendingCharts = dynamic(() => import("./SpendingCharts"), {
-  ssr: false,
-  loading: () => (
-    <div className="space-y-4">
-      <div className="h-72 bg-stone-100 dark:bg-gray-800 rounded-2xl animate-pulse" />
-      <div className="h-56 bg-stone-100 dark:bg-gray-800 rounded-2xl animate-pulse" />
-    </div>
-  ),
-});
 
 export const metadata: Metadata = {
   title: "Analytics",
