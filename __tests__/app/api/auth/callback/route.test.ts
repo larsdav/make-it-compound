@@ -2,15 +2,19 @@ import { NextRequest } from "next/server";
 
 const mockExchangeCodeForSession = jest.fn();
 const mockGetAuthenticatorAssuranceLevel = jest.fn();
+const mockGetUser = jest.fn().mockResolvedValue({ data: { user: null } });
 
 jest.mock("@/lib/supabase/server", () => ({
   createClient: jest.fn().mockResolvedValue({
     auth: {
       exchangeCodeForSession: mockExchangeCodeForSession,
+      getUser: mockGetUser,
       mfa: { getAuthenticatorAssuranceLevel: mockGetAuthenticatorAssuranceLevel },
     },
   }),
 }));
+
+jest.mock("@/lib/audit", () => ({ writeAuditLog: jest.fn() }));
 
 jest.mock("next/server", () => {
   const actual = jest.requireActual("next/server");

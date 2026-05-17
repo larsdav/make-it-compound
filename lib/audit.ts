@@ -1,0 +1,132 @@
+/**
+ * Server-only audit logging utility.
+ *
+ * Writes to public.audit_log using the service-role admin client so the write
+ * bypasses RLS (the table has no user-insert policy). This prevents users from
+ * injecting fake audit entries via the regular session key.
+ *
+ * Usage:
+ *   await writeAuditLog(req, {
+ *     userId: user.id,
+ *     action: "transaction.update",
+ *     resourceType: "transaction",
+ *     resourceId: txnId,
+ *     success: true,
+ *   });
+ *
+ * Call after the operation completes so `success` reflects the real outcome.
+ * Never await in a way that blocks the response — fire-and-forget is fine:
+ *   void writeAuditLog(req, { ... });
+ *
+ * The function silently swallows DB errors so an audit failure never breaks
+ * the primary operation.
+ */
+
+import { createAdminClient } from "@/lib/supabase/admin";
+import { type NextRequest } from "next/server";
+
+export type AuditAction =
+  // Auth
+  | "auth.login"
+  | "auth.login_failed"
+  | "auth.logout"
+  | "auth.mfa_enrolled"
+  | "auth.mfa_removed"
+  // Financial reads
+  | "account.read"
+  | "transaction.read"
+  | "budget.read"
+  | "analytics.read"
+  // Financial writes
+  | "account.create"
+  | "account.update"
+  | "account.delete"
+  | "transaction.create"
+  | "transaction.update"
+  | "transaction.delete"
+  | "transaction.bulk_update"
+  | "budget.upsert"
+  | "goal.create"
+  | "goal.update"
+  | "goal.delete"
+  | "debt.create"
+  | "debt.update"
+  | "debt.delete"
+  // Plaid
+  | "plaid.connect"
+  | "plaid.disconnect"
+  | "plaid.sync"
+  // Profile / settings
+  | "profile.update"
+  | "settings.update"
+  // Account deletion
+  | "account_deletion.initiated"
+  | "account_deletion.completed"
+  | "account_deletion.failed"
+  // Admin actions
+  | "admin.view_client"
+  | "admin.update_client"
+  | "admin.delete_client"
+  | "admin.invite_sent"
+  | "admin.summary_email_sent";
+
+export type ResourceType =
+  | "account"
+  | "transaction"
+  | "budget"
+  | "goal"
+  | "debt"
+  | "plaid_item"
+  | "profile"
+  | "user"
+  | "category"
+  | "net_worth_snapshot";
+
+export interface AuditEntry {
+  userId: string | null;
+  action: AuditAction;
+  resourceType?: ResourceType;
+  resourceId?: string;
+  success?: boolean;
+  metadata?: Record<string, unknown>;
+}
+
+function extractRequestContext(req: NextRequest | null): { ip: string | null; userAgent: string | null } {
+  if (!req) return { ip: null, userAgent: null };
+  const ip =
+    req.headers.get("cf-connecting-ip") ??
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    null;
+  const userAgent = req.headers.get("user-agent") ?? null;
+  return { ip, userAgent };
+}
+
+export async function writeAuditLog(
+  req: NextRequest | null,
+  entry: AuditEntry,
+): Promise<void> {
+  try {
+    const { ip, userAgent } = extractRequestContext(req);
+    const admin = createAdminClient();
+    await admin.from("audit_log").insert({
+      user_id: entry.userId,
+      action: entry.action,
+      resource_type: entry.resourceType ?? null,
+      resource_id: entry.resourceId ?? null,
+      ip_address: ip,
+      user_agent: userAgent,
+      success: entry.success ?? true,
+      metadata: entry.metadata ?? {},
+    });
+  } catch {
+    // Never let audit failure break primary operation.
+  }
+}
+
+/**
+ * Convenience wrapper for server actions (no NextRequest available).
+ * Omits IP and user-agent since server actions run without direct request access.
+ */
+export async function auditAction(entry: AuditEntry): Promise<void> {
+  return writeAuditLog(null, entry);
+}

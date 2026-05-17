@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { writeAuditLog } from "@/lib/audit";
 
 /**
  * POST /api/auth/sign-out
@@ -9,12 +10,17 @@ import { createClient } from "@/lib/supabase/server";
  * local cookie. "global" scope invalidates ALL sessions for this user across
  * all devices.
  */
-export async function POST(_req: NextRequest) {
+export async function POST(req: NextRequest) {
   const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
 
   // Revoke the session server-side. scope: "global" invalidates all refresh
   // tokens for this user, not just the current device.
   await supabase.auth.signOut({ scope: "global" });
 
-  return NextResponse.redirect(new URL("/auth/sign-in", _req.url), { status: 303 });
+  if (user) {
+    void writeAuditLog(req, { userId: user.id, action: "auth.logout", success: true });
+  }
+
+  return NextResponse.redirect(new URL("/auth/sign-in", req.url), { status: 303 });
 }

@@ -1,0 +1,108 @@
+"use client";
+
+import { useState } from "react";
+
+export default function DeleteAccountPanel() {
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const CONFIRM_PHRASE = "delete my account";
+  const ready = confirm === CONFIRM_PHRASE;
+
+  async function handleDelete() {
+    if (!ready || loading) return;
+    setLoading(true);
+    setError(null);
+
+    try {
+      const res = await fetch("/api/account/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: CONFIRM_PHRASE }),
+      });
+
+      if (res.redirected) {
+        window.location.href = res.url;
+        return;
+      }
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError((data as { error?: string }).error ?? "Deletion failed. Please try again or contact support.");
+      }
+    } catch {
+      setError("Something went wrong. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div>
+      <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed mb-4">
+        Permanently delete your account and all associated data — transactions, accounts, budgets, goals, and bank connections. This action cannot be undone.
+      </p>
+
+      {!open ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="px-4 py-2 text-sm font-semibold text-rose-600 border border-rose-200 dark:border-rose-800 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
+        >
+          Delete my account
+        </button>
+      ) : (
+        <div className="border border-rose-200 dark:border-rose-800 rounded-xl p-5 space-y-4 bg-rose-50/40 dark:bg-rose-950/20">
+          <div>
+            <p className="text-sm font-semibold text-rose-700 dark:text-rose-400 mb-1">This will permanently delete:</p>
+            <ul className="text-sm text-rose-600 dark:text-rose-400 list-disc list-inside space-y-0.5 opacity-80">
+              <li>All transactions and financial history</li>
+              <li>All accounts, budgets, goals, and debts</li>
+              <li>All linked bank connections (disconnected from Plaid)</li>
+              <li>Your profile and account credentials</li>
+            </ul>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
+              Type <span className="font-mono text-rose-600">{CONFIRM_PHRASE}</span> to confirm
+            </label>
+            <input
+              type="text"
+              value={confirm}
+              onChange={e => setConfirm(e.target.value)}
+              placeholder={CONFIRM_PHRASE}
+              className="w-full px-3 py-2 text-sm border border-stone-200 dark:border-gray-700 rounded-lg bg-white dark:bg-gray-900 text-brand-black dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500/30 focus:border-rose-400"
+              disabled={loading}
+            />
+          </div>
+
+          {error && (
+            <p className="text-xs text-rose-600 dark:text-rose-400">{error}</p>
+          )}
+
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={() => { setOpen(false); setConfirm(""); setError(null); }}
+              disabled={loading}
+              className="px-4 py-2 text-sm font-semibold text-slate-600 dark:text-slate-300 border border-stone-200 dark:border-gray-700 rounded-xl hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={!ready || loading}
+              className="px-4 py-2 text-sm font-semibold text-white bg-rose-600 rounded-xl hover:bg-rose-700 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              {loading ? "Deleting…" : "Permanently delete account"}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

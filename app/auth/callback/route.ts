@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { writeAuditLog } from "@/lib/audit";
 
 /**
  * Supabase OTP / magic-link callback.
@@ -24,6 +25,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(
       `${origin}/auth/sign-in?error=${encodeURIComponent(error.message)}`
     );
+  }
+
+  const { data: { user } } = await supabase.auth.getUser();
+  if (user) {
+    void writeAuditLog(request, { userId: user.id, action: "auth.login", success: true });
   }
 
   // Check current assurance level and enrolled factors

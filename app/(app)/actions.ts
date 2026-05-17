@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { z } from "zod";
 import { encryptNote, decryptNote, encryptAccountMask } from "@/lib/encryption";
+import { auditAction } from "@/lib/audit";
 
 async function getUser() {
   const supabase = await createClient();
@@ -37,6 +38,7 @@ export async function updateProfile(input: {
   }).eq("id", user.id);
 
   if (error) return { error: error.message };
+  void auditAction({ userId: user.id, action: "profile.update", resourceType: "profile", resourceId: user.id, success: true });
   revalidatePath("/app/settings");
   return {};
 }
@@ -345,6 +347,7 @@ export async function createAccount(input: AccountInput) {
   });
 
   if (error) return { error: error.message };
+  void auditAction({ userId: user.id, action: "account.create", resourceType: "account", success: true });
   revalidatePath("/app/accounts");
   return {};
 }
@@ -367,6 +370,7 @@ export async function updateAccount(id: string, input: AccountInput) {
   }).eq("id", id).eq("user_id", user.id);
 
   if (error) return { error: error.message };
+  void auditAction({ userId: user.id, action: "account.update", resourceType: "account", resourceId: id, success: true });
   revalidatePath("/app/accounts");
   return {};
 }
@@ -376,7 +380,11 @@ export async function deleteAccount(id: string) {
   const { supabase, user } = await getUser();
 
   const { error } = await supabase.from("accounts").delete().eq("id", id).eq("user_id", user.id);
-  if (error) return { error: error.message };
+  if (error) {
+    void auditAction({ userId: user.id, action: "account.delete", resourceType: "account", resourceId: id, success: false });
+    return { error: error.message };
+  }
+  void auditAction({ userId: user.id, action: "account.delete", resourceType: "account", resourceId: id, success: true });
   revalidatePath("/app/accounts");
   return {};
 }
@@ -505,6 +513,7 @@ export async function createTransaction(input: TransactionInput) {
   });
 
   if (error) return { error: error.message };
+  void auditAction({ userId: user.id, action: "transaction.create", resourceType: "transaction", success: true });
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
@@ -523,6 +532,7 @@ export async function deleteTransaction(id: string) {
     .eq("is_manual", true); // safety: only allow deleting manually-created transactions
 
   if (error) return { error: error.message };
+  void auditAction({ userId: user.id, action: "transaction.delete", resourceType: "transaction", resourceId: id, success: true });
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
@@ -541,6 +551,7 @@ export async function bulkUpdateTransactionCategory(ids: string[], category_id: 
     .eq("user_id", user.id);
 
   if (error) return { error: error.message };
+  void auditAction({ userId: user.id, action: "transaction.bulk_update", resourceType: "transaction", success: true, metadata: { count: ids.length } });
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
@@ -559,6 +570,7 @@ export async function bulkDeleteTransactions(ids: string[]) {
     .eq("is_manual", true);
 
   if (error) return { error: error.message };
+  void auditAction({ userId: user.id, action: "transaction.delete", resourceType: "transaction", success: true, metadata: { count: ids.length } });
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
@@ -959,7 +971,7 @@ export async function adminUpdateClient(
   const parsed = adminClientSchema.safeParse(input);
   if (!parsed.success) return { error: "Invalid input" };
 
-  await requireAdmin();
+  const { user: adminUser } = await requireAdmin();
   const admin = createAdminClient();
 
   const update: Record<string, unknown> = {};
@@ -971,6 +983,7 @@ export async function adminUpdateClient(
   const { error } = await admin.from("profiles").update(update).eq("id", clientId);
   if (error) return { error: error.message };
 
+  void auditAction({ userId: adminUser.id, action: "admin.update_client", resourceType: "user", resourceId: clientId, success: true });
   revalidatePath(`/admin/clients/${clientId}`);
   revalidatePath("/admin");
   return {};
@@ -979,8 +992,10 @@ export async function adminUpdateClient(
 export async function adminDeleteClient(clientId: string) {
   if (!z.string().uuid().safeParse(clientId).success) return { error: "Invalid client id" };
 
-  await requireAdmin();
+  const { user: adminUser } = await requireAdmin();
   const admin = createAdminClient();
+
+  void auditAction({ userId: adminUser.id, action: "admin.delete_client", resourceType: "user", resourceId: clientId, success: false, metadata: { stage: "initiated" } });
 
   // Revoke all active sessions before deletion so any open tabs are
   // immediately signed out. signOut with scope "others" on the admin client
@@ -989,8 +1004,12 @@ export async function adminDeleteClient(clientId: string) {
 
   // Delete the auth user — cascades to profiles and all related data via FK on delete cascade
   const { error } = await admin.auth.admin.deleteUser(clientId);
-  if (error) return { error: error.message };
+  if (error) {
+    void auditAction({ userId: adminUser.id, action: "admin.delete_client", resourceType: "user", resourceId: clientId, success: false, metadata: { error: "deleteUser failed" } });
+    return { error: error.message };
+  }
 
+  void auditAction({ userId: adminUser.id, action: "admin.delete_client", resourceType: "user", resourceId: clientId, success: true });
   revalidatePath("/admin");
   return {};
 }
