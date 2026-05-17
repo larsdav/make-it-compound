@@ -68,7 +68,7 @@ export async function POST(request: NextRequest) {
   try {
     await sendInviteEmail(invite.email, inviteUrl, invite.first_name);
   } catch (emailErr) {
-    console.error("Resend invite email failed:", emailErr);
+    console.error("[invite/resend] email send failed:", emailErr instanceof Error ? emailErr.message : "unknown error");
     return NextResponse.json({ inviteUrl, expiresAt, email: invite.email, emailSent: false });
   }
 

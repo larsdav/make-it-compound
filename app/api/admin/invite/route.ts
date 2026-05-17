@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
     await sendInviteEmail(email, inviteUrl, firstName);
   } catch (emailErr) {
     // Email failure is non-fatal — admin can still share the link manually
-    console.error("Invite email failed:", emailErr);
+    console.error("[invite] email send failed:", emailErr instanceof Error ? emailErr.message : "unknown error");
     return NextResponse.json({ inviteUrl, expiresAt, emailSent: false });
   }
 

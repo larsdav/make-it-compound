@@ -147,9 +147,8 @@ export default function MonthlyReportButton({ data }: { data: ReportData }) {
 
       doc.save(`make-it-compound-${data.month.replace(/\s/g, "-").toLowerCase()}.pdf`);
       toast.success("Report downloaded");
-    } catch (err) {
+    } catch {
       toast.error("Failed to generate report");
-      console.error(err);
     } finally {
       setGenerating(false);
     }

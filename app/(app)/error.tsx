@@ -10,7 +10,9 @@ export default function AppError({
   reset: () => void;
 }) {
   useEffect(() => {
-    console.error(error);
+    // Log only the opaque digest — not the full error object which may contain
+    // internal paths, field names, or stack frames visible in browser devtools.
+    if (error.digest) console.error("[app error]", error.digest);
   }, [error]);
 
   return (

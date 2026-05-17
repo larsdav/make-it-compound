@@ -10,7 +10,7 @@ export default function GlobalError({
   reset: () => void;
 }) {
   useEffect(() => {
-    console.error(error);
+    if (error.digest) console.error("[global error]", error.digest);
   }, [error]);
 
   return (

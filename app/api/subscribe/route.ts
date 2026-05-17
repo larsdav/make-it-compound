@@ -20,7 +20,7 @@ export async function POST(request: NextRequest) {
   const formId = process.env.NEXT_PUBLIC_CONVERTKIT_FORM_ID;
 
   if (!apiKey || !formId) {
-    console.error("ConvertKit env vars missing: CONVERTKIT_API_KEY or NEXT_PUBLIC_CONVERTKIT_FORM_ID");
+    console.error("[subscribe] ConvertKit env vars not configured");
     return NextResponse.json({ error: "Service temporarily unavailable" }, { status: 503 });
   }
 
@@ -38,8 +38,9 @@ export async function POST(request: NextRequest) {
   );
 
   if (!ckRes.ok) {
-    const text = await ckRes.text().catch(() => "");
-    console.error(`ConvertKit error ${ckRes.status}: ${text}`);
+    // Log only the status code — not the response body which may contain
+    // API-internal details or reflect user input back.
+    console.error(`[subscribe] ConvertKit responded ${ckRes.status}`);
     return NextResponse.json({ error: "Subscription failed, please try again" }, { status: 502 });
   }
 

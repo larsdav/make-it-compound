@@ -11,6 +11,7 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
+import { importJWK, jwtVerify } from "jose";
 import { createPlaidClient } from "@/lib/plaid";
 import { detectPlaidWebhookTamper } from "@/lib/anomaly";
 import { writeAuditLog } from "@/lib/audit";
@@ -56,8 +57,6 @@ async function verifyPlaidSignature(req: NextRequest, rawBody: string): Promise<
     const { data: keyData } = await plaid.webhookVerificationKeyGet({ key_id: kid });
     const key = keyData.key;
 
-    // Import the key and verify the JWT
-    const { importJWK, jwtVerify } = await import("jose");
     const publicKey = await importJWK(key as Parameters<typeof importJWK>[0], key.alg as string);
 
     const { payload } = await jwtVerify(token, publicKey, {
