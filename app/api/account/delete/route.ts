@@ -20,7 +20,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createPlaidClient } from "@/lib/plaid";
+import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
 import { decryptPlaidAccessToken } from "@/lib/encryption";
 import { writeAuditLog } from "@/lib/audit";
 import { z } from "zod";
@@ -86,7 +86,10 @@ export async function POST(req: NextRequest) {
           const accessToken = decryptPlaidAccessToken(
             Buffer.from(item.access_token_encrypted as unknown as string, "hex").toString("utf8")
           );
-          await plaidClient.itemRemove({ access_token: accessToken });
+          // callPlaid gives us retry + timeout + circuit-breaker. Token revocation
+          // is best-effort — we continue with deletion even on permanent failure
+          // because Plaid tokens expire and local records must be cleaned up.
+          await callPlaid(() => plaidClient!.itemRemove({ access_token: accessToken }));
           void writeAuditLog(req, {
             userId: user.id,
             action: "plaid.disconnect",
@@ -94,15 +97,16 @@ export async function POST(req: NextRequest) {
             resourceId: item.id,
             success: true,
           });
-        } catch {
-          // Log failure but continue — we still delete the local record.
-          // Plaid tokens expire anyway; a failed revocation is not a blocker.
+        } catch (err) {
+          const { category, errorCode } = classifyPlaidError(err);
+          // Log failure but continue — local record deletion cascades regardless.
           void writeAuditLog(req, {
             userId: user.id,
             action: "plaid.disconnect",
             resourceType: "plaid_item",
             resourceId: item.id,
             success: false,
+            metadata: { error_category: category, error_code: errorCode },
           });
         }
       }

@@ -12,7 +12,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { importJWK, jwtVerify } from "jose";
-import { createPlaidClient } from "@/lib/plaid";
+import { createPlaidClient, callPlaid } from "@/lib/plaid";
 import { detectPlaidWebhookTamper } from "@/lib/anomaly";
 import { writeAuditLog } from "@/lib/audit";
 
@@ -53,8 +53,10 @@ async function verifyPlaidSignature(req: NextRequest, rawBody: string): Promise<
     const { kid } = JSON.parse(headerJson) as { kid?: string };
     if (!kid) return { valid: false, reason: "missing_kid_in_jwt" };
 
-    // Fetch the verification key from Plaid
-    const { data: keyData } = await plaid.webhookVerificationKeyGet({ key_id: kid });
+    // Fetch the verification key from Plaid — wrapped with retry + timeout.
+    const { data: keyData } = await callPlaid(() =>
+      plaid.webhookVerificationKeyGet({ key_id: kid })
+    );
     const key = keyData.key;
 
     const publicKey = await importJWK(key as Parameters<typeof importJWK>[0], key.alg as string);
