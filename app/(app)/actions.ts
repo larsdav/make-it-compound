@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { z } from "zod";
 import { encryptNote, decryptNote, encryptAccountMask } from "@/lib/encryption";
 import { auditAction } from "@/lib/audit";
+import { detectUnauthorizedAccess } from "@/lib/anomaly";
 
 async function getUser() {
   const supabase = await createClient();
@@ -357,7 +358,7 @@ export async function updateAccount(id: string, input: AccountInput) {
   if (!accountSchema.safeParse(input).success) return { error: "Invalid input" };
   const { supabase, user } = await getUser();
 
-  const { error } = await supabase.from("accounts").update({
+  const { error, count } = await supabase.from("accounts").update({
     name: input.name,
     institution_name: input.institution_name || null,
     mask: input.mask ? encryptAccountMask(input.mask) : null,
@@ -367,9 +368,13 @@ export async function updateAccount(id: string, input: AccountInput) {
     available_balance_cents: input.available_balance
       ? Math.round(parseFloat(input.available_balance) * 100)
       : null,
-  }).eq("id", id).eq("user_id", user.id);
+  }, { count: "exact" }).eq("id", id).eq("user_id", user.id);
 
   if (error) return { error: error.message };
+  if (count === 0) {
+    void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "account" });
+    return { error: "Account not found." };
+  }
   void auditAction({ userId: user.id, action: "account.update", resourceType: "account", resourceId: id, success: true });
   revalidatePath("/app/accounts");
   return {};
@@ -379,10 +384,14 @@ export async function deleteAccount(id: string) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   const { supabase, user } = await getUser();
 
-  const { error } = await supabase.from("accounts").delete().eq("id", id).eq("user_id", user.id);
+  const { error, count } = await supabase.from("accounts").delete({ count: "exact" }).eq("id", id).eq("user_id", user.id);
   if (error) {
     void auditAction({ userId: user.id, action: "account.delete", resourceType: "account", resourceId: id, success: false });
     return { error: error.message };
+  }
+  if (count === 0) {
+    void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "account" });
+    return { error: "Account not found." };
   }
   void auditAction({ userId: user.id, action: "account.delete", resourceType: "account", resourceId: id, success: true });
   revalidatePath("/app/accounts");
@@ -524,14 +533,18 @@ export async function deleteTransaction(id: string) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   const { supabase, user } = await getUser();
 
-  const { error } = await supabase
+  const { error, count } = await supabase
     .from("transactions")
-    .delete()
+    .delete({ count: "exact" })
     .eq("id", id)
     .eq("user_id", user.id)
     .eq("is_manual", true); // safety: only allow deleting manually-created transactions
 
   if (error) return { error: error.message };
+  if (count === 0) {
+    void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "transaction" });
+    return { error: "Transaction not found." };
+  }
   void auditAction({ userId: user.id, action: "transaction.delete", resourceType: "transaction", resourceId: id, success: true });
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");

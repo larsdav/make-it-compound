@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { decryptAccountMask } from "@/lib/encryption";
+import { detectReadRateBurst } from "@/lib/anomaly";
 import { NextRequest, NextResponse } from "next/server";
 
 export async function GET(req: NextRequest) {
@@ -28,6 +29,15 @@ export async function GET(req: NextRequest) {
     .order("created_at", { ascending: false });
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  const rowCount = txns?.length ?? 0;
+  void detectReadRateBurst({
+    userId: user.id,
+    rowCount,
+    resource: "transaction",
+    ip: req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim(),
+    userAgent: req.headers.get("user-agent"),
+  });
 
   const rows = [
     ["Date", "Merchant", "Amount", "Category", "Account", "Pending", "Notes"],

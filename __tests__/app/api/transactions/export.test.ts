@@ -10,6 +10,10 @@ jest.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
+jest.mock("@/lib/anomaly", () => ({
+  detectReadRateBurst: jest.fn(),
+}));
+
 // Use the real NextResponse — the route constructs it via new NextResponse(csv, {...})
 // We only need to inspect res.status in the tests.
 

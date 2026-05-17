@@ -22,6 +22,25 @@ jest.mock("next/cache", () => ({
   revalidatePath: mockRevalidatePath,
 }));
 
+jest.mock("@/lib/anomaly", () => ({
+  detectUnauthorizedAccess: jest.fn(),
+  detectReadRateBurst: jest.fn(),
+  detectFailedLoginBurst: jest.fn(),
+  detectPlaidWebhookTamper: jest.fn(),
+}));
+
+jest.mock("@/lib/audit", () => ({
+  auditAction: jest.fn(),
+  writeAuditLog: jest.fn(),
+}));
+
+jest.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: jest.fn().mockReturnValue({
+    from: jest.fn().mockReturnValue({ insert: jest.fn().mockResolvedValue({ error: null }) }),
+    auth: { admin: { deleteUser: jest.fn(), signOut: jest.fn(), listUsers: jest.fn().mockResolvedValue({ data: { users: [] } }) } },
+  }),
+}));
+
 jest.mock("next/navigation", () => ({
   redirect: mockRedirect,
 }));

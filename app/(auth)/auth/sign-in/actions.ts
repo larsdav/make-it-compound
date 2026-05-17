@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/rate-limit";
+import { detectFailedLoginBurst } from "@/lib/anomaly";
 import { z } from "zod";
 
 const schema = z.object({
@@ -28,6 +29,7 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
 
   const ipLimit = rateLimit(`signin:ip:${ip}`, 10, WINDOW_MS);
   if (!ipLimit.allowed) {
+    void detectFailedLoginBurst({ ip, userAgent: (await headers()).get("user-agent") });
     return { error: "Too many requests. Please wait a few minutes and try again." };
   }
 
