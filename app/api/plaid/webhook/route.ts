@@ -3,9 +3,15 @@
  *
  * Receives Plaid webhook events (transactions updated, item errors, etc.).
  *
- * Security: Plaid signs every webhook with a JWT. We verify the signature
- * using Plaid's /webhook_verification_key/get endpoint before processing
- * any payload. An invalid signature fires an anomaly alert and returns 400.
+ * Lifecycle inside this handler:
+ *   1. Verify the Plaid-Verification JWT signature
+ *   2. Compute payload hash and INSERT into webhook_events
+ *      (duplicate hash → idempotent short-circuit, return 200)
+ *   3. Enqueue a job into transactions_sync_queue for the affected item
+ *   4. Return 200 immediately
+ *
+ * The actual sync runs out-of-band via the cron-triggered worker at
+ * POST /api/jobs/process. We never block the webhook on Plaid API work.
  *
  * Reference: https://plaid.com/docs/api/webhooks/webhook-verification/
  */
@@ -18,6 +24,8 @@ import { writeAuditLog } from "@/lib/audit";
 import { validateResponse } from "@/lib/validate";
 import { plaidVerificationKeySchema } from "@/schemas/plaid";
 import { plaidWebhookEnvelopeSchema } from "@/schemas/api";
+import { recordWebhookEvent } from "@/lib/queue/webhook-events";
+import { enqueueSync } from "@/lib/queue/sync-queue";
 
 function getIp(req: NextRequest): string | null {
   return (
@@ -27,17 +35,24 @@ function getIp(req: NextRequest): string | null {
   );
 }
 
+/** SHA-256 of the raw body bytes, hex-encoded. Used as the idempotency key. */
+async function sha256Hex(body: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
 /**
  * Verify the Plaid-Verification JWT in the request header.
- *
- * Plaid sends a `Plaid-Verification` header containing a JWT. The JWT's
- * `kid` claim identifies which key to fetch from Plaid's JWKS endpoint.
- * We decode the header, fetch the key, then verify the JWT and check that
- * the body hash matches `request_body_sha256` in the JWT payload.
- *
- * We use the `jose` library which is edge-compatible (no Node crypto APIs).
+ * Returns { valid, reason?, bodyHash? }. The bodyHash is the same SHA-256
+ * the JWT signed — we surface it so the caller can reuse it as the
+ * idempotency key instead of recomputing.
  */
-async function verifyPlaidSignature(req: NextRequest, rawBody: string): Promise<{ valid: boolean; reason?: string }> {
+async function verifyPlaidSignature(
+  req: NextRequest,
+  rawBody: string,
+): Promise<{ valid: boolean; reason?: string; bodyHash?: string; token?: string }> {
   const token = req.headers.get("plaid-verification");
   if (!token) return { valid: false, reason: "missing_plaid_verification_header" };
 
@@ -45,63 +60,51 @@ async function verifyPlaidSignature(req: NextRequest, rawBody: string): Promise<
   try {
     plaid = createPlaidClient();
   } catch {
-    // Plaid not configured — skip verification in dev environments
-    return { valid: true };
+    // Plaid not configured — skip verification in dev environments. We still
+    // compute the hash so idempotency works in dev.
+    const bodyHash = await sha256Hex(rawBody);
+    return { valid: true, bodyHash, token };
   }
 
   try {
-    // Decode the JWT header to get the key ID
     const [headerB64] = token.split(".") as [string, ...string[]];
     const headerJson = Buffer.from(headerB64, "base64url").toString("utf8");
     const { kid } = JSON.parse(headerJson) as { kid?: string };
     if (!kid) return { valid: false, reason: "missing_kid_in_jwt" };
 
-    // Fetch the verification key from Plaid — wrapped with retry + timeout,
-    // and validate the response shape so a Plaid API change can't silently
-    // break signature verification.
     const { data: keyData } = await callPlaid(() =>
       plaid.webhookVerificationKeyGet({ key_id: kid })
     );
     const validated = validateResponse(keyData, plaidVerificationKeySchema, { throwOnFail: false });
-    const key = validated.key;
+    const publicKey = await importJWK(
+      validated.key as Parameters<typeof importJWK>[0],
+      validated.key.alg as string,
+    );
 
-    const publicKey = await importJWK(key as Parameters<typeof importJWK>[0], key.alg as string);
-
-    const { payload } = await jwtVerify(token, publicKey, {
-      maxTokenAge: "5 minutes", // reject stale webhooks
-    });
-
-    // Verify body hash
-    const encoder = new TextEncoder();
-    const bodyBytes = encoder.encode(rawBody);
-    const hashBuffer = await crypto.subtle.digest("SHA-256", bodyBytes);
-    const hashHex = Array.from(new Uint8Array(hashBuffer))
-      .map(b => b.toString(16).padStart(2, "0"))
-      .join("");
-
+    const { payload } = await jwtVerify(token, publicKey, { maxTokenAge: "5 minutes" });
     const claimedHash = (payload as Record<string, unknown>).request_body_sha256 as string | undefined;
-    if (claimedHash !== hashHex) {
-      return { valid: false, reason: "body_hash_mismatch" };
-    }
+    const bodyHash = await sha256Hex(rawBody);
 
-    return { valid: true };
+    if (claimedHash !== bodyHash) return { valid: false, reason: "body_hash_mismatch" };
+    return { valid: true, bodyHash, token };
   } catch (err) {
     return { valid: false, reason: err instanceof Error ? err.message : "verification_exception" };
   }
 }
 
 export async function POST(req: NextRequest) {
-  const rawBody = await req.text();
-  const ip = getIp(req);
+  const rawBody   = await req.text();
+  const ip        = getIp(req);
   const userAgent = req.headers.get("user-agent");
 
-  const { valid, reason } = await verifyPlaidSignature(req, rawBody);
-
-  if (!valid) {
-    void detectPlaidWebhookTamper({ ip, userAgent, reason });
+  // ── 1. Signature verification ───────────────────────────────────────────────
+  const verification = await verifyPlaidSignature(req, rawBody);
+  if (!verification.valid) {
+    void detectPlaidWebhookTamper({ ip, userAgent, reason: verification.reason });
     return NextResponse.json({ error: "Invalid webhook signature" }, { status: 400 });
   }
 
+  // ── 2. Parse + validate envelope ────────────────────────────────────────────
   let rawPayload: unknown;
   try {
     rawPayload = JSON.parse(rawBody);
@@ -109,7 +112,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  // Validate the webhook envelope — type, code, and item_id all bounded.
   const envelope = plaidWebhookEnvelopeSchema.safeParse(rawPayload);
   if (!envelope.success) {
     return NextResponse.json({ error: "Invalid webhook payload" }, { status: 400 });
@@ -117,29 +119,72 @@ export async function POST(req: NextRequest) {
 
   const { webhook_type: webhookType, webhook_code: webhookCode, item_id } = envelope.data;
 
-  void writeAuditLog(req, {
-    userId: null,
-    action: "plaid.sync",
-    resourceType: "plaid_item",
-    resourceId: item_id,
-    success: true,
-    metadata: { webhook_type: webhookType, webhook_code: webhookCode },
-  });
+  // ── 3. Store raw payload (idempotent insert) ────────────────────────────────
+  // The body hash from the JWT is the natural idempotency key. If we already
+  // have this payload on file, return 200 without re-doing work.
+  const payloadHash = verification.bodyHash ?? (await sha256Hex(rawBody));
 
-  // Route to the appropriate handler based on webhook type.
-  // Handlers are added here as Plaid sync is built out.
-  switch (webhookType) {
-    case "TRANSACTIONS":
-      // TODO: trigger transactions sync for the item_id
-      break;
-    case "ITEM":
-      if (webhookCode === "ERROR") {
-        // TODO: mark plaid_item as needs_reauth
-      }
-      break;
-    default:
-      break;
+  let record: Awaited<ReturnType<typeof recordWebhookEvent>>;
+  try {
+    record = await recordWebhookEvent({
+      source:           "plaid",
+      payloadHash,
+      webhookType,
+      webhookCode,
+      itemId:           item_id ?? null,
+      rawPayload,
+      signatureHeader:  verification.token ?? null,
+    });
+  } catch (err) {
+    // If we can't even store the event, we shouldn't acknowledge it —
+    // Plaid will redeliver, which is the right behaviour here.
+    console.error("[plaid/webhook] failed to record event:", err instanceof Error ? err.message : err);
+    return NextResponse.json({ error: "Failed to record webhook" }, { status: 500 });
   }
 
-  return NextResponse.json({ received: true });
+  void writeAuditLog(req, {
+    userId:       null,
+    action:       "plaid.webhook_received",
+    resourceType: "webhook_event",
+    resourceId:   record.eventId,
+    success:      true,
+    metadata: {
+      webhook_type: webhookType,
+      webhook_code: webhookCode,
+      item_id,
+      duplicate:    record.isDuplicate,
+    },
+  });
+
+  if (record.isDuplicate) {
+    // Idempotent ACK — the original delivery is the system of record.
+    return NextResponse.json({ received: true, duplicate: true });
+  }
+
+  // ── 4. Enqueue work based on webhook type ───────────────────────────────────
+  // Note: actual processing happens in the cron-triggered worker at
+  // /api/jobs/process — never inline here.
+  if (item_id) {
+    switch (webhookType) {
+      case "TRANSACTIONS":
+        await enqueueSync({
+          plaidItemId:     item_id,
+          trigger:         "webhook",
+          webhookEventId:  record.eventId,
+        }).catch((err) => {
+          // Don't fail the webhook ACK over a queue insert failure — the
+          // reconciliation job will pick the stuck event up.
+          console.error("[plaid/webhook] enqueue failed:", err instanceof Error ? err.message : err);
+        });
+        break;
+      case "ITEM":
+        // ITEM webhooks (ERROR, PENDING_EXPIRATION, etc.) are handled by
+        // a future worker; for now we just store the event.
+        break;
+      default:
+        break;
+    }
+  }
+
+  return NextResponse.json({ received: true, event_id: record.eventId });
 }

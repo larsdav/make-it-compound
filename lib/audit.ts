@@ -57,6 +57,11 @@ export type AuditAction =
   | "plaid.connect"
   | "plaid.disconnect"
   | "plaid.sync"
+  | "plaid.webhook_received"
+  | "plaid.webhook_dead_lettered"
+  | "plaid.sync_job_completed"
+  | "plaid.sync_job_failed"
+  | "plaid.reconciliation"
   // Profile / settings
   | "profile.update"
   | "settings.update"
@@ -81,7 +86,9 @@ export type ResourceType =
   | "profile"
   | "user"
   | "category"
-  | "net_worth_snapshot";
+  | "net_worth_snapshot"
+  | "webhook_event"
+  | "sync_job";
 
 export interface AuditEntry {
   userId: string | null;

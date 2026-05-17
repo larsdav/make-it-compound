@@ -83,6 +83,9 @@ const optionalSchema = z.object({
   CONVERTKIT_API_KEY:               z.string().optional(),
   NEXT_PUBLIC_CONVERTKIT_FORM_ID:   z.string().optional(),
 
+  // Background jobs (cron trigger shared secret)
+  JOBS_TRIGGER_SECRET: z.string().min(32, "JOBS_TRIGGER_SECRET must be at least 32 chars.").optional(),
+
   // Monitoring
   SENTRY_DSN:        z.string().optional(),
   SENTRY_AUTH_TOKEN: z.string().optional(),

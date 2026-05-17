@@ -16,4 +16,5 @@ export * from "./domain/goal";
 export * from "./domain/debt";
 export * from "./domain/transaction";
 export * from "./domain/account";
+export * from "./domain/queue";
 export * from "./api";

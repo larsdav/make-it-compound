@@ -33,6 +33,9 @@ export type DebtType =
 export type PayoffStrategy = "avalanche" | "snowball";
 export type PlaidItemStatus = "active" | "needs_reauth" | "disconnected";
 export type CategoryRuleMatchType = "contains" | "startsWith" | "exact";
+export type WebhookEventStatus = "received" | "processing" | "processed" | "failed" | "dead_letter";
+export type SyncJobStatus = "pending" | "processing" | "completed" | "failed" | "dead_letter";
+export type SyncJobTrigger = "webhook" | "reconciliation" | "manual" | "initial";
 
 // ── Row types ─────────────────────────────────────────────────────────────────
 
@@ -198,6 +201,55 @@ export type PlaidItem = {
   updated_at: string;
 }
 
+export type WebhookEvent = {
+  id: string;
+  source: string;
+  payload_hash: string;
+  webhook_type: string | null;
+  webhook_code: string | null;
+  item_id: string | null;
+  raw_payload: Json;
+  signature_header: string | null;
+  status: WebhookEventStatus;
+  attempts: number;
+  last_attempt_at: string | null;
+  last_error: string | null;
+  received_at: string;
+  processed_at: string | null;
+}
+
+export type TransactionsSyncJob = {
+  id: string;
+  plaid_item_id: string;
+  user_id: string | null;
+  trigger: SyncJobTrigger;
+  webhook_event_id: string | null;
+  status: SyncJobStatus;
+  scheduled_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  attempts: number;
+  last_error: string | null;
+  cursor_before: string | null;
+  cursor_after: string | null;
+  stats: Json | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type FailedWebhook = {
+  id: string;
+  webhook_event_id: string | null;
+  source: string;
+  payload_hash: string | null;
+  raw_payload: Json;
+  attempts: number;
+  last_error: string | null;
+  failed_at: string;
+  admin_notified: boolean;
+  admin_notified_at: string | null;
+}
+
 export type AuditLog = {
   id: string;
   user_id: string | null;
@@ -227,6 +279,9 @@ export type TransactionSplitInsert = Omit<TransactionSplit, "id" | "created_at">
 export type PlaidItemInsert = Omit<PlaidItem, "id" | "created_at" | "updated_at">;
 export type AuditLogInsert = Omit<AuditLog, "id" | "created_at" | "resource_type" | "resource_id" | "ip_address" | "user_agent" | "success" | "user_id" | "target_user_id" | "metadata"> & { user_id?: string | null; target_user_id?: string | null; metadata?: Json; resource_type?: string | null; resource_id?: string | null; ip_address?: string | null; user_agent?: string | null; success?: boolean };
 export type InviteInsert = Omit<Invite, "id" | "created_at" | "redeemed_at" | "redeemed_by"> & { redeemed_at?: string | null; redeemed_by?: string | null };
+export type WebhookEventInsert = Omit<WebhookEvent, "id" | "received_at" | "status" | "attempts" | "last_attempt_at" | "last_error" | "processed_at"> & { status?: WebhookEventStatus; attempts?: number; last_attempt_at?: string | null; last_error?: string | null; processed_at?: string | null };
+export type TransactionsSyncJobInsert = Omit<TransactionsSyncJob, "id" | "created_at" | "updated_at" | "scheduled_at" | "status" | "started_at" | "completed_at" | "attempts" | "last_error" | "cursor_before" | "cursor_after" | "stats"> & { scheduled_at?: string; status?: SyncJobStatus; started_at?: string | null; completed_at?: string | null; attempts?: number; last_error?: string | null; cursor_before?: string | null; cursor_after?: string | null; stats?: Json | null };
+export type FailedWebhookInsert = Omit<FailedWebhook, "id" | "failed_at" | "admin_notified" | "admin_notified_at"> & { admin_notified?: boolean; admin_notified_at?: string | null };
 
 // ── Update types (all optional except id) ────────────────────────────────────
 
@@ -258,6 +313,14 @@ export type Database = {
         Args: { p_start: string; p_end: string };
         Returns: { category_id: string; category_name: string; total_cents: number }[];
       };
+      claim_next_sync_job: {
+        Args: Record<string, never>;
+        Returns: TransactionsSyncJob | null;
+      };
+      mark_failed_webhook_notified: {
+        Args: { p_id: string };
+        Returns: void;
+      };
     };
     Tables: {
       profiles: { Row: Profile; Insert: ProfileInsert; Update: ProfileUpdate } & R;
@@ -285,6 +348,21 @@ export type Database = {
       } & R;
       plaid_items: { Row: PlaidItem; Insert: PlaidItemInsert; Update: PlaidItemUpdate } & R;
       audit_log: { Row: AuditLog; Insert: AuditLogInsert; Update: Record<string, never> } & R;
+      webhook_events: {
+        Row: WebhookEvent;
+        Insert: WebhookEventInsert;
+        Update: Partial<Omit<WebhookEvent, "id" | "received_at" | "raw_payload" | "payload_hash" | "source">>;
+      } & R;
+      transactions_sync_queue: {
+        Row: TransactionsSyncJob;
+        Insert: TransactionsSyncJobInsert;
+        Update: Partial<Omit<TransactionsSyncJob, "id" | "created_at">>;
+      } & R;
+      failed_webhooks: {
+        Row: FailedWebhook;
+        Insert: FailedWebhookInsert;
+        Update: Partial<Omit<FailedWebhook, "id" | "failed_at">>;
+      } & R;
     };
     Enums: {
       user_role: UserRole;
@@ -296,6 +374,9 @@ export type Database = {
       debt_type: DebtType;
       payoff_strategy: PayoffStrategy;
       plaid_item_status: PlaidItemStatus;
+      webhook_event_status: WebhookEventStatus;
+      sync_job_status: SyncJobStatus;
+      sync_job_trigger: SyncJobTrigger;
     };
   };
 }
