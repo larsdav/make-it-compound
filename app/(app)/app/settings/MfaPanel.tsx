@@ -93,25 +93,32 @@ export default function MfaPanel({ enrolled, factorId }: Props) {
       </div>
 
       {error && (
-        <p className="mt-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
+        <p role="alert" className="mt-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
           {error}
         </p>
       )}
 
       {/* Remove confirmation */}
       {confirmRemove && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-white dark:bg-gray-900 rounded-2xl p-6 max-w-sm w-full shadow-xl">
-            <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" aria-hidden="true">
+          <div
+            ref={dialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="mfa-dialog-title"
+            aria-describedby="mfa-dialog-desc"
+            className="bg-white dark:bg-gray-900 rounded-2xl p-6 max-w-sm w-full shadow-xl"
+          >
+            <h2 id="mfa-dialog-title" className="text-lg font-bold text-brand-black dark:text-white mb-2">
               Remove authenticator?
             </h2>
-            <p className="text-sm text-slate-500 mb-6">
+            <p id="mfa-dialog-desc" className="text-sm text-slate-500 mb-6">
               You&apos;ll still be able to sign in with a magic link, but you&apos;ll lose the extra security layer. You can re-enroll any time.
             </p>
             <div className="flex gap-3">
               <button
                 type="button"
-                onClick={() => setConfirmRemove(false)}
+                onClick={() => { setConfirmRemove(false); triggerRef.current?.focus(); }}
                 className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
               >
                 Cancel

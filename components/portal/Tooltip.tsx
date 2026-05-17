@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useId } from "react";
 import { createPortal } from "react-dom";
 
 interface Props {
@@ -15,6 +15,7 @@ export default function Tooltip({ content, children, side = "top" }: Props) {
   const anchorRef = useRef<HTMLSpanElement>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [mounted] = useState(() => typeof document !== "undefined");
+  const tooltipId = useId();
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current); }, []);
 
   const computeCoords = useCallback(() => {
@@ -54,10 +55,12 @@ export default function Tooltip({ content, children, side = "top" }: Props) {
       onMouseLeave={hide}
       onFocus={show}
       onBlur={hide}
+      aria-describedby={visible ? tooltipId : undefined}
     >
       {children}
       {mounted && visible && createPortal(
         <span
+          id={tooltipId}
           role="tooltip"
           style={{ top: coords.top, left: coords.left }}
           className={`pointer-events-none fixed z-[9999] w-max max-w-56 rounded-xl bg-gray-900 dark:bg-gray-700 px-3 py-2 text-xs text-white shadow-lg leading-relaxed ${transformClass}`}

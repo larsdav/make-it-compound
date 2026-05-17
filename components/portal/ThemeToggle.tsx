@@ -43,6 +43,8 @@ export default function ThemeToggle({ className = "" }: { className?: string }) 
           key={opt.value}
           type="button"
           title={opt.label}
+          aria-label={`${opt.label} theme`}
+          aria-pressed={theme === opt.value}
           onClick={() => setTheme(opt.value)}
           suppressHydrationWarning
           className={`p-1.5 rounded-md transition-colors ${
@@ -51,7 +53,7 @@ export default function ThemeToggle({ className = "" }: { className?: string }) 
               : "text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
           }`}
         >
-          {opt.icon}
+          <span aria-hidden="true">{opt.icon}</span>
         </button>
       ))}
     </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import ThemeToggle from "@/components/portal/ThemeToggle";
@@ -28,7 +28,7 @@ function NavLinks({ pathname, isAdmin, userEmail, onNavigate, onSignOut }: NavLi
   const initials = userEmail.slice(0, 2).toUpperCase();
   return (
     <>
-      <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
+      <nav aria-label="Portal navigation" className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
         {NAV.map(({ label, href, icon: Icon }) => {
           const active = pathname === href || (href !== "/app" && pathname.startsWith(href));
           return (
@@ -36,13 +36,14 @@ function NavLinks({ pathname, isAdmin, userEmail, onNavigate, onSignOut }: NavLi
               key={href}
               href={href}
               onClick={onNavigate}
+              aria-current={active ? "page" : undefined}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
                 active
                   ? "bg-brand-green text-white"
                   : "text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 hover:text-brand-black dark:hover:text-white"
               }`}
             >
-              <span className={active ? "text-white" : "text-slate-400 dark:text-slate-500 group-hover:text-brand-green transition-colors"}>
+              <span aria-hidden="true" className={active ? "text-white" : "text-slate-400 dark:text-slate-500 group-hover:text-brand-green transition-colors"}>
                 <Icon />
               </span>
               {label}
@@ -103,6 +104,26 @@ export default function PortalSidebar({
 }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const firstFocusable = drawerRef.current?.querySelector<HTMLElement>("a[href], button:not([disabled])");
+    firstFocusable?.focus();
+
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") { setMobileOpen(false); moreButtonRef.current?.focus(); }
+      if (e.key !== "Tab" || !drawerRef.current) return;
+      const focusable = Array.from(drawerRef.current.querySelectorAll<HTMLElement>("a[href], button:not([disabled])"));
+      if (focusable.length === 0) return;
+      const first = focusable[0], last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [mobileOpen]);
 
   async function signOut() {
     await fetch("/api/auth/sign-out", { method: "POST" });
@@ -112,33 +133,43 @@ export default function PortalSidebar({
   return (
     <>
       {/* Mobile bottom nav */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-gray-900 border-t border-stone-200 dark:border-gray-700 flex items-stretch h-16 safe-area-bottom">
-        {[
-          { label: "Home",     href: "/app",              icon: HomeIcon },
-          { label: "Txns",     href: "/app/transactions", icon: ListIcon },
-          { label: "Budget",   href: "/app/budget",       icon: BudgetIcon },
-          { label: "Goals",    href: "/app/goals",        icon: GoalIcon },
-          { label: "More",     href: "#",                 icon: HamburgerIcon, onClick: () => setMobileOpen(true) },
-        ].map(({ label, href, icon: Icon, onClick }) => {
-          const active = href !== "#" && (pathname === href || (href !== "/app" && pathname.startsWith(href)));
+      <nav aria-label="Mobile navigation" className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-gray-900 border-t border-stone-200 dark:border-gray-700 flex items-stretch h-16 safe-area-bottom">
+        {([
+          { label: "Home",   href: "/app",              icon: HomeIcon },
+          { label: "Txns",   href: "/app/transactions", icon: ListIcon },
+          { label: "Budget", href: "/app/budget",       icon: BudgetIcon },
+          { label: "Goals",  href: "/app/goals",        icon: GoalIcon },
+        ] as { label: string; href: string; icon: () => React.ReactElement }[]).map(({ label, href, icon: Icon }) => {
+          const active = pathname === href || (href !== "/app" && pathname.startsWith(href));
           return (
             <Link
               key={label}
-              href={onClick ? "#" : href}
-              onClick={onClick}
+              href={href}
               className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
                 active ? "text-brand-green" : "text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
               }`}
+              aria-current={active ? "page" : undefined}
             >
-              <span className={active ? "text-brand-green" : ""}><Icon /></span>
+              <span className={active ? "text-brand-green" : ""} aria-hidden="true"><Icon /></span>
               {label}
             </Link>
           );
         })}
+        <button
+          ref={moreButtonRef}
+          type="button"
+          onClick={() => setMobileOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={mobileOpen}
+          className="flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+        >
+          <span aria-hidden="true"><HamburgerIcon /></span>
+          More
+        </button>
       </nav>
 
       {/* Desktop sidebar */}
-      <aside className="hidden lg:flex flex-col w-60 shrink-0 bg-white dark:bg-gray-900 border-r border-stone-200 dark:border-gray-700 min-h-screen sticky top-0 h-screen overflow-y-auto">
+      <aside aria-label="Main navigation" className="hidden lg:flex flex-col w-60 shrink-0 bg-white dark:bg-gray-900 border-r border-stone-200 dark:border-gray-700 min-h-screen sticky top-0 h-screen overflow-y-auto">
         <div className="px-5 py-5 border-b border-stone-100 dark:border-gray-800">
           <Link href="/" className="block">
             <span className="text-base font-bold text-brand-black dark:text-white tracking-tight">
@@ -181,9 +212,14 @@ export default function PortalSidebar({
 
       {/* Mobile drawer */}
       <div
+        ref={drawerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Navigation menu"
         className={`lg:hidden fixed inset-y-0 left-0 z-50 w-72 bg-white dark:bg-gray-900 flex flex-col transform transition-transform duration-300 ease-in-out ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
+        aria-hidden={!mobileOpen}
       >
         <div className="px-5 py-4 border-b border-stone-100 dark:border-gray-800 flex items-center justify-between shrink-0">
           <Link href="/" onClick={() => setMobileOpen(false)}>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import CsvImport from "./CsvImport";
 
 type Category = { id: string; name: string; icon: string | null };
@@ -33,13 +33,23 @@ export default function ActionsMenu({ month, categories, accounts, transactions,
   const [generatingPdf, setGeneratingPdf] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
+  const close = useCallback(() => setOpen(false), []);
+
   useEffect(() => {
+    if (!open) return;
     function handleClick(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false);
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) close();
     }
-    if (open) document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
-  }, [open]);
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") { close(); menuRef.current?.querySelector<HTMLButtonElement>("button")?.focus(); }
+    }
+    document.addEventListener("mousedown", handleClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open, close]);
 
   async function generatePdf() {
     setGeneratingPdf(true);
@@ -101,6 +111,9 @@ export default function ActionsMenu({ month, categories, accounts, transactions,
       <button
         type="button"
         onClick={() => setOpen(v => !v)}
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-controls="actions-menu-dropdown"
         className="flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-gray-800 border border-stone-200 dark:border-gray-600 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-brand-green hover:text-brand-green transition-colors"
       >
         <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -113,7 +126,7 @@ export default function ActionsMenu({ month, categories, accounts, transactions,
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full mt-1.5 w-52 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl shadow-lg z-30 py-1.5 overflow-hidden">
+        <div id="actions-menu-dropdown" role="menu" aria-label="Import and export options" className="absolute right-0 top-full mt-1.5 w-52 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl shadow-lg z-30 py-1.5 overflow-hidden">
           <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-slate-400 dark:text-slate-500">Import</p>
           <div className="px-1">
             <CsvImport categories={categories} accounts={accounts} compact />

@@ -165,7 +165,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
 
   return (
     <div className="space-y-3">
-      {error && <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">{error}</p>}
+      {error && <p role="alert" className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">{error}</p>}
 
       {/* Ready to budget banner */}
       {totalIncome > 0 && (
