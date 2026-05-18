@@ -17,25 +17,38 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
  *   • The channel auto-unsubscribes on unmount.
  *   • RLS applies — the realtime service only delivers rows the JWT can
  *     read, so cross-user leakage is impossible.
- *   • Subscriptions only mount when `enabled !== false` so callers can
- *     conditionally turn them off (e.g. during onboarding).
+ *   • Subscriptions only mount when `enabled !== false`.
  *
  * USAGE:
  *
+ *   // Shorthand — subscribe to all events on the table; RLS still applies
  *   useRealtimeRefresh({ tables: ["transactions", "accounts"] });
  *
- * Pass the tables you want this page to react to. Mount it from any client
- * component on the page — typically a thin `<RealtimeMount>` wrapper at
- * the bottom of a server-rendered page.
+ *   // Filtered — server-side filter narrows the broadcast itself,
+ *   // reducing bandwidth at scale
+ *   useRealtimeRefresh({ tables: [
+ *     { table: "transactions", filter: `user_id=eq.${userId}` },
+ *   ]});
  */
 
+/**
+ * Per-table subscription config. A plain string is shorthand for "subscribe
+ * to all rows in this table" — RLS still applies. The object form lets you
+ * pass a server-side filter so the broadcast is scoped before it leaves
+ * Postgres. Use the filtered form on high-traffic tables (transactions).
+ */
+export type RealtimeTable =
+  | string
+  | { table: string; filter?: string };
+
 export interface UseRealtimeRefreshOptions {
-  /** Table names in the public schema. */
-  tables:  readonly string[];
-  /** Set to false to disable (e.g. while a modal is open). Default true. */
-  enabled?: boolean;
-  /** Debounce window in ms. Default 500. */
+  tables:      readonly RealtimeTable[];
+  enabled?:    boolean;
   debounceMs?: number;
+}
+
+function normalize(t: RealtimeTable): { table: string; filter?: string } {
+  return typeof t === "string" ? { table: t } : t;
 }
 
 export function useRealtimeRefresh({
@@ -47,10 +60,12 @@ export function useRealtimeRefresh({
   const timeoutRef   = useRef<ReturnType<typeof setTimeout> | null>(null);
   const channelsRef  = useRef<RealtimeChannel[]>([]);
 
-  // Stable key so callers can pass an inline array literal without
-  // unmount/remount churn between renders. Extracted to a variable so
-  // react-hooks/exhaustive-deps can statically verify the dependency list.
-  const tablesKey = tables.join(",");
+  // Stable string key including any filter, so callers can pass an inline
+  // array literal without unmount/remount churn between renders.
+  const tablesKey = tables.map((t) => {
+    const n = normalize(t);
+    return n.filter ? `${n.table}?${n.filter}` : n.table;
+  }).join(",");
 
   useEffect(() => {
     if (!enabled || tables.length === 0) return;
@@ -66,21 +81,23 @@ export function useRealtimeRefresh({
       }, debounceMs);
     };
 
-    for (const table of tables) {
-      // One channel per table. Filters '*' captures INSERT/UPDATE/DELETE.
-      // RLS on the row controls what reaches the client; the publication in
-      // migration 0022 controls which tables are eligible.
+    for (const t of tables) {
+      const { table, filter } = normalize(t);
+      const channelName = filter ? `realtime:${table}?${filter}` : `realtime:${table}`;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const subscription: any = { event: "*", schema: "public", table };
+      if (filter) subscription.filter = filter;
+
       const channel = supabase
-        .channel(`realtime:${table}`)
+        .channel(channelName)
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .on("postgres_changes" as any, { event: "*", schema: "public", table }, scheduleRefresh)
+        .on("postgres_changes" as any, subscription, scheduleRefresh)
         .subscribe();
       channels.push(channel);
     }
     channelsRef.current = channels;
 
     return () => {
-      // Cleanup both: the pending refresh AND the subscriptions.
       if (timeoutRef.current) {
         clearTimeout(timeoutRef.current);
         timeoutRef.current = null;
@@ -90,7 +107,6 @@ export function useRealtimeRefresh({
       }
       channelsRef.current = [];
     };
-    // `tables` itself is omitted — tablesKey is the stable proxy for it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, debounceMs, router, tablesKey]);
 }

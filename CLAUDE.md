@@ -347,6 +347,124 @@ Alerts sent to admin email via environment variable.
 
 ---
 
+## Database Performance & Scale
+
+The three tables that grow unbounded (`transactions`, `audit_log`,
+`webhook_events`) are partitioned, indexed, and on a retention schedule
+designed to keep query plans flat as the data grows.
+
+### Partitioning strategy
+
+| Table | Partition column | Granularity |
+|---|---|---|
+| `transactions_v2` | `date` (date) | 1 partition per month |
+| `audit_log_v2` | `created_at` (timestamptz) | 1 partition per month |
+| `webhook_events_v2` | `received_at` (timestamptz) | 1 partition per month |
+
+Each parent table has a `_default` partition catching anything outside the
+prepared range. The function `public.maintain_monthly_partitions()` creates
+the current month plus 12 forward — wire it to `pg_cron` once per night:
+
+```sql
+select cron.schedule(
+  'maintain-monthly-partitions',
+  '15 3 * * *',
+  $$select public.maintain_monthly_partitions();$$
+);
+```
+
+The `_v2` tables sit alongside the original tables — app code still points
+at the unpartitioned versions until you run the production cutover
+(separate runbook). See migration `0023_partition_growing_tables.sql`.
+
+### Index conventions
+
+Every owned-data table gets:
+1. **Composite index on `(user_id, <time-or-sort> desc)`** — primary query
+   pattern is "this user's recent rows"
+2. **Composite or single-column index on every FK** — so deletes/joins don't
+   sequentially scan
+3. **Partial indexes for nullable lookups** — e.g.
+   `transactions_v2_plaid_idx on (plaid_transaction_id) where ... is not null`
+
+Partitioned tables: indexes go on the parent; Postgres propagates them to
+every partition (including ones created automatically each month).
+
+### Retention schedule
+
+Runs nightly at 03:30 UTC via the Edge Function
+`supabase/functions/nightly-retention`. Calls the SQL orchestrator
+`public.run_retention()` which:
+
+| Action | Source | Target | Threshold |
+|---|---|---|---|
+| Archive | `transactions_v2` | `transactions_archive` | older than 24 months |
+| Archive | `audit_log_v2` | `audit_log_archive` | older than 90 days |
+| Hard delete | `audit_log_archive` | — | older than 7 years (compliance) |
+| Hard delete | `webhook_events_v2` (status=processed) | — | older than 90 days |
+| Flag for review | `webhook_events_v2` (status in failed/dead_letter/received) | (sets `flagged_for_review_at`) | older than 90 days — NEVER deleted |
+
+The Edge Function uses a shared-secret bearer token
+(`RETENTION_TRIGGER_SECRET`) and refuses everything else with **404** (anti
+enumeration). Deploy: `supabase functions deploy nightly-retention
+--no-verify-jwt`. Schedule from the Supabase dashboard.
+
+### Query rules — enforce in code review
+
+- **Never `SELECT *`** on any table. Spell out the columns. (`webhook_events`'
+  column list is hoisted into a constant `WEBHOOK_EVENT_COLUMNS` in
+  `lib/queue/webhook-events.ts` — same trick recommended elsewhere.)
+- **Always filter by `user_id` first** on user-scoped queries — the
+  composite index requires it as the leading column.
+- **Always set a `LIMIT`** — even on admin pages. The transactions export
+  caps at 5,000; admin lists cap at 500.
+- **Cursor pagination, not OFFSET.** OFFSET=N requires Postgres to read +
+  discard N rows; on millions of rows that's a sequential scan. Use
+  `where (date, id) < (last_date, last_id)` and `order by date desc, id desc`.
+
+### Maximum rows per query (rule of thumb)
+
+| Surface | Cap |
+|---|---|
+| `/app/transactions` page | 100 per page, paginated |
+| `/app/analytics` 6-month window | 2,000 hardcoded |
+| `/api/transactions/export` | 5,000 hardcoded |
+| Admin user/subscription list | 500 hardcoded |
+| Any single-row lookup (e.g. `assertCoachAccess`) | 1 (use `.maybeSingle()`) |
+
+### Connection pooling
+
+Supabase ships two connection strings:
+
+| Connection | URL form | Use it for |
+|---|---|---|
+| **Transaction-mode pooler** | `*.pooler.supabase.com:6543` | All application queries via the JS client. Best for short-lived per-request work — releases connections back to the pool between statements. |
+| **Direct** | `db.*.supabase.co:5432` | Migrations + long-lived admin operations + `supabase db push`. Bypasses the pooler. |
+
+The Supabase JS client uses the REST/Realtime endpoint (`*.supabase.co`)
+and never connects to Postgres directly — pooling is therefore implicit
+for app code. For any process that needs raw Postgres (migrations,
+analytics jobs run from a shell), use `psql "$DATABASE_URL_POOLER"` for
+transaction-mode work and `psql "$DATABASE_URL_DIRECT"` only for DDL.
+
+### Realtime scope
+
+Realtime is intentionally narrow:
+
+**Enabled** (migration 0022): `transactions`, `accounts`, `plaid_items`,
+`transactions_sync_queue`, `subscriptions`, `coach_access_log`.
+
+**Explicitly NOT enabled**: `audit_log`, `webhook_events`. These are
+high-volume write paths that the user never needs to see live; broadcasting
+their changes would just waste bandwidth.
+
+**Transaction subscriptions are user-scoped**: the `RealtimeMount` for
+`transactions` passes `filter: user_id=eq.<id>` so Postgres broadcasts only
+the calling user's rows. RLS still applies as a second layer, but the filter
+keeps the wire quiet at scale.
+
+---
+
 ## Data Lifecycle
 
 ### Account Deletion (full sequence)

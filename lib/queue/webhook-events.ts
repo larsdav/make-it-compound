@@ -145,13 +145,32 @@ export async function markEventDeadLetter(eventId: string): Promise<void> {
   if (error) throw new Error(`markEventDeadLetter failed: ${error.message}`);
 }
 
+// Explicit columns — never SELECT * on a high-volume table. List mirrors the
+// WebhookEvent type in supabase/types.ts; update both together.
+const WEBHOOK_EVENT_COLUMNS = [
+  "id",
+  "source",
+  "payload_hash",
+  "webhook_type",
+  "webhook_code",
+  "item_id",
+  "raw_payload",
+  "signature_header",
+  "status",
+  "attempts",
+  "last_attempt_at",
+  "last_error",
+  "received_at",
+  "processed_at",
+].join(", ");
+
 export async function getWebhookEvent(eventId: string): Promise<WebhookEvent | null> {
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("webhook_events")
-    .select("*")
+    .select(WEBHOOK_EVENT_COLUMNS)
     .eq("id", eventId)
     .maybeSingle();
   if (error) throw new Error(`getWebhookEvent failed: ${error.message}`);
-  return data;
+  return data as WebhookEvent | null;
 }

@@ -1,21 +1,25 @@
 "use client";
 
-import { useRealtimeRefresh } from "@/lib/hooks/useRealtimeRefresh";
+import { useRealtimeRefresh, type RealtimeTable } from "@/lib/hooks/useRealtimeRefresh";
 
 /**
  * Drop-in client component that wires Realtime refresh into a server-rendered
  * page. Renders nothing visible — just registers the subscription on mount
  * and unregisters on unmount.
  *
- * USAGE — at the bottom of any server-rendered page:
+ * USAGE — pass simple table names for "all rows I'm allowed to see":
  *
- *   <RealtimeMount tables={["transactions", "accounts"]} />
+ *   <RealtimeMount tables={["accounts", "plaid_items"]} />
  *
- * Different pages opt into different tables to keep subscription counts
- * minimal. A single user navigating between portal pages will only ever
- * have a handful of channels open at once.
+ * For high-volume tables prefer the filtered form so the broadcast is
+ * scoped server-side, reducing bandwidth and dropped-event noise:
+ *
+ *   <RealtimeMount tables={[
+ *     { table: "transactions", filter: `user_id=eq.${userId}` },
+ *     "accounts",
+ *   ]} />
  */
-export default function RealtimeMount({ tables }: { tables: readonly string[] }) {
+export default function RealtimeMount({ tables }: { tables: readonly RealtimeTable[] }) {
   useRealtimeRefresh({ tables });
   return null;
 }

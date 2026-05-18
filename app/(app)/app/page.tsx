@@ -21,6 +21,8 @@ function fmtDate(iso: string) {
 
 export default async function AppDashboard() {
   const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  const userId = user?.id ?? "";
   const now = new Date();
   const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
   const monthEnd   = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split("T")[0]!;
@@ -570,7 +572,13 @@ export default async function AppDashboard() {
           </div>
         </div>
       )}
-      <RealtimeMount tables={["transactions", "accounts", "budgets"]} />
+      <RealtimeMount
+        tables={[
+          { table: "transactions", filter: `user_id=eq.${userId}` },
+          "accounts",
+          "budgets",
+        ]}
+      />
     </div>
   );
 }

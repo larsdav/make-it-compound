@@ -21,6 +21,8 @@ export default async function TransactionsPage({
 }) {
   const { month, account, q, all, page: pageParam, from, to } = await searchParams;
   const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  const userId = user?.id ?? "";
 
   const now = new Date();
   const activeMonth = month ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -215,7 +217,14 @@ export default async function TransactionsPage({
           )}
         </>
       )}
-      <RealtimeMount tables={["transactions", "accounts"]} />
+      {/* Scope the transactions subscription to this user's rows server-side
+          so the broadcast itself is filtered, not just RLS at the client. */}
+      <RealtimeMount
+        tables={[
+          { table: "transactions", filter: `user_id=eq.${userId}` },
+          "accounts",
+        ]}
+      />
     </div>
   );
 }
