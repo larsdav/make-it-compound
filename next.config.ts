@@ -8,6 +8,27 @@ const securityHeaders = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
 ];
 
+/**
+ * Cache strategy:
+ *   /api/*           — never cache. Financial data is per-user and time-sensitive.
+ *                      `private` forbids any shared cache (CDN/proxy) from storing
+ *                      the response; `no-store` forbids the browser from doing so.
+ *   /_next/static/*  — Next.js already sets `public, max-age=31536000, immutable`
+ *                      by default (content-hashed filenames). We reaffirm here so
+ *                      a downstream CDN can't downgrade it.
+ *   /images/*        — static marketing images. Long-cache + immutable lookup
+ *                      because filenames are stable; busted by changing the path
+ *                      when content changes.
+ */
+const noStore = [
+  { key: "Cache-Control", value: "private, no-store, no-cache, must-revalidate, max-age=0" },
+  { key: "Pragma",        value: "no-cache" },
+];
+
+const longLivedImmutable = [
+  { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
+];
+
 const nextConfig: NextConfig = {
   images: {
     remotePatterns: [
@@ -17,15 +38,24 @@ const nextConfig: NextConfig = {
       },
     ],
     formats: ["image/avif", "image/webp"],
+    // Pre-generated breakpoints — narrower set than the Next default (which
+    // generates 7 variants per image). Trims build time and CDN storage.
+    deviceSizes: [640, 750, 828, 1080, 1200, 1920],
+    imageSizes:  [16, 32, 64, 96, 128, 256, 384],
+    minimumCacheTTL: 60 * 60 * 24 * 30, // 30 days
   },
   compress: true,
   poweredByHeader: false,
   async headers() {
     return [
-      {
-        source: "/(.*)",
-        headers: securityHeaders,
-      },
+      // Security headers everywhere.
+      { source: "/(.*)",           headers: securityHeaders },
+      // Financial / API surface — no caching anywhere.
+      { source: "/api/:path*",     headers: noStore },
+      // Long-lived statics. _next/static is hashed; images live under stable paths
+      // and should be re-uploaded under a new filename to bust the cache.
+      { source: "/_next/static/:path*", headers: longLivedImmutable },
+      { source: "/images/:path*",       headers: longLivedImmutable },
     ];
   },
 };

@@ -9,12 +9,15 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+// Section 4 will fully migrate this page into /coach + /admin per the SaaS
+// pivot. For now, keep the local "ClientRow" shape but query the new
+// "customer" role value.
 interface ClientRow {
   id: string;
   full_name: string | null;
   email: string | null;
   status: "invited" | "active" | "paused";
-  role: "client" | "admin";
+  role: "user" | "client" | "customer" | "coach" | "admin";
   last_active_at: string | null;
   created_at: string;
 }
@@ -27,7 +30,7 @@ export default async function AdminClientsPage() {
     supabase
       .from("profiles")
       .select("id, full_name, status, role, last_active_at, created_at")
-      .eq("role", "client")
+      .in("role", ["customer", "user", "client"])  // legacy values, backfilled by 0021
       .order("created_at", { ascending: false }),
     admin.auth.admin.listUsers({ perPage: 1000 }),
   ]);

@@ -6,8 +6,15 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 
 // ── Enums ────────────────────────────────────────────────────────────────────
 
-export type UserRole = "client" | "admin";
+// Note: SQL enum is the source of truth. 'user' and 'client' are both legacy
+// values that the 0021 migration backfills to 'customer'. They remain in the
+// enum for back-compat but application code should treat them all as customer.
+export type UserRole = "user" | "client" | "customer" | "coach" | "admin";
 export type ClientStatus = "invited" | "active" | "paused";
+
+export type SubscriptionPlan   = "legacy_free" | "free_trial" | "monthly" | "annual";
+export type SubscriptionStatus = "trialing" | "active" | "past_due" | "cancelled" | "paused";
+export type CoachConnectionStatus = "pending" | "active" | "removed";
 export type AccountType = "depository" | "credit" | "loan" | "investment" | "other";
 export type AccountSubtype =
   | "checking"
@@ -55,6 +62,8 @@ export type Profile = {
   onboarding_completed_at: string | null;
   deletion_requested_at: string | null;
   deletion_scheduled_at: string | null;
+  /** Public-facing code for a coach/admin profile (e.g. "MIC-AB23C4"); null for customers. */
+  coach_connection_code: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -243,6 +252,41 @@ export type TransactionsSyncJob = {
   updated_at: string;
 }
 
+export type CoachConnection = {
+  id:            string;
+  customer_id:   string;
+  coach_id:      string;
+  status:        CoachConnectionStatus;
+  invited_at:    string;
+  accepted_at:   string | null;
+  removed_at:    string | null;
+  created_at:    string;
+  updated_at:    string;
+}
+
+export type Subscription = {
+  id:                     string;
+  user_id:                string;
+  stripe_customer_id:     string | null;
+  stripe_subscription_id: string | null;
+  plan:                   SubscriptionPlan;
+  status:                 SubscriptionStatus;
+  trial_ends_at:          string | null;
+  current_period_ends_at: string | null;
+  cancelled_at:           string | null;
+  created_at:             string;
+  updated_at:             string;
+}
+
+export type CoachAccessLog = {
+  id:           string;
+  coach_id:     string;
+  customer_id:  string;
+  action:       string;
+  metadata:     Json | null;
+  created_at:   string;
+}
+
 export type DataExport = {
   id: string;
   user_id: string;
@@ -302,6 +346,9 @@ export type PlaidItemInsert = Omit<PlaidItem, "id" | "created_at" | "updated_at"
 export type AuditLogInsert = Omit<AuditLog, "id" | "created_at" | "resource_type" | "resource_id" | "ip_address" | "user_agent" | "success" | "user_id" | "target_user_id" | "metadata"> & { user_id?: string | null; target_user_id?: string | null; metadata?: Json; resource_type?: string | null; resource_id?: string | null; ip_address?: string | null; user_agent?: string | null; success?: boolean };
 export type InviteInsert = Omit<Invite, "id" | "created_at" | "redeemed_at" | "redeemed_by"> & { redeemed_at?: string | null; redeemed_by?: string | null };
 export type DataExportInsert = Omit<DataExport, "id" | "requested_at" | "started_at" | "completed_at" | "attempts" | "last_error" | "row_counts" | "file_url" | "file_size_bytes" | "status"> & { status?: DataExportStatus; started_at?: string | null; completed_at?: string | null; attempts?: number; last_error?: string | null; row_counts?: Json | null; file_url?: string | null; file_size_bytes?: number | null };
+export type CoachConnectionInsert = Omit<CoachConnection, "id" | "created_at" | "updated_at" | "invited_at" | "status" | "accepted_at" | "removed_at"> & { status?: CoachConnectionStatus; invited_at?: string; accepted_at?: string | null; removed_at?: string | null };
+export type SubscriptionInsert    = Omit<Subscription, "id" | "created_at" | "updated_at" | "stripe_customer_id" | "stripe_subscription_id" | "trial_ends_at" | "current_period_ends_at" | "cancelled_at"> & { stripe_customer_id?: string | null; stripe_subscription_id?: string | null; trial_ends_at?: string | null; current_period_ends_at?: string | null; cancelled_at?: string | null };
+export type CoachAccessLogInsert  = Omit<CoachAccessLog, "id" | "created_at" | "metadata"> & { metadata?: Json | null };
 export type WebhookEventInsert = Omit<WebhookEvent, "id" | "received_at" | "status" | "attempts" | "last_attempt_at" | "last_error" | "processed_at"> & { status?: WebhookEventStatus; attempts?: number; last_attempt_at?: string | null; last_error?: string | null; processed_at?: string | null };
 export type TransactionsSyncJobInsert = Omit<TransactionsSyncJob, "id" | "created_at" | "updated_at" | "scheduled_at" | "status" | "started_at" | "completed_at" | "attempts" | "last_error" | "cursor_before" | "cursor_after" | "stats"> & { scheduled_at?: string; status?: SyncJobStatus; started_at?: string | null; completed_at?: string | null; attempts?: number; last_error?: string | null; cursor_before?: string | null; cursor_after?: string | null; stats?: Json | null };
 export type FailedWebhookInsert = Omit<FailedWebhook, "id" | "failed_at" | "admin_notified" | "admin_notified_at"> & { admin_notified?: boolean; admin_notified_at?: string | null };
@@ -400,6 +447,21 @@ export type Database = {
         Insert: { id: number };
         Update: { id?: number };
       } & R;
+      coach_connections: {
+        Row: CoachConnection;
+        Insert: CoachConnectionInsert;
+        Update: Partial<Omit<CoachConnection, "id" | "created_at" | "customer_id" | "coach_id">>;
+      } & R;
+      subscriptions: {
+        Row: Subscription;
+        Insert: SubscriptionInsert;
+        Update: Partial<Omit<Subscription, "id" | "created_at" | "user_id">>;
+      } & R;
+      coach_access_log: {
+        Row: CoachAccessLog;
+        Insert: CoachAccessLogInsert;
+        Update: Record<string, never>; // append-only
+      } & R;
     };
     Enums: {
       user_role: UserRole;
@@ -416,6 +478,9 @@ export type Database = {
       sync_job_trigger: SyncJobTrigger;
       data_export_format: DataExportFormat;
       data_export_status: DataExportStatus;
+      subscription_plan:       SubscriptionPlan;
+      subscription_status:     SubscriptionStatus;
+      coach_connection_status: CoachConnectionStatus;
     };
   };
 }

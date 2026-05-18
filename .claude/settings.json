@@ -22,7 +22,9 @@
       "Bash(cd \"c:/make-it-compound\" && npx tsc --noEmit 2>&1 | grep \"error TS\" > /tmp/tsc_errors.txt 2>&1; cat /tmp/tsc_errors.txt | wc -l)",
       "Read(//tmp/**)",
       "Bash(npx eslint *)",
-      "Bash(node -e \"console.log\\(require\\('./package.json'\\).dependencies.zod\\)\")"
+      "Bash(node -e \"console.log\\(require\\('./package.json'\\).dependencies.zod\\)\")",
+      "Bash(sort -k5 -h -r)",
+      "Bash(node -e ' *)"
     ]
   }
 }

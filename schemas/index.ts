@@ -18,4 +18,6 @@ export * from "./domain/transaction";
 export * from "./domain/account";
 export * from "./domain/queue";
 export * from "./domain/lifecycle";
+export * from "./domain/subscription";
+export * from "./domain/coach";
 export * from "./api";

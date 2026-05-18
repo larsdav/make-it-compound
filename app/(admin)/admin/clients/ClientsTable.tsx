@@ -8,7 +8,7 @@ interface ClientRow {
   full_name: string | null;
   email: string | null;
   status: "invited" | "active" | "paused";
-  role: "client" | "admin";
+  role: "user" | "client" | "customer" | "coach" | "admin";
   last_active_at: string | null;
   created_at: string;
 }
