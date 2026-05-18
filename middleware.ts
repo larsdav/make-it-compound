@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { rateLimit } from "@/lib/rate-limit";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
+import { gateForApp, isPathAlwaysAllowed } from "@/schemas/domain/subscription";
 
 /**
  * Runs on every request matched by `config.matcher` below.
@@ -123,11 +124,23 @@ export async function middleware(request: NextRequest) {
   const needsProfileCheck = isAppRoute || isAdminRoute;
 
   if (needsProfileCheck) {
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("role, onboarding_completed_at, deletion_scheduled_at")
-      .eq("id", user.id)
-      .single();
+    // Two parallel reads. Subscription is read via the same session-scoped
+    // client — RLS limits the user to their own row.
+    const [profileRes, subRes] = await Promise.all([
+      supabase
+        .from("profiles")
+        .select("role, onboarding_completed_at, deletion_scheduled_at")
+        .eq("id", user.id)
+        .single(),
+      supabase
+        .from("subscriptions")
+        .select("status")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+    ]);
+
+    const profile = profileRes.data;
+    const subscription = subRes.data;
 
     // ── Scheduled-deletion gate ─────────────────────────────────────────────
     // Account is in the 7-day grace window — pull them to the cancel page so
@@ -155,6 +168,21 @@ export async function middleware(request: NextRequest) {
       redirectUrl.pathname = "/app/onboarding";
       redirectUrl.search   = "";
       return NextResponse.redirect(redirectUrl);
+    }
+
+    // ── Subscription gate ───────────────────────────────────────────────────
+    // Runs after onboarding so a new user mid-wizard never gets bounced to
+    // /pricing. Bypassed for paths that should remain reachable even on a
+    // lapsed sub (settings/billing so they can pay; onboarding handled above).
+    if (isAppRoute && !isOnboardingRoute) {
+      const decision = gateForApp(subscription);
+
+      if (!decision.allow && !isPathAlwaysAllowed(pathname)) {
+        const redirectUrl = request.nextUrl.clone();
+        redirectUrl.pathname = decision.redirectTo;
+        redirectUrl.search   = "";
+        return NextResponse.redirect(redirectUrl);
+      }
     }
 
     // ── Admin gate ──────────────────────────────────────────────────────────

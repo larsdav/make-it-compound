@@ -55,19 +55,31 @@ describe("middleware", () => {
     mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
       data: { currentLevel: "aal1", nextLevel: "aal1" },
     });
-    // Default profile lookup: onboarded, no scheduled deletion, role=client.
-    // Individual tests override this with mockFrom.mockReturnValue(...) for
-    // role-specific cases.
-    mockFrom.mockReturnValue({
-      select: jest.fn().mockReturnThis(),
-      eq:     jest.fn().mockReturnThis(),
-      single: jest.fn().mockResolvedValue({
-        data: {
-          role:                    "client",
-          onboarding_completed_at: "2026-01-01T00:00:00Z",
-          deletion_scheduled_at:   null,
-        },
-      }),
+    // Middleware does two parallel reads: profiles (.single) and subscriptions
+    // (.maybeSingle). The default mock provides healthy values for both so
+    // existing tests that don't care about either still pass. Specific tests
+    // override via setProfile() / setSubscription() helpers below.
+    mockFrom.mockImplementation((table: string) => {
+      const chain = {
+        select: jest.fn().mockReturnThis(),
+        eq:     jest.fn().mockReturnThis(),
+        single: jest.fn().mockResolvedValue({
+          data: {
+            role:                    "customer",
+            onboarding_completed_at: "2026-01-01T00:00:00Z",
+            deletion_scheduled_at:   null,
+          },
+        }),
+        maybeSingle: jest.fn().mockResolvedValue({
+          data: { status: "active" },
+        }),
+      };
+      // Swap which one is the "primary" terminator based on table — keeps the
+      // assertions in some tests cleaner.
+      if (table === "subscriptions") {
+        chain.single = jest.fn().mockResolvedValue({ data: { status: "active" } });
+      }
+      return chain;
     });
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.supabase.co";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test-anon-key";
@@ -121,14 +133,28 @@ describe("middleware", () => {
     expect(mockNextResponseRedirect).not.toHaveBeenCalled();
   });
 
+  // Helper: per-test override that handles both the profiles and subscriptions
+  // reads middleware now performs in parallel.
+  function setRoleAndSub(role: string, subStatus: string | null = "active") {
+    mockFrom.mockImplementation((table: string) => ({
+      select: jest.fn().mockReturnThis(),
+      eq:     jest.fn().mockReturnThis(),
+      single: jest.fn().mockResolvedValue({
+        data: table === "subscriptions"
+          ? (subStatus ? { status: subStatus } : null)
+          : { role, onboarding_completed_at: "2026-01-01T00:00:00Z", deletion_scheduled_at: null },
+      }),
+      maybeSingle: jest.fn().mockResolvedValue({
+        data: table === "subscriptions"
+          ? (subStatus ? { status: subStatus } : null)
+          : { role, onboarding_completed_at: "2026-01-01T00:00:00Z", deletion_scheduled_at: null },
+      }),
+    }));
+  }
+
   it("redirects non-admin from /admin to /app", async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid" } } });
-    const profileChain = {
-      select: jest.fn().mockReturnThis(),
-      eq: jest.fn().mockReturnThis(),
-      single: jest.fn().mockResolvedValue({ data: { role: "client" } }),
-    };
-    mockFrom.mockReturnValue(profileChain);
+    setRoleAndSub("customer");
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/admin"));
     expect(mockNextResponseRedirect).toHaveBeenCalledWith(
@@ -138,15 +164,72 @@ describe("middleware", () => {
 
   it("allows admin user to access /admin", async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: "admin-uuid" } } });
-    const profileChain = {
-      select: jest.fn().mockReturnThis(),
-      eq: jest.fn().mockReturnThis(),
-      single: jest.fn().mockResolvedValue({ data: { role: "admin" } }),
-    };
-    mockFrom.mockReturnValue(profileChain);
+    setRoleAndSub("admin");
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/admin"));
     expect(mockNextResponseRedirect).not.toHaveBeenCalled();
+  });
+
+  // ── Subscription gate ─────────────────────────────────────────────────────
+
+  it("redirects past_due users from /app to /app/settings/billing", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid" } } });
+    setRoleAndSub("customer", "past_due");
+    const { middleware } = await import("@/middleware");
+    await middleware(makeRequest("/app"));
+    expect(mockNextResponseRedirect).toHaveBeenCalledWith(
+      expect.stringContaining("/app/settings/billing")
+    );
+  });
+
+  it("lets past_due users reach /app/settings/billing itself", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid" } } });
+    setRoleAndSub("customer", "past_due");
+    const { middleware } = await import("@/middleware");
+    await middleware(makeRequest("/app/settings/billing"));
+    expect(mockNextResponseRedirect).not.toHaveBeenCalled();
+  });
+
+  it("redirects cancelled users to /pricing", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid" } } });
+    setRoleAndSub("customer", "cancelled");
+    const { middleware } = await import("@/middleware");
+    await middleware(makeRequest("/app/transactions"));
+    expect(mockNextResponseRedirect).toHaveBeenCalledWith(
+      expect.stringContaining("/pricing")
+    );
+  });
+
+  it("redirects users with no subscription to /pricing", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid" } } });
+    setRoleAndSub("customer", null);
+    const { middleware } = await import("@/middleware");
+    await middleware(makeRequest("/app"));
+    expect(mockNextResponseRedirect).toHaveBeenCalledWith(
+      expect.stringContaining("/pricing")
+    );
+  });
+
+  it("lets onboarding-incomplete users through to /app/onboarding even without sub", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid" } } });
+    // Profile shows onboarding incomplete, no subscription.
+    mockFrom.mockImplementation((table: string) => ({
+      select: jest.fn().mockReturnThis(),
+      eq:     jest.fn().mockReturnThis(),
+      single: jest.fn().mockResolvedValue({
+        data: table === "subscriptions"
+          ? null
+          : { role: "customer", onboarding_completed_at: null, deletion_scheduled_at: null },
+      }),
+      maybeSingle: jest.fn().mockResolvedValue({
+        data: table === "subscriptions" ? null : { role: "customer" },
+      }),
+    }));
+    const { middleware } = await import("@/middleware");
+    await middleware(makeRequest("/app/onboarding"));
+    // Should NOT redirect — onboarding bypasses sub gate per spec.
+    const calls = mockNextResponseRedirect.mock.calls.map((c) => c[0] as string);
+    expect(calls.some((url) => url.includes("/pricing") || url.includes("/billing"))).toBe(false);
   });
 
   it("redirects /app to sign-in when Supabase env vars are missing", async () => {

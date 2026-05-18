@@ -57,3 +57,44 @@ export type SubscriptionRecord = z.infer<typeof subscriptionSchema>;
 
 export const TRIAL_DAYS                = 14;
 export const TRIAL_REMINDER_DAYS_BEFORE = 3;
+
+// ── Middleware gate ──────────────────────────────────────────────────────────
+// Pure functions kept in the schemas layer so middleware can import them
+// without dragging in @supabase/supabase-js at the edge.
+
+export type GateDecision =
+  | { allow: true }
+  | { allow: false; redirectTo: "/pricing" | "/app/settings/billing"; reason: string };
+
+/**
+ * Map a subscription row to a routing decision.
+ *
+ *   trialing | active  → allow
+ *   past_due           → redirect to /app/settings/billing
+ *   cancelled | paused → redirect to /pricing
+ *   no row             → redirect to /pricing (the auth callback bootstraps a
+ *                        trial; missing rows are a system error not the
+ *                        user's fault — same redirect is fine)
+ */
+export function gateForApp(
+  subscription: { status: z.infer<typeof subscriptionStatusSchema> } | null,
+): GateDecision {
+  if (!subscription) {
+    return { allow: false, redirectTo: "/pricing", reason: "no_subscription" };
+  }
+  if (canAccessApp(subscription.status)) return { allow: true };
+  if (subscription.status === "past_due") {
+    return { allow: false, redirectTo: "/app/settings/billing", reason: "past_due" };
+  }
+  return { allow: false, redirectTo: "/pricing", reason: subscription.status };
+}
+
+/** Paths that remain reachable even when gateForApp would otherwise block. */
+const ALWAYS_ALLOWED_PREFIXES = [
+  "/app/settings/billing",
+  "/app/onboarding",
+] as const;
+
+export function isPathAlwaysAllowed(pathname: string): boolean {
+  return ALWAYS_ALLOWED_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));
+}

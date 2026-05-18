@@ -1,0 +1,78 @@
+/**
+ * Pure-function tests for the subscription gate (no DB / no network).
+ *
+ * Decision matrix:
+ *
+ *   subscription.status      gateForApp result            redirect
+ *   ─────────────────────    ──────────────────────────   ───────────────────────
+ *   trialing                 allow                        —
+ *   active                   allow                        —
+ *   past_due                 deny + "past_due"            /app/settings/billing
+ *   cancelled                deny + "cancelled"           /pricing
+ *   paused                   deny + "paused"              /pricing
+ *   null (no subscription)   deny + "no_subscription"     /pricing
+ */
+
+import { gateForApp, isPathAlwaysAllowed } from "@/schemas/domain/subscription";
+
+describe("gateForApp", () => {
+  it("allows trialing and active", () => {
+    expect(gateForApp({ status: "trialing" })).toEqual({ allow: true });
+    expect(gateForApp({ status: "active" })).toEqual({ allow: true });
+  });
+
+  it("redirects past_due to /app/settings/billing", () => {
+    const r = gateForApp({ status: "past_due" });
+    expect(r.allow).toBe(false);
+    if (!r.allow) {
+      expect(r.redirectTo).toBe("/app/settings/billing");
+      expect(r.reason).toBe("past_due");
+    }
+  });
+
+  it("redirects cancelled and paused to /pricing", () => {
+    for (const status of ["cancelled", "paused"] as const) {
+      const r = gateForApp({ status });
+      expect(r.allow).toBe(false);
+      if (!r.allow) {
+        expect(r.redirectTo).toBe("/pricing");
+        expect(r.reason).toBe(status);
+      }
+    }
+  });
+
+  it("redirects missing subscription to /pricing", () => {
+    const r = gateForApp(null);
+    expect(r.allow).toBe(false);
+    if (!r.allow) {
+      expect(r.redirectTo).toBe("/pricing");
+      expect(r.reason).toBe("no_subscription");
+    }
+  });
+});
+
+describe("isPathAlwaysAllowed", () => {
+  it("lets past_due users reach the billing page", () => {
+    expect(isPathAlwaysAllowed("/app/settings/billing")).toBe(true);
+  });
+
+  it("lets new customers reach onboarding regardless of sub state", () => {
+    expect(isPathAlwaysAllowed("/app/onboarding")).toBe(true);
+    expect(isPathAlwaysAllowed("/app/onboarding/step-2")).toBe(true);
+  });
+
+  it("blocks regular portal routes", () => {
+    expect(isPathAlwaysAllowed("/app")).toBe(false);
+    expect(isPathAlwaysAllowed("/app/transactions")).toBe(false);
+    expect(isPathAlwaysAllowed("/app/settings")).toBe(false);
+    // Note: /app/settings/billing is allowed, but /app/settings itself is not —
+    // a past_due user can reach billing directly but other settings pages
+    // are gated.
+  });
+
+  it("substring traps — must be exact or prefix-with-slash", () => {
+    // /app/onboarding-wizard shouldn't match the /app/onboarding allow rule.
+    expect(isPathAlwaysAllowed("/app/onboarding-wizard")).toBe(false);
+    expect(isPathAlwaysAllowed("/app/settings/billings")).toBe(false);
+  });
+});
