@@ -36,14 +36,31 @@ jest.mock("@/lib/queue/dead-letter", () => ({
   MAX_WEBHOOK_ATTEMPTS: 3,
 }));
 
-// Mock createAdminClient since runPlaidSync (the stub) touches plaid_items.
+// Mock createAdminClient — the worker reads the existing cursor before/after
+// calling the sync helpers. By default, no item exists (null cursor) which
+// makes runPlaidSync throw; happy-path tests override the maybeSingle return
+// via this nextCursor mailbox.
 type AdminMock = ReturnType<typeof jest.fn>;
+const cursorMailbox: { value: { cursor: string | null } | null } = { value: { cursor: "abc" } };
 const mockFrom: AdminMock = jest.fn(() => ({
-  select: jest.fn(() => ({ eq: jest.fn(() => ({ maybeSingle: jest.fn(async () => ({ data: null, error: null })) })) })),
+  select: jest.fn(() => ({
+    eq: jest.fn(() => ({
+      maybeSingle: jest.fn(async () => ({ data: cursorMailbox.value, error: null })),
+    })),
+  })),
   update: jest.fn(() => ({ eq: jest.fn(async () => ({ data: null, error: null })) })),
 }));
 jest.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({ from: mockFrom }),
+}));
+
+// Mock the Plaid sync helpers — the worker now calls these instead of
+// hitting Plaid inline. Tests override behaviour via these handles.
+const mockInitialSync     = jest.fn<Promise<{ added: number; modified: number; removed: number }>, any[]>(async () => ({ added: 0, modified: 0, removed: 0 }));
+const mockIncrementalSync = jest.fn<Promise<{ added: number; modified: number; removed: number }>, any[]>(async () => ({ added: 0, modified: 0, removed: 0 }));
+jest.mock("@/lib/plaid/sync", () => ({
+  initialSync:     (...args: any[]) => mockInitialSync(...args),
+  incrementalSync: (...args: any[]) => mockIncrementalSync(...args),
 }));
 
 import { processQueue, MAX_JOB_ATTEMPTS } from "@/lib/queue/worker";
@@ -129,11 +146,8 @@ describe("processQueue — happy path", () => {
 
 describe("processQueue — failure path", () => {
   it("reschedules when the job has retries left", async () => {
-    // Make runPlaidSync throw by making the admin lookup throw.
-    mockFrom.mockImplementationOnce(() => ({
-      select: () => ({ eq: () => ({ maybeSingle: () => Promise.reject(new Error("Plaid 500")) }) }),
-      update: () => ({ eq: async () => ({ data: null, error: null }) }),
-    }));
+    // Make the sync helper throw — the worker's failure path runs from there.
+    mockIncrementalSync.mockRejectedValueOnce(new Error("Plaid 500"));
 
     mockClaimNext
       .mockResolvedValueOnce(makeJob())
@@ -150,10 +164,7 @@ describe("processQueue — failure path", () => {
   });
 
   it("dead-letters the job when attempts reach MAX_JOB_ATTEMPTS", async () => {
-    mockFrom.mockImplementationOnce(() => ({
-      select: () => ({ eq: () => ({ maybeSingle: () => Promise.reject(new Error("Plaid down")) }) }),
-      update: () => ({ eq: async () => ({ data: null, error: null }) }),
-    }));
+    mockIncrementalSync.mockRejectedValueOnce(new Error("Plaid down"));
 
     mockClaimNext
       .mockResolvedValueOnce(makeJob())
@@ -168,10 +179,7 @@ describe("processQueue — failure path", () => {
   });
 
   it("moves the webhook_event to dead-letter when its attempts hit the threshold", async () => {
-    mockFrom.mockImplementationOnce(() => ({
-      select: () => ({ eq: () => ({ maybeSingle: () => Promise.reject(new Error("kaput")) }) }),
-      update: () => ({ eq: async () => ({ data: null, error: null }) }),
-    }));
+    mockIncrementalSync.mockRejectedValueOnce(new Error("kaput"));
 
     mockClaimNext
       .mockResolvedValueOnce(makeJob({ webhook_event_id: "evt-99" }))

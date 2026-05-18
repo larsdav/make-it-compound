@@ -136,10 +136,87 @@ The marketing site drives discovery and email capture. Users log in via magic li
 - Used to connect bank accounts and pull transaction data
 - Plaid Link initiated server-side — only authenticated users can generate a Link token
 - Access tokens encrypted with AES-256-GCM before storage in Supabase
-- Transactions sync runs as a background job — does not block UI
 - Plaid item verified against authenticated user before any data is returned
 - Webhook endpoint validates Plaid-Verification signature on every request
-- Access tokens revoked via Plaid API when user disconnects a bank or deletes account
+
+### Products requested (cost-optimised)
+
+The Link config requests **`transactions`** only. Other Plaid products
+(`auth`, `identity`, `investments`, `liabilities`) are deliberately NOT
+requested because each adds to the per-Item monthly cost. If a feature
+needs another product, add it to `PLAID_PRODUCTS` in `lib/plaid.ts` AND
+prefer `additional_consented_products` over `products` so existing Items
+don't have to re-link.
+
+### Sync is webhook-driven ONLY
+
+There is no scheduled polling for transactions. Sync runs only when a
+Plaid webhook arrives:
+
+- `TRANSACTIONS:SYNC_UPDATES_AVAILABLE` (modern, /sync) → enqueue
+- `TRANSACTIONS:INITIAL_UPDATE` / `HISTORICAL_UPDATE` / `DEFAULT_UPDATE`
+  (legacy /transactions/get-era codes) → enqueue
+- The handler at `app/api/plaid/webhook/route.ts` writes a row to the
+  `webhook_events` idempotency table, then enqueues `transactions_sync_queue`
+- The cron-triggered worker at `/api/jobs/process` drains the queue
+- See `lib/plaid/sync.ts` for the actual sync flavours:
+  - First time (cursor IS NULL) → `/transactions/get` for 90 days → store empty cursor
+  - Every subsequent run → `/transactions/sync` with the cursor, paginate, persist after each page
+
+**Never call Plaid from a page render or server action triggered by user
+navigation.** Reads always come from the cached DB.
+
+### Balance caching
+
+- `accounts.current_balance_cents` + `accounts.balance_updated_at` are the
+  canonical source for any balance shown in the UI.
+- The dashboard, accounts page, coach view, and admin view all read from
+  these columns. Zero Plaid calls on page render.
+- The only path that hits Plaid for balance is `POST /api/plaid/refresh-balance`
+  bound to the on-demand "Refresh" button on the accounts page. Rate-limited
+  to 5/min/IP so a user mashing the button can't run up the bill.
+
+### Item health monitoring
+
+- `ITEM:ERROR` webhook with `ITEM_LOGIN_REQUIRED` → flip
+  `plaid_items.status = 'needs_reauth'` + stamp `requires_reauth_at` and
+  `last_error_at`. The `<ReauthBanner>` in `app/(app)/layout.tsx` reads
+  this column on every portal page and surfaces a prominent re-auth
+  prompt linking to `/app/accounts`.
+- Other `ITEM:ERROR` codes → record `last_error` / `last_error_at` and let
+  the next sync attempt retry.
+- `PENDING_EXPIRATION` / `USER_PERMISSION_REVOKED` → flag as `needs_reauth`.
+- The nightly retention Edge Function calls
+  `find_stale_error_items('30 days')` to surface Items broken too long for
+  manual follow-up — we never auto-revoke a broken Item because the user
+  may still come back and re-auth.
+
+### Item cleanup on subscription cancel + account delete
+
+`lib/plaid/revoke.ts` exports `revokeAllUserPlaidItems(userId, reason)`,
+which is called from:
+
+- **Stripe webhook** on `customer.subscription.deleted` — stop paying
+  Plaid per-Item for a cancelled customer
+- **`hardDeleteUser`** during the final account erase
+
+The helper calls `/item/remove` for every non-disconnected Plaid item for
+the user, flips `plaid_items.status = 'disconnected'` locally regardless
+of Plaid's response (Plaid tokens expire on their own, our DB must be
+clean), and audit-logs each attempt with `metadata.reason` so ops can
+trace why a revocation happened from the audit log alone.
+
+### Cost dashboard
+
+`/admin` shows:
+
+- Active items count (rows with `plaid_items.status = 'active'`)
+- Needs-reauth count
+- Estimated monthly cost = `active_items × PLAID_COST_PER_ITEM`
+- Cost per paying user = monthly cost ÷ count of `subscriptions.status = 'active'`
+
+`PLAID_COST_PER_ITEM` defaults to `0.50`. Override via env when the real
+contracted rate is known.
 
 ---
 
@@ -613,6 +690,7 @@ PLAID_CLIENT_ID=
 PLAID_SECRET=
 PLAID_ENV=                          # production (not sandbox)
 PLAID_WEBHOOK_SECRET=
+PLAID_COST_PER_ITEM=                # USD per active Item per month. Drives admin cost dashboard. Default 0.50 — update when real rate is known.
 
 # Encryption
 ENCRYPTION_KEY=                     # AES-256 key — generate with: openssl rand -hex 32

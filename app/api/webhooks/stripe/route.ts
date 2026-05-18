@@ -177,13 +177,23 @@ async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
     })
     .eq("stripe_subscription_id", sub.id);
 
-  // Notify
   const { data: subRow } = await admin
     .from("subscriptions")
     .select("user_id")
     .eq("stripe_subscription_id", sub.id)
     .maybeSingle();
+
   if (subRow?.user_id) {
+    // Revoke all Plaid Items — stop paying Plaid per-Item for a cancelled
+    // customer. Local rows stay (account/transaction history preserved);
+    // only the bank connection is severed. Audit-logged inside the helper.
+    const { revokeAllUserPlaidItems } = await import("@/lib/plaid/revoke");
+    await revokeAllUserPlaidItems(subRow.user_id, "subscription_cancelled")
+      .catch((err) => {
+        console.error("[stripe/webhook] plaid revocation failed:",
+          err instanceof Error ? err.message : err);
+      });
+
     const { data: userRes } = await admin.auth.admin.getUserById(subRow.user_id);
     const email = userRes?.user?.email;
     if (email) void sendSubscriptionCancelledEmail(email).catch(() => undefined);

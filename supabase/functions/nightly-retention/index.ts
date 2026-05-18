@@ -1,9 +1,9 @@
-// @ts-nocheck -- this file targets the Deno-based Supabase Edge runtime,
-//   not the Node TS project. The URL import + Deno globals don't resolve
-//   under the project's module resolution, so Node tsc/ESLint shouldn't
-//   reason about it. Deno's own checker (`deno check`) runs at deploy.
-
 // Supabase Edge Function — nightly-retention
+//
+// This file targets the Deno-based Supabase Edge runtime, not the Node TS
+// project. Both tsconfig.json (`exclude: "supabase/functions"`) and
+// eslint.config.mjs (`globalIgnores`) skip this directory. Type-checking
+// happens at deploy via `deno check`.
 //
 // Runs once a day to:
 //   • Archive transactions older than 24 months
@@ -31,8 +31,11 @@
 //   header that both the scheduler and any manual triggers can present.
 
 // Deno-style URL import — resolved at runtime by the Supabase Edge runtime.
-// tsconfig excludes supabase/functions/** so this file isn't type-checked
-// against the Node project's module resolution.
+// tsconfig excludes supabase/functions/** so this file isn't part of the
+// Node TS build, but VS Code's TS server still type-checks open files.
+// Suppress the unresolvable-module diagnostic with @ts-expect-error so the
+// IDE stays quiet without disabling type-checking entirely.
+// @ts-expect-error - Deno URL import; resolves at runtime in the Supabase Edge runtime
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 // Deno globals — declared here so the Deno VS Code extension + the runtime

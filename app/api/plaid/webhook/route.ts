@@ -162,29 +162,104 @@ export async function POST(req: NextRequest) {
   }
 
   // ── 4. Enqueue work based on webhook type ───────────────────────────────────
-  // Note: actual processing happens in the cron-triggered worker at
+  // Sync only ever triggers via this branch — there is no scheduled
+  // polling. Processing happens in the cron-triggered worker at
   // /api/jobs/process — never inline here.
   if (item_id) {
     switch (webhookType) {
       case "TRANSACTIONS":
-        await enqueueSync({
-          plaidItemId:     item_id,
-          trigger:         "webhook",
-          webhookEventId:  record.eventId,
-        }).catch((err) => {
-          // Don't fail the webhook ACK over a queue insert failure — the
-          // reconciliation job will pick the stuck event up.
-          console.error("[plaid/webhook] enqueue failed:", err instanceof Error ? err.message : err);
-        });
+        // SYNC_UPDATES_AVAILABLE is the modern code; HISTORICAL_UPDATE /
+        // INITIAL_UPDATE / DEFAULT_UPDATE are legacy /transactions/get-era
+        // codes that still arrive for some integrations. All four mean
+        // "there are transactions to fetch" — enqueue.
+        if (
+          webhookCode === "SYNC_UPDATES_AVAILABLE" ||
+          webhookCode === "INITIAL_UPDATE"         ||
+          webhookCode === "HISTORICAL_UPDATE"      ||
+          webhookCode === "DEFAULT_UPDATE"
+        ) {
+          await enqueueSync({
+            plaidItemId:     item_id,
+            trigger:         "webhook",
+            webhookEventId:  record.eventId,
+          }).catch((err) => {
+            // Don't fail the webhook ACK over a queue insert failure — the
+            // reconciliation job will pick the stuck event up.
+            console.error("[plaid/webhook] enqueue failed:", err instanceof Error ? err.message : err);
+          });
+        }
+        // TRANSACTIONS_REMOVED also arrives via /sync's removed[] payload
+        // so no extra handler needed here.
         break;
+
       case "ITEM":
-        // ITEM webhooks (ERROR, PENDING_EXPIRATION, etc.) are handled by
-        // a future worker; for now we just store the event.
+        if (webhookCode === "ERROR") {
+          // Plaid bundles the underlying error in the payload.error object.
+          // We pull it out and flip the Item state appropriately. The most
+          // common case is ITEM_LOGIN_REQUIRED which surfaces a re-auth
+          // banner to the user; other ERROR codes just get recorded.
+          const errorPayload = (rawPayload as { error?: { error_code?: string; error_message?: string } }).error;
+          const errorCode    = errorPayload?.error_code;
+          const errorMessage = errorPayload?.error_message ?? "Unknown Plaid item error";
+          await handleItemError(item_id, errorCode ?? "UNKNOWN", errorMessage);
+        } else if (webhookCode === "PENDING_EXPIRATION" || webhookCode === "USER_PERMISSION_REVOKED") {
+          // User-side revocation — the connection is dead. Flag as needs_reauth.
+          await flagItemNeedsReauth(item_id, "User revoked access at Plaid.");
+        }
+        // NEW_ACCOUNTS_AVAILABLE / WEBHOOK_UPDATE_ACKNOWLEDGED: nothing to do.
         break;
+
       default:
         break;
     }
   }
 
   return NextResponse.json({ received: true, event_id: record.eventId });
+}
+
+// ── ITEM-webhook helpers ────────────────────────────────────────────────────
+
+/**
+ * Apply a Plaid ITEM:ERROR webhook to plaid_items. ITEM_LOGIN_REQUIRED is
+ * the one that drives the in-app re-auth banner; other error codes are
+ * just recorded so the staleness check can find them.
+ */
+async function handleItemError(plaidItemId: string, errorCode: string, errorMessage: string): Promise<void> {
+  const { createAdminClient } = await import("@/lib/supabase/admin");
+  const admin = createAdminClient();
+  const now = new Date().toISOString();
+
+  if (errorCode === "ITEM_LOGIN_REQUIRED") {
+    await admin
+      .from("plaid_items")
+      .update({
+        status:              "needs_reauth",
+        requires_reauth_at:  now,
+        last_error_at:       now,
+        last_error:          errorMessage,
+      })
+      .eq("item_id", plaidItemId);
+    return;
+  }
+
+  // Record + leave status alone — sync attempts will retry.
+  await admin
+    .from("plaid_items")
+    .update({ last_error: errorMessage, last_error_at: now })
+    .eq("item_id", plaidItemId);
+}
+
+async function flagItemNeedsReauth(plaidItemId: string, reason: string): Promise<void> {
+  const { createAdminClient } = await import("@/lib/supabase/admin");
+  const admin = createAdminClient();
+  const now = new Date().toISOString();
+  await admin
+    .from("plaid_items")
+    .update({
+      status:              "needs_reauth",
+      requires_reauth_at:  now,
+      last_error_at:       now,
+      last_error:          reason,
+    })
+    .eq("item_id", plaidItemId);
 }

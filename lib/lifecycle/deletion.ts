@@ -9,8 +9,7 @@
  */
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
-import { decryptPlaidAccessToken } from "@/lib/encryption";
+import { revokeAllUserPlaidItems } from "@/lib/plaid/revoke";
 import { sendDeletionScheduledEmail, sendDeletionCompletedEmail } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
 import { DELETION_GRACE_PERIOD_MS } from "@/schemas/domain/lifecycle";
@@ -159,48 +158,11 @@ export async function hardDeleteUser(userId: string): Promise<HardDeleteResult> 
   const email = userResp.user.email ?? null;
 
   // ── Step 1: Revoke Plaid items ─────────────────────────────────────────────
-  let plaidItemsRevoked = 0;
-  let plaidItemsFailed  = 0;
-
-  const { data: plaidItems } = await admin
-    .from("plaid_items")
-    .select("id, access_token_encrypted, item_id")
-    .eq("user_id", userId);
-
-  if (plaidItems && plaidItems.length > 0) {
-    let plaidClient: ReturnType<typeof createPlaidClient> | null = null;
-    try { plaidClient = createPlaidClient(); } catch { /* Plaid not configured */ }
-
-    if (plaidClient) {
-      for (const item of plaidItems) {
-        try {
-          const accessToken = decryptPlaidAccessToken(
-            Buffer.from(item.access_token_encrypted as unknown as string, "hex").toString("utf8")
-          );
-          await callPlaid(() => plaidClient!.itemRemove({ access_token: accessToken }));
-          plaidItemsRevoked++;
-          void auditAction({
-            userId,
-            action:       "plaid.disconnect",
-            resourceType: "plaid_item",
-            resourceId:   item.id,
-            success:      true,
-          });
-        } catch (err) {
-          plaidItemsFailed++;
-          const { category, errorCode } = classifyPlaidError(err);
-          void auditAction({
-            userId,
-            action:       "plaid.disconnect",
-            resourceType: "plaid_item",
-            resourceId:   item.id,
-            success:      false,
-            metadata:     { error_category: category, error_code: errorCode },
-          });
-        }
-      }
-    }
-  }
+  // Delegated to revokeAllUserPlaidItems so the same logic is used by the
+  // Stripe cancel webhook. Audit logging happens inside that helper.
+  const revoke = await revokeAllUserPlaidItems(userId, "account_deletion");
+  const plaidItemsRevoked = revoke.revoked;
+  const plaidItemsFailed  = revoke.failed;
 
   // ── Step 2: Sign out all sessions ──────────────────────────────────────────
   await admin.auth.admin.signOut(userId, "global").catch(() => {/* best effort */});

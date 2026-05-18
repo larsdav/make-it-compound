@@ -45,10 +45,14 @@ const requiredSchema = z.object({
 
 const optionalSchema = z.object({
   // Plaid — required only when Plaid features are exercised at runtime
-  PLAID_CLIENT_ID:    z.string().min(10).optional(),
-  PLAID_SECRET:       z.string().min(10).optional(),
-  PLAID_ENV:          plaidEnv.optional(),
+  PLAID_CLIENT_ID:      z.string().min(10).optional(),
+  PLAID_SECRET:         z.string().min(10).optional(),
+  PLAID_ENV:            plaidEnv.optional(),
   PLAID_WEBHOOK_SECRET: z.string().optional(),
+  // Estimated Plaid cost per active Item per month, in USD. Drives the
+  // admin cost dashboard. Default $0.50 (mid-tier estimate) — update when
+  // the real contracted rate is known.
+  PLAID_COST_PER_ITEM:  z.string().regex(/^\d+(\.\d{1,4})?$/, "Must be a non-negative number.").optional(),
 
   // Resilience tuning — all default in code if absent
   PLAID_RETRY_MAX:                 positiveIntString.optional(),

@@ -42,7 +42,19 @@ export function createPlaidClient() {
   );
 }
 
-export const PLAID_PRODUCTS     = ["transactions", "auth"] as const;
+/**
+ * Plaid products requested in Link config.
+ *
+ * Compound currently uses TRANSACTIONS only:
+ *   • transactions   /transactions/sync — incremental tx + balance subset
+ *
+ * Other products (auth / identity / investments / liabilities) are
+ * DELIBERATELY NOT REQUESTED because each adds to per-Item monthly cost.
+ * If a feature needs another product, add it here AND update
+ * `additional_consented_products` instead of `products` so the user isn't
+ * forced to re-link existing Items.
+ */
+export const PLAID_PRODUCTS      = ["transactions"] as const;
 export const PLAID_COUNTRY_CODES = ["US"] as const;
 
 // ── Circuit breaker singleton ─────────────────────────────────────────────────

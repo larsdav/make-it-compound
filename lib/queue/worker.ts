@@ -8,11 +8,11 @@
  * concurrent invocations are safe because claim_next_sync_job() uses
  * SELECT FOR UPDATE SKIP LOCKED.
  *
- * The actual Plaid /transactions/sync call lives in `runPlaidSync` below
- * which is a stub today — it returns zero results and a fresh cursor. The
- * sync surface is being built out in a separate workstream; the queue
- * infrastructure must work before the implementation can wire in.
+ * The actual Plaid traffic + DB writes live in lib/plaid/sync.ts. This
+ * file just orchestrates: claim → call sync helper → record outcome.
  */
+
+import { initialSync, incrementalSync } from "@/lib/plaid/sync";
 
 import {
   claimNextJob,
@@ -129,24 +129,24 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
   }
 }
 
-// ── Plaid sync (stub) ─────────────────────────────────────────────────────────
+// ── Plaid sync ───────────────────────────────────────────────────────────────
 
 /**
- * Execute /transactions/sync for the job's Plaid item.
+ * Execute the right sync flavour for the job's Plaid item.
  *
- * STUB: the production implementation will:
- *   1. Look up plaid_items row by job.plaid_item_id (decrypt access_token)
- *   2. Loop calling plaid.transactionsSync({ access_token, cursor })
- *      using callPlaid() for retry/timeout/circuit-breaker
- *   3. Upsert added/modified rows into transactions, delete removed ids
- *   4. Update plaid_items.cursor and plaid_items.last_synced_at
- *   5. Return cursor before/after and { added, modified, removed } counts
+ *   • First time we've ever seen this Item (cursor IS NULL):
+ *       use /transactions/get for 90 days of history, then store an empty
+ *       cursor so the next call switches to /sync.
  *
- * Today it does the bookkeeping needed for the queue tests:
- *   • Reads the current cursor from plaid_items (if the row exists)
- *   • Returns empty stats with cursor unchanged
+ *   • Every subsequent call (cursor is "" or a real value):
+ *       /transactions/sync, paginated, with the cursor persisted after
+ *       every successful page.
  *
- * Replace this function when wiring in the real sync call.
+ * The actual Plaid traffic, error classification, and persistence live in
+ * lib/plaid/sync.ts. This worker just orchestrates.
+ *
+ * Plaid is only ever called from this code path or from the manual
+ * Refresh-balance button — never from page renders.
  */
 export async function runPlaidSync(job: TransactionsSyncJob): Promise<{
   cursorBefore: string | null;
@@ -160,21 +160,29 @@ export async function runPlaidSync(job: TransactionsSyncJob): Promise<{
     .select("cursor")
     .eq("item_id", job.plaid_item_id)
     .maybeSingle();
+  if (!item) throw new Error(`plaid_items row not found for item_id=${job.plaid_item_id}`);
 
-  const cursorBefore = item?.cursor ?? null;
+  const cursorBefore = item.cursor;
 
-  // TODO: real Plaid sync goes here. Until then, mark the item as recently
-  // touched so reconciliation doesn't immediately re-enqueue.
-  if (item) {
-    await admin
-      .from("plaid_items")
-      .update({ last_synced_at: new Date().toISOString(), last_error: null })
-      .eq("item_id", job.plaid_item_id);
-  }
+  // Either initialSync (null cursor) or incrementalSync. incrementalSync
+  // itself diverts to initialSync if cursor is null — so we can always call
+  // it and the right thing happens. Calling explicitly here keeps the
+  // control flow obvious.
+  const stats = item.cursor === null
+    ? await initialSync(job.plaid_item_id)
+    : await incrementalSync(job.plaid_item_id);
+
+  // Re-read the cursor after the call (helpers update it transactionally
+  // per page; the latest value is on the row now).
+  const { data: after } = await admin
+    .from("plaid_items")
+    .select("cursor")
+    .eq("item_id", job.plaid_item_id)
+    .maybeSingle();
 
   return {
     cursorBefore,
-    cursorAfter: cursorBefore,
-    stats: { added: 0, modified: 0, removed: 0 },
+    cursorAfter: after?.cursor ?? null,
+    stats,
   };
 }

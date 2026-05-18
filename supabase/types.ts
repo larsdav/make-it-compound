@@ -96,6 +96,7 @@ export type Account = {
   is_manual: boolean;
   plaid_account_id: string | null;
   plaid_item_id: string | null;
+  balance_updated_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -212,6 +213,8 @@ export type PlaidItem = {
   status: PlaidItemStatus;
   last_synced_at: string | null;
   last_error: string | null;
+  last_error_at: string | null;
+  requires_reauth_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -333,7 +336,7 @@ export type AuditLog = {
 // ── Insert types (omit generated fields) ─────────────────────────────────────
 
 export type ProfileInsert = Pick<Profile, "id"> & Partial<Omit<Profile, "id" | "created_at" | "updated_at">>;
-export type AccountInsert = Omit<Account, "id" | "created_at" | "updated_at" | "plaid_account_id" | "plaid_item_id" | "institution_id" | "is_manual"> & { plaid_account_id?: string | null; plaid_item_id?: string | null; institution_id?: string | null; is_manual?: boolean };
+export type AccountInsert = Omit<Account, "id" | "created_at" | "updated_at" | "plaid_account_id" | "plaid_item_id" | "institution_id" | "is_manual" | "balance_updated_at"> & { plaid_account_id?: string | null; plaid_item_id?: string | null; institution_id?: string | null; is_manual?: boolean; balance_updated_at?: string | null };
 export type CategoryInsert = Omit<Category, "id" | "created_at" | "sort_order" | "is_archived" | "parent_id" | "is_income"> & { sort_order?: number; is_archived?: boolean; parent_id?: string | null; is_income?: boolean };
 export type TransactionInsert = Omit<Transaction, "id" | "created_at" | "updated_at" | "category_id" | "merchant_name" | "notes" | "plaid_transaction_id" | "pending" | "is_manual"> & { category_id?: string | null; merchant_name?: string | null; notes?: string | null; plaid_transaction_id?: string | null; pending?: boolean; is_manual?: boolean };
 export type BudgetInsert = Omit<Budget, "id" | "created_at" | "updated_at" | "rollover" | "rollover_cents"> & { rollover?: boolean; rollover_cents?: number };

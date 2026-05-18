@@ -26,6 +26,16 @@ function formatDate(iso: string | null): string {
 const PRICE_MONTHLY = 12;
 const PRICE_ANNUAL  = 108;
 
+/** Default Plaid cost per active Item when PLAID_COST_PER_ITEM env var is unset. */
+const DEFAULT_PLAID_COST_PER_ITEM_USD = 0.50;
+
+function plaidCostPerItem(): number {
+  const raw = process.env.PLAID_COST_PER_ITEM;
+  if (!raw) return DEFAULT_PLAID_COST_PER_ITEM_USD;
+  const v = parseFloat(raw);
+  return Number.isFinite(v) && v >= 0 ? v : DEFAULT_PLAID_COST_PER_ITEM_USD;
+}
+
 export default async function AdminOverviewPage() {
   const admin = createAdminClient();
 
@@ -35,6 +45,8 @@ export default async function AdminOverviewPage() {
     { count: activeCount },
     { count: pastDueCount },
     { count: cancelledCount },
+    { count: activeItemsCount },
+    { count: needsReauthItemsCount },
     { data: subs },
     { data: recentProfiles },
     { data: authUsers },
@@ -44,6 +56,8 @@ export default async function AdminOverviewPage() {
     admin.from("subscriptions").select("id", { count: "exact", head: true }).eq("status", "active"),
     admin.from("subscriptions").select("id", { count: "exact", head: true }).eq("status", "past_due"),
     admin.from("subscriptions").select("id", { count: "exact", head: true }).eq("status", "cancelled"),
+    admin.from("plaid_items").select("id", { count: "exact", head: true }).eq("status", "active"),
+    admin.from("plaid_items").select("id", { count: "exact", head: true }).eq("status", "needs_reauth"),
     admin.from("subscriptions").select("plan").eq("status", "active"),
     admin.from("profiles")
       .select("id, full_name, role, created_at, onboarding_completed_at")
@@ -51,6 +65,14 @@ export default async function AdminOverviewPage() {
       .limit(10),
     admin.auth.admin.listUsers({ perPage: 1000 }),
   ]);
+
+  // Plaid cost metrics — total spend = active items × per-item cost.
+  // Cost-per-paying-user lets us see whether Plaid is eating into margin
+  // (we'd worry when this approaches ~10% of the customer's monthly price).
+  const costPerItem    = plaidCostPerItem();
+  const plaidMonthly   = (activeItemsCount ?? 0) * costPerItem;
+  const payingUsers    = activeCount ?? 0;
+  const plaidPerPayingUser = payingUsers > 0 ? plaidMonthly / payingUsers : null;
 
   // MRR estimate from `active` subs only. Trialing has no revenue yet,
   // past_due is provisional, legacy_free is $0 by design.
@@ -82,6 +104,31 @@ export default async function AdminOverviewPage() {
         <Link href="/admin/subscriptions" className="md:col-span-2 bg-stone-100 dark:bg-gray-800 hover:bg-stone-200 dark:hover:bg-gray-700 rounded-2xl px-5 py-4 transition-colors flex items-center justify-between">
           <span className="text-sm font-semibold text-brand-black dark:text-white">All subscriptions →</span>
         </Link>
+      </div>
+
+      {/* Plaid cost panel */}
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-10">
+        <div className="flex items-baseline justify-between mb-4">
+          <h2 className="text-sm font-bold text-brand-black dark:text-white">Plaid cost</h2>
+          <p className="text-xs text-slate-400">
+            @ ${costPerItem.toFixed(2)}/item — set <code>PLAID_COST_PER_ITEM</code> to refine
+          </p>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <Stat label="Active items"      value={String(activeItemsCount ?? 0)} />
+          <Stat label="Needs reauth"      value={String(needsReauthItemsCount ?? 0)} />
+          <Stat label="Est. monthly cost" value={`$${plaidMonthly.toFixed(2)}`} />
+          <Stat
+            label="Per paying user"
+            value={plaidPerPayingUser === null ? "—" : `$${plaidPerPayingUser.toFixed(2)}`}
+          />
+        </div>
+        {(needsReauthItemsCount ?? 0) > 0 && (
+          <p className="mt-3 text-xs text-amber-700 dark:text-amber-400">
+            {needsReauthItemsCount} item{needsReauthItemsCount === 1 ? "" : "s"} stuck in
+            needs_reauth — these still incur Plaid cost. Consider following up with affected users.
+          </p>
+        )}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-10">

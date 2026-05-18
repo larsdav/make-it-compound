@@ -58,7 +58,33 @@ jest.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
-const mockCallPlaid       = jest.fn();
+// hardDeleteUser now delegates to revokeAllUserPlaidItems. Mock the helper
+// directly so tests don't need to drive the lower-level Plaid SDK + crypto.
+// The mockCallPlaid handle drives counters; injecting a rejection on it
+// makes the helper return failed=1 instead of revoked=1.
+const mockCallPlaid = jest.fn();
+jest.mock("@/lib/plaid/revoke", () => ({
+  revokeAllUserPlaidItems: jest.fn(async (_userId: string, _reason: string) => {
+    // Each call to the helper invokes mockCallPlaid once per item by convention.
+    // We use plaidItems state to know how many to "process".
+    if (state.plaidItems.data && Array.isArray(state.plaidItems.data)) {
+      let revoked = 0;
+      let failed  = 0;
+      for (const _ of state.plaidItems.data as unknown[]) {
+        try {
+          await mockCallPlaid(() => Promise.resolve());
+          revoked++;
+        } catch {
+          failed++;
+        }
+      }
+      return { attempted: revoked + failed, revoked, failed };
+    }
+    return { attempted: 0, revoked: 0, failed: 0 };
+  }),
+}));
+
+// Kept for any remaining references in test setup — no-op otherwise.
 jest.mock("@/lib/plaid", () => ({
   createPlaidClient: () => ({ itemRemove: jest.fn() }),
   callPlaid:         (fn: () => Promise<unknown>) => mockCallPlaid(fn),
