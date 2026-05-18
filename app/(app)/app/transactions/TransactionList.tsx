@@ -231,8 +231,9 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
           <h3 className="text-sm font-bold text-brand-black dark:text-white mb-4">Add transaction</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Date</label>
+              <label htmlFor="add-txn-date" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Date</label>
               <input
+                id="add-txn-date"
                 type="date"
                 value={addForm.date}
                 onChange={e => setAddForm(f => ({ ...f, date: e.target.value }))}
@@ -240,8 +241,9 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Merchant / Name</label>
+              <label htmlFor="add-txn-name" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Merchant / Name</label>
               <input
+                id="add-txn-name"
                 type="text"
                 value={addForm.name}
                 onChange={e => { setAddForm(f => ({ ...f, name: e.target.value })); setAddError(null); }}
@@ -251,11 +253,12 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Amount</label>
+              <label htmlFor="add-txn-amount" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Amount</label>
               <div className="flex gap-2 items-center">
                 <div className="relative flex-1">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">$</span>
                   <input
+                    id="add-txn-amount"
                     type="number"
                     min="0"
                     step="0.01"
@@ -284,8 +287,9 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
               </div>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Category</label>
+              <label htmlFor="add-txn-category" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Category</label>
               <select
+                id="add-txn-category"
                 value={addForm.category_id}
                 onChange={e => setAddForm(f => ({ ...f, category_id: e.target.value }))}
                 className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
@@ -298,8 +302,9 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
             </div>
             {accounts.length > 0 && (
               <div>
-                <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Account</label>
+                <label htmlFor="add-txn-account" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Account</label>
                 <select
+                  id="add-txn-account"
                   value={addForm.account_id}
                   onChange={e => setAddForm(f => ({ ...f, account_id: e.target.value }))}
                   className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
@@ -312,8 +317,9 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
               </div>
             )}
             <div className={accounts.length > 0 ? "" : "sm:col-span-2"}>
-              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Notes</label>
+              <label htmlFor="add-txn-notes" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Notes</label>
               <input
+                id="add-txn-notes"
                 type="text"
                 value={addForm.notes}
                 onChange={e => setAddForm(f => ({ ...f, notes: e.target.value }))}
@@ -406,7 +412,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
               {grouped[date]!.map(t => (
                 <div key={t.id} className={`flex items-stretch ${selectMode ? "pr-0" : ""}`}>
                   {selectMode && (
-                    <label className="flex items-center pl-4 pr-2 cursor-pointer shrink-0">
+                    <label className="flex items-center pl-4 pr-2 cursor-pointer shrink-0" aria-label={`Select transaction ${t.name}`}>
                       <input
                         type="checkbox"
                         checked={selectedIds.has(t.id)}

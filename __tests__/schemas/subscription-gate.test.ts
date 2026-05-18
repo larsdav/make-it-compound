@@ -8,7 +8,7 @@
  *   trialing                 allow                        —
  *   active                   allow                        —
  *   past_due                 deny + "past_due"            /app/settings/billing
- *   cancelled                deny + "cancelled"           /pricing
+ *   cancelled                deny + "cancelled"           /app/settings/billing   ← reactivation card
  *   paused                   deny + "paused"              /pricing
  *   null (no subscription)   deny + "no_subscription"     /pricing
  */
@@ -30,14 +30,21 @@ describe("gateForApp", () => {
     }
   });
 
-  it("redirects cancelled and paused to /pricing", () => {
-    for (const status of ["cancelled", "paused"] as const) {
-      const r = gateForApp({ status });
-      expect(r.allow).toBe(false);
-      if (!r.allow) {
-        expect(r.redirectTo).toBe("/pricing");
-        expect(r.reason).toBe(status);
-      }
+  it("redirects cancelled users to /app/settings/billing (reactivation card)", () => {
+    const r = gateForApp({ status: "cancelled" });
+    expect(r.allow).toBe(false);
+    if (!r.allow) {
+      expect(r.redirectTo).toBe("/app/settings/billing");
+      expect(r.reason).toBe("cancelled");
+    }
+  });
+
+  it("redirects paused subscribers to /pricing", () => {
+    const r = gateForApp({ status: "paused" });
+    expect(r.allow).toBe(false);
+    if (!r.allow) {
+      expect(r.redirectTo).toBe("/pricing");
+      expect(r.reason).toBe("paused");
     }
   });
 

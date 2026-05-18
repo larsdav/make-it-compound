@@ -188,8 +188,8 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">CSV file</label>
-                <input ref={fileRef} type="file" accept=".csv" onChange={handleFile}
+                <label htmlFor="csv-file" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">CSV file</label>
+                <input id="csv-file" ref={fileRef} type="file" accept=".csv" onChange={handleFile}
                   className="block w-full text-sm text-slate-600 dark:text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-stone-200 dark:file:border-gray-600 file:text-xs file:font-semibold file:bg-stone-50 dark:file:bg-gray-800 file:text-brand-black dark:file:text-white hover:file:border-brand-green cursor-pointer" />
                 <p className="text-xs text-slate-400 mt-1">Accepts standard bank export CSV files. Negative amounts = income.</p>
               </div>
@@ -198,13 +198,13 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
                 <div className="space-y-3">
                   <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-widest">Map columns ({rawRows.length} rows detected)</p>
                   {[
-                    { label: "Date column", value: dateCol, set: setDateCol },
-                    { label: "Description/Merchant column", value: nameCol, set: setNameCol },
-                    { label: "Amount column", value: amountCol, set: setAmountCol },
-                  ].map(({ label, value, set }) => (
+                    { label: "Date column", id: "csv-date-col", value: dateCol, set: setDateCol },
+                    { label: "Description/Merchant column", id: "csv-name-col", value: nameCol, set: setNameCol },
+                    { label: "Amount column", id: "csv-amount-col", value: amountCol, set: setAmountCol },
+                  ].map(({ label, id, value, set }) => (
                     <div key={label} className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3">
-                      <label className="text-sm text-slate-600 dark:text-slate-300 sm:w-52 sm:shrink-0">{label}</label>
-                      <select value={value} onChange={e => set(e.target.value)}
+                      <label htmlFor={id} className="text-sm text-slate-600 dark:text-slate-300 sm:w-52 sm:shrink-0">{label}</label>
+                      <select id={id} value={value} onChange={e => set(e.target.value)}
                         className="w-full sm:flex-1 px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green">
                         <option value="">Select…</option>
                         {headers.map(h => <option key={h} value={h}>{h}</option>)}

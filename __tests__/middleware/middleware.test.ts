@@ -222,13 +222,13 @@ describe("middleware", () => {
     expect(mockNextResponseRedirect).not.toHaveBeenCalled();
   });
 
-  it("redirects cancelled users to /pricing", async () => {
+  it("redirects cancelled users to /app/settings/billing (reactivation card)", async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid" } } });
     setRoleAndSub("customer", "cancelled");
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/app/transactions"));
     expect(mockNextResponseRedirect).toHaveBeenCalledWith(
-      expect.stringContaining("/pricing")
+      expect.stringContaining("/app/settings/billing")
     );
   });
 

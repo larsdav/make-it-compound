@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "Terms and conditions governing your use of Make It Compound — including the client portal, coaching services, and bank connection features.",
 };
 
-const LAST_UPDATED = "May 17, 2026";
+const LAST_UPDATED = "May 18, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Terms() {
@@ -313,8 +313,67 @@ export default function Terms() {
               Minnesota.
             </p>
 
+            {/* 13. Compound for Coaches — B2B platform */}
+            <h2>13. Compound for Coaches</h2>
+            <p>
+              Compound for Coaches is our paid B2B platform for approved financial
+              coaches. Acceptance into the platform is at our sole discretion and
+              requires submission of the application at <code>/coaches/apply</code>.
+              We may refuse, suspend, or revoke a coach&apos;s access at any time for
+              cause, including but not limited to: violating these Terms, misusing
+              client data, or providing financial advice outside the scope of
+              coaching as defined below.
+            </p>
+
+            <h3>13.1 Approved coaches&apos; responsibilities</h3>
+            <p>
+              By accepting these Terms as a coach you confirm that you will:
+            </p>
+            <ul>
+              <li>Provide coaching services only — not regulated financial advice,
+                  investment management, tax preparation, or legal counsel — unless
+                  separately and properly licensed.</li>
+              <li>Use client data exclusively to inform the coaching relationship.</li>
+              <li>Never share, export, or republish client financial data outside the
+                  platform without that client&apos;s explicit written consent.</li>
+              <li>Maintain confidentiality of all coach-private session notes; not
+                  disclose contents to third parties.</li>
+              <li>Notify us promptly if you suspect a security incident affecting any
+                  client&apos;s data.</li>
+              <li>Comply with applicable laws in your jurisdiction governing financial
+                  coaching and consumer-data handling.</li>
+            </ul>
+
+            <h3>13.2 Subscription and billing</h3>
+            <p>
+              Compound for Coaches is sold on three monthly subscription tiers
+              (Starter $49 / Growth $99 / Pro $199) which set the maximum number of
+              clients a coach may have actively connected at any one time. Plans
+              renew automatically until cancelled. We use Stripe as our payment
+              processor; you authorise charges via the Stripe Customer Portal.
+              Subscription fees are non-refundable except where required by law.
+            </p>
+
+            <h3>13.3 Effect of cancellation</h3>
+            <p>
+              If a coach cancels or fails to pay their subscription, the coach loses
+              access to the coach dashboard but their connected clients&apos; accounts
+              are not affected. Coach-private session notes are retained for a
+              minimum of 90 days after cancellation and are then permanently deleted
+              unless we have a legal obligation to retain them longer.
+            </p>
+
+            <h3>13.4 Limits of coaching services</h3>
+            <p>
+              Compound for Coaches is a software platform; coaches operate as
+              independent providers and not as agents, employees, or representatives
+              of Make It Compound. Nothing on the platform constitutes investment,
+              tax, or legal advice. Coaches are solely responsible for the content
+              of their coaching engagements with clients.
+            </p>
+
             {/* 14. Changes to These Terms */}
-            <h2>13. Changes to These Terms</h2>
+            <h2>14. Changes to These Terms</h2>
             <p>
               We may update these Terms &amp; Conditions at any time. When we do, we
               will revise the &ldquo;Last updated&rdquo; date at the top of this page.
@@ -324,7 +383,7 @@ export default function Terms() {
             </p>
 
             {/* 15. Contact */}
-            <h2>14. Contact Us</h2>
+            <h2>15. Contact Us</h2>
             <p>
               If you have questions about these Terms &amp; Conditions, please contact us:
             </p>

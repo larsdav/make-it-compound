@@ -111,10 +111,14 @@ export default async function BillingPage({
         {needsCheckout ? (
           <>
             <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">
-              {sub?.status === "past_due" ? "Update your payment method" : "Start your subscription"}
+              {sub?.status === "past_due"   ? "Update your payment method"
+               : sub?.status === "cancelled" ? "Welcome back — pick up where you left off"
+               :                                "Start your subscription"}
             </h2>
             <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 leading-relaxed">
-              Subscribe to keep access after your free trial. You&apos;ll go to Stripe&apos;s secure checkout.
+              {sub?.status === "cancelled"
+                ? "Your data is still here — everything you set up before is waiting. Reactivate to regain access."
+                : "Subscribe to keep access after your free trial. You'll go to Stripe's secure checkout."}
             </p>
             <CheckoutButtons />
           </>

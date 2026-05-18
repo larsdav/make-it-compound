@@ -34,7 +34,10 @@
       "Bash(ls app/api)",
       "Bash(ls lib/coach)",
       "Bash(cat app/\\\\\\(auth\\\\\\)/auth/callback/route.ts)",
-      "Bash(find app *)"
+      "Bash(find app *)",
+      "Bash(ls .github)",
+      "Bash(mkdir -p .github/workflows)",
+      "Bash(ls .github/workflows)"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]"

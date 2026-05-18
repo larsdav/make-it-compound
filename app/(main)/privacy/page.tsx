@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "How Make It Compound collects, uses, and protects your personal information — including financial data in the client portal.",
 };
 
-const LAST_UPDATED = "May 17, 2026";
+const LAST_UPDATED = "May 18, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Privacy() {
@@ -45,10 +45,20 @@ export default function Privacy() {
               client portal, or interact with our services.
             </p>
             <p>
-              This policy covers both our <strong>public marketing website</strong> and
-              our <strong>private client portal</strong> — a financial dashboard available
-              to coaching clients by invitation only. Where practices differ between the
-              two, we note that clearly.
+              This policy covers <strong>three surfaces</strong>:
+            </p>
+            <ul>
+              <li>The <strong>public marketing website</strong> (makeitcompound.com).</li>
+              <li><strong>Compound</strong> — our consumer budgeting app at <code>/app</code>.</li>
+              <li><strong>Compound for Coaches</strong> — our B2B platform at <code>/coach</code>,
+                  through which approved financial coaches can view their connected clients&apos;
+                  budgets to provide coaching support.</li>
+            </ul>
+            <p>
+              Where practices differ between surfaces, we note that clearly. Section&nbsp;11
+              below covers Compound for Coaches specifically — the coach←→client data
+              relationship, what coaches can and cannot see, and how clients control
+              that access.
             </p>
             <p>
               If you have questions about this policy, you can reach us at{" "}
@@ -386,7 +396,76 @@ export default function Privacy() {
             </p>
 
             {/* 11. Changes */}
-            <h2>11. Changes to This Policy</h2>
+            {/* 11. Compound for Coaches — coach←→client data relationships */}
+            <h2>11. Compound for Coaches (B2B platform)</h2>
+            <p>
+              Compound for Coaches lets approved financial coaches view their connected
+              clients&apos; budget data so they can provide informed coaching support. This
+              section covers exactly what coaches can see, what they cannot, and how
+              clients stay in control.
+            </p>
+
+            <p><strong>The connection is opt-in.</strong> A coach can only see a client&apos;s
+              data after the client has either (a) entered the coach&apos;s code in their
+              own settings, or (b) accepted an invitation email from that coach by
+              creating their own Compound account through the invitation link. We never
+              connect a client to a coach without an explicit action by the client.
+            </p>
+
+            <p><strong>What a connected coach can see.</strong> Read-only access to the
+              client&apos;s budget, transactions, accounts, goals, and debts. The same data
+              the client sees in their own dashboard — no more, no less.
+            </p>
+
+            <p><strong>What a connected coach cannot do.</strong> Coaches cannot create,
+              edit, or delete anything in a client&apos;s account. They cannot view another
+              coach&apos;s clients. They cannot move money, change settings, or contact
+              third parties on the client&apos;s behalf.
+            </p>
+
+            <p><strong>Session notes are coach-private.</strong> Coaches may keep private
+              notes about each client (session date, topics discussed, follow-ups).
+              These notes are encrypted at rest, are visible only to the coach who
+              wrote them, and are never shown to the client. Clients cannot read,
+              modify, or be informed of the contents of a coach&apos;s notes about them.
+              We treat this as a strict privacy boundary in both code and policy.
+            </p>
+
+            <p><strong>Transparency log.</strong> Every time a coach views the client&apos;s
+              data, the access is recorded in an append-only log that the client can
+              review at any time from their settings. The log records the coach, the
+              timestamp, and the type of access — no surprises.
+            </p>
+
+            <p><strong>Disconnection.</strong> A client can sever the connection at any
+              time from their settings page. Disconnection is immediate and irreversible
+              without a new invitation. The client&apos;s data stays with them; the coach
+              loses all access on the next request.
+            </p>
+
+            <p><strong>Admin access.</strong> When the platform administrator (the single
+              <code> ADMIN_EMAIL</code> account) views a client&apos;s data for support or
+              compliance purposes, the access is logged with an <code>ADMIN_</code>
+              prefix in the same transparency log so the client can tell admin access
+              apart from coach access. Admin cannot read coach-private session notes,
+              even with full database access — that boundary is enforced both in the
+              code and as policy.
+            </p>
+
+            <p><strong>What we share with the coach&apos;s payment processor.</strong> If a
+              coach holds a paid Compound for Coaches subscription, we share their
+              name, email, and subscription metadata with Stripe (our payment
+              processor) for billing. We do not share any client data with Stripe.
+              Stripe&apos;s own privacy policy applies to their handling of that data.
+            </p>
+
+            <p><strong>If the coach&apos;s subscription lapses.</strong> The coach loses
+              access to the coach dashboard, but the connection record is preserved
+              and the client&apos;s data is untouched. The coach can resubscribe at any
+              time and regain access without re-inviting the client.
+            </p>
+
+            <h2>12. Changes to This Policy</h2>
             <p>
               We may update this Privacy Policy from time to time to reflect changes
               in our practices or applicable law. When we do, we will revise the
@@ -397,7 +476,7 @@ export default function Privacy() {
             </p>
 
             {/* 12. Contact */}
-            <h2>12. Contact Us</h2>
+            <h2>13. Contact Us</h2>
             <p>
               If you have questions, concerns, or requests related to this Privacy
               Policy or how we handle your data, please contact us:

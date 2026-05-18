@@ -15,6 +15,14 @@ const eslintConfig = defineConfig([
       "jsx-a11y/label-has-associated-control": "warn",
       "jsx-a11y/anchor-has-content": "warn",
       "jsx-a11y/heading-has-content": "warn",
+      // Allow `_foo` as the universal "intentionally unused" prefix —
+      // matches the convention already used in mock signatures across
+      // __tests__/. Plays nice with the no-unused-vars rule that Next ships.
+      "@typescript-eslint/no-unused-vars": ["warn", {
+        argsIgnorePattern:        "^_",
+        varsIgnorePattern:        "^_",
+        caughtErrorsIgnorePattern: "^_",
+      }],
     },
   },
   // Override default ignores of eslint-config-next.

@@ -86,6 +86,12 @@ export function gateForApp(
   if (subscription.status === "past_due") {
     return { allow: false, redirectTo: "/app/settings/billing", reason: "past_due" };
   }
+  // Cancelled users have an existing account — sending them to /pricing
+  // forces them to re-discover their login and figure out how to come back.
+  // /app/settings/billing renders a "Welcome back" reactivation card instead.
+  if (subscription.status === "cancelled") {
+    return { allow: false, redirectTo: "/app/settings/billing", reason: "cancelled" };
+  }
   return { allow: false, redirectTo: "/pricing", reason: subscription.status };
 }
 

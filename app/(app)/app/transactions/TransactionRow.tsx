@@ -118,7 +118,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     router.refresh();
   }
 
-  async function handleUnsplit() {
+  async function _handleUnsplit() {
     setSplitSaving(true);
     const result = await unsplitTransaction(t.id);
     setSplitSaving(false);
@@ -190,10 +190,11 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* Category */}
             <div>
-              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+              <label htmlFor={`txn-${t.id}-category`} className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
                 Category
               </label>
               <select
+                id={`txn-${t.id}-category`}
                 value={categoryId}
                 onChange={e => handleCategoryChange(e.target.value)}
                 disabled={saving}
@@ -208,10 +209,11 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
 
             {/* Notes */}
             <div>
-              <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+              <label htmlFor={`txn-${t.id}-notes`} className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
                 Notes
               </label>
               <input
+                id={`txn-${t.id}-notes`}
                 ref={notesRef}
                 type="text"
                 value={notes}
