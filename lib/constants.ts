@@ -6,13 +6,15 @@ export const SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com";
 export const SITE_TAGLINE = "Turning everyday dollars into lasting wealth.";
 
+// Top nav. Order goes app-first (Compound is the product) then brand/content
+// pages. "How It Works" anchors to the home-page section; "Pricing" goes to
+// the dedicated page.
 export const NAV_LINKS = [
-  { label: "About", href: "/about" },
-  { label: "Blog", href: "/blog" },
-  { label: "Resources", href: "/resources" },
-  //{ label: "Courses", href: "/courses" },
-  { label: "Work With Me", href: "/work-with-me" },
-  { label: "Contact", href: "/contact" },
+  { label: "How It Works", href: "/#how-it-works" },
+  { label: "Pricing",      href: "/pricing" },
+  { label: "Coaching",     href: "/work-with-me" },
+  { label: "Blog",         href: "/blog" },
+  { label: "About",        href: "/about" },
 ];
 
 export const FOOTER_RESOURCE_LINKS = [

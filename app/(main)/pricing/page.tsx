@@ -1,19 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
+import {
+  PRICE_MONTHLY_USD as MONTHLY_USD,
+  PRICE_ANNUAL_USD  as ANNUAL_USD,
+  PRICE_ANNUAL_SAVINGS_PCT as SAVINGS_PCT,
+} from "@/app/(main)/_home/pricing-constants";
 
 export const metadata: Metadata = {
-  title: "Pricing",
-  description: "Simple plans for Make It Compound. Start with a 14-day free trial — no credit card required.",
+  title: "Pricing — Compound",
+  description: "Simple pricing for Compound. Start with a 14-day free trial — no credit card required.",
   alternates: { canonical: "/pricing" },
 };
-
-// Recommended pricing (per Section 1 decision #9). Real prices come from the
-// Stripe Dashboard — the IDs live in env. This page is display-only.
-const MONTHLY_USD = 12;
-const ANNUAL_USD  = 108;
-const MONTHLY_EQUIVALENT_ANNUAL = MONTHLY_USD * 12;
-const SAVINGS_PCT = Math.round(((MONTHLY_EQUIVALENT_ANNUAL - ANNUAL_USD) / MONTHLY_EQUIVALENT_ANNUAL) * 100);
 
 const FEATURES = [
   "Connect unlimited bank accounts via Plaid",
@@ -54,7 +52,7 @@ export default function PricingPage() {
       <section className="px-6 pt-16 pb-12 text-center">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-3">Pricing</p>
         <h1 className="text-4xl lg:text-5xl font-bold text-brand-black mb-4 max-w-2xl mx-auto leading-tight">
-          Simple plans. Free for {TRIAL_DAYS} days.
+          Simple pricing for Compound. Free for {TRIAL_DAYS} days.
         </h1>
         <p className="text-lg text-slate-600 max-w-xl mx-auto">
           No credit card required to start. Cancel anytime.

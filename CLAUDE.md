@@ -1,11 +1,59 @@
 # Make It Compound — Project Context
 
 ## Business Overview
-**Name:** Make It Compound
-**Type:** Personal finance coaching, education, budgeting app, and content
+**Brand:** Make It Compound
+**App:** Compound — the budgeting product
+**Type:** SaaS budgeting app with optional financial coaching, plus content + courses
 **Audience:** Middle-income families
 **Mission:** Empower middle-income families to take control of their finances — building the knowledge, habits, and confidence to turn everyday dollars into lasting wealth.
 **Brand voice:** Motivational, energetic, approachable — not intimidating or overly corporate
+
+### Naming conventions
+
+| Term | Use it for |
+|---|---|
+| **Make It Compound** | The overall brand, the coaching business, the content platform |
+| **Compound** | The budgeting app product, specifically |
+
+Both live at `makeitcompound.com` under the same Next.js project. Marketing copy should preserve the natural relationship between the two without over-explaining it.
+
+**Correct:**
+- "Compound is the budgeting app from Make It Compound"
+- "Start your free trial of Compound"
+- "Connect your Make It Compound coach inside Compound"
+
+**Incorrect:**
+- ~~Make It Compound App~~ (too long)
+- ~~The Compound App~~ (unnecessary article)
+- ~~MIC Compound~~ (acronym feels corporate)
+- Don't replace "Make It Compound" with "Compound" — they coexist intentionally
+
+### Home page section structure
+
+The `/` home page (in `app/(main)/page.tsx`) is composed of these sections in order:
+
+1. **Hero** — Compound + Make It Compound dual-billing, hero CTAs `Start Free Trial` / `See How It Works`
+2. **Social proof bar** — trial · no card · cancel anytime
+3. **Problem** — Spreadsheet / App / Advisor problems
+4. **How It Works** — Connect bank · Build budget · Add a coach (`#how-it-works` anchor)
+5. **Feature split** — App features (white card) vs Coaching features (green card)
+6. **Security** — encryption, data control, Plaid trust
+7. **Pricing** — Monthly + Annual (`#pricing` anchor)
+8. **Testimonials** — three cards, every quote is `[PLACEHOLDER]`
+9. **FAQ** — 7 questions, accordion (`Accordion` component, collapsed by default)
+10. **Final CTA** — Start Free Trial + Talk to a Coach First
+
+Pricing display values live in **`app/(main)/_home/pricing-constants.ts`** — `PRICE_MONTHLY_USD`, `PRICE_ANNUAL_USD`, `PRICE_ANNUAL_SAVINGS_PCT`, `TRIAL_DAYS`. The `/pricing` page imports the same constants so both surfaces always agree. Marked with `[PLACEHOLDER: finalize price]` comments — update before launch and verify the Stripe price IDs match.
+
+### `[PLACEHOLDER]` markers
+
+The marketing pages use `[PLACEHOLDER: …]` inline in both copy and code comments for anything that needs replacing before launch:
+
+- Hero screenshot (`/images/lifestyle.jpg` used as a stand-in)
+- Three testimonial quotes, names, and result badges
+- Pricing finalization notes
+
+To find every placeholder: `grep -rn "\[PLACEHOLDER" app/ components/`. All must be resolved before going live — see pre-deployment checklist.
 
 ---
 
@@ -47,7 +95,10 @@ The marketing site drives discovery and email capture. Users log in via magic li
 ## Site Structure
 
 ```
-/                    → Home (hero, mission, social proof, CTA)
+/                    → Home (Compound app + Make It Compound coaching pitch)
+/pricing             → Pricing page for Compound
+/signup              → Self-serve account creation
+/login               → Magic-link sign in
 /about               → Story, credentials, who you help
 /blog                → SEO content, financial guides (Sanity CMS)
 /resources           → Free tools, calculators, lead magnets
@@ -454,6 +505,9 @@ SENTRY_AUTH_TOKEN=
 - [ ] Anomaly detection alerts confirmed sending to admin email
 - [ ] robots.txt configured — `/app/*` routes set to noindex
 - [ ] Privacy Policy and Terms of Service live and linked from footer and login page
+- [ ] All `[PLACEHOLDER]` markers resolved — run `grep -rn "\[PLACEHOLDER" app/ components/` and replace each one (hero screenshot, testimonials, pricing finalization)
+- [ ] Pricing constants in `app/(main)/_home/pricing-constants.ts` match the Stripe Dashboard products
+- [ ] `STRIPE_MONTHLY_PRICE_ID` and `STRIPE_ANNUAL_PRICE_ID` env vars point to the live Stripe prices that match the displayed dollar amounts
 - [ ] Uptime monitoring configured
 
 ---

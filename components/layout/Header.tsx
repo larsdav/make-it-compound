@@ -82,14 +82,14 @@ export default function Header() {
             {/* CTA + hamburger */}
             <div className="flex items-center gap-3">
               <Link
-                href="/auth/sign-in"
+                href="/login"
                 className="hidden lg:inline text-sm font-medium text-slate-500 hover:text-brand-green transition-colors"
               >
                 Sign in
               </Link>
               <div className="hidden lg:block">
-                <Button href="/book" variant="primary" size="sm">
-                  Book a Call
+                <Button href="/signup" variant="primary" size="sm">
+                  Try Compound Free
                 </Button>
               </div>
               <button
@@ -132,20 +132,20 @@ export default function Header() {
             ))}
             <div className="pt-2 space-y-2">
               <Button
-                href="/book"
+                href="/signup"
                 variant="primary"
                 size="md"
                 className="w-full"
                 onClick={() => setMobileOpen(false)}
               >
-                Book a Call
+                Try Compound Free
               </Button>
               <Link
-                href="/auth/sign-in"
+                href="/login"
                 onClick={() => setMobileOpen(false)}
                 className="block w-full text-center text-sm font-medium text-slate-500 hover:text-brand-green transition-colors py-2"
               >
-                Client sign in
+                Sign in
               </Link>
             </div>
           </div>
