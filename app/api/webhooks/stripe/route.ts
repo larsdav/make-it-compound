@@ -26,7 +26,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import type Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { verifyStripeSignature, planForPriceId } from "@/lib/stripe";
+import { verifyStripeSignature, planForPriceId, subscriptionKindForPriceId } from "@/lib/stripe";
+import { coachPlanForPriceId, clientLimitForPlan } from "@/lib/coach/billing";
 import { writeAuditLog } from "@/lib/audit";
 import {
   sendTrialEndingEmail,
@@ -79,6 +80,16 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
   const admin       = createAdminClient();
   const customerId  = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
   const priceId     = primaryPriceId(sub);
+  const kind        = subscriptionKindForPriceId(priceId);
+
+  // ── Compound for Coaches branch ───────────────────────────────────────────
+  // Coach subs are completely separate from consumer subs — different table,
+  // different gating, different lifecycle. Detect via price id and bail early.
+  if (kind === "coach") {
+    await upsertCoachSubscription(sub, customerId, priceId);
+    return;
+  }
+
   const plan        = planForPriceId(priceId) ?? "monthly"; // default if mapping missing
   const status      = statusFromStripe(sub.status);
 
@@ -169,6 +180,18 @@ async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
 
 async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
   const admin = createAdminClient();
+
+  // Coach-side cancellation — coach loses /coach/* access but their clients
+  // are untouched. Their consumer subs (if any) continue independently.
+  const priceId = primaryPriceId(sub);
+  if (subscriptionKindForPriceId(priceId) === "coach") {
+    await admin
+      .from("coach_subscriptions")
+      .update({ status: "cancelled", cancelled_at: new Date().toISOString() })
+      .eq("stripe_subscription_id", sub.id);
+    return;
+  }
+
   await admin
     .from("subscriptions")
     .update({
@@ -211,6 +234,71 @@ async function handleTrialWillEnd(sub: Stripe.Subscription) {
 
   const trialEnd = sub.trial_end ? new Date(sub.trial_end * 1000).toISOString() : null;
   void sendTrialEndingEmail(email, trialEnd).catch(() => undefined);
+}
+
+// ── Coach subscription upsert (Compound for Coaches) ────────────────────────
+
+async function upsertCoachSubscription(
+  sub: Stripe.Subscription,
+  customerId: string,
+  priceId: string | null,
+): Promise<void> {
+  const admin     = createAdminClient();
+  const coachPlan = coachPlanForPriceId(priceId);
+  if (!coachPlan) {
+    console.error("[stripe/webhook] coach price id did not resolve to a plan:", priceId);
+    return;
+  }
+
+  // Resolve coach user id. Three possible sources, tried in order:
+  //   1. existing coach_subscriptions row keyed by stripe_customer_id
+  //   2. subscription.metadata.coach_id (set by createCoachCheckoutSession)
+  //   3. Stripe customer.metadata.coach_id
+  const { data: existing } = await admin
+    .from("coach_subscriptions")
+    .select("coach_id")
+    .eq("stripe_customer_id", customerId)
+    .maybeSingle();
+
+  let coachId: string | null = existing?.coach_id ?? null;
+  if (!coachId) {
+    const metaCoachId = (sub.metadata?.coach_id as string | undefined) ?? null;
+    coachId = metaCoachId;
+  }
+  if (!coachId) {
+    console.error("[stripe/webhook] cannot resolve coach_id for customer", customerId);
+    return;
+  }
+
+  const status     = statusFromStripe(sub.status);
+  const item       = sub.items?.data?.[0];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const periodEnd  = (item as any)?.current_period_end ?? (sub as any).current_period_end;
+  const trialEnd   = sub.trial_end ? new Date(sub.trial_end * 1000).toISOString() : null;
+  const cancelledAt = sub.canceled_at ? new Date(sub.canceled_at * 1000).toISOString() : null;
+
+  await admin.from("coach_subscriptions").upsert(
+    {
+      coach_id:                    coachId,
+      stripe_customer_id:          customerId,
+      stripe_subscription_id:      sub.id,
+      plan:                        coachPlan,
+      status,
+      client_limit:                clientLimitForPlan(coachPlan),
+      covers_client_subscriptions: false,
+      trial_ends_at:               trialEnd,
+      current_period_ends_at:      periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
+      cancelled_at:                cancelledAt,
+    },
+    { onConflict: "coach_id" },
+  );
+
+  // Keep coach_profiles.client_limit in lockstep so any UI that reads from
+  // there (pre-subscription) reflects the new authoritative cap.
+  await admin
+    .from("coach_profiles")
+    .update({ client_limit: clientLimitForPlan(coachPlan) })
+    .eq("id", coachId);
 }
 
 // ── Dedupe ──────────────────────────────────────────────────────────────────

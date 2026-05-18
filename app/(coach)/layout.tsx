@@ -1,15 +1,33 @@
 import { notFound, redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import { ThemeProvider } from "@/components/portal/ThemeProvider";
 
 /**
  * /coach/* gate.
  *
- * Per spec: a customer who navigates here gets 404 (not 403) so they can't
- * confirm the route exists. Middleware also enforces this, but we double-check
- * in the layout as defense in depth.
+ * Three layers, in order:
+ *   1. Auth — unauthenticated → /login
+ *   2. Role — anyone who isn't coach/admin gets 404 (anti-enumeration)
+ *   3. Approval + subscription — coaches without an approved coach_profiles
+ *      row or without an active coach_subscriptions row are sent to
+ *      /coach/onboarding. Admins bypass both checks.
+ *
+ * Whitelisted paths that should be reachable WITHOUT an active subscription
+ * (so the coach can pay or read their own status):
+ *   • /coach/onboarding      — plan selection
+ *   • /coach/settings        — profile editing
+ *   • /coach/settings/billing — Stripe checkout / portal
  */
+const SUBSCRIPTION_OPTIONAL_PATHS = [
+  "/coach/onboarding",
+  "/coach/settings",
+  "/coach/settings/billing",
+];
+
 export default async function CoachLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -23,6 +41,28 @@ export default async function CoachLayout({ children }: { children: React.ReactN
 
   if (profile?.role !== "coach" && profile?.role !== "admin") {
     notFound();
+  }
+
+  // Admin bypass — admin can browse /coach/* without any coach setup.
+  if (profile.role !== "admin") {
+    const admin = createAdminClient();
+    const { data: cp } = await admin
+      .from("coach_profiles")
+      .select("application_status")
+      .eq("id", user.id)
+      .maybeSingle();
+    if (!cp || cp.application_status !== "approved") {
+      // Approved-coach hasn't been set up — treat as enumeration attempt.
+      notFound();
+    }
+
+    const sub = await getCoachSubscriptionState(user.id);
+    if (!sub.hasActive) {
+      const hdrs = await headers();
+      const path = hdrs.get("x-invoke-path") ?? hdrs.get("x-pathname") ?? "";
+      const onWhitelist = SUBSCRIPTION_OPTIONAL_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
+      if (!onWhitelist) redirect("/coach/onboarding");
+    }
   }
 
   return (

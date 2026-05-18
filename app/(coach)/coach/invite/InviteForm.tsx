@@ -1,0 +1,64 @@
+"use client";
+
+import { useState } from "react";
+import { sendCoachInvite } from "./actions";
+
+export default function InviteForm() {
+  const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [error, setError]   = useState("");
+
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setStatus("sending");
+    setError("");
+    const form = e.currentTarget;
+    const result = await sendCoachInvite(new FormData(form));
+    if (result.ok) { setStatus("sent"); form.reset(); }
+    else { setError(result.error); setStatus("error"); }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4 max-w-lg">
+      <label className="block">
+        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Client email</span>
+        <input
+          name="email"
+          type="email"
+          required
+          maxLength={254}
+          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2.5 text-sm"
+          placeholder="them@example.com"
+        />
+      </label>
+      <label className="block">
+        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Personal message (optional)</span>
+        <textarea
+          name="personalMessage"
+          rows={4}
+          maxLength={2000}
+          className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2.5 text-sm resize-y"
+          placeholder="Quick note to your client — included in the invitation email."
+        />
+      </label>
+
+      {error && (
+        <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3" role="alert">
+          {error}
+        </p>
+      )}
+      {status === "sent" && (
+        <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3">
+          Invitation sent. It expires in 7 days.
+        </p>
+      )}
+
+      <button
+        type="submit"
+        disabled={status === "sending"}
+        className="px-6 py-3 rounded-xl bg-brand-green text-white font-bold text-sm hover:bg-brand-green/85 disabled:opacity-60"
+      >
+        {status === "sending" ? "Sending…" : "Send invitation"}
+      </button>
+    </form>
+  );
+}

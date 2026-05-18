@@ -59,14 +59,22 @@ To find every placeholder: `grep -rn "\[PLACEHOLDER" app/ components/`. All must
 
 ## Architecture Overview
 
-This is a single Next.js project that serves two distinct experiences:
+This is a single Next.js project that serves **two products under one brand**:
+
+| Brand layer | Make It Compound — the overall brand (coaching practice + content + platform) |
+|---|---|
+| **Product 1** | **Compound** — consumer budgeting app at `/app/*` ($12/mo or $108/yr) |
+| **Product 2** | **Compound for Coaches** — B2B practice-management platform at `/coach/*` ($49/$99/$199/mo) |
+
+Both products live at `makeitcompound.com`. Marketing copy treats them as distinct offerings; pricing and admin treat them as separate revenue streams.
 
 | Zone | Path | Description |
 |---|---|---|
 | Marketing site | `/` | Public pages, blog, resources, booking, `/pricing`, `/signup`, `/login` |
-| Customer app | `/app/*` | Budgeting app — requires active or trialing subscription |
-| Coach view | `/coach/*` | Read-only client views — requires role coach/admin AND active `coach_connections` row |
-| Platform admin | `/admin/*` | User + subscription management — requires role admin AND email match `ADMIN_EMAIL` |
+| Coach marketing | `/for-coaches`, `/coaches/apply` | Public B2B pages for Compound for Coaches |
+| Customer app | `/app/*` | Budgeting app — requires active or trialing consumer subscription |
+| Coach platform | `/coach/*` | B2B coach dashboard — requires role coach/admin AND approved `coach_profiles` AND active `coach_subscriptions` row |
+| Platform admin | `/admin/*` | User + subscription + coach management — requires role admin AND email match `ADMIN_EMAIL` |
 
 The marketing site drives discovery and email capture. Users log in via magic link and land in the `/app/*` budgeting experience. Auth is handled by Supabase. Financial data is pulled via Plaid.
 
@@ -96,24 +104,43 @@ The marketing site drives discovery and email capture. Users log in via magic li
 
 ```
 /                    → Home (Compound app + Make It Compound coaching pitch)
-/pricing             → Pricing page for Compound
-/signup              → Self-serve account creation
+/pricing             → Pricing page for Compound (consumer)
+/signup              → Self-serve account creation (handles ?invite=<token>)
 /login               → Magic-link sign in
 /about               → Story, credentials, who you help
 /blog                → SEO content, financial guides (Sanity CMS)
 /resources           → Free tools, calculators, lead magnets
 /courses             → Links out to Teachable
 /work-with-me        → Coaching packages and what to expect
+/for-coaches         → Marketing page for Compound for Coaches
+/coaches/apply       → Public coach-application form
 /book                → Calendly embed
 /studio              → Sanity Studio (dev only, blocked in prod)
 
-/app                 → App root (requires auth)
+/app                 → Compound app root (requires consumer subscription)
 /app/dashboard       → Main budgeting dashboard
 /app/accounts        → Connected bank accounts
 /app/transactions    → Transaction list and categorization
 /app/budgets         → Budget setup and tracking
 /app/settings        → User settings
+/app/settings/coach  → Connect to / disconnect from a coach
 /app/onboarding      → First-time setup flow
+
+/coach               → Coach dashboard (requires approved coach_profiles + active coach_subscriptions)
+/coach/onboarding    → Plan selection (post-approval, pre-subscription)
+/coach/clients/[id]  → Read-only client view + session-notes side panel
+/coach/clients/[id]/notes → Full session-notes editor (coach-private)
+/coach/invite        → Send and manage client invitations
+/coach/settings      → Coach profile + accepting-clients toggle
+/coach/settings/billing → Stripe checkout + Customer Portal
+
+/admin               → Platform overview (combined consumer + coach metrics)
+/admin/users         → All users
+/admin/coaches       → All coaches + per-coach drill-in
+/admin/applications  → Pending coach applications (approve/reject)
+/admin/feature-flags → Runtime toggles
+/admin/orphaned-items → Plaid Items belonging to cancelled subscriptions
+/admin/audit         → Audit log
 ```
 
 ---
@@ -704,6 +731,7 @@ SANITY_API_TOKEN=
 NEXT_PUBLIC_APP_URL=
 ADMIN_ALERT_EMAIL=
 HEALTH_CHECK_SECRET=                # Random 32+ char token — uptime monitor and CI send this as x-health-token. Generate with: openssl rand -hex 32. Must also be set as a GitHub Actions repository secret of the same name.
+COST_MONITOR_TRIGGER_SECRET=         # Bearer for the daily-cost-monitor edge function. `openssl rand -hex 32`. Set via `supabase secrets set` only — not needed at runtime in Cloudflare Pages.
 ADMIN_EMAIL=                        # Email of the single platform admin. /admin/* is gated by this AND role='admin'.
 
 # Marketing
@@ -718,6 +746,11 @@ NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=  # Set only if loading Stripe.js client-side
 STRIPE_WEBHOOK_SECRET=               # whsec_... — verifies /api/webhooks/stripe
 STRIPE_MONTHLY_PRICE_ID=             # price_... created in Stripe Dashboard
 STRIPE_ANNUAL_PRICE_ID=              # price_... created in Stripe Dashboard
+
+# Compound for Coaches — three B2B coach price IDs (see "Compound for Coaches" section)
+STRIPE_COACH_STARTER_PRICE_ID=       # $49/mo — up to 10 clients
+STRIPE_COACH_GROWTH_PRICE_ID=        # $99/mo — up to 30 clients
+STRIPE_COACH_PRO_PRICE_ID=           # $199/mo — unlimited clients
 
 # Monitoring
 SENTRY_DSN=
@@ -767,6 +800,267 @@ SENTRY_AUTH_TOKEN=
 - [ ] Pricing constants in `app/(main)/_home/pricing-constants.ts` match the Stripe Dashboard products
 - [ ] `STRIPE_MONTHLY_PRICE_ID` and `STRIPE_ANNUAL_PRICE_ID` env vars point to the live Stripe prices that match the displayed dollar amounts
 - [ ] Uptime monitoring configured
+
+---
+
+## Compound for Coaches (B2B platform)
+
+The coach platform is the second product on this codebase. It shares
+infrastructure (auth, Supabase, Stripe, Plaid) with the consumer app but
+runs entirely separate billing, RLS surfaces, and user role logic.
+
+### Subscription tiers + Stripe price IDs
+
+| Plan    | Price/mo | Client cap   | Env var |
+|---------|----------|--------------|---|
+| Starter | $49      | 10 clients   | `STRIPE_COACH_STARTER_PRICE_ID` |
+| Growth  | $99      | 30 clients   | `STRIPE_COACH_GROWTH_PRICE_ID`  |
+| Pro     | $199     | unlimited (100k cap for indexing) | `STRIPE_COACH_PRO_PRICE_ID` |
+
+Coach subscriptions live in **`coach_subscriptions`** — a separate table
+from consumer `subscriptions`. The Stripe webhook handler at
+[app/api/webhooks/stripe/route.ts](app/api/webhooks/stripe/route.ts) classifies
+events via `subscriptionKindForPriceId()` and writes to the correct table.
+
+### Coach application + approval flow
+
+1. Public submits at **`/coaches/apply`** (rate-limited 3/IP/day)
+2. Server creates an auth user via `inviteUserByEmail` if absent + inserts
+   `coach_profiles` row in `application_status='pending'`
+3. Applicant gets confirmation email; admin gets a notice with the form text
+4. Admin reviews at **`/admin/applications`** → approve or reject
+5. On approve: `lib/coach/applications.approveCoachApplication`
+   - flips `coach_profiles.application_status` → `approved`
+   - bumps `profiles.role` to `coach`
+   - generates a `coach_connection_code` (`MIC-XXXXXX` format)
+   - sends welcome email with link to `/coach/onboarding`
+6. Coach lands at `/coach/onboarding`, picks a plan, completes Stripe Checkout
+7. Stripe webhook upserts `coach_subscriptions` row, layout unblocks `/coach/*`
+
+### Client invitation flow
+
+1. Coach at **`/coach/invite`** enters client email + optional message
+2. `lib/coach/invitations.createCoachInvitation` enforces client limit, generates
+   a 32-byte hex token, inserts `client_invitations` row (expires in 7 days)
+3. Email sent to client with `${SITE_URL}/signup?invite=<token>`
+4. `/signup?invite=<token>` validates the token, stores it in an HttpOnly cookie
+5. After magic-link auth, `/auth/callback` consumes the cookie and calls
+   `redeemInvitation`, which creates the active `coach_connections` row
+6. Coach gets notified the client connected
+
+### Session notes (coach-private)
+
+Stored in **`session_notes`** table, encrypted at rest with AES-256-GCM via
+`encryptSessionNote` / `decryptSessionNote` (lib/encryption.ts — same key
+schedule as legacy coaching_notes).
+
+- RLS: SELECT/INSERT/UPDATE/DELETE for the owning coach only; admin SELECT;
+  **NO client policy at all** — a hard privacy boundary
+- Admin-bypass viewers (admin browsing /coach/clients/[id]) do NOT see the
+  notes panel; the page redacts it and `/coach/clients/[id]/notes` 404s
+
+### Client limit enforcement
+
+`lib/coach/limits.enforceClientLimit(coachId)` is the single source of truth.
+Two code paths must call it before adding a new `coach_connections` row:
+
+- `lib/coach/invitations.createCoachInvitation` — pre-flight
+- `lib/coach/invitations.redeemInvitation` — re-checks at redemption time
+  (between issuance and acceptance the coach may have hit the cap)
+
+Server-side ONLY. Never trust client-side counts.
+
+### Coach platform RLS — summary
+
+| Table | Owner read | Owner write | Public/peer read | Admin |
+|---|---|---|---|---|
+| `coach_profiles` | self | self (status/limit columns frozen) | approved + accepting | r/w |
+| `coach_subscriptions` | self (read) | service-role only | — | r |
+| `session_notes` | coach | coach | — | r (no admin write) |
+| `client_invitations` | coach (read) | service-role only | — | r |
+
+### Coach platform routes — gating cheat-sheet
+
+| Route | Auth | Role | coach_profiles approved | coach_subscriptions active |
+|---|---|---|---|---|
+| `/coach/onboarding` | ✓ | coach | ✓ | not required |
+| `/coach/settings` | ✓ | coach | ✓ | not required |
+| `/coach/settings/billing` | ✓ | coach | ✓ | not required |
+| `/coach` and everything else | ✓ | coach | ✓ | required |
+| `/coach/clients/[id]/notes` | ✓ | coach (NOT admin) | ✓ | required |
+
+Admin (`role='admin'` + `email = ADMIN_EMAIL`) bypasses ALL of the above
+*except* the `/coach/clients/[id]/notes` privacy boundary.
+
+### Plaid cost impact of the coach model
+
+Each coach who onboards N clients adds **~N Plaid Items** to the platform's
+monthly Plaid bill — clients connect their own banks; coaches do not bring
+existing Plaid connections. At the default $0.50/Item rate:
+
+| Coaches × avg clients | New Plaid Items | New Plaid spend / mo |
+|---|---|---|
+| 10 × 20  | 200  | $100 |
+| 50 × 25  | 1,250 | $625 |
+| 100 × 30 | 3,000 | $1,500 |
+
+Coach revenue at the same scale (median Growth $99/mo): $990, $4,950, $9,900.
+The platform stays profitable on the coach model as long as each coach's
+contracted price exceeds `avg_clients × PLAID_COST_PER_ITEM`. At the
+default $0.50 rate, Growth's 30-client cap implies $15 of Plaid cost vs $99
+revenue — a comfortable ~85% gross margin. Re-check when the real Plaid
+contract rate is known by setting `PLAID_COST_PER_ITEM`.
+
+### Database tables introduced (migration 0028)
+
+- `coach_profiles` — public-facing coach record, drives apply→approve flow
+- `coach_subscriptions` — B2B billing, parallel to consumer `subscriptions`
+- `session_notes` — encrypted coach-private notes
+- `client_invitations` — coach→client onboarding tokens
+
+Companion helper functions: `coach_active_client_count(uuid)`,
+`coach_has_active_subscription(uuid)`, `expire_stale_client_invitations()`.
+
+---
+
+## Cost Monitoring
+
+The admin dashboard at `/admin` surfaces every cost-relevant metric, and the
+daily `daily-cost-monitor` edge function emails the admin when any threshold
+trips. All numbers below are *estimates* — Stripe, Plaid, and Supabase are
+the authoritative source for billing.
+
+### Per-user cost projections (steady-state)
+
+Assumptions: each paying user has ~1.2 Plaid Items (some link 2 accounts at
+different institutions); Plaid contract rate $0.50/Item/mo; Stripe US standard
+fees of 2.9% + $0.30 per monthly charge; Resend free tier 3,000 sends/mo;
+Supabase Pro $25/mo flat.
+
+| Active paying users | Plaid items | Plaid spend | Stripe fees (mo) | Supabase | Resend | **Cost / user / mo** |
+|---|---|---|---|---|---|---|
+| 100   | 120   | $60      | $35      | $25    | $0     | **$1.20**  |
+| 1,000 | 1,200 | $600     | $348     | $25    | $0     | **$0.97**  |
+| 10,000| 12,000| $6,000   | $3,480   | $599*  | $20**  | **$1.01**  |
+
+\* Supabase Pro caps at 8 GB; 10k users likely needs a Team plan or a
+read-replica. Slot in current pricing when you cross 5k.
+\*\* Resend Pro 50k sends/mo.
+
+### Automated alert thresholds
+
+| Metric | Threshold | Source of truth | Action |
+|---|---|---|---|
+| Plaid Items count | 500 / 1,000 / 2,000 (tripwires) | `plaid_items` where status='active' | Email admin — re-evaluate per-Item contract |
+| Supabase DB size | 500 MB (free-tier breach) | `pg_database_size()` via `db_size_bytes()` RPC | Email admin — confirm Pro plan enabled |
+| Supabase DB size | 7 GB (Pro warning) | same | Email admin — plan retention/archival |
+| Resend monthly sends | 80% of plan limit | `email_send_counters.count` | Email admin — review Resend plan |
+| Plaid Items per user | > 5 active | `users_over_item_threshold()` RPC | Email admin — investigate outlier |
+| Orphaned Plaid Items | ≥ 1 | `detect_plaid_orphans()` RPC | Email admin — review at `/admin/orphaned-items` |
+| Plaid cost share of MRR | ≥ 10% | computed (admin UI only, not alerted) | Margin warning on dashboard |
+
+Each `(metric, threshold, period_month)` tuple fires AT MOST ONCE per month
+via the `cost_alert_history` dedup ledger. Resetting an alert means deleting
+its row.
+
+### Plaid orphan detection schedule
+
+- Runs daily at 13:00 UTC via the `daily-cost-monitor` edge function
+- Detects Plaid Items belonging to users with cancelled subscriptions
+- Inserts unresolved rows into `plaid_orphaned_items` (idempotent per day)
+- **Never auto-revokes** — admin manually confirms revocation at
+  `/admin/orphaned-items`. The button calls the same `revokeAllUserPlaidItems`
+  helper used by hard-delete and the Stripe `subscription.deleted` webhook
+- Resolved rows stay in the table as a historical audit trail
+
+Deployment:
+```bash
+supabase functions deploy daily-cost-monitor --no-verify-jwt
+supabase secrets set COST_MONITOR_TRIGGER_SECRET=$(openssl rand -hex 32)
+# Schedule from the Supabase dashboard: 0 13 * * *
+```
+
+### Feature flag conventions
+
+All runtime toggles live in the `public.feature_flags` table. Read at
+request time via `lib/features.ts` with a 5-minute in-process cache.
+
+```ts
+import { isFeatureEnabled, isFeatureEnabledFor } from "@/lib/features";
+
+// Global on/off
+if (await isFeatureEnabled("recurring_merchant_detection")) { ... }
+
+// Per-user canary
+if (await isFeatureEnabledFor("manual_balance_refresh", userId)) { ... }
+```
+
+Conventions:
+
+- **Key format**: lowercase, snake_case, `[a-z][a-z0-9_]{2,63}` (enforced by
+  the create action). Use the feature noun, not the implementation. Good:
+  `recurring_merchant_detection`. Bad: `enable_new_merchant_thing_v2`.
+- **Fallback**: pass `fallback: true` if removing the flag should preserve
+  the current behaviour (i.e. the flag was an opt-out); default `false` for
+  opt-in features.
+- **Allow-list**: `enabled_for_user_ids` allows a soft launch to specific
+  users before flipping global `enabled = true`. Keep it small (<100 ids)
+  — once the user count grows past that, flip global on instead.
+- **Lifecycle**: when a flag has been globally enabled for ≥ 1 release and
+  is unlikely to be flipped, **delete it** from both code and the table.
+  Stale flags are technical debt.
+- **Add a new flag**: insert the row at `/admin/feature-flags`, then read
+  it from code in the same PR. The migration in `0027` is the canonical
+  place to seed flags that *must exist* at deploy time.
+- **Toggle a flag**: admin only. The change propagates to all server
+  instances within 5 minutes (cache TTL) — never assume it's instant.
+
+### Bundle size baseline
+
+Run `npm run analyze` to regenerate the interactive treemaps (uses webpack
+because @next/bundle-analyzer isn't Turbopack-compatible yet). Reports
+write to `.next/analyze/{client,nodejs,edge}.html`.
+
+Baseline (recorded 2026-05, Next 16.2.6, webpack target):
+
+- **Total client `.next/static/chunks/` size:** ~11 MB raw (~3 MB gzipped)
+- **Largest individual chunks:**
+  - `72d7f31f.*.js` (2.3 MB) — Sanity Studio. Only loaded at `/studio`,
+    which is dev-gated; doesn't affect production-user payload.
+  - `8280.*.js` (1.6 MB) — Sanity Studio shared.
+  - `2841.*.js` (772 KB) — Recharts. Loaded on `/app/analytics` only.
+  - `a4634e51.*.js` (500 KB) — jsPDF + autotable. Loaded on the PDF
+    export path only.
+  - `1660.*.js` (496 KB) — Plaid Link client.
+- **Framework baseline:** 188 KB.
+
+**Target maximum** for any *user-route* first-load JS: **300 KB gzipped**
+(roughly 900 KB raw). Routes currently inside the budget: marketing pages
+(`/`, `/about`, `/pricing`), auth pages, and most `/app/*` pages.
+
+**Routes that exceed the target** (acceptable because lazy-loaded behind
+explicit user action):
+- `/app/analytics` — Recharts
+- `/app/transactions/export` — jsPDF
+- `/studio/*` — Sanity Studio (dev-only)
+
+**Dependencies over 50 KB to keep an eye on:**
+
+| Dep | Size (min) | Used at | Lighter alternative |
+|---|---|---|---|
+| `sanity` + studio | 2.3 MB | `/studio` (dev only) | none — keep gated |
+| `recharts` | 770 KB | `/app/analytics` | `chart.js` (~250 KB) or roll thin SVG charts |
+| `jspdf` + autotable | 500 KB | PDF export | server-side render via Puppeteer in Workers, then download |
+| `react-plaid-link` | 490 KB | `/app/accounts` Link button | none — required by Plaid |
+| `next-sanity` | ~120 KB | blog rendering | none — required |
+| `stripe` | ~100 KB (server) | `/api/webhooks/stripe` | server-only, no client impact |
+| `plaid` (SDK) | ~150 KB (server) | webhook + sync | server-only, no client impact |
+| `papaparse` | ~50 KB | CSV export | hand-rolled `String.split` for narrow needs |
+| `canvas-confetti` | ~60 KB | onboarding celebration | could drop; UX win is small |
+
+When adding a new dependency over 50 KB minified, audit it: does the route
+already exceed the user-route target, or is it lazy-loaded behind an
+explicit user action? If neither, find a lighter alternative.
 
 ---
 

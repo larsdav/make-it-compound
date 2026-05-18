@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { cookies } from "next/headers";
+import { createAdminClient } from "@/lib/supabase/admin";
 import SignupForm from "./SignupForm";
 
 export const metadata: Metadata = {
@@ -7,14 +9,92 @@ export const metadata: Metadata = {
   description: "Create your Make It Compound account — 14-day free trial, no credit card required.",
 };
 
-export default function SignupPage() {
+/** Cookie used to carry the coach-invite token across the magic-link round-trip. */
+const COACH_INVITE_COOKIE = "mic_invite_token";
+
+interface InvitePreview {
+  coachName:      string;
+  invitedEmail:   string;
+  personalMessage: string | null;
+  invalid?:       string;
+}
+
+async function previewInvite(token: string): Promise<InvitePreview | null> {
+  const admin = createAdminClient();
+  const { data: invitation } = await admin
+    .from("client_invitations")
+    .select("coach_id, invited_email, personal_message, status, expires_at")
+    .eq("token", token)
+    .maybeSingle();
+  if (!invitation) return { coachName: "", invitedEmail: "", personalMessage: null, invalid: "Invitation not found." };
+  if (invitation.status !== "pending") return { coachName: "", invitedEmail: "", personalMessage: null, invalid: `Invitation is ${invitation.status}.` };
+  if (new Date(invitation.expires_at).getTime() < Date.now()) {
+    return { coachName: "", invitedEmail: "", personalMessage: null, invalid: "Invitation has expired." };
+  }
+
+  const { data: coachProfile } = await admin
+    .from("coach_profiles")
+    .select("display_name")
+    .eq("id", invitation.coach_id)
+    .maybeSingle();
+
+  return {
+    coachName:       coachProfile?.display_name ?? "Your coach",
+    invitedEmail:    invitation.invited_email,
+    personalMessage: invitation.personal_message,
+  };
+}
+
+export default async function SignupPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ invite?: string }>;
+}) {
+  const { invite } = await searchParams;
+  let invitePreview: InvitePreview | null = null;
+
+  if (invite && /^[a-f0-9]{64}$/i.test(invite)) {
+    invitePreview = await previewInvite(invite);
+
+    // Persist the token in a short-lived HttpOnly cookie so /auth/callback
+    // can redeem it once the user has authenticated. Token format already
+    // validated above so we won't store junk.
+    if (invitePreview && !invitePreview.invalid) {
+      const c = await cookies();
+      c.set(COACH_INVITE_COOKIE, invite, {
+        httpOnly: true,
+        secure:   process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        path:     "/",
+        maxAge:   60 * 60, // 1 hour — should cover the magic-link round-trip
+      });
+    }
+  }
+
   return (
     <div className="w-full max-w-md">
       <div className="bg-white rounded-3xl shadow-sm p-8 lg:p-10">
-        <h1 className="text-2xl font-bold text-brand-black mb-2">Start your free trial</h1>
-        <p className="text-sm text-slate-600 leading-relaxed mb-8">
-          Track your money in one place. 14 days free, then $12/month or $108/year.
+        <h1 className="text-2xl font-bold text-brand-black mb-2">
+          {invitePreview && !invitePreview.invalid ? "Accept your invitation" : "Start your free trial"}
+        </h1>
+        <p className="text-sm text-slate-600 leading-relaxed mb-6">
+          {invitePreview && !invitePreview.invalid
+            ? <>{invitePreview.coachName} invited you to Compound. Set up your free account to connect.</>
+            : <>Track your money in one place. 14 days free, then $12/month or $108/year.</>
+          }
         </p>
+
+        {invitePreview?.invalid && (
+          <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 mb-4">
+            {invitePreview.invalid} You can still sign up — you&apos;ll just need to ask your coach for a new invitation.
+          </p>
+        )}
+
+        {invitePreview && !invitePreview.invalid && invitePreview.personalMessage && (
+          <blockquote className="mb-4 px-4 py-3 border-l-4 border-brand-gold bg-brand-cream rounded-r-xl text-sm text-slate-700 italic">
+            “{invitePreview.personalMessage}”
+          </blockquote>
+        )}
 
         <SignupForm />
 

@@ -98,7 +98,24 @@ export type AuditAction =
   | "admin.feature_flag.toggle"
   | "admin.feature_flag.delete"
   | "admin.plaid_orphan.resolve"
-  | "cost_alert.fired";
+  | "cost_alert.fired"
+  // Compound for Coaches
+  | "coach.application_submitted"
+  | "coach.application_approved"
+  | "coach.application_rejected"
+  | "coach.invitation_sent"
+  | "coach.invitation_resent"
+  | "coach.invitation_accepted"
+  | "coach.invitation_rejected"
+  | "coach.session_note.created"
+  | "coach.session_note.updated"
+  | "coach.session_note.deleted"
+  | "coach.subscription.checkout_started"
+  | "coach.subscription.activated"
+  | "coach.subscription.cancelled"
+  | "coach.accepting_clients_toggled"
+  | "ADMIN_coach.suspend"
+  | "ADMIN_coach.client_limit_overridden";
 
 export type ResourceType =
   | "account"
@@ -118,7 +135,11 @@ export type ResourceType =
   | "coach_connection"
   | "feature_flag"
   | "plaid_orphaned_item"
-  | "cost_alert";
+  | "cost_alert"
+  | "coach_application"
+  | "coach_invitation"
+  | "session_note"
+  | "coach_subscription";
 
 export interface AuditEntry {
   userId: string | null;

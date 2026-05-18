@@ -115,6 +115,12 @@ const optionalSchema = z.object({
   STRIPE_MONTHLY_PRICE_ID:            z.string().startsWith("price_").optional(),
   STRIPE_ANNUAL_PRICE_ID:             z.string().startsWith("price_").optional(),
 
+  // Compound for Coaches — coach platform plans. Required when running the
+  // /coach/* surfaces; optional so dev/CI runs without them don't fail.
+  STRIPE_COACH_STARTER_PRICE_ID:      z.string().startsWith("price_").optional(),
+  STRIPE_COACH_GROWTH_PRICE_ID:       z.string().startsWith("price_").optional(),
+  STRIPE_COACH_PRO_PRICE_ID:          z.string().startsWith("price_").optional(),
+
   // Health-check shared secret. Sent as `x-health-token` by the uptime
   // monitor and CI smoke test; requests without a matching value get 404
   // (not 401/403) so probes can't even confirm the endpoint exists.

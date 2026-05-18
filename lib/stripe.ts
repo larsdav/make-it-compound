@@ -40,6 +40,22 @@ export function planForPriceId(priceId: string | null | undefined): Subscription
 }
 
 /**
+ * Classify a Stripe price id into "consumer" (Compound app) or "coach"
+ * (Compound for Coaches). The Stripe webhook handler branches on this to
+ * write the right table (subscriptions vs coach_subscriptions).
+ */
+export type SubscriptionKind = "consumer" | "coach" | "unknown";
+export function subscriptionKindForPriceId(priceId: string | null | undefined): SubscriptionKind {
+  if (!priceId) return "unknown";
+  if (priceId === process.env.STRIPE_MONTHLY_PRICE_ID)        return "consumer";
+  if (priceId === process.env.STRIPE_ANNUAL_PRICE_ID)         return "consumer";
+  if (priceId === process.env.STRIPE_COACH_STARTER_PRICE_ID)  return "coach";
+  if (priceId === process.env.STRIPE_COACH_GROWTH_PRICE_ID)   return "coach";
+  if (priceId === process.env.STRIPE_COACH_PRO_PRICE_ID)      return "coach";
+  return "unknown";
+}
+
+/**
  * Wrap Stripe's webhook signature verification with consistent error handling.
  * Returns the parsed event or throws — the route handler catches and 400s.
  */

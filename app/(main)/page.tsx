@@ -84,10 +84,10 @@ function HeroSection() {
             </p>
             <div className="flex flex-col sm:flex-row gap-3">
               <Button href="/signup" variant="primary" size="lg">
-                Start Free Trial
+                Try Compound Free
               </Button>
-              <Button href="#how-it-works" variant="ghost" size="lg" className="!text-white !border-white/30 hover:!bg-white/10">
-                See How It Works
+              <Button href="/book" variant="ghost" size="lg" className="!text-white !border-white/30 hover:!bg-white/10">
+                Book a Call
               </Button>
             </div>
           </div>

@@ -1,0 +1,126 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { getCoachSubscriptionState, COACH_PLAN_DISPLAY } from "@/lib/coach/billing";
+import { updateCoachProfile, toggleAcceptingClients } from "./actions";
+
+export const metadata: Metadata = {
+  title: "Coach · settings",
+  robots: { index: false, follow: false },
+};
+
+export const dynamic = "force-dynamic";
+
+export default async function CoachSettingsPage() {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+
+  const admin = createAdminClient();
+  const [{ data: profile }, sub] = await Promise.all([
+    admin.from("coach_profiles")
+      .select("display_name, bio, website, specialties, is_accepting_clients, connection_code, client_limit")
+      .eq("id", user.id)
+      .maybeSingle(),
+    getCoachSubscriptionState(user.id),
+  ]);
+
+  return (
+    <div className="max-w-3xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
+      <header className="mb-8">
+        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Coach</p>
+        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Settings</h1>
+      </header>
+
+      {/* Profile */}
+      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Profile</h2>
+        <form action={updateCoachProfile} className="space-y-4">
+          <Field label="Display name" name="displayName" defaultValue={profile?.display_name ?? ""} required />
+          <Field label="Website"      name="website"     defaultValue={profile?.website ?? ""} />
+          <Field
+            label="Specialties (comma separated)"
+            name="specialties"
+            defaultValue={(profile?.specialties ?? []).join(", ")}
+          />
+          <label className="block">
+            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Bio</span>
+            <textarea
+              name="bio"
+              rows={5}
+              defaultValue={profile?.bio ?? ""}
+              maxLength={4000}
+              className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2.5 text-sm"
+            />
+          </label>
+          <div className="text-right">
+            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-green text-white font-semibold text-sm hover:bg-brand-green/85">
+              Save profile
+            </button>
+          </div>
+        </form>
+      </section>
+
+      {/* Connection code */}
+      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Your coach code</h2>
+        <p className="text-xs text-slate-500 mb-3">Clients enter this code in their settings to connect with you.</p>
+        <code className="block px-3 py-2 bg-stone-100 dark:bg-gray-800 rounded font-mono text-brand-green text-base">
+          {profile?.connection_code ?? "—"}
+        </code>
+      </section>
+
+      {/* Accepting toggle */}
+      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Accepting new clients?</h2>
+        <p className="text-xs text-slate-500 mb-3">When off, your coach code stops accepting new connections.</p>
+        <form action={toggleAcceptingClients}>
+          <input type="hidden" name="accepting" value={String(!(profile?.is_accepting_clients ?? false))} />
+          <button
+            type="submit"
+            className={`px-4 py-2 rounded-lg font-semibold text-sm ${
+              profile?.is_accepting_clients
+                ? "bg-rose-600 text-white hover:bg-rose-700"
+                : "bg-brand-green text-white hover:bg-brand-green/85"
+            }`}
+          >
+            {profile?.is_accepting_clients ? "Stop accepting new clients" : "Resume accepting clients"}
+          </button>
+        </form>
+      </section>
+
+      {/* Subscription */}
+      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Subscription &amp; billing</h2>
+        {sub.hasActive && sub.plan ? (
+          <p className="text-sm text-slate-600 mb-3">
+            On the <strong>{COACH_PLAN_DISPLAY[sub.plan].name}</strong> plan ({COACH_PLAN_DISPLAY[sub.plan].clients}).{" "}
+            Status: <span className="font-mono">{sub.status}</span>.
+          </p>
+        ) : (
+          <p className="text-sm text-slate-600 mb-3">No active coach plan.</p>
+        )}
+        <Link href="/coach/settings/billing" className="inline-block text-sm font-semibold text-brand-green underline">
+          Manage billing →
+        </Link>
+      </section>
+    </div>
+  );
+}
+
+function Field(props: { label: string; name: string; defaultValue?: string; required?: boolean }) {
+  return (
+    <label className="block">
+      <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">{props.label}</span>
+      <input
+        name={props.name}
+        type="text"
+        defaultValue={props.defaultValue}
+        required={props.required}
+        className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2.5 text-sm"
+      />
+    </label>
+  );
+}

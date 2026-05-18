@@ -1,7 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
-import { writeAuditLog } from "@/lib/audit";
+import { writeAuditLog, auditAction } from "@/lib/audit";
 import { ensureSubscription } from "@/lib/subscription";
+import { redeemInvitation } from "@/lib/coach/invitations";
+
+const COACH_INVITE_COOKIE = "mic_invite_token";
 
 /**
  * Supabase OTP / magic-link callback.
@@ -41,6 +45,30 @@ export async function GET(request: NextRequest) {
       // the user through; middleware will handle the missing-row case.
       console.error(
         "[auth/callback] ensureSubscription failed:",
+        err instanceof Error ? err.message : err,
+      );
+    }
+
+    // Coach invitation redemption — if this user signed up via /signup?invite=
+    // the page stored the token in an HttpOnly cookie. Consume it now so the
+    // coach_connections row is created before the user lands on /app.
+    try {
+      const cookieStore = await cookies();
+      const inviteToken = cookieStore.get(COACH_INVITE_COOKIE)?.value;
+      if (inviteToken) {
+        cookieStore.set(COACH_INVITE_COOKIE, "", { path: "/", maxAge: 0 });
+        const result = await redeemInvitation(inviteToken, user.id);
+        void auditAction({
+          userId:       user.id,
+          action:       result.ok ? "coach.invitation_accepted" : "coach.invitation_rejected",
+          resourceType: "coach_invitation",
+          success:      result.ok,
+          metadata:     { reason: result.reason },
+        });
+      }
+    } catch (err) {
+      console.error(
+        "[auth/callback] coach invite redemption failed:",
         err instanceof Error ? err.message : err,
       );
     }

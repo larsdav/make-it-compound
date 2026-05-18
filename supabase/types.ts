@@ -368,6 +368,116 @@ export type PlaidItemUpdate = Partial<Omit<PlaidItem, "id" | "user_id" | "create
 export type ProfileUpdate = Partial<Omit<Profile, "id" | "created_at">>;
 export type InviteUpdate = Partial<Omit<Invite, "id" | "created_at">>;
 
+// ── Compound for Coaches (migration 0028) ───────────────────────────────────
+
+export type CoachApplicationStatus = "pending" | "approved" | "rejected" | "withdrawn";
+export type CoachSubscriptionPlan  = "starter" | "growth" | "pro";
+export type ClientInvitationStatus = "pending" | "accepted" | "expired" | "revoked";
+
+export type CoachProfile = {
+  id:                    string;
+  display_name:          string;
+  bio:                   string | null;
+  specialties:           string[];
+  website:               string | null;
+  connection_code:       string | null;
+  application_status:    CoachApplicationStatus;
+  application_data:      Json | null;
+  approved_at:           string | null;
+  approved_by:           string | null;
+  rejected_at:           string | null;
+  rejection_reason:      string | null;
+  is_accepting_clients:  boolean;
+  client_limit:          number;
+  created_at:            string;
+  updated_at:            string;
+};
+
+export type CoachProfileInsert = {
+  id:                    string;
+  display_name:          string;
+  bio?:                  string | null;
+  specialties?:          string[];
+  website?:              string | null;
+  connection_code?:      string | null;
+  application_status?:   CoachApplicationStatus;
+  application_data?:     Json | null;
+  approved_at?:          string | null;
+  approved_by?:          string | null;
+  rejected_at?:          string | null;
+  rejection_reason?:     string | null;
+  is_accepting_clients?: boolean;
+  client_limit?:         number;
+};
+
+export type CoachProfileUpdate = Partial<Omit<CoachProfile, "id" | "created_at">>;
+
+export type CoachSubscription = {
+  id:                          string;
+  coach_id:                    string;
+  stripe_customer_id:          string | null;
+  stripe_subscription_id:      string | null;
+  plan:                        CoachSubscriptionPlan;
+  status:                      SubscriptionStatus;
+  client_limit:                number;
+  covers_client_subscriptions: boolean;
+  trial_ends_at:               string | null;
+  current_period_ends_at:      string | null;
+  cancelled_at:                string | null;
+  created_at:                  string;
+  updated_at:                  string;
+};
+
+export type CoachSubscriptionInsert = Omit<CoachSubscription, "id" | "created_at" | "updated_at"> & {
+  id?:         string;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type CoachSubscriptionUpdate = Partial<Omit<CoachSubscription, "id" | "coach_id" | "created_at">>;
+
+export type SessionNote = {
+  id:           string;
+  coach_id:     string;
+  client_id:    string;
+  note:         string;             // ciphertext at rest
+  session_date: string;
+  created_at:   string;
+  updated_at:   string;
+};
+
+export type SessionNoteInsert = Omit<SessionNote, "id" | "created_at" | "updated_at"> & {
+  id?:         string;
+  created_at?: string;
+  updated_at?: string;
+};
+
+export type SessionNoteUpdate = Partial<Pick<SessionNote, "note" | "session_date">>;
+
+export type ClientInvitation = {
+  id:                   string;
+  coach_id:             string;
+  invited_email:        string;
+  personal_message:     string | null;
+  status:               ClientInvitationStatus;
+  token:                string;
+  expires_at:           string;
+  accepted_at:          string | null;
+  accepted_by_user_id:  string | null;
+  created_at:           string;
+};
+
+export type ClientInvitationInsert = Omit<ClientInvitation, "id" | "created_at" | "accepted_at" | "accepted_by_user_id"> & {
+  id?:                  string;
+  created_at?:          string;
+  accepted_at?:         string | null;
+  accepted_by_user_id?: string | null;
+};
+
+export type ClientInvitationUpdate = Partial<Pick<ClientInvitation,
+  "status" | "accepted_at" | "accepted_by_user_id" | "token" | "expires_at" | "personal_message"
+>>;
+
 // ── Cost monitoring & feature flags (migration 0027) ────────────────────────
 
 export type FeatureFlag = {
@@ -471,6 +581,18 @@ export type Database = {
         Args: Record<string, never>;
         Returns: number;
       };
+      coach_active_client_count: {
+        Args: { p_coach_id: string };
+        Returns: number;
+      };
+      coach_has_active_subscription: {
+        Args: { p_coach_id: string };
+        Returns: boolean;
+      };
+      expire_stale_client_invitations: {
+        Args: Record<string, never>;
+        Returns: number;
+      };
     };
     Tables: {
       profiles: { Row: Profile; Insert: ProfileInsert; Update: ProfileUpdate } & R;
@@ -558,6 +680,26 @@ export type Database = {
         Insert: Partial<EmailSendCounter> & { period_month: string };
         Update: Partial<Omit<EmailSendCounter, "period_month">>;
       } & R;
+      coach_profiles: {
+        Row: CoachProfile;
+        Insert: CoachProfileInsert;
+        Update: CoachProfileUpdate;
+      } & R;
+      coach_subscriptions: {
+        Row: CoachSubscription;
+        Insert: CoachSubscriptionInsert;
+        Update: CoachSubscriptionUpdate;
+      } & R;
+      session_notes: {
+        Row: SessionNote;
+        Insert: SessionNoteInsert;
+        Update: SessionNoteUpdate;
+      } & R;
+      client_invitations: {
+        Row: ClientInvitation;
+        Insert: ClientInvitationInsert;
+        Update: ClientInvitationUpdate;
+      } & R;
     };
     Enums: {
       user_role: UserRole;
@@ -576,7 +718,10 @@ export type Database = {
       data_export_status: DataExportStatus;
       subscription_plan:       SubscriptionPlan;
       subscription_status:     SubscriptionStatus;
-      coach_connection_status: CoachConnectionStatus;
+      coach_connection_status:   CoachConnectionStatus;
+      coach_application_status:  CoachApplicationStatus;
+      coach_subscription_plan:   CoachSubscriptionPlan;
+      client_invitation_status:  ClientInvitationStatus;
     };
   };
 }

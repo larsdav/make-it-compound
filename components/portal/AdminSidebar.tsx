@@ -22,10 +22,13 @@ const NAV = [
 // Secondary admin pages — accessible from the platform overview's quick
 // links, kept in the sidebar so the admin can reach them while reviewing.
 const SECONDARY_NAV = [
-  { label: "All users",      href: "/admin/users" },
-  { label: "Subscriptions",  href: "/admin/subscriptions" },
-  { label: "Invites",        href: "/admin/invites" },
-  { label: "Audit log",      href: "/admin/audit" },
+  { label: "All users",        href: "/admin/users" },
+  { label: "Subscriptions",    href: "/admin/subscriptions" },
+  { label: "Invites",          href: "/admin/invites" },
+  { label: "Audit log",        href: "/admin/audit" },
+  { label: "Feature flags",    href: "/admin/feature-flags" },
+  { label: "Orphaned items",   href: "/admin/orphaned-items" },
+  { label: "Coach applications", href: "/admin/applications" },
 ];
 
 interface NavContentProps {

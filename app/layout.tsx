@@ -46,12 +46,17 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${inter.variable} h-full`} suppressHydrationWarning>
       <head>
-        {/* Prevent dark mode flash — runs before paint */}
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem('mic-theme');var d=t||(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');if(d==='dark')document.documentElement.classList.add('dark');}catch(e){}})();`,
-          }}
-        />
+        {/*
+         * Pre-paint theme switch — set the html.dark class before first paint
+         * to avoid a light→dark flash. In Next 16 the React reconciler warns
+         * if you render a raw <script> tag inside a component, because it
+         * never executes the inner code on client re-render. next/script with
+         * strategy="beforeInteractive" produces the same pre-hydration effect
+         * without the warning: Next inlines this into the HTML at SSR time.
+         */}
+        <Script id="mic-theme-bootstrap" strategy="beforeInteractive">
+          {`(function(){try{var t=localStorage.getItem('mic-theme');var d=t||(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');if(d==='dark')document.documentElement.classList.add('dark');}catch(e){}})();`}
+        </Script>
       </head>
       <body className="min-h-full flex flex-col antialiased bg-brand-cream dark:bg-gray-950 text-brand-black dark:text-white">
         {children}

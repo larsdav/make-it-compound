@@ -27,7 +27,14 @@
       "Bash(node -e ' *)",
       "Bash(rm c:/make-it-compound/app/\\\\\\(admin\\\\\\)/admin/clients/\\\\[id\\\\]/ClientEditPanel.tsx c:/make-it-compound/app/\\\\\\(admin\\\\\\)/admin/clients/\\\\[id\\\\]/CoachingNotesEditor.tsx c:/make-it-compound/app/\\\\\\(admin\\\\\\)/admin/clients/ClientsTable.tsx 2>&1 && echo cleaned)",
       "Bash(ANALYZE=true npx next build)",
-      "Bash(ANALYZE=true npx next build --webpack)"
+      "Bash(ANALYZE=true npx next build --webpack)",
+      "Bash(xargs du -ch)",
+      "Bash(ls app/coach)",
+      "Bash(ls app/\\\\\\(admin\\\\\\)/admin)",
+      "Bash(ls app/api)",
+      "Bash(ls lib/coach)",
+      "Bash(cat app/\\\\\\(auth\\\\\\)/auth/callback/route.ts)",
+      "Bash(find app *)"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]"

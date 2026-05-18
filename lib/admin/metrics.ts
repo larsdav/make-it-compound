@@ -20,6 +20,8 @@
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { PRICE_MONTHLY_USD, PRICE_ANNUAL_USD } from "@/app/(main)/_home/pricing-constants";
+import { COACH_PLAN_DISPLAY } from "@/lib/coach/billing";
+import type { CoachSubscriptionPlan } from "@/supabase/types";
 
 // ── Constants ───────────────────────────────────────────────────────────────
 
@@ -84,6 +86,12 @@ export interface CostMetrics {
   usersOverItemThreshold: { userId: string; items: number }[];
   // Orphans
   unresolvedOrphanedItems: number;
+  // Compound for Coaches
+  coachesApproved:         number;
+  coachesAtClientLimit:    number;
+  pendingCoachApplications: number;
+  coachMrrUsd:             number;
+  combinedMrrUsd:          number;
 }
 
 /**
@@ -103,6 +111,9 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
     { data: dbSizeRpc },
     { data: outliers },
     { count: orphans },
+    { count: coachesApproved },
+    { count: pendingCoachApplications },
+    { data: coachSubs },
   ] = await Promise.all([
     admin.from("plaid_items").select("id", { count: "exact", head: true }).eq("status", "active"),
     admin.from("plaid_items").select("id", { count: "exact", head: true }).eq("status", "needs_reauth"),
@@ -112,7 +123,32 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
     admin.rpc("db_size_bytes"),
     admin.rpc("users_over_item_threshold", { p_threshold: ITEMS_PER_USER_ALERT_THRESHOLD }),
     admin.from("plaid_orphaned_items").select("id", { count: "exact", head: true }).is("resolved_at", null),
+    admin.from("coach_profiles").select("id", { count: "exact", head: true }).eq("application_status", "approved"),
+    admin.from("coach_profiles").select("id", { count: "exact", head: true }).eq("application_status", "pending"),
+    admin.from("coach_subscriptions").select("plan, status, client_limit, coach_id").in("status", ["active", "trialing"]),
   ]);
+
+  // ── Coach MRR + at-limit count ───────────────────────────────────────────
+  let coachMrrUsd = 0;
+  const coachIdsAtLimit: string[] = [];
+  for (const cs of coachSubs ?? []) {
+    coachMrrUsd += COACH_PLAN_DISPLAY[cs.plan as CoachSubscriptionPlan].priceUsd;
+  }
+  // Resolve at-limit coaches with a single roll-up query — cheaper than N+1.
+  if (coachSubs && coachSubs.length > 0) {
+    const coachIds = coachSubs.map((c) => c.coach_id);
+    const { data: counts } = await admin
+      .from("coach_connections")
+      .select("coach_id")
+      .in("coach_id", coachIds)
+      .eq("status", "active");
+    const byCoach = new Map<string, number>();
+    for (const row of counts ?? []) byCoach.set(row.coach_id, (byCoach.get(row.coach_id) ?? 0) + 1);
+    for (const cs of coachSubs) {
+      const active = byCoach.get(cs.coach_id) ?? 0;
+      if (active >= cs.client_limit) coachIdsAtLimit.push(cs.coach_id);
+    }
+  }
 
   const activeMonthly = (activeSubs ?? []).filter((s) => s.plan === "monthly").length;
   const activeAnnual  = (activeSubs ?? []).filter((s) => s.plan === "annual").length;
@@ -161,6 +197,11 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
       items:  Number(row.items_count),
     })),
     unresolvedOrphanedItems: orphans ?? 0,
+    coachesApproved:          coachesApproved ?? 0,
+    coachesAtClientLimit:     coachIdsAtLimit.length,
+    pendingCoachApplications: pendingCoachApplications ?? 0,
+    coachMrrUsd,
+    combinedMrrUsd:           mrrUsd + coachMrrUsd,
   };
 }
 

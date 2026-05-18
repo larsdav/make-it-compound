@@ -10,11 +10,10 @@ export const SITE_TAGLINE = "Turning everyday dollars into lasting wealth.";
 // pages. "How It Works" anchors to the home-page section; "Pricing" goes to
 // the dedicated page.
 export const NAV_LINKS = [
-  { label: "How It Works", href: "/#how-it-works" },
-  { label: "Pricing",      href: "/pricing" },
-  { label: "Coaching",     href: "/work-with-me" },
-  { label: "Blog",         href: "/blog" },
-  { label: "About",        href: "/about" },
+  { label: "Pricing",  href: "/pricing" },
+  { label: "Coaching", href: "/work-with-me" },
+  { label: "Blog",     href: "/blog" },
+  { label: "About",    href: "/about" },
 ];
 
 export const FOOTER_RESOURCE_LINKS = [

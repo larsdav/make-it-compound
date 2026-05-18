@@ -66,29 +66,31 @@ export default async function FeatureFlagsPage() {
                 </td>
                 <td className="px-6 py-4 text-slate-500 text-xs">{formatDateTime(f.updated_at)}</td>
                 <td className="px-6 py-4 text-right">
-                  <form action={toggleFeatureFlag} className="inline-flex items-center gap-3">
-                    <input type="hidden" name="key" value={f.key} />
-                    <input type="hidden" name="enabled" value={String(!f.enabled)} />
+                  <div className="inline-flex items-center gap-3">
                     <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${f.enabled ? "bg-emerald-100 text-emerald-700" : "bg-stone-200 text-slate-600 dark:bg-gray-800 dark:text-slate-400"}`}>
                       {f.enabled ? "ON" : "OFF"}
                     </span>
-                    <button
-                      type="submit"
-                      className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-brand-black text-white hover:bg-brand-black/85"
-                    >
-                      {f.enabled ? "Disable" : "Enable"}
-                    </button>
+                    <form action={toggleFeatureFlag} className="inline">
+                      <input type="hidden" name="key" value={f.key} />
+                      <input type="hidden" name="enabled" value={String(!f.enabled)} />
+                      <button
+                        type="submit"
+                        className="text-xs font-semibold px-3 py-1.5 rounded-lg bg-brand-black text-white hover:bg-brand-black/85"
+                      >
+                        {f.enabled ? "Disable" : "Enable"}
+                      </button>
+                    </form>
                     <form action={deleteFeatureFlag} className="inline">
                       <input type="hidden" name="key" value={f.key} />
                       <button
                         type="submit"
-                        className="text-xs text-slate-400 hover:text-rose-600 ml-2"
+                        className="text-xs text-slate-400 hover:text-rose-600"
                         title="Delete flag"
                       >
                         ✕
                       </button>
                     </form>
-                  </form>
+                  </div>
                 </td>
               </tr>
             ))}

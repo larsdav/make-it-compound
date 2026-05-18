@@ -88,3 +88,9 @@ export const decryptAccountMask = (v: string) => decrypt(v, "account_mask");
 
 export const encryptNote = (v: string) => encrypt(v, "coaching_notes");
 export const decryptNote = (v: string) => decrypt(v, "coaching_notes");
+
+// Compound for Coaches — session notes (coach-private journal entries).
+// Same crypto + domain as the legacy admin coaching_notes so we share key
+// schedule. Distinct export name keeps call sites self-documenting.
+export const encryptSessionNote = (v: string) => encrypt(v, "coaching_notes");
+export const decryptSessionNote = (v: string) => decrypt(v, "coaching_notes");

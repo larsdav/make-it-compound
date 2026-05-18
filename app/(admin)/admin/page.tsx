@@ -154,9 +154,28 @@ export default async function AdminOverviewPage() {
         </div>
       </section>
 
+      {/* Compound for Coaches */}
+      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-10">
+        <div className="flex items-baseline justify-between mb-4">
+          <h2 className="text-sm font-bold text-brand-black dark:text-white">Compound for Coaches</h2>
+          {metrics.pendingCoachApplications > 0 && (
+            <Link href="/admin/applications" className="text-xs font-semibold text-rose-700 underline">
+              {metrics.pendingCoachApplications} pending →
+            </Link>
+          )}
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <Stat label="Approved coaches"  value={String(metrics.coachesApproved)} />
+          <Stat label="Coaches at limit"   value={String(metrics.coachesAtClientLimit)} tone={metrics.coachesAtClientLimit > 0 ? "warn" : undefined} sub={metrics.coachesAtClientLimit > 0 ? "upgrade opportunity" : undefined} />
+          <Stat label="Coach MRR"          value={formatUsd(metrics.coachMrrUsd)} />
+          <Stat label="Combined MRR"        value={formatUsd(metrics.combinedMrrUsd)} sub={`${formatUsd(metrics.mrrUsd)} consumer · ${formatUsd(metrics.coachMrrUsd)} coach`} />
+        </div>
+      </section>
+
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-10">
-        <QuickLink href="/admin/clients"        label="My clients"      description="Customers connected via your coach code" />
+        <QuickLink href="/admin/clients"        label="My clients"       description="Customers connected via your coach code" />
         <QuickLink href="/admin/coaches"        label="Coaches"          description="All coaches on the platform" />
+        <QuickLink href="/admin/applications"   label="Applications"     description="Pending coach applications" />
         <QuickLink href="/admin/feature-flags"  label="Feature flags"    description="Toggle features without redeploying" />
       </div>
 
