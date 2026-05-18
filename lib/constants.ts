@@ -9,11 +9,15 @@ export const SITE_TAGLINE = "Turning everyday dollars into lasting wealth.";
 // Top nav. Order goes app-first (Compound is the product) then brand/content
 // pages. "How It Works" anchors to the home-page section; "Pricing" goes to
 // the dedicated page.
+// "Coaching" → /work-with-me is consumer-facing ("get a coach to help me").
+// "For Coaches" → /for-coaches is B2B ("become a coach on the platform").
+// Kept apart in the order so the two distinct audiences read clearly.
 export const NAV_LINKS = [
-  { label: "Pricing",  href: "/pricing" },
-  { label: "Coaching", href: "/work-with-me" },
-  { label: "Blog",     href: "/blog" },
-  { label: "About",    href: "/about" },
+  { label: "Pricing",     href: "/pricing" },
+  { label: "Coaching",    href: "/work-with-me" },
+  { label: "Blog",        href: "/blog" },
+  { label: "About",       href: "/about" },
+  { label: "For Coaches", href: "/for-coaches" },
 ];
 
 export const FOOTER_RESOURCE_LINKS = [

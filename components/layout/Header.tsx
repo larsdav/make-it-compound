@@ -85,19 +85,6 @@ export default function Header() {
 
             {/* CTA + hamburger */}
             <div className="flex items-center gap-3">
-              {/* "Compound" sign-in button — branded but lightweight. A small
-                  pill, single line, semibold (not bold). The gold dot anchors
-                  it as the app entry; the muted "budget app" suffix calls
-                  out what Compound is without dominating the header. */}
-              <Link
-                href="/login"
-                aria-label="Sign in to Compound — the budget app"
-                className="hidden lg:inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-brand-black/95 hover:bg-brand-green text-white text-sm transition-colors"
-              >
-                <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-brand-gold" />
-                <span className="font-semibold tracking-tight">Compound</span>
-                <span className="text-white/60 text-xs">· budget app</span>
-              </Link>
               <div className="hidden lg:block">
                 <Button href="/signup" variant="primary" size="sm">
                   Try Compound Free
@@ -165,24 +152,6 @@ export default function Header() {
               >
                 Book a Call
               </Button>
-              <Link
-                href="/login"
-                onClick={() => setMobileOpen(false)}
-                className="flex items-center justify-center gap-2.5 w-full px-4 py-2.5 rounded-xl bg-brand-black text-white hover:bg-brand-green transition-colors"
-                aria-label="Sign in to Compound — the budget app"
-              >
-                <span aria-hidden="true" className="w-7 h-7 rounded-lg bg-brand-gold text-brand-black flex items-center justify-center font-bold text-sm">
-                  C
-                </span>
-                <span className="flex flex-col leading-tight items-start">
-                  <span className="text-[9px] font-bold text-brand-gold uppercase tracking-[0.15em]">
-                    Budget App
-                  </span>
-                  <span className="text-sm font-bold tracking-tight">
-                    Open Compound
-                  </span>
-                </span>
-              </Link>
             </div>
           </div>
         )}
