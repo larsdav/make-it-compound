@@ -368,6 +368,63 @@ export type PlaidItemUpdate = Partial<Omit<PlaidItem, "id" | "user_id" | "create
 export type ProfileUpdate = Partial<Omit<Profile, "id" | "created_at">>;
 export type InviteUpdate = Partial<Omit<Invite, "id" | "created_at">>;
 
+// ── Cost monitoring & feature flags (migration 0027) ────────────────────────
+
+export type FeatureFlag = {
+  key:                  string;
+  enabled:              boolean;
+  description:          string | null;
+  enabled_for_user_ids: string[];
+  created_at:           string;
+  updated_at:           string;
+};
+
+export type FeatureFlagInsert = {
+  key:                  string;
+  enabled?:             boolean;
+  description?:         string | null;
+  enabled_for_user_ids?: string[];
+  created_at?:          string;
+  updated_at?:          string;
+};
+
+export type FeatureFlagUpdate = Partial<Omit<FeatureFlag, "key" | "created_at">>;
+
+export type PlaidOrphanedItem = {
+  id:                  string;
+  plaid_item_id:       string;
+  user_id:             string;
+  detected_at:         string;
+  subscription_status: SubscriptionStatus | null;
+  resolved_at:         string | null;
+  resolution:          string | null;
+};
+
+export type PlaidOrphanedItemInsert = Omit<PlaidOrphanedItem, "id" | "detected_at"> & {
+  id?:           string;
+  detected_at?:  string;
+};
+
+export type CostAlertHistory = {
+  id:           string;
+  metric:       string;
+  threshold:    number;
+  observed:     number;
+  period_month: string;
+  fired_at:     string;
+};
+
+export type CostAlertHistoryInsert = Omit<CostAlertHistory, "id" | "fired_at"> & {
+  id?:         string;
+  fired_at?:   string;
+};
+
+export type EmailSendCounter = {
+  period_month: string;
+  count:        number;
+  updated_at:   string;
+};
+
 // ── Database helper type (mirrors Supabase CLI output shape) ─────────────────
 // Each table entry includes Relationships: [] as required by the Supabase
 // client's GenericTable constraint.
@@ -397,6 +454,22 @@ export type Database = {
       claim_next_data_export: {
         Args: Record<string, never>;
         Returns: DataExport | null;
+      };
+      bump_email_send_counter: {
+        Args: { p_month: string; p_n?: number };
+        Returns: void;
+      };
+      detect_plaid_orphans: {
+        Args: Record<string, never>;
+        Returns: { plaid_item_id: string; user_id: string; subscription_status: SubscriptionStatus }[];
+      };
+      users_over_item_threshold: {
+        Args: { p_threshold?: number };
+        Returns: { user_id: string; items_count: number }[];
+      };
+      db_size_bytes: {
+        Args: Record<string, never>;
+        Returns: number;
       };
     };
     Tables: {
@@ -464,6 +537,26 @@ export type Database = {
         Row: CoachAccessLog;
         Insert: CoachAccessLogInsert;
         Update: Record<string, never>; // append-only
+      } & R;
+      feature_flags: {
+        Row: FeatureFlag;
+        Insert: FeatureFlagInsert;
+        Update: FeatureFlagUpdate;
+      } & R;
+      plaid_orphaned_items: {
+        Row: PlaidOrphanedItem;
+        Insert: PlaidOrphanedItemInsert;
+        Update: Partial<Omit<PlaidOrphanedItem, "id" | "plaid_item_id" | "user_id" | "detected_at">>;
+      } & R;
+      cost_alert_history: {
+        Row: CostAlertHistory;
+        Insert: CostAlertHistoryInsert;
+        Update: Record<string, never>;
+      } & R;
+      email_send_counters: {
+        Row: EmailSendCounter;
+        Insert: Partial<EmailSendCounter> & { period_month: string };
+        Update: Partial<Omit<EmailSendCounter, "period_month">>;
       } & R;
     };
     Enums: {

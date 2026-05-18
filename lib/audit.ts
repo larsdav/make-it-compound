@@ -93,7 +93,12 @@ export type AuditAction =
   | "admin.update_client"
   | "admin.delete_client"
   | "admin.invite_sent"
-  | "admin.summary_email_sent";
+  | "admin.summary_email_sent"
+  | "admin.feature_flag.create"
+  | "admin.feature_flag.toggle"
+  | "admin.feature_flag.delete"
+  | "admin.plaid_orphan.resolve"
+  | "cost_alert.fired";
 
 export type ResourceType =
   | "account"
@@ -110,7 +115,10 @@ export type ResourceType =
   | "sync_job"
   | "data_export"
   | "subscription"
-  | "coach_connection";
+  | "coach_connection"
+  | "feature_flag"
+  | "plaid_orphaned_item"
+  | "cost_alert";
 
 export interface AuditEntry {
   userId: string | null;

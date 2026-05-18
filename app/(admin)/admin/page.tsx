@@ -1,6 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  fetchCostMetrics,
+  formatUsd,
+  formatBytes,
+  formatPct,
+} from "@/lib/admin/metrics";
 
 export const metadata: Metadata = {
   title: "Admin · Platform",
@@ -15,50 +21,29 @@ function formatDate(iso: string | null): string {
 /**
  * Platform overview — the landing page for /admin/*.
  *
- * Aggregates total users, subscription state counts, an MRR estimate, and the
- * 10 most-recent signups. Click-through links lead to the full lists at
- * /admin/users, /admin/subscriptions, /admin/clients, /admin/coaches.
+ * Renders three panels:
+ *   1. Headline KPIs (users + subs + MRR)
+ *   2. Plaid cost panel (active items, est. cost, avg per user)
+ *   3. Unit economics + infra usage (Stripe fees, email, DB size, outliers)
  *
- * The pricing constants ($12/mo, $108/yr) match the /pricing page and the
- * Stripe-product config the user creates separately. If you change pricing,
- * update both this file and app/(main)/pricing/page.tsx.
+ * Each metric is computed by lib/admin/metrics.fetchCostMetrics. Threshold
+ * detection and email alerting for the same metrics live in the daily
+ * cost-monitor edge function — this page is read-only.
  */
-const PRICE_MONTHLY = 12;
-const PRICE_ANNUAL  = 108;
-
-/** Default Plaid cost per active Item when PLAID_COST_PER_ITEM env var is unset. */
-const DEFAULT_PLAID_COST_PER_ITEM_USD = 0.50;
-
-function plaidCostPerItem(): number {
-  const raw = process.env.PLAID_COST_PER_ITEM;
-  if (!raw) return DEFAULT_PLAID_COST_PER_ITEM_USD;
-  const v = parseFloat(raw);
-  return Number.isFinite(v) && v >= 0 ? v : DEFAULT_PLAID_COST_PER_ITEM_USD;
-}
-
 export default async function AdminOverviewPage() {
-  const admin = createAdminClient();
+  const admin   = createAdminClient();
+  const metrics = await fetchCostMetrics();
 
   const [
     { count: totalUsers },
-    { count: trialingCount },
-    { count: activeCount },
     { count: pastDueCount },
     { count: cancelledCount },
-    { count: activeItemsCount },
-    { count: needsReauthItemsCount },
-    { data: subs },
     { data: recentProfiles },
     { data: authUsers },
   ] = await Promise.all([
     admin.from("profiles").select("id", { count: "exact", head: true }),
-    admin.from("subscriptions").select("id", { count: "exact", head: true }).eq("status", "trialing"),
-    admin.from("subscriptions").select("id", { count: "exact", head: true }).eq("status", "active"),
     admin.from("subscriptions").select("id", { count: "exact", head: true }).eq("status", "past_due"),
     admin.from("subscriptions").select("id", { count: "exact", head: true }).eq("status", "cancelled"),
-    admin.from("plaid_items").select("id", { count: "exact", head: true }).eq("status", "active"),
-    admin.from("plaid_items").select("id", { count: "exact", head: true }).eq("status", "needs_reauth"),
-    admin.from("subscriptions").select("plan").eq("status", "active"),
     admin.from("profiles")
       .select("id, full_name, role, created_at, onboarding_completed_at")
       .order("created_at", { ascending: false })
@@ -66,23 +51,12 @@ export default async function AdminOverviewPage() {
     admin.auth.admin.listUsers({ perPage: 1000 }),
   ]);
 
-  // Plaid cost metrics — total spend = active items × per-item cost.
-  // Cost-per-paying-user lets us see whether Plaid is eating into margin
-  // (we'd worry when this approaches ~10% of the customer's monthly price).
-  const costPerItem    = plaidCostPerItem();
-  const plaidMonthly   = (activeItemsCount ?? 0) * costPerItem;
-  const payingUsers    = activeCount ?? 0;
-  const plaidPerPayingUser = payingUsers > 0 ? plaidMonthly / payingUsers : null;
-
-  // MRR estimate from `active` subs only. Trialing has no revenue yet,
-  // past_due is provisional, legacy_free is $0 by design.
-  const mrrCents = (subs ?? []).reduce((sum, s) => {
-    if (s.plan === "monthly") return sum + PRICE_MONTHLY * 100;
-    if (s.plan === "annual")  return sum + Math.round((PRICE_ANNUAL * 100) / 12);
-    return sum;
-  }, 0);
-
   const emailMap = new Map((authUsers?.users ?? []).map((u) => [u.id, u.email ?? null]));
+
+  // Alert-zone thresholds — drive cell colouring. Match the daily monitor.
+  const emailWarn = metrics.emailUsagePct >= 0.8;
+  const dbWarn    = metrics.dbUsagePct    >= 0.8;
+  const plaidShareWarn = metrics.plaidPctOfMrr !== null && metrics.plaidPctOfMrr >= 0.10;
 
   return (
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
@@ -91,11 +65,12 @@ export default async function AdminOverviewPage() {
         <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Platform overview</h1>
       </header>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10">
+      {/* KPIs */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
         <Stat label="Total users" value={String(totalUsers ?? 0)} />
-        <Stat label="Active subs" value={String(activeCount ?? 0)} />
-        <Stat label="In trial"    value={String(trialingCount ?? 0)} />
-        <Stat label="Est. MRR"    value={`$${(mrrCents / 100).toFixed(0)}`} />
+        <Stat label="Active subs" value={String(metrics.activeSubsTotal)} sub={`${metrics.activeSubsMonthly} mo · ${metrics.activeSubsAnnual} yr`} />
+        <Stat label="In trial"    value={String(metrics.trialingSubs)} />
+        <Stat label="Est. MRR"    value={formatUsd(metrics.mrrUsd)} />
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10">
@@ -106,35 +81,83 @@ export default async function AdminOverviewPage() {
         </Link>
       </div>
 
-      {/* Plaid cost panel */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-10">
+      {/* Plaid cost */}
+      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
         <div className="flex items-baseline justify-between mb-4">
           <h2 className="text-sm font-bold text-brand-black dark:text-white">Plaid cost</h2>
           <p className="text-xs text-slate-400">
-            @ ${costPerItem.toFixed(2)}/item — set <code>PLAID_COST_PER_ITEM</code> to refine
+            @ ${metrics.plaidCostPerItem.toFixed(2)}/item — set <code>PLAID_COST_PER_ITEM</code> to refine
           </p>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <Stat label="Active items"      value={String(activeItemsCount ?? 0)} />
-          <Stat label="Needs reauth"      value={String(needsReauthItemsCount ?? 0)} />
-          <Stat label="Est. monthly cost" value={`$${plaidMonthly.toFixed(2)}`} />
+          <Stat label="Active items"      value={String(metrics.activeItems)} />
+          <Stat label="Needs reauth"      value={String(metrics.needsReauthItems)} />
+          <Stat label="Est. monthly cost" value={formatUsd(metrics.plaidMonthlyCost)} />
           <Stat
-            label="Per paying user"
-            value={plaidPerPayingUser === null ? "—" : `$${plaidPerPayingUser.toFixed(2)}`}
+            label="Avg items / user"
+            value={metrics.avgItemsPerUser > 0 ? metrics.avgItemsPerUser.toFixed(2) : "—"}
           />
         </div>
-        {(needsReauthItemsCount ?? 0) > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
+          <Stat
+            label="Per paying user"
+            value={metrics.plaidPerPayingUser === null ? "—" : formatUsd(metrics.plaidPerPayingUser)}
+          />
+          <Stat
+            label="% of MRR"
+            value={formatPct(metrics.plaidPctOfMrr)}
+            tone={plaidShareWarn ? "warn" : undefined}
+          />
+        </div>
+        {metrics.needsReauthItems > 0 && (
           <p className="mt-3 text-xs text-amber-700 dark:text-amber-400">
-            {needsReauthItemsCount} item{needsReauthItemsCount === 1 ? "" : "s"} stuck in
+            {metrics.needsReauthItems} item{metrics.needsReauthItems === 1 ? "" : "s"} stuck in
             needs_reauth — these still incur Plaid cost. Consider following up with affected users.
           </p>
         )}
-      </div>
+        {metrics.unresolvedOrphanedItems > 0 && (
+          <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+            {metrics.unresolvedOrphanedItems} orphaned item{metrics.unresolvedOrphanedItems === 1 ? "" : "s"} —
+            Plaid Items belonging to cancelled-subscription users.{" "}
+            <Link href="/admin/orphaned-items" className="underline">Review</Link>
+          </p>
+        )}
+      </section>
+
+      {/* Unit economics + infra */}
+      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-10">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Unit economics &amp; infra</h2>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <Stat
+            label="Est. Stripe fees / mo"
+            value={formatUsd(metrics.stripeFeesUsd)}
+            sub={`2.9% + $0.30 × ${metrics.activeSubsMonthly} monthly`}
+          />
+          <Stat
+            label="Emails this month"
+            value={`${metrics.emailSendsThisMonth.toLocaleString()} / ${metrics.emailPlanLimit.toLocaleString()}`}
+            sub={formatPct(metrics.emailUsagePct)}
+            tone={emailWarn ? "warn" : undefined}
+          />
+          <Stat
+            label="DB size"
+            value={formatBytes(metrics.dbSizeBytes)}
+            sub={`${formatPct(metrics.dbUsagePct)} of ${formatBytes(metrics.dbSizeLimitBytes)}`}
+            tone={dbWarn ? "warn" : undefined}
+          />
+          <Stat
+            label="Outliers (>5 items)"
+            value={String(metrics.usersOverItemThreshold.length)}
+            sub={metrics.usersOverItemThreshold.length === 0 ? "no outliers" : "review needed"}
+            tone={metrics.usersOverItemThreshold.length > 0 ? "warn" : undefined}
+          />
+        </div>
+      </section>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-10">
-        <QuickLink href="/admin/clients"  label="My clients"  description="Customers connected via your coach code" />
-        <QuickLink href="/admin/coaches"  label="Coaches"      description="All coaches on the platform" />
-        <QuickLink href="/admin/users"    label="All users"    description="Every account on the platform" />
+        <QuickLink href="/admin/clients"        label="My clients"      description="Customers connected via your coach code" />
+        <QuickLink href="/admin/coaches"        label="Coaches"          description="All coaches on the platform" />
+        <QuickLink href="/admin/feature-flags"  label="Feature flags"    description="Toggle features without redeploying" />
       </div>
 
       <section>
@@ -173,11 +196,13 @@ export default async function AdminOverviewPage() {
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "warn" | "bad" }) {
+  const valueTone = tone === "bad" ? "text-rose-600" : tone === "warn" ? "text-amber-600" : "text-brand-black dark:text-white";
   return (
     <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
       <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">{label}</p>
-      <p className="text-2xl font-bold text-brand-black dark:text-white">{value}</p>
+      <p className={`text-2xl font-bold ${valueTone}`}>{value}</p>
+      {sub && <p className="text-xs text-slate-400 mt-1">{sub}</p>}
     </div>
   );
 }

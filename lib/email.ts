@@ -1,10 +1,35 @@
 import { Resend } from "resend";
 import { SITE_NAME, SITE_URL } from "@/lib/constants";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { currentPeriodMonth } from "@/lib/admin/metrics";
 
 export function createResendClient() {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) throw new Error("Missing RESEND_API_KEY env var");
   return new Resend(apiKey);
+}
+
+/**
+ * Fire-and-forget increment of the monthly Resend send counter (table
+ * `email_send_counters`). Called after every successful email send so the
+ * admin cost dashboard and the threshold alerter have an in-DB view of our
+ * Resend usage.
+ *
+ * Failures are swallowed deliberately — losing a count is acceptable; the
+ * downside of throwing here would be a successful email reporting failure
+ * to the caller.
+ */
+function trackEmailSend(): void {
+  try {
+    const admin = createAdminClient();
+    void admin
+      .rpc("bump_email_send_counter", { p_month: currentPeriodMonth(), p_n: 1 })
+      .then(({ error }) => {
+        if (error) console.warn("[email] bump_email_send_counter failed:", error.message);
+      });
+  } catch (err) {
+    console.warn("[email] trackEmailSend exception:", err instanceof Error ? err.message : err);
+  }
 }
 
 export async function sendInviteEmail(
@@ -60,6 +85,7 @@ export async function sendInviteEmail(
   });
 
   if (error) throw new Error(`Email send failed: ${error.message}`);
+  trackEmailSend();
 }
 
 // ── Account-lifecycle emails ─────────────────────────────────────────────────
@@ -126,6 +152,7 @@ export async function sendDeletionScheduledEmail(
   });
 
   if (error) throw new Error(`Email send failed: ${error.message}`);
+  trackEmailSend();
 }
 
 /**
@@ -172,6 +199,7 @@ export async function sendDeletionCompletedEmail(email: string): Promise<void> {
   });
 
   if (error) throw new Error(`Email send failed: ${error.message}`);
+  trackEmailSend();
 }
 
 // ── Billing emails ───────────────────────────────────────────────────────────
@@ -211,6 +239,7 @@ function billingEmail(
 </body></html>`.trim(),
     });
     if (error) throw new Error(`Email send failed: ${error.message}`);
+    trackEmailSend();
   })();
 }
 
@@ -368,4 +397,5 @@ export async function sendDataExportEmail(
   });
 
   if (error) throw new Error(`Email send failed: ${error.message}`);
+  trackEmailSend();
 }

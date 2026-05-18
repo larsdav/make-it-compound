@@ -90,6 +90,10 @@ const optionalSchema = z.object({
   // Background jobs (cron trigger shared secret)
   JOBS_TRIGGER_SECRET: z.string().min(32, "JOBS_TRIGGER_SECRET must be at least 32 chars.").optional(),
 
+  // Cost-monitor daily edge function trigger secret. Same anti-enumeration
+  // posture as RETENTION_TRIGGER_SECRET.
+  COST_MONITOR_TRIGGER_SECRET: z.string().min(32, "COST_MONITOR_TRIGGER_SECRET must be at least 32 chars.").optional(),
+
   // Platform admin — only this email gets the 'admin' role at the app layer.
   // The DB role column is set at signup; this env var is the source of truth
   // for promoting/demoting and gating /admin/* routes. Optional so dev runs

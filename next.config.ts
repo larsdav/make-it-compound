@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import bundleAnalyzer from "@next/bundle-analyzer";
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -65,4 +66,13 @@ import("@opennextjs/cloudflare").then((m) =>
   m.initOpenNextCloudflareForDev()
 );
 
-export default nextConfig;
+// Bundle analysis — `ANALYZE=true npm run build` writes an interactive
+// treemap to .next/analyze/*.html. Disabled by default so normal builds
+// don't pay the overhead. See CLAUDE.md "Bundle size baseline" for the
+// recorded baseline numbers.
+const withBundleAnalyzer = bundleAnalyzer({
+  enabled: process.env.ANALYZE === "true",
+  openAnalyzer: false,
+});
+
+export default withBundleAnalyzer(nextConfig);
