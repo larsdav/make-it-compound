@@ -73,6 +73,15 @@ export function useRealtimeRefresh({
     const supabase = createClient();
     const channels: RealtimeChannel[] = [];
 
+    // Channel names need to be unique per mount. React StrictMode (and any
+    // future fast-refresh) mounts the effect twice in dev; if both mounts
+    // used the same channel name, the cleanup's removeChannel from the
+    // first mount would race with the second mount's supabase.channel(name)
+    // call. Supabase returns the still-subscribed instance from its cache,
+    // then .on(...) throws "cannot add postgres_changes callbacks ... after
+    // subscribe()". A short random suffix sidesteps the cache lookup.
+    const mountId = Math.random().toString(36).slice(2, 10);
+
     const scheduleRefresh = () => {
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
       timeoutRef.current = setTimeout(() => {
@@ -83,7 +92,7 @@ export function useRealtimeRefresh({
 
     for (const t of tables) {
       const { table, filter } = normalize(t);
-      const channelName = filter ? `realtime:${table}?${filter}` : `realtime:${table}`;
+      const channelName = `mic:${table}:${mountId}`;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const subscription: any = { event: "*", schema: "public", table };
       if (filter) subscription.filter = filter;

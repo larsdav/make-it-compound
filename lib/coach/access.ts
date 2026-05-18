@@ -41,8 +41,17 @@ export interface AssertCoachAccessResult {
 
 /**
  * Returns ok=true iff:
- *   • the requester has role 'admin' (platform admin always has access), OR
  *   • there's an active coach_connections row between requester and customer
+ *     (treated as a true coach view — session notes visible, no ADMIN_ prefix
+ *     on the access log), OR
+ *   • the requester has role 'admin' (platform admin can view any customer
+ *     via admin-bypass — notes hidden, access logged with ADMIN_ prefix)
+ *
+ * Precedence matters: if the admin ALSO happens to be the coach (a single
+ * person wearing both hats in this product), the connection check fires
+ * first so they get the full coach experience instead of admin-bypass. The
+ * bypass path only triggers when admin is viewing a customer they don't
+ * have a connection to.
  *
  * Does NOT throw — caller decides whether to 404 or proceed.
  */
@@ -52,9 +61,26 @@ export async function assertCoachAccess(
 ): Promise<AssertCoachAccessResult> {
   if (!requesterId || !customerId) return { ok: false };
 
+  // Block self-view through the coach UI to keep semantics clean.
+  if (requesterId === customerId) return { ok: false };
+
   const admin = createAdminClient();
 
-  // 1. Admin bypass — platform admin can view any customer.
+  // 1. Try the real connection first. An admin who is also the coach for
+  //    this customer will hit this branch and see the full coach view.
+  const { data: connection } = await admin
+    .from("coach_connections")
+    .select("id, status")
+    .eq("coach_id", requesterId)
+    .eq("customer_id", customerId)
+    .eq("status", "active")
+    .maybeSingle();
+
+  if (connection) return { ok: true, connectionId: connection.id };
+
+  // 2. Fall back to admin-bypass. Privacy boundary remains: session notes
+  //    are hidden (handled by the caller) and access is logged with the
+  //    ADMIN_ prefix.
   const { data: requesterProfile } = await admin
     .from("profiles")
     .select("role")
@@ -65,22 +91,7 @@ export async function assertCoachAccess(
     return { ok: true, isAdminBypass: true, connectionId: null };
   }
 
-  // 2. Coach with active connection.
-  if (requesterId === customerId) {
-    // Self-view through the coach UI: block to keep semantics clean.
-    return { ok: false };
-  }
-
-  const { data: connection, error } = await admin
-    .from("coach_connections")
-    .select("id, status")
-    .eq("coach_id", requesterId)
-    .eq("customer_id", customerId)
-    .eq("status", "active")
-    .maybeSingle();
-
-  if (error || !connection) return { ok: false };
-  return { ok: true, connectionId: connection.id };
+  return { ok: false };
 }
 
 // ── Access log ───────────────────────────────────────────────────────────────

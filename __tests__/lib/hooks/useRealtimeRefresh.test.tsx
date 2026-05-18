@@ -70,9 +70,18 @@ afterEach(() => {
 // ── Tests ────────────────────────────────────────────────────────────────────
 
 describe("useRealtimeRefresh", () => {
-  it("creates one channel per table", () => {
+  it("creates one channel per table with unique mount-scoped names", () => {
     renderHook(() => useRealtimeRefresh({ tables: ["transactions", "accounts"], debounceMs: 100 }));
-    expect(captured.map((c) => c.name)).toEqual(["realtime:transactions", "realtime:accounts"]);
+    // Channel names are prefixed `mic:<table>:<mountId>` so a StrictMode
+    // double-mount can't reuse the same Supabase channel instance.
+    expect(captured.map((c) => c.name)).toEqual([
+      expect.stringMatching(/^mic:transactions:[a-z0-9]+$/),
+      expect.stringMatching(/^mic:accounts:[a-z0-9]+$/),
+    ]);
+    // Both channels in one mount share the suffix.
+    const idA = captured[0]!.name.split(":")[2];
+    const idB = captured[1]!.name.split(":")[2];
+    expect(idA).toBe(idB);
   });
 
   it("calls router.refresh after the debounce window when an event fires", () => {
