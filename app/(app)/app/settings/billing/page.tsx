@@ -1,47 +1,88 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+import BillingPortalButton from "./BillingPortalButton";
+import CheckoutButtons from "./CheckoutButtons";
 
 export const metadata: Metadata = {
   title: "Billing",
   robots: { index: false, follow: false },
 };
 
-/**
- * STUB — Section 5 of the SaaS pivot replaces this with the Stripe Customer
- * Portal link plus a status banner. For now this exists so a past_due gate
- * has somewhere to land, and so the future settings nav has a stable URL.
- */
-export default async function BillingPage() {
+const STATUS_LABELS: Record<string, { label: string; tone: "ok" | "warn" | "bad" }> = {
+  trialing:    { label: "Trial",          tone: "ok"   },
+  active:      { label: "Active",         tone: "ok"   },
+  past_due:    { label: "Payment failed", tone: "bad"  },
+  cancelled:   { label: "Cancelled",      tone: "bad"  },
+  paused:      { label: "Paused",         tone: "warn" },
+};
+
+const TONE_CLS: Record<string, string> = {
+  ok:   "bg-emerald-50 text-emerald-700 border-emerald-200",
+  warn: "bg-amber-50 text-amber-700 border-amber-200",
+  bad:  "bg-rose-50 text-rose-700 border-rose-200",
+};
+
+export default async function BillingPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ checkout?: string }>;
+}) {
+  const { checkout } = await searchParams;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   const { data: sub } = await supabase
     .from("subscriptions")
-    .select("plan, status, trial_ends_at, current_period_ends_at")
+    .select("plan, status, trial_ends_at, current_period_ends_at, stripe_customer_id")
     .eq("user_id", user.id)
     .maybeSingle();
+
+  const statusMeta = sub ? STATUS_LABELS[sub.status] : null;
+  const hasStripeCustomer = !!sub?.stripe_customer_id;
+  const needsCheckout = !hasStripeCustomer || sub?.status === "cancelled" || sub?.status === "past_due";
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Billing</h1>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Billing &amp; subscription</h1>
       </div>
 
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+      {checkout === "success" && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-sm text-emerald-800">
+          Checkout complete — thanks! Your subscription is being activated.
+        </div>
+      )}
+      {checkout === "cancelled" && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800">
+          Checkout was cancelled. You can start again any time.
+        </div>
+      )}
+
+      {sub?.status === "past_due" && (
+        <div className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-sm text-rose-800">
+          Your most recent payment didn&apos;t go through. Update your payment method below to keep your account active.
+        </div>
+      )}
+
+      {/* Current plan */}
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Current plan</h2>
         {sub ? (
           <dl className="text-sm space-y-2">
             <div className="flex justify-between">
               <dt className="text-slate-500 dark:text-slate-400">Plan</dt>
-              <dd className="text-brand-black dark:text-white font-medium">{sub.plan}</dd>
+              <dd className="text-brand-black dark:text-white font-medium capitalize">{sub.plan.replace("_", " ")}</dd>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between items-center">
               <dt className="text-slate-500 dark:text-slate-400">Status</dt>
-              <dd className="text-brand-black dark:text-white font-medium">{sub.status}</dd>
+              <dd>
+                <span className={`text-xs px-2 py-0.5 rounded-full border ${statusMeta ? TONE_CLS[statusMeta.tone] : "bg-stone-100 text-stone-700"}`}>
+                  {statusMeta?.label ?? sub.status}
+                </span>
+              </dd>
             </div>
             {sub.trial_ends_at && (
               <div className="flex justify-between">
@@ -53,7 +94,7 @@ export default async function BillingPage() {
             )}
             {sub.current_period_ends_at && (
               <div className="flex justify-between">
-                <dt className="text-slate-500 dark:text-slate-400">Next renewal</dt>
+                <dt className="text-slate-500 dark:text-slate-400">Renews</dt>
                 <dd className="text-brand-black dark:text-white font-medium">
                   {new Date(sub.current_period_ends_at).toLocaleDateString()}
                 </dd>
@@ -61,24 +102,31 @@ export default async function BillingPage() {
             )}
           </dl>
         ) : (
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            No subscription on file. Please refresh — we&apos;ll set one up automatically.
-          </p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">No subscription on file.</p>
         )}
       </div>
 
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Manage billing</h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed mb-4">
-          Self-serve billing management is coming soon. To update your payment
-          method, change plan, or cancel, please get in touch.
-        </p>
-        <Link
-          href="/contact"
-          className="inline-block px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
-        >
-          Contact us
-        </Link>
+      {/* Action */}
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+        {needsCheckout ? (
+          <>
+            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">
+              {sub?.status === "past_due" ? "Update your payment method" : "Start your subscription"}
+            </h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 leading-relaxed">
+              Subscribe to keep access after your free trial. You&apos;ll go to Stripe&apos;s secure checkout.
+            </p>
+            <CheckoutButtons />
+          </>
+        ) : (
+          <>
+            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Manage billing</h2>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 leading-relaxed">
+              Open Stripe&apos;s billing portal to update your payment method, change plan, view invoices, or cancel.
+            </p>
+            <BillingPortalButton />
+          </>
+        )}
       </div>
     </div>
   );

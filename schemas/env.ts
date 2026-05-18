@@ -92,6 +92,21 @@ const optionalSchema = z.object({
   // don't need it configured.
   ADMIN_EMAIL: z.string().email().optional(),
 
+  // Stripe billing — optional in dev. Production requires all five.
+  //   STRIPE_SECRET_KEY        sk_live_... or sk_test_...
+  //   STRIPE_PUBLISHABLE_KEY   pk_live_... or pk_test_... (read client-side
+  //                            via NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY if
+  //                            you ever load Stripe.js directly)
+  //   STRIPE_WEBHOOK_SECRET    whsec_... — verifies inbound webhook signatures
+  //   STRIPE_MONTHLY_PRICE_ID  price_...
+  //   STRIPE_ANNUAL_PRICE_ID   price_...
+  STRIPE_SECRET_KEY:                  z.string().startsWith("sk_").optional(),
+  STRIPE_PUBLISHABLE_KEY:             z.string().startsWith("pk_").optional(),
+  NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: z.string().startsWith("pk_").optional(),
+  STRIPE_WEBHOOK_SECRET:              z.string().startsWith("whsec_").optional(),
+  STRIPE_MONTHLY_PRICE_ID:            z.string().startsWith("price_").optional(),
+  STRIPE_ANNUAL_PRICE_ID:             z.string().startsWith("price_").optional(),
+
   // Health-check shared secret. Sent as `x-health-token` by the uptime
   // monitor and CI smoke test; requests without a matching value get 404
   // (not 401/403) so probes can't even confirm the endpoint exists.

@@ -83,6 +83,28 @@ export default async function SettingsPage() {
         <MfaPanel enrolled={!!totpFactor} factorId={totpFactor?.id ?? null} />
       </div>
 
+      {/* Financial coach */}
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-sm font-bold text-brand-black dark:text-white">Financial coach</h2>
+          <a href="/app/settings/coach" className="text-xs font-semibold text-brand-green hover:text-brand-green/80 transition-colors">
+            Manage →
+          </a>
+        </div>
+        <p className="text-sm text-slate-500 dark:text-slate-400">Connect or disconnect a financial coach who can see your budget and transactions (read-only).</p>
+      </div>
+
+      {/* Billing */}
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-sm font-bold text-brand-black dark:text-white">Billing &amp; subscription</h2>
+          <a href="/app/settings/billing" className="text-xs font-semibold text-brand-green hover:text-brand-green/80 transition-colors">
+            Manage →
+          </a>
+        </div>
+        <p className="text-sm text-slate-500 dark:text-slate-400">View your plan, update your payment method, or cancel.</p>
+      </div>
+
       {/* Data export */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Export your data</h2>

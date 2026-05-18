@@ -15,8 +15,10 @@ This is a single Next.js project that serves two distinct experiences:
 
 | Zone | Path | Description |
 |---|---|---|
-| Marketing site | `/` | Public-facing pages, blog, resources, booking |
-| Authenticated app | `/app/*` | Budgeting app — requires login |
+| Marketing site | `/` | Public pages, blog, resources, booking, `/pricing`, `/signup`, `/login` |
+| Customer app | `/app/*` | Budgeting app — requires active or trialing subscription |
+| Coach view | `/coach/*` | Read-only client views — requires role coach/admin AND active `coach_connections` row |
+| Platform admin | `/admin/*` | User + subscription management — requires role admin AND email match `ADMIN_EMAIL` |
 
 The marketing site drives discovery and email capture. Users log in via magic link and land in the `/app/*` budgeting experience. Auth is handled by Supabase. Financial data is pulled via Plaid.
 
@@ -87,6 +89,60 @@ The marketing site drives discovery and email capture. Users log in via magic li
 - Plaid item verified against authenticated user before any data is returned
 - Webhook endpoint validates Plaid-Verification signature on every request
 - Access tokens revoked via Plaid API when user disconnects a bank or deletes account
+
+---
+
+## User Roles & SaaS Model
+
+The app is a self-serve multi-tenant SaaS with an optional coach connection.
+
+### Roles
+
+- **customer** — self-serve user. Default for all signups. Owns their data.
+- **coach** — verified financial coach. Read-only access to connected customers via `coach_connections`. No write access ever.
+- **admin** — platform admin. One person (you). Locked at the app layer to `ADMIN_EMAIL`.
+
+Legacy `user` / `client` role values exist in the enum for back-compat; migration 0021 backfills them to `customer`.
+
+### Subscription gating
+
+- Every `/app/*` request reads the user's row from `subscriptions` and runs through `gateForApp()`.
+- Active statuses: `trialing`, `active` → allow.
+- `past_due` → redirect to `/app/settings/billing` with a banner.
+- `cancelled` / `paused` → redirect to `/pricing`.
+- `/app/onboarding` and `/app/settings/billing` are always reachable so users can complete setup or fix payment.
+- Subscription writes come from one source only: the Stripe webhook handler at `/api/webhooks/stripe` using the service-role key. Never trust client-side status.
+
+### Coach connections
+
+- A customer types a coach's `MIC-XXXXXX` code in `/app/settings/coach`.
+- `/api/coach/connect` validates the code (rate-limited 5 failed/hour/IP) and inserts an active `coach_connections` row.
+- `/api/coach/disconnect` flips status to `removed` and the coach loses access on the next request.
+- Coach view at `/coach/[customerId]` asserts an active connection on every render and writes to `coach_access_log`.
+- RLS policies use `is_coach_of(user_id)` for SELECT only. Coach cannot INSERT/UPDATE/DELETE customer data.
+
+### Database tables added by the pivot
+
+- `subscriptions` — one row per user. Service-role write only. Status read on every `/app/*` request.
+- `coach_connections` — `(customer_id, coach_id, status)`. Partial unique index enforces one active coach per customer.
+- `coach_access_log` — append-only audit of coach data accesses. Customer can read their own log.
+
+### Stripe webhook events handled
+
+- `customer.subscription.created/updated` → upsert subscription row
+- `customer.subscription.deleted` → mark cancelled
+- `invoice.payment_succeeded` → bump `current_period_ends_at`, send renewed email on `billing_reason=subscription_cycle`
+- `invoice.payment_failed` → set `past_due`, send payment-failed email
+- `customer.subscription.trial_will_end` → send trial-ending reminder
+
+Idempotency: every event is deduped via `webhook_events.payload_hash = event.id`. Replays are no-ops.
+
+### Security rules — coach data access
+
+1. Every coach query path filters by both `coach_id = auth.uid()` AND an active `coach_connections` row. Never return customer data without both checks.
+2. `/coach/*` and `/admin/*` return **404** (not 403) for unauthorized callers so the routes can't be enumerated.
+3. Admin role alone is not sufficient for `/admin/*` — email must also match `ADMIN_EMAIL`.
+4. Coach connection code lookups are rate-limited at the IP level. Failed lookups are audit-logged.
 
 ---
 
@@ -339,11 +395,20 @@ SANITY_API_TOKEN=
 NEXT_PUBLIC_APP_URL=
 ADMIN_ALERT_EMAIL=
 HEALTH_CHECK_SECRET=                # Random 32+ char token — uptime monitor and CI send this as x-health-token. Generate with: openssl rand -hex 32. Must also be set as a GitHub Actions repository secret of the same name.
+ADMIN_EMAIL=                        # Email of the single platform admin. /admin/* is gated by this AND role='admin'.
 
 # Marketing
 NEXT_PUBLIC_CALENDLY_URL=
 NEXT_PUBLIC_TEACHABLE_URL=
 NEXT_PUBLIC_YOUTUBE_CHANNEL_ID=
+
+# Stripe billing
+STRIPE_SECRET_KEY=                  # sk_live_... (sk_test_... in dev)
+STRIPE_PUBLISHABLE_KEY=              # pk_live_... — server-side reference
+NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=  # Set only if loading Stripe.js client-side
+STRIPE_WEBHOOK_SECRET=               # whsec_... — verifies /api/webhooks/stripe
+STRIPE_MONTHLY_PRICE_ID=             # price_... created in Stripe Dashboard
+STRIPE_ANNUAL_PRICE_ID=              # price_... created in Stripe Dashboard
 
 # Monitoring
 SENTRY_DSN=

@@ -1,0 +1,70 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+
+export default function CoachConnectForm() {
+  const router = useRouter();
+  const [code, setCode]       = useState("");
+  const [busy, setBusy]       = useState(false);
+  const [error, setError]     = useState<string | null>(null);
+
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/coach/connect", {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body:    JSON.stringify({ code: code.trim().toUpperCase() }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError((data as { error?: string }).error ?? "Could not connect.");
+        setBusy(false);
+        return;
+      }
+      router.refresh();
+    } catch {
+      setError("Something went wrong. Please try again.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <div>
+        <label htmlFor="coach-code" className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">
+          Coach connection code
+        </label>
+        <input
+          id="coach-code"
+          type="text"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          placeholder="MIC-XXXXXX"
+          maxLength={10}
+          autoComplete="off"
+          autoCapitalize="characters"
+          className="w-full px-3 py-2.5 border border-stone-200 dark:border-gray-600 rounded-xl text-sm font-mono text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green"
+        />
+        <p className="text-xs text-slate-400 mt-1">Your coach will share this code with you. It looks like MIC-XXXXXX.</p>
+      </div>
+
+      {error && (
+        <p className="text-xs text-rose-600 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-xl px-3 py-2" role="alert">
+          {error}
+        </p>
+      )}
+
+      <button
+        type="submit"
+        disabled={busy || !code.trim()}
+        className="px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+      >
+        {busy ? "Connecting…" : "Connect with my coach"}
+      </button>
+    </form>
+  );
+}

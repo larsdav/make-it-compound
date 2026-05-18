@@ -174,6 +174,139 @@ export async function sendDeletionCompletedEmail(email: string): Promise<void> {
   if (error) throw new Error(`Email send failed: ${error.message}`);
 }
 
+// ── Billing emails ───────────────────────────────────────────────────────────
+
+function billingEmail(
+  email: string,
+  subject: string,
+  headline: string,
+  bodyHtml: string,
+  ctaHref: string,
+  ctaLabel: string,
+): Promise<void> {
+  return (async () => {
+    const resend     = createResendClient();
+    const fromDomain = process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
+    const { error } = await resend.emails.send({
+      from:    `${SITE_NAME} <${fromDomain}>`,
+      to:      email,
+      subject,
+      html: `
+<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:40px 16px">
+  <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
+    <div style="background:#085041;padding:28px 32px;text-align:center">
+      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">Make It <span style="color:#EF9F27">Compound</span></span>
+    </div>
+    <div style="padding:40px 32px">
+      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#1A1A18">${headline}</h1>
+      ${bodyHtml}
+      <div style="text-align:center;margin:32px 0 8px">
+        <a href="${ctaHref}" style="display:inline-block;background:#085041;color:#fff;font-weight:600;font-size:14px;padding:12px 28px;border-radius:12px;text-decoration:none">${ctaLabel}</a>
+      </div>
+    </div>
+    <div style="background:#f8fafc;padding:20px 32px;text-align:center;border-top:1px solid #f1f5f9">
+      <p style="margin:0;font-size:12px;color:#94a3b8">© ${new Date().getFullYear()} ${SITE_NAME}</p>
+    </div>
+  </div>
+</body></html>`.trim(),
+    });
+    if (error) throw new Error(`Email send failed: ${error.message}`);
+  })();
+}
+
+export function sendTrialEndingEmail(email: string, trialEndIso: string | null): Promise<void> {
+  const dateStr = trialEndIso ? new Date(trialEndIso).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) : "soon";
+  return billingEmail(
+    email,
+    `Your ${SITE_NAME} trial ends ${dateStr}`,
+    "Your free trial is ending soon",
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your 14-day free trial ends on <strong>${dateStr}</strong>. Add a payment method to keep your account active and avoid losing access to your budget and connected accounts.</p>`,
+    `${SITE_URL}/app/settings/billing`,
+    "Add payment method",
+  );
+}
+
+export function sendPaymentFailedEmail(email: string): Promise<void> {
+  return billingEmail(
+    email,
+    `${SITE_NAME}: payment failed`,
+    "We couldn't process your payment",
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your most recent payment didn't go through. Update your payment method to keep access to your account.</p>`,
+    `${SITE_URL}/app/settings/billing`,
+    "Update payment method",
+  );
+}
+
+export function sendSubscriptionCancelledEmail(email: string): Promise<void> {
+  return billingEmail(
+    email,
+    `${SITE_NAME}: subscription cancelled`,
+    "Your subscription is cancelled",
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your subscription has been cancelled. Your data is still safe — if you'd like to come back, you can resubscribe any time.</p>`,
+    `${SITE_URL}/pricing`,
+    "Resubscribe",
+  );
+}
+
+export function sendSubscriptionRenewedEmail(email: string): Promise<void> {
+  return billingEmail(
+    email,
+    `${SITE_NAME}: subscription renewed`,
+    "Your subscription has renewed",
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Thanks for sticking with us — your subscription has renewed for another period.</p>`,
+    `${SITE_URL}/app`,
+    "Open dashboard",
+  );
+}
+
+export function sendCoachConnectedEmail(
+  email: string,
+  partnerName: string,
+  side: "customer" | "coach",
+): Promise<void> {
+  const subject = side === "customer"
+    ? `You connected with your coach ${partnerName}`
+    : `A new client (${partnerName}) connected with you`;
+  const headline = side === "customer"
+    ? `You're now connected with ${partnerName}`
+    : `${partnerName} connected with you`;
+  const body = side === "customer"
+    ? `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">${partnerName} can now view your budget, transactions, and accounts (read-only). They can't make any changes, and you can disconnect any time from your settings.</p>`
+    : `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">${partnerName} added your coach code and is now connected. Their data is available from your coach dashboard.</p>`;
+  return billingEmail(
+    email,
+    subject,
+    headline,
+    body,
+    side === "customer" ? `${SITE_URL}/app/settings/coach` : `${SITE_URL}/coach`,
+    side === "customer" ? "Manage coach" : "View clients",
+  );
+}
+
+export function sendCoachDisconnectedEmail(
+  email: string,
+  partnerName: string,
+  side: "customer" | "coach",
+): Promise<void> {
+  const subject = side === "customer"
+    ? `Coach ${partnerName} disconnected`
+    : `${partnerName} disconnected from you`;
+  const headline = side === "customer"
+    ? `You disconnected from ${partnerName}`
+    : `${partnerName} disconnected`;
+  const body = side === "customer"
+    ? `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">${partnerName} no longer has access to your budget or transactions. Your data is intact — only the connection was severed.</p>`
+    : `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">${partnerName} removed the connection. They no longer appear in your coach dashboard.</p>`;
+  return billingEmail(
+    email,
+    subject,
+    headline,
+    body,
+    `${SITE_URL}/app/settings/coach`,
+    "Open settings",
+  );
+}
+
 // ── Data-export email ────────────────────────────────────────────────────────
 
 /**

@@ -1,0 +1,102 @@
+"use client";
+
+import { useState } from "react";
+import { Turnstile } from "@marsidev/react-turnstile";
+import { requestSignupMagicLink } from "@/app/(auth)/auth/sign-in/actions";
+
+type Status = "idle" | "loading" | "sent" | "error";
+
+export default function SignupForm() {
+  const [status, setStatus] = useState<Status>("idle");
+  const [errorMsg, setErrorMsg] = useState("");
+  const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+  const [captchaToken, setCaptchaToken] = useState<string | null>(() =>
+    !process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ? "dev" : null
+  );
+
+  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const email = (form.elements.namedItem("email") as HTMLInputElement).value.trim();
+    if (!email || !captchaToken) return;
+
+    setStatus("loading");
+    setErrorMsg("");
+
+    // After auth, land in onboarding so first-time customers don't see the
+    // gate logic flicker.
+    const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent("/app/onboarding")}`;
+
+    const result = await requestSignupMagicLink({ email, redirectTo });
+
+    if (result?.error) {
+      setErrorMsg(result.error);
+      setStatus("error");
+      return;
+    }
+    setStatus("sent");
+  }
+
+  if (status === "sent") {
+    return (
+      <div className="bg-brand-green-light border border-brand-green/20 rounded-xl p-5 text-center">
+        <div className="w-10 h-10 rounded-full bg-brand-green flex items-center justify-center mx-auto mb-3">
+          <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+          </svg>
+        </div>
+        <p className="font-semibold text-brand-black mb-1">Check your inbox</p>
+        <p className="text-sm text-slate-600 leading-relaxed">
+          We sent you a magic link to create your account. Click it to finish setting up your free 14-day trial.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div>
+        <label htmlFor="email" className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">
+          Email address
+        </label>
+        <input
+          id="email"
+          name="email"
+          type="email"
+          autoComplete="email"
+          required
+          disabled={status === "loading"}
+          placeholder="you@example.com"
+          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
+        />
+      </div>
+
+      {status === "error" && errorMsg && (
+        <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3" role="alert">
+          {errorMsg}
+        </p>
+      )}
+
+      {siteKey && (
+        <Turnstile
+          siteKey={siteKey}
+          onSuccess={(token) => setCaptchaToken(token)}
+          onExpire={() => setCaptchaToken(null)}
+          options={{ theme: "light" }}
+        />
+      )}
+
+      <button
+        type="submit"
+        disabled={status === "loading" || !captchaToken}
+        className="w-full bg-brand-green text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+      >
+        {status === "loading" ? "Sending link…" : "Start free trial →"}
+      </button>
+
+      <p className="text-xs text-slate-500 text-center">
+        14 days free · no credit card required
+      </p>
+    </form>
+  );
+}

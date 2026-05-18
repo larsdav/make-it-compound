@@ -53,13 +53,14 @@ export async function middleware(request: NextRequest) {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  const isAppRoute = pathname.startsWith("/app");
+  const isAppRoute   = pathname.startsWith("/app");
   const isAdminRoute = pathname.startsWith("/admin");
+  const isCoachRoute = pathname.startsWith("/coach");
 
-  // If Supabase env vars are not configured, still protect /app and /admin
+  // If Supabase env vars are not configured, still protect /app, /admin, /coach
   // so unauthenticated users can't slip through to portal pages in production.
   if (!supabaseUrl || !supabaseAnonKey) {
-    if (isAppRoute || isAdminRoute) {
+    if (isAppRoute || isAdminRoute || isCoachRoute) {
       const redirectUrl = request.nextUrl.clone();
       redirectUrl.pathname = "/auth/sign-in";
       redirectUrl.searchParams.set("next", pathname);
@@ -121,7 +122,7 @@ export async function middleware(request: NextRequest) {
   // deletion-scheduled page (so users can reach the cancel flow).
   const isOnboardingRoute        = pathname.startsWith("/app/onboarding");
   const isDeletionScheduledRoute = pathname.startsWith("/auth/deletion-scheduled");
-  const needsProfileCheck = isAppRoute || isAdminRoute;
+  const needsProfileCheck = isAppRoute || isAdminRoute || isCoachRoute;
 
   if (needsProfileCheck) {
     // Two parallel reads. Subscription is read via the same session-scoped
@@ -185,11 +186,23 @@ export async function middleware(request: NextRequest) {
       }
     }
 
+    // ── Coach gate ──────────────────────────────────────────────────────────
+    // Customers (and anyone else without role coach|admin) get a 404 — not
+    // 403 — so they can't confirm /coach/* exists.
+    if (isCoachRoute && profile?.role !== "coach" && profile?.role !== "admin") {
+      return new NextResponse("Not found", { status: 404 });
+    }
+
     // ── Admin gate ──────────────────────────────────────────────────────────
-    if (isAdminRoute && profile?.role !== "admin") {
-      const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = "/app";
-      return NextResponse.redirect(redirectUrl);
+    // Per spec: 404 (not 403) for unauthorized callers, AND the email must
+    // match ADMIN_EMAIL when set. Role alone isn't sufficient — there's only
+    // ever one admin.
+    if (isAdminRoute) {
+      const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
+      const isAdminEmail = adminEmail ? user.email?.toLowerCase() === adminEmail : true;
+      if (profile?.role !== "admin" || !isAdminEmail) {
+        return new NextResponse("Not found", { status: 404 });
+      }
     }
   }
 

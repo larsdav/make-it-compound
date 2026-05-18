@@ -8,6 +8,51 @@ import { detectFailedLoginBurst } from "@/lib/anomaly";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { requestMagicLinkSchema } from "@/schemas/api";
 
+/**
+ * Self-serve signup: send a magic link to a new email. Unlike requestMagicLink
+ * below, this allows Supabase to create a brand-new auth user via
+ * shouldCreateUser=true. The trial-bootstrap fires in /auth/callback after
+ * first sign-in.
+ *
+ * Same rate limits as sign-in. Returns silently on rate-limit to avoid
+ * leaking which emails were attempted.
+ */
+export async function requestSignupMagicLink(input: { email: string; redirectTo: string }) {
+  const parsed = requestMagicLinkSchema.safeParse(input);
+  if (!parsed.success) return { error: "Invalid request." };
+
+  const { email, redirectTo } = parsed.data;
+
+  const headerStore = await headers();
+  const ip =
+    headerStore.get("cf-connecting-ip") ??
+    headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    "unknown";
+
+  const ipLimit = rateLimit(`signup:ip:${ip}`, 10, AUTH_RATE_LIMIT_WINDOW_MS);
+  if (!ipLimit.allowed) {
+    void detectFailedLoginBurst({ ip, userAgent: headerStore.get("user-agent") });
+    return { error: "Too many requests. Please wait a few minutes and try again." };
+  }
+
+  const emailLimit = rateLimit(`signup:email:${email.toLowerCase()}`, 5, AUTH_RATE_LIMIT_WINDOW_MS);
+  if (!emailLimit.allowed) {
+    return { error: "Too many requests. Please wait a few minutes and try again." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signInWithOtp({
+    email,
+    options: {
+      emailRedirectTo: redirectTo,
+      shouldCreateUser: true,
+    },
+  });
+
+  if (error) return { error: "Something went wrong. Please try again." };
+  return {};
+}
+
 export async function requestMagicLink(input: { email: string; redirectTo: string }) {
   const parsed = requestMagicLinkSchema.safeParse(input);
   if (!parsed.success) return { error: "Invalid request." };

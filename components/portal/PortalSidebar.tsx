@@ -19,12 +19,13 @@ const NAV = [
 interface NavLinksProps {
   pathname: string;
   isAdmin: boolean;
+  isCoach: boolean;
   userEmail: string;
   onNavigate?: () => void;
   onSignOut: () => void;
 }
 
-function NavLinks({ pathname, isAdmin, userEmail, onNavigate, onSignOut }: NavLinksProps) {
+function NavLinks({ pathname, isAdmin, isCoach, userEmail, onNavigate, onSignOut }: NavLinksProps) {
   const initials = userEmail.slice(0, 2).toUpperCase();
   return (
     <>
@@ -51,23 +52,37 @@ function NavLinks({ pathname, isAdmin, userEmail, onNavigate, onSignOut }: NavLi
           );
         })}
 
-        {isAdmin && (
+        {(isCoach || isAdmin) && (
           <div className="pt-4 mt-3 border-t border-stone-100 dark:border-gray-800 space-y-0.5">
             <p className="px-3 pb-1 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
-              Admin
+              {isAdmin ? "Admin" : "Coach"}
             </p>
             <Link
-              href="/admin"
+              href="/coach"
               onClick={onNavigate}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
-                pathname.startsWith("/admin")
+                pathname.startsWith("/coach")
                   ? "bg-brand-gold/10 text-brand-gold"
                   : "text-slate-600 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
               }`}
             >
               <span className="text-brand-gold"><ShieldIcon /></span>
-              Admin Dashboard
+              Coach view
             </Link>
+            {isAdmin && (
+              <Link
+                href="/admin"
+                onClick={onNavigate}
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
+                  pathname.startsWith("/admin")
+                    ? "bg-brand-gold/10 text-brand-gold"
+                    : "text-slate-600 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
+                }`}
+              >
+                <span className="text-brand-gold"><ShieldIcon /></span>
+                Admin Dashboard
+              </Link>
+            )}
           </div>
         )}
       </nav>
@@ -97,9 +112,11 @@ function NavLinks({ pathname, isAdmin, userEmail, onNavigate, onSignOut }: NavLi
 
 export default function PortalSidebar({
   isAdmin,
+  isCoach = false,
   userEmail,
 }: {
   isAdmin: boolean;
+  isCoach?: boolean;
   userEmail: string;
 }) {
   const pathname = usePathname();
@@ -178,7 +195,7 @@ export default function PortalSidebar({
             <span className="block text-xs text-slate-400 dark:text-slate-500 mt-0.5">Client Portal</span>
           </Link>
         </div>
-        <NavLinks pathname={pathname} isAdmin={isAdmin} userEmail={userEmail} onSignOut={signOut} />
+        <NavLinks pathname={pathname} isAdmin={isAdmin} isCoach={isCoach} userEmail={userEmail} onSignOut={signOut} />
       </aside>
 
       {/* Mobile top bar */}
@@ -237,7 +254,7 @@ export default function PortalSidebar({
             <XIcon />
           </button>
         </div>
-        <NavLinks pathname={pathname} isAdmin={isAdmin} userEmail={userEmail} onNavigate={() => setMobileOpen(false)} onSignOut={signOut} />
+        <NavLinks pathname={pathname} isAdmin={isAdmin} isCoach={isCoach} userEmail={userEmail} onNavigate={() => setMobileOpen(false)} onSignOut={signOut} />
       </div>
     </>
   );

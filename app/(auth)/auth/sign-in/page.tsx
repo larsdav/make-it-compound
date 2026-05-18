@@ -31,15 +31,10 @@ export default async function SignInPage({
         <SignInForm nextPath={next} initialError={initialError} />
 
         <p className="text-xs text-slate-400 mt-8 text-center leading-relaxed">
-          Client portal access is invite-only. If you&apos;re a coaching client and
-          haven&apos;t received an invite,{" "}
-          <a
-            href="mailto:hello@makeitcompound.com"
-            className="text-brand-green hover:text-brand-gold transition-colors"
-          >
-            reach out
+          New here?{" "}
+          <a href="/signup" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
+            Create an account
           </a>
-          .
         </p>
 
         <p className="text-xs text-slate-400 mt-4 text-center leading-relaxed">

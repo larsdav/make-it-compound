@@ -78,6 +78,16 @@ export type AuditAction =
   | "data_export.requested"
   | "data_export.completed"
   | "data_export.failed"
+  // Subscription / billing
+  | "subscription.created"
+  | "subscription.updated"
+  | "subscription.cancelled"
+  | "subscription.payment_failed"
+  // Coach connections
+  | "coach.connected"
+  | "coach.disconnected"
+  | "coach.access_attempt_failed"
+  | "coach.code_lookup_failed"
   // Admin actions
   | "admin.view_client"
   | "admin.update_client"
@@ -98,7 +108,9 @@ export type ResourceType =
   | "net_worth_snapshot"
   | "webhook_event"
   | "sync_job"
-  | "data_export";
+  | "data_export"
+  | "subscription"
+  | "coach_connection";
 
 export interface AuditEntry {
   userId: string | null;
