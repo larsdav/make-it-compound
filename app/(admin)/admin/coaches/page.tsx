@@ -1,0 +1,86 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { listAllCoaches } from "@/lib/coach/access";
+
+export const metadata: Metadata = {
+  title: "Admin · Coaches",
+  robots: { index: false, follow: false },
+};
+
+function formatDate(iso: string | null): string {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+/**
+ * Every coach on the platform.
+ *
+ * Coaches are NOT a separate table — they're a query over profiles where
+ * role IN ('coach', 'admin'). The admin themselves appears in this list
+ * because admin implicitly has coach privileges.
+ */
+export default async function AdminCoachesPage() {
+  const admin = createAdminClient();
+  const [coaches, { data: authUsers }] = await Promise.all([
+    listAllCoaches(),
+    admin.auth.admin.listUsers({ perPage: 1000 }),
+  ]);
+
+  const emailMap = new Map((authUsers?.users ?? []).map((u) => [u.id, u.email ?? null]));
+
+  return (
+    <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
+      <header className="mb-10">
+        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
+        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Coaches</h1>
+        <p className="text-sm text-slate-500 mt-2">{coaches.length} coach{coaches.length === 1 ? "" : "es"} on the platform</p>
+      </header>
+
+      <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
+        <table className="w-full">
+          <thead className="bg-stone-50 dark:bg-gray-800">
+            <tr>
+              <th className="text-left text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3">Name</th>
+              <th className="text-left text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3">Email</th>
+              <th className="text-left text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3">Role</th>
+              <th className="text-left text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3">Coach code</th>
+              <th className="text-right text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3">Clients</th>
+              <th className="text-left text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3">Last active</th>
+              <th className="text-right text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {coaches.map((c) => (
+              <tr key={c.id} className="border-t border-stone-100 dark:border-gray-800">
+                <td className="px-6 py-4 text-sm text-brand-black dark:text-white">{c.fullName ?? "(no name set)"}</td>
+                <td className="px-6 py-4 text-sm text-slate-500">{emailMap.get(c.id) ?? "—"}</td>
+                <td className="px-6 py-4">
+                  <span className={`text-xs px-2 py-0.5 rounded-full ${
+                    c.role === "admin" ? "bg-amber-50 text-amber-700" : "bg-stone-100 text-stone-700"
+                  }`}>
+                    {c.role}
+                  </span>
+                </td>
+                <td className="px-6 py-4 text-sm font-mono text-brand-green">{c.coachConnectionCode ?? ""}</td>
+                <td className="px-6 py-4 text-sm text-right font-semibold text-brand-black dark:text-white">{c.clientCount}</td>
+                <td className="px-6 py-4 text-sm text-slate-500">{formatDate(c.lastActiveAt)}</td>
+                <td className="px-6 py-4 text-right">
+                  <Link
+                    href={`/admin/coaches/${c.id}`}
+                    className="text-sm font-semibold text-brand-green hover:text-brand-gold transition-colors"
+                  >
+                    View →
+                  </Link>
+                </td>
+              </tr>
+            ))}
+            {coaches.length === 0 && (
+              <tr><td colSpan={7} className="px-6 py-8 text-center text-sm text-slate-500">No coaches yet.</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

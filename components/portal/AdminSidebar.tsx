@@ -5,10 +5,27 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import ThemeToggle from "@/components/portal/ThemeToggle";
 
+// Per the SaaS-pivot spec, the admin has a distinct primary navigation:
+//   • Platform   — /admin overview (metrics + recent signups)
+//   • My Clients — /admin/clients (customers connected via admin's coach code)
+//   • Coaches    — /admin/coaches (all coaches on the platform)
+//   • App        — /app (admin's own personal budget, if any)
+//
+// "App" is included so the admin can quickly jump to their own customer view
+// without leaving the admin section nav context.
 const NAV = [
-  { label: "Clients",   href: "/admin" },
-  { label: "Invites",   href: "/admin/invites" },
-  { label: "Audit log", href: "/admin/audit" },
+  { label: "Platform",   href: "/admin" },
+  { label: "My Clients", href: "/admin/clients" },
+  { label: "Coaches",    href: "/admin/coaches" },
+];
+
+// Secondary admin pages — accessible from the platform overview's quick
+// links, kept in the sidebar so the admin can reach them while reviewing.
+const SECONDARY_NAV = [
+  { label: "All users",      href: "/admin/users" },
+  { label: "Subscriptions",  href: "/admin/subscriptions" },
+  { label: "Invites",        href: "/admin/invites" },
+  { label: "Audit log",      href: "/admin/audit" },
 ];
 
 interface NavContentProps {
@@ -40,13 +57,34 @@ function NavContent({ pathname, userEmail, onNavigate, onSignOut }: NavContentPr
           );
         })}
 
+        <div className="pt-3 mt-3 border-t border-white/10 space-y-0.5">
+          <p className="px-3 pb-1 text-[10px] font-bold text-white/40 uppercase tracking-widest">More</p>
+          {SECONDARY_NAV.map(({ label, href }) => {
+            const active = pathname.startsWith(href);
+            return (
+              <Link
+                key={href}
+                href={href}
+                onClick={onNavigate}
+                className={`block px-3 py-2 rounded-xl text-xs font-medium transition-colors ${
+                  active
+                    ? "bg-white/10 text-brand-gold"
+                    : "text-white/60 hover:bg-white/5 hover:text-white"
+                }`}
+              >
+                {label}
+              </Link>
+            );
+          })}
+        </div>
+
         <div className="pt-4 mt-4 border-t border-white/10">
           <Link
             href="/app"
             onClick={onNavigate}
             className="block px-3 py-2.5 rounded-xl text-sm font-medium text-white/70 hover:bg-white/5 hover:text-white transition-colors"
           >
-            ← Client view
+            App (my budget) →
           </Link>
         </div>
       </nav>

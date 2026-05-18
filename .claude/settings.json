@@ -24,7 +24,11 @@
       "Bash(npx eslint *)",
       "Bash(node -e \"console.log\\(require\\('./package.json'\\).dependencies.zod\\)\")",
       "Bash(sort -k5 -h -r)",
-      "Bash(node -e ' *)"
+      "Bash(node -e ' *)",
+      "Bash(rm c:/make-it-compound/app/\\\\\\(admin\\\\\\)/admin/clients/\\\\[id\\\\]/ClientEditPanel.tsx c:/make-it-compound/app/\\\\\\(admin\\\\\\)/admin/clients/\\\\[id\\\\]/CoachingNotesEditor.tsx c:/make-it-compound/app/\\\\\\(admin\\\\\\)/admin/clients/ClientsTable.tsx 2>&1 && echo cleaned)"
+    ],
+    "additionalDirectories": [
+      "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]"
     ]
   }
 }
