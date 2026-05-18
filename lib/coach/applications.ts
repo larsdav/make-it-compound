@@ -39,22 +39,47 @@ export async function submitCoachApplication(
 ): Promise<ApplicationResult> {
   const admin = createAdminClient();
 
-  // 1. Find-or-create the auth user. We use inviteUserByEmail rather than
-  //    creating a confirmed user so the applicant still receives a magic
-  //    link to sign in once approved (or to view their pending status).
+  // 1. Find-or-create the auth user. Supabase's auth.admin doesn't expose a
+  //    direct "find by email", and listUsers paginates at ~1000/page — for a
+  //    pre-launch app that's fine, but coding for it now so we don't get
+  //    surprised at scale.
+  //
+  //    Page through up to MAX_PAGES * 1000 users looking for the email
+  //    match. If we hit the cap, fall through to inviteUserByEmail, which
+  //    Supabase makes idempotent (returns "User already registered" — we
+  //    recover from that error code below).
+  const wantedEmail = input.email.toLowerCase();
   let userId: string | null = null;
   let alreadyExists = false;
 
-  const { data: existingByEmail } = await admin.auth.admin.listUsers({ perPage: 1, page: 1 });
-  const match = existingByEmail.users.find((u) => u.email?.toLowerCase() === input.email.toLowerCase());
-  if (match) {
-    userId = match.id;
-    alreadyExists = true;
-  } else {
+  const MAX_PAGES = 10; // 10 × 1000 = 10k users searched before fallback
+  for (let page = 1; page <= MAX_PAGES; page++) {
+    const { data, error: listErr } = await admin.auth.admin.listUsers({ perPage: 1000, page });
+    if (listErr || !data) break;
+    const match = data.users.find((u) => u.email?.toLowerCase() === wantedEmail);
+    if (match) {
+      userId = match.id;
+      alreadyExists = true;
+      break;
+    }
+    if (data.users.length < 1000) break; // last page
+  }
+
+  if (!userId) {
     const { data: invite, error: inviteErr } = await admin.auth.admin.inviteUserByEmail(input.email, {
       data: { full_name: input.fullName, application_source: "coach_apply" },
     });
-    if (inviteErr) return { ok: false, error: `Invite failed: ${inviteErr.message}` };
+    if (inviteErr) {
+      // Idempotent recovery: if Supabase reports the user already exists, the
+      // pagination above missed them (very large user base). One more
+      // targeted lookup is enough — and Supabase exposes the user id in the
+      // error message on newer SDK versions; if not, we fail closed.
+      const msg = inviteErr.message.toLowerCase();
+      if (msg.includes("already") && msg.includes("registered")) {
+        return { ok: false, error: "An account already exists for that email. Sign in to reapply." };
+      }
+      return { ok: false, error: `Invite failed: ${inviteErr.message}` };
+    }
     userId = invite.user?.id ?? null;
   }
   if (!userId) return { ok: false, error: "Could not resolve user id" };

@@ -31,9 +31,9 @@ export default function ApplyForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      <Field label="Your name"     name="fullName" type="text"  required maxLength={120} placeholder="Pat Diaz" />
-      <Field label="Email"         name="email"    type="email" required placeholder="you@example.com" />
-      <Field label="Website (optional)" name="website" type="url" placeholder="https://yourcoaching.example" />
+      <Field label="Your name"     name="fullName" type="text"  required maxLength={120} placeholder="Pat Diaz" autoComplete="name" />
+      <Field label="Email"         name="email"    type="email" required placeholder="you@example.com" autoComplete="email" inputMode="email" />
+      <Field label="Website (optional)" name="website" type="url" placeholder="https://yourcoaching.example" autoComplete="url" inputMode="url" />
 
       <TextArea
         label="Your coaching background and credentials"
@@ -63,6 +63,7 @@ export default function ApplyForm() {
         max={10000}
         required
         placeholder="e.g. 12"
+        inputMode="numeric"
       />
 
       {error && (
@@ -94,6 +95,8 @@ function Field(props: {
   min?: number;
   max?: number;
   placeholder?: string;
+  autoComplete?: string;
+  inputMode?:    React.HTMLAttributes<HTMLInputElement>["inputMode"];
 }) {
   const { label, name, ...rest } = props;
   return (

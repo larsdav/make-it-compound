@@ -37,7 +37,13 @@
       "Bash(find app *)",
       "Bash(ls .github)",
       "Bash(mkdir -p .github/workflows)",
-      "Bash(ls .github/workflows)"
+      "Bash(ls .github/workflows)",
+      "Bash(grep -n \"expire_stale\\\\|expire_stale_client_invitations\" supabase/functions/*/*.ts)",
+      "Bash(grep -n \"expire_stale\" lib/ -r)",
+      "Bash(grep -n \"transactions_sync_queue\\\\|enqueue\\\\|insert\" app/api/plaid/exchange*/route.ts)",
+      "Bash(find app/api/plaid -name \"*.ts\")",
+      "Bash(grep -n \"aria-label=\\\\\".*goal\\\\|aria-label=\\\\\".*debt\\\\|Delete \\\\${\" app/\\\\\\(app\\\\\\)/app/goals/GoalsDebtsManager.tsx)",
+      "Bash(grep -n 'form=\"add-goal-form\"\\\\|form={`edit-goal' app/\\\\\\(app\\\\\\)/app/goals/GoalsDebtsManager.tsx)"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]"

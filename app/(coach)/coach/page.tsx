@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { listConnectedCustomers } from "@/lib/coach/access";
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import { getClientLimitState } from "@/lib/coach/limits";
+import RealtimeMount from "@/components/portal/RealtimeMount";
 
 export const metadata: Metadata = {
   title: "Coach · Dashboard",
@@ -198,6 +199,10 @@ export default async function CoachDashboardPage() {
           </table>
         </div>
       )}
+
+      {/* Realtime: refresh when a client accepts an invite or disconnects, or
+          when an invitation status changes. RLS scopes events to this coach. */}
+      <RealtimeMount tables={["coach_connections", "client_invitations"]} />
     </div>
   );
 }

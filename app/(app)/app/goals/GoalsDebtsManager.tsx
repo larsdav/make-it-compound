@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { startTransition, useOptimistic, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -381,8 +381,18 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
   goals: Goal[]; debts: Debt[]; accounts: Account[];
 }) {
   const router = useRouter();
-  const [goals, setGoals] = useState(initialGoals);
-  const [debts, setDebts] = useState(initialDebts);
+  // Same pattern as AccountsManager — read goals/debts straight from props so
+  // router.refresh() + Realtime updates flow through automatically, and use
+  // useOptimistic for the delete handlers so a row disappears the moment the
+  // user confirms (then snaps back if the server rejects).
+  const [goals, removeGoalOptimistically] = useOptimistic(
+    initialGoals,
+    (current: Goal[], idToRemove: string) => current.filter((g) => g.id !== idToRemove),
+  );
+  const [debts, removeDebtOptimistically] = useOptimistic(
+    initialDebts,
+    (current: Debt[], idToRemove: string) => current.filter((d) => d.id !== idToRemove),
+  );
   const [saving, setSaving] = useState(false);
   const [serverError, setServerError] = useState("");
   const [showAddGoal, setShowAddGoal] = useState(false);
@@ -450,7 +460,6 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
     const result = id ? await updateGoal(id, data) : await createGoal(data);
     setSaving(false);
     if (result.error) { toast.error(result.error); setServerError(result.error); return; }
-    setShowAddGoal(false); setEditGoalId(null);
     const currentAmt = parseFloat(currentAmtStr) || 0;
     const targetAmt  = parseFloat(targetAmtStr) || 0;
     if (targetAmt > 0 && currentAmt >= targetAmt) {
@@ -458,24 +467,34 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
     } else {
       toast.success(id ? "Goal updated" : "Goal added");
     }
-    router.refresh();
+    // Wrap the post-success state updates + router.refresh() in a transition
+    // so Next commits the refreshed RSC payload alongside the local state
+    // changes. Goals/debts aren't in the realtime publication, so this is
+    // the only path that updates the list after a create or update.
+    startTransition(() => {
+      setShowAddGoal(false);
+      setEditGoalId(null);
+      router.refresh();
+    });
   }
 
   async function handleDeleteGoal(id: string, name: string) {
     if (!confirm(`Delete goal "${name}"?`)) return;
     setDeletingGoalId(id);
-    const prev = goals;
-    setGoals(g => g.filter(x => x.id !== id));
-    const result = await deleteGoal(id);
-    setDeletingGoalId(null);
-    if (result.error) {
-      setGoals(prev);
-      toast.error(result.error);
-      setServerError(result.error);
-    } else {
-      toast.success("Goal deleted");
-      router.refresh();
-    }
+    // useOptimistic only takes effect inside a transition. The async body
+    // keeps the optimistic state visible until the server call resolves.
+    startTransition(async () => {
+      removeGoalOptimistically(id);
+      const result = await deleteGoal(id);
+      setDeletingGoalId(null);
+      if (result.error) {
+        toast.error(result.error);
+        setServerError(result.error);
+      } else {
+        toast.success("Goal deleted");
+        router.refresh();
+      }
+    });
   }
 
   async function handleDebtSubmit(e: React.FormEvent<HTMLFormElement>, id?: string) {
@@ -500,31 +519,37 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
     const result = id ? await updateDebt(id, data) : await createDebt(data);
     setSaving(false);
     if (result.error) { toast.error(result.error); setServerError(result.error); return; }
-    setShowAddDebt(false); setEditDebtId(null);
     const balance = parseFloat(balanceStr) || 0;
     if (balance === 0) {
       celebrate(data.name + " paid off");
     } else {
       toast.success(id ? "Debt updated" : "Debt added");
     }
-    router.refresh();
+    // Same reasoning as the goal handler — wrap the state updates and the
+    // refresh in a transition so the new RSC payload commits with the form
+    // close.
+    startTransition(() => {
+      setShowAddDebt(false);
+      setEditDebtId(null);
+      router.refresh();
+    });
   }
 
   async function handleDeleteDebt(id: string, name: string) {
     if (!confirm(`Delete debt "${name}"?`)) return;
     setDeletingDebtId(id);
-    const prev = debts;
-    setDebts(d => d.filter(x => x.id !== id));
-    const result = await deleteDebt(id);
-    setDeletingDebtId(null);
-    if (result.error) {
-      setDebts(prev);
-      toast.error(result.error);
-      setServerError(result.error);
-    } else {
-      toast.success("Debt deleted");
-      router.refresh();
-    }
+    startTransition(async () => {
+      removeDebtOptimistically(id);
+      const result = await deleteDebt(id);
+      setDeletingDebtId(null);
+      if (result.error) {
+        toast.error(result.error);
+        setServerError(result.error);
+      } else {
+        toast.success("Debt deleted");
+        router.refresh();
+      }
+    });
   }
 
   const totalDebt = debts.reduce((s, d) => s + d.balance_cents, 0);

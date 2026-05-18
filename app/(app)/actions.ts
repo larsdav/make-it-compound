@@ -506,6 +506,14 @@ export async function createTransaction(input: TransactionInput) {
   if (!transactionInputSchema.safeParse(input).success) return { error: "Invalid input" };
   const { supabase, user } = await getUser();
 
+  // transactions.account_id is NOT NULL in the schema — without this guard the
+  // insert silently fails with a Postgres UUID-syntax error, the user sees a
+  // toast that may scroll off, and the new transaction never appears. Surface
+  // a clear message instead.
+  if (!input.account_id || !z.string().uuid().safeParse(input.account_id).success) {
+    return { error: "Pick an account before saving the transaction." };
+  }
+
   // Positive amount_cents = expense, negative = income (Plaid convention)
   const amountCents = Math.round(parseFloat(input.amount || "0") * 100);
   const finalAmount = input.is_income ? -amountCents : amountCents;

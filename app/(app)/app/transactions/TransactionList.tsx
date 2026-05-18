@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import TransactionRow from "./TransactionRow";
@@ -100,13 +101,15 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
 
   const recurringMerchants = new Set(recurringSet);
 
-  // Add form state
+  // Add form state. Default account_id to the first available account so the
+  // user doesn't have to remember to pick one — submitting with an empty
+  // account_id fails the NOT-NULL constraint at the DB level.
   const [addForm, setAddForm] = useState<TransactionInput>({
     date: today,
     name: "",
     amount: "",
     category_id: "",
-    account_id: "",
+    account_id: accounts[0]?.id ?? "",
     notes: "",
     is_income: false,
   });
@@ -164,13 +167,23 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
   async function handleAddTransaction() {
     if (!addForm.name.trim()) { setAddError("Name is required"); return; }
     if (!addForm.amount || parseFloat(addForm.amount) <= 0) { setAddError("Amount must be greater than 0"); return; }
+    // transactions.account_id is NOT NULL — surface this client-side rather
+    // than letting the server reject with a generic DB error.
+    if (!addForm.account_id) {
+      setAddError(
+        accounts.length === 0
+          ? "Add an account first — Settings → Accounts."
+          : "Pick an account before saving.",
+      );
+      return;
+    }
     setAddSaving(true);
     setAddError(null);
     const result = await createTransaction(addForm);
     setAddSaving(false);
     if (result?.error) { setAddError(result.error); return; }
     setShowAddForm(false);
-    setAddForm({ date: today, name: "", amount: "", category_id: "", account_id: "", notes: "", is_income: false });
+    setAddForm({ date: today, name: "", amount: "", category_id: "", account_id: accounts[0]?.id ?? "", notes: "", is_income: false });
     router.refresh();
   }
 
@@ -226,7 +239,17 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
       </div>
 
       {/* Add transaction form */}
-      {showAddForm && (
+      {showAddForm && accounts.length === 0 && (
+        <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-2xl p-5 mb-4 text-sm text-amber-900 dark:text-amber-200">
+          <p className="font-semibold mb-1">Add an account first</p>
+          <p className="leading-relaxed">
+            Transactions have to live inside an account. Open{" "}
+            <Link href="/app/accounts" className="underline font-medium hover:text-amber-700">Accounts</Link>{" "}
+            to add a checking, savings, or credit card account — then come back and the form will let you save.
+          </p>
+        </div>
+      )}
+      {showAddForm && accounts.length > 0 && (
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-5 mb-4 border border-brand-green/20">
           <h3 className="text-sm font-bold text-brand-black dark:text-white mb-4">Add transaction</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

@@ -10,7 +10,10 @@ export default function MainLayout({
   return (
     <>
       <Header />
-      <main id="main-content" className="flex-1">{children}</main>
+      {/* tabIndex=-1 makes <main> programmatically focusable so the
+          skip-link in <Header> actually moves keyboard focus here. Without
+          it, browsers anchor-scroll but leave focus on the link. */}
+      <main id="main-content" tabIndex={-1} className="flex-1 outline-none">{children}</main>
       <Footer />
       <CookieBanner />
     </>

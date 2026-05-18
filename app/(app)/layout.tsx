@@ -32,7 +32,7 @@ export default async function AppLayout({
           isCoach={profile?.role === "coach" || profile?.role === "admin"}
           userEmail={user.email ?? ""}
         />
-        <main id="main-content" className="flex-1 min-w-0 pt-14 pb-16 lg:pt-0 lg:pb-0 relative flex flex-col">
+        <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 pt-14 pb-16 lg:pt-0 lg:pb-0 relative flex flex-col outline-none">
           {/* Re-auth banner — only renders when the user has Plaid items
               in needs_reauth state. Reads from cached plaid_items.status,
               never hits Plaid directly. */}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Button from "@/components/ui/Button";
@@ -10,10 +10,15 @@ const BAR_KEY = "mic-budget-kit-bar-dismissed";
 
 export default function Header() {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [barDismissed, setBarDismissed] = useState(() => {
-    if (typeof window === "undefined") return true;
-    return localStorage.getItem(BAR_KEY) === "1";
-  });
+  // The announcement bar starts hidden on both server and client to avoid a
+  // hydration mismatch (the previous implementation read localStorage in the
+  // initializer, which returned different values across SSR vs. hydration
+  // and caused a visible flicker). We reveal after mount only if the user
+  // hasn't dismissed it.
+  const [barDismissed, setBarDismissed] = useState(true);
+  useEffect(() => {
+    setBarDismissed(localStorage.getItem(BAR_KEY) === "1");
+  }, []);
   const pathname = usePathname();
 
   function dismissBar() {

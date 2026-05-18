@@ -6,6 +6,7 @@ import { assertCoachAccess, logCoachAccess } from "@/lib/coach/access";
 import { listSessionNotes } from "@/lib/coach/session-notes";
 import ClientView from "@/components/coach/ClientView";
 import SessionNotesPanel from "@/components/coach/SessionNotesPanel";
+import RealtimeMount from "@/components/portal/RealtimeMount";
 
 export const metadata: Metadata = {
   title: "Client · coach view",
@@ -76,6 +77,20 @@ export default async function CoachClientPage({
           </Link>
         </div>
       </aside>
+
+      {/* Realtime: the marketing pitch for Compound for Coaches is a live
+          view of the client's real numbers. These three channels keep the
+          read-only ClientView in lockstep with what the client is doing —
+          new transactions land, account balances refresh, and Plaid health
+          flips without the coach hitting reload. RLS scopes events to rows
+          the coach is allowed to see via is_coach_of(). */}
+      <RealtimeMount
+        tables={[
+          { table: "transactions", filter: `user_id=eq.${customerId}` },
+          { table: "accounts",     filter: `user_id=eq.${customerId}` },
+          { table: "plaid_items",  filter: `user_id=eq.${customerId}` },
+        ]}
+      />
     </div>
   );
 }

@@ -60,6 +60,20 @@ export default async function TransactionsPage({
       .gt("amount_cents", 0),
   ]);
 
+  // Surface PostgREST errors instead of silently rendering an empty list.
+  // Earlier this swallowed a "Could not find a relationship" error caused by
+  // the partitioning migration dropping FKs (fixed in 0031). Any future
+  // breakage of the embedded-resource joins will now scream in the logs —
+  // unpack message/details/hint/code so the log line is actually readable.
+  if (txnResult.error) {
+    const e = txnResult.error;
+    console.error("[transactions/page] PostgREST query failed:", {
+      message: e.message,
+      details: (e as { details?: string }).details ?? null,
+      hint:    (e as { hint?:    string }).hint    ?? null,
+      code:    (e as { code?:    string }).code    ?? null,
+    });
+  }
   const txns = txnResult.data ?? [];
   const decryptedAccounts = (accounts ?? []).map(a => ({
     ...a,

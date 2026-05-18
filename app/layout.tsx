@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import Script from "next/script";
 import { Toaster } from "sonner";
@@ -38,6 +38,23 @@ export const metadata: Metadata = {
     site: "@makeitcompound",
     creator: "@makeitcompound",
   },
+};
+
+/**
+ * Mobile viewport + theme colour. Lives in its own export per Next 13+:
+ *   • viewport: prevents iOS Safari from rendering at 980 px and zooming out.
+ *   • themeColor: tints the mobile address bar + PWA splash background.
+ *   • viewportFit: "cover" enables `env(safe-area-inset-*)` on notched devices
+ *     so we can extend backgrounds to the screen edge without clipping content.
+ */
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#FAF8F4" },
+    { media: "(prefers-color-scheme: dark)",  color: "#085041" },
+  ],
 };
 
 export default function RootLayout({

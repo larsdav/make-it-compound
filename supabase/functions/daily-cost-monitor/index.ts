@@ -90,6 +90,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const alerts: Alert[] = [];
 
   try {
+    // ── 0. Housekeeping: flip stale pending invitations → expired ─────────
+    // (See migration 0028 — function exists but had no caller until now.)
+    const { error: expireErr } = await supabase.rpc("expire_stale_client_invitations");
+    if (expireErr) console.error("[cost-monitor] expire_stale_client_invitations:", expireErr.message);
+
     // ── 1. Plaid orphan detection ─────────────────────────────────────────
     const { data: orphans, error: orphanErr } = await supabase.rpc("detect_plaid_orphans");
     if (orphanErr) console.error("[cost-monitor] detect_plaid_orphans:", orphanErr.message);

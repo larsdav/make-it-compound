@@ -1,11 +1,13 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { sendCoachInvite } from "./actions";
 
 export default function InviteForm() {
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [error, setError]   = useState("");
+  const router = useRouter();
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -13,8 +15,18 @@ export default function InviteForm() {
     setError("");
     const form = e.currentTarget;
     const result = await sendCoachInvite(new FormData(form));
-    if (result.ok) { setStatus("sent"); form.reset(); }
-    else { setError(result.error); setStatus("error"); }
+    if (result.ok) {
+      setStatus("sent");
+      form.reset();
+      // revalidatePath inside the action only invalidates the cache; the
+      // current route doesn't re-fetch until we tell it to. Without this
+      // the pending-invitations list above the form stays stale until the
+      // coach navigates away and back.
+      router.refresh();
+    } else {
+      setError(result.error);
+      setStatus("error");
+    }
   }
 
   return (
@@ -26,6 +38,8 @@ export default function InviteForm() {
           type="email"
           required
           maxLength={254}
+          autoComplete="email"
+          inputMode="email"
           className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2.5 text-sm"
           placeholder="them@example.com"
         />

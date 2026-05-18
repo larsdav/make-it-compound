@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { startTransition, useOptimistic, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createAccount, updateAccount, deleteAccount, type AccountInput } from "@/app/(app)/actions";
@@ -216,7 +216,14 @@ function AccountForm({
 
 export default function AccountsManager({ accounts: initialAccounts }: { accounts: Account[] }) {
   const router = useRouter();
-  const [accounts, setAccounts] = useState(initialAccounts);
+  // Read accounts straight from props so router.refresh() + Realtime updates
+  // are picked up automatically. `useOptimistic` then lets the delete handler
+  // hide a row instantly while the server roundtrip is in flight — React
+  // discards the optimistic state on the next render with fresh props.
+  const [accounts, removeAccountOptimistically] = useOptimistic(
+    initialAccounts,
+    (current: Account[], idToRemove: string) => current.filter((a) => a.id !== idToRemove),
+  );
   const [showAdd, setShowAdd] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -248,8 +255,13 @@ export default function AccountsManager({ accounts: initialAccounts }: { account
     setSaving(false);
     if (result.error) { toast.error(result.error); setServerError(result.error); return; }
     toast.success("Account added");
-    setShowAdd(false);
-    router.refresh();
+    // Commit the form close + RSC refetch together. Without the transition,
+    // React flushes setShowAdd(false) immediately and router.refresh() runs
+    // after — the page can render once with the stale prop in between.
+    startTransition(() => {
+      setShowAdd(false);
+      router.refresh();
+    });
   }
 
   async function handleEdit(e: React.FormEvent<HTMLFormElement>, id: string) {
@@ -264,25 +276,32 @@ export default function AccountsManager({ accounts: initialAccounts }: { account
     setSaving(false);
     if (result.error) { toast.error(result.error); setServerError(result.error); return; }
     toast.success("Account updated");
-    setEditId(null);
-    router.refresh();
+    startTransition(() => {
+      setEditId(null);
+      router.refresh();
+    });
   }
 
   async function handleDelete(id: string, name: string) {
     if (!confirm(`Delete "${name}"? This will also remove all linked transactions.`)) return;
     setDeletingId(id);
-    const prev = accounts;
-    setAccounts(a => a.filter(x => x.id !== id));
-    const result = await deleteAccount(id);
-    setDeletingId(null);
-    if (result.error) {
-      setAccounts(prev);
-      toast.error(result.error);
-      setServerError(result.error);
-      return;
-    }
-    toast.success("Account deleted");
-    router.refresh();
+    // useOptimistic only applies its update INSIDE a transition — without
+    // startTransition() the row never disappears. The transition body must
+    // be async so the optimistic state persists until the server call
+    // resolves. React snaps back to the latest prop afterward; on success
+    // we router.refresh() so the parent ships an array without this row.
+    startTransition(async () => {
+      removeAccountOptimistically(id);
+      const result = await deleteAccount(id);
+      setDeletingId(null);
+      if (result.error) {
+        toast.error(result.error);
+        setServerError(result.error);
+        return;
+      }
+      toast.success("Account deleted");
+      router.refresh();
+    });
   }
 
   const groups: Record<string, Account[]> = {};

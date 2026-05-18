@@ -98,8 +98,8 @@ function HeroSection() {
           <div className="relative">
             <div className="relative rounded-3xl overflow-hidden aspect-[16/10] bg-gradient-to-br from-white/10 to-white/5 border border-white/15 shadow-2xl">
               <Image
-                src="/images/lifestyle.jpg"
-                alt="[PLACEHOLDER: Compound dashboard screenshot]"
+                src="/images/screenshot.png"
+                alt="Compound dashboard screenshot"
                 fill
                 priority
                 sizes="(max-width: 1024px) 100vw, 50vw"
@@ -107,7 +107,6 @@ function HeroSection() {
               />
               <div className="absolute inset-0 flex items-end p-6">
                 <span className="bg-black/40 backdrop-blur-sm text-white/90 text-xs font-mono px-3 py-1.5 rounded-full">
-                  [PLACEHOLDER: app screenshot]
                 </span>
               </div>
             </div>
