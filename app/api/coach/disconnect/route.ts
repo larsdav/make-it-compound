@@ -11,13 +11,13 @@
  *     status='active'; the next /coach/[id] hit 404s)
  */
 
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { auditAction } from "@/lib/audit";
 import { sendCoachDisconnectedEmail } from "@/lib/email";
 
-export async function POST(_req: NextRequest) {
+export async function POST() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });

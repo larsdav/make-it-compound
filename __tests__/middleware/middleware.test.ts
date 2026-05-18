@@ -21,24 +21,28 @@ jest.mock("@supabase/ssr", () => ({
 
 jest.mock("next/server", () => {
   const request = jest.requireActual("next/server");
-  return {
-    ...request,
-    NextResponse: {
-      next: jest.fn((opts?: object) => {
-        mockNextResponseNext(opts);
-        return {
-          cookies: { set: jest.fn(), getAll: jest.fn().mockReturnValue([]) },
-          headers: new Map(),
-          status: 200,
-          __type: "next",
-        };
-      }),
-      redirect: jest.fn((url: URL) => {
-        mockNextResponseRedirect(url.toString());
-        return { status: 302, url: url.toString(), __type: "redirect" };
-      }),
-    },
-  };
+  // Middleware now uses `new NextResponse(body, { status })` for 404 paths
+  // (admin / coach unauthorized). Provide a constructable stub alongside the
+  // static next/redirect helpers so tests can read `.status`.
+  function FakeNextResponse(this: { body: unknown; status: number; __type: string }, body: unknown, init?: { status?: number }) {
+    this.body   = body;
+    this.status = init?.status ?? 200;
+    this.__type = "constructed";
+  }
+  FakeNextResponse.next     = jest.fn((opts?: object) => {
+    mockNextResponseNext(opts);
+    return {
+      cookies: { set: jest.fn(), getAll: jest.fn().mockReturnValue([]) },
+      headers: new Map(),
+      status: 200,
+      __type: "next",
+    };
+  });
+  FakeNextResponse.redirect = jest.fn((url: URL) => {
+    mockNextResponseRedirect(url.toString());
+    return { status: 302, url: url.toString(), __type: "redirect" };
+  });
+  return { ...request, NextResponse: FakeNextResponse };
 });
 
 function makeRequest(path: string) {
@@ -152,21 +156,49 @@ describe("middleware", () => {
     }));
   }
 
-  it("redirects non-admin from /admin to /app", async () => {
-    mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid" } } });
+  it("returns 404 for non-admin users hitting /admin (not a redirect)", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid", email: "u@example.com" } } });
     setRoleAndSub("customer");
     const { middleware } = await import("@/middleware");
-    await middleware(makeRequest("/admin"));
-    expect(mockNextResponseRedirect).toHaveBeenCalledWith(
-      expect.stringContaining("/app")
-    );
+    const res = await middleware(makeRequest("/admin"));
+    expect(mockNextResponseRedirect).not.toHaveBeenCalled();
+    // Spec: 404, not 403, so route can't be enumerated.
+    expect((res as unknown as { status: number }).status).toBe(404);
   });
 
-  it("allows admin user to access /admin", async () => {
-    mockGetUser.mockResolvedValue({ data: { user: { id: "admin-uuid" } } });
+  it("returns 404 for /admin when email doesn't match ADMIN_EMAIL", async () => {
+    process.env.ADMIN_EMAIL = "real-admin@example.com";
+    mockGetUser.mockResolvedValue({ data: { user: { id: "imposter-uuid", email: "imposter@example.com" } } });
+    setRoleAndSub("admin"); // role IS admin, but email doesn't match
+    const { middleware } = await import("@/middleware");
+    const res = await middleware(makeRequest("/admin"));
+    expect((res as unknown as { status: number }).status).toBe(404);
+    delete process.env.ADMIN_EMAIL;
+  });
+
+  it("allows admin user with matching email to access /admin", async () => {
+    process.env.ADMIN_EMAIL = "admin@example.com";
+    mockGetUser.mockResolvedValue({ data: { user: { id: "admin-uuid", email: "admin@example.com" } } });
     setRoleAndSub("admin");
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/admin"));
+    expect(mockNextResponseRedirect).not.toHaveBeenCalled();
+    delete process.env.ADMIN_EMAIL;
+  });
+
+  it("returns 404 for /coach when user is not coach or admin", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid", email: "u@example.com" } } });
+    setRoleAndSub("customer");
+    const { middleware } = await import("@/middleware");
+    const res = await middleware(makeRequest("/coach"));
+    expect((res as unknown as { status: number }).status).toBe(404);
+  });
+
+  it("allows coach role to /coach", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: "coach-uuid", email: "c@example.com" } } });
+    setRoleAndSub("coach");
+    const { middleware } = await import("@/middleware");
+    await middleware(makeRequest("/coach"));
     expect(mockNextResponseRedirect).not.toHaveBeenCalled();
   });
 

@@ -92,7 +92,7 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!isAppRoute && !isAdminRoute) {
+  if (!isAppRoute && !isAdminRoute && !isCoachRoute) {
     return response;
   }
 

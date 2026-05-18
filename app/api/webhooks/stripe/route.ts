@@ -70,12 +70,8 @@ async function userIdForCustomer(stripeCustomerId: string): Promise<string | nul
   return null;
 }
 
-function userEmailFromMetadata(_sub: Stripe.Subscription): string | null {
-  // Stripe doesn't include customer email on subscription objects by default.
-  // The webhook caller (Stripe) sometimes expands customer; if so we'd read
-  // it here. For now we read email from our profiles table when we need it.
-  return null;
-}
+// (Placeholder helper for future expansion when Stripe expands customer on
+// subscription objects. We currently resolve email via auth.admin.getUserById.)
 
 // ── Event handlers ───────────────────────────────────────────────────────────
 
@@ -321,6 +317,3 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// Silence the warning about referenced-but-unused symbols (kept around for
-// future event handlers).
-void userEmailFromMetadata;
