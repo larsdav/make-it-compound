@@ -143,6 +143,68 @@ The marketing site drives discovery and email capture. Users log in via magic li
 
 ---
 
+## Real-time UI updates
+
+The portal uses two patterns to keep the UI fresh without page reloads.
+
+### 1. Optimistic mutations + `router.refresh()`
+
+Every user-initiated mutation should:
+
+1. Optimistically update local component state (so the UI feels instant)
+2. Call the Server Action
+3. On success: rely on the action's `revalidatePath()` and call `router.refresh()` if needed
+4. On error: roll back the local state and show a toast via `sonner`
+
+Reference implementation: `TransactionRow.handleCategoryChange`. The pattern is intentionally light — no client cache library is needed because the App Router invalidates server-rendered pages via `revalidatePath`.
+
+### 2. Supabase Realtime for server-driven changes
+
+For changes that happen without user action (Plaid webhook sync, Stripe webhook flipping subscription status, coach access events):
+
+- Tables in scope are in the `supabase_realtime` publication (migration 0022): `transactions`, `accounts`, `plaid_items`, `transactions_sync_queue`, `subscriptions`, `coach_access_log`
+- Pages opt in via the **`<RealtimeMount tables={[...]} />`** helper (`components/portal/RealtimeMount.tsx`)
+- The mount uses **`useRealtimeRefresh`** (`lib/hooks/useRealtimeRefresh.ts`) which:
+  - Opens one channel per table
+  - Debounces a burst of events (default 500 ms) into a single `router.refresh()` — so a Plaid sync that writes 200 transactions does not trigger 200 re-renders
+  - Cleans up channels on unmount; no leaks
+  - Inherits RLS — users only receive changes for rows they're allowed to read
+
+### 3. Plaid sync indicator
+
+The portal header floats a tiny `<PlaidSyncIndicator />` that reads `transactions_sync_queue` via Realtime. It shows "Syncing your transactions…" while a job is in-flight, "Synced just now" briefly after completion, and "Sync failed — retry from Accounts" on terminal failure. When idle it renders nothing.
+
+The indicator is wired in `app/(app)/layout.tsx`; the underlying hook is `lib/hooks/usePlaidSyncStatus.ts`.
+
+### Adding Realtime to a new page
+
+```tsx
+// at the bottom of a server-rendered page
+<RealtimeMount tables={["transactions", "accounts"]} />
+```
+
+Pick only the tables this page actually reads. Pages with too many tables will refresh more often than they need to.
+
+### Adding optimistic-update to a new mutation
+
+```tsx
+const [value, setValue] = useState(initialValue);
+
+async function save(newValue: string) {
+  const previous = value;
+  setValue(newValue);           // optimistic
+  const result = await mutateAction(newValue);
+  if (result?.error) {
+    setValue(previous);          // rollback
+    toast.error(result.error);
+  }
+}
+```
+
+The Server Action handles `revalidatePath()`; the rest of the page picks up the fresh data on the next render automatically.
+
+---
+
 ## User Roles & SaaS Model
 
 The app is a self-serve multi-tenant SaaS with an optional coach connection.

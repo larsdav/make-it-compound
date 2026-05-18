@@ -5,6 +5,7 @@ import { decryptAccountMask } from "@/lib/encryption";
 import TransactionFilters from "./TransactionFilters";
 import TransactionList from "./TransactionList";
 import ActionsMenu from "./ActionsMenu";
+import RealtimeMount from "@/components/portal/RealtimeMount";
 
 export const metadata: Metadata = {
   title: "Transactions",
@@ -214,6 +215,7 @@ export default async function TransactionsPage({
           )}
         </>
       )}
+      <RealtimeMount tables={["transactions", "accounts"]} />
     </div>
   );
 }

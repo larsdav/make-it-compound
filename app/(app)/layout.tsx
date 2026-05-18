@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import { ThemeProvider } from "@/components/portal/ThemeProvider";
+import PlaidSyncIndicator from "@/components/portal/PlaidSyncIndicator";
 
 export default async function AppLayout({
   children,
@@ -30,7 +31,12 @@ export default async function AppLayout({
           isCoach={profile?.role === "coach" || profile?.role === "admin"}
           userEmail={user.email ?? ""}
         />
-        <main id="main-content" className="flex-1 min-w-0 pt-14 pb-16 lg:pt-0 lg:pb-0">
+        <main id="main-content" className="flex-1 min-w-0 pt-14 pb-16 lg:pt-0 lg:pb-0 relative">
+          {/* Floating sync indicator — shows during a Plaid sync, fades after.
+              Positioned so it doesn't shift layout regardless of state. */}
+          <div className="absolute top-2 right-4 z-30 lg:top-4 lg:right-6">
+            <PlaidSyncIndicator userId={user.id} />
+          </div>
           {children}
         </main>
       </div>

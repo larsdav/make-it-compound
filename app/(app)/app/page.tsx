@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
 import DashboardCharts from "./DashboardChartsLazy";
 import FinancialHealthScore from "@/components/portal/FinancialHealthScore";
+import RealtimeMount from "@/components/portal/RealtimeMount";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -569,6 +570,7 @@ export default async function AppDashboard() {
           </div>
         </div>
       )}
+      <RealtimeMount tables={["transactions", "accounts", "budgets"]} />
     </div>
   );
 }

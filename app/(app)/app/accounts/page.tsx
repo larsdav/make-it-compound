@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { decryptAccountMask } from "@/lib/encryption";
 import AccountsManager from "./AccountsManager";
+import RealtimeMount from "@/components/portal/RealtimeMount";
 
 export const metadata: Metadata = {
   title: "Accounts",
@@ -50,6 +51,7 @@ export default async function AccountsPage() {
       </div>
 
       <AccountsManager accounts={list} />
+      <RealtimeMount tables={["accounts", "plaid_items"]} />
     </div>
   );
 }
