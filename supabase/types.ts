@@ -64,6 +64,10 @@ export type Profile = {
   deletion_scheduled_at: string | null;
   /** Public-facing code for a coach/admin profile (e.g. "MIC-AB23C4"); null for customers. */
   coach_connection_code: string | null;
+  /** 48-char hex token used for one-click unsubscribe links. Migration 0032. */
+  unsubscribe_token: string | null;
+  /** Channel preferences for non-transactional email (newsletter, product). */
+  notification_prefs: Json;
   created_at: string;
   updated_at: string;
 }
@@ -368,6 +372,66 @@ export type PlaidItemUpdate = Partial<Omit<PlaidItem, "id" | "user_id" | "create
 export type ProfileUpdate = Partial<Omit<Profile, "id" | "created_at">>;
 export type InviteUpdate = Partial<Omit<Invite, "id" | "created_at">>;
 
+// ── In-app notifications + email tracking (migration 0032) ─────────────────
+
+export type NotificationType =
+  | "plaid_reauth_required"
+  | "plaid_sync_failed"
+  | "plaid_connected"
+  | "unusual_activity"
+  | "data_export_ready"
+  | "account_deletion_scheduled"
+  | "account_deletion_cancelled"
+  | "coach_connected"
+  | "coach_disconnected"
+  | "subscription_payment_failed"
+  | "subscription_trial_ending"
+  | "system";
+
+export type Notification = {
+  id:           string;
+  user_id:      string;
+  type:         NotificationType;
+  title:        string;
+  body:         string | null;
+  action_url:   string | null;
+  metadata:     Json | null;
+  read_at:      string | null;
+  dismissed_at: string | null;
+  created_at:   string;
+};
+
+export type NotificationInsert = {
+  id?:           string;
+  user_id:       string;
+  type:          NotificationType;
+  title:         string;
+  body?:         string | null;
+  action_url?:   string | null;
+  metadata?:     Json | null;
+  read_at?:      string | null;
+  dismissed_at?: string | null;
+  created_at?:   string;
+};
+
+export type NotificationUpdate = Partial<Pick<Notification, "read_at" | "dismissed_at">>;
+
+export type EmailEvent = {
+  id:          string;
+  resend_id:   string | null;
+  event_type:  string;
+  recipient:   string;
+  subject:     string | null;
+  payload:     Json | null;
+  occurred_at: string;
+  received_at: string;
+};
+
+export type EmailEventInsert = Omit<EmailEvent, "id" | "received_at"> & {
+  id?:          string;
+  received_at?: string;
+};
+
 // ── Compound for Coaches (migration 0028) ───────────────────────────────────
 
 export type CoachApplicationStatus = "pending" | "approved" | "rejected" | "withdrawn";
@@ -593,6 +657,17 @@ export type Database = {
         Args: Record<string, never>;
         Returns: number;
       };
+      upsert_notification: {
+        Args: {
+          p_user_id:    string;
+          p_type:       NotificationType;
+          p_title:      string;
+          p_body?:      string | null;
+          p_action_url?: string | null;
+          p_metadata?:  Json | null;
+        };
+        Returns: string;
+      };
     };
     Tables: {
       profiles: { Row: Profile; Insert: ProfileInsert; Update: ProfileUpdate } & R;
@@ -699,6 +774,16 @@ export type Database = {
         Row: ClientInvitation;
         Insert: ClientInvitationInsert;
         Update: ClientInvitationUpdate;
+      } & R;
+      notifications: {
+        Row: Notification;
+        Insert: NotificationInsert;
+        Update: NotificationUpdate;
+      } & R;
+      email_events: {
+        Row: EmailEvent;
+        Insert: EmailEventInsert;
+        Update: Record<string, never>;
       } & R;
     };
     Enums: {

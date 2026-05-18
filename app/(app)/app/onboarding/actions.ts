@@ -107,6 +107,31 @@ export async function completeOnboarding() {
     metadata: { completed_at: completedAt },
   });
 
+  // Welcome email + in-app notification. Fire-and-forget so a Resend hiccup
+  // doesn't block the user from landing on the app dashboard.
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("full_name")
+    .eq("id", user.id)
+    .maybeSingle();
+  const firstName = profile?.full_name?.split(" ")[0] ?? null;
+  const email     = user.email ?? null;
+
+  if (email) {
+    const { sendWelcomeEmail } = await import("@/lib/email");
+    void sendWelcomeEmail(email, firstName).catch((e) =>
+      console.error("[onboarding] welcome email failed:", e instanceof Error ? e.message : e),
+    );
+  }
+  const { notify } = await import("@/lib/notifications");
+  void notify({
+    userId:    user.id,
+    type:      "system",
+    title:     "You're all set up",
+    body:      "Connect a bank to start tracking transactions, or jump in and build your first budget.",
+    actionUrl: "/app/accounts",
+  });
+
   revalidatePath("/app");
   return {};
 }

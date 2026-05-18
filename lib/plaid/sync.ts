@@ -95,7 +95,7 @@ async function loadItem(plaidItemId: string): Promise<{
 async function markNeedsReauth(plaidItemId: string, errorMessage: string): Promise<void> {
   const admin = createAdminClient();
   const now = new Date().toISOString();
-  await admin
+  const { data: item } = await admin
     .from("plaid_items")
     .update({
       status:              "needs_reauth",
@@ -103,7 +103,36 @@ async function markNeedsReauth(plaidItemId: string, errorMessage: string): Promi
       last_error_at:       now,
       last_error:          errorMessage,
     })
-    .eq("item_id", plaidItemId);
+    .eq("item_id", plaidItemId)
+    .select("id, user_id, institution_name")
+    .maybeSingle();
+
+  // Surface to the user immediately — in-app notification + email.
+  // Both go through their respective best-effort wrappers so a Resend
+  // outage or an RLS hiccup doesn't break the sync path.
+  if (item?.user_id) {
+    const { notify } = await import("@/lib/notifications");
+    const institution = item.institution_name ?? "your bank";
+    void notify({
+      userId:    item.user_id,
+      type:      "plaid_reauth_required",
+      title:     `${institution} needs a quick reconnect`,
+      body:      "Your bank revoked access — reconnect to resume syncing transactions.",
+      actionUrl: "/app/accounts",
+      metadata:  { plaid_item_row_id: item.id, plaid_item_id: plaidItemId },
+    });
+
+    const { data: { user } } = await admin.auth.admin.getUserById(item.user_id);
+    if (user?.email) {
+      const { sendBankReauthRequiredEmail } = await import("@/lib/email");
+      void sendBankReauthRequiredEmail({
+        email:           user.email,
+        institutionName: institution,
+      }).catch((e) =>
+        console.error("[plaid/sync] reauth email failed:", e instanceof Error ? e.message : e),
+      );
+    }
+  }
 }
 
 /**

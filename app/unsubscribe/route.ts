@@ -1,0 +1,116 @@
+/**
+ * /unsubscribe?token=…&channel=newsletter
+ *
+ * One handler covers two callers:
+ *   • Humans clicking the link in an email  → GET, browser renders the
+ *     confirmation HTML directly from the response.
+ *   • RFC 8058 List-Unsubscribe-Post=One-Click → POST from the mail client.
+ *     Same logic; just returns a 200 with a tiny HTML body.
+ *
+ * Token validation is strict (48-char hex). The route never reveals
+ * whether the token resolved or not for security — it always returns 200
+ * with a friendly confirmation, so a stolen-token-fishing attack can't use
+ * the response to enumerate live profiles.
+ *
+ * Transactional emails (magic link, billing, security alerts) are never
+ * gated by `notification_prefs`. This unsubscribe only affects marketing /
+ * newsletter / product-update channels.
+ */
+
+import { NextResponse, type NextRequest } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { SITE_NAME } from "@/lib/constants";
+
+const TOKEN_REGEX = /^[a-f0-9]{48}$/i;
+type Channel = "newsletter" | "product_updates";
+
+function parseChannel(raw: string | null): Channel {
+  return raw === "product_updates" ? "product_updates" : "newsletter";
+}
+
+async function handleUnsubscribe(token: string | null, channel: Channel): Promise<{
+  heading: string;
+  body:    string;
+}> {
+  if (!token || !TOKEN_REGEX.test(token)) {
+    return {
+      heading: "Invalid unsubscribe link",
+      body:    "That link isn't in the expected format. If you signed up with us, reply to any of our emails and we'll unsubscribe you manually.",
+    };
+  }
+
+  const admin = createAdminClient();
+  const { data: profile } = await admin
+    .from("profiles")
+    .select("id, notification_prefs")
+    .eq("unsubscribe_token", token)
+    .maybeSingle();
+
+  // We always render the same "you're unsubscribed" confirmation so the
+  // existence of a profile for this token isn't observable.
+  if (profile) {
+    const existingPrefs =
+      profile.notification_prefs && typeof profile.notification_prefs === "object" && !Array.isArray(profile.notification_prefs)
+        ? (profile.notification_prefs as Record<string, boolean>)
+        : {};
+    const nextPrefs: Record<string, boolean> = { ...existingPrefs, [channel]: false };
+    await admin
+      .from("profiles")
+      .update({ notification_prefs: nextPrefs })
+      .eq("id", profile.id);
+  }
+
+  return {
+    heading: "You're unsubscribed",
+    body:    `You won't receive any more ${channel === "product_updates" ? "product update" : "newsletter"} emails from ${SITE_NAME}. Transactional emails — sign-in links, billing receipts, account security alerts — will continue, since those are required to operate your account.`,
+  };
+}
+
+function renderHtml(heading: string, body: string): string {
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${heading} · ${SITE_NAME}</title>
+<style>
+  body { font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; background:#FAF8F4; margin:0; padding:48px 16px; color:#1A1A18; }
+  .card { max-width: 480px; margin: 0 auto; background:#fff; border-radius:16px; box-shadow:0 1px 4px rgba(0,0,0,.06); padding:40px 32px; }
+  .eyebrow { font-size:11px; font-weight:700; letter-spacing:.18em; color:#EF9F27; text-transform:uppercase; margin:0 0 8px; }
+  h1 { font-size:22px; font-weight:700; margin:0 0 16px; color:#1A1A18; }
+  p { font-size:14px; line-height:1.6; color:#475569; margin:0 0 12px; }
+  a { color:#085041; }
+</style></head>
+<body><div class="card">
+  <p class="eyebrow">${SITE_NAME}</p>
+  <h1>${heading}</h1>
+  <p>${body}</p>
+  <p>Changed your mind? Sign in to your settings to re-subscribe any time.</p>
+</div></body></html>`;
+}
+
+export async function GET(req: NextRequest): Promise<NextResponse> {
+  const url     = new URL(req.url);
+  const token   = url.searchParams.get("token");
+  const channel = parseChannel(url.searchParams.get("channel"));
+  const { heading, body } = await handleUnsubscribe(token, channel);
+  return new NextResponse(renderHtml(heading, body), {
+    status: 200,
+    headers: { "content-type": "text/html; charset=utf-8" },
+  });
+}
+
+export async function POST(req: NextRequest): Promise<NextResponse> {
+  // Some mail clients send the token / channel in form-encoded body
+  // (RFC 8058) rather than the URL. Read both.
+  const url      = new URL(req.url);
+  let token      = url.searchParams.get("token");
+  let channelRaw = url.searchParams.get("channel");
+  const contentType = req.headers.get("content-type") ?? "";
+  if (contentType.includes("application/x-www-form-urlencoded") || contentType.includes("multipart/form-data")) {
+    const fd = await req.formData();
+    token      = (fd.get("token")   as string | null) ?? token;
+    channelRaw = (fd.get("channel") as string | null) ?? channelRaw;
+  }
+  const { heading, body } = await handleUnsubscribe(token, parseChannel(channelRaw));
+  return new NextResponse(renderHtml(heading, body), {
+    status: 200,
+    headers: { "content-type": "text/html; charset=utf-8" },
+  });
+}

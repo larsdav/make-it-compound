@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import PortalSidebar from "@/components/portal/PortalSidebar";
+import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import { ThemeProvider } from "@/components/portal/ThemeProvider";
 
 /**
@@ -72,7 +73,10 @@ export default async function CoachLayout({ children }: { children: React.ReactN
           isAdmin={profile.role === "admin"}
           userEmail={user.email ?? ""}
         />
-        <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 pt-14 lg:pt-0 outline-none">
+        <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 pt-14 lg:pt-0 outline-none relative">
+          <div className="absolute top-2 right-4 z-30 lg:top-4 lg:right-6">
+            <NotificationsBellMount userId={user.id} />
+          </div>
           {children}
         </main>
       </div>

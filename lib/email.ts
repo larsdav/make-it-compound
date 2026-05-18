@@ -9,6 +9,77 @@ export function createResendClient() {
   return new Resend(apiKey);
 }
 
+interface TrackedSendInput {
+  to:       string | string[];
+  subject:  string;
+  html:     string;
+  /** Override the default sender. Defaults to noreply@makeitcompound.com. */
+  from?:    string;
+  /** Optional plain-text override; defaults to htmlToText(html). */
+  text?:    string;
+  /**
+   * Extra headers. We pass `List-Unsubscribe` here for newsletter sends —
+   * transactional emails (magic links, billing, security) MUST NOT include
+   * unsubscribe headers per CAN-SPAM, so callers opt in explicitly.
+   */
+  headers?: Record<string, string>;
+  /** Resend attachment list — currently only the data-export uses this. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  attachments?: Array<{ filename: string; content: string | any }>;
+}
+
+/**
+ * Wrap Resend's send with two pieces every site needs:
+ *   1. Plain-text fallback derived from the HTML (deliverability + a11y).
+ *   2. Send-counter bookkeeping (admin dashboard reads it).
+ *
+ * Throws on Resend errors so the caller's existing try/catch keeps working.
+ */
+export async function trackedSend(input: TrackedSendInput): Promise<void> {
+  const resend     = createResendClient();
+  const fromDomain = input.from ?? process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
+  const text       = input.text ?? htmlToText(input.html);
+
+  const { error } = await resend.emails.send({
+    from:        fromDomain.includes("<") ? fromDomain : `${SITE_NAME} <${fromDomain}>`,
+    to:          input.to,
+    subject:     input.subject,
+    html:        input.html,
+    text,
+    headers:     input.headers,
+    attachments: input.attachments,
+  });
+  if (error) throw new Error(`Email send failed: ${error.message}`);
+  trackEmailSend();
+}
+
+/**
+ * Derive a plain-text fallback from the HTML body. Every transactional email
+ * MUST include a text alternative — spam filters down-rank HTML-only mail,
+ * and accessibility tools depend on it. The conversion is intentionally
+ * simple (strip tags, collapse whitespace, decode the handful of entities
+ * we actually emit) rather than pulling in an HTML-to-text dependency.
+ */
+export function htmlToText(html: string): string {
+  return html
+    .replace(/<\s*style[^>]*>[\s\S]*?<\/\s*style>/gi, "")
+    .replace(/<\s*head[^>]*>[\s\S]*?<\/\s*head>/gi, "")
+    .replace(/<\s*script[^>]*>[\s\S]*?<\/\s*script>/gi, "")
+    .replace(/<\s*br\s*\/?>/gi, "\n")
+    .replace(/<\s*\/\s*(p|div|li|h[1-6]|tr)\s*>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, "\"")
+    .replace(/&#039;|&apos;/g, "'")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /**
  * Fire-and-forget increment of the monthly Resend send counter (table
  * `email_send_counters`). Called after every successful email send so the
@@ -37,12 +108,9 @@ export async function sendInviteEmail(
   inviteUrl: string,
   firstName?: string | null,
 ) {
-  const resend = createResendClient();
-  const fromDomain = process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
   const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
 
-  const { error } = await resend.emails.send({
-    from: `${SITE_NAME} <${fromDomain}>`,
+  await trackedSend({
     to: email,
     subject: `You've been invited to ${SITE_NAME}`,
     html: `
@@ -83,9 +151,6 @@ export async function sendInviteEmail(
 </body>
 </html>`,
   });
-
-  if (error) throw new Error(`Email send failed: ${error.message}`);
-  trackEmailSend();
 }
 
 // ── Account-lifecycle emails ─────────────────────────────────────────────────
@@ -98,15 +163,12 @@ export async function sendDeletionScheduledEmail(
   email: string,
   scheduledAt: string,
 ): Promise<void> {
-  const resend     = createResendClient();
-  const fromDomain = process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
   const cancelUrl  = `${SITE_URL}/auth/deletion-scheduled`;
   const formatted  = new Date(scheduledAt).toLocaleDateString("en-US", {
     weekday: "long", year: "numeric", month: "long", day: "numeric",
   });
 
-  const { error } = await resend.emails.send({
-    from:    `${SITE_NAME} <${fromDomain}>`,
+  await trackedSend({
     to:      email,
     subject: `Your ${SITE_NAME} account is scheduled for deletion`,
     html: `
@@ -150,9 +212,6 @@ export async function sendDeletionScheduledEmail(
 </body>
 </html>`.trim(),
   });
-
-  if (error) throw new Error(`Email send failed: ${error.message}`);
-  trackEmailSend();
 }
 
 /**
@@ -160,11 +219,7 @@ export async function sendDeletionScheduledEmail(
  * has been erased — no action required.
  */
 export async function sendDeletionCompletedEmail(email: string): Promise<void> {
-  const resend     = createResendClient();
-  const fromDomain = process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
-
-  const { error } = await resend.emails.send({
-    from:    `${SITE_NAME} <${fromDomain}>`,
+  await trackedSend({
     to:      email,
     subject: `Your ${SITE_NAME} account has been deleted`,
     html: `
@@ -197,9 +252,6 @@ export async function sendDeletionCompletedEmail(email: string): Promise<void> {
 </body>
 </html>`.trim(),
   });
-
-  if (error) throw new Error(`Email send failed: ${error.message}`);
-  trackEmailSend();
 }
 
 // ── Billing emails ───────────────────────────────────────────────────────────
@@ -212,14 +264,10 @@ function billingEmail(
   ctaHref: string,
   ctaLabel: string,
 ): Promise<void> {
-  return (async () => {
-    const resend     = createResendClient();
-    const fromDomain = process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
-    const { error } = await resend.emails.send({
-      from:    `${SITE_NAME} <${fromDomain}>`,
-      to:      email,
-      subject,
-      html: `
+  return trackedSend({
+    to:      email,
+    subject,
+    html: `
 <!DOCTYPE html><html><body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:40px 16px">
   <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
     <div style="background:#085041;padding:28px 32px;text-align:center">
@@ -237,10 +285,7 @@ function billingEmail(
     </div>
   </div>
 </body></html>`.trim(),
-    });
-    if (error) throw new Error(`Email send failed: ${error.message}`);
-    trackEmailSend();
-  })();
+  });
 }
 
 export function sendTrialEndingEmail(email: string, trialEndIso: string | null): Promise<void> {
@@ -365,10 +410,7 @@ export async function sendCoachApplicationAdminNotice(input: {
   background:    string;
   motivation:    string;
 }): Promise<void> {
-  const resend     = createResendClient();
-  const fromDomain = process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
-  const { error } = await resend.emails.send({
-    from:    `${SITE_NAME} <${fromDomain}>`,
+  await trackedSend({
     to:      input.adminEmail,
     subject: `[Coach application] ${input.applicantName} (${input.applicantEmail})`,
     html: `
@@ -387,8 +429,6 @@ export async function sendCoachApplicationAdminNotice(input: {
   </div>
 </body></html>`.trim(),
   });
-  if (error) throw new Error(`Email send failed: ${error.message}`);
-  trackEmailSend();
 }
 
 /**
@@ -445,14 +485,11 @@ export async function sendClientInvitationEmail(input: {
   inviteUrl:    string;
   personalMessage: string | null;
 }): Promise<void> {
-  const resend     = createResendClient();
-  const fromDomain = process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
   const personalBlock = input.personalMessage
     ? `<blockquote style="margin:12px 0 16px;padding:12px 16px;border-left:3px solid #EF9F27;background:#FAF8F4;font-size:14px;color:#475569;font-style:italic">${escapeHtml(input.personalMessage)}</blockquote>`
     : "";
 
-  const { error } = await resend.emails.send({
-    from:    `${SITE_NAME} <${fromDomain}>`,
+  await trackedSend({
     to:      input.toEmail,
     subject: `${input.coachName} invited you to Compound`,
     html: `
@@ -473,8 +510,6 @@ export async function sendClientInvitationEmail(input: {
   </div>
 </body></html>`.trim(),
   });
-  if (error) throw new Error(`Email send failed: ${error.message}`);
-  trackEmailSend();
 }
 
 /**
@@ -505,6 +540,97 @@ function escapeHtml(s: string): string {
     .replaceAll("'", "&#039;");
 }
 
+// ── Onboarding + Plaid + activity emails ────────────────────────────────────
+
+/**
+ * Sent once after the user completes onboarding. Pure welcome — no upsell
+ * (the trial-ending email handles billing prompts later).
+ */
+export function sendWelcomeEmail(email: string, firstName: string | null): Promise<void> {
+  const greeting = firstName ? `Welcome, ${firstName}` : "Welcome to Compound";
+  return billingEmail(
+    email,
+    `Welcome to ${SITE_NAME}`,
+    greeting,
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">You're set up. From here you can connect a bank, build a budget, set goals, and (if you want) connect with a financial coach.</p>
+     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">A few good first moves:</p>
+     <ul style="margin:0 0 16px;padding-left:20px;font-size:14px;color:#475569;line-height:1.7">
+       <li>Connect your primary checking account so transactions start landing automatically.</li>
+       <li>Set a few budget categories. You can refine them as the real spend data comes in.</li>
+       <li>Pick one savings goal — even small ones compound.</li>
+     </ul>`,
+    `${SITE_URL}/app`,
+    "Open Compound",
+  );
+}
+
+/**
+ * Sent after a Plaid Link onSuccess + token exchange. Reassures the user
+ * the connection worked and tells them what to expect over the next
+ * 24 hours (transactions backfill via /transactions/get).
+ */
+export function sendBankConnectionSuccessEmail(input: {
+  email:           string;
+  institutionName: string;
+  accountCount:    number;
+}): Promise<void> {
+  return billingEmail(
+    input.email,
+    `${input.institutionName} connected to ${SITE_NAME}`,
+    `${input.institutionName} is connected`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">We linked ${input.accountCount} account${input.accountCount === 1 ? "" : "s"} from ${input.institutionName}. Your last 90 days of transactions will appear in the next few minutes — new transactions land within minutes of posting.</p>
+     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your bank credentials are never sent to or stored by Compound — Plaid handles the connection. You can disconnect any time from your Accounts page.</p>`,
+    `${SITE_URL}/app/accounts`,
+    "View accounts",
+  );
+}
+
+/**
+ * Sent when a Plaid Item flips to needs_reauth (the bank revoked tokens,
+ * password changed, MFA expired, etc.). Pairs with the in-app
+ * `<ReauthBanner>` and a `plaid_reauth_required` notification.
+ */
+export function sendBankReauthRequiredEmail(input: {
+  email:           string;
+  institutionName: string;
+}): Promise<void> {
+  return billingEmail(
+    input.email,
+    `${SITE_NAME}: ${input.institutionName} needs a quick reconnect`,
+    "Your bank connection needs a quick reconnect",
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your ${input.institutionName} connection has expired — banks ask us to reconnect periodically (a password change, MFA refresh, or quarterly security policy). Until you reconnect, no new transactions will sync from that bank.</p>
+     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Reconnecting takes ~30 seconds and won't lose any of your data.</p>`,
+    `${SITE_URL}/app/accounts`,
+    "Reconnect now",
+  );
+}
+
+/**
+ * Sent by the anomaly detector when something stands out — an unusually
+ * large transaction, a burst of failed-login attempts, an admin reading
+ * 1000+ rows in a minute. Generic on purpose: the email signals "go look
+ * at the activity log" without leaking the kind of detail that would
+ * help an attacker confirm what we noticed.
+ */
+export function sendUnusualActivityEmail(input: {
+  email:    string;
+  category: string;            // short label like "Bank charge", "Login attempts"
+  detail:   string;            // 1-line summary the user will recognise
+}): Promise<void> {
+  return billingEmail(
+    input.email,
+    `${SITE_NAME}: unusual activity on your account`,
+    "Heads up — we noticed something unusual",
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">We flagged the following on your account:</p>
+     <blockquote style="margin:0 0 16px;padding:12px 16px;border-left:3px solid #EF9F27;background:#FAF8F4;font-size:14px;color:#475569">
+       <strong>${input.category}.</strong> ${input.detail}
+     </blockquote>
+     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">If this was you, no action is needed. If it wasn't, sign in and review your account access log immediately — and change your sign-in email if you suspect compromise.</p>`,
+    `${SITE_URL}/app/settings`,
+    "Review account activity",
+  );
+}
+
 // ── Data-export email ────────────────────────────────────────────────────────
 
 /**
@@ -516,8 +642,6 @@ export async function sendDataExportEmail(
   email: string,
   payload: { format: "json" | "csv"; bytes: Uint8Array; rowCounts: Record<string, number> },
 ): Promise<void> {
-  const resend     = createResendClient();
-  const fromDomain = process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
   const filename   = payload.format === "json" ? "make-it-compound-export.json" : "make-it-compound-export.csv";
   const totalRows  = Object.values(payload.rowCounts).reduce((s, n) => s + n, 0);
 
@@ -526,8 +650,7 @@ export async function sendDataExportEmail(
     .map(([table, count]) => `<li style="margin:2px 0">${table}: <strong>${count}</strong></li>`)
     .join("");
 
-  const { error } = await resend.emails.send({
-    from:    `${SITE_NAME} <${fromDomain}>`,
+  await trackedSend({
     to:      email,
     subject: `Your ${SITE_NAME} data export`,
     attachments: [{
@@ -564,7 +687,4 @@ export async function sendDataExportEmail(
 </body>
 </html>`.trim(),
   });
-
-  if (error) throw new Error(`Email send failed: ${error.message}`);
-  trackEmailSend();
 }

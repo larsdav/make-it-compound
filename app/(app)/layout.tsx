@@ -4,6 +4,7 @@ import PortalSidebar from "@/components/portal/PortalSidebar";
 import { ThemeProvider } from "@/components/portal/ThemeProvider";
 import PlaidSyncIndicator from "@/components/portal/PlaidSyncIndicator";
 import ReauthBanner from "@/components/portal/ReauthBanner";
+import NotificationsBellMount from "@/components/portal/NotificationsBell";
 
 export default async function AppLayout({
   children,
@@ -38,9 +39,12 @@ export default async function AppLayout({
               never hits Plaid directly. */}
           <ReauthBanner userId={user.id} />
 
-          {/* Floating sync indicator — shows during a Plaid sync, fades after. */}
-          <div className="absolute top-2 right-4 z-30 lg:top-4 lg:right-6">
+          {/* Floating sync indicator + notifications bell. The bell hydrates
+              with the user's recent notifications + unread count; Realtime
+              keeps it live (see NotificationsBellMount). */}
+          <div className="absolute top-2 right-4 z-30 lg:top-4 lg:right-6 flex items-center gap-1">
             <PlaidSyncIndicator userId={user.id} />
+            <NotificationsBellMount userId={user.id} />
           </div>
           <div className="flex-1">{children}</div>
         </main>

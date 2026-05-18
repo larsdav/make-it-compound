@@ -16,7 +16,16 @@ const mockGetUser = jest.fn(async () => ({ data: { user: state.user }, error: nu
 jest.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: () => ({
-      select: () => ({ eq: () => ({ single: async () => ({ data: state.profile, error: null }) }) }),
+      // The lookup chain needs to support BOTH single() (used by the
+      // existing step/completion check) and maybeSingle() (used by the
+      // post-completion welcome-email lookup added in the notifications
+      // work). Both resolve to the same state.profile fixture.
+      select: () => ({
+        eq: () => ({
+          single:      async () => ({ data: state.profile, error: null }),
+          maybeSingle: async () => ({ data: state.profile, error: null }),
+        }),
+      }),
       update: (payload: any) => {
         lastUpdate.payload = payload;
         return { eq: async () => ({ data: null, error: state.updateError }) };
@@ -24,6 +33,16 @@ jest.mock("@/lib/supabase/server", () => ({
     }),
     auth: { getUser: mockGetUser },
   }),
+}));
+
+// Onboarding completion now sends a welcome email + creates an in-app
+// notification (both fire-and-forget). Stub both with no-op modules so the
+// test doesn't require Resend/Supabase admin-client setup.
+jest.mock("@/lib/email", () => ({
+  sendWelcomeEmail: jest.fn(async () => undefined),
+}));
+jest.mock("@/lib/notifications", () => ({
+  notify: jest.fn(async () => null),
 }));
 
 const mockRedirect = jest.fn((url: string) => { throw new Error(`REDIRECT:${url}`); });

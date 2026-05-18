@@ -121,6 +121,20 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
 
     if (attemptsSoFar >= MAX_JOB_ATTEMPTS) {
       await markJobDeadLetter(job.id);
+      // Surface the dead-letter to the user — they need to know sync is
+      // broken so they can reconnect or contact support. Fire-and-forget;
+      // a notification failure must not block the worker.
+      if (job.user_id) {
+        const { notify } = await import("@/lib/notifications");
+        void notify({
+          userId:    job.user_id,
+          type:      "plaid_sync_failed",
+          title:     "Transaction sync failed",
+          body:      "We hit a wall syncing one of your accounts after several retries. Try reconnecting the account, or contact support if the problem persists.",
+          actionUrl: "/app/accounts",
+          metadata:  { job_id: job.id, plaid_item_id: job.plaid_item_id, last_error: message },
+        });
+      }
       return "dead_letter";
     }
 

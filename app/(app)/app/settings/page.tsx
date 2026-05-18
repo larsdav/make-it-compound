@@ -4,6 +4,8 @@ import SettingsForm from "./SettingsForm";
 import MfaPanel from "./MfaPanel";
 import DeleteAccountPanel from "./DeleteAccountPanel";
 import DataExportPanel from "./DataExportPanel";
+import NotificationPrefsPanel from "./NotificationPrefsPanel";
+import type { NotificationPrefs } from "./notification-prefs-actions";
 
 export const metadata: Metadata = {
   title: "Settings",
@@ -14,7 +16,7 @@ export default async function SettingsPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   const [{ data: profile }, { data: factors }, { data: recentExportsRaw }] = await Promise.all([
-    supabase.from("profiles").select("full_name, household_size, monthly_income_cents").eq("id", user!.id).single(),
+    supabase.from("profiles").select("full_name, household_size, monthly_income_cents, notification_prefs").eq("id", user!.id).single(),
     supabase.auth.mfa.listFactors(),
     supabase
       .from("data_exports")
@@ -77,6 +79,15 @@ export default async function SettingsPage() {
         <p className="text-sm text-slate-500 dark:text-slate-400">Set rules to automatically assign categories to transactions based on merchant name.</p>
       </div>
 
+      {/* Notifications */}
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Notifications</h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mb-5">
+          Choose what lands in your inbox and in the bell. Toggles save instantly.
+        </p>
+        <NotificationPrefsPanel initial={resolveInitialPrefs(profile?.notification_prefs)} />
+      </div>
+
       {/* Security */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-5">Security</h2>
@@ -118,4 +129,20 @@ export default async function SettingsPage() {
       </div>
     </div>
   );
+}
+
+/**
+ * profiles.notification_prefs is a JSONB blob that may be empty, missing
+ * keys, or hold forward-compat fields we don't know about yet. Narrow to
+ * the recognised channels with sensible defaults (opt-out model — every
+ * channel starts subscribed).
+ */
+function resolveInitialPrefs(raw: unknown): NotificationPrefs {
+  const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  return {
+    newsletter:      obj.newsletter      !== false,
+    product_updates: obj.product_updates !== false,
+    inapp_plaid:     obj.inapp_plaid     !== false,
+    inapp_activity:  obj.inapp_activity  !== false,
+  };
 }

@@ -67,6 +67,10 @@ const optionalSchema = z.object({
 
   // Email
   RESEND_FROM_EMAIL: z.string().email().optional(),
+  // Resend webhook signing secret (format: whsec_<base64>). When set, the
+  // /api/webhooks/resend route verifies inbound delivery/open/bounce events.
+  // Unset → the route returns 404 (anti-enumeration).
+  RESEND_WEBHOOK_SECRET: z.string().startsWith("whsec_").optional(),
 
   // Sanity (CMS)
   NEXT_PUBLIC_SANITY_PROJECT_ID: z.string().optional(),

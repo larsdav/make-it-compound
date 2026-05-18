@@ -43,7 +43,12 @@
       "Bash(grep -n \"transactions_sync_queue\\\\|enqueue\\\\|insert\" app/api/plaid/exchange*/route.ts)",
       "Bash(find app/api/plaid -name \"*.ts\")",
       "Bash(grep -n \"aria-label=\\\\\".*goal\\\\|aria-label=\\\\\".*debt\\\\|Delete \\\\${\" app/\\\\\\(app\\\\\\)/app/goals/GoalsDebtsManager.tsx)",
-      "Bash(grep -n 'form=\"add-goal-form\"\\\\|form={`edit-goal' app/\\\\\\(app\\\\\\)/app/goals/GoalsDebtsManager.tsx)"
+      "Bash(grep -n 'form=\"add-goal-form\"\\\\|form={`edit-goal' app/\\\\\\(app\\\\\\)/app/goals/GoalsDebtsManager.tsx)",
+      "Bash(grep -nB1 \"^  }\\);\\\\|^    }\\);\" lib/email.ts)",
+      "Bash(grep -A1 \"html\\\\|trim\\\\|^--$\")",
+      "Bash(grep -B0 -A4 \"^  }\\);$\" lib/email.ts)",
+      "Bash(ls app/\\\\\\(app\\\\\\)/app/settings)",
+      "Bash(grep -n \"w-\\\\[360px\\\\]\\\\|w-\\\\[420\\\\|w-\\\\[480\" components/portal/NotificationsBell/NotificationsBell.tsx)"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]"
