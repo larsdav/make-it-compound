@@ -297,20 +297,26 @@ function FeatureSplitSection() {
               ))}
             </ul>
           </Card>
-          <Card className="p-8 lg:p-10 flex flex-col bg-brand-green text-white">
-            <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Optional · Coaching connection</p>
-            <h3 className="text-2xl font-bold mb-6">
+          {/* Plain div instead of <Card> — Card hardcodes bg-white in its
+              own className, which conflicts with bg-brand-green here.
+              Tailwind picks the winner by CSS source order, not className
+              string order, so the override is unreliable. */}
+          <div className="p-8 lg:p-10 flex flex-col rounded-2xl shadow-sm bg-brand-green text-white">
+            <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
+              Optional · Coaching connection
+            </p>
+            <h3 className="text-2xl font-bold mb-6 text-white">
               A coach who can actually see your numbers
             </h3>
             <ul className="space-y-3 mt-2 flex-1">
               {coachFeatures.map((f) => (
                 <li key={f} className="flex items-start gap-3 text-white/90">
-                  <span className="text-brand-gold mt-0.5" aria-hidden="true">✓</span>
-                  {f}
+                  <span className="text-brand-gold mt-0.5 shrink-0" aria-hidden="true">✓</span>
+                  <span>{f}</span>
                 </li>
               ))}
             </ul>
-          </Card>
+          </div>
         </div>
       </div>
     </section>

@@ -42,7 +42,7 @@ export default function Header() {
           <button
             onClick={dismissBar}
             aria-label="Dismiss announcement"
-            className="absolute right-2 p-2 text-white/50 hover:text-white transition-colors"
+            className="absolute right-2 p-2 text-white/80 hover:text-white transition-colors"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -54,14 +54,18 @@ export default function Header() {
       {/* Main nav */}
       <div className="bg-white/95 backdrop-blur border-b border-stone-100">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
-            {/* Logo */}
+          <div className="flex items-center justify-between h-20">
+            {/* Logo + tagline */}
             <Link
               href="/"
-              className="text-xl font-bold text-brand-black tracking-tight shrink-0"
+              className="flex flex-col leading-none shrink-0 group"
             >
-              Make It{" "}
-              <span className="text-brand-green">Compound</span>
+              <span className="text-xl font-bold text-brand-black tracking-tight">
+                Make It <span className="text-brand-green">Compound</span>
+              </span>
+              <span className="hidden sm:block text-[10px] font-semibold text-slate-500 uppercase tracking-[0.18em] mt-1 group-hover:text-brand-green transition-colors">
+                Financial Coaching &amp; Budget App
+              </span>
             </Link>
 
             {/* Desktop nav */}
@@ -71,7 +75,7 @@ export default function Header() {
                   key={href}
                   href={href}
                   className={`text-sm font-medium transition-colors hover:text-brand-green ${
-                    pathname === href ? "text-brand-green" : "text-slate-600"
+                    pathname === href ? "text-brand-green" : "text-slate-700"
                   }`}
                 >
                   {label}
@@ -81,15 +85,27 @@ export default function Header() {
 
             {/* CTA + hamburger */}
             <div className="flex items-center gap-3">
+              {/* "Compound" sign-in button — branded but lightweight. A small
+                  pill, single line, semibold (not bold). The gold dot anchors
+                  it as the app entry; the muted "budget app" suffix calls
+                  out what Compound is without dominating the header. */}
               <Link
                 href="/login"
-                className="hidden lg:inline text-sm font-medium text-slate-500 hover:text-brand-green transition-colors"
+                aria-label="Sign in to Compound — the budget app"
+                className="hidden lg:inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-brand-black/95 hover:bg-brand-green text-white text-sm transition-colors"
               >
-                Sign in
+                <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-brand-gold" />
+                <span className="font-semibold tracking-tight">Compound</span>
+                <span className="text-white/60 text-xs">· budget app</span>
               </Link>
               <div className="hidden lg:block">
                 <Button href="/signup" variant="primary" size="sm">
                   Try Compound Free
+                </Button>
+              </div>
+              <div className="hidden lg:block">
+                <Button href="/book" variant="secondary" size="sm">
+                  Book a Call
                 </Button>
               </div>
               <button
@@ -130,7 +146,7 @@ export default function Header() {
                 {label}
               </Link>
             ))}
-            <div className="pt-2 space-y-2">
+            <div className="pt-3 space-y-2">
               <Button
                 href="/signup"
                 variant="primary"
@@ -140,12 +156,32 @@ export default function Header() {
               >
                 Try Compound Free
               </Button>
+              <Button
+                href="/book"
+                variant="secondary"
+                size="md"
+                className="w-full"
+                onClick={() => setMobileOpen(false)}
+              >
+                Book a Call
+              </Button>
               <Link
                 href="/login"
                 onClick={() => setMobileOpen(false)}
-                className="block w-full text-center text-sm font-medium text-slate-500 hover:text-brand-green transition-colors py-2"
+                className="flex items-center justify-center gap-2.5 w-full px-4 py-2.5 rounded-xl bg-brand-black text-white hover:bg-brand-green transition-colors"
+                aria-label="Sign in to Compound — the budget app"
               >
-                Sign in
+                <span aria-hidden="true" className="w-7 h-7 rounded-lg bg-brand-gold text-brand-black flex items-center justify-center font-bold text-sm">
+                  C
+                </span>
+                <span className="flex flex-col leading-tight items-start">
+                  <span className="text-[9px] font-bold text-brand-gold uppercase tracking-[0.15em]">
+                    Budget App
+                  </span>
+                  <span className="text-sm font-bold tracking-tight">
+                    Open Compound
+                  </span>
+                </span>
               </Link>
             </div>
           </div>
