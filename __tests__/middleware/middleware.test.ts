@@ -4,10 +4,46 @@ import { NextRequest } from "next/server";
 // inspecting which NextResponse method is called.
 
 const mockGetUser = jest.fn();
-const mockFrom = jest.fn();
 const mockGetAuthenticatorAssuranceLevel = jest.fn();
 const mockNextResponseNext = jest.fn();
 const mockNextResponseRedirect = jest.fn();
+
+// D1 mock for middleware's profile + subscription reads via DB_CORE.
+// Tests override these per-test via setRoleAndSub() below.
+let mockProfileRow: { role: string | null; onboarding_completed_at: string | null; deletion_scheduled_at: string | null } | null = {
+  role: "customer",
+  onboarding_completed_at: "2026-01-01T00:00:00Z",
+  deletion_scheduled_at: null,
+};
+let mockSubRow: { status: string } | null = { status: "active" };
+
+const mockDbFirst = jest.fn(async function (this: { _sql?: string }) {
+  const sql = this._sql ?? "";
+  if (sql.includes("FROM profiles")) return mockProfileRow;
+  if (sql.includes("FROM subscriptions")) return mockSubRow;
+  return null;
+});
+
+function makeMockD1() {
+  const stmt = { _sql: "" as string, bind: jest.fn(), first: mockDbFirst };
+  stmt.bind = jest.fn().mockReturnValue(stmt);
+  return {
+    prepare: jest.fn((sql: string) => {
+      stmt._sql = sql;
+      return stmt;
+    }),
+  };
+}
+
+jest.mock("@opennextjs/cloudflare", () => ({
+  getCloudflareContext: () => ({
+    env: {
+      DB_CORE: makeMockD1(),
+      KV_CACHE: { get: jest.fn().mockResolvedValue(null) },
+    },
+  }),
+  initOpenNextCloudflareForDev: () => undefined,
+}));
 
 jest.mock("@supabase/ssr", () => ({
   createServerClient: jest.fn().mockReturnValue({
@@ -15,7 +51,6 @@ jest.mock("@supabase/ssr", () => ({
       getUser: mockGetUser,
       mfa: { getAuthenticatorAssuranceLevel: mockGetAuthenticatorAssuranceLevel },
     },
-    from: mockFrom,
   }),
 }));
 
@@ -54,37 +89,17 @@ describe("middleware", () => {
     jest.resetModules();
     mockNextResponseNext.mockClear();
     mockNextResponseRedirect.mockClear();
-    mockFrom.mockReset();
     // Default: no MFA enrolled — AAL1 on both levels, no redirect needed
     mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
       data: { currentLevel: "aal1", nextLevel: "aal1" },
     });
-    // Middleware does two parallel reads: profiles (.single) and subscriptions
-    // (.maybeSingle). The default mock provides healthy values for both so
-    // existing tests that don't care about either still pass. Specific tests
-    // override via setProfile() / setSubscription() helpers below.
-    mockFrom.mockImplementation((table: string) => {
-      const chain = {
-        select: jest.fn().mockReturnThis(),
-        eq:     jest.fn().mockReturnThis(),
-        single: jest.fn().mockResolvedValue({
-          data: {
-            role:                    "customer",
-            onboarding_completed_at: "2026-01-01T00:00:00Z",
-            deletion_scheduled_at:   null,
-          },
-        }),
-        maybeSingle: jest.fn().mockResolvedValue({
-          data: { status: "active" },
-        }),
-      };
-      // Swap which one is the "primary" terminator based on table — keeps the
-      // assertions in some tests cleaner.
-      if (table === "subscriptions") {
-        chain.single = jest.fn().mockResolvedValue({ data: { status: "active" } });
-      }
-      return chain;
-    });
+    // Default healthy profile + active subscription for tests that don't care.
+    mockProfileRow = {
+      role:                    "customer",
+      onboarding_completed_at: "2026-01-01T00:00:00Z",
+      deletion_scheduled_at:   null,
+    };
+    mockSubRow = { status: "active" };
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.supabase.co";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test-anon-key";
   });
@@ -137,23 +152,10 @@ describe("middleware", () => {
     expect(mockNextResponseRedirect).not.toHaveBeenCalled();
   });
 
-  // Helper: per-test override that handles both the profiles and subscriptions
-  // reads middleware now performs in parallel.
+  // Helper: per-test override of profile + subscription D1 rows.
   function setRoleAndSub(role: string, subStatus: string | null = "active") {
-    mockFrom.mockImplementation((table: string) => ({
-      select: jest.fn().mockReturnThis(),
-      eq:     jest.fn().mockReturnThis(),
-      single: jest.fn().mockResolvedValue({
-        data: table === "subscriptions"
-          ? (subStatus ? { status: subStatus } : null)
-          : { role, onboarding_completed_at: "2026-01-01T00:00:00Z", deletion_scheduled_at: null },
-      }),
-      maybeSingle: jest.fn().mockResolvedValue({
-        data: table === "subscriptions"
-          ? (subStatus ? { status: subStatus } : null)
-          : { role, onboarding_completed_at: "2026-01-01T00:00:00Z", deletion_scheduled_at: null },
-      }),
-    }));
+    mockProfileRow = { role, onboarding_completed_at: "2026-01-01T00:00:00Z", deletion_scheduled_at: null };
+    mockSubRow = subStatus ? { status: subStatus } : null;
   }
 
   it("returns 404 for non-admin users hitting /admin (not a redirect)", async () => {
@@ -245,18 +247,8 @@ describe("middleware", () => {
   it("lets onboarding-incomplete users through to /app/onboarding even without sub", async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid" } } });
     // Profile shows onboarding incomplete, no subscription.
-    mockFrom.mockImplementation((table: string) => ({
-      select: jest.fn().mockReturnThis(),
-      eq:     jest.fn().mockReturnThis(),
-      single: jest.fn().mockResolvedValue({
-        data: table === "subscriptions"
-          ? null
-          : { role: "customer", onboarding_completed_at: null, deletion_scheduled_at: null },
-      }),
-      maybeSingle: jest.fn().mockResolvedValue({
-        data: table === "subscriptions" ? null : { role: "customer" },
-      }),
-    }));
+    mockProfileRow = { role: "customer", onboarding_completed_at: null, deletion_scheduled_at: null };
+    mockSubRow = null;
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/app/onboarding"));
     // Should NOT redirect — onboarding bypasses sub gate per spec.

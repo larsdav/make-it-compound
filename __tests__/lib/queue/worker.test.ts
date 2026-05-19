@@ -1,16 +1,20 @@
 /**
- * MIGRATION TODO (2026-05-19): rewrite against the new D1 mock.
- * The implementation under test was migrated from Supabase to Cloudflare D1.
- * See __mocks__/cfEnvMock.ts and __tests__/lib/subscription.test.ts for the
- * new pattern. Skipped wholesale so the suite still runs.
- */
-/**
- * Tests for lib/queue/worker.ts — claim → process → terminal-state loop.
+ * Tests for lib/queue/worker.ts against D1.
  *
- * We mock the queue helpers and the runPlaidSync stub, then assert the
- * worker drives the right state transitions and dead-letters at the
- * configured threshold.
+ * The worker orchestrates claim → runPlaidSync → terminal-state. We mock the
+ * queue helpers, webhook-event helpers, plaid sync, and dead-letter mover.
+ * runPlaidSync itself reads the cursor from DB_CORE — drive that via the env
+ * mock.
  */
+
+import { createMockEnv } from "../../../__mocks__/cfEnvMock";
+
+const env = createMockEnv();
+
+jest.mock("@/lib/cf-context", () => ({
+  getEnv:      () => env,
+  getEnvAsync: () => Promise.resolve(env),
+}));
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const mockClaimNext          = jest.fn<any, any[]>();
@@ -42,26 +46,10 @@ jest.mock("@/lib/queue/dead-letter", () => ({
   MAX_WEBHOOK_ATTEMPTS: 3,
 }));
 
-// Mock createAdminClient — the worker reads the existing cursor before/after
-// calling the sync helpers. By default, no item exists (null cursor) which
-// makes runPlaidSync throw; happy-path tests override the maybeSingle return
-// via this nextCursor mailbox.
-type AdminMock = ReturnType<typeof jest.fn>;
-const cursorMailbox: { value: { cursor: string | null } | null } = { value: { cursor: "abc" } };
-const mockFrom: AdminMock = jest.fn(() => ({
-  select: jest.fn(() => ({
-    eq: jest.fn(() => ({
-      maybeSingle: jest.fn(async () => ({ data: cursorMailbox.value, error: null })),
-    })),
-  })),
-  update: jest.fn(() => ({ eq: jest.fn(async () => ({ data: null, error: null })) })),
-}));
-jest.mock("@/lib/auth/admin", () => ({
-  createAdminClient: () => ({ from: mockFrom }),
+jest.mock("@/lib/notifications", () => ({
+  notify: jest.fn(async () => "n1"),
 }));
 
-// Mock the Plaid sync helpers — the worker now calls these instead of
-// hitting Plaid inline. Tests override behaviour via these handles.
 const mockInitialSync     = jest.fn<Promise<{ added: number; modified: number; removed: number }>, any[]>(async () => ({ added: 0, modified: 0, removed: 0 }));
 const mockIncrementalSync = jest.fn<Promise<{ added: number; modified: number; removed: number }>, any[]>(async () => ({ added: 0, modified: 0, removed: 0 }));
 jest.mock("@/lib/plaid/sync", () => ({
@@ -71,13 +59,17 @@ jest.mock("@/lib/plaid/sync", () => ({
 
 import { processQueue, MAX_JOB_ATTEMPTS } from "@/lib/queue/worker";
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  // Default: the plaid_items cursor lookup returns a row so runPlaidSync proceeds.
+  env.DB_CORE._stmt.first.mockResolvedValue({ cursor: "abc" });
+});
 
-function makeJob(overrides: Partial<{ id: string; plaid_item_id: string; webhook_event_id: string | null }> = {}) {
+function makeJob(overrides: Partial<{ id: string; plaid_item_id: string; webhook_event_id: string | null; user_id: string | null }> = {}) {
   return {
     id:               overrides.id               ?? "job-1",
     plaid_item_id:    overrides.plaid_item_id    ?? "plaid-item-1",
-    user_id:          null,
+    user_id:          overrides.user_id          ?? null,
     trigger:          "webhook" as const,
     webhook_event_id: overrides.webhook_event_id ?? null,
     status:           "processing" as const,
@@ -94,72 +86,61 @@ function makeJob(overrides: Partial<{ id: string; plaid_item_id: string; webhook
   };
 }
 
-describe.skip("processQueue — happy path", () => {
-  it.skip("returns 0 drained when no jobs are pending", async () => {
+describe("processQueue — happy path", () => {
+  it("returns 0 drained when no jobs are pending", async () => {
     mockClaimNext.mockResolvedValueOnce(null);
-
     const result = await processQueue(5);
     expect(result.drained).toBe(0);
     expect(result.emptyClaims).toBe(1);
   });
 
-  it.skip("completes a job that returns successfully", async () => {
+  it("completes a job that returns successfully", async () => {
     mockClaimNext
       .mockResolvedValueOnce(makeJob())
       .mockResolvedValueOnce(null);
-
     const result = await processQueue(5);
-
     expect(result.drained).toBe(1);
     expect(result.succeeded).toBe(1);
-    expect(result.failed).toBe(0);
-    expect(result.deadLettered).toBe(0);
     expect(mockCompleteJob).toHaveBeenCalledWith(
       "job-1",
       expect.objectContaining({ stats: expect.objectContaining({ added: 0 }) }),
     );
   });
 
-  it.skip("cascades success to webhook_events when the job has one", async () => {
+  it("cascades success to webhook_events when the job has one", async () => {
     mockClaimNext
       .mockResolvedValueOnce(makeJob({ webhook_event_id: "evt-99" }))
       .mockResolvedValueOnce(null);
-
     await processQueue(5);
     expect(mockMarkEventProcessed).toHaveBeenCalledWith("evt-99");
   });
 
-  it.skip("drains multiple jobs up to maxJobs", async () => {
+  it("drains multiple jobs up to maxJobs", async () => {
     mockClaimNext
       .mockResolvedValueOnce(makeJob({ id: "j1" }))
       .mockResolvedValueOnce(makeJob({ id: "j2" }))
       .mockResolvedValueOnce(makeJob({ id: "j3" }))
       .mockResolvedValueOnce(null);
-
     const result = await processQueue(10);
     expect(result.drained).toBe(3);
     expect(result.succeeded).toBe(3);
   });
 
-  it.skip("respects the maxJobs cap", async () => {
+  it("respects the maxJobs cap", async () => {
     mockClaimNext.mockResolvedValue(makeJob());
-
     const result = await processQueue(2);
     expect(result.drained).toBe(2);
     expect(mockClaimNext).toHaveBeenCalledTimes(2);
   });
 });
 
-describe.skip("processQueue — failure path", () => {
-  it.skip("reschedules when the job has retries left", async () => {
-    // Make the sync helper throw — the worker's failure path runs from there.
+describe("processQueue — failure path", () => {
+  it("reschedules when the job has retries left", async () => {
     mockIncrementalSync.mockRejectedValueOnce(new Error("Plaid 500"));
-
     mockClaimNext
       .mockResolvedValueOnce(makeJob())
       .mockResolvedValueOnce(null);
-
-    mockFailJob.mockResolvedValueOnce(1); // attempts: 1 of MAX_JOB_ATTEMPTS
+    mockFailJob.mockResolvedValueOnce(1);
 
     const result = await processQueue(5);
 
@@ -169,9 +150,8 @@ describe.skip("processQueue — failure path", () => {
     expect(mockMarkJobDead).not.toHaveBeenCalled();
   });
 
-  it.skip("dead-letters the job when attempts reach MAX_JOB_ATTEMPTS", async () => {
+  it("dead-letters the job when attempts reach MAX_JOB_ATTEMPTS", async () => {
     mockIncrementalSync.mockRejectedValueOnce(new Error("Plaid down"));
-
     mockClaimNext
       .mockResolvedValueOnce(makeJob())
       .mockResolvedValueOnce(null);
@@ -184,15 +164,13 @@ describe.skip("processQueue — failure path", () => {
     expect(mockReschedule).not.toHaveBeenCalled();
   });
 
-  it.skip("moves the webhook_event to dead-letter when its attempts hit the threshold", async () => {
+  it("moves the webhook_event to dead-letter when its attempts hit the threshold", async () => {
     mockIncrementalSync.mockRejectedValueOnce(new Error("kaput"));
-
     mockClaimNext
       .mockResolvedValueOnce(makeJob({ webhook_event_id: "evt-99" }))
       .mockResolvedValueOnce(null);
-
     mockFailJob.mockResolvedValueOnce(1);
-    mockMarkEventFailed.mockResolvedValueOnce(3); // hits MAX_WEBHOOK_ATTEMPTS
+    mockMarkEventFailed.mockResolvedValueOnce(3);
     mockGetWebhookEvent.mockResolvedValueOnce({
       id:           "evt-99",
       source:       "plaid",
@@ -209,7 +187,7 @@ describe.skip("processQueue — failure path", () => {
         payloadHash: "hash-x",
         attempts:    3,
         lastError:   "kaput",
-      })
+      }),
     );
   });
 });

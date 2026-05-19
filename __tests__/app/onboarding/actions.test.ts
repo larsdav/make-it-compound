@@ -1,49 +1,23 @@
 /**
- * MIGRATION TODO (2026-05-19): rewrite against the new D1 mock.
- * The implementation under test was migrated from Supabase to Cloudflare D1.
- * See __mocks__/cfEnvMock.ts and __tests__/lib/subscription.test.ts for the
- * new pattern. Skipped wholesale so the suite still runs.
- */
-/**
- * Tests for the onboarding server actions.
+ * Tests for the onboarding server actions against D1.
  */
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
+import { createMockEnv } from "../../../__mocks__/cfEnvMock";
 
-const state = {
-  user:    { id: "user-1" } as { id: string } | null,
-  profile: { onboarding_step: 0, onboarding_completed_at: null } as { onboarding_step: number; onboarding_completed_at: string | null } | null,
-  updateError: null as { message: string } | null,
-};
+const env = createMockEnv();
 
-const lastUpdate = { payload: null as any };
+jest.mock("@/lib/cf-context", () => ({
+  getEnv:      () => env,
+  getEnvAsync: () => Promise.resolve(env),
+}));
 
-const mockGetUser = jest.fn(async () => ({ data: { user: state.user }, error: null }));
+let user: { id: string } | null = { id: "user-1" };
 jest.mock("@/lib/auth/server", () => ({
   createClient: async () => ({
-    from: () => ({
-      // The lookup chain needs to support BOTH single() (used by the
-      // existing step/completion check) and maybeSingle() (used by the
-      // post-completion welcome-email lookup added in the notifications
-      // work). Both resolve to the same state.profile fixture.
-      select: () => ({
-        eq: () => ({
-          single:      async () => ({ data: state.profile, error: null }),
-          maybeSingle: async () => ({ data: state.profile, error: null }),
-        }),
-      }),
-      update: (payload: any) => {
-        lastUpdate.payload = payload;
-        return { eq: async () => ({ data: null, error: state.updateError }) };
-      },
-    }),
-    auth: { getUser: mockGetUser },
+    auth: { getUser: jest.fn(async () => ({ data: { user }, error: null })) },
   }),
 }));
 
-// Onboarding completion now sends a welcome email + creates an in-app
-// notification (both fire-and-forget). Stub both with no-op modules so the
-// test doesn't require Resend/Supabase admin-client setup.
 jest.mock("@/lib/email", () => ({
   sendWelcomeEmail: jest.fn(async () => undefined),
 }));
@@ -57,76 +31,94 @@ jest.mock("next/navigation", () => ({ redirect: (url: string) => mockRedirect(ur
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 
 const mockAudit = jest.fn();
-jest.mock("@/lib/audit", () => ({ auditAction: (...args: any[]) => mockAudit(...args) }));
+jest.mock("@/lib/audit", () => ({ auditAction: (...args: unknown[]) => mockAudit(...args) }));
 
-import { setOnboardingStep, completeOnboarding } from "@/app/(app)/app/onboarding/actions";
+type ProfileRow = { onboarding_step: number; onboarding_completed_at: string | null } | null;
+let profileRow: ProfileRow = { onboarding_step: 0, onboarding_completed_at: null };
+
+type Call = { sql: string; bindings: unknown[] };
+let calls: Call[] = [];
 
 beforeEach(() => {
   jest.clearAllMocks();
-  state.user = { id: "user-1" };
-  state.profile = { onboarding_step: 0, onboarding_completed_at: null };
-  state.updateError = null;
-  lastUpdate.payload = null;
+  user = { id: "user-1" };
+  profileRow = { onboarding_step: 0, onboarding_completed_at: null };
+  calls = [];
+
+  const stmt = env.DB_CORE._stmt;
+  let lastCall: Call = { sql: "", bindings: [] };
+  env.DB_CORE.prepare.mockImplementation((sql: string) => {
+    lastCall = { sql, bindings: [] };
+    return stmt;
+  });
+  stmt.bind.mockImplementation((...args: unknown[]) => {
+    lastCall.bindings = args;
+    calls.push(lastCall);
+    return stmt;
+  });
+  stmt.first.mockImplementation(async () => profileRow);
+  stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
 });
 
-describe.skip("setOnboardingStep", () => {
-  it.skip("rejects invalid step numbers", async () => {
+import { setOnboardingStep, completeOnboarding } from "@/app/(app)/app/onboarding/actions";
+
+function updateCall() {
+  return calls.find((c) => c.sql.includes("UPDATE profiles"));
+}
+
+describe("setOnboardingStep", () => {
+  it("rejects invalid step numbers", async () => {
     const r = await setOnboardingStep({ step: 999 });
     expect(r.error).toBeDefined();
   });
 
-  it.skip("rejects negative step numbers", async () => {
+  it("rejects negative step numbers", async () => {
     const r = await setOnboardingStep({ step: -1 });
     expect(r.error).toBeDefined();
   });
 
-  it.skip("persists a forward step transition and audits it", async () => {
-    state.profile = { onboarding_step: 1, onboarding_completed_at: null };
-
+  it("persists a forward step transition and audits it", async () => {
+    profileRow = { onboarding_step: 1, onboarding_completed_at: null };
     const r = await setOnboardingStep({ step: 2 });
     expect(r.error).toBeUndefined();
-    expect(lastUpdate.payload.onboarding_step).toBe(2);
+    expect(updateCall()).toBeDefined();
+    expect(updateCall()!.bindings[0]).toBe(2);
     expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({
       action: "onboarding.step_advanced",
       metadata: { from: 1, to: 2 },
     }));
   });
 
-  it.skip("is a no-op when the requested step matches current (and not completed)", async () => {
-    state.profile = { onboarding_step: 2, onboarding_completed_at: null };
-
+  it("is a no-op when the requested step matches current (and not completed)", async () => {
+    profileRow = { onboarding_step: 2, onboarding_completed_at: null };
     const r = await setOnboardingStep({ step: 2 });
     expect(r.error).toBeUndefined();
-    expect(lastUpdate.payload).toBeNull();
+    expect(updateCall()).toBeUndefined();
     expect(mockAudit).not.toHaveBeenCalled();
   });
 
-  it.skip("allows backward navigation but does not audit it", async () => {
-    state.profile = { onboarding_step: 3, onboarding_completed_at: null };
-
+  it("allows backward navigation but does not audit it", async () => {
+    profileRow = { onboarding_step: 3, onboarding_completed_at: null };
     await setOnboardingStep({ step: 1 });
-    expect(lastUpdate.payload.onboarding_step).toBe(1);
+    expect(updateCall()!.bindings[0]).toBe(1);
     expect(mockAudit).not.toHaveBeenCalled();
   });
 });
 
-describe.skip("completeOnboarding", () => {
-  it.skip("stamps onboarding_completed_at and audits completion", async () => {
-    state.profile = { onboarding_step: 4, onboarding_completed_at: null };
-
+describe("completeOnboarding", () => {
+  it("stamps onboarding_completed_at and audits completion", async () => {
+    profileRow = { onboarding_step: 4, onboarding_completed_at: null };
     const r = await completeOnboarding();
     expect(r.error).toBeUndefined();
-    expect(lastUpdate.payload.onboarding_completed_at).toBeDefined();
-    expect(lastUpdate.payload.onboarding_step).toBeGreaterThan(0);
+    const upd = updateCall()!;
+    expect(upd.sql).toMatch(/onboarding_completed_at/);
     expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "onboarding.completed" }));
   });
 
-  it.skip("is idempotent — re-running preserves the original timestamp", async () => {
-    const original = "2026-01-01T00:00:00Z";
-    state.profile = { onboarding_step: 4, onboarding_completed_at: original };
-
+  it("is idempotent — re-running preserves the original timestamp", async () => {
+    profileRow = { onboarding_step: 4, onboarding_completed_at: "2026-01-01T00:00:00Z" };
     await completeOnboarding();
-    expect(lastUpdate.payload).toBeNull(); // no update issued
+    expect(updateCall()).toBeUndefined();
     expect(mockAudit).not.toHaveBeenCalled();
   });
 });

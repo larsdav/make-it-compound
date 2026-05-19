@@ -25,9 +25,13 @@ import type {
   R2Bucket,
   ScheduledController,
   ExecutionContext,
+  DurableObjectNamespace,
 } from "@cloudflare/workers-types";
 import { runDailyCron } from "./cron/daily";
 import { runStaleItemDetector } from "./cron/stale-items";
+import { jwtVerify } from "jose";
+
+export { NotificationHub } from "./notification-hub";
 
 interface ConsumerEnv {
   DB_CORE: D1Database;
@@ -41,6 +45,7 @@ interface ConsumerEnv {
   R2: R2Bucket;
   AI: Ai;
   VECTORIZE: VectorizeIndex;
+  NOTIFICATION_HUB: DurableObjectNamespace;
   // Vars
   CLOUDFLARE_ACCOUNT_ID: string;
   DB_CORE_ID: string;
@@ -58,6 +63,8 @@ interface ConsumerEnv {
   RESEND_API_KEY: string;
   CLOUDFLARE_API_TOKEN?: string;
   ADMIN_ALERT_EMAIL?: string;
+  SUPABASE_JWT_SECRET: string;
+  JOBS_TRIGGER_SECRET: string;
 }
 
 // ── Message shapes ───────────────────────────────────────────────────────────
@@ -86,6 +93,32 @@ type EmailQueueMessage =
 // ── Top-level worker ─────────────────────────────────────────────────────────
 
 export default {
+  /**
+   * HTTP entry — two surfaces:
+   *
+   *   GET  /ws/notify?token=<jwt> — browser WebSocket upgrade. JWT signed by
+   *                                 SUPABASE_JWT_SECRET; `sub` is the userId.
+   *                                 Routes the socket into NotificationHub
+   *                                 keyed by idFromName(userId).
+   *
+   *   POST /__notify-internal     — server-side push from the main app's
+   *                                 lib/notifications.ts. Authenticated with
+   *                                 the same shared secret as the cron jobs
+   *                                 (JOBS_TRIGGER_SECRET). Body:
+   *                                 { userId, notification }.
+   */
+  async fetch(request: Request, env: ConsumerEnv): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (request.method === "GET" && url.pathname === "/ws/notify") {
+      return handleWsUpgrade(request, env, url);
+    }
+    if (request.method === "POST" && url.pathname === "/__notify-internal") {
+      return handleInternalPush(request, env);
+    }
+    return new Response("not found", { status: 404 });
+  },
+
   /**
    * Cloudflare Queues calls `queue` once per batch. The queue name on the
    * batch tells us which consumer to dispatch to.
@@ -276,6 +309,72 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
     }),
   });
   if (!res.ok) throw new Error(`Resend failed ${res.status}: ${await res.text()}`);
+}
+
+// ── Notification HTTP handlers ──────────────────────────────────────────────
+
+/**
+ * Verify a short-lived JWT and upgrade the request to a WebSocket against
+ * the user's NotificationHub DO. The DO holds the socket using the
+ * hibernation API so idle connections cost ~$0.
+ */
+async function handleWsUpgrade(
+  request: Request,
+  env: ConsumerEnv,
+  url: URL,
+): Promise<Response> {
+  const token = url.searchParams.get("token");
+  if (!token) return new Response("missing token", { status: 401 });
+
+  let userId: string;
+  try {
+    const key = new TextEncoder().encode(env.SUPABASE_JWT_SECRET);
+    const { payload } = await jwtVerify(token, key, { algorithms: ["HS256"] });
+    if (typeof payload.sub !== "string") throw new Error("no sub");
+    userId = payload.sub;
+  } catch {
+    return new Response("invalid token", { status: 401 });
+  }
+
+  const id = env.NOTIFICATION_HUB.idFromName(userId);
+  const stub = env.NOTIFICATION_HUB.get(id);
+  // Forward the original Request so the DO sees the Upgrade header. We
+  // rewrite the URL path so the DO's switch matches `/connect`. The double
+  // cast bridges lib.dom Request/Response and workers-types' variants —
+  // they're structurally compatible at runtime; the lib.dom Headers just
+  // declares an extra `getSetCookie` method we never call.
+  const forwarded = new Request("https://do/connect", request as unknown as RequestInit);
+  const res = await stub.fetch(forwarded as unknown as Parameters<typeof stub.fetch>[0]);
+  return res as unknown as Response;
+}
+
+/**
+ * Internal push endpoint — called by lib/notifications.notify() on the
+ * main app worker. Auth is a shared secret; payload routes into the right
+ * NotificationHub DO. Idempotent: a duplicate push just broadcasts twice
+ * which the client de-dupes on `id`.
+ */
+async function handleInternalPush(request: Request, env: ConsumerEnv): Promise<Response> {
+  const secret = request.headers.get("x-jobs-secret");
+  if (!secret || secret !== env.JOBS_TRIGGER_SECRET) {
+    return new Response(null, { status: 404 });
+  }
+  const body = await request.json().catch(() => null) as {
+    userId?: string;
+    notification?: unknown;
+  } | null;
+  if (!body?.userId || !body.notification) {
+    return new Response("bad body", { status: 400 });
+  }
+
+  const id = env.NOTIFICATION_HUB.idFromName(body.userId);
+  const stub = env.NOTIFICATION_HUB.get(id);
+  const res = await stub.fetch("https://do/push", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ notification: body.notification }),
+  });
+  return res as unknown as Response;
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

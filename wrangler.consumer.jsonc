@@ -73,6 +73,27 @@
     { "binding": "VECTORIZE", "index_name": "compound-embeddings" }
   ],
   "ai": { "binding": "AI" },
+
+  // Durable Objects — NotificationHub holds live WebSocket connections per
+  // user. The migrations block declares the class on its first deploy.
+  "durable_objects": {
+    "bindings": [
+      { "name": "NOTIFICATION_HUB", "class_name": "NotificationHub" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["NotificationHub"] }
+  ],
+
+  // Realistic CPU budget. Default Workers Paid limit is 30s; we trim to
+  // 10s on the consumer worker because the longest legitimate task
+  // (Plaid sync inside a queue message) finishes well under that. Anything
+  // that exceeds 10s is a stuck job — fail it so a runaway never bills
+  // hours of CPU.
+  "limits": {
+    "cpu_ms": 10000
+  },
+
   "triggers": {
     "crons": [
       "0 2 * * *",

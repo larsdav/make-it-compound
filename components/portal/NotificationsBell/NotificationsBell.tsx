@@ -4,6 +4,7 @@ import { startTransition, useEffect, useOptimistic, useRef, useState } from "rea
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Notification } from "@/lib/types/db";
+import { useNotificationStream } from "@/lib/hooks/useNotificationStream";
 import {
   markNotificationRead,
   markAllNotificationsRead,
@@ -31,15 +32,37 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
   const [open, setOpen] = useState(false);
   const wrapperRef      = useRef<HTMLDivElement>(null);
 
+  // Live notification list. Seeded from SSR props, then mutated by
+  // server-pushed events over the WebSocket and by optimistic dismisses.
+  const [live, setLive] = useState<Notification[]>(initialNotifications);
+  // Keep `live` in sync if the parent re-renders with fresh SSR data
+  // (router.refresh after a server action). We only replace when the
+  // SSR array identity changes, not on every render.
+  const lastInitial = useRef(initialNotifications);
+  if (lastInitial.current !== initialNotifications) {
+    lastInitial.current = initialNotifications;
+    setLive(initialNotifications);
+  }
+
+  useNotificationStream({
+    onNotification: (n) => {
+      setLive((curr) => (curr.some((x) => x.id === n.id) ? curr : [n, ...curr].slice(0, 50)));
+    },
+    onMarkRead: (id) => {
+      setLive((curr) => curr.map((n) => (n.id === id && !n.read_at ? { ...n, read_at: new Date().toISOString() } : n)));
+    },
+    onDismiss: (id) => {
+      setLive((curr) => curr.filter((n) => n.id !== id));
+    },
+  });
+
   const [items, removeOptimistically] = useOptimistic(
-    initialNotifications,
+    live,
     (current: Notification[], idToRemove: string) => current.filter((n) => n.id !== idToRemove),
   );
-  // Derive unread from the optimistic list so dismissing an unread row
-  // updates the badge instantly. Falls back to the SSR-supplied count
-  // when items haven't changed.
-  const computedUnread = items.filter((n) => !n.read_at).length;
-  const unread = items === initialNotifications ? initialUnread : computedUnread;
+  const unread = items.filter((n) => !n.read_at).length;
+  // Avoid an unused-binding warning while keeping the prop in the API.
+  void initialUnread;
 
   // Close the dropdown on outside click.
   useEffect(() => {

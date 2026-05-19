@@ -1,0 +1,98 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import type { Notification } from "@/lib/types/db";
+
+interface Callbacks {
+  onNotification: (n: Notification) => void;
+  onMarkRead?:    (id: string) => void;
+  onDismiss?:     (id: string) => void;
+}
+
+interface TokenResponse {
+  token:            string;
+  wsUrl:            string;
+  expiresInSeconds: number;
+}
+
+/**
+ * Opens a WebSocket to the consumer worker's NotificationHub Durable Object
+ * and invokes callbacks as messages arrive. Reconnects with exponential
+ * backoff on close (1s → 2s → 4s … capped at 30s) and refreshes the token
+ * before each connect.
+ *
+ * Mounted by NotificationsBell. Safe to mount multiple times — each mount
+ * gets its own socket, but the DO will fan out to all of them.
+ */
+export function useNotificationStream(cb: Callbacks): void {
+  const cbRef = useRef(cb);
+  cbRef.current = cb;
+
+  useEffect(() => {
+    let socket:    WebSocket | null = null;
+    let reconnect: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+    let closed  = false;
+
+    async function connect() {
+      if (closed) return;
+      try {
+        const res = await fetch("/api/notifications/token", { credentials: "include" });
+        if (!res.ok) throw new Error(`token fetch ${res.status}`);
+        const { token, wsUrl } = await res.json() as TokenResponse;
+
+        const ws = new WebSocket(`${wsUrl}?token=${encodeURIComponent(token)}`);
+        socket = ws;
+
+        ws.onopen = () => {
+          attempt = 0;
+        };
+
+        ws.onmessage = (ev) => {
+          let parsed: { type: string; payload?: unknown };
+          try {
+            parsed = JSON.parse(ev.data as string);
+          } catch {
+            return;
+          }
+          if (parsed.type === "notification" && parsed.payload) {
+            cbRef.current.onNotification(parsed.payload as Notification);
+          } else if (parsed.type === "mark_read") {
+            const id = (parsed.payload as { id?: string })?.id;
+            if (id) cbRef.current.onMarkRead?.(id);
+          } else if (parsed.type === "dismiss") {
+            const id = (parsed.payload as { id?: string })?.id;
+            if (id) cbRef.current.onDismiss?.(id);
+          }
+        };
+
+        ws.onclose = () => {
+          if (closed) return;
+          scheduleReconnect();
+        };
+
+        ws.onerror = () => {
+          try { ws.close(); } catch { /* noop */ }
+        };
+      } catch {
+        scheduleReconnect();
+      }
+    }
+
+    function scheduleReconnect() {
+      attempt = Math.min(attempt + 1, 5);
+      const delayMs = Math.min(1000 * 2 ** (attempt - 1), 30_000);
+      reconnect = setTimeout(connect, delayMs);
+    }
+
+    connect();
+
+    return () => {
+      closed = true;
+      if (reconnect) clearTimeout(reconnect);
+      if (socket && socket.readyState <= WebSocket.OPEN) {
+        try { socket.close(); } catch { /* noop */ }
+      }
+    };
+  }, []);
+}

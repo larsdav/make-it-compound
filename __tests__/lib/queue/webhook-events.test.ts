@@ -1,154 +1,74 @@
 /**
- * MIGRATION TODO (2026-05-19): rewrite against the new D1 mock.
- * The implementation under test was migrated from Supabase to Cloudflare D1.
- * See __mocks__/cfEnvMock.ts and __tests__/lib/subscription.test.ts for the
- * new pattern. Skipped wholesale so the suite still runs.
- */
-/**
- * Tests for lib/queue/webhook-events.ts — idempotent recording.
+ * Tests for lib/queue/webhook-events.ts — idempotent recording against D1.
  *
- * We mock createAdminClient so each test can specify the insert / lookup
- * outcome. The chain returned by from(...).insert(...).select(...).maybeSingle()
- * is built lazily by the mock.
+ * D1 returns meta.changes=1 on a successful INSERT, 0 on a no-op (ON CONFLICT
+ * DO NOTHING). The implementation uses this to decide isDuplicate.
  */
 
-// ── Mock infra ───────────────────────────────────────────────────────────────
+import { createMockEnv } from "../../../__mocks__/cfEnvMock";
 
-interface QueryOutcome {
-  data:  unknown;
-  error: { code?: string; message: string } | null;
-}
+const env = createMockEnv();
 
-const tableState: {
-  insertOutcome: QueryOutcome;
-  selectOutcome: QueryOutcome;
-} = {
-  insertOutcome: { data: null, error: null },
-  selectOutcome: { data: null, error: null },
-};
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type ChainBuilder = any;
-
-function buildChain() {
-  // The chain returns Promise on terminal methods (single/maybeSingle).
-  // Intermediate methods return `this` for fluent chaining.
-  const select: ChainBuilder = {
-    eq:          jest.fn(() => select),
-    in:          jest.fn(() => select),
-    not:         jest.fn(() => select),
-    or:          jest.fn(() => select),
-    limit:       jest.fn(() => select),
-    lt:          jest.fn(() => select),
-    order:       jest.fn(() => select),
-    maybeSingle: jest.fn(async () => tableState.selectOutcome),
-    single:      jest.fn(async () => tableState.selectOutcome),
-  };
-  const insert = {
-    select: jest.fn(() => ({
-      maybeSingle: jest.fn(async () => tableState.insertOutcome),
-      single:      jest.fn(async () => tableState.insertOutcome),
-    })),
-  };
-  return {
-    insert: jest.fn(() => insert),
-    update: jest.fn(() => ({
-      eq: jest.fn(async () => tableState.selectOutcome),
-    })),
-    select: jest.fn(() => select),
-    delete: jest.fn(() => ({ eq: jest.fn(async () => tableState.selectOutcome) })),
-  };
-}
-
-const mockFrom = jest.fn(() => buildChain());
-const mockRpc  = jest.fn(async () => tableState.selectOutcome);
-
-jest.mock("@/lib/auth/admin", () => ({
-  createAdminClient: () => ({
-    from: mockFrom,
-    rpc:  mockRpc,
-  }),
+jest.mock("@/lib/cf-context", () => ({
+  getEnv:      () => env,
+  getEnvAsync: () => Promise.resolve(env),
 }));
 
-import {
-  recordWebhookEvent,
-  markEventProcessed,
-} from "@/lib/queue/webhook-events";
-
-// ── Tests ─────────────────────────────────────────────────────────────────────
+import { recordWebhookEvent, markEventProcessed } from "@/lib/queue/webhook-events";
 
 beforeEach(() => {
   jest.clearAllMocks();
-  tableState.insertOutcome = { data: null, error: null };
-  tableState.selectOutcome = { data: null, error: null };
+  // Default: insert succeeds (1 row changed)
+  env.DB_AUDIT._stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
+  env.DB_AUDIT._stmt.first.mockResolvedValue(null);
 });
 
-describe.skip("recordWebhookEvent", () => {
-  it.skip("returns isDuplicate=false when the insert succeeds", async () => {
-    tableState.insertOutcome = { data: { id: "evt-1" }, error: null };
-
+describe("recordWebhookEvent", () => {
+  it("returns isDuplicate=false when the insert succeeds (changes=1)", async () => {
     const result = await recordWebhookEvent({
-      source:      "plaid",
+      source: "plaid",
       payloadHash: "hash-abc",
-      rawPayload:  { webhook_type: "TRANSACTIONS" },
+      rawPayload: { webhook_type: "TRANSACTIONS" },
     });
-
     expect(result.isDuplicate).toBe(false);
-    expect(result.eventId).toBe("evt-1");
+    expect(typeof result.eventId).toBe("string");
+    expect(result.eventId.length).toBeGreaterThan(0);
   });
 
-  it.skip("returns isDuplicate=true and existingStatus when payload_hash already exists", async () => {
-    // Insert returns no row (ON CONFLICT DO NOTHING semantic via duplicate-key error).
-    tableState.insertOutcome = { data: null, error: { code: "23505", message: "duplicate key" } };
-    tableState.selectOutcome = { data: { id: "evt-existing", status: "processed" }, error: null };
+  it("returns isDuplicate=true + existingStatus when ON CONFLICT was a no-op", async () => {
+    env.DB_AUDIT._stmt.run.mockResolvedValueOnce({ success: true, meta: { changes: 0 } });
+    env.DB_AUDIT._stmt.first.mockResolvedValueOnce({ id: "evt-existing", status: "processed" });
 
     const result = await recordWebhookEvent({
-      source:      "plaid",
+      source: "plaid",
       payloadHash: "hash-abc",
-      rawPayload:  {},
+      rawPayload: {},
     });
-
     expect(result.isDuplicate).toBe(true);
     expect(result.eventId).toBe("evt-existing");
     expect(result.existingStatus).toBe("processed");
   });
 
-  it.skip("treats a unique-violation message (no code) as a duplicate", async () => {
-    tableState.insertOutcome = { data: null, error: { message: "unique constraint violated" } };
-    tableState.selectOutcome = { data: { id: "evt-existing-2", status: "received" }, error: null };
-
-    const result = await recordWebhookEvent({
-      source:      "plaid",
-      payloadHash: "hash-xyz",
-      rawPayload:  {},
-    });
-
-    expect(result.isDuplicate).toBe(true);
-    expect(result.eventId).toBe("evt-existing-2");
-  });
-
-  it.skip("throws for non-conflict insert errors", async () => {
-    tableState.insertOutcome = { data: null, error: { code: "08001", message: "connection refused" } };
-
+  it("throws when insert errors with a non-conflict error", async () => {
+    env.DB_AUDIT._stmt.run.mockRejectedValueOnce(new Error("connection refused"));
     await expect(
-      recordWebhookEvent({ source: "plaid", payloadHash: "h", rawPayload: {} })
+      recordWebhookEvent({ source: "plaid", payloadHash: "h", rawPayload: {} }),
     ).rejects.toThrow(/connection refused/);
   });
 
-  it.skip("throws when duplicate but lookup also fails", async () => {
-    tableState.insertOutcome = { data: null, error: { code: "23505", message: "duplicate key" } };
-    tableState.selectOutcome = { data: null, error: { message: "lookup failed" } };
-
+  it("throws when ON CONFLICT no-op'd but lookup returns null", async () => {
+    env.DB_AUDIT._stmt.run.mockResolvedValueOnce({ success: true, meta: { changes: 0 } });
+    env.DB_AUDIT._stmt.first.mockResolvedValueOnce(null);
     await expect(
-      recordWebhookEvent({ source: "plaid", payloadHash: "h", rawPayload: {} })
+      recordWebhookEvent({ source: "plaid", payloadHash: "h", rawPayload: {} }),
     ).rejects.toThrow(/duplicate insert but lookup failed/);
   });
 });
 
-describe.skip("markEventProcessed", () => {
-  it.skip("calls update on webhook_events and resolves", async () => {
-    tableState.selectOutcome = { data: null, error: null };
+describe("markEventProcessed", () => {
+  it("issues an UPDATE on webhook_events with status='processed'", async () => {
     await expect(markEventProcessed("evt-1")).resolves.toBeUndefined();
-    expect(mockFrom).toHaveBeenCalledWith("webhook_events");
+    const prepares = env.DB_AUDIT.prepare.mock.calls.map((c) => c[0] as string);
+    expect(prepares.some((s) => s.includes("UPDATE webhook_events") && s.includes("status = 'processed'"))).toBe(true);
   });
 });

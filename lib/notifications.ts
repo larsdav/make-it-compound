@@ -46,6 +46,7 @@ export async function notify(input: NotifyInput): Promise<string | null> {
     if (existing) return existing.id;
 
     const id = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
     await env.DB_CORE
       .prepare(
         `INSERT INTO notifications
@@ -62,10 +63,54 @@ export async function notify(input: NotifyInput): Promise<string | null> {
         input.metadata == null ? null : JSON.stringify(input.metadata),
       )
       .run();
+
+    // Live-push to any open WebSocket on the consumer worker's
+    // NotificationHub DO. Fire-and-forget — a delivery hiccup falls back
+    // to the next polled bell refresh.
+    void pushToConsumer({
+      userId: input.userId,
+      notification: {
+        id,
+        user_id: input.userId,
+        type: input.type,
+        title: input.title,
+        body: input.body ?? null,
+        action_url: input.actionUrl ?? null,
+        metadata: input.metadata ?? null,
+        read_at: null,
+        dismissed_at: null,
+        created_at: createdAt,
+      },
+    }).catch((err) =>
+      console.error("[notifications] push failed:", err instanceof Error ? err.message : err),
+    );
     return id;
   } catch (err) {
     console.error("[notifications] threw:", err instanceof Error ? err.message : err);
     return null;
+  }
+}
+
+/**
+ * POST to the consumer worker so the NotificationHub DO can fan out to
+ * any live WebSockets the user has open. Auth is the same shared secret
+ * used by the cron jobs (`JOBS_TRIGGER_SECRET`).
+ */
+async function pushToConsumer(payload: { userId: string; notification: Notification }): Promise<void> {
+  const consumerUrl = process.env.CONSUMER_WORKER_URL;
+  const secret = process.env.JOBS_TRIGGER_SECRET;
+  if (!consumerUrl || !secret) return; // not configured (dev), skip silently
+
+  const res = await fetch(`${consumerUrl.replace(/\/$/, "")}/__notify-internal`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-jobs-secret": secret,
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok && res.status !== 404) {
+    throw new Error(`push returned ${res.status}`);
   }
 }
 

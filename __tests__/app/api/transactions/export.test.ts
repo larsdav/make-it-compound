@@ -1,18 +1,21 @@
 /**
- * MIGRATION TODO (2026-05-19): rewrite against the new D1 mock.
- * The implementation under test was migrated from Supabase to Cloudflare D1.
- * See __mocks__/cfEnvMock.ts and __tests__/lib/subscription.test.ts for the
- * new pattern. Skipped wholesale so the suite still runs.
+ * Tests for GET /api/transactions/export — auth + month validation + CSV shape.
  */
+
 import { NextRequest } from "next/server";
+import { createMockEnv } from "../../../../__mocks__/cfEnvMock";
+
+const env = createMockEnv();
+
+jest.mock("@/lib/cf-context", () => ({
+  getEnv:      () => env,
+  getEnvAsync: () => Promise.resolve(env),
+}));
 
 const mockGetUser = jest.fn();
-const mockFrom = jest.fn();
-
 jest.mock("@/lib/auth/server", () => ({
   createClient: jest.fn().mockResolvedValue({
     auth: { getUser: mockGetUser },
-    from: mockFrom,
   }),
 }));
 
@@ -20,14 +23,19 @@ jest.mock("@/lib/anomaly", () => ({
   detectReadRateBurst: jest.fn(),
 }));
 
-// Use the real NextResponse — the route constructs it via new NextResponse(csv, {...})
-// We only need to inspect res.status in the tests.
+// decryptAccountMask is called when rendering account masks — keep deterministic.
+jest.mock("@/lib/encryption", () => ({
+  decryptAccountMask: (s: string) => s,
+}));
 
-describe.skip("GET /api/transactions/export", () => {
+describe("GET /api/transactions/export", () => {
   const mockUser = { id: "user-123" };
 
   beforeEach(() => {
-    jest.resetModules();
+    jest.clearAllMocks();
+    // Default: DB_LEDGER returns no transactions, DB_CORE returns no categories/accounts.
+    env.DB_LEDGER._stmt.all.mockResolvedValue({ results: [], meta: {}, success: true });
+    env.DB_CORE._stmt.all.mockResolvedValue({ results: [], meta: {}, success: true });
   });
 
   function buildRequest(params: Record<string, string>) {
@@ -36,76 +44,63 @@ describe.skip("GET /api/transactions/export", () => {
     return new NextRequest(url);
   }
 
-  it.skip("returns 401 when not authenticated", async () => {
+  it("returns 401 when not authenticated", async () => {
     mockGetUser.mockResolvedValue({ data: { user: null } });
     const { GET } = await import("@/app/api/transactions/export/route");
     const res = await GET(buildRequest({}));
     expect(res.status).toBe(401);
   });
 
-  it.skip("returns 400 for missing month param", async () => {
+  it("returns 400 for missing month param", async () => {
     mockGetUser.mockResolvedValue({ data: { user: mockUser } });
     const { GET } = await import("@/app/api/transactions/export/route");
     const res = await GET(buildRequest({}));
     expect(res.status).toBe(400);
   });
 
-  it.skip("returns 400 for invalid month format", async () => {
+  it("returns 400 for invalid month format", async () => {
     mockGetUser.mockResolvedValue({ data: { user: mockUser } });
     const { GET } = await import("@/app/api/transactions/export/route");
     const res = await GET(buildRequest({ month: "not-a-month" }));
     expect(res.status).toBe(400);
   });
 
-  it.skip("returns CSV for valid authenticated request", async () => {
+  it("returns CSV for valid authenticated request", async () => {
     mockGetUser.mockResolvedValue({ data: { user: mockUser } });
-    // The route chains .order() twice, so mock needs to handle that
-    const finalData = {
-      data: [
+    env.DB_LEDGER._stmt.all.mockResolvedValue({
+      results: [
         {
+          id: "t1",
           date: "2026-05-01",
           name: "Test Merchant",
           merchant_name: null,
           amount_cents: 5000,
-          pending: false,
+          pending: 0,
           notes: null,
-          categories: { name: "Food" },
-          accounts: { name: "Checking", mask: "1234" },
+          category_id: "c1",
+          account_id: "a1",
         },
       ],
-      error: null,
-    };
-    const orderMock = jest.fn();
-    orderMock
-      .mockReturnValueOnce({ order: jest.fn().mockReturnValue({ limit: jest.fn().mockResolvedValue(finalData) }) });
-    const chainMock = {
-      select: jest.fn().mockReturnThis(),
-      eq: jest.fn().mockReturnThis(),
-      gte: jest.fn().mockReturnThis(),
-      lte: jest.fn().mockReturnThis(),
-      order: orderMock,
-    };
-    mockFrom.mockReturnValue(chainMock);
+      meta: {},
+      success: true,
+    });
+    // DB_CORE returns categories on first .all() and accounts on second.
+    env.DB_CORE._stmt.all
+      .mockResolvedValueOnce({ results: [{ id: "c1", name: "Food" }], meta: {}, success: true })
+      .mockResolvedValueOnce({ results: [{ id: "a1", name: "Checking", mask: "1234" }], meta: {}, success: true });
 
     const { GET } = await import("@/app/api/transactions/export/route");
     const res = await GET(buildRequest({ month: "2026-05" }));
     expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toMatch(/text\/csv/);
+    const body = await res.text();
+    expect(body).toContain("Test Merchant");
+    expect(body).toContain("Food");
   });
 
-  it.skip("returns 500 when database query fails", async () => {
+  it("returns 500 when database query fails", async () => {
     mockGetUser.mockResolvedValue({ data: { user: mockUser } });
-    const errorData = { data: null, error: { message: "DB error" } };
-    const orderMock = jest.fn()
-      .mockReturnValueOnce({ order: jest.fn().mockReturnValue({ limit: jest.fn().mockResolvedValue(errorData) }) });
-    const chainMock = {
-      select: jest.fn().mockReturnThis(),
-      eq: jest.fn().mockReturnThis(),
-      gte: jest.fn().mockReturnThis(),
-      lte: jest.fn().mockReturnThis(),
-      order: orderMock,
-    };
-    mockFrom.mockReturnValue(chainMock);
-
+    env.DB_LEDGER._stmt.all.mockRejectedValueOnce(new Error("DB error"));
     const { GET } = await import("@/app/api/transactions/export/route");
     const res = await GET(buildRequest({ month: "2026-05" }));
     expect(res.status).toBe(500);

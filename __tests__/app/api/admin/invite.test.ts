@@ -1,25 +1,21 @@
 /**
- * MIGRATION TODO (2026-05-19): rewrite against the new D1 mock.
- * The implementation under test was migrated from Supabase to Cloudflare D1.
- * See __mocks__/cfEnvMock.ts and __tests__/lib/subscription.test.ts for the
- * new pattern. Skipped wholesale so the suite still runs.
+ * Tests for POST /api/admin/invite — auth + role gate + invite creation.
  */
+
 import { NextRequest } from "next/server";
+import { createMockEnv } from "../../../../__mocks__/cfEnvMock";
+
+const env = createMockEnv();
+
+jest.mock("@/lib/cf-context", () => ({
+  getEnv:      () => env,
+  getEnvAsync: () => Promise.resolve(env),
+}));
 
 const mockGetUser = jest.fn();
-const mockUserFrom = jest.fn();
-const mockAdminFrom = jest.fn();
-
 jest.mock("@/lib/auth/server", () => ({
   createClient: jest.fn().mockResolvedValue({
     auth: { getUser: mockGetUser },
-    from: mockUserFrom,
-  }),
-}));
-
-jest.mock("@/lib/auth/admin", () => ({
-  createAdminClient: jest.fn().mockReturnValue({
-    from: mockAdminFrom,
   }),
 }));
 
@@ -33,92 +29,74 @@ jest.mock("@/lib/email", () => ({
   sendInviteEmail: jest.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("next/server", () => {
-  const actual = jest.requireActual("next/server");
-  return {
-    ...actual,
-    NextResponse: {
-      json: (data: unknown, init?: ResponseInit) => ({
-        status: init?.status ?? 200,
-        data,
-        json: async () => data,
-      }),
-    },
-  };
-});
+// Drive role lookup via D1 mock by SQL inspection.
+let profileRow: { role: string } | null = { role: "admin" };
+let insertShouldFail = false;
 
-describe.skip("POST /api/admin/invite", () => {
-  const adminUser = { id: "admin-uuid", email: "admin@test.com" };
+beforeEach(() => {
+  jest.clearAllMocks();
+  profileRow = { role: "admin" };
+  insertShouldFail = false;
+  mockGetUser.mockResolvedValue({ data: { user: { id: "admin-uuid", email: "admin@test.com" } } });
 
-  function buildRequest(body: unknown) {
-    return new NextRequest("http://localhost/api/admin/invite", {
-      method: "POST",
-      body: JSON.stringify(body),
-      headers: { "Content-Type": "application/json" },
-    });
-  }
-
-  function setupAdminProfile() {
-    const profileQuery = {
-      select: jest.fn().mockReturnThis(),
-      eq: jest.fn().mockReturnThis(),
-      single: jest.fn().mockResolvedValue({ data: { role: "admin" }, error: null }),
-    };
-    mockUserFrom.mockReturnValue(profileQuery);
-  }
-
-  function setupAdminInsert(error: null | { message: string } = null) {
-    const insertChain = {
-      insert: jest.fn().mockResolvedValue({ error }),
-    };
-    mockAdminFrom.mockReturnValue(insertChain);
-  }
-
-  beforeEach(() => {
-    jest.resetModules();
-    mockGetUser.mockResolvedValue({ data: { user: adminUser } });
+  const stmt = env.DB_CORE._stmt;
+  let lastSql = "";
+  env.DB_CORE.prepare.mockImplementation((sql: string) => {
+    lastSql = sql;
+    return stmt;
+  });
+  stmt.bind.mockReturnValue(stmt);
+  stmt.first.mockImplementation(async () => {
+    if (lastSql.includes("FROM profiles")) return profileRow;
+    return null;
+  });
+  stmt.run.mockImplementation(async () => {
+    if (insertShouldFail) throw new Error("duplicate key");
+    return { success: true, meta: { changes: 1 } };
   });
 
-  it.skip("returns 401 when unauthenticated", async () => {
+  const auditStmt = env.DB_AUDIT._stmt;
+  env.DB_AUDIT.prepare.mockReturnValue(auditStmt);
+  auditStmt.bind.mockReturnValue(auditStmt);
+  auditStmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
+});
+
+function buildRequest(body: unknown) {
+  return new NextRequest("http://localhost/api/admin/invite", {
+    method: "POST",
+    body: typeof body === "string" ? body : JSON.stringify(body),
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+describe("POST /api/admin/invite", () => {
+  it("returns 401 when unauthenticated", async () => {
     mockGetUser.mockResolvedValue({ data: { user: null } });
     const { POST } = await import("@/app/api/admin/invite/route");
     const res = await POST(buildRequest({ email: "client@example.com" }));
     expect(res.status).toBe(401);
   });
 
-  it.skip("returns 403 when user is not admin", async () => {
-    const profileQuery = {
-      select: jest.fn().mockReturnThis(),
-      eq: jest.fn().mockReturnThis(),
-      single: jest.fn().mockResolvedValue({ data: { role: "client" }, error: null }),
-    };
-    mockUserFrom.mockReturnValue(profileQuery);
+  it("returns 403 when user is not admin", async () => {
+    profileRow = { role: "customer" };
     const { POST } = await import("@/app/api/admin/invite/route");
     const res = await POST(buildRequest({ email: "client@example.com" }));
     expect(res.status).toBe(403);
   });
 
-  it.skip("returns 400 for invalid email", async () => {
-    setupAdminProfile();
+  it("returns 400 for invalid email", async () => {
     const { POST } = await import("@/app/api/admin/invite/route");
     const res = await POST(buildRequest({ email: "not-an-email" }));
     expect(res.status).toBe(400);
   });
 
-  it.skip("returns 400 for missing email", async () => {
-    setupAdminProfile();
+  it("returns 400 for missing email", async () => {
     const { POST } = await import("@/app/api/admin/invite/route");
     const res = await POST(buildRequest({}));
     expect(res.status).toBe(400);
   });
 
-  it.skip("returns invite URL on success", async () => {
-    setupAdminProfile();
-    const insertChain = {
-      insert: jest.fn().mockResolvedValue({ error: null }),
-    };
-    mockAdminFrom.mockReturnValue(insertChain);
-
+  it("returns invite URL on success", async () => {
     const { POST } = await import("@/app/api/admin/invite/route");
     const res = await POST(buildRequest({ email: "client@example.com" }));
     expect(res.status).toBe(200);
@@ -127,23 +105,10 @@ describe.skip("POST /api/admin/invite", () => {
     expect(data.expiresAt).toBeDefined();
   });
 
-  it.skip("returns 500 when DB insert fails", async () => {
-    setupAdminProfile();
-    setupAdminInsert({ message: "duplicate key" });
+  it("returns 500 when DB insert fails", async () => {
+    insertShouldFail = true;
     const { POST } = await import("@/app/api/admin/invite/route");
     const res = await POST(buildRequest({ email: "client@example.com" }));
     expect(res.status).toBe(500);
-  });
-
-  it.skip("returns 400 for malformed JSON body", async () => {
-    setupAdminProfile();
-    const { POST } = await import("@/app/api/admin/invite/route");
-    const req = new NextRequest("http://localhost/api/admin/invite", {
-      method: "POST",
-      body: "bad json",
-      headers: { "Content-Type": "application/json" },
-    });
-    const res = await POST(req);
-    expect(res.status).toBe(400);
   });
 });

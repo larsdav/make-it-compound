@@ -1,76 +1,42 @@
 /**
- * MIGRATION TODO (2026-05-19): rewrite against the new D1 mock.
- * The implementation under test was migrated from Supabase to Cloudflare D1.
- * See __mocks__/cfEnvMock.ts and __tests__/lib/subscription.test.ts for the
- * new pattern. Skipped wholesale so the suite still runs.
- */
-/**
- * Tests for lib/queue/sync-queue.ts — enqueue coalescing + claim + completion.
+ * Tests for lib/queue/sync-queue.ts against D1.
  */
 
-interface QueryOutcome { data: unknown; error: { message: string } | null }
+import { createMockEnv } from "../../../__mocks__/cfEnvMock";
 
-const state = {
-  selectOutcome: { data: null, error: null } as QueryOutcome,
-  insertOutcome: { data: null, error: null } as QueryOutcome,
-  rpcOutcome:    { data: null, error: null } as QueryOutcome,
-};
+const env = createMockEnv();
 
-// Capture the most recent insert/update payload so we can assert on it.
-const lastInsert = { table: "", payload: null as unknown };
-const lastUpdate = { table: "", payload: null as unknown, eq: null as { col: string; val: unknown } | null };
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type ChainBuilder = any;
-
-function buildChain(table: string) {
-  const select: ChainBuilder = {
-    eq:    jest.fn(() => select),
-    in:    jest.fn(() => select),
-    limit: jest.fn(() => select),
-    order: jest.fn(() => select),
-    maybeSingle: jest.fn(async () => state.selectOutcome),
-    single:      jest.fn(async () => state.selectOutcome),
-  };
-  return {
-    insert: jest.fn((payload: unknown) => {
-      lastInsert.table   = table;
-      lastInsert.payload = payload;
-      return {
-        select: jest.fn(() => ({
-          single:      jest.fn(async () => state.insertOutcome),
-          maybeSingle: jest.fn(async () => state.insertOutcome),
-        })),
-      };
-    }),
-    update: jest.fn((payload: unknown) => {
-      lastUpdate.table   = table;
-      lastUpdate.payload = payload;
-      return {
-        eq: jest.fn((col: string, val: unknown) => {
-          lastUpdate.eq = { col, val };
-          return {
-            select: jest.fn(() => ({
-              single:      jest.fn(async () => state.selectOutcome),
-              maybeSingle: jest.fn(async () => state.selectOutcome),
-            })),
-            // bare update without select returns a Promise-like:
-            then: (onResolve: (v: QueryOutcome) => unknown) => Promise.resolve(state.selectOutcome).then(onResolve),
-          };
-        }),
-      };
-    }),
-    select: jest.fn(() => select),
-    delete: jest.fn(() => ({ eq: jest.fn(async () => state.selectOutcome) })),
-  };
-}
-
-const mockFrom = jest.fn((table: string) => buildChain(table));
-const mockRpc  = jest.fn(async () => state.rpcOutcome);
-
-jest.mock("@/lib/auth/admin", () => ({
-  createAdminClient: () => ({ from: mockFrom, rpc: mockRpc }),
+jest.mock("@/lib/cf-context", () => ({
+  getEnv:      () => env,
+  getEnvAsync: () => Promise.resolve(env),
 }));
+
+// Track every prepare(sql).bind(...) for assertions.
+type Call = { sql: string; bindings: unknown[] };
+let calls: Call[] = [];
+let firstQueue: unknown[] = [];
+let runQueue:   Array<{ success: true; meta: { changes: number } }> = [];
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  calls = [];
+  firstQueue = [];
+  runQueue = [];
+
+  const stmt = env.DB_CORE._stmt;
+  let lastCall: Call = { sql: "", bindings: [] };
+  env.DB_CORE.prepare.mockImplementation((sql: string) => {
+    lastCall = { sql, bindings: [] };
+    return stmt;
+  });
+  stmt.bind.mockImplementation((...args: unknown[]) => {
+    lastCall.bindings = args;
+    calls.push(lastCall);
+    return stmt;
+  });
+  stmt.first.mockImplementation(async () => (firstQueue.length ? firstQueue.shift() : null));
+  stmt.run.mockImplementation(async () => (runQueue.length ? runQueue.shift()! : { success: true, meta: { changes: 1 } }));
+});
 
 import {
   enqueueSync,
@@ -81,141 +47,116 @@ import {
   markJobDeadLetter,
 } from "@/lib/queue/sync-queue";
 
-beforeEach(() => {
-  jest.clearAllMocks();
-  state.selectOutcome = { data: null, error: null };
-  state.insertOutcome = { data: null, error: null };
-  state.rpcOutcome    = { data: null, error: null };
-  lastInsert.table   = ""; lastInsert.payload = null;
-  lastUpdate.table   = ""; lastUpdate.payload = null; lastUpdate.eq = null;
-});
-
-// ── enqueueSync ──────────────────────────────────────────────────────────────
-
-describe.skip("enqueueSync", () => {
-  it.skip("inserts when no in-flight job exists", async () => {
-    state.selectOutcome = { data: null, error: null };
-    state.insertOutcome = { data: { id: "job-1" }, error: null };
-
-    const r = await enqueueSync({
-      plaidItemId: "plaid-item-1",
-      trigger:     "webhook",
-    });
-
+describe("enqueueSync", () => {
+  it("inserts when no in-flight job exists", async () => {
+    firstQueue = [null]; // coalesce lookup → no row
+    const r = await enqueueSync({ plaidItemId: "plaid-item-1", trigger: "webhook" });
     expect(r.enqueued).toBe(true);
-    expect(r.jobId).toBe("job-1");
-    expect(lastInsert.table).toBe("transactions_sync_queue");
+    expect(typeof r.jobId).toBe("string");
+    const insert = calls.find((c) => c.sql.includes("INSERT INTO transactions_sync_queue"));
+    expect(insert).toBeDefined();
   });
 
-  it.skip("coalesces when an in-flight webhook job exists", async () => {
-    state.selectOutcome = { data: { id: "existing-job" }, error: null };
-
+  it("coalesces when an in-flight webhook job exists", async () => {
+    firstQueue = [{ id: "existing-job" }];
     const r = await enqueueSync({ plaidItemId: "plaid-item-1", trigger: "webhook" });
-
     expect(r.enqueued).toBe(false);
     expect(r.jobId).toBe("existing-job");
     expect(r.reason).toBe("already_queued");
-    expect(lastInsert.payload).toBeNull(); // no insert attempted
+    expect(calls.find((c) => c.sql.includes("INSERT INTO transactions_sync_queue"))).toBeUndefined();
   });
 
-  it.skip("does NOT coalesce for non-webhook triggers", async () => {
-    // Even if a coalescing query would say "already queued," the code path
-    // should skip the check entirely for trigger=manual.
-    state.insertOutcome = { data: { id: "job-2" }, error: null };
-
+  it("does NOT coalesce for non-webhook triggers", async () => {
     const r = await enqueueSync({ plaidItemId: "plaid-item-1", trigger: "manual" });
-
     expect(r.enqueued).toBe(true);
-    expect(r.jobId).toBe("job-2");
+    expect(calls.find((c) => c.sql.includes("SELECT id FROM transactions_sync_queue"))).toBeUndefined();
   });
 
-  it.skip("respects delay_seconds for scheduled_at", async () => {
-    state.selectOutcome = { data: null, error: null };
-    state.insertOutcome = { data: { id: "job-3" }, error: null };
-
+  it("respects delaySeconds for scheduled_at", async () => {
+    firstQueue = [null];
     const before = Date.now();
     await enqueueSync({ plaidItemId: "x", trigger: "manual", delaySeconds: 60 });
-    const inserted = lastInsert.payload as { scheduled_at: string };
-
-    expect(new Date(inserted.scheduled_at).getTime()).toBeGreaterThanOrEqual(before + 59_000);
+    const insert = calls.find((c) => c.sql.includes("INSERT INTO transactions_sync_queue"))!;
+    const scheduledAt = insert.bindings[5] as string;
+    expect(new Date(scheduledAt).getTime()).toBeGreaterThanOrEqual(before + 59_000);
   });
 
-  it.skip("throws when insert fails with a real error", async () => {
-    state.selectOutcome = { data: null, error: null };
-    state.insertOutcome = { data: null, error: { message: "db down" } };
-
+  it("throws when insert fails", async () => {
+    env.DB_CORE._stmt.run.mockRejectedValueOnce(new Error("db down"));
+    firstQueue = [null];
     await expect(
-      enqueueSync({ plaidItemId: "x", trigger: "manual" })
+      enqueueSync({ plaidItemId: "x", trigger: "manual" }),
     ).rejects.toThrow(/db down/);
   });
 });
 
-// ── claimNextJob ─────────────────────────────────────────────────────────────
-
-describe.skip("claimNextJob", () => {
-  it.skip("returns the job when the RPC returns one", async () => {
-    state.rpcOutcome = {
-      data: { id: "claimed", plaid_item_id: "p1", status: "processing" },
-      error: null,
-    };
+describe("claimNextJob", () => {
+  it("returns the hydrated job when a candidate is found and claim succeeds", async () => {
+    firstQueue = [
+      { id: "claimed" },                                                                                // candidate select
+      { id: "claimed", plaid_item_id: "p1", status: "processing", trigger: "webhook", attempts: 1,
+        scheduled_at: "2026-01-01", started_at: "2026-01-01", completed_at: null, last_error: null,
+        cursor_before: null, cursor_after: null, stats: null, created_at: "2026-01-01", updated_at: "2026-01-01",
+        user_id: null, webhook_event_id: null },
+    ];
+    runQueue = [{ success: true, meta: { changes: 1 } }];
     const job = await claimNextJob();
     expect(job?.id).toBe("claimed");
-    expect(mockRpc).toHaveBeenCalledWith("claim_next_sync_job");
   });
 
-  it.skip("returns null when no jobs are ready", async () => {
-    state.rpcOutcome = { data: null, error: null };
+  it("returns null when no candidate is ready", async () => {
+    firstQueue = [null];
     const job = await claimNextJob();
     expect(job).toBeNull();
   });
 
-  it.skip("throws when the RPC errors", async () => {
-    state.rpcOutcome = { data: null, error: { message: "rpc fail" } };
-    await expect(claimNextJob()).rejects.toThrow(/rpc fail/);
+  it("recurses when another worker beat us (claim update changes 0)", async () => {
+    firstQueue = [
+      { id: "candidate-1" }, // 1st candidate
+      null,                  // 2nd candidate after recurse → bail
+    ];
+    runQueue = [{ success: true, meta: { changes: 0 } }]; // claim raced
+    const job = await claimNextJob();
+    expect(job).toBeNull();
   });
 });
 
-// ── completeJob / failJob / rescheduleJob ────────────────────────────────────
-
-describe.skip("completeJob", () => {
-  it.skip("updates the job with completed status and stats", async () => {
+describe("completeJob", () => {
+  it("updates with status=completed + stats + cursor_after", async () => {
     await completeJob("job-1", {
       cursorBefore: "c1",
       cursorAfter:  "c2",
       stats: { added: 5, modified: 0, removed: 0 },
     });
-    expect(lastUpdate.table).toBe("transactions_sync_queue");
-    const payload = lastUpdate.payload as Record<string, unknown>;
-    expect(payload.status).toBe("completed");
-    expect(payload.cursor_after).toBe("c2");
+    const upd = calls.find((c) => c.sql.includes("status = 'completed'"))!;
+    expect(upd.bindings).toEqual(expect.arrayContaining(["c2", "job-1"]));
   });
 });
 
-describe.skip("failJob", () => {
-  it.skip("returns the new attempts count and stores the error", async () => {
-    state.selectOutcome = { data: { attempts: 2 }, error: null };
+describe("failJob", () => {
+  it("returns the attempts count and stores the error", async () => {
+    firstQueue = [{ attempts: 2 }];
     const attempts = await failJob("job-1", "Plaid 500");
     expect(attempts).toBe(2);
-    const payload = lastUpdate.payload as Record<string, unknown>;
-    expect(payload.status).toBe("failed");
-    expect(payload.last_error).toBe("Plaid 500");
+    const upd = calls.find((c) => c.sql.includes("status = 'failed'"))!;
+    expect(upd.bindings).toEqual(["Plaid 500", "job-1"]);
   });
 });
 
-describe.skip("rescheduleJob", () => {
-  it.skip("sets status back to pending and pushes scheduled_at into the future", async () => {
+describe("rescheduleJob", () => {
+  it("sets status back to pending and pushes scheduled_at forward", async () => {
     const before = Date.now();
     await rescheduleJob("job-1", 1);
-    const payload = lastUpdate.payload as Record<string, unknown>;
-    expect(payload.status).toBe("pending");
-    expect(new Date(payload.scheduled_at as string).getTime()).toBeGreaterThan(before);
+    const upd = calls.find((c) => c.sql.includes("status = 'pending'"))!;
+    const scheduledAt = upd.bindings[0] as string;
+    expect(new Date(scheduledAt).getTime()).toBeGreaterThan(before);
   });
 });
 
-describe.skip("markJobDeadLetter", () => {
-  it.skip("sets status to dead_letter", async () => {
+describe("markJobDeadLetter", () => {
+  it("sets status to dead_letter", async () => {
     await markJobDeadLetter("job-1");
-    const payload = lastUpdate.payload as Record<string, unknown>;
-    expect(payload.status).toBe("dead_letter");
+    const upd = calls.find((c) => c.sql.includes("status = 'dead_letter'"))!;
+    expect(upd.bindings).toEqual(["job-1"]);
   });
 });
