@@ -58,6 +58,18 @@ export async function GET(request: NextRequest) {
           err instanceof Error ? err.message : err,
         );
       });
+
+      // Seed the default merchant-rule list AFTER categories so the rules
+      // can reference category ids by name. Lets Plaid sync auto-categorize
+      // common merchants (Starbucks, Netflix, Amazon, etc.) without an AI
+      // round-trip.
+      const { seedDefaultCategoryRules } = await import("@/lib/onboarding/default-category-rules");
+      await seedDefaultCategoryRules(user.id, env.DB_CORE).catch((err) => {
+        console.error(
+          "[auth/callback] seedDefaultCategoryRules failed:",
+          err instanceof Error ? err.message : err,
+        );
+      });
     } catch (err) {
       console.error(
         "[auth/callback] ensureProfile failed:",
