@@ -59,6 +59,7 @@ export type NotificationType =
   | "coach_disconnected"
   | "subscription_payment_failed"
   | "subscription_trial_ending"
+  | "spending_anomaly"
   | "system";
 
 export interface Notification {

@@ -120,3 +120,67 @@ export async function deleteSanityContent(
   if (documentIds.length === 0) return;
   await env.VECTORIZE.deleteByIds(documentIds);
 }
+
+// ── Content search (Sanity index → tier-gated results) ───────────────────────
+
+export interface ContentSearchResult {
+  documentId: string;
+  title: string;
+  slug: string;
+  type: ContentType;
+  score: number;
+  isPremium: boolean;
+  tier: ContentTier;
+  locked: boolean;
+}
+
+const TIER_ORDER: Record<ContentTier, number> = {
+  free: 0,
+  subscriber: 1,
+  coach: 2,
+  admin: 3,
+};
+
+/**
+ * Semantic search over indexed Sanity content. Returns results with a
+ * `locked` flag derived from the requesting user's tier vs the content's
+ * tier — premium content above the caller's tier is surfaced as locked so
+ * the UI can render an upgrade prompt instead of the body.
+ *
+ * No user filter — content is shared across users; isolation is by tier.
+ */
+export async function searchContent(
+  query: string,
+  userTier: ContentTier,
+  env: CompoundEnv,
+  limit = 20,
+): Promise<ContentSearchResult[]> {
+  if (!query.trim()) return [];
+  const values = await generateEmbedding(query, env);
+
+  const res = await env.VECTORIZE.query(values, {
+    topK: Math.min(limit, 30),
+    filter: { type: { $in: ["blog_post", "resource", "course"] } },
+    returnMetadata: "all",
+  });
+
+  const userRank = TIER_ORDER[userTier] ?? 0;
+
+  return (res.matches ?? [])
+    .filter((m) => m.score > 0.6)
+    .map((m) => {
+      const contentTier = ((m.metadata?.tier as ContentTier) ?? "free");
+      const isPremium = Boolean(m.metadata?.isPremium);
+      const locked = isPremium && userRank < (TIER_ORDER[contentTier] ?? 0);
+      return {
+        documentId: m.id,
+        title: (m.metadata?.title as string) ?? "",
+        slug: (m.metadata?.slug as string) ?? "",
+        type: (m.metadata?.type as ContentType) ?? "blog_post",
+        score: m.score,
+        isPremium,
+        tier: contentTier,
+        locked,
+      };
+    });
+}

@@ -95,6 +95,14 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
       await markEventProcessed(job.webhook_event_id);
     }
 
+    // Fire-and-forget spending-anomaly check. Compares this month vs the
+    // user's 3-month average and notifies on any category ≥25% above. The
+    // detector swallows its own errors so sync success is never impacted.
+    if (job.user_id) {
+      const { detectAndNotifySpendingAnomalies } = await import("@/lib/anomaly-spending");
+      void detectAndNotifySpendingAnomalies(job.user_id);
+    }
+
     return "completed";
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

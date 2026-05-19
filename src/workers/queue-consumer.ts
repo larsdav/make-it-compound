@@ -92,7 +92,7 @@ type EmailQueueMessage =
 
 // ── Top-level worker ─────────────────────────────────────────────────────────
 
-export default {
+const consumerWorker = {
   /**
    * HTTP entry — two surfaces:
    *
@@ -170,6 +170,8 @@ export default {
     }
   },
 };
+
+export default consumerWorker;
 
 // ── Plaid queue consumer ─────────────────────────────────────────────────────
 

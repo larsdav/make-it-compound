@@ -415,7 +415,6 @@ async function exportTable(client: Client, spec: TableSpec, outDir: string): Pro
   let written = 0;
   let fileBody = head;
 
-  // eslint-disable-next-line no-constant-condition
   while (true) {
     const { rows } = await client.query<Record<string, unknown>>(`FETCH ${batchSize} FROM migration_cursor`);
     if (rows.length === 0) break;

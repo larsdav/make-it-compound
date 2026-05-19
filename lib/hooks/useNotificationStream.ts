@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Notification } from "@/lib/types/db";
 
 interface Callbacks {
@@ -26,7 +26,10 @@ interface TokenResponse {
  */
 export function useNotificationStream(cb: Callbacks): void {
   const cbRef = useRef(cb);
-  cbRef.current = cb;
+  // Keep the ref pointed at the latest callbacks without writing during render.
+  useLayoutEffect(() => {
+    cbRef.current = cb;
+  });
 
   useEffect(() => {
     let socket:    WebSocket | null = null;

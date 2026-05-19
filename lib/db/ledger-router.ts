@@ -12,7 +12,6 @@ import { CacheService } from "./cache-service";
 import {
   createSession,
   type Bookmark,
-  type D1SessionClient,
 } from "./session-db";
 
 export interface LedgerShard {

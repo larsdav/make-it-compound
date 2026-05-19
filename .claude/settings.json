@@ -56,7 +56,12 @@
       "PowerShell(Get-ChildItem Env: | Where-Object { $_.Name -match 'CLOUDFLARE|^CF_' } | Format-Table Name,Value -AutoSize)",
       "Bash(grep -n '\"//\"' wrangler.jsonc)",
       "Bash(cat > *)",
-      "Bash(mkdir -p lib/auth && mv lib/supabase/*.ts lib/auth/ 2>&1 && rmdir lib/supabase 2>&1 && ls lib/auth/ && echo --- && ls lib/supabase/ 2>&1)"
+      "Bash(mkdir -p lib/auth && mv lib/supabase/*.ts lib/auth/ 2>&1 && rmdir lib/supabase 2>&1 && ls lib/auth/ && echo --- && ls lib/supabase/ 2>&1)",
+      "Bash(xargs grep -l \"plaid-verification\\\\|Plaid-Verification\\\\|stripe-signature\")",
+      "Bash(sed -n '13,18p' lib/db/ledger-router.ts)",
+      "Bash(sed -n '415,420p' scripts/migrate-supabase-to-cloudflare.ts)",
+      "Bash(sed -n '93,98p' src/workers/queue-consumer.ts)",
+      "Bash(grep -n \"^export default\\\\|^};$\" src/workers/queue-consumer.ts)"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",

@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useEffect, useOptimistic, useRef, useState } from "react";
+import { startTransition, useEffect, useMemo, useOptimistic, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Notification } from "@/lib/types/db";
@@ -32,29 +32,45 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
   const [open, setOpen] = useState(false);
   const wrapperRef      = useRef<HTMLDivElement>(null);
 
-  // Live notification list. Seeded from SSR props, then mutated by
-  // server-pushed events over the WebSocket and by optimistic dismisses.
-  const [live, setLive] = useState<Notification[]>(initialNotifications);
-  // Keep `live` in sync if the parent re-renders with fresh SSR data
-  // (router.refresh after a server action). We only replace when the
-  // SSR array identity changes, not on every render.
-  const lastInitial = useRef(initialNotifications);
-  if (lastInitial.current !== initialNotifications) {
-    lastInitial.current = initialNotifications;
-    setLive(initialNotifications);
-  }
+  // Live deltas pushed over the WebSocket since this component mounted.
+  // The final list is derived from props + deltas via useMemo — no
+  // prop-to-state sync, so router.refresh() flows through cleanly.
+  const [wsAdded,     setWsAdded]     = useState<Notification[]>([]);
+  const [wsReadIds,   setWsReadIds]   = useState<ReadonlySet<string>>(() => new Set());
+  const [wsDismissed, setWsDismissed] = useState<ReadonlySet<string>>(() => new Set());
 
   useNotificationStream({
     onNotification: (n) => {
-      setLive((curr) => (curr.some((x) => x.id === n.id) ? curr : [n, ...curr].slice(0, 50)));
+      setWsAdded((curr) => (curr.some((x) => x.id === n.id) ? curr : [n, ...curr]));
     },
     onMarkRead: (id) => {
-      setLive((curr) => curr.map((n) => (n.id === id && !n.read_at ? { ...n, read_at: new Date().toISOString() } : n)));
+      setWsReadIds((curr) => {
+        if (curr.has(id)) return curr;
+        const next = new Set(curr); next.add(id); return next;
+      });
     },
     onDismiss: (id) => {
-      setLive((curr) => curr.filter((n) => n.id !== id));
+      setWsDismissed((curr) => {
+        if (curr.has(id)) return curr;
+        const next = new Set(curr); next.add(id); return next;
+      });
     },
   });
+
+  const live = useMemo<Notification[]>(() => {
+    const seen = new Set<string>();
+    const out: Notification[] = [];
+    for (const n of wsAdded) {
+      if (wsDismissed.has(n.id)) continue;
+      seen.add(n.id);
+      out.push(wsReadIds.has(n.id) && !n.read_at ? { ...n, read_at: new Date().toISOString() } : n);
+    }
+    for (const n of initialNotifications) {
+      if (seen.has(n.id) || wsDismissed.has(n.id)) continue;
+      out.push(wsReadIds.has(n.id) && !n.read_at ? { ...n, read_at: new Date().toISOString() } : n);
+    }
+    return out.slice(0, 50);
+  }, [initialNotifications, wsAdded, wsReadIds, wsDismissed]);
 
   const [items, removeOptimistically] = useOptimistic(
     live,
