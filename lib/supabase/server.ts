@@ -1,16 +1,17 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
-import type { Database } from "@/lib/types/db";
 
 /**
- * Server-side Supabase client for use in Server Components, Server Actions,
- * and Route Handlers. Uses the anon key + RLS â€” the user's session is read
- * from cookies via @supabase/ssr.
+ * Server-side Supabase client — AUTH ONLY.
+ *
+ * After the D1 migration this is used exclusively for supabase.auth.*
+ * (magic link, session refresh, MFA). All data access happens through
+ * env.DB_* via getEnvAsync().
  */
 export async function createClient() {
   const cookieStore = await cookies();
 
-  return createServerClient<Database>(
+  return createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
@@ -24,9 +25,8 @@ export async function createClient() {
               cookieStore.set(name, value, options)
             );
           } catch {
-            // `setAll` may be called from a Server Component, where cookies
-            // are read-only. Middleware refreshes sessions, so it's safe to
-            // swallow this error here.
+            // setAll may run from a Server Component where cookies are
+            // read-only. Middleware refreshes sessions, so swallow.
           }
         },
       },

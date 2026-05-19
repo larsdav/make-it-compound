@@ -1,16 +1,13 @@
 import { createClient } from "@supabase/supabase-js";
-import type { Database } from "@/lib/types/db";
 
 /**
- * Service-role Supabase client â€” BYPASSES Row-Level Security.
+ * Service-role Supabase client — AUTH ONLY.
  *
- * Use ONLY inside server-side Route Handlers and Server Actions for
- * privileged operations:
- *   - creating invites
- *   - processing Plaid webhooks
- *   - background sync jobs
+ * After the Cloudflare D1 migration, this client is used exclusively for
+ * Supabase Auth admin operations (auth.admin.listUsers, getUserById,
+ * signOut, deleteUser, inviteUserByEmail, mfa). No table reads/writes.
  *
- * NEVER import this from a Client Component or expose its result to the browser.
+ * NEVER import this from a Client Component.
  */
 export function createAdminClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -22,7 +19,7 @@ export function createAdminClient() {
     );
   }
 
-  return createClient<Database>(url, serviceKey, {
+  return createClient(url, serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 }

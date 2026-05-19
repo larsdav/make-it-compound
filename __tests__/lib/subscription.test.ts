@@ -78,12 +78,14 @@ describe("ensureSubscription", () => {
     await ensureSubscription("user-1");
 
     // The bind() call for the INSERT carries trial_ends_at as a string.
-    const bindCall = dbCore._stmt.bind.mock.calls.find((c) =>
-      c.some((arg) => typeof arg === "string" && /^\d{4}-\d{2}-\d{2}T/.test(arg)),
+    const bindCall = dbCore._stmt.bind.mock.calls.find((c: unknown[]) =>
+      c.some((arg: unknown) => typeof arg === "string" && /^\d{4}-\d{2}-\d{2}T/.test(arg)),
     );
     expect(bindCall).toBeTruthy();
     const trialEnds = new Date(
-      (bindCall ?? []).find((a) => typeof a === "string" && /^\d{4}-\d{2}-\d{2}T/.test(a)) as string,
+      (bindCall ?? []).find(
+        (a: unknown) => typeof a === "string" && /^\d{4}-\d{2}-\d{2}T/.test(a),
+      ) as string,
     ).getTime();
     expect(trialEnds).toBeGreaterThan(before + FOURTEEN_DAYS_MS - 5_000);
     expect(trialEnds).toBeLessThan(before + FOURTEEN_DAYS_MS + 5_000);

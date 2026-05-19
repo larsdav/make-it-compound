@@ -31,6 +31,43 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // ── Maintenance gate ─────────────────────────────────────────────────────
+  // KV key `app:maintenance:active` is checked on every protected route.
+  // While set, /app/*, /coach/*, /admin/*, and authenticated /api/* return
+  // 503 with a maintenance page. /api/health stays accessible so uptime
+  // monitors and the consumer worker can still probe.
+  const isProtected =
+    pathname.startsWith("/app") ||
+    pathname.startsWith("/coach") ||
+    pathname.startsWith("/admin") ||
+    (pathname.startsWith("/api/") && !pathname.startsWith("/api/health") && !pathname.startsWith("/api/maintenance"));
+  if (isProtected) {
+    try {
+      const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+      const ctx = await getCloudflareContext({ async: true });
+      const kv = (ctx.env as unknown as { KV_CACHE?: { get: (k: string) => Promise<string | null> } }).KV_CACHE;
+      if (kv) {
+        const flag = await kv.get("app:maintenance:active");
+        if (flag) {
+          return new NextResponse(
+            "<!doctype html><html><head><title>Maintenance</title><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{font-family:system-ui,sans-serif;background:#FAF8F4;color:#1A1A18;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px}div{max-width:480px;text-align:center}h1{font-size:24px;margin:0 0 12px}p{color:#475569;line-height:1.6}</style></head><body><div><h1>Be right back</h1><p>Compound is undergoing scheduled maintenance. We will be back shortly.</p></div></body></html>",
+            {
+              status: 503,
+              headers: {
+                "Content-Type": "text/html; charset=utf-8",
+                "Retry-After": "300",
+                "Cache-Control": "no-store",
+              },
+            },
+          );
+        }
+      }
+    } catch {
+      // If we cannot reach KV (e.g. local dev without bindings), let the
+      // request through rather than locking out everyone.
+    }
+  }
+
   // Rate limit authentication endpoints — 10 requests per IP per 15 minutes.
   // Covers: magic-link callback, MFA verify, MFA enroll, sign-out.
   const isAuthEndpoint = AUTH_PATHS.some(p => pathname.startsWith(p));
