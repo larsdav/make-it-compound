@@ -34,11 +34,18 @@ export default async function CoachLayout({ children }: { children: React.ReactN
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
+  // Fail closed on a transient remote-binding proxy hiccup — treat any
+  // error as "no role" which leads to notFound() below (anti-enumeration).
+  let profile: { role: string } | null = null;
   const env = await getEnvAsync();
-  const profile = await env.DB_CORE
-    .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
-    .bind(user.id)
-    .first<{ role: string }>();
+  try {
+    profile = await env.DB_CORE
+      .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+      .bind(user.id)
+      .first<{ role: string }>();
+  } catch (err) {
+    console.error("[(coach)/layout] profile lookup failed:", err instanceof Error ? err.message : err);
+  }
 
   if (profile?.role !== "coach" && profile?.role !== "admin") {
     notFound();

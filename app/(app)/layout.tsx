@@ -19,11 +19,20 @@ export default async function AppLayout({
   // Middleware should have redirected already, but belt-and-suspenders.
   if (!user) redirect("/auth/sign-in");
 
-  const env = await getEnvAsync();
-  const profile = await env.DB_CORE
-    .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
-    .bind(user.id)
-    .first<{ role: string }>();
+  // The remote-binding proxy in dev can briefly return Cloudflare's 1105
+  // "Temporarily unavailable" HTML right after a deploy. Treat any failure
+  // here as "no profile data" — the layout still renders, and downstream
+  // pages do their own auth/data checks.
+  let profile: { role: string } | null = null;
+  try {
+    const env = await getEnvAsync();
+    profile = await env.DB_CORE
+      .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+      .bind(user.id)
+      .first<{ role: string }>();
+  } catch (err) {
+    console.error("[(app)/layout] profile lookup failed:", err instanceof Error ? err.message : err);
+  }
 
   return (
     <ThemeProvider>

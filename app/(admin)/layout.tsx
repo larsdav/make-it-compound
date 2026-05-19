@@ -15,11 +15,18 @@ export default async function AdminLayout({
   } = await supabase.auth.getUser();
   if (!user) redirect("/auth/sign-in");
 
-  const env = await getEnvAsync();
-  const profile = await env.DB_CORE
-    .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
-    .bind(user.id)
-    .first<{ role: string }>();
+  // Fail closed if the proxy briefly returns Cloudflare's 1105 HTML —
+  // treat any error as "not admin" and bounce to /app.
+  let profile: { role: string } | null = null;
+  try {
+    const env = await getEnvAsync();
+    profile = await env.DB_CORE
+      .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+      .bind(user.id)
+      .first<{ role: string }>();
+  } catch (err) {
+    console.error("[(admin)/layout] profile lookup failed:", err instanceof Error ? err.message : err);
+  }
 
   if (profile?.role !== "admin") redirect("/app");
 
