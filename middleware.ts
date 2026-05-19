@@ -32,23 +32,48 @@ export async function middleware(request: NextRequest) {
   }
 
   // ── Maintenance gate ─────────────────────────────────────────────────────
-  // KV key `app:maintenance:active` is checked on every protected route.
-  // While set, /app/*, /coach/*, /admin/*, and authenticated /api/* return
-  // 503 with a maintenance page. /api/health stays accessible so uptime
-  // monitors and the consumer worker can still probe.
-  const isProtected =
-    pathname.startsWith("/app") ||
-    pathname.startsWith("/coach") ||
-    pathname.startsWith("/admin") ||
-    (pathname.startsWith("/api/") && !pathname.startsWith("/api/health") && !pathname.startsWith("/api/maintenance"));
-  if (isProtected) {
+  // When KV key `app:maintenance:active` is set, EVERY request returns 503
+  // except:
+  //   • /api/health           — uptime probes need to keep working
+  //   • requests carrying the bypass cookie or `?mic-bypass=<token>` param
+  //     matching MAINTENANCE_BYPASS_TOKEN (so the owner can preview)
+  // Static-asset paths short-circuit above this block and serve normally.
+  const BYPASS_COOKIE = "mic-maintenance-bypass";
+  const BYPASS_PARAM  = "mic-bypass";
+
+  const isHealthProbe = pathname === "/api/health" || pathname.startsWith("/api/health/");
+
+  if (!isHealthProbe) {
     try {
       const { getCloudflareContext } = await import("@opennextjs/cloudflare");
       const ctx = await getCloudflareContext({ async: true });
       const kv = (ctx.env as unknown as { KV_CACHE?: { get: (k: string) => Promise<string | null> } }).KV_CACHE;
-      if (kv) {
-        const flag = await kv.get("app:maintenance:active");
-        if (flag) {
+      const flag = kv ? await kv.get("app:maintenance:active") : null;
+
+      if (flag) {
+        // Bypass via query param — validate against the server-side secret,
+        // then set the cookie so subsequent requests pass through silently.
+        const expected = process.env.MAINTENANCE_BYPASS_TOKEN;
+        const presented = request.nextUrl.searchParams.get(BYPASS_PARAM);
+        if (expected && presented && presented === expected) {
+          // Strip the query param so the URL bar stays clean.
+          const cleanUrl = request.nextUrl.clone();
+          cleanUrl.searchParams.delete(BYPASS_PARAM);
+          const res = NextResponse.redirect(cleanUrl);
+          res.cookies.set(BYPASS_COOKIE, "1", {
+            httpOnly: true,
+            sameSite: "lax",
+            secure: true,
+            path: "/",
+            maxAge: 60 * 60 * 24, // 24h
+          });
+          return res;
+        }
+
+        // Cookie already set? Let them through to the real handler.
+        if (request.cookies.get(BYPASS_COOKIE)?.value === "1") {
+          // fall through to the normal middleware below
+        } else {
           return new NextResponse(
             "<!doctype html><html><head><title>Maintenance</title><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{font-family:system-ui,sans-serif;background:#FAF8F4;color:#1A1A18;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px}div{max-width:480px;text-align:center}h1{font-size:24px;margin:0 0 12px}p{color:#475569;line-height:1.6}</style></head><body><div><h1>Be right back</h1><p>Compound is undergoing scheduled maintenance. We will be back shortly.</p></div></body></html>",
             {
