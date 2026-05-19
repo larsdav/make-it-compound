@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import Script from "next/script";
 import { Toaster } from "sonner";
+import { OfflineBanner } from "@/components/OfflineBanner";
 import "./globals.css";
 
 const inter = Inter({
@@ -76,6 +77,13 @@ export default function RootLayout({
         </Script>
       </head>
       <body className="min-h-full flex flex-col antialiased bg-brand-cream dark:bg-gray-950 text-brand-black dark:text-white">
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:bg-brand-black focus:text-white focus:rounded-lg focus:shadow-lg"
+        >
+          Skip to main content
+        </a>
+        <OfflineBanner />
         {children}
         <Toaster richColors position="top-right" />
         {/* Cloudflare Web Analytics — privacy-friendly, no cookies */}

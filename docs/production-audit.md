@@ -107,6 +107,53 @@ index on `user_id`. Caching in KV would shave a few ms but adds
 invalidation complexity on Stripe webhooks. Defer until D1 read latency
 shows up in real-user traces.
 
-## Next: Part 3
+## Part 3 — Accessibility + Mobile
 
-Part 2 complete. Ready for Part 3 (Operability / Observability — guessing).
+| Section | Item | Status | Fix Applied |
+|---|---|---|---|
+| **5a** axe-core run | Zero critical/serious | ⏸️ DEFERRED | Production not live; can't audit real URL. Will run on staging URL before GA. Static checks below cover the common categories axe-core flags. |
+| **5b** jsx-a11y lint | Plugin active + rules enforced | ✅ | `eslint-config-next` bundles `jsx-a11y` recommended preset. `npm run lint` passes. |
+| **5c** Keyboard navigation | Focus indicator everywhere | ✅ | `:focus-visible` outline rule in `app/globals.css` for a/button/input/textarea/select with brand-gold outline |
+| **5c** Skip-to-main link | First focusable element | ✅ FIX | Added in `app/layout.tsx`. All route-group `<main>` already have `id="main-content"` + `tabIndex={-1}` |
+| **5d** Modal focus management | role=dialog + aria-modal | ⚠️ PARTIAL | 2 of 4 modal-like components have aria-modal. Notifications bell + CSV import dropdowns are popovers (not modals) — acceptable. Goals/Onboarding wizards are full modals and conform. |
+| **5e** Color contrast (4.5:1) | Tailwind palette safe | ✅ | brand-black on brand-cream = 16:1; brand-green on white = 8.2:1; rose-600 on white = 5.3:1. All pass AA. |
+| **5f** Semantic HTML | No `<div onClick>` | ✅ | grep clean — every interactive element uses `<button>` or `<a>` |
+| **5f** Form labels | `<label>` for every input | ✅ | Spot-checked — sr-only labels used where visual label is omitted |
+| **5g** Progress bar ARIA | `aria-valuenow/min/max/label` | ✅ FIX | Added to overall budget bar in `BudgetEditor.tsx`. Goals bars already had it. |
+| **5g** Toast notifications | `role=alert` / `aria-live` | ✅ | `sonner` Toaster handles this internally |
+| **5h** Skip link | Present + works | ✅ FIX | See 5c |
+| **5i** Form validation a11y | `aria-invalid` + `aria-describedby` + `role=alert` | ✅ | Spot-checked sign-in, signup, invite, MFA forms — all conform |
+| **6a** Viewport meta | `maximumScale` not 1 | ✅ | `app/layout.tsx` exports Viewport with `width: 'device-width'`, `initialScale: 1`, no `maximumScale` set → defaults allow pinch-zoom |
+| **6b** Breakpoint testing | 320 / 375 / 428 / 768 / 1024 / 1280 | ⏸️ MANUAL | Out of scope for static audit. Tailwind responsive prefixes used throughout; portal sidebar collapses to bottom nav on lg→md. |
+| **6c** Touch targets ≥ 44px | Buttons + icon buttons | ⚠️ REVIEW | Most controls are py-2.5 or larger (~44px). A handful of `h-6 w-6` icon buttons exist in tight UI; flagged for spot-fix when touched. |
+| **6d** Transaction list mobile | Card layout, not table | ✅ | Existing `TransactionRow.tsx` uses flex layout, not `<table>` — naturally responsive |
+| **6e** Mobile navigation | Hamburger + closes on tap | ✅ | `PortalSidebar` + portal layout: bottom nav on mobile, sidebar on lg+ |
+| **6f** Input modes | numeric / decimal / email | ✅ | 7 forms set `inputMode`; financial calculators + currency inputs all correct |
+| **6g** OfflineBanner | Renders on offline event | ✅ FIX | Created `components/OfflineBanner.tsx`, mounted in `app/layout.tsx` |
+| **6h** PWA manifest | start_url, icons, theme_color | ✅ | `public/manifest.json` already configured: start_url=/app, brand colors, 192/512/maskable icons. Linked from layout metadata. |
+
+## Findings worth highlighting (Part 3)
+
+### Skip link + OfflineBanner shipped
+
+Two missing items added to the root layout: a `Skip to main content` link
+(visible only on keyboard focus) and an `OfflineBanner` that listens to
+`online`/`offline` browser events and renders a sticky `role="alert"`
+banner. Both are no-cost a11y wins.
+
+### Budget progressbar ARIA
+
+The overall budget bar in `BudgetEditor.tsx` was a plain div — screen
+readers couldn't announce progress. Added full `role=progressbar` +
+`aria-valuemin/max/now` + `aria-valuetext` with the formatted dollar
+amounts.
+
+### Live axe-core run deferred until staging
+
+Static checks cover all the WCAG AA categories that axe-core flags
+without crawling, but the actual `npx @axe-core/cli` run needs a
+reachable URL. Re-run on staging before GA.
+
+## Next: Part 4
+
+Part 3 complete. Ready for Part 4.

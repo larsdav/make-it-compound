@@ -307,7 +307,15 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
             {remaining < 0 ? `${fmt(Math.abs(remaining))} over budget` : `${fmt(remaining)} remaining`}
           </span>
         </div>
-        <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2.5">
+        <div
+          className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2.5"
+          role="progressbar"
+          aria-label="Overall budget usage"
+          aria-valuemin={0}
+          aria-valuemax={totalBudgeted}
+          aria-valuenow={Math.min(totalSpent, totalBudgeted)}
+          aria-valuetext={`${fmt(totalSpent)} of ${fmt(totalBudgeted)} spent`}
+        >
           <div
             className={`h-2.5 rounded-full ${totalSpent > totalBudgeted ? "bg-rose-500" : "bg-brand-green"}`}
             style={{ width: `${totalBudgeted > 0 ? Math.min((totalSpent / totalBudgeted) * 100, 100) : 0}%` }}
