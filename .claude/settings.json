@@ -78,7 +78,20 @@
       "Bash(curl -s -o /dev/null -w \"/ now: %{http_code}\\\\n\" https://makeitcompound.com/)",
       "Bash(python -c \"import sys,json; d=json.loads\\(sys.stdin.read\\(\\)\\); print\\('\\\\n'.join\\(r['name'] for r in d[0]['results']\\)\\)\")",
       "Bash(python -c ' *)",
-      "Bash(curl -s -o /dev/null -w \"%{http_code}\\\\n\" https://makeitcompound.com/)"
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\\\\n\" https://makeitcompound.com/)",
+      "Bash(jobs -p)",
+      "Bash(xargs -r kill)",
+      "PowerShell(Get-Process node -ErrorAction SilentlyContinue)",
+      "PowerShell($cutoff = [DateTime]\"5/19/2026 11:59:00 AM\"; $end = [DateTime]\"5/19/2026 12:15:00 PM\"; Get-Process node -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $cutoff -and $_.StartTime -le $end } | ForEach-Object { Write-Output \"Killing PID $\\($_.Id\\) started $\\($_.StartTime\\)\"; Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }; Start-Sleep -Seconds 2; if \\(Test-Path .open-next\\) { Remove-Item -Recurse -Force .open-next -ErrorAction SilentlyContinue; if \\(Test-Path .open-next\\) { Write-Output \"STILL LOCKED\" } else { Write-Output \"CLEANED\" } } else { Write-Output \"ALREADY GONE\" })",
+      "Bash(curl -s -i https://318dc342-make-it-compound.dlarsen-64a.workers.dev/pricing)",
+      "Bash(git stash *)",
+      "Bash(git worktree *)",
+      "Bash(cp /c/make-it-compound/.env.local .)",
+      "Bash(cp /c/make-it-compound/.dev.vars .)",
+      "Bash(cp /c/make-it-compound/wrangler.jsonc .)",
+      "Bash(npm ci *)",
+      "Skill(update-config)",
+      "Skill(update-config:*)"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",

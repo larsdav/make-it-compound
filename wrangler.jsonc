@@ -21,26 +21,10 @@
     }
   ],
   "d1_databases": [
-    {
-      "binding": "DB_CORE",
-      "database_name": "compound-core",
-      "database_id": "ff53caaa-1e44-4d3e-80e4-e2d05b28b64b"
-    },
-    {
-      "binding": "DB_LEDGER",
-      "database_name": "compound-ledger",
-      "database_id": "9de7edc2-1172-496d-92ea-0cffe3f0071a"
-    },
-    {
-      "binding": "DB_AUDIT",
-      "database_name": "compound-audit",
-      "database_id": "6926b394-02c0-4299-90e0-b954e3028b55"
-    },
-    {
-      "binding": "DB_SESSIONS",
-      "database_name": "compound-sessions",
-      "database_id": "0d0d491a-32d6-4357-841d-ef1d39067c6b"
-    }
+    { "binding": "DB_CORE",     "database_name": "compound-core",     "database_id": "ff53caaa-1e44-4d3e-80e4-e2d05b28b64b" },
+    { "binding": "DB_LEDGER",   "database_name": "compound-ledger",   "database_id": "9de7edc2-1172-496d-92ea-0cffe3f0071a" },
+    { "binding": "DB_AUDIT",    "database_name": "compound-audit",    "database_id": "6926b394-02c0-4299-90e0-b954e3028b55" },
+    { "binding": "DB_SESSIONS", "database_name": "compound-sessions", "database_id": "0d0d491a-32d6-4357-841d-ef1d39067c6b" }
   ],
   "kv_namespaces": [
     {
@@ -53,9 +37,9 @@
   // see wrangler.consumer.jsonc. CF allows one consumer per queue.
   "queues": {
     "producers": [
-      { "binding": "PLAID_QUEUE", "queue": "compound-plaid-queue" },
+      { "binding": "PLAID_QUEUE",  "queue": "compound-plaid-queue"  },
       { "binding": "STRIPE_QUEUE", "queue": "compound-stripe-queue" },
-      { "binding": "EMAIL_QUEUE", "queue": "compound-email-queue" }
+      { "binding": "EMAIL_QUEUE",  "queue": "compound-email-queue"  }
     ]
   },
   "r2_buckets": [
