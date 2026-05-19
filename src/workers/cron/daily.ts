@@ -52,7 +52,50 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     checkD1Sizes(env),
     archiveOldAuditLogs(env),
     checkVectorizeQuota(env),
+    cleanupNotifications(env),
   ]);
+}
+
+// ── Notifications retention ─────────────────────────────────────────────────
+//
+// Dismissed rows stay around for 30 days so the duplicate-suppression logic
+// in lib/notifications.notify() can see recent history (don't re-fire a Plaid
+// reauth alert the user just dismissed) and so analytics can compute open /
+// dismiss rates. Past 30 days they're hard-deleted.
+//
+// Stale-unread rows (180+ days old, never dismissed) are also deleted — those
+// are dead accounts where the user never came back. Keeping the unread badge
+// "9+" forever isn't useful.
+const NOTIFICATIONS_DISMISSED_RETENTION_DAYS = 30;
+const NOTIFICATIONS_STALE_UNREAD_DAYS         = 180;
+
+async function cleanupNotifications(env: DailyCronEnv): Promise<void> {
+  try {
+    const dismissedCutoff = new Date(Date.now() - NOTIFICATIONS_DISMISSED_RETENTION_DAYS * 86_400_000).toISOString();
+    const staleCutoff     = new Date(Date.now() - NOTIFICATIONS_STALE_UNREAD_DAYS         * 86_400_000).toISOString();
+
+    const dismissed = await env.DB_CORE
+      .prepare(
+        "DELETE FROM notifications WHERE dismissed_at IS NOT NULL AND dismissed_at < ?",
+      )
+      .bind(dismissedCutoff)
+      .run();
+
+    const stale = await env.DB_CORE
+      .prepare(
+        "DELETE FROM notifications WHERE dismissed_at IS NULL AND created_at < ?",
+      )
+      .bind(staleCutoff)
+      .run();
+
+    console.log(
+      "[daily-cron] notifications cleanup:",
+      "dismissed_purged=" + (dismissed.meta?.changes ?? 0),
+      "stale_purged=" + (stale.meta?.changes ?? 0),
+    );
+  } catch (err) {
+    console.error("[daily-cron] notifications cleanup failed:", err instanceof Error ? err.message : err);
+  }
 }
 
 // ── D1 size monitor ─────────────────────────────────────────────────────────

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 interface Props {
@@ -31,7 +31,11 @@ interface Props {
 export default function RealtimeMount({ tables, debounceMs = 500 }: Props) {
   const router = useRouter();
   const tablesRef = useRef(tables);
-  tablesRef.current = tables;
+  // Keep the ref pointing at the latest `tables` prop without writing
+  // during render (React 19 lint flags ref writes in the render body).
+  useLayoutEffect(() => {
+    tablesRef.current = tables;
+  });
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
