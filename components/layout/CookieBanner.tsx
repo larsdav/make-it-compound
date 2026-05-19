@@ -1,15 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 
 const CONSENT_KEY = "mic-cookie-consent";
 
 export default function CookieBanner() {
-  const [visible, setVisible] = useState(() => {
-    if (typeof window === "undefined") return false;
-    return localStorage.getItem(CONSENT_KEY) !== "1";
-  });
+  // Start hidden on both server + client to avoid hydration mismatch.
+  // After mount, check localStorage and reveal if no consent yet.
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (localStorage.getItem(CONSENT_KEY) !== "1") setVisible(true);
+  }, []);
 
   function accept() {
     localStorage.setItem(CONSENT_KEY, "1");

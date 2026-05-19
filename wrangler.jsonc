@@ -2,6 +2,10 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "main": ".open-next/worker.js",
   "name": "make-it-compound",
+  // Enable workers.dev preview URLs so versions deployed via
+  // `wrangler versions upload` are testable without taking 100% traffic.
+  "workers_dev": true,
+  "preview_urls": true,
   "compatibility_date": "2026-05-15",
   "compatibility_flags": [
     "nodejs_compat"
@@ -102,15 +106,35 @@
     "cpu_ms": 15000
   },
 
+  // Custom-domain route. Lives here so deploys don't strip the production
+  // binding. `custom_domain: true` tells Cloudflare to serve the apex from
+  // this Worker — no Pages routing in between.
+  "routes": [
+    {
+      "pattern": "makeitcompound.com",
+      "zone_name": "makeitcompound.com",
+      "custom_domain": true
+    }
+  ],
+
+  // Smart placement — lets Cloudflare pick the optimal region per request
+  // for latency vs the backing D1 + Supabase auth round-trips.
+  "placement": {
+    "mode": "smart"
+  },
+
   "vars": {
-    // These are overridden by secrets set in the Cloudflare dashboard.
-    // Values here are placeholders so the build doesn't fail locally without a .dev.vars file.
-    "NEXT_PUBLIC_SUPABASE_URL": "",
-    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "",
-    "NEXT_PUBLIC_TURNSTILE_SITE_KEY": "",
-    "NEXT_PUBLIC_SANITY_PROJECT_ID": "",
+    // Public values — safe to commit. Anything sensitive (service-role
+    // keys, signing secrets) goes through `wrangler secret put` and is
+    // not declared here.
+    "NEXT_PUBLIC_SUPABASE_URL": "https://vhtgxnhchlbucrkonogx.supabase.co",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZodGd4bmhjaGxidWNya29ub2d4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg4NTU5NTYsImV4cCI6MjA5NDQzMTk1Nn0.q1jBG273pVngtDXjtbkRLy4T1mlST5x5QL3z4Qc0gGQ",
+    "NEXT_PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAADP_eYkQBV_NnLWY",
+    "NEXT_PUBLIC_SANITY_PROJECT_ID": "gyw86hod",
     "NEXT_PUBLIC_SANITY_DATASET": "production",
     "NEXT_PUBLIC_SANITY_API_VERSION": "2026-05-12",
+    "ADMIN_EMAIL": "david.larsen@makeitcompound.com",
+    "ADMIN_ALERT_EMAIL": "david.larsen@makeitcompound.com",
     "CLOUDFLARE_ACCOUNT_ID": "64aa1ee0afc40580ee580b68139fd0ed",
     "DB_CORE_ID": "ff53caaa-1e44-4d3e-80e4-e2d05b28b64b",
     "DB_LEDGER_ID": "9de7edc2-1172-496d-92ea-0cffe3f0071a",
