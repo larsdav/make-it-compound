@@ -20,15 +20,16 @@
       "service": "make-it-compound"
     }
   ],
-  // `"remote": true` on each binding tells wrangler dev / next dev to
-  // resolve this binding against the REAL production resource instead of
-  // empty local stubs. No-op for production deploys (the worker is always
-  // bound to the real resource there).
+  // D1 uses LOCAL bindings in dev (schema seeded via `npm run seed:local`).
+  // The remote-binding proxy was unstable today (CF 1105 errors after many
+  // deploys), so local is faster + more reliable for now. Other bindings
+  // (KV/Vectorize/AI) stay remote because they're harder to mock.
+  // To flip a binding back to remote: add `"remote": true`.
   "d1_databases": [
-    { "binding": "DB_CORE",     "database_name": "compound-core",     "database_id": "ff53caaa-1e44-4d3e-80e4-e2d05b28b64b", "remote": true },
-    { "binding": "DB_LEDGER",   "database_name": "compound-ledger",   "database_id": "9de7edc2-1172-496d-92ea-0cffe3f0071a", "remote": true },
-    { "binding": "DB_AUDIT",    "database_name": "compound-audit",    "database_id": "6926b394-02c0-4299-90e0-b954e3028b55", "remote": true },
-    { "binding": "DB_SESSIONS", "database_name": "compound-sessions", "database_id": "0d0d491a-32d6-4357-841d-ef1d39067c6b", "remote": true }
+    { "binding": "DB_CORE",     "database_name": "compound-core",     "database_id": "ff53caaa-1e44-4d3e-80e4-e2d05b28b64b" },
+    { "binding": "DB_LEDGER",   "database_name": "compound-ledger",   "database_id": "9de7edc2-1172-496d-92ea-0cffe3f0071a" },
+    { "binding": "DB_AUDIT",    "database_name": "compound-audit",    "database_id": "6926b394-02c0-4299-90e0-b954e3028b55" },
+    { "binding": "DB_SESSIONS", "database_name": "compound-sessions", "database_id": "0d0d491a-32d6-4357-841d-ef1d39067c6b" }
   ],
   "kv_namespaces": [
     {

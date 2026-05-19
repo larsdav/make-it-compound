@@ -41,6 +41,13 @@ export function useNotificationStream(cb: Callbacks): void {
       if (closed) return;
       try {
         const res = await fetch("/api/notifications/token", { credentials: "include" });
+        // 503 = "notifications not configured" (env missing). Permanent until
+        // the server gets `SUPABASE_JWT_SECRET` + `CONSUMER_WORKER_URL` — no
+        // value in retrying every few seconds and log-spamming in dev.
+        if (res.status === 503) {
+          closed = true;
+          return;
+        }
         if (!res.ok) throw new Error(`token fetch ${res.status}`);
         const { token, wsUrl } = await res.json() as TokenResponse;
 

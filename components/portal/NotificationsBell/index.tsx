@@ -11,15 +11,22 @@ import { listNotifications, countUnread } from "@/lib/notifications";
 import NotificationsBell from "./NotificationsBell";
 
 export default async function NotificationsBellMount({ userId }: { userId: string }) {
-  const [items, unread] = await Promise.all([
-    listNotifications(userId),
-    countUnread(userId),
-  ]);
+  // Soft-fail — a transient D1 hiccup must not crash the portal layout.
+  // The bell will hydrate empty; the WebSocket stream still works.
+  let items: Awaited<ReturnType<typeof listNotifications>> = [];
+  let unread = 0;
+  try {
+    [items, unread] = await Promise.all([
+      listNotifications(userId),
+      countUnread(userId),
+    ]);
+  } catch (err) {
+    console.error("[NotificationsBellMount] init failed:", err instanceof Error ? err.message : err);
+  }
 
   return (
     <>
       <NotificationsBell initialNotifications={items} initialUnread={unread} />
-      {/* Filter at the source — Realtime only delivers this user's rows. */}
     </>
   );
 }

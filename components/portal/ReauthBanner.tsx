@@ -12,19 +12,26 @@ import { getEnvAsync } from "@/lib/cf-context";
  * the user re-authenticates the connection.
  */
 export default async function ReauthBanner({ userId }: { userId: string }) {
-  const env = await getEnvAsync();
-  const { results } = await env.DB_CORE
-    .prepare(
-      `SELECT id, institution_name, requires_reauth_at FROM plaid_items
-       WHERE user_id = ? AND status = 'needs_reauth'
-       ORDER BY requires_reauth_at DESC
-       LIMIT 3`,
-    )
-    .bind(userId)
-    .all<{ id: string; institution_name: string | null; requires_reauth_at: string | null }>();
+  // Soft-fail on any D1 hiccup — the banner is a hint, never load-bearing.
+  let data: { id: string; institution_name: string | null; requires_reauth_at: string | null }[] = [];
+  try {
+    const env = await getEnvAsync();
+    const { results } = await env.DB_CORE
+      .prepare(
+        `SELECT id, institution_name, requires_reauth_at FROM plaid_items
+         WHERE user_id = ? AND status = 'needs_reauth'
+         ORDER BY requires_reauth_at DESC
+         LIMIT 3`,
+      )
+      .bind(userId)
+      .all<{ id: string; institution_name: string | null; requires_reauth_at: string | null }>();
+    data = results ?? [];
+  } catch (err) {
+    console.error("[ReauthBanner] lookup failed:", err instanceof Error ? err.message : err);
+    return null;
+  }
 
-  if (!results || results.length === 0) return null;
-  const data = results;
+  if (data.length === 0) return null;
   const count = data.length;
   const firstInstitution = data[0]?.institution_name ?? "your bank";
 
