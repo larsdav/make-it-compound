@@ -192,9 +192,44 @@ export async function writeAuditLog(
 }
 
 /**
- * Convenience wrapper for server actions (no NextRequest available).
- * Omits IP and user-agent since server actions run without direct request access.
+ * Convenience wrapper for server actions + page renders. In Next ≥ 13.4,
+ * `headers()` works in any server-side context including server actions, so
+ * we can capture IP + user-agent here without needing to thread NextRequest
+ * around. Falls through to null if `headers()` isn't available (e.g. when
+ * called from a background queue handler).
  */
 export async function auditAction(entry: AuditEntry): Promise<void> {
-  return writeAuditLog(null, entry);
+  try {
+    const { headers } = await import("next/headers");
+    const h = await headers();
+    const ip =
+      h.get("cf-connecting-ip") ??
+      h.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+      null;
+    const userAgent = h.get("user-agent") ?? null;
+    const env = await getEnvAsync();
+    await env.DB_AUDIT
+      .prepare(
+        `INSERT INTO audit_log
+           (id, user_id, action, resource_type, resource_id,
+            ip_address, user_agent, success, metadata)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        entry.userId,
+        entry.action,
+        entry.resourceType ?? null,
+        entry.resourceId ?? null,
+        ip,
+        userAgent,
+        entry.success === false ? 0 : 1,
+        JSON.stringify(entry.metadata ?? {}),
+      )
+      .run();
+  } catch {
+    // `next/headers` throws when called outside a request context (cron,
+    // queue consumer, etc.). Fall through to the request-less writer.
+    return writeAuditLog(null, entry);
+  }
 }

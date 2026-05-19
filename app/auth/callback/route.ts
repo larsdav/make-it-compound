@@ -70,6 +70,46 @@ export async function GET(request: NextRequest) {
           err instanceof Error ? err.message : err,
         );
       });
+
+      // Backfill the MIC-XXXXXX code for any coach or admin missing one.
+      // Brand-new approved coaches get this via approveCoachApplication; the
+      // self-heal below covers admins and any legacy rows from the migration.
+      try {
+        const row = await env.DB_CORE
+          .prepare("SELECT role, coach_connection_code FROM profiles WHERE id = ? LIMIT 1")
+          .bind(user.id)
+          .first<{ role: string | null; coach_connection_code: string | null }>();
+        if (
+          row &&
+          (row.role === "coach" || row.role === "admin") &&
+          !row.coach_connection_code
+        ) {
+          const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+          for (let attempt = 0; attempt < 5; attempt++) {
+            let code = "MIC-";
+            for (let i = 0; i < 6; i++) {
+              code += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+            }
+            try {
+              await env.DB_CORE
+                .prepare(
+                  "UPDATE profiles SET coach_connection_code = ? " +
+                  "WHERE id = ? AND coach_connection_code IS NULL",
+                )
+                .bind(code, user.id)
+                .run();
+              break;
+            } catch {
+              // unique-collision on coach_connection_code — retry
+            }
+          }
+        }
+      } catch (err) {
+        console.error(
+          "[auth/callback] backfillConnectionCode failed:",
+          err instanceof Error ? err.message : err,
+        );
+      }
     } catch (err) {
       console.error(
         "[auth/callback] ensureProfile failed:",
