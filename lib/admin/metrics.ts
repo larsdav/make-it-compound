@@ -192,7 +192,7 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
   const emailSends = emailRow?.count ?? 0;
   const emailUsagePct = RESEND_PLAN_LIMIT > 0 ? emailSends / RESEND_PLAN_LIMIT : 0;
 
-  // D1 size â€” populated by the daily cron writing to KV. If unset, 0.
+  // D1 size — populated by the daily cron writing to KV. If unset, 0.
   const dbSizeBytes = cachedSize?.bytes ?? 0;
   const dbUsagePct = dbSizeBytes / D1_DB_SIZE_LIMIT_BYTES;
 
@@ -243,6 +243,6 @@ export function formatBytes(n: number): string {
 }
 
 export function formatPct(p: number | null): string {
-  if (p === null || !Number.isFinite(p)) return "â€”";
+  if (p === null || !Number.isFinite(p)) return "—";
   return `${(p * 100).toFixed(1)}%`;
 }

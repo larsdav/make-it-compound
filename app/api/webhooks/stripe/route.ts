@@ -1,12 +1,12 @@
 /**
  * POST /api/webhooks/stripe
  *
- * Stripe webhook handler â€” D1 edition.
+ * Stripe webhook handler — D1 edition.
  *
- *   1. Read the raw body BEFORE parsing â€” Stripe signs the bytes.
+ *   1. Read the raw body BEFORE parsing — Stripe signs the bytes.
  *   2. Verify signature using STRIPE_WEBHOOK_SECRET; reject 400 on failure.
  *   3. Dedupe by Stripe event.id (Stripe replays on connection error).
- *   4. Dispatch to a handler per event type â€” each handler is idempotent
+ *   4. Dispatch to a handler per event type — each handler is idempotent
  *      because we upsert by stripe_customer_id / stripe_subscription_id.
  *   5. Audit-log every successful event.
  *
@@ -64,7 +64,7 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
   const priceId    = primaryPriceId(sub);
   const kind       = subscriptionKindForPriceId(priceId);
 
-  // Compound for Coaches branch â€” separate table + lifecycle.
+  // Compound for Coaches branch — separate table + lifecycle.
   if (kind === "coach") {
     await upsertCoachSubscription(sub, customerId, priceId);
     return;
@@ -176,7 +176,7 @@ async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
   const env   = await getEnvAsync();
   const admin = createAdminClient();
 
-  // Coach-side cancellation â€” coach loses /coach/* access; clients untouched.
+  // Coach-side cancellation — coach loses /coach/* access; clients untouched.
   const priceId = primaryPriceId(sub);
   if (subscriptionKindForPriceId(priceId) === "coach") {
     await env.DB_CORE
@@ -207,7 +207,7 @@ async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
     .first<{ user_id: string }>();
 
   if (subRow?.user_id) {
-    // Revoke all Plaid Items â€” stop paying Plaid per-Item for a cancelled
+    // Revoke all Plaid Items — stop paying Plaid per-Item for a cancelled
     // customer. Local rows stay; only the bank connection is severed.
     const { revokeAllUserPlaidItems } = await import("@/lib/plaid/revoke");
     await revokeAllUserPlaidItems(subRow.user_id, "subscription_cancelled")
@@ -371,7 +371,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Mirror to the Cloudflare Queue (consumer worker uses this for observability
-  // + future async work). Best-effort â€” inline handling below still runs the
+  // + future async work). Best-effort — inline handling below still runs the
   // canonical state transitions. Phase 7 cutover moves them to the consumer.
   try {
     const env = await getEnvAsync();

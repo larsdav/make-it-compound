@@ -9,6 +9,7 @@ import {
   markNotificationRead,
   markAllNotificationsRead,
   dismissNotification,
+  dismissAllNotifications,
 } from "./actions";
 
 interface Props {
@@ -17,7 +18,7 @@ interface Props {
 }
 
 /**
- * Header bell â€” shows the unread count, opens a dropdown panel of recent
+ * Header bell — shows the unread count, opens a dropdown panel of recent
  * notifications. Realtime subscription on `notifications` filtered by
  * `user_id=eq.<self>` keeps the list and badge in sync without router
  * refreshes. Mark-read and dismiss go through server actions.
@@ -95,6 +96,19 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
     router.refresh();
   }
 
+  async function handleClearAll() {
+    // Optimistically wipe the list — drop every current id into the dismissed
+    // set so the merged `live` array empties immediately.
+    const ids = items.map((n) => n.id);
+    setWsDismissed((curr) => {
+      const next = new Set(curr);
+      for (const id of ids) next.add(id);
+      return next;
+    });
+    await dismissAllNotifications();
+    router.refresh();
+  }
+
   async function handleDismiss(id: string) {
     startTransition(async () => {
       removeOptimistically(id);
@@ -141,10 +155,10 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
           aria-label="Notifications"
           // Single absolute panel anchored to the bell wrapper's right edge
           // across every viewport. Width grows by breakpoint:
-          //   â€¢ Phone   (< sm):  380px, capped at 92vw so a 320-CSS-px phone
+          //   • Phone   (< sm):  380px, capped at 92vw so a 320-CSS-px phone
           //                      can't overflow horizontally.
-          //   â€¢ Tablet  (sm):    420px â€” a small phone landscape size.
-          //   â€¢ Desktop (lg):    clamp(360px, 25vw, 520px) â€” about a quarter
+          //   • Tablet  (sm):    420px — a small phone landscape size.
+          //   • Desktop (lg):    clamp(360px, 25vw, 520px) — about a quarter
           //                      of the page, never too narrow on a small
           //                      laptop, never too wide on an ultrawide.
           // top-full + mt-2 drops the panel just below the bell button.
@@ -162,13 +176,22 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
                   Mark all read
                 </button>
               )}
+              {items.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearAll}
+                  className="text-xs font-semibold text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:underline"
+                >
+                  Clear all
+                </button>
+              )}
               <button
                 type="button"
                 aria-label="Close notifications"
                 onClick={() => setOpen(false)}
                 className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-xl leading-none p-1 -mr-1"
               >
-                Ã—
+                ×
               </button>
             </div>
           </header>
@@ -208,7 +231,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
                         aria-label={`Dismiss notification: ${n.title}`}
                         className="text-slate-300 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-300 text-lg leading-none"
                       >
-                        Ã—
+                        ×
                       </button>
                     </div>
                   </li>

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/auth/server";
-import { markRead as markReadLib, dismiss as dismissLib } from "@/lib/notifications";
+import { markRead as markReadLib, dismiss as dismissLib, dismissAll as dismissAllLib } from "@/lib/notifications";
 
 /**
  * Server actions for the NotificationsBell.
@@ -41,6 +41,14 @@ export async function dismissNotification(formData: FormData): Promise<void> {
   const id = formData.get("id");
   if (typeof id !== "string") return;
   await dismissLib(userId, id);
+  revalidatePath("/app");
+  revalidatePath("/coach");
+}
+
+/** Dismiss every notification for the user — clears the dropdown. */
+export async function dismissAllNotifications(): Promise<void> {
+  const userId = await requireUserId();
+  await dismissAllLib(userId);
   revalidatePath("/app");
   revalidatePath("/coach");
 }

@@ -1,13 +1,13 @@
 /**
- * In-app notifications â€” D1 edition.
+ * In-app notifications — D1 edition.
  *
  * Server-side surface:
- *   â€¢ notify(...)                Idempotent: skips when an unread notification
+ *   • notify(...)                Idempotent: skips when an unread notification
  *                                of the same type already exists for the user.
- *   â€¢ listNotifications(userId)  Recent rows (capped) for the bell.
- *   â€¢ countUnread(userId)        Badge number.
- *   â€¢ markRead(userId, id?)      One row or all.
- *   â€¢ dismiss(userId, id)        Soft delete.
+ *   • listNotifications(userId)  Recent rows (capped) for the bell.
+ *   • countUnread(userId)        Badge number.
+ *   • markRead(userId, id?)      One row or all.
+ *   • dismiss(userId, id)        Soft delete.
  *
  * Lives in `compound-core` D1. Each helper double-scopes by user_id so a
  * future bug in id resolution can never widen access.
@@ -205,6 +205,25 @@ export async function dismiss(userId: string, id: string): Promise<{ ok: boolean
     return { ok: true };
   } catch (err) {
     console.error("[notifications] dismiss failed:", err instanceof Error ? err.message : err);
+    return { ok: false };
+  }
+}
+
+/** Dismiss every notification for the user — clears the bell dropdown. */
+export async function dismissAll(userId: string): Promise<{ ok: boolean }> {
+  const env = await getEnvAsync();
+  const now = new Date().toISOString();
+  try {
+    await env.DB_CORE
+      .prepare(
+        `UPDATE notifications SET dismissed_at = ?, read_at = COALESCE(read_at, ?)
+         WHERE user_id = ? AND dismissed_at IS NULL`,
+      )
+      .bind(now, now, userId)
+      .run();
+    return { ok: true };
+  } catch (err) {
+    console.error("[notifications] dismissAll failed:", err instanceof Error ? err.message : err);
     return { ok: false };
   }
 }

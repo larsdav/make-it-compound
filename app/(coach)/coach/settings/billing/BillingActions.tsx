@@ -70,7 +70,7 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
                 disabled={busy === p.id || isCurrent}
                 className="w-full px-4 py-2 rounded-lg bg-brand-green text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-60"
               >
-                {isCurrent ? "Current plan" : busy === p.id ? "Openingâ€¦" : "Choose"}
+                {isCurrent ? "Current plan" : busy === p.id ? "Opening…" : "Choose"}
               </button>
             </div>
           );
@@ -84,7 +84,7 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
             disabled={busy === "portal"}
             className="px-5 py-2.5 rounded-lg bg-stone-100 text-brand-black font-semibold text-sm hover:bg-stone-200 disabled:opacity-60"
           >
-            {busy === "portal" ? "Opening portalâ€¦" : "Manage billing on Stripe â†’"}
+            {busy === "portal" ? "Opening portal…" : "Manage billing on Stripe →"}
           </button>
         </div>
       )}

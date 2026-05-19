@@ -1,16 +1,16 @@
 /**
  * Stripe SDK wrapper.
  *
- *   â€¢ getStripe()            â€” lazy-initialised SDK instance. Throws if the
+ *   • getStripe()            — lazy-initialised SDK instance. Throws if the
  *                              secret key isn't configured so callers can
  *                              decide whether to fail open or closed.
  *
- *   â€¢ PLAN_BY_PRICE_ID       â€” maps env-configured Stripe price IDs to our
+ *   • PLAN_BY_PRICE_ID       — maps env-configured Stripe price IDs to our
  *                              internal plan enum. Used by the webhook
  *                              handler to derive plan from subscription
  *                              line items.
  *
- *   â€¢ verifyStripeSignature  â€” wraps Stripe SDK signature verification with
+ *   • verifyStripeSignature  — wraps Stripe SDK signature verification with
  *                              consistent error handling.
  */
 
@@ -25,7 +25,7 @@ export function getStripe(): Stripe {
   if (!key) throw new Error("STRIPE_SECRET_KEY is not configured");
   // apiVersion: omitted so we track the SDK's pinned default. Cloudflare
   // Workers / Edge: use httpClient: Stripe.createFetchHttpClient() if you
-  // hit "ReferenceError: process is not defined" â€” for now we run in the
+  // hit "ReferenceError: process is not defined" — for now we run in the
   // Node runtime on /api/* routes.
   cached = new Stripe(key);
   return cached;
@@ -57,7 +57,7 @@ export function subscriptionKindForPriceId(priceId: string | null | undefined): 
 
 /**
  * Wrap Stripe's webhook signature verification with consistent error handling.
- * Returns the parsed event or throws â€” the route handler catches and 400s.
+ * Returns the parsed event or throws — the route handler catches and 400s.
  */
 export function verifyStripeSignature(rawBody: string, signatureHeader: string | null): Stripe.Event {
   const secret = process.env.STRIPE_WEBHOOK_SECRET;

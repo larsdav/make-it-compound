@@ -1,0 +1,94 @@
+/**
+ * Default categories seeded for every new user on first sign-in.
+ *
+ * The list is intentionally short — twenty categories covers ~95% of the
+ * typical middle-income family's spending and keeps the budget editor from
+ * feeling overwhelming. Users add, archive, or rename via Settings →
+ * Categories. The "Uncategorized" bucket is the safety net Plaid sync
+ * defaults to when AI classification gives up.
+ *
+ * Sort order leaves gaps (10, 20, 30 …) so users can slip a new category
+ * between two existing ones without re-numbering the whole list.
+ */
+
+import type { D1Database } from "@cloudflare/workers-types";
+
+export interface DefaultCategory {
+  name: string;
+  icon: string;
+  color: string;
+  is_income: boolean;
+  sort_order: number;
+}
+
+export const DEFAULT_CATEGORIES: ReadonlyArray<DefaultCategory> = [
+  // ── Income ───────────────────────────────────────────────────────────────
+  { name: "Paycheck",            icon: "💰", color: "#10b981", is_income: true,  sort_order:   0 },
+  { name: "Other Income",        icon: "💵", color: "#16a34a", is_income: true,  sort_order:  10 },
+
+  // ── Housing & utilities ──────────────────────────────────────────────────
+  { name: "Rent / Mortgage",     icon: "🏠", color: "#6366f1", is_income: false, sort_order:  20 },
+  { name: "Utilities",           icon: "💡", color: "#8b5cf6", is_income: false, sort_order:  30 },
+  { name: "Internet / Phone",    icon: "📡", color: "#3b82f6", is_income: false, sort_order:  40 },
+
+  // ── Health ───────────────────────────────────────────────────────────────
+  { name: "Health Insurance",    icon: "🏥", color: "#dc2626", is_income: false, sort_order:  50 },
+  { name: "Pharmacy",            icon: "💊", color: "#06b6d4", is_income: false, sort_order:  60 },
+
+  // ── Food ─────────────────────────────────────────────────────────────────
+  { name: "Groceries",           icon: "🛒", color: "#f59e0b", is_income: false, sort_order:  70 },
+  { name: "Restaurants",         icon: "🍽️", color: "#f97316", is_income: false, sort_order:  80 },
+  { name: "Coffee",              icon: "☕", color: "#a16207", is_income: false, sort_order:  90 },
+
+  // ── Transport ────────────────────────────────────────────────────────────
+  { name: "Gas",                 icon: "⛽", color: "#ef4444", is_income: false, sort_order: 100 },
+  { name: "Car Payment",         icon: "🚗", color: "#7c3aed", is_income: false, sort_order: 110 },
+  { name: "Rideshare",           icon: "🚕", color: "#a855f7", is_income: false, sort_order: 120 },
+
+  // ── Personal ─────────────────────────────────────────────────────────────
+  { name: "Gym",                 icon: "🏋️", color: "#14b8a6", is_income: false, sort_order: 130 },
+  { name: "Personal Care",       icon: "✂️", color: "#059669", is_income: false, sort_order: 140 },
+
+  // ── Lifestyle ────────────────────────────────────────────────────────────
+  { name: "Streaming",           icon: "📺", color: "#0284c7", is_income: false, sort_order: 150 },
+  { name: "Entertainment",       icon: "🎉", color: "#0ea5e9", is_income: false, sort_order: 160 },
+  { name: "Shopping",            icon: "🛍️", color: "#ec4899", is_income: false, sort_order: 170 },
+  { name: "Amazon",              icon: "📦", color: "#d97706", is_income: false, sort_order: 180 },
+
+  // ── Savings ──────────────────────────────────────────────────────────────
+  { name: "Savings Transfer",    icon: "🏦", color: "#475569", is_income: false, sort_order: 190 },
+
+  // ── Catch-all (must stay last) ───────────────────────────────────────────
+  { name: "Uncategorized",       icon: "❓", color: "#94a3b8", is_income: false, sort_order: 999 },
+] as const;
+
+/**
+ * Idempotent seed — inserts each default category only if a category with
+ * the same (user_id, name) doesn't already exist. Safe to call on every
+ * sign-in; subsequent calls are no-ops for users who already have them.
+ */
+export async function seedDefaultCategories(
+  userId: string,
+  db: D1Database,
+): Promise<{ inserted: number }> {
+  // Read existing names once — cheap vs N round-trips.
+  const { results } = await db
+    .prepare("SELECT name FROM categories WHERE user_id = ?")
+    .bind(userId)
+    .all<{ name: string }>();
+  const existing = new Set((results ?? []).map((r) => r.name));
+
+  const toInsert = DEFAULT_CATEGORIES.filter((c) => !existing.has(c.name));
+  if (toInsert.length === 0) return { inserted: 0 };
+
+  const stmts = toInsert.map((c) =>
+    db
+      .prepare(
+        "INSERT INTO categories (id, user_id, name, icon, color, is_income, is_archived, sort_order) " +
+        "VALUES (?, ?, ?, ?, ?, ?, 0, ?)",
+      )
+      .bind(crypto.randomUUID(), userId, c.name, c.icon, c.color, c.is_income ? 1 : 0, c.sort_order),
+  );
+  await db.batch(stmts);
+  return { inserted: toInsert.length };
+}

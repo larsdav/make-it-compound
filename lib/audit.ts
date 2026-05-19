@@ -15,7 +15,7 @@
  *   });
  *
  * Call after the operation completes so `success` reflects the real outcome.
- * Never await in a way that blocks the response â€” fire-and-forget is fine:
+ * Never await in a way that blocks the response — fire-and-forget is fine:
  *   void writeAuditLog(req, { ... });
  *
  * The function silently swallows DB errors so an audit failure never breaks

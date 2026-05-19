@@ -1,5 +1,5 @@
 /**
- * Background worker â€” claims and processes jobs from transactions_sync_queue.
+ * Background worker — claims and processes jobs from transactions_sync_queue.
  *
  * Invoked by:
  *   POST /api/jobs/process  (cron-triggered every N minutes)
@@ -9,7 +9,7 @@
  * SELECT FOR UPDATE SKIP LOCKED.
  *
  * The actual Plaid traffic + DB writes live in lib/plaid/sync.ts. This
- * file just orchestrates: claim â†’ call sync helper â†’ record outcome.
+ * file just orchestrates: claim → call sync helper → record outcome.
  */
 
 import { initialSync, incrementalSync } from "@/lib/plaid/sync";
@@ -34,7 +34,7 @@ import type { SyncStats } from "@/schemas/domain/queue";
 /** Per-job retry ceiling before the job is dead-lettered. */
 export const MAX_JOB_ATTEMPTS = 3;
 
-/** Default cap on jobs per worker run â€” prevents runaway invocations. */
+/** Default cap on jobs per worker run — prevents runaway invocations. */
 export const DEFAULT_MAX_JOBS_PER_RUN = 10;
 
 export interface WorkerRunResult {
@@ -63,7 +63,7 @@ export async function processQueue(maxJobs: number = DEFAULT_MAX_JOBS_PER_RUN): 
     const job = await claimNextJob();
     if (!job) {
       emptyClaims++;
-      break; // queue empty â€” stop trying
+      break; // queue empty — stop trying
     }
     drained++;
 
@@ -129,7 +129,7 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
 
     if (attemptsSoFar >= MAX_JOB_ATTEMPTS) {
       await markJobDeadLetter(job.id);
-      // Surface the dead-letter to the user â€” they need to know sync is
+      // Surface the dead-letter to the user — they need to know sync is
       // broken so they can reconnect or contact support. Fire-and-forget;
       // a notification failure must not block the worker.
       if (job.user_id) {
@@ -156,11 +156,11 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
 /**
  * Execute the right sync flavour for the job's Plaid item.
  *
- *   â€¢ First time we've ever seen this Item (cursor IS NULL):
+ *   • First time we've ever seen this Item (cursor IS NULL):
  *       use /transactions/get for 90 days of history, then store an empty
  *       cursor so the next call switches to /sync.
  *
- *   â€¢ Every subsequent call (cursor is "" or a real value):
+ *   • Every subsequent call (cursor is "" or a real value):
  *       /transactions/sync, paginated, with the cursor persisted after
  *       every successful page.
  *
@@ -168,7 +168,7 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
  * lib/plaid/sync.ts. This worker just orchestrates.
  *
  * Plaid is only ever called from this code path or from the manual
- * Refresh-balance button â€” never from page renders.
+ * Refresh-balance button — never from page renders.
  */
 export async function runPlaidSync(job: TransactionsSyncJob): Promise<{
   cursorBefore: string | null;

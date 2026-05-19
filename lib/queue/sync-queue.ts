@@ -1,5 +1,5 @@
 /**
- * transactions_sync_queue helpers â€” D1 edition (bridge layer).
+ * transactions_sync_queue helpers — D1 edition (bridge layer).
  *
  * NOTE: This table is a temporary bridge. Phase 5 replaces it with
  * Cloudflare Queues (compound-plaid-queue). Keep the API stable so

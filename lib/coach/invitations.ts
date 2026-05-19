@@ -1,5 +1,5 @@
 /**
- * Coach â†’ client invitation flow.
+ * Coach → client invitation flow.
  *
  * client_invitations live in `compound-sessions` D1.
  * coach_connections live in `compound-core` D1.
@@ -29,7 +29,7 @@ export async function createCoachInvitation(
   invitedEmail: string,
   personalMessage: string | null,
 ): Promise<CreateInvitationResult> {
-  // Limit check first â€” fail closed before generating a token.
+  // Limit check first — fail closed before generating a token.
   const limit = await enforceClientLimit(coachId);
   if (!limit.ok) {
     return { ok: false, reason: limit.reason, limit: limit.limit, active: limit.active };
@@ -111,7 +111,7 @@ export async function redeemInvitation(
   }
 
   // Upsert the active coach_connections row in compound-core.
-  // SQLite UPSERT needs an explicit conflict target â€” the partial unique
+  // SQLite UPSERT needs an explicit conflict target — the partial unique
   // index `uq_coach_conn_active_customer` is on `customer_id WHERE status='active'`,
   // which can't be used as an ON CONFLICT target. So do read-then-update/insert.
   const now = new Date().toISOString();

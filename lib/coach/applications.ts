@@ -1,5 +1,5 @@
 /**
- * Coach application flow â€” public /coaches/apply â†’ admin review â†’ role assignment.
+ * Coach application flow — public /coaches/apply → admin review → role assignment.
  *
  * Supabase Auth still owns user creation (we keep magic-link auth); D1 owns
  * the application + role records.
@@ -218,7 +218,7 @@ async function ensureConnectionCode(userId: string): Promise<string> {
         .run();
       return candidate;
     } catch {
-      /* unique-constraint collision â€” retry */
+      /* unique-constraint collision — retry */
     }
   }
   return generateCandidate();

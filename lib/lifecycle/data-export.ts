@@ -1,9 +1,9 @@
 /**
- * Data-export pipeline â€” D1 edition.
+ * Data-export pipeline — D1 edition.
  *
  * Pulls every owned row across compound-core + compound-ledger and emits
  * JSON or a single-document CSV. The `claim_next_data_export` SQL function
- * we used to call on Postgres becomes a small inlined CAS in SQLite â€”
+ * we used to call on Postgres becomes a small inlined CAS in SQLite —
  * `processNextExport` claims jobs in TS rather than via RPC.
  */
 
@@ -21,7 +21,7 @@ interface TableSpec {
   db: "core" | "ledger";
   /** Column subset to pull. */
   columns: string;
-  /** Filter mode â€” "id_eq" for the profile row, "user_id_eq" for the rest. */
+  /** Filter mode — "id_eq" for the profile row, "user_id_eq" for the rest. */
   filter: "id_eq" | "user_id_eq";
   /** Display label in the export. */
   label: string;
@@ -207,7 +207,7 @@ export async function processNextExport(maxJobs = 5): Promise<ExportWorkerResult
 type ExportOutcome = "completed" | "failed" | "dead_letter";
 
 /**
- * Atomic claim â€” replaces the Postgres `claim_next_data_export` RPC.
+ * Atomic claim — replaces the Postgres `claim_next_data_export` RPC.
  * Uses a conditional UPDATE so two workers never claim the same row.
  */
 async function claimNextExportJob(): Promise<DataExport | null> {

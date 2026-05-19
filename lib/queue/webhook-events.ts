@@ -1,5 +1,5 @@
 /**
- * Webhook event ingestion + idempotency â€” D1 edition.
+ * Webhook event ingestion + idempotency — D1 edition.
  *
  * Inserts are keyed on `(source, payload_hash)` UNIQUE. A duplicate delivery
  * is a no-op; we return the existing row id with `isDuplicate=true`.
@@ -59,7 +59,7 @@ export async function recordWebhookEvent(input: RecordWebhookInput): Promise<Rec
     throw new Error(`recordWebhookEvent insert failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  // Duplicate path â€” fetch the existing row.
+  // Duplicate path — fetch the existing row.
   const existing = await env.DB_AUDIT
     .prepare(
       `SELECT id, status FROM webhook_events

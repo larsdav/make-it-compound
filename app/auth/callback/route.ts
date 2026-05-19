@@ -4,6 +4,7 @@ import { createClient } from "@/lib/auth/server";
 import { writeAuditLog, auditAction } from "@/lib/audit";
 import { ensureSubscription } from "@/lib/subscription";
 import { redeemInvitation } from "@/lib/coach/invitations";
+import { getEnvAsync } from "@/lib/cf-context";
 
 const COACH_INVITE_COOKIE = "mic_invite_token";
 
@@ -33,6 +34,36 @@ export async function GET(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   if (user) {
     void writeAuditLog(request, { userId: user.id, action: "auth.login", success: true });
+
+    // Bootstrap a profiles row for first-time sign-ins. The old Supabase
+    // setup had a Postgres trigger that did this on auth.users insert;
+    // that doesn't exist in D1 so we do it explicitly here. Idempotent via
+    // INSERT OR IGNORE — existing profile rows are untouched.
+    try {
+      const env = await getEnvAsync();
+      await env.DB_CORE
+        .prepare(
+          "INSERT OR IGNORE INTO profiles (id, role, onboarding_step) VALUES (?, 'customer', 0)",
+        )
+        .bind(user.id)
+        .run();
+
+      // Seed the default category list. Idempotent — only inserts categories
+      // the user doesn't already have by name. Catches users who landed here
+      // before the default-seed shipped.
+      const { seedDefaultCategories } = await import("@/lib/onboarding/default-categories");
+      await seedDefaultCategories(user.id, env.DB_CORE).catch((err) => {
+        console.error(
+          "[auth/callback] seedDefaultCategories failed:",
+          err instanceof Error ? err.message : err,
+        );
+      });
+    } catch (err) {
+      console.error(
+        "[auth/callback] ensureProfile failed:",
+        err instanceof Error ? err.message : err,
+      );
+    }
 
     // Bootstrap a 14-day free trial for new self-serve customers. Idempotent —
     // existing users (including the grandfathered legacy_free cohort) keep
