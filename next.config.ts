@@ -63,12 +63,12 @@ const nextConfig: NextConfig = {
 
 // Required by @opennextjs/cloudflare for `next dev` ONLY.
 // Calling this during `next build` triggers wrangler's remote-bindings
-// proxy (getPlatformProxy), which fails on Cloudflare accounts that have
-// Access enabled without cloudflared installed. Gate strictly on dev mode.
+// proxy (getPlatformProxy), which is dev-only behaviour. Gate strictly on
+// dev mode. `experimental.remoteBindings: true` makes local dev resolve
+// D1 / KV / Vectorize / AI / Queues against the REAL production bindings
+// instead of empty local stubs — required because we never seed local D1.
 if (process.env.NODE_ENV !== "production") {
-  import("@opennextjs/cloudflare").then((m) =>
-    m.initOpenNextCloudflareForDev()
-  );
+  import("@opennextjs/cloudflare").then((m) => m.initOpenNextCloudflareForDev());
 }
 
 // Bundle analysis — `ANALYZE=true npm run build` writes an interactive

@@ -1,24 +1,31 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import Link from "next/link";
 
 const CONSENT_KEY = "mic-cookie-consent";
 
+// Subscribe to localStorage's `storage` event so cross-tab consent changes
+// propagate. The server snapshot is always "consented" so the banner does
+// not render during SSR — that avoids the hydration mismatch we used to
+// hit, and the client snapshot determines the real value after mount.
+function subscribe(cb: () => void): () => void {
+  window.addEventListener("storage", cb);
+  return () => window.removeEventListener("storage", cb);
+}
+const getSnapshot       = () => localStorage.getItem(CONSENT_KEY) === "1";
+const getServerSnapshot = () => true;
+
 export default function CookieBanner() {
-  // Start hidden on both server + client to avoid hydration mismatch.
-  // After mount, check localStorage and reveal if no consent yet.
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    if (localStorage.getItem(CONSENT_KEY) !== "1") setVisible(true);
-  }, []);
+  const consented = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
 
   function accept() {
     localStorage.setItem(CONSENT_KEY, "1");
-    setVisible(false);
+    // Force the snapshot to refresh on this tab.
+    window.dispatchEvent(new StorageEvent("storage", { key: CONSENT_KEY }));
   }
 
-  if (!visible) return null;
+  if (consented) return null;
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-50 p-4">
