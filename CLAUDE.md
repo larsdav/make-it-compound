@@ -1,5 +1,16 @@
 # Make It Compound — Project Context
 
+> **Last production audit:** 2026-05-19 — see [docs/production-audit.md](docs/production-audit.md). 60 items verified/fixed, 9 deferred with rationale, 1 critical bug fixed (cross-DB account deletion).
+>
+> **Standing decisions from the audit:**
+> - **No cookie consent banner.** Only auth/session cookies (essential) + Cloudflare Web Analytics (cookieless). Disclosed at `/cookies`.
+> - **Sentry deferred** until paid-user GA. Workers tail + `error.tsx` digests cover client + server crashes.
+> - **API error shape:** `{ error, code?, issues? }` via `lib/api-error.ts`. All NEW `/api/*` routes MUST use the `apiError()` helper.
+> - **`apiError()` migration is incremental** for the 22 existing routes — migrate as touched.
+> - **Subscription-status KV cache deferred** until 1k+ MAU.
+> - **Pre-GA action items:** generate `public/og-image.png` (1200×630), `apple-icon.png`, `icon.svg`; add `npm audit --audit-level=high` job to CI; verify all 13 Resend template IDs.
+
+
 ## Business Overview
 **Brand:** Make It Compound
 **App:** Compound — the budgeting product

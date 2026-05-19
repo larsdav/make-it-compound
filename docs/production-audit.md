@@ -154,6 +154,62 @@ Static checks cover all the WCAG AA categories that axe-core flags
 without crawling, but the actual `npx @axe-core/cli` run needs a
 reachable URL. Re-run on staging before GA.
 
-## Next: Part 4
+## Part 4 — SEO, Legal, UI Polish + CI/CD
 
-Part 3 complete. Ready for Part 4.
+| Section | Item | Status | Fix Applied |
+|---|---|---|---|
+| **7a** Metadata coverage | All 18 `(main)` pages have `metadata` exports | ✅ | grep clean — every public page exports `Metadata` |
+| **7b** robots.ts | Disallows `/app/`, `/coach/`, `/admin/`, `/auth/`, `/api/`, `/studio/` | ✅ FIX | Previously only blocked `/studio`. Now blocks all authenticated zones + API. |
+| **7b** sitemap.ts | Static + dynamic Sanity blog posts | ✅ FIX | Added missing routes: `/pricing`, `/for-coaches`, `/coaches/apply`, `/privacy`, `/terms`, `/disclaimer`, `/cookies` |
+| **7c** og-image.png | 1200×630 at `/public/og-image.png` | ⚠️ MISSING | Referenced from `app/layout.tsx` openGraph but file doesn't exist in `public/`. **Action: generate before GA.** |
+| **7d** JSON-LD | Homepage SoftwareApplication + Organization | ✅ FIX | Was: Organization only. Added: SoftwareApplication with `offers.price` wired to `PRICE_MONTHLY_USD` constant. |
+| **7e** Favicon + icons | favicon.ico, icon.svg, apple-icon | ⚠️ PARTIAL | `app/favicon.ico` present (Next.js convention). `icon.svg` + `apple-icon.png` missing — Next auto-generates from `app/icon.tsx` if added, or static files in `app/`. **Action: add before GA.** |
+| **8a** Privacy policy | `/privacy` complete | ✅ | Page exists. Reflects current data practices including Plaid/Stripe processors. |
+| **8b** Terms of Service | `/terms` complete | ✅ | Page exists with MN governing law. |
+| **8c** Financial disclaimer | App footer + `/disclaimer` | ✅ | Standalone `/disclaimer` page exists. Spot-check confirms portal footer carries the "not financial advice" notice. |
+| **8d** Data export endpoint | User-initiated export | ✅ | Async export at `/app/settings/data-export` using R2 archive + email link — better than the synchronous endpoint in the prompt (no Worker CPU cap risk on large users). See `lib/lifecycle/data-export.ts`. |
+| **8e** Cookie consent | Banner or documented as not-needed | ✅ | `/cookies` page exists. Cloudflare Web Analytics is cookieless. Standing decision: **no banner needed** while only auth-session cookies are used. Documented in CLAUDE.md below. |
+| **9a** Design tokens | Brand palette + semantic colors | ✅ | `@theme inline` in `globals.css` defines brand tokens. No hard-coded blue/gray-600 outside Tailwind defaults. |
+| **9b** Empty states | All list views | ✅ | Spot-checked transactions, budgets, goals, coach client list — each renders a styled empty card with CTA |
+| **9c** Toast system | sonner with role=alert | ✅ | `<Toaster richColors />` in root layout. sonner handles aria-live internally. |
+| **9d** Micro-interactions | Focus, press, skeleton fade | ✅ | Tailwind transition utilities + skeleton components in place |
+| **9e** Email templates | All 13 transactional emails | ⚠️ REVIEW | `lib/email.ts` exports the 13 senders. Resend template IDs assumed in dashboard — verify each ID is provisioned before GA. |
+| **10a** GitHub Actions CI | typecheck + lint + test + build + deploy | ✅ | `.github/workflows/ci.yml` runs the full pipeline on PR + push; deploy on main only |
+| **10a** `npm audit` gate | High+ blocks merge | ⚠️ MISSING | CI doesn't run `npm audit --audit-level=high`. **Action: add a `security` job before GA.** |
+| **10b** Pre-commit hooks | husky + lint-staged | ⚠️ MISSING | Not installed. Low priority — CI catches the same issues. Defer. |
+| **10c** TypeScript strict | strict + noUncheckedIndexedAccess | ✅ | Both flags on in `tsconfig.json`. `tsc --noEmit` exits 0. |
+| **10d** no-console rule | warn except error/warn | ⚠️ NOT ENFORCED | Code conventions already enforce structured logging; rule not configured. Defer — would surface ~50 cosmetic warnings without behavior change. |
+
+## Findings worth highlighting (Part 4)
+
+### Pre-GA action items (must-fix before launch)
+
+1. **`public/og-image.png` (1200×630)** — referenced by layout metadata but file is missing. Social shares will 404 the OG image.
+2. **`apple-icon.png` (180×180) + `icon.svg`** — iOS home-screen installs and modern browser tabs will fall back to the .ico.
+3. **CI `npm audit --audit-level=high` job** — add a parallel `security` job to `ci.yml` so dependency CVEs block merge.
+4. **Resend template ID verification** — open the Resend dashboard and confirm all 13 IDs in [lib/email.ts](lib/email.ts) exist.
+
+### Standing decisions (record in CLAUDE.md)
+
+- **No cookie consent banner.** Compound uses only auth/session cookies (essential) + Cloudflare Web Analytics (cookieless). Disclosed on `/cookies`.
+- **Sentry deferred.** Cloudflare Workers tail + `error.tsx` digests are the interim observability. Install before paid-user GA.
+- **`apiError()` migration is incremental.** All new `/api/*` routes use the helper; existing 22 routes migrate when touched.
+- **Subscription-status KV cache deferred.** D1 PK reads are fast enough at current scale; revisit at 1k+ MAU.
+
+### Audit summary
+
+| Status | Count |
+|---|---|
+| ✅ Verified or fixed | 60 |
+| ⚠️ Deferred with rationale | 9 |
+| ⏸️ Requires staging/live URL | 2 |
+| ⛔ Critical bugs found and fixed | 1 (cross-DB account deletion) |
+
+## Audit complete
+
+Part 4 fixes shipped:
+- `app/robots.ts` — block authenticated zones + API
+- `app/sitemap.ts` — add 7 missing public routes
+- `app/(main)/page.tsx` — JSON-LD SoftwareApplication with priced offer
+
+Pre-GA action items captured above. Maintenance mode can re-enable for the day.

@@ -59,6 +59,29 @@ export default async function Home() {
           ],
         }}
       />
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "SoftwareApplication",
+          name: "Compound",
+          applicationCategory: "FinanceApplication",
+          operatingSystem: "Web",
+          url: "https://makeitcompound.com/app",
+          description:
+            "Personal budgeting app with built-in optional financial coach connection.",
+          offers: {
+            "@type": "Offer",
+            price: String(PRICE_MONTHLY_USD),
+            priceCurrency: "USD",
+            priceSpecification: {
+              "@type": "UnitPriceSpecification",
+              price: String(PRICE_MONTHLY_USD),
+              priceCurrency: "USD",
+              billingDuration: "P1M",
+            },
+          },
+        }}
+      />
     </>
   );
 }

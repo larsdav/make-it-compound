@@ -7,7 +7,20 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: "*",
         allow: "/",
-        disallow: ["/studio", "/studio/"],
+        // Block authenticated zones from indexing. /studio is dev-only.
+        // /auth/* is the magic-link callback. /api/* must never be crawled.
+        disallow: [
+          "/app/",
+          "/app",
+          "/coach/",
+          "/coach",
+          "/admin/",
+          "/admin",
+          "/studio",
+          "/studio/",
+          "/auth/",
+          "/api/",
+        ],
       },
     ],
     sitemap: `${SITE_URL}/sitemap.xml`,
