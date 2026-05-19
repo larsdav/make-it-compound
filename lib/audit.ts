@@ -15,16 +15,16 @@
  *   });
  *
  * Call after the operation completes so `success` reflects the real outcome.
- * Never await in a way that blocks the response — fire-and-forget is fine:
+ * Never await in a way that blocks the response â€” fire-and-forget is fine:
  *   void writeAuditLog(req, { ... });
  *
  * The function silently swallows DB errors so an audit failure never breaks
  * the primary operation.
  */
 
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { type NextRequest } from "next/server";
-import type { Json } from "@/supabase/types";
+import type { Json } from "@/lib/types/db";
 
 export type AuditAction =
   // Auth
@@ -166,17 +166,26 @@ export async function writeAuditLog(
 ): Promise<void> {
   try {
     const { ip, userAgent } = extractRequestContext(req);
-    const admin = createAdminClient();
-    await admin.from("audit_log").insert({
-      user_id: entry.userId,
-      action: entry.action,
-      resource_type: entry.resourceType ?? null,
-      resource_id: entry.resourceId ?? null,
-      ip_address: ip,
-      user_agent: userAgent,
-      success: entry.success ?? true,
-      metadata: entry.metadata ?? {},
-    });
+    const env = await getEnvAsync();
+    await env.DB_AUDIT
+      .prepare(
+        `INSERT INTO audit_log
+           (id, user_id, action, resource_type, resource_id,
+            ip_address, user_agent, success, metadata)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        entry.userId,
+        entry.action,
+        entry.resourceType ?? null,
+        entry.resourceId ?? null,
+        ip,
+        userAgent,
+        entry.success === false ? 0 : 1,
+        JSON.stringify(entry.metadata ?? {}),
+      )
+      .run();
   } catch {
     // Never let audit failure break primary operation.
   }

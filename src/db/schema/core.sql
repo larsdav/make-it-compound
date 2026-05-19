@@ -1,0 +1,432 @@
+-- compound-core D1 schema
+-- Holds: users/profiles, auth-adjacent records, subscriptions, coach data,
+--        budgets, accounts, plaid items, feature flags, notifications.
+-- Source of truth: supabase/types.ts. RLS is replaced by application-layer
+-- auth middleware (lib/db/*-db.ts) — every query filters by user_id explicitly.
+--
+-- SQLite conventions for this project:
+--   UUID         -> TEXT (generated via crypto.randomUUID() in app layer)
+--   TIMESTAMPTZ  -> TEXT (ISO 8601, always UTC, e.g. "2026-05-19T13:00:00Z")
+--   BOOLEAN      -> INTEGER 0/1
+--   JSONB        -> TEXT (JSON serialized — use json_extract for queries)
+--   ENUM         -> TEXT + CHECK constraint
+--   ARRAY        -> TEXT (JSON array, e.g. '["foo","bar"]')
+
+PRAGMA foreign_keys = ON;
+
+-- ── profiles ────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS profiles (
+  id                      TEXT PRIMARY KEY,
+  full_name               TEXT,
+  role                    TEXT NOT NULL DEFAULT 'customer'
+                            CHECK (role IN ('user','client','customer','coach','admin')),
+  status                  TEXT NOT NULL DEFAULT 'active'
+                            CHECK (status IN ('invited','active','paused')),
+  household_size          INTEGER,
+  monthly_income_cents    INTEGER,
+  coaching_notes          TEXT,
+  invited_by              TEXT,
+  last_active_at          TEXT,
+  onboarding_step         INTEGER NOT NULL DEFAULT 0,
+  onboarding_completed_at TEXT,
+  deletion_requested_at   TEXT,
+  deletion_scheduled_at   TEXT,
+  coach_connection_code   TEXT UNIQUE,
+  unsubscribe_token       TEXT UNIQUE,
+  notification_prefs      TEXT NOT NULL DEFAULT '{}',
+  created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_profiles_role         ON profiles(role);
+CREATE INDEX IF NOT EXISTS idx_profiles_status       ON profiles(status);
+CREATE INDEX IF NOT EXISTS idx_profiles_invited_by   ON profiles(invited_by);
+CREATE INDEX IF NOT EXISTS idx_profiles_deletion     ON profiles(deletion_scheduled_at)
+  WHERE deletion_scheduled_at IS NOT NULL;
+
+-- ── invites ─────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS invites (
+  id             TEXT PRIMARY KEY,
+  email          TEXT NOT NULL,
+  token          TEXT NOT NULL UNIQUE,
+  invited_by     TEXT REFERENCES profiles(id) ON DELETE SET NULL,
+  expires_at     TEXT NOT NULL,
+  redeemed_at    TEXT,
+  redeemed_by    TEXT REFERENCES profiles(id) ON DELETE SET NULL,
+  first_name     TEXT,
+  last_name      TEXT,
+  household_size INTEGER,
+  created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_invites_email      ON invites(email);
+CREATE INDEX IF NOT EXISTS idx_invites_invited_by ON invites(invited_by);
+CREATE INDEX IF NOT EXISTS idx_invites_redeemed   ON invites(redeemed_at)
+  WHERE redeemed_at IS NULL;
+
+-- ── subscriptions (consumer) ────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id                     TEXT PRIMARY KEY,
+  user_id                TEXT NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
+  stripe_customer_id     TEXT,
+  stripe_subscription_id TEXT UNIQUE,
+  plan                   TEXT NOT NULL
+                           CHECK (plan IN ('legacy_free','free_trial','monthly','annual')),
+  status                 TEXT NOT NULL
+                           CHECK (status IN ('trialing','active','past_due','cancelled','paused')),
+  trial_ends_at          TEXT,
+  current_period_ends_at TEXT,
+  cancelled_at           TEXT,
+  created_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_status   ON subscriptions(status);
+CREATE INDEX IF NOT EXISTS idx_subscriptions_stripe_c ON subscriptions(stripe_customer_id);
+
+-- ── coach_profiles ──────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS coach_profiles (
+  id                    TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+  display_name          TEXT NOT NULL,
+  bio                   TEXT,
+  specialties           TEXT NOT NULL DEFAULT '[]', -- JSON array
+  website               TEXT,
+  connection_code       TEXT UNIQUE,
+  application_status    TEXT NOT NULL DEFAULT 'pending'
+                          CHECK (application_status IN ('pending','approved','rejected','withdrawn')),
+  application_data      TEXT,
+  approved_at           TEXT,
+  approved_by           TEXT REFERENCES profiles(id) ON DELETE SET NULL,
+  rejected_at           TEXT,
+  rejection_reason      TEXT,
+  is_accepting_clients  INTEGER NOT NULL DEFAULT 1,
+  client_limit          INTEGER NOT NULL DEFAULT 10,
+  created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_coach_profiles_status   ON coach_profiles(application_status);
+CREATE INDEX IF NOT EXISTS idx_coach_profiles_accepting ON coach_profiles(is_accepting_clients)
+  WHERE application_status = 'approved';
+
+-- ── coach_subscriptions ─────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS coach_subscriptions (
+  id                          TEXT PRIMARY KEY,
+  coach_id                    TEXT NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
+  stripe_customer_id          TEXT,
+  stripe_subscription_id      TEXT UNIQUE,
+  plan                        TEXT NOT NULL
+                                CHECK (plan IN ('starter','growth','pro')),
+  status                      TEXT NOT NULL
+                                CHECK (status IN ('trialing','active','past_due','cancelled','paused')),
+  client_limit                INTEGER NOT NULL DEFAULT 10,
+  covers_client_subscriptions INTEGER NOT NULL DEFAULT 0,
+  trial_ends_at               TEXT,
+  current_period_ends_at      TEXT,
+  cancelled_at                TEXT,
+  created_at                  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at                  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_coach_subs_status ON coach_subscriptions(status);
+
+-- ── coach_connections ───────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS coach_connections (
+  id          TEXT PRIMARY KEY,
+  customer_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  coach_id    TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  status      TEXT NOT NULL DEFAULT 'active'
+                CHECK (status IN ('pending','active','removed')),
+  invited_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  accepted_at TEXT,
+  removed_at  TEXT,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+-- One active coach per customer (partial unique)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_coach_conn_active_customer
+  ON coach_connections(customer_id) WHERE status = 'active';
+CREATE INDEX IF NOT EXISTS idx_coach_conn_coach    ON coach_connections(coach_id, status);
+CREATE INDEX IF NOT EXISTS idx_coach_conn_customer ON coach_connections(customer_id, status);
+
+-- ── coach_access_log (append-only) ──────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS coach_access_log (
+  id          TEXT PRIMARY KEY,
+  coach_id    TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  customer_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  action      TEXT NOT NULL,
+  metadata    TEXT,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_coach_access_coach    ON coach_access_log(coach_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_coach_access_customer ON coach_access_log(customer_id, created_at DESC);
+
+-- ── accounts ────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS accounts (
+  id                       TEXT PRIMARY KEY,
+  user_id                  TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  name                     TEXT NOT NULL,
+  mask                     TEXT,
+  type                     TEXT NOT NULL
+                             CHECK (type IN ('depository','credit','loan','investment','other')),
+  subtype                  TEXT NOT NULL
+                             CHECK (subtype IN ('checking','savings','credit card','auto','mortgage',
+                                                'student','home equity','money market','cd','other')),
+  institution_name         TEXT,
+  institution_id           TEXT,
+  current_balance_cents    INTEGER NOT NULL DEFAULT 0,
+  available_balance_cents  INTEGER,
+  is_manual                INTEGER NOT NULL DEFAULT 0,
+  plaid_account_id         TEXT,
+  plaid_item_id            TEXT,
+  balance_updated_at       TEXT,
+  created_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_accounts_user_id           ON accounts(user_id);
+CREATE INDEX IF NOT EXISTS idx_accounts_plaid_account_id  ON accounts(plaid_account_id)
+  WHERE plaid_account_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_accounts_plaid_item_id     ON accounts(plaid_item_id)
+  WHERE plaid_item_id IS NOT NULL;
+
+-- ── categories ──────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS categories (
+  id          TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  parent_id   TEXT REFERENCES categories(id) ON DELETE SET NULL,
+  icon        TEXT,
+  color       TEXT,
+  is_income   INTEGER NOT NULL DEFAULT 0,
+  is_archived INTEGER NOT NULL DEFAULT 0,
+  sort_order  INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_categories_user_id   ON categories(user_id, sort_order);
+CREATE INDEX IF NOT EXISTS idx_categories_parent_id ON categories(parent_id)
+  WHERE parent_id IS NOT NULL;
+
+-- ── budgets ─────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS budgets (
+  id              TEXT PRIMARY KEY,
+  user_id         TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  category_id     TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+  month           TEXT NOT NULL, -- YYYY-MM-01
+  amount_cents    INTEGER NOT NULL,
+  rollover        INTEGER NOT NULL DEFAULT 0,
+  rollover_cents  INTEGER NOT NULL DEFAULT 0,
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE (user_id, category_id, month)
+);
+CREATE INDEX IF NOT EXISTS idx_budgets_user_month ON budgets(user_id, month DESC);
+
+-- ── goals ───────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS goals (
+  id                   TEXT PRIMARY KEY,
+  user_id              TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  account_id           TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+  name                 TEXT NOT NULL,
+  type                 TEXT NOT NULL
+                         CHECK (type IN ('savings','emergency_fund','sinking_fund','debt_payoff')),
+  target_amount_cents  INTEGER NOT NULL,
+  current_amount_cents INTEGER NOT NULL DEFAULT 0,
+  target_date          TEXT,
+  status               TEXT NOT NULL DEFAULT 'active'
+                         CHECK (status IN ('active','completed','paused')),
+  created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_goals_user_status ON goals(user_id, status);
+
+-- ── debts ───────────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS debts (
+  id                     TEXT PRIMARY KEY,
+  user_id                TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  account_id             TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+  name                   TEXT NOT NULL,
+  type                   TEXT NOT NULL
+                           CHECK (type IN ('credit_card','student_loan','auto','mortgage',
+                                           'personal','medical','other')),
+  balance_cents          INTEGER NOT NULL,
+  original_balance_cents INTEGER NOT NULL,
+  apr_basis_points       INTEGER NOT NULL DEFAULT 0,
+  min_payment_cents      INTEGER NOT NULL DEFAULT 0,
+  payoff_strategy        TEXT NOT NULL DEFAULT 'avalanche'
+                           CHECK (payoff_strategy IN ('avalanche','snowball')),
+  created_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_debts_user_id ON debts(user_id);
+
+-- ── net_worth_snapshots ─────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS net_worth_snapshots (
+  id              TEXT PRIMARY KEY,
+  user_id         TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  month           TEXT NOT NULL, -- YYYY-MM-01
+  net_worth_cents INTEGER NOT NULL,
+  assets_cents    INTEGER NOT NULL,
+  debts_cents     INTEGER NOT NULL,
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE (user_id, month)
+);
+CREATE INDEX IF NOT EXISTS idx_net_worth_user_month ON net_worth_snapshots(user_id, month DESC);
+
+-- ── category_rules ──────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS category_rules (
+  id          TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  pattern     TEXT NOT NULL,
+  match_type  TEXT NOT NULL DEFAULT 'contains'
+                CHECK (match_type IN ('contains','startsWith','exact')),
+  category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_category_rules_user_id ON category_rules(user_id);
+
+-- ── transaction_splits ──────────────────────────────────────────────────────
+-- Note: transaction_id references transactions in compound-ledger (cross-DB).
+-- D1 cannot enforce cross-DB FKs — app layer maintains integrity.
+CREATE TABLE IF NOT EXISTS transaction_splits (
+  id             TEXT PRIMARY KEY,
+  transaction_id TEXT NOT NULL,
+  user_id        TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  category_id    TEXT REFERENCES categories(id) ON DELETE SET NULL,
+  amount_cents   INTEGER NOT NULL,
+  note           TEXT,
+  created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_tx_splits_tx_id   ON transaction_splits(transaction_id);
+CREATE INDEX IF NOT EXISTS idx_tx_splits_user_id ON transaction_splits(user_id);
+
+-- ── plaid_items ─────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS plaid_items (
+  id                     TEXT PRIMARY KEY,
+  user_id                TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  item_id                TEXT NOT NULL UNIQUE,
+  access_token_encrypted TEXT NOT NULL,
+  institution_id         TEXT,
+  institution_name       TEXT,
+  cursor                 TEXT,
+  status                 TEXT NOT NULL DEFAULT 'active'
+                           CHECK (status IN ('active','needs_reauth','disconnected')),
+  last_synced_at         TEXT,
+  last_error             TEXT,
+  last_error_at          TEXT,
+  requires_reauth_at     TEXT,
+  created_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_plaid_items_user_status ON plaid_items(user_id, status);
+CREATE INDEX IF NOT EXISTS idx_plaid_items_needs_reauth ON plaid_items(user_id)
+  WHERE status = 'needs_reauth';
+
+-- ── plaid_orphaned_items ────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS plaid_orphaned_items (
+  id                   TEXT PRIMARY KEY,
+  plaid_item_id        TEXT NOT NULL,
+  user_id              TEXT NOT NULL,
+  detected_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  subscription_status  TEXT,
+  resolved_at          TEXT,
+  resolution           TEXT,
+  UNIQUE (plaid_item_id, detected_at)
+);
+CREATE INDEX IF NOT EXISTS idx_plaid_orphans_unresolved
+  ON plaid_orphaned_items(detected_at DESC) WHERE resolved_at IS NULL;
+
+-- ── feature_flags (D1 source of truth; KV is read cache) ────────────────────
+CREATE TABLE IF NOT EXISTS feature_flags (
+  key                  TEXT PRIMARY KEY
+                         CHECK (key GLOB '[a-z][a-z0-9_]*'
+                                AND length(key) >= 3 AND length(key) <= 64),
+  enabled              INTEGER NOT NULL DEFAULT 0,
+  description          TEXT,
+  enabled_for_user_ids TEXT NOT NULL DEFAULT '[]', -- JSON array
+  created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+-- ── notifications (in-app) ──────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS notifications (
+  id           TEXT PRIMARY KEY,
+  user_id      TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  type         TEXT NOT NULL
+                 CHECK (type IN (
+                   'plaid_reauth_required','plaid_sync_failed','plaid_connected',
+                   'unusual_activity','data_export_ready',
+                   'account_deletion_scheduled','account_deletion_cancelled',
+                   'coach_connected','coach_disconnected',
+                   'subscription_payment_failed','subscription_trial_ending','system')),
+  title        TEXT NOT NULL,
+  body         TEXT,
+  action_url   TEXT,
+  metadata     TEXT,
+  read_at      TEXT,
+  dismissed_at TEXT,
+  created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_created
+  ON notifications(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notifications_unread
+  ON notifications(user_id, created_at DESC) WHERE read_at IS NULL;
+
+-- ── data_exports ────────────────────────────────────────────────────────────
+CREATE TABLE IF NOT EXISTS data_exports (
+  id              TEXT PRIMARY KEY,
+  user_id         TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  format          TEXT NOT NULL CHECK (format IN ('json','csv')),
+  status          TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending','processing','completed','failed','dead_letter')),
+  requested_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  started_at      TEXT,
+  completed_at    TEXT,
+  attempts        INTEGER NOT NULL DEFAULT 0,
+  last_error      TEXT,
+  row_counts      TEXT,
+  recipient_email TEXT,
+  file_url        TEXT,
+  file_size_bytes INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_data_exports_user   ON data_exports(user_id, requested_at DESC);
+CREATE INDEX IF NOT EXISTS idx_data_exports_status ON data_exports(status, requested_at);
+
+-- ── transactions_sync_queue ────────────────────────────────────────────────
+-- Bridge table that keeps the existing Plaid webhook flow alive during the
+-- migration window. Phase 5 replaces this with Cloudflare Queues
+-- (compound-plaid-queue) and DROPs the table.
+CREATE TABLE IF NOT EXISTS transactions_sync_queue (
+  id                TEXT PRIMARY KEY,
+  plaid_item_id     TEXT NOT NULL,
+  user_id           TEXT,
+  trigger           TEXT NOT NULL
+                      CHECK (trigger IN ('webhook','reconciliation','manual','initial')),
+  webhook_event_id  TEXT,
+  status            TEXT NOT NULL DEFAULT 'pending'
+                      CHECK (status IN ('pending','processing','completed','failed','dead_letter')),
+  scheduled_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  started_at        TEXT,
+  completed_at      TEXT,
+  attempts          INTEGER NOT NULL DEFAULT 0,
+  last_error        TEXT,
+  cursor_before     TEXT,
+  cursor_after      TEXT,
+  stats             TEXT,
+  created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_tsq_status_scheduled ON transactions_sync_queue(status, scheduled_at);
+CREATE INDEX IF NOT EXISTS idx_tsq_plaid_item       ON transactions_sync_queue(plaid_item_id, status);
+
+-- ── failed_webhooks ────────────────────────────────────────────────────────
+-- Dead-letter holding pen. Phase 5 replaces with Queue retry policy.
+CREATE TABLE IF NOT EXISTS failed_webhooks (
+  id                TEXT PRIMARY KEY,
+  webhook_event_id  TEXT,
+  source            TEXT NOT NULL,
+  payload_hash      TEXT,
+  raw_payload       TEXT NOT NULL,
+  attempts          INTEGER NOT NULL DEFAULT 0,
+  last_error        TEXT,
+  failed_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  admin_notified    INTEGER NOT NULL DEFAULT 0,
+  admin_notified_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_failed_webhooks_notified
+  ON failed_webhooks(admin_notified, failed_at) WHERE admin_notified = 0;

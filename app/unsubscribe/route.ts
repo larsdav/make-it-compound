@@ -18,7 +18,7 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { SITE_NAME } from "@/lib/constants";
 
 const TOKEN_REGEX = /^[a-f0-9]{48}$/i;
@@ -39,25 +39,29 @@ async function handleUnsubscribe(token: string | null, channel: Channel): Promis
     };
   }
 
-  const admin = createAdminClient();
-  const { data: profile } = await admin
-    .from("profiles")
-    .select("id, notification_prefs")
-    .eq("unsubscribe_token", token)
-    .maybeSingle();
+  const env = await getEnvAsync();
+  const profile = await env.DB_CORE
+    .prepare("SELECT id, notification_prefs FROM profiles WHERE unsubscribe_token = ? LIMIT 1")
+    .bind(token)
+    .first<{ id: string; notification_prefs: string }>();
 
-  // We always render the same "you're unsubscribed" confirmation so the
-  // existence of a profile for this token isn't observable.
+  // Always render the same confirmation so existence isn't observable.
   if (profile) {
-    const existingPrefs =
-      profile.notification_prefs && typeof profile.notification_prefs === "object" && !Array.isArray(profile.notification_prefs)
-        ? (profile.notification_prefs as Record<string, boolean>)
-        : {};
-    const nextPrefs: Record<string, boolean> = { ...existingPrefs, [channel]: false };
-    await admin
-      .from("profiles")
-      .update({ notification_prefs: nextPrefs })
-      .eq("id", profile.id);
+    let existingPrefs: Record<string, boolean> = {};
+    try {
+      const parsed = JSON.parse(profile.notification_prefs);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        existingPrefs = parsed as Record<string, boolean>;
+      }
+    } catch { /* leave empty */ }
+    const nextPrefs = JSON.stringify({ ...existingPrefs, [channel]: false });
+    await env.DB_CORE
+      .prepare(
+        "UPDATE profiles SET notification_prefs = ?, " +
+        "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
+      )
+      .bind(nextPrefs, profile.id)
+      .run();
   }
 
   return {

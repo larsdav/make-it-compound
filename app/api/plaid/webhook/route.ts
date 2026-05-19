@@ -26,6 +26,7 @@ import { plaidVerificationKeySchema } from "@/schemas/plaid";
 import { plaidWebhookEnvelopeSchema } from "@/schemas/api";
 import { recordWebhookEvent } from "@/lib/queue/webhook-events";
 import { enqueueSync } from "@/lib/queue/sync-queue";
+import { getEnvAsync } from "@/lib/cf-context";
 
 function getIp(req: NextRequest): string | null {
   return (
@@ -178,14 +179,26 @@ export async function POST(req: NextRequest) {
           webhookCode === "HISTORICAL_UPDATE"      ||
           webhookCode === "DEFAULT_UPDATE"
         ) {
-          await enqueueSync({
-            plaidItemId:     item_id,
-            trigger:         "webhook",
-            webhookEventId:  record.eventId,
+          // Fan out: (1) Cloudflare Queue (new flow, consumer worker drains
+          // it); (2) D1 bridge via enqueueSync (legacy cron-style drain).
+          // Both are idempotent on plaid_item_id+webhook_event_id so a
+          // double-run is safe. Phase 7 drops the bridge.
+          const env = await getEnvAsync();
+          await env.PLAID_QUEUE.send({
+            webhookType,
+            webhookCode,
+            itemId:         item_id,
+            webhookEventId: record.eventId,
+            receivedAt:     new Date().toISOString(),
           }).catch((err) => {
-            // Don't fail the webhook ACK over a queue insert failure — the
-            // reconciliation job will pick the stuck event up.
-            console.error("[plaid/webhook] enqueue failed:", err instanceof Error ? err.message : err);
+            console.error("[plaid/webhook] CF Queue send failed:", err instanceof Error ? err.message : err);
+          });
+          await enqueueSync({
+            plaidItemId:    item_id,
+            trigger:        "webhook",
+            webhookEventId: record.eventId,
+          }).catch((err) => {
+            console.error("[plaid/webhook] D1 bridge enqueue failed:", err instanceof Error ? err.message : err);
           });
         }
         // TRANSACTIONS_REMOVED also arrives via /sync's removed[] payload
@@ -225,41 +238,51 @@ export async function POST(req: NextRequest) {
  * just recorded so the staleness check can find them.
  */
 async function handleItemError(plaidItemId: string, errorCode: string, errorMessage: string): Promise<void> {
-  const { createAdminClient } = await import("@/lib/supabase/admin");
-  const admin = createAdminClient();
+  const { getEnvAsync } = await import("@/lib/cf-context");
+  const env = await getEnvAsync();
   const now = new Date().toISOString();
 
   if (errorCode === "ITEM_LOGIN_REQUIRED") {
-    await admin
-      .from("plaid_items")
-      .update({
-        status:              "needs_reauth",
-        requires_reauth_at:  now,
-        last_error_at:       now,
-        last_error:          errorMessage,
-      })
-      .eq("item_id", plaidItemId);
+    await env.DB_CORE
+      .prepare(
+        `UPDATE plaid_items SET
+           status = 'needs_reauth',
+           requires_reauth_at = ?,
+           last_error_at = ?,
+           last_error = ?,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE item_id = ?`,
+      )
+      .bind(now, now, errorMessage, plaidItemId)
+      .run();
     return;
   }
 
   // Record + leave status alone — sync attempts will retry.
-  await admin
-    .from("plaid_items")
-    .update({ last_error: errorMessage, last_error_at: now })
-    .eq("item_id", plaidItemId);
+  await env.DB_CORE
+    .prepare(
+      `UPDATE plaid_items SET last_error = ?, last_error_at = ?,
+         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE item_id = ?`,
+    )
+    .bind(errorMessage, now, plaidItemId)
+    .run();
 }
 
 async function flagItemNeedsReauth(plaidItemId: string, reason: string): Promise<void> {
-  const { createAdminClient } = await import("@/lib/supabase/admin");
-  const admin = createAdminClient();
+  const { getEnvAsync } = await import("@/lib/cf-context");
+  const env = await getEnvAsync();
   const now = new Date().toISOString();
-  await admin
-    .from("plaid_items")
-    .update({
-      status:              "needs_reauth",
-      requires_reauth_at:  now,
-      last_error_at:       now,
-      last_error:          reason,
-    })
-    .eq("item_id", plaidItemId);
+  await env.DB_CORE
+    .prepare(
+      `UPDATE plaid_items SET
+         status = 'needs_reauth',
+         requires_reauth_at = ?,
+         last_error_at = ?,
+         last_error = ?,
+         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE item_id = ?`,
+    )
+    .bind(now, now, reason, plaidItemId)
+    .run();
 }

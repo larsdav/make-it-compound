@@ -1,10 +1,10 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
-import type { Database } from "@/supabase/types";
+import type { Database } from "@/lib/types/db";
 
 /**
  * Server-side Supabase client for use in Server Components, Server Actions,
- * and Route Handlers. Uses the anon key + RLS — the user's session is read
+ * and Route Handlers. Uses the anon key + RLS â€” the user's session is read
  * from cookies via @supabase/ssr.
  */
 export async function createClient() {

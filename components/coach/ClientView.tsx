@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 
 /**
  * Read-only client view shared by:
@@ -22,37 +22,81 @@ function fmt(cents: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 }
 
+interface AccountRow {
+  id: string;
+  name: string;
+  type: string;
+  subtype: string;
+  current_balance_cents: number;
+}
+interface TxRow {
+  id: string;
+  date: string;
+  name: string;
+  merchant_name: string | null;
+  amount_cents: number;
+  category_id: string | null;
+}
+interface CategoryRow { id: string; name: string }
+
 export default async function ClientView({ customerId, backHref, backLabel, isAdminBypass }: ClientViewProps) {
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
   const now = new Date();
   const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
 
-  const [
-    { data: profile },
-    { data: accounts },
-    { data: recentTx },
-    { data: budgetTotals },
-  ] = await Promise.all([
-    admin.from("profiles").select("full_name, created_at").eq("id", customerId).maybeSingle(),
-    admin.from("accounts").select("id, name, type, subtype, current_balance_cents").eq("user_id", customerId),
-    admin.from("transactions")
-      .select("id, date, name, merchant_name, amount_cents, categories(name)")
-      .eq("user_id", customerId)
-      .order("date", { ascending: false })
-      .limit(20),
-    admin.from("budgets")
-      .select("amount_cents")
-      .eq("user_id", customerId)
-      .eq("month", monthStart),
+  const [profile, accountsRes, txRes, budgetsRes] = await Promise.all([
+    env.DB_CORE
+      .prepare("SELECT full_name, created_at FROM profiles WHERE id = ? LIMIT 1")
+      .bind(customerId)
+      .first<{ full_name: string | null; created_at: string }>(),
+    env.DB_CORE
+      .prepare(
+        `SELECT id, name, type, subtype, current_balance_cents
+         FROM accounts WHERE user_id = ?`,
+      )
+      .bind(customerId)
+      .all<AccountRow>(),
+    env.DB_LEDGER
+      .prepare(
+        `SELECT id, date, name, merchant_name, amount_cents, category_id
+         FROM transactions
+         WHERE user_id = ?
+         ORDER BY date DESC, id DESC
+         LIMIT 20`,
+      )
+      .bind(customerId)
+      .all<TxRow>(),
+    env.DB_CORE
+      .prepare("SELECT amount_cents FROM budgets WHERE user_id = ? AND month = ?")
+      .bind(customerId, monthStart)
+      .all<{ amount_cents: number }>(),
   ]);
 
-  const totalAssets = (accounts ?? [])
+  const accounts = accountsRes.results ?? [];
+  const recentTx = txRes.results ?? [];
+  const budgetTotals = budgetsRes.results ?? [];
+
+  // Cross-DB enrichment: pull category names in one round-trip from compound-core.
+  const categoryIds = Array.from(
+    new Set(recentTx.map((t) => t.category_id).filter((id): id is string => !!id)),
+  );
+  const catMap = new Map<string, string>();
+  if (categoryIds.length > 0) {
+    const placeholders = categoryIds.map(() => "?").join(",");
+    const catRes = await env.DB_CORE
+      .prepare(`SELECT id, name FROM categories WHERE id IN (${placeholders})`)
+      .bind(...categoryIds)
+      .all<CategoryRow>();
+    for (const c of catRes.results ?? []) catMap.set(c.id, c.name);
+  }
+
+  const totalAssets = accounts
     .filter((a) => a.type === "depository" || a.type === "investment")
     .reduce((s, a) => s + a.current_balance_cents, 0);
-  const totalDebt = (accounts ?? [])
+  const totalDebt = accounts
     .filter((a) => a.type === "credit" || a.type === "loan")
     .reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
-  const totalBudgeted = (budgetTotals ?? []).reduce((s, b) => s + b.amount_cents, 0);
+  const totalBudgeted = budgetTotals.reduce((s, b) => s + b.amount_cents, 0);
 
   return (
     <div className="max-w-5xl mx-auto px-6 lg:px-10 py-10">
@@ -94,7 +138,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
       <section className="mb-10">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Accounts</h2>
         <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
-          {(accounts ?? []).length === 0 ? (
+          {accounts.length === 0 ? (
             <p className="px-6 py-8 text-sm text-slate-500 text-center">No accounts connected yet.</p>
           ) : (
             <table className="w-full text-sm">
@@ -102,7 +146,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
                 <tr><th className="text-left px-6 py-3">Name</th><th className="text-left px-6 py-3">Type</th><th className="text-right px-6 py-3">Balance</th></tr>
               </thead>
               <tbody>
-                {(accounts ?? []).map((a) => (
+                {accounts.map((a) => (
                   <tr key={a.id} className="border-t border-stone-100 dark:border-gray-800">
                     <td className="px-6 py-3 text-brand-black dark:text-white">{a.name}</td>
                     <td className="px-6 py-3 text-slate-500">{a.subtype}</td>
@@ -118,7 +162,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
       <section>
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Recent transactions</h2>
         <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
-          {(recentTx ?? []).length === 0 ? (
+          {recentTx.length === 0 ? (
             <p className="px-6 py-8 text-sm text-slate-500 text-center">No transactions yet.</p>
           ) : (
             <table className="w-full text-sm">
@@ -126,13 +170,13 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
                 <tr><th className="text-left px-6 py-3">Date</th><th className="text-left px-6 py-3">Merchant</th><th className="text-left px-6 py-3">Category</th><th className="text-right px-6 py-3">Amount</th></tr>
               </thead>
               <tbody>
-                {(recentTx ?? []).map((t) => {
-                  const cat = Array.isArray(t.categories) ? t.categories[0] : t.categories;
+                {recentTx.map((t) => {
+                  const catName = t.category_id ? catMap.get(t.category_id) ?? null : null;
                   return (
                     <tr key={t.id} className="border-t border-stone-100 dark:border-gray-800">
                       <td className="px-6 py-3 text-slate-500">{t.date}</td>
                       <td className="px-6 py-3 text-brand-black dark:text-white">{t.merchant_name ?? t.name}</td>
-                      <td className="px-6 py-3 text-slate-500">{(cat as { name?: string } | null)?.name ?? "—"}</td>
+                      <td className="px-6 py-3 text-slate-500">{catName ?? "—"}</td>
                       <td className="px-6 py-3 text-right font-medium">{fmt(t.amount_cents)}</td>
                     </tr>
                   );

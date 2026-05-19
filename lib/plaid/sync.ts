@@ -1,31 +1,16 @@
 /**
- * Plaid transaction-sync helpers.
+ * Plaid transaction-sync helpers — D1 edition.
  *
- *   • initialSync(item)         — first time we see this Item: pulls the
- *                                 last 90 days via /transactions/get,
- *                                 upserts, then stores an empty cursor so
- *                                 the next call switches to /transactions/sync.
+ *   • initialSync(item)         — first time we see this Item: /transactions/get
+ *                                 last 90 days, upsert, then "" cursor for /sync.
+ *   • incrementalSync(item)     — /transactions/sync with stored cursor.
+ *   • refreshAccountBalances    — on-demand /accounts/balance/get → update D1.
  *
- *   • incrementalSync(item)     — subsequent runs: /transactions/sync with
- *                                 the stored cursor. Loops until has_more
- *                                 is false (Plaid paginates ~500 tx per
- *                                 call). Persists the next cursor after
- *                                 each batch.
- *
- *   • refreshAccountBalances    — on-demand: hits /accounts/balance/get
- *                                 ONCE for the Item and updates the
- *                                 accounts.balance_updated_at cache.
- *                                 Wired to the manual Refresh button —
- *                                 never called from page renders.
- *
- * All three functions go through `callPlaid()` (retry + timeout + circuit
- * breaker) and return a `SyncStats` with added/modified/removed counts.
- *
- * Error semantics: on a needs_reauth (ITEM_LOGIN_REQUIRED) the helpers
- * also update plaid_items.status='needs_reauth' so the UI can surface
- * a banner without waiting for the next webhook.
+ * plaid_items + accounts live in `compound-core`.
+ * transactions live in `compound-ledger`.
  */
 
+import { getEnvAsync } from "@/lib/cf-context";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   createPlaidClient,
@@ -34,99 +19,97 @@ import {
   type PlaidErrorInfo,
 } from "@/lib/plaid";
 import { decryptPlaidAccessToken } from "@/lib/encryption";
+import { categorizePlaidTransactions } from "@/lib/ai/categorize";
+import { upsertTransactionEmbedding, deleteTransactionEmbeddings } from "@/lib/ai/embeddings";
 import type { SyncStats } from "@/schemas/domain/queue";
 
-// Lazy type from the SDK — we don't import Transaction directly to keep
-// this module thin. The shape we need is small.
 interface PlaidTx {
-  transaction_id:    string;
-  account_id:        string;
-  amount:            number;
+  transaction_id: string;
+  account_id: string;
+  amount: number;
   iso_currency_code: string | null;
-  date:              string;
-  name:              string;
-  merchant_name?:    string | null;
-  pending:           boolean;
-  category_id?:      string | null;
+  date: string;
+  name: string;
+  merchant_name?: string | null;
+  pending: boolean;
+  category_id?: string | null;
+  /** Plaid's own classification — passed to Workers AI as a hint. */
+  personal_finance_category?: { primary?: string | null } | null;
 }
 
 interface PlaidItemRow {
-  id:                     string;
-  user_id:                string;
-  item_id:                string;
-  access_token_encrypted: unknown;
-  cursor:                 string | null;
+  id: string;
+  user_id: string;
+  item_id: string;
+  access_token_encrypted: string;
+  cursor: string | null;
 }
 
 interface PlaidAccountBalance {
   account_id: string;
-  balances: {
-    current:   number | null;
-    available: number | null;
-  };
+  balances: { current: number | null; available: number | null };
 }
 
-/**
- * Look up a Plaid item by its Plaid item_id and return the access token
- * decrypted + the stored cursor.
- */
-async function loadItem(plaidItemId: string): Promise<{
-  item:         PlaidItemRow;
-  accessToken:  string;
-} | null> {
-  const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("plaid_items")
-    .select("id, user_id, item_id, access_token_encrypted, cursor")
-    .eq("item_id", plaidItemId)
-    .maybeSingle();
-  if (error || !data) return null;
+async function loadItem(plaidItemId: string): Promise<{ item: PlaidItemRow; accessToken: string } | null> {
+  const env = await getEnvAsync();
+  const data = await env.DB_CORE
+    .prepare(
+      `SELECT id, user_id, item_id, access_token_encrypted, cursor
+       FROM plaid_items WHERE item_id = ? LIMIT 1`,
+    )
+    .bind(plaidItemId)
+    .first<PlaidItemRow>();
+  if (!data) return null;
 
+  // The legacy code stored access_token_encrypted as a hex-encoded UTF-8
+  // string. Preserve that path so existing rows round-trip.
   const accessToken = decryptPlaidAccessToken(
-    Buffer.from(data.access_token_encrypted as unknown as string, "hex").toString("utf8")
+    Buffer.from(data.access_token_encrypted, "hex").toString("utf8"),
   );
-  return { item: data as PlaidItemRow, accessToken };
+  return { item: data, accessToken };
 }
 
-/**
- * Mark a Plaid item as needs_reauth after we encounter an ITEM_LOGIN_REQUIRED.
- * Idempotent.
- */
 async function markNeedsReauth(plaidItemId: string, errorMessage: string): Promise<void> {
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
   const now = new Date().toISOString();
-  const { data: item } = await admin
-    .from("plaid_items")
-    .update({
-      status:              "needs_reauth",
-      requires_reauth_at:  now,
-      last_error_at:       now,
-      last_error:          errorMessage,
-    })
-    .eq("item_id", plaidItemId)
-    .select("id, user_id, institution_name")
-    .maybeSingle();
+  await env.DB_CORE
+    .prepare(
+      `UPDATE plaid_items SET
+         status             = 'needs_reauth',
+         requires_reauth_at = ?,
+         last_error_at      = ?,
+         last_error         = ?,
+         updated_at         = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE item_id = ?`,
+    )
+    .bind(now, now, errorMessage, plaidItemId)
+    .run();
 
-  // Surface to the user immediately — in-app notification + email.
-  // Both go through their respective best-effort wrappers so a Resend
-  // outage or an RLS hiccup doesn't break the sync path.
+  const item = await env.DB_CORE
+    .prepare(
+      "SELECT id, user_id, institution_name FROM plaid_items WHERE item_id = ? LIMIT 1",
+    )
+    .bind(plaidItemId)
+    .first<{ id: string; user_id: string; institution_name: string | null }>();
+
   if (item?.user_id) {
     const { notify } = await import("@/lib/notifications");
     const institution = item.institution_name ?? "your bank";
     void notify({
-      userId:    item.user_id,
-      type:      "plaid_reauth_required",
-      title:     `${institution} needs a quick reconnect`,
-      body:      "Your bank revoked access — reconnect to resume syncing transactions.",
+      userId: item.user_id,
+      type: "plaid_reauth_required",
+      title: `${institution} needs a quick reconnect`,
+      body: "Your bank revoked access — reconnect to resume syncing transactions.",
       actionUrl: "/app/accounts",
-      metadata:  { plaid_item_row_id: item.id, plaid_item_id: plaidItemId },
+      metadata: { plaid_item_row_id: item.id, plaid_item_id: plaidItemId },
     });
 
+    const admin = createAdminClient();
     const { data: { user } } = await admin.auth.admin.getUserById(item.user_id);
     if (user?.email) {
       const { sendBankReauthRequiredEmail } = await import("@/lib/email");
       void sendBankReauthRequiredEmail({
-        email:           user.email,
+        email: user.email,
         institutionName: institution,
       }).catch((e) =>
         console.error("[plaid/sync] reauth email failed:", e instanceof Error ? e.message : e),
@@ -135,86 +118,139 @@ async function markNeedsReauth(plaidItemId: string, errorMessage: string): Promi
   }
 }
 
-/**
- * Upsert a batch of Plaid transactions into our `transactions` table.
- * Maps Plaid's per-Item account_id → our accounts.plaid_account_id row,
- * skipping any tx whose account isn't found (shouldn't happen in steady
- * state, but defensively logged).
- */
 async function upsertTransactions(userId: string, txs: PlaidTx[]): Promise<number> {
   if (txs.length === 0) return 0;
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
 
-  // Map account_id (Plaid's) → our accounts.id
+  // Map Plaid's per-Item account_id → our accounts.id (compound-core).
   const plaidAccountIds = Array.from(new Set(txs.map((t) => t.account_id)));
-  const { data: accounts } = await admin
-    .from("accounts")
-    .select("id, plaid_account_id")
-    .eq("user_id", userId)
-    .in("plaid_account_id", plaidAccountIds);
-  const accountMap = new Map((accounts ?? []).map((a) => [a.plaid_account_id, a.id]));
+  const ph = plaidAccountIds.map(() => "?").join(",");
+  const accountsRes = await env.DB_CORE
+    .prepare(
+      `SELECT id, plaid_account_id FROM accounts
+       WHERE user_id = ? AND plaid_account_id IN (${ph})`,
+    )
+    .bind(userId, ...plaidAccountIds)
+    .all<{ id: string; plaid_account_id: string }>();
+  const accountMap = new Map((accountsRes.results ?? []).map((a) => [a.plaid_account_id, a.id]));
 
-  const rows = txs
-    .filter((t) => accountMap.has(t.account_id))
-    .map((t) => ({
-      user_id:              userId,
-      account_id:           accountMap.get(t.account_id)!,
-      // Plaid `amount` convention: positive = debit (money out). We store
-      // expenses as positive cents and income as negative cents — same as
-      // Plaid. Convert dollars to cents, rounding to handle floating point.
-      amount_cents:         Math.round(t.amount * 100),
-      date:                 t.date,
-      name:                 t.name,
-      merchant_name:        t.merchant_name ?? null,
-      pending:              t.pending,
+  const usable = txs.filter((t) => accountMap.has(t.account_id));
+  if (usable.length === 0) return 0;
+
+  // ── AI categorization (Workers AI) ─────────────────────────────────────────
+  // Fail-soft: on any error we write the rows anyway with category='Other'.
+  const categorized = await categorizePlaidTransactions(
+    usable.map((t) => ({
       plaid_transaction_id: t.transaction_id,
-      is_manual:            false,
-    }));
+      merchant_name: t.merchant_name ?? t.name,
+      amount: t.amount,
+      plaid_category_hint: t.personal_finance_category?.primary ?? undefined,
+    })),
+    env,
+  ).catch(() => new Map());
 
-  if (rows.length === 0) return 0;
+  // Generate stable D1 row ids up-front so the embedding upsert (after the
+  // batch) can reference the same id Vectorize stores.
+  const rowIds = usable.map(() => crypto.randomUUID());
 
-  // Conflict on (plaid_transaction_id, date) — matches the partial unique
-  // index from migration 0023. Updates merchant_name / pending which Plaid
-  // may revise after the initial post.
-  const { error } = await admin
-    .from("transactions")
-    .upsert(rows, { onConflict: "plaid_transaction_id" });
+  await env.DB_LEDGER.batch(
+    usable.map((t, i) => {
+      const cat = categorized.get(t.transaction_id);
+      return env.DB_LEDGER
+        .prepare(
+          `INSERT INTO transactions
+             (id, user_id, account_id, amount_cents, date, name, merchant_name,
+              merchant_name_normalized, category, ai_confidence,
+              pending, plaid_transaction_id, is_manual)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+           ON CONFLICT(plaid_transaction_id) DO UPDATE SET
+             account_id               = excluded.account_id,
+             amount_cents             = excluded.amount_cents,
+             date                     = excluded.date,
+             name                     = excluded.name,
+             merchant_name            = excluded.merchant_name,
+             merchant_name_normalized = excluded.merchant_name_normalized,
+             category                 = excluded.category,
+             ai_confidence            = excluded.ai_confidence,
+             pending                  = excluded.pending,
+             updated_at               = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+        )
+        .bind(
+          rowIds[i]!,
+          userId,
+          accountMap.get(t.account_id)!,
+          Math.round(t.amount * 100),
+          t.date,
+          t.name,
+          t.merchant_name ?? null,
+          cat?.merchantName ?? t.merchant_name ?? t.name,
+          cat?.category ?? "Other",
+          cat?.confidence ?? "low",
+          t.pending ? 1 : 0,
+          t.transaction_id,
+        );
+    }),
+  );
 
-  if (error) {
-    // Soft-fail: log and continue. The job-level retry handles permanent
-    // failures via the dead-letter pipeline.
-    console.error("[plaid/sync] upsert failed:", error.message);
-    return 0;
+  // ── Vectorize embedding upsert (async, non-blocking) ─────────────────────
+  // The sync return value doesn't depend on embeddings landing; a Vectorize
+  // outage must never delay a Plaid sync. Errors logged and dropped.
+  for (let i = 0; i < usable.length; i++) {
+    const t = usable[i]!;
+    const cat = categorized.get(t.transaction_id);
+    void upsertTransactionEmbedding(
+      {
+        transactionId: rowIds[i]!,
+        userId,
+        merchant: cat?.merchantName ?? t.merchant_name ?? t.name,
+        category: cat?.category ?? "Other",
+        amount: t.amount,
+        date: t.date,
+      },
+      env,
+    ).catch((err) =>
+      console.error("[plaid/sync] vectorize upsert failed:", err instanceof Error ? err.message : err),
+    );
   }
-  return rows.length;
+
+  return usable.length;
 }
 
 async function deleteTransactions(userId: string, plaidTxIds: string[]): Promise<number> {
   if (plaidTxIds.length === 0) return 0;
-  const admin = createAdminClient();
-  const { error, count } = await admin
-    .from("transactions")
-    .delete({ count: "exact" })
-    .eq("user_id", userId)
-    .in("plaid_transaction_id", plaidTxIds);
-  if (error) {
-    console.error("[plaid/sync] delete failed:", error.message);
-    return 0;
+  const env = await getEnvAsync();
+  const ph = plaidTxIds.map(() => "?").join(",");
+
+  // Grab our internal ids first so we can also delete the matching
+  // Vectorize embeddings (vector ids are transactions.id, not plaid_id).
+  const { results } = await env.DB_LEDGER
+    .prepare(
+      `SELECT id FROM transactions
+       WHERE user_id = ? AND plaid_transaction_id IN (${ph})`,
+    )
+    .bind(userId, ...plaidTxIds)
+    .all<{ id: string }>();
+  const internalIds = (results ?? []).map((r) => r.id);
+
+  const res = await env.DB_LEDGER
+    .prepare(
+      `DELETE FROM transactions
+       WHERE user_id = ? AND plaid_transaction_id IN (${ph})`,
+    )
+    .bind(userId, ...plaidTxIds)
+    .run();
+
+  if (internalIds.length > 0) {
+    void deleteTransactionEmbeddings(internalIds, env).catch((err) =>
+      console.error("[plaid/sync] vectorize delete failed:", err instanceof Error ? err.message : err),
+    );
   }
-  return count ?? 0;
+
+  return res.meta?.changes ?? 0;
 }
 
 // ── initialSync ──────────────────────────────────────────────────────────────
 
-/**
- * First-time sync for a freshly-linked Item.
- *
- * Pulls the last 90 days via /transactions/get. We use /transactions/get
- * here (not /transactions/sync) because /sync's initial call would need to
- * page through ALL history Plaid has, which is wasted bandwidth — 90 days
- * is enough to bootstrap the UI. After this call, we set the cursor to ""
- * (empty) so the next sync starts the /sync incremental stream from "now".
- */
 export async function initialSync(plaidItemId: string): Promise<SyncStats> {
   const loaded = await loadItem(plaidItemId);
   if (!loaded) throw new Error(`Plaid item not found: ${plaidItemId}`);
@@ -230,14 +266,13 @@ export async function initialSync(plaidItemId: string): Promise<SyncStats> {
   const PAGE = 500;
 
   try {
-    // Page through /transactions/get until we've pulled everything in window.
     while (true) {
       const { data } = await callPlaid(() =>
         plaid.transactionsGet({
           access_token: accessToken,
-          start_date:   start.toISOString().split("T")[0]!,
-          end_date:     today.toISOString().split("T")[0]!,
-          options:      { count: PAGE, offset },
+          start_date: start.toISOString().split("T")[0]!,
+          end_date: today.toISOString().split("T")[0]!,
+          options: { count: PAGE, offset },
         })
       );
 
@@ -248,18 +283,20 @@ export async function initialSync(plaidItemId: string): Promise<SyncStats> {
       if (offset >= data.total_transactions || txs.length === 0) break;
     }
 
-    // Hand off to /sync from here on. Empty-string cursor means "start now".
-    const admin = createAdminClient();
-    await admin
-      .from("plaid_items")
-      .update({
-        cursor:         "",
-        status:         "active",
-        last_synced_at: new Date().toISOString(),
-        last_error:     null,
-        last_error_at:  null,
-      })
-      .eq("item_id", plaidItemId);
+    const env = await getEnvAsync();
+    await env.DB_CORE
+      .prepare(
+        `UPDATE plaid_items SET
+           cursor         = '',
+           status         = 'active',
+           last_synced_at = ?,
+           last_error     = NULL,
+           last_error_at  = NULL,
+           updated_at     = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE item_id = ?`,
+      )
+      .bind(new Date().toISOString(), plaidItemId)
+      .run();
 
     return stats;
   } catch (err) {
@@ -271,21 +308,12 @@ export async function initialSync(plaidItemId: string): Promise<SyncStats> {
 
 // ── incrementalSync ──────────────────────────────────────────────────────────
 
-/**
- * Pull every change since the stored cursor via /transactions/sync.
- *
- * Plaid pages /sync at ~500 tx/call; we loop while has_more is true.
- * The cursor is persisted ONLY after a full successful page so we never
- * skip transactions on partial failure (the next sync re-pulls from the
- * last-good cursor).
- */
 export async function incrementalSync(plaidItemId: string): Promise<SyncStats> {
   const loaded = await loadItem(plaidItemId);
   if (!loaded) throw new Error(`Plaid item not found: ${plaidItemId}`);
   const { item, accessToken } = loaded;
 
   if (item.cursor === null) {
-    // No cursor yet — divert to initial sync.
     return initialSync(plaidItemId);
   }
 
@@ -296,10 +324,7 @@ export async function incrementalSync(plaidItemId: string): Promise<SyncStats> {
   try {
     while (true) {
       const { data } = await callPlaid(() =>
-        plaid.transactionsSync({
-          access_token: accessToken,
-          cursor,
-        })
+        plaid.transactionsSync({ access_token: accessToken, cursor })
       );
 
       stats.added    += await upsertTransactions(item.user_id, data.added    as unknown as PlaidTx[]);
@@ -308,18 +333,20 @@ export async function incrementalSync(plaidItemId: string): Promise<SyncStats> {
 
       cursor = data.next_cursor;
 
-      // Persist cursor after every page so a mid-sync crash resumes correctly.
-      const admin = createAdminClient();
-      await admin
-        .from("plaid_items")
-        .update({
-          cursor,
-          status:         "active",
-          last_synced_at: new Date().toISOString(),
-          last_error:     null,
-          last_error_at:  null,
-        })
-        .eq("item_id", plaidItemId);
+      const env = await getEnvAsync();
+      await env.DB_CORE
+        .prepare(
+          `UPDATE plaid_items SET
+             cursor         = ?,
+             status         = 'active',
+             last_synced_at = ?,
+             last_error     = NULL,
+             last_error_at  = NULL,
+             updated_at     = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE item_id = ?`,
+        )
+        .bind(cursor, new Date().toISOString(), plaidItemId)
+        .run();
 
       if (!data.has_more) break;
     }
@@ -334,13 +361,6 @@ export async function incrementalSync(plaidItemId: string): Promise<SyncStats> {
 
 // ── refreshAccountBalances ───────────────────────────────────────────────────
 
-/**
- * On-demand balance refresh for ALL accounts on an Item.
- *
- * Only ever called from the user-clicked Refresh button. Page renders
- * read the cached balance from accounts.current_balance_cents — never
- * this function.
- */
 export async function refreshAccountBalances(plaidItemId: string): Promise<{
   accountsUpdated: number;
 }> {
@@ -354,24 +374,32 @@ export async function refreshAccountBalances(plaidItemId: string): Promise<{
       plaid.accountsBalanceGet({ access_token: accessToken })
     );
 
-    const admin = createAdminClient();
+    const env = await getEnvAsync();
     const now = new Date().toISOString();
     const balances = data.accounts as unknown as PlaidAccountBalance[];
 
     let updated = 0;
     for (const b of balances) {
-      const current   = b.balances.current   ?? 0;
+      const current = b.balances.current ?? 0;
       const available = b.balances.available ?? null;
-      const { error, count } = await admin
-        .from("accounts")
-        .update({
-          current_balance_cents:    Math.round(current * 100),
-          available_balance_cents:  available === null ? null : Math.round(available * 100),
-          balance_updated_at:       now,
-        }, { count: "exact" })
-        .eq("user_id", item.user_id)
-        .eq("plaid_account_id", b.account_id);
-      if (!error) updated += count ?? 0;
+      const res = await env.DB_CORE
+        .prepare(
+          `UPDATE accounts SET
+             current_balance_cents   = ?,
+             available_balance_cents = ?,
+             balance_updated_at      = ?,
+             updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE user_id = ? AND plaid_account_id = ?`,
+        )
+        .bind(
+          Math.round(current * 100),
+          available === null ? null : Math.round(available * 100),
+          now,
+          item.user_id,
+          b.account_id,
+        )
+        .run();
+      updated += res.meta?.changes ?? 0;
     }
 
     return { accountsUpdated: updated };
@@ -390,14 +418,15 @@ async function recordItemError(plaidItemId: string, info: PlaidErrorInfo): Promi
     return;
   }
 
-  // Transient / institution_down / rate_limited / unknown — just stamp the
-  // error so the staleness check can find Items broken too long.
-  const admin = createAdminClient();
-  await admin
-    .from("plaid_items")
-    .update({
-      last_error:    info.userMessage,
-      last_error_at: new Date().toISOString(),
-    })
-    .eq("item_id", plaidItemId);
+  const env = await getEnvAsync();
+  await env.DB_CORE
+    .prepare(
+      `UPDATE plaid_items SET
+         last_error    = ?,
+         last_error_at = ?,
+         updated_at    = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE item_id = ?`,
+    )
+    .bind(info.userMessage, new Date().toISOString(), plaidItemId)
+    .run();
 }

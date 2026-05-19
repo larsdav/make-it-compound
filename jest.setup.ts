@@ -4,6 +4,15 @@ import { TextEncoder as NodeTextEncoder, TextDecoder as NodeTextDecoder } from "
 
 fetchMock.enableMocks();
 
+// Global mock for @opennextjs/cloudflare — it ships as ESM and jest's CJS
+// runtime can't import it. Every test that pulls a lib using getEnvAsync
+// would otherwise fail at module load. Individual tests can override via
+// jest.mock("@/lib/cf-context", ...) for a more specific env.
+jest.mock("@opennextjs/cloudflare", () => ({
+  getCloudflareContext: () => ({ env: {} }),
+  initOpenNextCloudflareForDev: () => undefined,
+}));
+
 // jsdom doesn't provide TextEncoder/TextDecoder. Several of our libs (Plaid
 // webhook hashing, data export serialisation) need them at module load time.
 if (typeof globalThis.TextEncoder === "undefined") {

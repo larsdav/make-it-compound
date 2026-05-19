@@ -16,6 +16,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { validateBody } from "@/lib/validate";
 import { connectCoachInputSchema } from "@/schemas/domain/coach";
 import { rateLimit } from "@/lib/rate-limit";
@@ -44,15 +45,18 @@ export async function POST(req: NextRequest) {
   if (!parsed.ok) return parsed.response;
   const { code } = parsed.data;
 
+  const env = await getEnvAsync();
   const admin = createAdminClient();
 
-  // Resolve code → coach. Service role bypasses RLS for the lookup.
-  const { data: coach } = await admin
-    .from("profiles")
-    .select("id, full_name, role")
-    .eq("coach_connection_code", code)
-    .in("role", ["coach", "admin"])
-    .maybeSingle();
+  // Resolve code → coach.
+  const coach = await env.DB_CORE
+    .prepare(
+      `SELECT id, full_name, role FROM profiles
+       WHERE coach_connection_code = ? AND role IN ('coach','admin')
+       LIMIT 1`,
+    )
+    .bind(code)
+    .first<{ id: string; full_name: string | null; role: string }>();
 
   if (!coach) {
     // Rate-limit failed lookups by IP.
@@ -78,12 +82,12 @@ export async function POST(req: NextRequest) {
   }
 
   // Refuse if there's already an active connection (for this customer).
-  const { data: existing } = await admin
-    .from("coach_connections")
-    .select("id")
-    .eq("customer_id", user.id)
-    .eq("status", "active")
-    .maybeSingle();
+  const existing = await env.DB_CORE
+    .prepare(
+      "SELECT id FROM coach_connections WHERE customer_id = ? AND status = 'active' LIMIT 1",
+    )
+    .bind(user.id)
+    .first<{ id: string }>();
   if (existing) {
     return NextResponse.json(
       { error: "You already have a coach connected. Disconnect them first." },
@@ -91,21 +95,21 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const { data: inserted, error: insertErr } = await admin
-    .from("coach_connections")
-    .insert({
-      customer_id:  user.id,
-      coach_id:     coach.id,
-      status:       "active",
-      invited_at:   new Date().toISOString(),
-      accepted_at:  new Date().toISOString(),
-    })
-    .select("id")
-    .single();
-
-  if (insertErr) {
+  const connectionId = crypto.randomUUID();
+  const now = new Date().toISOString();
+  try {
+    await env.DB_CORE
+      .prepare(
+        `INSERT INTO coach_connections
+           (id, customer_id, coach_id, status, invited_at, accepted_at)
+         VALUES (?, ?, ?, 'active', ?, ?)`,
+      )
+      .bind(connectionId, user.id, coach.id, now, now)
+      .run();
+  } catch {
     return NextResponse.json({ error: "Could not connect. Please try again." }, { status: 500 });
   }
+  const inserted = { id: connectionId };
 
   void auditAction({
     userId:       user.id,
@@ -117,8 +121,10 @@ export async function POST(req: NextRequest) {
   });
 
   // Customer + coach name/email lookup for notifications.
-  const { data: customerProfile } = await admin
-    .from("profiles").select("full_name").eq("id", user.id).maybeSingle();
+  const customerProfile = await env.DB_CORE
+    .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ full_name: string | null }>();
 
   const [{ data: coachUser }] = await Promise.all([
     admin.auth.admin.getUserById(coach.id),

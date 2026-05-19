@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { rateLimit } from "@/lib/rate-limit";
 import { detectFailedLoginBurst } from "@/lib/anomaly";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
@@ -78,21 +79,20 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
     return { error: "Too many requests. Please wait a few minutes and try again." };
   }
 
-  // Check against the admin client (bypasses RLS) so this can't be probed
-  // from the browser. Allow the request only if the email belongs to:
-  //   1. An existing auth user, OR
-  //   2. A pending invite that hasn't expired and hasn't been redeemed
+  // Existing-user check stays on Supabase auth (we still own that surface).
+  // Invite lookup moves to D1.
   const admin = createAdminClient();
+  const env = await getEnvAsync();
 
-  const [{ data: authUsers }, { data: invite }] = await Promise.all([
+  const [{ data: authUsers }, invite] = await Promise.all([
     admin.auth.admin.listUsers({ perPage: 1000 }),
-    admin
-      .from("invites")
-      .select("id, expires_at, redeemed_at")
-      .eq("email", email.toLowerCase())
-      .is("redeemed_at", null)
-      .gt("expires_at", new Date().toISOString())
-      .maybeSingle(),
+    env.DB_CORE
+      .prepare(
+        "SELECT id FROM invites " +
+        "WHERE email = ? AND redeemed_at IS NULL AND expires_at > ? LIMIT 1",
+      )
+      .bind(email.toLowerCase(), new Date().toISOString())
+      .first<{ id: string }>(),
   ]);
 
   const existingUser = authUsers?.users.some(

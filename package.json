@@ -14,7 +14,9 @@
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
     "upload": "opennextjs-cloudflare build && opennextjs-cloudflare upload",
     "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
-    "analyze": "cross-env ANALYZE=true next build --webpack"
+    "analyze": "cross-env ANALYZE=true next build --webpack",
+    "consumer:dev": "wrangler dev --config wrangler.consumer.jsonc",
+    "consumer:deploy": "wrangler deploy --config wrangler.consumer.jsonc"
   },
   "dependencies": {
     "@marsidev/react-turnstile": "^1.5.2",
@@ -45,6 +47,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260519.1",
     "@next/bundle-analyzer": "^15.5.18",
     "@sanity/vision": "^5.25.1",
     "@tailwindcss/postcss": "^4",

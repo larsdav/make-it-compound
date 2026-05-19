@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { randomBytes } from "node:crypto";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { SITE_URL, INVITE_TTL_DAYS } from "@/lib/constants";
 import { sendInviteEmail } from "@/lib/email";
 import { validateBody } from "@/lib/validate";
@@ -18,8 +18,11 @@ export async function POST(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
 
-  const { data: profile } = await supabase
-    .from("profiles").select("role").eq("id", user.id).single();
+  const env = await getEnvAsync();
+  const profile = await env.DB_CORE
+    .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ role: string }>();
   if (profile?.role !== "admin")
     return NextResponse.json({ error: "Not authorized" }, { status: 403 });
 
@@ -27,16 +30,20 @@ export async function POST(request: NextRequest) {
   if (!parsed.ok) return parsed.response;
   const { id } = parsed.data;
 
-  const admin = createAdminClient();
-
-  // Fetch the invite — must exist and be un-redeemed
-  const { data: invite, error: fetchError } = await admin
-    .from("invites")
-    .select("id, email, first_name, last_name, redeemed_at")
-    .eq("id", id)
-    .single();
-
-  if (fetchError || !invite)
+  const invite = await env.DB_CORE
+    .prepare(
+      "SELECT id, email, first_name, last_name, redeemed_at " +
+      "FROM invites WHERE id = ? LIMIT 1",
+    )
+    .bind(id)
+    .first<{
+      id: string;
+      email: string;
+      first_name: string | null;
+      last_name: string | null;
+      redeemed_at: string | null;
+    }>();
+  if (!invite)
     return NextResponse.json({ error: "Invite not found" }, { status: 404 });
   if (invite.redeemed_at)
     return NextResponse.json({ error: "Invite already redeemed" }, { status: 409 });
@@ -44,19 +51,24 @@ export async function POST(request: NextRequest) {
   const token = randomBytes(32).toString("base64url");
   const expiresAt = new Date(Date.now() + INVITE_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
 
-  const { error: updateError } = await admin
-    .from("invites")
-    .update({ token, expires_at: expiresAt })
-    .eq("id", id);
+  const updateRes = await env.DB_CORE
+    .prepare("UPDATE invites SET token = ?, expires_at = ? WHERE id = ?")
+    .bind(token, expiresAt, id)
+    .run();
+  if (!updateRes.success)
+    return NextResponse.json({ error: "update failed" }, { status: 500 });
 
-  if (updateError)
-    return NextResponse.json({ error: updateError.message }, { status: 500 });
-
-  await admin.from("audit_log").insert({
-    user_id: user.id,
-    action: "invite_resent",
-    metadata: { email: invite.email, invite_id: id },
-  });
+  await env.DB_AUDIT
+    .prepare(
+      `INSERT INTO audit_log (id, user_id, action, metadata)
+       VALUES (?, ?, 'invite_resent', ?)`,
+    )
+    .bind(
+      crypto.randomUUID(),
+      user.id,
+      JSON.stringify({ email: invite.email, invite_id: id }),
+    )
+    .run();
 
   const inviteUrl = `${SITE_URL}/auth/accept-invite/${token}`;
 

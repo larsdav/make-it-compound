@@ -17,7 +17,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { getStripe } from "@/lib/stripe";
 import { validateBody } from "@/lib/validate";
 
@@ -49,12 +49,11 @@ export async function POST(req: NextRequest) {
   }
 
   // Reuse the Stripe customer if we already created one for this user.
-  const admin = createAdminClient();
-  const { data: existingSub } = await admin
-    .from("subscriptions")
-    .select("stripe_customer_id")
-    .eq("user_id", user.id)
-    .maybeSingle();
+  const env = await getEnvAsync();
+  const existingSub = await env.DB_CORE
+    .prepare("SELECT stripe_customer_id FROM subscriptions WHERE user_id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ stripe_customer_id: string | null }>();
 
   let stripe: ReturnType<typeof getStripe>;
   try {

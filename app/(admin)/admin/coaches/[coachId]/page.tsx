@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { listConnectedCustomers } from "@/lib/coach/access";
 import { COACH_PLAN_DISPLAY } from "@/lib/coach/billing";
+import type { CoachSubscriptionPlan, SubscriptionStatus, CoachApplicationStatus } from "@/lib/types/db";
 
 export const metadata: Metadata = {
   title: "Admin · Coach detail",
@@ -35,36 +37,95 @@ export default async function AdminCoachDetailPage({
   params: Promise<{ coachId: string }>;
 }) {
   const { coachId } = await params;
+  const env = await getEnvAsync();
   const admin = createAdminClient();
 
   const [
-    { data: profile },
-    { data: coachProfile },
-    { data: subscription },
+    profile,
+    rawCoachProfile,
+    subscription,
     customers,
-    { count: sessionNoteCount },
-    { data: invitations },
+    sessionNoteCountRow,
+    invitationRows,
     { data: authUserRes },
   ] = await Promise.all([
-    admin.from("profiles")
-      .select("id, full_name, role, coach_connection_code, last_active_at, created_at")
-      .eq("id", coachId)
-      .maybeSingle(),
-    admin.from("coach_profiles")
-      .select("display_name, bio, specialties, website, application_status, is_accepting_clients, client_limit, approved_at, rejected_at, rejection_reason")
-      .eq("id", coachId)
-      .maybeSingle(),
-    admin.from("coach_subscriptions")
-      .select("plan, status, client_limit, current_period_ends_at, covers_client_subscriptions, created_at")
-      .eq("coach_id", coachId)
-      .maybeSingle(),
+    env.DB_CORE
+      .prepare(
+        `SELECT id, full_name, role, coach_connection_code, last_active_at, created_at
+         FROM profiles WHERE id = ? LIMIT 1`,
+      )
+      .bind(coachId)
+      .first<{
+        id: string;
+        full_name: string | null;
+        role: string;
+        coach_connection_code: string | null;
+        last_active_at: string | null;
+        created_at: string;
+      }>(),
+    env.DB_CORE
+      .prepare(
+        `SELECT display_name, bio, specialties, website, application_status,
+                is_accepting_clients, client_limit, approved_at,
+                rejected_at, rejection_reason
+         FROM coach_profiles WHERE id = ? LIMIT 1`,
+      )
+      .bind(coachId)
+      .first<{
+        display_name: string;
+        bio: string | null;
+        specialties: string;
+        website: string | null;
+        application_status: CoachApplicationStatus;
+        is_accepting_clients: number;
+        client_limit: number;
+        approved_at: string | null;
+        rejected_at: string | null;
+        rejection_reason: string | null;
+      }>(),
+    env.DB_CORE
+      .prepare(
+        `SELECT plan, status, client_limit, current_period_ends_at,
+                covers_client_subscriptions, created_at
+         FROM coach_subscriptions WHERE coach_id = ? LIMIT 1`,
+      )
+      .bind(coachId)
+      .first<{
+        plan: CoachSubscriptionPlan;
+        status: SubscriptionStatus;
+        client_limit: number;
+        current_period_ends_at: string | null;
+        covers_client_subscriptions: number;
+        created_at: string;
+      }>(),
     listConnectedCustomers(coachId),
-    admin.from("session_notes").select("id", { count: "exact", head: true }).eq("coach_id", coachId),
-    admin.from("client_invitations")
-      .select("status")
-      .eq("coach_id", coachId),
+    env.DB_SESSIONS
+      .prepare("SELECT COUNT(*) AS n FROM session_notes WHERE coach_id = ?")
+      .bind(coachId)
+      .first<{ n: number }>(),
+    env.DB_SESSIONS
+      .prepare("SELECT status FROM client_invitations WHERE coach_id = ?")
+      .bind(coachId)
+      .all<{ status: string }>(),
     admin.auth.admin.getUserById(coachId),
   ]);
+
+  const coachProfile = rawCoachProfile && {
+    display_name: rawCoachProfile.display_name,
+    bio: rawCoachProfile.bio,
+    specialties: ((): string[] => {
+      try { return JSON.parse(rawCoachProfile.specialties) as string[]; } catch { return []; }
+    })(),
+    website: rawCoachProfile.website,
+    application_status: rawCoachProfile.application_status,
+    is_accepting_clients: rawCoachProfile.is_accepting_clients === 1,
+    client_limit: rawCoachProfile.client_limit,
+    approved_at: rawCoachProfile.approved_at,
+    rejected_at: rawCoachProfile.rejected_at,
+    rejection_reason: rawCoachProfile.rejection_reason,
+  };
+  const sessionNoteCount = sessionNoteCountRow?.n ?? 0;
+  const invitations = invitationRows.results ?? [];
 
   if (!profile || (profile.role !== "coach" && profile.role !== "admin")) {
     notFound();
@@ -80,7 +141,7 @@ export default async function AdminCoachDetailPage({
   const utilisationPct = effectiveLimit > 0 ? (customers.length / effectiveLimit) : 0;
 
   // Invitation breakdown
-  const inviteStatus = (invitations ?? []).reduce<Record<string, number>>((acc, row) => {
+  const inviteStatus = invitations.reduce<Record<string, number>>((acc, row) => {
     acc[row.status] = (acc[row.status] ?? 0) + 1;
     return acc;
   }, {});
@@ -122,8 +183,8 @@ export default async function AdminCoachDetailPage({
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10">
         <Stat label="Active clients" value={`${customers.length} / ${effectiveLimit}`} sub={`${Math.round(utilisationPct * 100)}% of limit`} />
         <Stat label="Subscription"   value={subscription?.plan ? COACH_PLAN_DISPLAY[subscription.plan].name : "—"} sub={subscription?.status ?? "no plan"} />
-        <Stat label="Session notes"  value={String(sessionNoteCount ?? 0)} sub="content hidden — privacy" />
-        <Stat label="Invitations"     value={String((invitations ?? []).length)} sub={`${inviteStatus.pending ?? 0} pending`} />
+        <Stat label="Session notes"  value={String(sessionNoteCount)} sub="content hidden — privacy" />
+        <Stat label="Invitations"     value={String(invitations.length)} sub={`${inviteStatus.pending ?? 0} pending`} />
       </div>
 
       {coachProfile?.application_status === "rejected" && coachProfile.rejection_reason && (

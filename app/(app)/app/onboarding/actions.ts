@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { toUserMessage } from "@/lib/errors";
 import { validateInput } from "@/lib/validate";
@@ -22,7 +23,8 @@ async function requireUser() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/auth/sign-in");
-  return { supabase, user };
+  const env = await getEnvAsync();
+  return { supabase, user, db: env.DB_CORE };
 }
 
 /**
@@ -33,26 +35,30 @@ export async function setOnboardingStep(input: { step: number }) {
   const parsed = validateInput(input, setOnboardingStepSchema);
   if (!parsed.ok) return { error: parsed.error };
 
-  const { supabase, user } = await requireUser();
+  const { user, db } = await requireUser();
   const { step } = parsed.data;
 
-  const { data: existing } = await supabase
-    .from("profiles")
-    .select("onboarding_step, onboarding_completed_at")
-    .eq("id", user.id)
-    .single();
+  const existing = await db
+    .prepare("SELECT onboarding_step, onboarding_completed_at FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ onboarding_step: number; onboarding_completed_at: string | null }>();
 
   // Skip the write if already at this step AND not retreating from completed.
   if (existing?.onboarding_step === step && !existing.onboarding_completed_at) {
     return {};
   }
 
-  const { error } = await supabase
-    .from("profiles")
-    .update({ onboarding_step: step })
-    .eq("id", user.id);
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await db
+      .prepare(
+        "UPDATE profiles SET onboarding_step = ?, " +
+        "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
+      )
+      .bind(step, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
 
   // Audit each forward step transition so we can build a funnel.
   if ((existing?.onboarding_step ?? 0) < step) {
@@ -74,13 +80,12 @@ export async function setOnboardingStep(input: { step: number }) {
  * timestamp. After this, middleware lets the user reach /app/*.
  */
 export async function completeOnboarding() {
-  const { supabase, user } = await requireUser();
+  const { user, db } = await requireUser();
 
-  const { data: existing } = await supabase
-    .from("profiles")
-    .select("onboarding_completed_at")
-    .eq("id", user.id)
-    .single();
+  const existing = await db
+    .prepare("SELECT onboarding_completed_at FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ onboarding_completed_at: string | null }>();
 
   if (existing?.onboarding_completed_at) {
     // Already complete — don't overwrite the original timestamp.
@@ -88,15 +93,19 @@ export async function completeOnboarding() {
   }
 
   const completedAt = new Date().toISOString();
-  const { error } = await supabase
-    .from("profiles")
-    .update({
-      onboarding_step:         ONBOARDING_TOTAL_STEPS - 1,
-      onboarding_completed_at: completedAt,
-    })
-    .eq("id", user.id);
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await db
+      .prepare(
+        `UPDATE profiles SET onboarding_step = ?,
+           onboarding_completed_at = ?,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?`,
+      )
+      .bind(ONBOARDING_TOTAL_STEPS - 1, completedAt, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
 
   void auditAction({
     userId: user.id,
@@ -109,11 +118,10 @@ export async function completeOnboarding() {
 
   // Welcome email + in-app notification. Fire-and-forget so a Resend hiccup
   // doesn't block the user from landing on the app dashboard.
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("full_name")
-    .eq("id", user.id)
-    .maybeSingle();
+  const profile = await db
+    .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ full_name: string | null }>();
   const firstName = profile?.full_name?.split(" ")[0] ?? null;
   const email     = user.email ?? null;
 

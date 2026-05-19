@@ -1,0 +1,69 @@
+// Type-only declaration of the Cloudflare Worker environment bindings.
+// Mirrors wrangler.jsonc — keep them in sync.
+
+import type {
+  D1Database,
+  KVNamespace,
+  Queue,
+  R2Bucket,
+  VectorizeIndex,
+  Ai,
+  Fetcher,
+} from "@cloudflare/workers-types";
+
+export interface CompoundEnv {
+  // D1 (Phase 1)
+  DB_CORE: D1Database;
+  DB_LEDGER: D1Database;
+  DB_AUDIT: D1Database;
+  DB_SESSIONS: D1Database;
+
+  // KV
+  KV_CACHE: KVNamespace;
+
+  // Queues (producers — consumers are wired via separate workers)
+  PLAID_QUEUE: Queue<unknown>;
+  STRIPE_QUEUE: Queue<unknown>;
+  EMAIL_QUEUE: Queue<unknown>;
+
+  // R2
+  R2: R2Bucket;
+  NEXT_INC_CACHE_R2_BUCKET: R2Bucket;
+
+  // Vectorize + Workers AI
+  VECTORIZE: VectorizeIndex;
+  AI: Ai;
+
+  // Plain vars (from wrangler.jsonc [vars])
+  AI_GATEWAY_URL: string;
+  CLOUDFLARE_ACCOUNT_ID: string;
+  DB_CORE_ID: string;
+  DB_LEDGER_ID: string;
+  DB_AUDIT_ID: string;
+  DB_SESSIONS_ID: string;
+  NEXT_PUBLIC_SUPABASE_URL: string;
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: string;
+
+  // Self-reference + assets (pre-existing)
+  WORKER_SELF_REFERENCE: Fetcher;
+  ASSETS: Fetcher;
+
+  // Secrets (set via `wrangler secret put`)
+  SUPABASE_JWT_SECRET: string;
+  SUPABASE_SERVICE_ROLE_KEY: string;
+  DATA_ENCRYPTION_KEY: string;
+  HEALTH_CHECK_SECRET: string;
+  CLOUDFLARE_API_TOKEN: string;
+  RESEND_API_KEY: string;
+  ADMIN_EMAIL: string;
+  PLAID_CLIENT_ID: string;
+  PLAID_SECRET: string;
+  PLAID_WEBHOOK_SECRET: string;
+  STRIPE_SECRET_KEY: string;
+  STRIPE_WEBHOOK_SECRET: string;
+  STRIPE_MONTHLY_PRICE_ID: string;
+  STRIPE_ANNUAL_PRICE_ID: string;
+  STRIPE_COACH_STARTER_PRICE_ID: string;
+  STRIPE_COACH_GROWTH_PRICE_ID: string;
+  STRIPE_COACH_PRO_PRICE_ID: string;
+}

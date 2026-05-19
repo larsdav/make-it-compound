@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 
 /**
@@ -35,23 +36,34 @@ export async function updateNotificationPrefs(
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { error: "Unauthorized" };
 
-  // Merge into the existing JSONB so we don't lose any keys we don't know
-  // about yet (forward-compat with future channels added by ops).
-  const { data: current } = await supabase
-    .from("profiles")
-    .select("notification_prefs")
-    .eq("id", user.id)
-    .maybeSingle();
-  const existing =
-    current?.notification_prefs && typeof current.notification_prefs === "object" && !Array.isArray(current.notification_prefs)
-      ? (current.notification_prefs as Record<string, unknown>)
-      : {};
+  // Merge into the existing prefs (TEXT-as-JSON in SQLite) so we don't lose
+  // any forward-compat keys added by ops.
+  const env = await getEnvAsync();
+  const current = await env.DB_CORE
+    .prepare("SELECT notification_prefs FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ notification_prefs: string }>();
+  let existing: Record<string, unknown> = {};
+  if (current?.notification_prefs) {
+    try {
+      const parsedExisting = JSON.parse(current.notification_prefs);
+      if (parsedExisting && typeof parsedExisting === "object" && !Array.isArray(parsedExisting)) {
+        existing = parsedExisting as Record<string, unknown>;
+      }
+    } catch { /* fall through with empty object */ }
+  }
 
-  const { error } = await supabase
-    .from("profiles")
-    .update({ notification_prefs: { ...existing, ...parsed.data } })
-    .eq("id", user.id);
-  if (error) return { error: error.message };
+  try {
+    await env.DB_CORE
+      .prepare(
+        "UPDATE profiles SET notification_prefs = ?, " +
+        "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
+      )
+      .bind(JSON.stringify({ ...existing, ...parsed.data }), user.id)
+      .run();
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "update failed" };
+  }
 
   void auditAction({
     userId:       user.id,

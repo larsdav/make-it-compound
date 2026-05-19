@@ -7,11 +7,10 @@
  * never gets retried.
  */
 
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { createResendClient } from "@/lib/email";
 import { SITE_NAME } from "@/lib/constants";
 import { markEventDeadLetter, getWebhookEvent } from "@/lib/queue/webhook-events";
-import type { Json } from "@/supabase/types";
 
 /** Maximum delivery attempts before a webhook is dead-lettered. */
 export const MAX_WEBHOOK_ATTEMPTS = 3;
@@ -31,31 +30,37 @@ export interface MoveToDeadLetterInput {
  * failed email doesn't roll back the state transition.
  */
 export async function moveToDeadLetter(input: MoveToDeadLetterInput): Promise<{ failedWebhookId: string }> {
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
+  const id = crypto.randomUUID();
 
-  const { data, error } = await admin
-    .from("failed_webhooks")
-    .insert({
-      webhook_event_id: input.eventId,
-      source:           input.source,
-      payload_hash:     input.payloadHash,
-      raw_payload:      input.rawPayload as Json,
-      attempts:         input.attempts,
-      last_error:       input.lastError,
-    })
-    .select("id")
-    .single();
-
-  if (error) throw new Error(`moveToDeadLetter insert failed: ${error.message}`);
+  try {
+    await env.DB_CORE
+      .prepare(
+        `INSERT INTO failed_webhooks
+           (id, webhook_event_id, source, payload_hash, raw_payload, attempts, last_error)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        id,
+        input.eventId,
+        input.source,
+        input.payloadHash,
+        JSON.stringify(input.rawPayload),
+        input.attempts,
+        input.lastError,
+      )
+      .run();
+  } catch (err) {
+    throw new Error(`moveToDeadLetter insert failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
 
   await markEventDeadLetter(input.eventId);
 
-  // Best-effort admin alert; success doesn't roll back if it fails.
-  void alertAdminDeadLetter(data.id).catch((err) => {
+  void alertAdminDeadLetter(id).catch((err) => {
     console.error("[dead-letter] admin alert failed:", err instanceof Error ? err.message : err);
   });
 
-  return { failedWebhookId: data.id };
+  return { failedWebhookId: id };
 }
 
 /**
@@ -63,17 +68,28 @@ export async function moveToDeadLetter(input: MoveToDeadLetterInput): Promise<{ 
  * as notified. Idempotent — if admin_notified is already true, this is a no-op.
  */
 export async function alertAdminDeadLetter(failedWebhookId: string): Promise<{ sent: boolean; reason?: string }> {
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
 
-  // Re-fetch under service role so we have everything we need for the email.
-  const { data: failed, error } = await admin
-    .from("failed_webhooks")
-    .select("id, source, payload_hash, attempts, last_error, failed_at, admin_notified, webhook_event_id")
-    .eq("id", failedWebhookId)
-    .single();
+  const failed = await env.DB_CORE
+    .prepare(
+      `SELECT id, source, payload_hash, attempts, last_error, failed_at,
+              admin_notified, webhook_event_id
+       FROM failed_webhooks WHERE id = ? LIMIT 1`,
+    )
+    .bind(failedWebhookId)
+    .first<{
+      id: string;
+      source: string;
+      payload_hash: string | null;
+      attempts: number;
+      last_error: string | null;
+      failed_at: string;
+      admin_notified: number;
+      webhook_event_id: string | null;
+    }>();
 
-  if (error || !failed) return { sent: false, reason: "not_found" };
-  if (failed.admin_notified) return { sent: false, reason: "already_notified" };
+  if (!failed) return { sent: false, reason: "not_found" };
+  if (failed.admin_notified === 1) return { sent: false, reason: "already_notified" };
 
   const recipient = process.env.ADMIN_ALERT_EMAIL;
   if (!recipient) return { sent: false, reason: "no_admin_email_configured" };
@@ -126,7 +142,12 @@ export async function alertAdminDeadLetter(failedWebhookId: string): Promise<{ s
   }
 
   // Mark as notified so a duplicate retry doesn't re-email.
-  await admin.rpc("mark_failed_webhook_notified", { p_id: failedWebhookId });
+  await env.DB_CORE
+    .prepare(
+      "UPDATE failed_webhooks SET admin_notified = 1, admin_notified_at = ? WHERE id = ?",
+    )
+    .bind(new Date().toISOString(), failedWebhookId)
+    .run();
   return { sent: true };
 }
 

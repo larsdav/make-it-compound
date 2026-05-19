@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { assertCoachAccess } from "@/lib/coach/access";
 import { listSessionNotes } from "@/lib/coach/session-notes";
 import {
@@ -39,9 +39,12 @@ export default async function SessionNotesPage({
     notFound();
   }
 
-  const admin = createAdminClient();
-  const [{ data: client }, notes] = await Promise.all([
-    admin.from("profiles").select("full_name").eq("id", clientId).maybeSingle(),
+  const env = await getEnvAsync();
+  const [client, notes] = await Promise.all([
+    env.DB_CORE
+      .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+      .bind(clientId)
+      .first<{ full_name: string | null }>(),
     listSessionNotes(user.id, clientId),
   ]);
 

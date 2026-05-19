@@ -61,10 +61,15 @@ const nextConfig: NextConfig = {
   },
 };
 
-// Required by @opennextjs/cloudflare for local dev (no-op in production builds)
-import("@opennextjs/cloudflare").then((m) =>
-  m.initOpenNextCloudflareForDev()
-);
+// Required by @opennextjs/cloudflare for `next dev` ONLY.
+// Calling this during `next build` triggers wrangler's remote-bindings
+// proxy (getPlatformProxy), which fails on Cloudflare accounts that have
+// Access enabled without cloudflared installed. Gate strictly on dev mode.
+if (process.env.NODE_ENV !== "production") {
+  import("@opennextjs/cloudflare").then((m) =>
+    m.initOpenNextCloudflareForDev()
+  );
+}
 
 // Bundle analysis — `ANALYZE=true npm run build` writes an interactive
 // treemap to .next/analyze/*.html. Disabled by default so normal builds

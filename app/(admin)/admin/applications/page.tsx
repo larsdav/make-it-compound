@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { CoachProfile, Json } from "@/supabase/types";
+import { getEnvAsync } from "@/lib/cf-context";
 import { approveApplication, rejectApplication } from "./actions";
 
 export const metadata: Metadata = {
@@ -23,23 +23,41 @@ interface ApplicationData {
   submitted_at?:          string;
 }
 
-function parseApplicationData(d: Json | null): ApplicationData {
-  if (!d || typeof d !== "object" || Array.isArray(d)) return {};
-  return d as ApplicationData;
+function parseApplicationData(raw: string | null): ApplicationData {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return parsed as ApplicationData;
+  } catch {
+    return {};
+  }
+}
+
+interface PendingRow {
+  id: string;
+  display_name: string;
+  application_status: string;
+  application_data: string | null;
+  website: string | null;
+  created_at: string;
 }
 
 export default async function ApplicationsPage() {
+  const env = await getEnvAsync();
   const admin = createAdminClient();
 
-  const { data: pending } = await admin
-    .from("coach_profiles")
-    .select("id, display_name, application_status, application_data, website, created_at")
-    .eq("application_status", "pending")
-    .order("created_at", { ascending: true })
-    .returns<Pick<CoachProfile, "id" | "display_name" | "application_status" | "application_data" | "website" | "created_at">[]>();
+  const { results: pending } = await env.DB_CORE
+    .prepare(
+      `SELECT id, display_name, application_status, application_data, website, created_at
+       FROM coach_profiles
+       WHERE application_status = 'pending'
+       ORDER BY created_at ASC`,
+    )
+    .all<PendingRow>();
 
   const emailMap = new Map<string, string | null>();
-  if (pending && pending.length > 0) {
+  if (pending.length > 0) {
     const { data: authUsers } = await admin.auth.admin.listUsers({ perPage: 1000 });
     for (const u of authUsers?.users ?? []) emailMap.set(u.id, u.email ?? null);
   }
@@ -55,13 +73,13 @@ export default async function ApplicationsPage() {
         </p>
       </header>
 
-      {(pending ?? []).length === 0 ? (
+      {pending.length === 0 ? (
         <div className="bg-white dark:bg-gray-900 rounded-2xl p-10 text-center text-sm text-slate-500">
           No pending applications.
         </div>
       ) : (
         <div className="space-y-6">
-          {(pending ?? []).map((row) => {
+          {pending.map((row) => {
             const data = parseApplicationData(row.application_data);
             const email = emailMap.get(row.id) ?? "(no email)";
             return (

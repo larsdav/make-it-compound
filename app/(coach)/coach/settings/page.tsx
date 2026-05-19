@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { getCoachSubscriptionState, COACH_PLAN_DISPLAY } from "@/lib/coach/billing";
 import { updateCoachProfile, toggleAcceptingClients } from "./actions";
 
@@ -18,14 +18,37 @@ export default async function CoachSettingsPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const admin = createAdminClient();
-  const [{ data: profile }, sub] = await Promise.all([
-    admin.from("coach_profiles")
-      .select("display_name, bio, website, specialties, is_accepting_clients, connection_code, client_limit")
-      .eq("id", user.id)
-      .maybeSingle(),
+  const env = await getEnvAsync();
+  const [rawProfile, sub] = await Promise.all([
+    env.DB_CORE
+      .prepare(
+        `SELECT display_name, bio, website, specialties, is_accepting_clients,
+                connection_code, client_limit
+         FROM coach_profiles WHERE id = ? LIMIT 1`,
+      )
+      .bind(user.id)
+      .first<{
+        display_name: string;
+        bio: string | null;
+        website: string | null;
+        specialties: string;
+        is_accepting_clients: number;
+        connection_code: string | null;
+        client_limit: number;
+      }>(),
     getCoachSubscriptionState(user.id),
   ]);
+  const profile = rawProfile && {
+    display_name: rawProfile.display_name,
+    bio: rawProfile.bio,
+    website: rawProfile.website,
+    specialties: ((): string[] => {
+      try { return JSON.parse(rawProfile.specialties) as string[]; } catch { return []; }
+    })(),
+    is_accepting_clients: rawProfile.is_accepting_clients === 1,
+    connection_code: rawProfile.connection_code,
+    client_limit: rawProfile.client_limit,
+  };
 
   return (
     <div className="max-w-3xl mx-auto px-6 lg:px-10 py-10 lg:py-14">

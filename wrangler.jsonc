@@ -16,17 +16,82 @@
       "service": "make-it-compound"
     }
   ],
+  "d1_databases": [
+    {
+      "binding": "DB_CORE",
+      "database_name": "compound-core",
+      "database_id": "ff53caaa-1e44-4d3e-80e4-e2d05b28b64b"
+    },
+    {
+      "binding": "DB_LEDGER",
+      "database_name": "compound-ledger",
+      "database_id": "9de7edc2-1172-496d-92ea-0cffe3f0071a"
+    },
+    {
+      "binding": "DB_AUDIT",
+      "database_name": "compound-audit",
+      "database_id": "6926b394-02c0-4299-90e0-b954e3028b55"
+    },
+    {
+      "binding": "DB_SESSIONS",
+      "database_name": "compound-sessions",
+      "database_id": "0d0d491a-32d6-4357-841d-ef1d39067c6b"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "KV_CACHE",
+      "id": "e6226dc1b7db4a2598157d118eb2fde8",
+      "preview_id": "3c2c6ab0b8ea41198f6afe61b59ba33a"
+    }
+  ],
+  // Producers only. Consumers live in the separate consumer worker —
+  // see wrangler.consumer.jsonc. CF allows one consumer per queue.
+  "queues": {
+    "producers": [
+      { "binding": "PLAID_QUEUE", "queue": "compound-plaid-queue" },
+      { "binding": "STRIPE_QUEUE", "queue": "compound-stripe-queue" },
+      { "binding": "EMAIL_QUEUE", "queue": "compound-email-queue" }
+    ]
+  },
   "r2_buckets": [
     {
       "binding": "NEXT_INC_CACHE_R2_BUCKET",
       "bucket_name": "make-it-compound-opennext-cache"
+    },
+    {
+      "binding": "R2",
+      "bucket_name": "compound-files"
     }
   ],
+  "vectorize": [
+    {
+      "binding": "VECTORIZE",
+      "index_name": "compound-embeddings"
+    }
+  ],
+  "ai": {
+    "binding": "AI"
+  },
+  // Cron triggers live on the consumer worker — see wrangler.consumer.jsonc.
   "images": {
     "binding": "IMAGES"
   },
+  // Full observability — captures invocation traces + console logs at 100%
+  // sampling. Explicitly declared here so dashboard-side toggles aren't
+  // reverted on the next deploy.
   "observability": {
-    "enabled": true
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": true,
+      "persist": true,
+      "head_sampling_rate": 1
+    }
   },
   "vars": {
     // These are overridden by secrets set in the Cloudflare dashboard.
@@ -36,6 +101,13 @@
     "NEXT_PUBLIC_TURNSTILE_SITE_KEY": "",
     "NEXT_PUBLIC_SANITY_PROJECT_ID": "",
     "NEXT_PUBLIC_SANITY_DATASET": "production",
-    "NEXT_PUBLIC_SANITY_API_VERSION": "2026-05-12"
+    "NEXT_PUBLIC_SANITY_API_VERSION": "2026-05-12",
+    "CLOUDFLARE_ACCOUNT_ID": "64aa1ee0afc40580ee580b68139fd0ed",
+    "DB_CORE_ID": "ff53caaa-1e44-4d3e-80e4-e2d05b28b64b",
+    "DB_LEDGER_ID": "9de7edc2-1172-496d-92ea-0cffe3f0071a",
+    "DB_AUDIT_ID": "6926b394-02c0-4299-90e0-b954e3028b55",
+    "DB_SESSIONS_ID": "0d0d491a-32d6-4357-841d-ef1d39067c6b",
+    // Filled after AI Gateway is created in the CF dashboard:
+    "AI_GATEWAY_URL": ""
   }
 }

@@ -1,8 +1,8 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import { ThemeProvider } from "@/components/portal/ThemeProvider";
-import PlaidSyncIndicator from "@/components/portal/PlaidSyncIndicator";
 import ReauthBanner from "@/components/portal/ReauthBanner";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
 
@@ -19,11 +19,11 @@ export default async function AppLayout({
   // Middleware should have redirected already, but belt-and-suspenders.
   if (!user) redirect("/auth/sign-in");
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
+  const env = await getEnvAsync();
+  const profile = await env.DB_CORE
+    .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ role: string }>();
 
   return (
     <ThemeProvider>
@@ -43,7 +43,6 @@ export default async function AppLayout({
               with the user's recent notifications + unread count; Realtime
               keeps it live (see NotificationsBellMount). */}
           <div className="absolute top-2 right-4 z-30 lg:top-4 lg:right-6 flex items-center gap-1">
-            <PlaidSyncIndicator userId={user.id} />
             <NotificationsBellMount userId={user.id} />
           </div>
           <div className="flex-1">{children}</div>

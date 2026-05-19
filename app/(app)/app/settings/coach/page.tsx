@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import CoachConnectForm from "./CoachConnectForm";
 import DisconnectButton from "./DisconnectButton";
 
@@ -28,34 +28,43 @@ export default async function CoachSettingsPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  // Fetch via service role so we can resolve coach profile + the access log
-  // even though the customer doesn't own those rows.
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
 
-  const { data: connection } = await admin
-    .from("coach_connections")
-    .select("id, coach_id, accepted_at, created_at")
-    .eq("customer_id", user.id)
-    .eq("status", "active")
-    .maybeSingle();
+  const connection = await env.DB_CORE
+    .prepare(
+      `SELECT id, coach_id, accepted_at, created_at FROM coach_connections
+       WHERE customer_id = ? AND status = 'active' LIMIT 1`,
+    )
+    .bind(user.id)
+    .first<{
+      id: string;
+      coach_id: string;
+      accepted_at: string | null;
+      created_at: string;
+    }>();
 
-  let coachName: string | null  = null;
+  let coachName: string | null = null;
   let recentAccess: { id: string; action: string; created_at: string }[] = [];
-  let lastAccess: string | null  = null;
+  let lastAccess: string | null = null;
 
   if (connection) {
-    const [{ data: coachProfile }, { data: logs }] = await Promise.all([
-      admin.from("profiles").select("full_name").eq("id", connection.coach_id).maybeSingle(),
-      admin.from("coach_access_log")
-        .select("id, action, created_at")
-        .eq("coach_id", connection.coach_id)
-        .eq("customer_id", user.id)
-        .order("created_at", { ascending: false })
-        .limit(10),
+    const [coachProfile, logsRes] = await Promise.all([
+      env.DB_CORE
+        .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+        .bind(connection.coach_id)
+        .first<{ full_name: string | null }>(),
+      env.DB_CORE
+        .prepare(
+          `SELECT id, action, created_at FROM coach_access_log
+           WHERE coach_id = ? AND customer_id = ?
+           ORDER BY created_at DESC LIMIT 10`,
+        )
+        .bind(connection.coach_id, user.id)
+        .all<{ id: string; action: string; created_at: string }>(),
     ]);
-    coachName    = coachProfile?.full_name ?? null;
-    recentAccess = logs ?? [];
-    lastAccess   = recentAccess[0]?.created_at ?? null;
+    coachName = coachProfile?.full_name ?? null;
+    recentAccess = logsRes.results ?? [];
+    lastAccess = recentAccess[0]?.created_at ?? null;
   }
 
   return (

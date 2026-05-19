@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { revokeOrphan, dismissOrphan } from "./actions";
 
 export const metadata: Metadata = {
@@ -28,14 +28,17 @@ interface OrphanRow {
  * by hardDeleteUser and the Stripe subscription.deleted webhook.
  */
 export default async function OrphanedItemsPage() {
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
 
-  const { data: rows } = await admin
-    .from("plaid_orphaned_items")
-    .select("user_id, detected_at, subscription_status")
-    .is("resolved_at", null)
-    .order("detected_at", { ascending: false })
-    .limit(500);
+  const { results: rows } = await env.DB_CORE
+    .prepare(
+      `SELECT user_id, detected_at, subscription_status
+       FROM plaid_orphaned_items
+       WHERE resolved_at IS NULL
+       ORDER BY detected_at DESC
+       LIMIT 500`,
+    )
+    .all<{ user_id: string; detected_at: string; subscription_status: string | null }>();
 
   // Group by user — multiple Items per user collapse to one row with a count.
   const grouped = new Map<string, OrphanRow>();

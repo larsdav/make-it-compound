@@ -2,9 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { invalidateFeatureFlagCache } from "@/lib/features";
 import { auditAction } from "@/lib/audit";
+import { getEnvAsync } from "@/lib/cf-context";
 
 async function assertAdmin(): Promise<string> {
   const supabase  = await createClient();
@@ -16,11 +16,12 @@ async function assertAdmin(): Promise<string> {
     throw new Error("Unauthorized");
   }
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .maybeSingle();
+  const env = await getEnvAsync();
+  const profile = await env.DB_CORE.prepare(
+    "SELECT role FROM profiles WHERE id = ? LIMIT 1",
+  )
+    .bind(user.id)
+    .first<{ role: string }>();
   if (profile?.role !== "admin") throw new Error("Unauthorized");
 
   return user.id;
@@ -32,15 +33,17 @@ export async function toggleFeatureFlag(formData: FormData): Promise<void> {
   const enabled = formData.get("enabled") === "true";
   if (!key) throw new Error("Missing flag key");
 
-  const admin = createAdminClient();
-  const { error } = await admin
-    .from("feature_flags")
-    .update({ enabled })
-    .eq("key", key);
+  const env = await getEnvAsync();
+  const res = await env.DB_CORE.prepare(
+    `UPDATE feature_flags
+     SET enabled = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+     WHERE key = ?`,
+  )
+    .bind(enabled ? 1 : 0, key)
+    .run();
+  if (!res.success) throw new Error("Toggle failed");
 
-  if (error) throw new Error(`Toggle failed: ${error.message}`);
-
-  invalidateFeatureFlagCache();
+  await invalidateFeatureFlagCache();
   void auditAction({
     userId:       actorId,
     action:       "admin.feature_flag.toggle",
@@ -63,13 +66,16 @@ export async function createFeatureFlag(formData: FormData): Promise<void> {
     throw new Error("Key must be 3-64 chars, lowercase letters/digits/underscores, starting with a letter.");
   }
 
-  const admin = createAdminClient();
-  const { error } = await admin
-    .from("feature_flags")
-    .insert({ key, description, enabled });
-  if (error) throw new Error(`Create failed: ${error.message}`);
+  const env = await getEnvAsync();
+  const res = await env.DB_CORE.prepare(
+    `INSERT INTO feature_flags (key, enabled, description, enabled_for_user_ids)
+     VALUES (?, ?, ?, '[]')`,
+  )
+    .bind(key, enabled ? 1 : 0, description)
+    .run();
+  if (!res.success) throw new Error("Create failed");
 
-  invalidateFeatureFlagCache();
+  await invalidateFeatureFlagCache();
   void auditAction({
     userId:       actorId,
     action:       "admin.feature_flag.create",
@@ -86,11 +92,13 @@ export async function deleteFeatureFlag(formData: FormData): Promise<void> {
   const key = String(formData.get("key") ?? "");
   if (!key) throw new Error("Missing flag key");
 
-  const admin = createAdminClient();
-  const { error } = await admin.from("feature_flags").delete().eq("key", key);
-  if (error) throw new Error(`Delete failed: ${error.message}`);
+  const env = await getEnvAsync();
+  const res = await env.DB_CORE.prepare("DELETE FROM feature_flags WHERE key = ?")
+    .bind(key)
+    .run();
+  if (!res.success) throw new Error("Delete failed");
 
-  invalidateFeatureFlagCache();
+  await invalidateFeatureFlagCache();
   void auditAction({
     userId:       actorId,
     action:       "admin.feature_flag.delete",

@@ -1,86 +1,97 @@
 /**
  * Session notes — coach-private journal entries per (coach, client).
  *
- * Stored encrypted via lib/encryption (AES-256-GCM, same key schedule as
- * legacy coaching_notes). NEVER readable by the client — the RLS policy
- * grants SELECT only to the owning coach and admin.
- *
- * Every call here goes through the service-role admin client; we still
- * pass `coach_id` filters defensively so a future code path that forgets
- * to lock the query down can't accidentally widen access.
+ * Stored encrypted (AES-256-GCM via lib/encryption) in `compound-sessions` D1.
+ * No RLS in D1 — every call here filters by `coach_id` defensively so
+ * application logic alone enforces "only the owning coach can read".
  */
 
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { encryptSessionNote, decryptSessionNote } from "@/lib/encryption";
 
 export interface SessionNoteRow {
-  id:           string;
-  coach_id:     string;
-  client_id:    string;
-  note:         string;        // decrypted
+  id: string;
+  coach_id: string;
+  client_id: string;
+  note: string; // decrypted
   session_date: string;
-  created_at:   string;
-  updated_at:   string;
+  created_at: string;
+  updated_at: string;
 }
+
+interface RawSessionNote {
+  id: string;
+  coach_id: string;
+  client_id: string;
+  note: string; // ciphertext
+  session_date: string;
+  created_at: string;
+  updated_at: string;
+}
+
+const SELECT_COLS =
+  "id, coach_id, client_id, note, session_date, created_at, updated_at";
 
 export async function listSessionNotes(
   coachId: string,
   clientId: string,
 ): Promise<SessionNoteRow[]> {
-  const admin = createAdminClient();
-  const { data } = await admin
-    .from("session_notes")
-    .select("id, coach_id, client_id, note, session_date, created_at, updated_at")
-    .eq("coach_id", coachId)
-    .eq("client_id", clientId)
-    .order("session_date", { ascending: false })
-    .order("created_at", { ascending: false });
+  const env = await getEnvAsync();
+  const { results } = await env.DB_SESSIONS
+    .prepare(
+      `SELECT ${SELECT_COLS} FROM session_notes
+       WHERE coach_id = ? AND client_id = ?
+       ORDER BY session_date DESC, created_at DESC`,
+    )
+    .bind(coachId, clientId)
+    .all<RawSessionNote>();
 
-  return (data ?? []).map((row) => ({
+  return (results ?? []).map((row) => ({
     ...row,
     note: decryptSessionNote(row.note),
-  })) as SessionNoteRow[];
+  }));
 }
 
 export async function getSessionNote(
   coachId: string,
   noteId: string,
 ): Promise<SessionNoteRow | null> {
-  const admin = createAdminClient();
-  const { data } = await admin
-    .from("session_notes")
-    .select("id, coach_id, client_id, note, session_date, created_at, updated_at")
-    .eq("coach_id", coachId)
-    .eq("id", noteId)
-    .maybeSingle();
-  if (!data) return null;
-  return { ...data, note: decryptSessionNote(data.note) } as SessionNoteRow;
+  const env = await getEnvAsync();
+  const row = await env.DB_SESSIONS
+    .prepare(
+      `SELECT ${SELECT_COLS} FROM session_notes
+       WHERE coach_id = ? AND id = ? LIMIT 1`,
+    )
+    .bind(coachId, noteId)
+    .first<RawSessionNote>();
+  if (!row) return null;
+  return { ...row, note: decryptSessionNote(row.note) };
 }
 
 export async function createSessionNote(input: {
-  coachId:     string;
-  clientId:    string;
-  note:        string;
-  sessionDate: string;        // YYYY-MM-DD
+  coachId: string;
+  clientId: string;
+  note: string;
+  sessionDate: string; // YYYY-MM-DD
 }): Promise<{ ok: boolean; id?: string; error?: string }> {
-  const admin = createAdminClient();
   const trimmed = input.note.trim();
   if (!trimmed) return { ok: false, error: "Note is empty" };
   if (trimmed.length > 20_000) return { ok: false, error: "Note exceeds 20,000 chars" };
 
-  const { data, error } = await admin
-    .from("session_notes")
-    .insert({
-      coach_id:     input.coachId,
-      client_id:    input.clientId,
-      note:         encryptSessionNote(trimmed),
-      session_date: input.sessionDate,
-    })
-    .select("id")
-    .single();
-
-  if (error || !data) return { ok: false, error: error?.message ?? "insert_failed" };
-  return { ok: true, id: data.id };
+  const env = await getEnvAsync();
+  const id = crypto.randomUUID();
+  try {
+    await env.DB_SESSIONS
+      .prepare(
+        `INSERT INTO session_notes (id, coach_id, client_id, note, session_date)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .bind(id, input.coachId, input.clientId, encryptSessionNote(trimmed), input.sessionDate)
+      .run();
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "insert_failed" };
+  }
+  return { ok: true, id };
 }
 
 export async function updateSessionNote(
@@ -88,22 +99,31 @@ export async function updateSessionNote(
   noteId: string,
   patch: { note?: string; sessionDate?: string },
 ): Promise<{ ok: boolean; error?: string }> {
-  const admin = createAdminClient();
-  const updates: { note?: string; session_date?: string } = {};
+  const sets: string[] = [];
+  const params: unknown[] = [];
+
   if (patch.note !== undefined) {
     const trimmed = patch.note.trim();
     if (!trimmed) return { ok: false, error: "Note is empty" };
-    updates.note = encryptSessionNote(trimmed);
+    sets.push("note = ?");
+    params.push(encryptSessionNote(trimmed));
   }
-  if (patch.sessionDate !== undefined) updates.session_date = patch.sessionDate;
-  if (Object.keys(updates).length === 0) return { ok: true };
+  if (patch.sessionDate !== undefined) {
+    sets.push("session_date = ?");
+    params.push(patch.sessionDate);
+  }
+  if (sets.length === 0) return { ok: true };
+  sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
 
-  const { error } = await admin
-    .from("session_notes")
-    .update(updates)
-    .eq("coach_id", coachId)
-    .eq("id", noteId);
-  if (error) return { ok: false, error: error.message };
+  const env = await getEnvAsync();
+  try {
+    await env.DB_SESSIONS
+      .prepare(`UPDATE session_notes SET ${sets.join(", ")} WHERE coach_id = ? AND id = ?`)
+      .bind(...params, coachId, noteId)
+      .run();
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "update_failed" };
+  }
   return { ok: true };
 }
 
@@ -111,22 +131,25 @@ export async function deleteSessionNote(
   coachId: string,
   noteId: string,
 ): Promise<{ ok: boolean; error?: string }> {
-  const admin = createAdminClient();
-  const { error } = await admin
-    .from("session_notes")
-    .delete()
-    .eq("coach_id", coachId)
-    .eq("id", noteId);
-  if (error) return { ok: false, error: error.message };
+  const env = await getEnvAsync();
+  try {
+    await env.DB_SESSIONS
+      .prepare("DELETE FROM session_notes WHERE coach_id = ? AND id = ?")
+      .bind(coachId, noteId)
+      .run();
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "delete_failed" };
+  }
   return { ok: true };
 }
 
 export async function countSessionNotes(coachId: string, clientId: string): Promise<number> {
-  const admin = createAdminClient();
-  const { count } = await admin
-    .from("session_notes")
-    .select("id", { count: "exact", head: true })
-    .eq("coach_id", coachId)
-    .eq("client_id", clientId);
-  return count ?? 0;
+  const env = await getEnvAsync();
+  const row = await env.DB_SESSIONS
+    .prepare(
+      "SELECT COUNT(*) AS n FROM session_notes WHERE coach_id = ? AND client_id = ?",
+    )
+    .bind(coachId, clientId)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
 }

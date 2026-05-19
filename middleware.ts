@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import type { D1Database } from "@cloudflare/workers-types";
 import { rateLimit } from "@/lib/rate-limit";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { gateForApp, isPathAlwaysAllowed } from "@/schemas/domain/subscription";
@@ -125,23 +126,32 @@ export async function middleware(request: NextRequest) {
   const needsProfileCheck = isAppRoute || isAdminRoute || isCoachRoute;
 
   if (needsProfileCheck) {
-    // Two parallel reads. Subscription is read via the same session-scoped
-    // client — RLS limits the user to their own row.
-    const [profileRes, subRes] = await Promise.all([
-      supabase
-        .from("profiles")
-        .select("role, onboarding_completed_at, deletion_scheduled_at")
-        .eq("id", user.id)
-        .single(),
-      supabase
-        .from("subscriptions")
-        .select("status")
-        .eq("user_id", user.id)
-        .maybeSingle(),
-    ]);
+    // D1 reads via the Cloudflare context. Profile + subscription parallelized.
+    // Note: middleware runs on the Edge runtime — getCloudflareContext() is
+    // available because OpenNext injects bindings into all server contexts.
+    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+    const ctx = await getCloudflareContext({ async: true });
+    const env = ctx.env as unknown as {
+      DB_CORE: D1Database;
+    };
 
-    const profile = profileRes.data;
-    const subscription = subRes.data;
+    const [profile, subscription] = await Promise.all([
+      env.DB_CORE
+        .prepare(
+          "SELECT role, onboarding_completed_at, deletion_scheduled_at " +
+          "FROM profiles WHERE id = ? LIMIT 1",
+        )
+        .bind(user.id)
+        .first<{
+          role: string | null;
+          onboarding_completed_at: string | null;
+          deletion_scheduled_at: string | null;
+        }>(),
+      env.DB_CORE
+        .prepare("SELECT status FROM subscriptions WHERE user_id = ? LIMIT 1")
+        .bind(user.id)
+        .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused" }>(),
+    ]);
 
     // ── Scheduled-deletion gate ─────────────────────────────────────────────
     // Account is in the 7-day grace window — pull them to the cancel page so

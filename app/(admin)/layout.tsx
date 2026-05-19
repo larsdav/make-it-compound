@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import AdminSidebar from "@/components/portal/AdminSidebar";
 import { ThemeProvider } from "@/components/portal/ThemeProvider";
 
@@ -14,11 +15,11 @@ export default async function AdminLayout({
   } = await supabase.auth.getUser();
   if (!user) redirect("/auth/sign-in");
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
+  const env = await getEnvAsync();
+  const profile = await env.DB_CORE
+    .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ role: string }>();
 
   if (profile?.role !== "admin") redirect("/app");
 

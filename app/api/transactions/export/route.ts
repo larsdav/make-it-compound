@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
 import { detectReadRateBurst } from "@/lib/anomaly";
 import { NextRequest, NextResponse } from "next/server";
@@ -18,22 +19,64 @@ export async function GET(req: NextRequest) {
   const monthStart = `${year}-${String(mon).padStart(2, "0")}-01`;
   const monthEnd = new Date(year, mon, 0).toISOString().split("T")[0]!;
 
-  const { data: txns, error } = await supabase
-    .from("transactions")
-    .select("date, name, merchant_name, amount_cents, pending, notes, categories(name), accounts(name, mask)")
-    .eq("user_id", user.id)
-    .gte("date", monthStart)
-    .lte("date", monthEnd)
-    .order("date", { ascending: false })
-    .order("created_at", { ascending: false })
-    .limit(5000);
+  const env = await getEnvAsync();
 
-  if (error) return NextResponse.json({ error: "Could not load transactions." }, { status: 500 });
+  type RawTxn = {
+    id: string;
+    date: string;
+    name: string;
+    merchant_name: string | null;
+    amount_cents: number;
+    pending: number;
+    notes: string | null;
+    category_id: string | null;
+    account_id: string;
+  };
 
-  const rowCount = txns?.length ?? 0;
+  let txns: RawTxn[];
+  try {
+    const res = await env.DB_LEDGER
+      .prepare(
+        `SELECT id, date, name, merchant_name, amount_cents, pending, notes,
+                category_id, account_id
+         FROM transactions
+         WHERE user_id = ? AND date >= ? AND date <= ?
+         ORDER BY date DESC, created_at DESC
+         LIMIT 5000`,
+      )
+      .bind(user.id, monthStart, monthEnd)
+      .all<RawTxn>();
+    txns = res.results ?? [];
+  } catch {
+    return NextResponse.json({ error: "Could not load transactions." }, { status: 500 });
+  }
+
+  // Cross-DB hydrate: categories + accounts from compound-core.
+  const catIds = Array.from(new Set(txns.map((t) => t.category_id).filter((x): x is string => !!x)));
+  const accountIds = Array.from(new Set(txns.map((t) => t.account_id)));
+  const catMap = new Map<string, string>();
+  const accMap = new Map<string, { name: string; mask: string | null }>();
+
+  if (catIds.length > 0) {
+    const ph = catIds.map(() => "?").join(",");
+    const res = await env.DB_CORE
+      .prepare(`SELECT id, name FROM categories WHERE id IN (${ph})`)
+      .bind(...catIds)
+      .all<{ id: string; name: string }>();
+    for (const c of res.results ?? []) catMap.set(c.id, c.name);
+  }
+  if (accountIds.length > 0) {
+    const ph = accountIds.map(() => "?").join(",");
+    const res = await env.DB_CORE
+      .prepare(`SELECT id, name, mask FROM accounts WHERE id IN (${ph})`)
+      .bind(...accountIds)
+      .all<{ id: string; name: string; mask: string | null }>();
+    for (const a of res.results ?? []) accMap.set(a.id, { name: a.name, mask: a.mask });
+  }
+
   void detectReadRateBurst({
     userId: user.id,
-    rowCount,
+    rowCount: txns.length,
     resource: "transaction",
     ip: req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim(),
     userAgent: req.headers.get("user-agent"),
@@ -42,23 +85,23 @@ export async function GET(req: NextRequest) {
   try {
     const rows = [
       ["Date", "Merchant", "Amount", "Category", "Account", "Pending", "Notes"],
-      ...(txns ?? []).map(t => {
-        const cat = Array.isArray(t.categories) ? t.categories[0] : t.categories;
-        const acct = Array.isArray(t.accounts) ? t.accounts[0] : t.accounts;
+      ...txns.map((t) => {
+        const catName = t.category_id ? catMap.get(t.category_id) ?? "" : "";
+        const acct = accMap.get(t.account_id) ?? null;
         const amount = (t.amount_cents / 100).toFixed(2);
         return [
           t.date,
           t.merchant_name ?? t.name,
           t.amount_cents < 0 ? amount : `-${amount}`,
-          (cat as { name?: string } | null | undefined)?.name ?? "",
-          acct ? `${(acct as { name?: string; mask?: string | null }).name}${(acct as { name?: string; mask?: string | null }).mask ? ` ····${decryptAccountMask((acct as { name?: string; mask?: string | null }).mask!)}` : ""}` : "",
-          t.pending ? "Yes" : "No",
+          catName,
+          acct ? `${acct.name}${acct.mask ? ` ····${decryptAccountMask(acct.mask)}` : ""}` : "",
+          t.pending === 1 ? "Yes" : "No",
           t.notes ?? "",
         ];
       }),
     ];
 
-    const csv = rows.map(r => r.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const csv = rows.map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(",")).join("\n");
 
     return new NextResponse(csv, {
       headers: {

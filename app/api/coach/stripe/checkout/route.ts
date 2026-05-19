@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { createCoachCheckoutSession } from "@/lib/coach/billing";
 import { auditAction } from "@/lib/audit";
 import { SITE_URL } from "@/lib/constants";
@@ -22,12 +22,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
 
-  const admin = createAdminClient();
-  const { data: profile } = await admin
-    .from("coach_profiles")
-    .select("application_status")
-    .eq("id", user.id)
-    .maybeSingle();
+  const env = await getEnvAsync();
+  const profile = await env.DB_CORE
+    .prepare("SELECT application_status FROM coach_profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ application_status: string }>();
   // 404 (anti-enumeration) for non-coaches.
   if (!profile || profile.application_status !== "approved") return new NextResponse(null, { status: 404 });
 

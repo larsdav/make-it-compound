@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import DeletionScheduledClient from "./DeletionScheduledClient";
 
 export const metadata: Metadata = {
@@ -13,11 +14,11 @@ export default async function DeletionScheduledPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/auth/sign-in");
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("deletion_scheduled_at")
-    .eq("id", user.id)
-    .single();
+  const env = await getEnvAsync();
+  const profile = await env.DB_CORE
+    .prepare("SELECT deletion_scheduled_at FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ deletion_scheduled_at: string | null }>();
 
   // No scheduled deletion → nothing to show. Send them home.
   if (!profile?.deletion_scheduled_at) redirect("/app");

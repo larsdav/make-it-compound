@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import SettingsForm from "./SettingsForm";
 import MfaPanel from "./MfaPanel";
 import DeleteAccountPanel from "./DeleteAccountPanel";
@@ -15,24 +17,51 @@ export const metadata: Metadata = {
 export default async function SettingsPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  const [{ data: profile }, { data: factors }, { data: recentExportsRaw }] = await Promise.all([
-    supabase.from("profiles").select("full_name, household_size, monthly_income_cents, notification_prefs").eq("id", user!.id).single(),
+  if (!user) redirect("/auth/sign-in");
+  const env = await getEnvAsync();
+
+  type ExportRow = {
+    id: string;
+    format: "json" | "csv";
+    status: string;
+    requested_at: string;
+    completed_at: string | null;
+  };
+
+  const [profileRaw, { data: factors }, recentExportsRes] = await Promise.all([
+    env.DB_CORE
+      .prepare(
+        `SELECT full_name, household_size, monthly_income_cents, notification_prefs
+         FROM profiles WHERE id = ? LIMIT 1`,
+      )
+      .bind(user.id)
+      .first<{
+        full_name: string | null;
+        household_size: number | null;
+        monthly_income_cents: number | null;
+        notification_prefs: string;
+      }>(),
     supabase.auth.mfa.listFactors(),
-    supabase
-      .from("data_exports")
-      .select("id, format, status, requested_at, completed_at")
-      .eq("user_id", user!.id)
-      .order("requested_at", { ascending: false })
-      .limit(5),
+    env.DB_CORE
+      .prepare(
+        `SELECT id, format, status, requested_at, completed_at
+         FROM data_exports WHERE user_id = ?
+         ORDER BY requested_at DESC LIMIT 5`,
+      )
+      .bind(user.id)
+      .all<ExportRow>(),
   ]);
-  const totpFactor = factors?.totp?.find(f => f.status === "verified") ?? null;
-  const recentExports = (recentExportsRaw ?? []).map(e => ({
-    id:           e.id,
-    format:       e.format as "json" | "csv",
-    status:       e.status as string,
-    requested_at: e.requested_at,
-    completed_at: e.completed_at,
-  }));
+
+  const profile = profileRaw && {
+    full_name: profileRaw.full_name,
+    household_size: profileRaw.household_size,
+    monthly_income_cents: profileRaw.monthly_income_cents,
+    notification_prefs: ((): unknown => {
+      try { return JSON.parse(profileRaw.notification_prefs); } catch { return {}; }
+    })(),
+  };
+  const totpFactor = factors?.totp?.find((f) => f.status === "verified") ?? null;
+  const recentExports = recentExportsRes.results ?? [];
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">

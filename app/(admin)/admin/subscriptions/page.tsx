@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 
 export const metadata: Metadata = {
   title: "Admin · Subscriptions",
@@ -14,20 +15,36 @@ const STATUS_COLORS: Record<string, string> = {
   paused:     "bg-stone-100 text-stone-700",
 };
 
+interface SubRow {
+  id: string;
+  user_id: string;
+  plan: string;
+  status: string;
+  trial_ends_at: string | null;
+  current_period_ends_at: string | null;
+  created_at: string;
+}
+
 export default async function AdminSubscriptionsPage() {
+  const env = await getEnvAsync();
   const admin = createAdminClient();
-  const [{ data: subs }, { data: authUsers }] = await Promise.all([
-    admin.from("subscriptions")
-      .select("id, user_id, plan, status, trial_ends_at, current_period_ends_at, created_at")
-      .order("created_at", { ascending: false })
-      .limit(500),
+  const [{ results: subs }, { data: authUsers }] = await Promise.all([
+    env.DB_CORE
+      .prepare(
+        `SELECT id, user_id, plan, status, trial_ends_at,
+                current_period_ends_at, created_at
+         FROM subscriptions
+         ORDER BY created_at DESC
+         LIMIT 500`,
+      )
+      .all<SubRow>(),
     admin.auth.admin.listUsers({ perPage: 1000 }),
   ]);
 
   const emailMap = new Map((authUsers?.users ?? []).map((u) => [u.id, u.email ?? null]));
 
   // Plan-level counts
-  const counts = (subs ?? []).reduce<Record<string, number>>((acc, s) => {
+  const counts = subs.reduce<Record<string, number>>((acc, s) => {
     acc[s.status] = (acc[s.status] ?? 0) + 1;
     return acc;
   }, {});
@@ -60,7 +77,7 @@ export default async function AdminSubscriptionsPage() {
             </tr>
           </thead>
           <tbody>
-            {(subs ?? []).map((s) => (
+            {subs.map((s) => (
               <tr key={s.id} className="border-t border-stone-100 dark:border-gray-800">
                 <td className="px-6 py-3 text-brand-black dark:text-white">{emailMap.get(s.user_id) ?? s.user_id.slice(0, 8)}</td>
                 <td className="px-6 py-3 text-slate-500">{s.plan}</td>

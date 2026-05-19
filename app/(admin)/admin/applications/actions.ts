@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import {
   approveCoachApplication,
   rejectCoachApplication,
@@ -19,15 +20,23 @@ async function assertAdmin(): Promise<string> {
   if (!user) throw new Error("Unauthorized");
   const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
   if (!adminEmail || user.email?.toLowerCase() !== adminEmail) throw new Error("Unauthorized");
-  const { data: p } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
+  const env = await getEnvAsync();
+  const p = await env.DB_CORE
+    .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ role: string }>();
   if (p?.role !== "admin") throw new Error("Unauthorized");
   return user.id;
 }
 
 async function getApplicantContext(applicantId: string): Promise<{ email: string | null; name: string }> {
+  const env = await getEnvAsync();
   const admin = createAdminClient();
-  const [{ data: profile }, { data: authData }] = await Promise.all([
-    admin.from("coach_profiles").select("display_name").eq("id", applicantId).maybeSingle(),
+  const [profile, { data: authData }] = await Promise.all([
+    env.DB_CORE
+      .prepare("SELECT display_name FROM coach_profiles WHERE id = ? LIMIT 1")
+      .bind(applicantId)
+      .first<{ display_name: string }>(),
     admin.auth.admin.getUserById(applicantId),
   ]);
   return {

@@ -1,152 +1,129 @@
 /**
- * Webhook event ingestion + idempotency.
+ * Webhook event ingestion + idempotency â€” D1 edition.
  *
- * Every inbound webhook is stored exactly once. We use the SHA-256 hash of
- * the raw request body (the same hash Plaid signs into request_body_sha256)
- * as the natural idempotency key. A duplicate delivery becomes a no-op insert
- * thanks to the UNIQUE constraint on webhook_events.payload_hash.
+ * Inserts are keyed on `(source, payload_hash)` UNIQUE. A duplicate delivery
+ * is a no-op; we return the existing row id with `isDuplicate=true`.
  *
- * Usage:
- *   const { eventId, isDuplicate } = await recordWebhookEvent({ ... });
- *   if (isDuplicate) return 200;  // Plaid replayed; we already handled it
+ * Lives in `compound-audit` D1 (append-only, archived by daily cron).
  */
 
-import { createAdminClient } from "@/lib/supabase/admin";
-import type { WebhookEvent, WebhookEventStatus } from "@/supabase/types";
+import { getEnvAsync } from "@/lib/cf-context";
+import type { WebhookEvent, WebhookEventStatus } from "@/lib/types/db";
 
 export interface RecordWebhookInput {
-  source:           string;
-  payloadHash:      string;
-  webhookType?:     string | null;
-  webhookCode?:     string | null;
-  itemId?:          string | null;
-  rawPayload:       unknown;
+  source: string;
+  payloadHash: string;
+  webhookType?: string | null;
+  webhookCode?: string | null;
+  itemId?: string | null;
+  rawPayload: unknown;
   signatureHeader?: string | null;
 }
 
 export interface RecordWebhookResult {
-  eventId:      string;
-  isDuplicate:  boolean;
-  /** Status as it was *before* we tried to insert (only meaningful for duplicates). */
+  eventId: string;
+  isDuplicate: boolean;
   existingStatus?: WebhookEventStatus;
 }
 
-/**
- * Insert a new webhook_events row keyed by payload_hash. If a row with the
- * same hash already exists, we don't overwrite it; we return its id and
- * isDuplicate=true so the caller can short-circuit.
- *
- * This is the linchpin of webhook idempotency: every subsequent step
- * (enqueue, process) happens at most once per unique payload hash.
- */
 export async function recordWebhookEvent(input: RecordWebhookInput): Promise<RecordWebhookResult> {
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
+  const id = crypto.randomUUID();
 
-  // Step 1 — attempt insert. ON CONFLICT (payload_hash) DO NOTHING means
-  // duplicates won't error; .select() then returns 0 rows for duplicates.
-  const { data: inserted, error: insertError } = await admin
-    .from("webhook_events")
-    .insert({
-      source:           input.source,
-      payload_hash:     input.payloadHash,
-      webhook_type:     input.webhookType     ?? null,
-      webhook_code:     input.webhookCode     ?? null,
-      item_id:          input.itemId          ?? null,
-      raw_payload:      input.rawPayload as never,
-      signature_header: input.signatureHeader ?? null,
-    })
-    .select("id")
-    .maybeSingle();
+  // Insert-or-nothing.
+  try {
+    const res = await env.DB_AUDIT
+      .prepare(
+        `INSERT INTO webhook_events
+           (id, source, payload_hash, webhook_type, webhook_code, item_id,
+            raw_payload, signature_header)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (source, payload_hash) DO NOTHING`,
+      )
+      .bind(
+        id,
+        input.source,
+        input.payloadHash,
+        input.webhookType ?? null,
+        input.webhookCode ?? null,
+        input.itemId ?? null,
+        JSON.stringify(input.rawPayload),
+        input.signatureHeader ?? null,
+      )
+      .run();
 
-  if (insertError) {
-    // 23505 is unique_violation — the duplicate case
-    const isUniqueViolation =
-      insertError.code === "23505" ||
-      /duplicate key|unique constraint/i.test(insertError.message);
-
-    if (!isUniqueViolation) {
-      throw new Error(`recordWebhookEvent insert failed: ${insertError.message}`);
+    if ((res.meta?.changes ?? 0) === 1) {
+      return { eventId: id, isDuplicate: false };
     }
+  } catch (err) {
+    throw new Error(`recordWebhookEvent insert failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  if (inserted) {
-    return { eventId: inserted.id, isDuplicate: false };
-  }
+  // Duplicate path â€” fetch the existing row.
+  const existing = await env.DB_AUDIT
+    .prepare(
+      `SELECT id, status FROM webhook_events
+       WHERE source = ? AND payload_hash = ? LIMIT 1`,
+    )
+    .bind(input.source, input.payloadHash)
+    .first<{ id: string; status: WebhookEventStatus }>();
+  if (!existing) throw new Error("recordWebhookEvent: duplicate insert but lookup failed");
 
-  // Step 2 — fetch the existing row id (and current status) for the caller.
-  const { data: existing, error: lookupError } = await admin
-    .from("webhook_events")
-    .select("id, status")
-    .eq("payload_hash", input.payloadHash)
-    .single();
-
-  if (lookupError || !existing) {
-    throw new Error(
-      `recordWebhookEvent: duplicate insert but lookup failed: ${lookupError?.message ?? "no row"}`
-    );
-  }
-
-  return {
-    eventId:        existing.id,
-    isDuplicate:    true,
-    existingStatus: existing.status,
-  };
+  return { eventId: existing.id, isDuplicate: true, existingStatus: existing.status };
 }
 
-// ── State transitions ────────────────────────────────────────────────────────
+// â”€â”€ State transitions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export async function markEventProcessing(eventId: string): Promise<void> {
-  const admin = createAdminClient();
-  const { error } = await admin
-    .from("webhook_events")
-    .update({
-      status:          "processing",
-      last_attempt_at: new Date().toISOString(),
-    })
-    .eq("id", eventId);
-  if (error) throw new Error(`markEventProcessing failed: ${error.message}`);
+  const env = await getEnvAsync();
+  await env.DB_AUDIT
+    .prepare(
+      `UPDATE webhook_events
+       SET status = 'processing', last_attempt_at = ?
+       WHERE id = ?`,
+    )
+    .bind(new Date().toISOString(), eventId)
+    .run();
 }
 
 export async function markEventProcessed(eventId: string): Promise<void> {
-  const admin = createAdminClient();
-  const { error } = await admin
-    .from("webhook_events")
-    .update({
-      status:       "processed",
-      processed_at: new Date().toISOString(),
-      last_error:   null,
-    })
-    .eq("id", eventId);
-  if (error) throw new Error(`markEventProcessed failed: ${error.message}`);
+  const env = await getEnvAsync();
+  await env.DB_AUDIT
+    .prepare(
+      `UPDATE webhook_events
+       SET status = 'processed', processed_at = ?, last_error = NULL
+       WHERE id = ?`,
+    )
+    .bind(new Date().toISOString(), eventId)
+    .run();
 }
 
 export async function markEventFailed(eventId: string, error: string): Promise<number> {
-  const admin = createAdminClient();
-  const { data: updated, error: updateError } = await admin
-    .from("webhook_events")
-    .update({
-      status:          "failed",
-      last_attempt_at: new Date().toISOString(),
-      last_error:      error,
-    })
-    .eq("id", eventId)
-    .select("attempts")
-    .single();
-  if (updateError) throw new Error(`markEventFailed failed: ${updateError.message}`);
-  return updated.attempts;
+  const env = await getEnvAsync();
+  await env.DB_AUDIT
+    .prepare(
+      `UPDATE webhook_events
+       SET status = 'failed', last_attempt_at = ?, last_error = ?,
+           attempts = attempts + 1
+       WHERE id = ?`,
+    )
+    .bind(new Date().toISOString(), error, eventId)
+    .run();
+  const row = await env.DB_AUDIT
+    .prepare("SELECT attempts FROM webhook_events WHERE id = ? LIMIT 1")
+    .bind(eventId)
+    .first<{ attempts: number }>();
+  return row?.attempts ?? 0;
 }
 
 export async function markEventDeadLetter(eventId: string): Promise<void> {
-  const admin = createAdminClient();
-  const { error } = await admin
-    .from("webhook_events")
-    .update({ status: "dead_letter" })
-    .eq("id", eventId);
-  if (error) throw new Error(`markEventDeadLetter failed: ${error.message}`);
+  const env = await getEnvAsync();
+  await env.DB_AUDIT
+    .prepare("UPDATE webhook_events SET status = 'dead_letter' WHERE id = ?")
+    .bind(eventId)
+    .run();
 }
 
-// Explicit columns — never SELECT * on a high-volume table. List mirrors the
-// WebhookEvent type in supabase/types.ts; update both together.
 const WEBHOOK_EVENT_COLUMNS = [
   "id",
   "source",
@@ -165,12 +142,14 @@ const WEBHOOK_EVENT_COLUMNS = [
 ].join(", ");
 
 export async function getWebhookEvent(eventId: string): Promise<WebhookEvent | null> {
-  const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("webhook_events")
-    .select(WEBHOOK_EVENT_COLUMNS)
-    .eq("id", eventId)
-    .maybeSingle();
-  if (error) throw new Error(`getWebhookEvent failed: ${error.message}`);
-  return data as WebhookEvent | null;
+  const env = await getEnvAsync();
+  const row = await env.DB_AUDIT
+    .prepare(`SELECT ${WEBHOOK_EVENT_COLUMNS} FROM webhook_events WHERE id = ? LIMIT 1`)
+    .bind(eventId)
+    .first<WebhookEvent & { raw_payload: string }>();
+  if (!row) return null;
+  // raw_payload is JSON-as-TEXT in D1.
+  let parsed: unknown = row.raw_payload;
+  try { parsed = JSON.parse(row.raw_payload); } catch { /* leave as-is */ }
+  return { ...row, raw_payload: parsed as WebhookEvent["raw_payload"] };
 }

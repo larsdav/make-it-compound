@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import BillingPortalButton from "./BillingPortalButton";
 import CheckoutButtons from "./CheckoutButtons";
 
@@ -33,11 +34,20 @@ export default async function BillingPage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const { data: sub } = await supabase
-    .from("subscriptions")
-    .select("plan, status, trial_ends_at, current_period_ends_at, stripe_customer_id")
-    .eq("user_id", user.id)
-    .maybeSingle();
+  const env = await getEnvAsync();
+  const sub = await env.DB_CORE
+    .prepare(
+      `SELECT plan, status, trial_ends_at, current_period_ends_at, stripe_customer_id
+       FROM subscriptions WHERE user_id = ? LIMIT 1`,
+    )
+    .bind(user.id)
+    .first<{
+      plan: string;
+      status: string;
+      trial_ends_at: string | null;
+      current_period_ends_at: string | null;
+      stripe_customer_id: string | null;
+    }>();
 
   const statusMeta = sub ? STATUS_LABELS[sub.status] : null;
   const hasStripeCustomer = !!sub?.stripe_customer_id;

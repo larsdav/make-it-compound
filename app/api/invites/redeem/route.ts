@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { invitesRedeemQuerySchema } from "@/schemas/api";
 
 /**
@@ -28,14 +28,24 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${origin}/auth/sign-in`);
   }
 
-  // Use the service-role client so we can update the invites table
-  // without bouncing through the calling user's RLS context.
-  const admin = createAdminClient();
-  const { data: invite } = await admin
-    .from("invites")
-    .select("id, email, expires_at, redeemed_at, first_name, last_name, household_size, invited_by")
-    .eq("token", token)
-    .maybeSingle();
+  const env = await getEnvAsync();
+  const invite = await env.DB_CORE
+    .prepare(
+      `SELECT id, email, expires_at, redeemed_at, first_name, last_name,
+              household_size, invited_by
+       FROM invites WHERE token = ? LIMIT 1`,
+    )
+    .bind(token)
+    .first<{
+      id: string;
+      email: string;
+      expires_at: string;
+      redeemed_at: string | null;
+      first_name: string | null;
+      last_name: string | null;
+      household_size: number | null;
+      invited_by: string | null;
+    }>();
 
   if (
     invite &&
@@ -44,23 +54,24 @@ export async function GET(request: NextRequest) {
     invite.email.toLowerCase() === user.email?.toLowerCase()
   ) {
     const fullName = [invite.first_name, invite.last_name].filter(Boolean).join(" ") || null;
+    const now = new Date().toISOString();
 
     try {
-      await Promise.all([
-        admin
-          .from("invites")
-          .update({ redeemed_at: new Date().toISOString(), redeemed_by: user.id })
-          .eq("id", invite.id),
-        // Pre-populate profile with data the admin entered at invite time
-        admin
-          .from("profiles")
-          .update({
-            ...(fullName              ? { full_name: fullName }                     : {}),
-            ...(invite.household_size ? { household_size: invite.household_size }   : {}),
-            ...(invite.invited_by     ? { invited_by: invite.invited_by }           : {}),
-            status: "active",
-          })
-          .eq("id", user.id),
+      await env.DB_CORE.batch([
+        env.DB_CORE
+          .prepare("UPDATE invites SET redeemed_at = ?, redeemed_by = ? WHERE id = ?")
+          .bind(now, user.id, invite.id),
+        env.DB_CORE
+          .prepare(
+            `UPDATE profiles SET
+               full_name      = COALESCE(?, full_name),
+               household_size = COALESCE(?, household_size),
+               invited_by     = COALESCE(?, invited_by),
+               status         = 'active',
+               updated_at     = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE id = ?`,
+          )
+          .bind(fullName, invite.household_size, invite.invited_by, user.id),
       ]);
     } catch {
       // Non-fatal: user is authenticated; redirect to app and let onboarding handle any gaps

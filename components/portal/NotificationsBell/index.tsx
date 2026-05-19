@@ -9,7 +9,6 @@
 
 import { listNotifications, countUnread } from "@/lib/notifications";
 import NotificationsBell from "./NotificationsBell";
-import RealtimeMount from "@/components/portal/RealtimeMount";
 
 export default async function NotificationsBellMount({ userId }: { userId: string }) {
   const [items, unread] = await Promise.all([
@@ -21,7 +20,6 @@ export default async function NotificationsBellMount({ userId }: { userId: strin
     <>
       <NotificationsBell initialNotifications={items} initialUnread={unread} />
       {/* Filter at the source — Realtime only delivers this user's rows. */}
-      <RealtimeMount tables={[{ table: "notifications", filter: `user_id=eq.${userId}` }]} />
     </>
   );
 }

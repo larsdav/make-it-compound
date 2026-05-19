@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { CoachSubscriptionPlan } from "@/supabase/types";
+import type { CoachSubscriptionPlan } from "@/lib/types/db";
 
 const PLANS: Array<{ id: CoachSubscriptionPlan; name: string; price: number; cap: string }> = [
   { id: "starter", name: "Starter", price: 49,  cap: "up to 10 clients" },
@@ -70,7 +70,7 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
                 disabled={busy === p.id || isCurrent}
                 className="w-full px-4 py-2 rounded-lg bg-brand-green text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-60"
               >
-                {isCurrent ? "Current plan" : busy === p.id ? "Opening…" : "Choose"}
+                {isCurrent ? "Current plan" : busy === p.id ? "Openingâ€¦" : "Choose"}
               </button>
             </div>
           );
@@ -84,7 +84,7 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
             disabled={busy === "portal"}
             className="px-5 py-2.5 rounded-lg bg-stone-100 text-brand-black font-semibold text-sm hover:bg-stone-200 disabled:opacity-60"
           >
-            {busy === "portal" ? "Opening portal…" : "Manage billing on Stripe →"}
+            {busy === "portal" ? "Opening portalâ€¦" : "Manage billing on Stripe â†’"}
           </button>
         </div>
       )}

@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
 import AccountsManager from "./AccountsManager";
-import RealtimeMount from "@/components/portal/RealtimeMount";
 
 export const metadata: Metadata = {
   title: "Accounts",
@@ -13,17 +14,37 @@ function fmt(cents: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 }
 
+interface AccountRow {
+  id: string;
+  name: string;
+  mask: string | null;
+  type: string;
+  subtype: string;
+  institution_name: string | null;
+  current_balance_cents: number;
+  available_balance_cents: number | null;
+  is_manual: number;
+}
+
 export default async function AccountsPage() {
   const supabase = await createClient();
-  const { data: accounts } = await supabase
-    .from("accounts")
-    .select("id, name, mask, type, subtype, institution_name, current_balance_cents, available_balance_cents, is_manual")
-    .order("institution_name")
-    .order("type")
-    .order("name");
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/auth/sign-in");
 
-  const list = (accounts ?? []).map(a => ({
+  const env = await getEnvAsync();
+  const { results: accounts } = await env.DB_CORE
+    .prepare(
+      `SELECT id, name, mask, type, subtype, institution_name,
+              current_balance_cents, available_balance_cents, is_manual
+       FROM accounts WHERE user_id = ?
+       ORDER BY institution_name, type, name`,
+    )
+    .bind(user.id)
+    .all<AccountRow>();
+
+  const list = accounts.map((a) => ({
     ...a,
+    is_manual: a.is_manual === 1,
     mask: a.mask ? decryptAccountMask(a.mask) : null,
   }));
   const totalAssets = list.filter(a => a.type === "depository" || a.type === "investment").reduce((s, a) => s + a.current_balance_cents, 0);
@@ -51,7 +72,6 @@ export default async function AccountsPage() {
       </div>
 
       <AccountsManager accounts={list} />
-      <RealtimeMount tables={["accounts", "plaid_items"]} />
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import SignupForm from "./SignupForm";
 
 export const metadata: Metadata = {
@@ -20,23 +20,31 @@ interface InvitePreview {
 }
 
 async function previewInvite(token: string): Promise<InvitePreview | null> {
-  const admin = createAdminClient();
-  const { data: invitation } = await admin
-    .from("client_invitations")
-    .select("coach_id, invited_email, personal_message, status, expires_at")
-    .eq("token", token)
-    .maybeSingle();
+  const env = await getEnvAsync();
+  // client_invitations lives in compound-sessions; coach_profiles in compound-core.
+  const invitation = await env.DB_SESSIONS
+    .prepare(
+      "SELECT coach_id, invited_email, personal_message, status, expires_at " +
+      "FROM client_invitations WHERE token = ? LIMIT 1",
+    )
+    .bind(token)
+    .first<{
+      coach_id: string;
+      invited_email: string;
+      personal_message: string | null;
+      status: string;
+      expires_at: string;
+    }>();
   if (!invitation) return { coachName: "", invitedEmail: "", personalMessage: null, invalid: "Invitation not found." };
   if (invitation.status !== "pending") return { coachName: "", invitedEmail: "", personalMessage: null, invalid: `Invitation is ${invitation.status}.` };
   if (new Date(invitation.expires_at).getTime() < Date.now()) {
     return { coachName: "", invitedEmail: "", personalMessage: null, invalid: "Invitation has expired." };
   }
 
-  const { data: coachProfile } = await admin
-    .from("coach_profiles")
-    .select("display_name")
-    .eq("id", invitation.coach_id)
-    .maybeSingle();
+  const coachProfile = await env.DB_CORE
+    .prepare("SELECT display_name FROM coach_profiles WHERE id = ? LIMIT 1")
+    .bind(invitation.coach_id)
+    .first<{ display_name: string }>();
 
   return {
     coachName:       coachProfile?.display_name ?? "Your coach",

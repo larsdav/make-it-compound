@@ -1,8 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
-import type { Database } from "@/supabase/types";
+import type { Database } from "@/lib/types/db";
 
 /**
- * Service-role Supabase client — BYPASSES Row-Level Security.
+ * Service-role Supabase client â€” BYPASSES Row-Level Security.
  *
  * Use ONLY inside server-side Route Handlers and Server Actions for
  * privileged operations:

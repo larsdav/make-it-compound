@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 
 const ProfileSchema = z.object({
@@ -17,12 +17,11 @@ async function assertCoach(): Promise<string> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Unauthorized");
-  const admin = createAdminClient();
-  const { data: profile } = await admin
-    .from("coach_profiles")
-    .select("application_status")
-    .eq("id", user.id)
-    .maybeSingle();
+  const env = await getEnvAsync();
+  const profile = await env.DB_CORE
+    .prepare("SELECT application_status FROM coach_profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ application_status: string }>();
   if (!profile || profile.application_status !== "approved") throw new Error("Unauthorized");
   return user.id;
 }
@@ -43,17 +42,26 @@ export async function updateCoachProfile(formData: FormData): Promise<void> {
     .filter(Boolean)
     .slice(0, 12);
 
-  const admin = createAdminClient();
-  const { error } = await admin
-    .from("coach_profiles")
-    .update({
-      display_name: parsed.data.displayName,
-      bio:          parsed.data.bio?.trim() || null,
-      website:      parsed.data.website?.trim() || null,
-      specialties,
-    })
-    .eq("id", coachId);
-  if (error) throw new Error(error.message);
+  const env = await getEnvAsync();
+  const res = await env.DB_CORE
+    .prepare(
+      `UPDATE coach_profiles SET
+         display_name = ?,
+         bio          = ?,
+         website      = ?,
+         specialties  = ?,
+         updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE id = ?`,
+    )
+    .bind(
+      parsed.data.displayName,
+      parsed.data.bio?.trim() || null,
+      parsed.data.website?.trim() || null,
+      JSON.stringify(specialties),
+      coachId,
+    )
+    .run();
+  if (!res.success) throw new Error("update failed");
 
   revalidatePath("/coach/settings");
 }
@@ -62,12 +70,17 @@ export async function toggleAcceptingClients(formData: FormData): Promise<void> 
   const coachId   = await assertCoach();
   const accepting = formData.get("accepting") === "true";
 
-  const admin = createAdminClient();
-  const { error } = await admin
-    .from("coach_profiles")
-    .update({ is_accepting_clients: accepting })
-    .eq("id", coachId);
-  if (error) throw new Error(error.message);
+  const env = await getEnvAsync();
+  const res = await env.DB_CORE
+    .prepare(
+      `UPDATE coach_profiles SET
+         is_accepting_clients = ?,
+         updated_at           = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE id = ?`,
+    )
+    .bind(accepting ? 1 : 0, coachId)
+    .run();
+  if (!res.success) throw new Error("update failed");
 
   void auditAction({
     userId:       coachId,

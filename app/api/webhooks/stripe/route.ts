@@ -1,31 +1,23 @@
 /**
  * POST /api/webhooks/stripe
  *
- * Stripe webhook handler.
+ * Stripe webhook handler â€” D1 edition.
  *
- *   1. Read the raw body BEFORE parsing — Stripe signs the bytes.
+ *   1. Read the raw body BEFORE parsing â€” Stripe signs the bytes.
  *   2. Verify signature using STRIPE_WEBHOOK_SECRET; reject 400 on failure.
  *   3. Dedupe by Stripe event.id (Stripe replays on connection error).
- *   4. Dispatch to a handler per event type — each handler is idempotent
+ *   4. Dispatch to a handler per event type â€” each handler is idempotent
  *      because we upsert by stripe_customer_id / stripe_subscription_id.
  *   5. Audit-log every successful event.
  *
- * Events handled:
- *   • customer.subscription.created   → upsert subscription row
- *   • customer.subscription.updated   → update plan / status / period end
- *   • customer.subscription.deleted   → mark cancelled
- *   • invoice.payment_succeeded       → bump current_period_ends_at
- *   • invoice.payment_failed          → set past_due + queue user email
- *   • customer.subscription.trial_will_end → queue trial-ending email
- *
- * Idempotency: Stripe event.id is unique. We record processed events in the
- * existing `webhook_events` table (originally built for Plaid) so any retry
- * is a no-op.
+ * Idempotency: Stripe event.id is unique. We record processed events in
+ * `webhook_events` (compound-audit) so any retry is a no-op.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
 import type Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { verifyStripeSignature, planForPriceId, subscriptionKindForPriceId } from "@/lib/stripe";
 import { coachPlanForPriceId, clientLimitForPlan } from "@/lib/coach/billing";
 import { writeAuditLog } from "@/lib/audit";
@@ -35,7 +27,7 @@ import {
   sendSubscriptionCancelledEmail,
   sendSubscriptionRenewedEmail,
 } from "@/lib/email";
-import type { SubscriptionInsert, SubscriptionStatus } from "@/supabase/types";
+import type { SubscriptionStatus } from "@/lib/types/db";
 
 function statusFromStripe(s: Stripe.Subscription.Status): SubscriptionStatus {
   switch (s) {
@@ -57,119 +49,121 @@ function primaryPriceId(sub: Stripe.Subscription): string | null {
 }
 
 async function userIdForCustomer(stripeCustomerId: string): Promise<string | null> {
-  const admin = createAdminClient();
-  const { data } = await admin
-    .from("subscriptions")
-    .select("user_id")
-    .eq("stripe_customer_id", stripeCustomerId)
-    .maybeSingle();
-  if (data?.user_id) return data.user_id;
-
-  // Fallback: pull customer.metadata.mic_user_id from Stripe.
-  // We don't import getStripe here because subscription.created (the
-  // first event we see) carries metadata already.
-  return null;
+  const env = await getEnvAsync();
+  const row = await env.DB_CORE
+    .prepare("SELECT user_id FROM subscriptions WHERE stripe_customer_id = ? LIMIT 1")
+    .bind(stripeCustomerId)
+    .first<{ user_id: string }>();
+  return row?.user_id ?? null;
 }
 
-// (Placeholder helper for future expansion when Stripe expands customer on
-// subscription objects. We currently resolve email via auth.admin.getUserById.)
-
-// ── Event handlers ───────────────────────────────────────────────────────────
+// â”€â”€ Event handlers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
-  const admin       = createAdminClient();
-  const customerId  = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
-  const priceId     = primaryPriceId(sub);
-  const kind        = subscriptionKindForPriceId(priceId);
+  const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
+  const priceId    = primaryPriceId(sub);
+  const kind       = subscriptionKindForPriceId(priceId);
 
-  // ── Compound for Coaches branch ───────────────────────────────────────────
-  // Coach subs are completely separate from consumer subs — different table,
-  // different gating, different lifecycle. Detect via price id and bail early.
+  // Compound for Coaches branch â€” separate table + lifecycle.
   if (kind === "coach") {
     await upsertCoachSubscription(sub, customerId, priceId);
     return;
   }
 
-  const plan        = planForPriceId(priceId) ?? "monthly"; // default if mapping missing
-  const status      = statusFromStripe(sub.status);
+  const plan   = planForPriceId(priceId) ?? "monthly";
+  const status = statusFromStripe(sub.status);
 
-  // Prefer client_reference_id / metadata when this is the user's first
-  // Stripe subscription (no row exists keyed by stripe_customer_id yet).
-  const metaUserId = (sub.metadata?.mic_user_id as string | undefined) ?? null;
+  const metaUserId     = (sub.metadata?.mic_user_id as string | undefined) ?? null;
   const existingUserId = await userIdForCustomer(customerId);
-  const userId = existingUserId ?? metaUserId;
-
+  const userId         = existingUserId ?? metaUserId;
   if (!userId) {
     console.error("[stripe/webhook] cannot resolve user_id for customer", customerId);
     return;
   }
 
-  // current_period_end is on the subscription item, not the subscription itself,
-  // in the modern Stripe API. Fall back to the subscription-level field if both
-  // exist for back-compat.
-  const item                  = sub.items?.data?.[0];
+  const item                = sub.items?.data?.[0];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const currentPeriodEndSec   = (item as any)?.current_period_end ?? (sub as any).current_period_end;
-  const currentPeriodEndsAt   = currentPeriodEndSec ? new Date(currentPeriodEndSec * 1000).toISOString() : null;
-  const trialEndsAt           = sub.trial_end ? new Date(sub.trial_end * 1000).toISOString() : null;
-  const cancelledAt           = sub.canceled_at ? new Date(sub.canceled_at * 1000).toISOString() : null;
+  const currentPeriodEndSec = (item as any)?.current_period_end ?? (sub as any).current_period_end;
+  const currentPeriodEndsAt = currentPeriodEndSec ? new Date(currentPeriodEndSec * 1000).toISOString() : null;
+  const trialEndsAt         = sub.trial_end   ? new Date(sub.trial_end   * 1000).toISOString() : null;
+  const cancelledAt         = sub.canceled_at ? new Date(sub.canceled_at * 1000).toISOString() : null;
 
-  const row: SubscriptionInsert = {
-    user_id:                userId,
-    stripe_customer_id:     customerId,
-    stripe_subscription_id: sub.id,
-    plan,
-    status,
-    trial_ends_at:          trialEndsAt,
-    current_period_ends_at: currentPeriodEndsAt,
-    cancelled_at:           cancelledAt,
-  };
-
-  const { error } = await admin
-    .from("subscriptions")
-    .upsert(row, { onConflict: "user_id" });
-
-  if (error) {
-    console.error("[stripe/webhook] subscription upsert failed:", error.message);
-    throw error;
+  const env = await getEnvAsync();
+  try {
+    await env.DB_CORE
+      .prepare(
+        `INSERT INTO subscriptions
+           (id, user_id, stripe_customer_id, stripe_subscription_id, plan, status,
+            trial_ends_at, current_period_ends_at, cancelled_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           stripe_customer_id     = excluded.stripe_customer_id,
+           stripe_subscription_id = excluded.stripe_subscription_id,
+           plan                   = excluded.plan,
+           status                 = excluded.status,
+           trial_ends_at          = excluded.trial_ends_at,
+           current_period_ends_at = excluded.current_period_ends_at,
+           cancelled_at           = excluded.cancelled_at,
+           updated_at             = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        userId,
+        customerId,
+        sub.id,
+        plan,
+        status,
+        trialEndsAt,
+        currentPeriodEndsAt,
+        cancelledAt,
+      )
+      .run();
+  } catch (err) {
+    console.error("[stripe/webhook] subscription upsert failed:", err instanceof Error ? err.message : err);
+    throw err;
   }
 }
 
 async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice) {
-  const admin = createAdminClient();
-  const subId = (invoice as unknown as { subscription?: string | Stripe.Subscription | null }).subscription;
+  const env = await getEnvAsync();
+  const subId       = (invoice as unknown as { subscription?: string | Stripe.Subscription | null }).subscription;
   const stripeSubId = typeof subId === "string" ? subId : subId?.id ?? null;
-  if (!stripeSubId) return; // not a subscription invoice (e.g. one-off)
+  if (!stripeSubId) return;
 
   const periodEnd = (invoice as unknown as { period_end?: number }).period_end;
   if (!periodEnd) return;
 
-  await admin
-    .from("subscriptions")
-    .update({
-      status:                 "active",
-      current_period_ends_at: new Date(periodEnd * 1000).toISOString(),
-    })
-    .eq("stripe_subscription_id", stripeSubId);
+  await env.DB_CORE
+    .prepare(
+      `UPDATE subscriptions
+       SET status = 'active', current_period_ends_at = ?,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE stripe_subscription_id = ?`,
+    )
+    .bind(new Date(periodEnd * 1000).toISOString(), stripeSubId)
+    .run();
 }
 
 async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
+  const env   = await getEnvAsync();
   const admin = createAdminClient();
   const subId = (invoice as unknown as { subscription?: string | Stripe.Subscription | null }).subscription;
   const stripeSubId = typeof subId === "string" ? subId : subId?.id ?? null;
   if (!stripeSubId) return;
 
-  // Look up user_id + email so we can notify.
-  const { data: subRow } = await admin
-    .from("subscriptions")
-    .select("user_id")
-    .eq("stripe_subscription_id", stripeSubId)
-    .maybeSingle();
+  const subRow = await env.DB_CORE
+    .prepare("SELECT user_id FROM subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
+    .bind(stripeSubId)
+    .first<{ user_id: string }>();
 
-  await admin
-    .from("subscriptions")
-    .update({ status: "past_due" })
-    .eq("stripe_subscription_id", stripeSubId);
+  await env.DB_CORE
+    .prepare(
+      `UPDATE subscriptions SET status = 'past_due',
+         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE stripe_subscription_id = ?`,
+    )
+    .bind(stripeSubId)
+    .run();
 
   if (subRow?.user_id) {
     const { data: userRes } = await admin.auth.admin.getUserById(subRow.user_id);
@@ -179,37 +173,42 @@ async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
 }
 
 async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
+  const env   = await getEnvAsync();
   const admin = createAdminClient();
 
-  // Coach-side cancellation — coach loses /coach/* access but their clients
-  // are untouched. Their consumer subs (if any) continue independently.
+  // Coach-side cancellation â€” coach loses /coach/* access; clients untouched.
   const priceId = primaryPriceId(sub);
   if (subscriptionKindForPriceId(priceId) === "coach") {
-    await admin
-      .from("coach_subscriptions")
-      .update({ status: "cancelled", cancelled_at: new Date().toISOString() })
-      .eq("stripe_subscription_id", sub.id);
+    await env.DB_CORE
+      .prepare(
+        `UPDATE coach_subscriptions
+         SET status = 'cancelled', cancelled_at = ?,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE stripe_subscription_id = ?`,
+      )
+      .bind(new Date().toISOString(), sub.id)
+      .run();
     return;
   }
 
-  await admin
-    .from("subscriptions")
-    .update({
-      status:        "cancelled",
-      cancelled_at:  new Date().toISOString(),
-    })
-    .eq("stripe_subscription_id", sub.id);
+  await env.DB_CORE
+    .prepare(
+      `UPDATE subscriptions
+       SET status = 'cancelled', cancelled_at = ?,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE stripe_subscription_id = ?`,
+    )
+    .bind(new Date().toISOString(), sub.id)
+    .run();
 
-  const { data: subRow } = await admin
-    .from("subscriptions")
-    .select("user_id")
-    .eq("stripe_subscription_id", sub.id)
-    .maybeSingle();
+  const subRow = await env.DB_CORE
+    .prepare("SELECT user_id FROM subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
+    .bind(sub.id)
+    .first<{ user_id: string }>();
 
   if (subRow?.user_id) {
-    // Revoke all Plaid Items — stop paying Plaid per-Item for a cancelled
-    // customer. Local rows stay (account/transaction history preserved);
-    // only the bank connection is severed. Audit-logged inside the helper.
+    // Revoke all Plaid Items â€” stop paying Plaid per-Item for a cancelled
+    // customer. Local rows stay; only the bank connection is severed.
     const { revokeAllUserPlaidItems } = await import("@/lib/plaid/revoke");
     await revokeAllUserPlaidItems(subRow.user_id, "subscription_cancelled")
       .catch((err) => {
@@ -236,104 +235,124 @@ async function handleTrialWillEnd(sub: Stripe.Subscription) {
   void sendTrialEndingEmail(email, trialEnd).catch(() => undefined);
 }
 
-// ── Coach subscription upsert (Compound for Coaches) ────────────────────────
+// â”€â”€ Coach subscription upsert â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 async function upsertCoachSubscription(
   sub: Stripe.Subscription,
   customerId: string,
   priceId: string | null,
 ): Promise<void> {
-  const admin     = createAdminClient();
+  const env = await getEnvAsync();
   const coachPlan = coachPlanForPriceId(priceId);
   if (!coachPlan) {
     console.error("[stripe/webhook] coach price id did not resolve to a plan:", priceId);
     return;
   }
 
-  // Resolve coach user id. Three possible sources, tried in order:
-  //   1. existing coach_subscriptions row keyed by stripe_customer_id
-  //   2. subscription.metadata.coach_id (set by createCoachCheckoutSession)
-  //   3. Stripe customer.metadata.coach_id
-  const { data: existing } = await admin
-    .from("coach_subscriptions")
-    .select("coach_id")
-    .eq("stripe_customer_id", customerId)
-    .maybeSingle();
+  // Resolve coach user id: existing row by customer, else metadata.coach_id.
+  const existing = await env.DB_CORE
+    .prepare("SELECT coach_id FROM coach_subscriptions WHERE stripe_customer_id = ? LIMIT 1")
+    .bind(customerId)
+    .first<{ coach_id: string }>();
 
   let coachId: string | null = existing?.coach_id ?? null;
   if (!coachId) {
-    const metaCoachId = (sub.metadata?.coach_id as string | undefined) ?? null;
-    coachId = metaCoachId;
+    coachId = (sub.metadata?.coach_id as string | undefined) ?? null;
   }
   if (!coachId) {
     console.error("[stripe/webhook] cannot resolve coach_id for customer", customerId);
     return;
   }
 
-  const status     = statusFromStripe(sub.status);
-  const item       = sub.items?.data?.[0];
+  const status      = statusFromStripe(sub.status);
+  const item        = sub.items?.data?.[0];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const periodEnd  = (item as any)?.current_period_end ?? (sub as any).current_period_end;
-  const trialEnd   = sub.trial_end ? new Date(sub.trial_end * 1000).toISOString() : null;
+  const periodEnd   = (item as any)?.current_period_end ?? (sub as any).current_period_end;
+  const trialEnd    = sub.trial_end   ? new Date(sub.trial_end   * 1000).toISOString() : null;
   const cancelledAt = sub.canceled_at ? new Date(sub.canceled_at * 1000).toISOString() : null;
+  const limit       = clientLimitForPlan(coachPlan);
 
-  await admin.from("coach_subscriptions").upsert(
-    {
-      coach_id:                    coachId,
-      stripe_customer_id:          customerId,
-      stripe_subscription_id:      sub.id,
-      plan:                        coachPlan,
+  await env.DB_CORE
+    .prepare(
+      `INSERT INTO coach_subscriptions
+         (id, coach_id, stripe_customer_id, stripe_subscription_id, plan, status,
+          client_limit, covers_client_subscriptions, trial_ends_at,
+          current_period_ends_at, cancelled_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+       ON CONFLICT(coach_id) DO UPDATE SET
+         stripe_customer_id     = excluded.stripe_customer_id,
+         stripe_subscription_id = excluded.stripe_subscription_id,
+         plan                   = excluded.plan,
+         status                 = excluded.status,
+         client_limit           = excluded.client_limit,
+         trial_ends_at          = excluded.trial_ends_at,
+         current_period_ends_at = excluded.current_period_ends_at,
+         cancelled_at           = excluded.cancelled_at,
+         updated_at             = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+    )
+    .bind(
+      crypto.randomUUID(),
+      coachId,
+      customerId,
+      sub.id,
+      coachPlan,
       status,
-      client_limit:                clientLimitForPlan(coachPlan),
-      covers_client_subscriptions: false,
-      trial_ends_at:               trialEnd,
-      current_period_ends_at:      periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
-      cancelled_at:                cancelledAt,
-    },
-    { onConflict: "coach_id" },
-  );
+      limit,
+      trialEnd,
+      periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
+      cancelledAt,
+    )
+    .run();
 
-  // Keep coach_profiles.client_limit in lockstep so any UI that reads from
-  // there (pre-subscription) reflects the new authoritative cap.
-  await admin
-    .from("coach_profiles")
-    .update({ client_limit: clientLimitForPlan(coachPlan) })
-    .eq("id", coachId);
+  // Keep coach_profiles.client_limit in lockstep.
+  await env.DB_CORE
+    .prepare(
+      `UPDATE coach_profiles SET client_limit = ?,
+         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE id = ?`,
+    )
+    .bind(limit, coachId)
+    .run();
 }
 
-// ── Dedupe ──────────────────────────────────────────────────────────────────
-// Reuse the existing webhook_events table (also used by Plaid). payload_hash
-// uniqueness gives us at-most-once processing.
+// â”€â”€ Dedupe via webhook_events (compound-audit) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 async function alreadyProcessed(eventId: string): Promise<boolean> {
-  const admin = createAdminClient();
-  // We hash the eventId itself into payload_hash for Stripe entries. This is
-  // distinguishable from Plaid entries via source='stripe'.
-  const { data } = await admin
-    .from("webhook_events")
-    .select("id")
-    .eq("source", "stripe")
-    .eq("payload_hash", eventId)
-    .maybeSingle();
-  return !!data;
+  const env = await getEnvAsync();
+  const row = await env.DB_AUDIT
+    .prepare(
+      `SELECT id FROM webhook_events
+       WHERE source = 'stripe' AND payload_hash = ? LIMIT 1`,
+    )
+    .bind(eventId)
+    .first<{ id: string }>();
+  return !!row;
 }
 
 async function recordProcessed(event: Stripe.Event, rawBody: string): Promise<void> {
-  const admin = createAdminClient();
-  await admin.from("webhook_events").insert({
-    source:           "stripe",
-    payload_hash:     event.id,
-    webhook_type:     event.type,
-    webhook_code:     null,
-    item_id:          null,
-    raw_payload:      JSON.parse(rawBody),
-    signature_header: null,
-    status:           "processed",
-    processed_at:     new Date().toISOString(),
-  });
+  const env = await getEnvAsync();
+  try {
+    await env.DB_AUDIT
+      .prepare(
+        `INSERT INTO webhook_events
+           (id, source, payload_hash, webhook_type, raw_payload, status, processed_at)
+         VALUES (?, 'stripe', ?, ?, ?, 'processed', ?)
+         ON CONFLICT (source, payload_hash) DO NOTHING`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        event.id,
+        event.type,
+        rawBody,
+        new Date().toISOString(),
+      )
+      .run();
+  } catch (err) {
+    console.error("[stripe/webhook] recordProcessed failed:", err instanceof Error ? err.message : err);
+  }
 }
 
-// ── Route handler ───────────────────────────────────────────────────────────
+// â”€â”€ Route handler â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export async function POST(req: NextRequest) {
   const rawBody = await req.text();
@@ -347,9 +366,23 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
-  // Idempotency
   if (await alreadyProcessed(event.id)) {
     return NextResponse.json({ received: true, duplicate: true });
+  }
+
+  // Mirror to the Cloudflare Queue (consumer worker uses this for observability
+  // + future async work). Best-effort â€” inline handling below still runs the
+  // canonical state transitions. Phase 7 cutover moves them to the consumer.
+  try {
+    const env = await getEnvAsync();
+    await env.STRIPE_QUEUE.send({
+      eventId:    event.id,
+      eventType:  event.type,
+      rawPayload: rawBody,
+      receivedAt: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.error("[stripe/webhook] CF Queue send failed:", err instanceof Error ? err.message : err);
   }
 
   try {
@@ -364,19 +397,16 @@ export async function POST(req: NextRequest) {
       case "invoice.payment_succeeded": {
         const invoice = event.data.object as Stripe.Invoice;
         await handleInvoicePaymentSucceeded(invoice);
-        // Renewed-email is sent only when this is NOT the first invoice
-        // (which is handled by subscription.created). Stripe sets
-        // billing_reason='subscription_cycle' on renewals.
         const reason = (invoice as unknown as { billing_reason?: string }).billing_reason;
         if (reason === "subscription_cycle") {
           const subId = (invoice as unknown as { subscription?: string }).subscription;
           if (subId) {
+            const env   = await getEnvAsync();
             const admin = createAdminClient();
-            const { data: subRow } = await admin
-              .from("subscriptions")
-              .select("user_id")
-              .eq("stripe_subscription_id", subId)
-              .maybeSingle();
+            const subRow = await env.DB_CORE
+              .prepare("SELECT user_id FROM subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
+              .bind(subId)
+              .first<{ user_id: string }>();
             if (subRow?.user_id) {
               const { data: u } = await admin.auth.admin.getUserById(subRow.user_id);
               const email = u?.user?.email;
@@ -393,7 +423,6 @@ export async function POST(req: NextRequest) {
         await handleTrialWillEnd(event.data.object as Stripe.Subscription);
         break;
       default:
-        // Unhandled event types succeed silently so Stripe doesn't retry.
         break;
     }
 
@@ -410,8 +439,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ received: true });
   } catch (err) {
     console.error("[stripe/webhook] handler error:", err instanceof Error ? err.message : err);
-    // Returning 500 makes Stripe retry — desirable for transient errors.
     return NextResponse.json({ error: "Processing failed" }, { status: 500 });
   }
 }
-

@@ -16,7 +16,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { validateBody } from "@/lib/validate";
 import { rateLimit } from "@/lib/rate-limit";
 import { refreshAccountBalances } from "@/lib/plaid/sync";
@@ -52,13 +52,11 @@ export async function POST(req: NextRequest) {
   const { itemId } = parsed.data;
 
   // Ownership check — confirm this Plaid item belongs to the calling user.
-  // Service role lookup so RLS can't be bypassed via a forged item id.
-  const admin = createAdminClient();
-  const { data: item } = await admin
-    .from("plaid_items")
-    .select("user_id")
-    .eq("item_id", itemId)
-    .maybeSingle();
+  const env = await getEnvAsync();
+  const item = await env.DB_CORE
+    .prepare("SELECT user_id FROM plaid_items WHERE item_id = ? LIMIT 1")
+    .bind(itemId)
+    .first<{ user_id: string }>();
 
   if (!item || item.user_id !== user.id) {
     // 404 not 403 — same anti-enumeration posture as the rest of the app.

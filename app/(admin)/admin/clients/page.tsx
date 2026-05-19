@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { listConnectedCustomers } from "@/lib/coach/access";
 
 export const metadata: Metadata = {
@@ -27,9 +28,13 @@ export default async function AdminClientsPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
+  const env = await getEnvAsync();
   const admin = createAdminClient();
-  const [{ data: profile }, customers, { data: authUsers }] = await Promise.all([
-    admin.from("profiles").select("coach_connection_code").eq("id", user.id).single(),
+  const [profile, customers, { data: authUsers }] = await Promise.all([
+    env.DB_CORE
+      .prepare("SELECT coach_connection_code FROM profiles WHERE id = ? LIMIT 1")
+      .bind(user.id)
+      .first<{ coach_connection_code: string | null }>(),
     listConnectedCustomers(user.id),
     admin.auth.admin.listUsers({ perPage: 1000 }),
   ]);

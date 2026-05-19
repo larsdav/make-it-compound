@@ -9,6 +9,7 @@
  */
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { revokeAllUserPlaidItems } from "@/lib/plaid/revoke";
 import { sendDeletionScheduledEmail, sendDeletionCompletedEmail } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
@@ -28,14 +29,14 @@ export interface ScheduleDeletionResult {
  * the deadline never extends.
  */
 export async function scheduleDeletion(userId: string, email: string): Promise<ScheduleDeletionResult> {
+  const env = await getEnvAsync();
   const admin = createAdminClient();
 
   // Check current state. If a future scheduled time exists, return it.
-  const { data: existing } = await admin
-    .from("profiles")
-    .select("deletion_scheduled_at")
-    .eq("id", userId)
-    .single();
+  const existing = await env.DB_CORE
+    .prepare("SELECT deletion_scheduled_at FROM profiles WHERE id = ? LIMIT 1")
+    .bind(userId)
+    .first<{ deletion_scheduled_at: string | null }>();
 
   if (existing?.deletion_scheduled_at && new Date(existing.deletion_scheduled_at).getTime() > Date.now()) {
     return { ok: true, scheduledAt: existing.deletion_scheduled_at, alreadyScheduled: true };
@@ -44,18 +45,22 @@ export async function scheduleDeletion(userId: string, email: string): Promise<S
   const now = new Date();
   const scheduledAt = new Date(now.getTime() + DELETION_GRACE_PERIOD_MS).toISOString();
 
-  const { error } = await admin
-    .from("profiles")
-    .update({
-      deletion_requested_at: now.toISOString(),
-      deletion_scheduled_at: scheduledAt,
-    })
-    .eq("id", userId);
-
-  if (error) throw new Error(`scheduleDeletion update failed: ${error.message}`);
+  try {
+    await env.DB_CORE
+      .prepare(
+        `UPDATE profiles SET
+           deletion_requested_at = ?,
+           deletion_scheduled_at = ?,
+           updated_at            = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?`,
+      )
+      .bind(now.toISOString(), scheduledAt, userId)
+      .run();
+  } catch (err) {
+    throw new Error(`scheduleDeletion update failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
 
   // Revoke all sessions so the user is signed out everywhere immediately.
-  // signOut("others") would leave the current session alive; we want global.
   await admin.auth.admin.signOut(userId, "global").catch(() => {
     // Best-effort — the audit trail captures success/failure.
   });
@@ -89,13 +94,12 @@ export interface CancelDeletionResult {
  * Returns ok=false if there was nothing scheduled or the deadline has passed.
  */
 export async function cancelDeletion(userId: string): Promise<CancelDeletionResult> {
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
 
-  const { data: existing } = await admin
-    .from("profiles")
-    .select("deletion_scheduled_at")
-    .eq("id", userId)
-    .single();
+  const existing = await env.DB_CORE
+    .prepare("SELECT deletion_scheduled_at FROM profiles WHERE id = ? LIMIT 1")
+    .bind(userId)
+    .first<{ deletion_scheduled_at: string | null }>();
 
   if (!existing?.deletion_scheduled_at) {
     return { ok: false, reason: "not_scheduled" };
@@ -104,15 +108,20 @@ export async function cancelDeletion(userId: string): Promise<CancelDeletionResu
     return { ok: false, reason: "grace_period_expired" };
   }
 
-  const { error } = await admin
-    .from("profiles")
-    .update({
-      deletion_requested_at: null,
-      deletion_scheduled_at: null,
-    })
-    .eq("id", userId);
-
-  if (error) throw new Error(`cancelDeletion update failed: ${error.message}`);
+  try {
+    await env.DB_CORE
+      .prepare(
+        `UPDATE profiles SET
+           deletion_requested_at = NULL,
+           deletion_scheduled_at = NULL,
+           updated_at            = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?`,
+      )
+      .bind(userId)
+      .run();
+  } catch (err) {
+    throw new Error(`cancelDeletion update failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
 
   void auditAction({
     userId,
@@ -163,6 +172,25 @@ export async function hardDeleteUser(userId: string): Promise<HardDeleteResult> 
   const revoke = await revokeAllUserPlaidItems(userId, "account_deletion");
   const plaidItemsRevoked = revoke.revoked;
   const plaidItemsFailed  = revoke.failed;
+
+  // ── Step 1b: Delete the user's transaction embeddings from Vectorize ───────
+  // Fetch every internal transaction id, then deleteByIds. We do this before
+  // auth.deleteUser because the cascade in step 3 will wipe the ledger rows
+  // (no more way to enumerate ids after that).
+  try {
+    const env = await getEnvAsync();
+    const { results } = await env.DB_LEDGER
+      .prepare("SELECT id FROM transactions WHERE user_id = ?")
+      .bind(userId)
+      .all<{ id: string }>();
+    const ids = (results ?? []).map((r) => r.id);
+    if (ids.length > 0) {
+      const { deleteTransactionEmbeddings } = await import("@/lib/ai/embeddings");
+      await deleteTransactionEmbeddings(ids, env).catch(() => undefined);
+    }
+  } catch {
+    // Vectorize cleanup is best-effort — never block account deletion.
+  }
 
   // ── Step 2: Sign out all sessions ──────────────────────────────────────────
   await admin.auth.admin.signOut(userId, "global").catch(() => {/* best effort */});
@@ -220,14 +248,19 @@ export async function hardDeleteUser(userId: string): Promise<HardDeleteResult> 
  * iterates these and calls hardDeleteUser() for each.
  */
 export async function findDueDeletions(limit = 50): Promise<string[]> {
-  const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("profiles")
-    .select("id")
-    .not("deletion_scheduled_at", "is", null)
-    .lt("deletion_scheduled_at", new Date().toISOString())
-    .limit(limit);
-
-  if (error) throw new Error(`findDueDeletions failed: ${error.message}`);
-  return (data ?? []).map((r) => r.id);
+  const env = await getEnvAsync();
+  try {
+    const { results } = await env.DB_CORE
+      .prepare(
+        `SELECT id FROM profiles
+         WHERE deletion_scheduled_at IS NOT NULL
+           AND deletion_scheduled_at < ?
+         LIMIT ?`,
+      )
+      .bind(new Date().toISOString(), limit)
+      .all<{ id: string }>();
+    return (results ?? []).map((r) => r.id);
+  } catch (err) {
+    throw new Error(`findDueDeletions failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { createCoachInvitation, resendInvitation } from "@/lib/coach/invitations";
 import { sendClientInvitationEmail } from "@/lib/email";
 import { SITE_URL } from "@/lib/constants";
@@ -18,12 +18,11 @@ async function assertCoach(): Promise<{ userId: string; displayName: string }> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) throw new Error("Unauthorized");
-  const admin = createAdminClient();
-  const { data: profile } = await admin
-    .from("coach_profiles")
-    .select("display_name, application_status")
-    .eq("id", user.id)
-    .maybeSingle();
+  const env = await getEnvAsync();
+  const profile = await env.DB_CORE
+    .prepare("SELECT display_name, application_status FROM coach_profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ display_name: string; application_status: string }>();
   if (!profile || profile.application_status !== "approved") throw new Error("Unauthorized");
   return { userId: user.id, displayName: profile.display_name };
 }
@@ -91,12 +90,13 @@ export async function resendCoachInvite(formData: FormData): Promise<void> {
   const refreshed = await resendInvitation(coach.userId, invitationId);
   if (!refreshed.ok || !refreshed.token) throw new Error(refreshed.reason ?? "resend_failed");
 
-  const admin = createAdminClient();
-  const { data: invitation } = await admin
-    .from("client_invitations")
-    .select("invited_email, personal_message")
-    .eq("id", invitationId)
-    .maybeSingle();
+  const env = await getEnvAsync();
+  const invitation = await env.DB_SESSIONS
+    .prepare(
+      "SELECT invited_email, personal_message FROM client_invitations WHERE id = ? LIMIT 1",
+    )
+    .bind(invitationId)
+    .first<{ invited_email: string; personal_message: string | null }>();
 
   const inviteUrl = `${SITE_URL}/signup?invite=${refreshed.token}`;
   if (invitation?.invited_email) {

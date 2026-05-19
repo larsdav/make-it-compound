@@ -2,11 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { listConnectedCustomers } from "@/lib/coach/access";
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import { getClientLimitState } from "@/lib/coach/limits";
-import RealtimeMount from "@/components/portal/RealtimeMount";
 
 export const metadata: Metadata = {
   title: "Coach · Dashboard",
@@ -45,46 +44,56 @@ export default async function CoachDashboardPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
 
-  const [
-    { data: profile },
-    customers,
-    sub,
-    limit,
-  ] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select("coach_connection_code")
-      .eq("id", user.id)
-      .single(),
+  const [profile, customers, sub, limit] = await Promise.all([
+    env.DB_CORE
+      .prepare("SELECT coach_connection_code FROM profiles WHERE id = ? LIMIT 1")
+      .bind(user.id)
+      .first<{ coach_connection_code: string | null }>(),
     listConnectedCustomers(user.id),
     getCoachSubscriptionState(user.id),
     getClientLimitState(user.id),
   ]);
 
-  // Enrich each connected customer with health signals — Plaid status, budget
-  // presence, last activity. One round of grouped queries beats N+1.
+  // Enrich each connected customer with health signals via three grouped queries.
   const customerIds = customers.map((c) => c.customerId);
-  const [
-    { data: plaidItems },
-    { data: budgets },
-    { data: profilesActivity },
-  ] = customerIds.length === 0
-    ? [{ data: [] }, { data: [] }, { data: [] }]
-    : await Promise.all([
-        admin.from("plaid_items").select("user_id, status").in("user_id", customerIds),
-        admin.from("budgets").select("user_id").in("user_id", customerIds),
-        admin.from("profiles").select("id, last_active_at").in("id", customerIds),
-      ]);
+  type PlaidItemRow = { user_id: string; status: "active" | "needs_reauth" | "disconnected" };
+  type BudgetRow = { user_id: string };
+  type ActivityRow = { id: string; last_active_at: string | null };
 
-  const plaidByUser   = new Map<string, "active" | "needs_reauth" | "disconnected" | null>();
+  let plaidItems: PlaidItemRow[] = [];
+  let budgets: BudgetRow[] = [];
+  let profilesActivity: ActivityRow[] = [];
+
+  if (customerIds.length > 0) {
+    const placeholders = customerIds.map(() => "?").join(",");
+    const [p, b, pa] = await Promise.all([
+      env.DB_CORE
+        .prepare(`SELECT user_id, status FROM plaid_items WHERE user_id IN (${placeholders})`)
+        .bind(...customerIds)
+        .all<PlaidItemRow>(),
+      env.DB_CORE
+        .prepare(`SELECT DISTINCT user_id FROM budgets WHERE user_id IN (${placeholders})`)
+        .bind(...customerIds)
+        .all<BudgetRow>(),
+      env.DB_CORE
+        .prepare(`SELECT id, last_active_at FROM profiles WHERE id IN (${placeholders})`)
+        .bind(...customerIds)
+        .all<ActivityRow>(),
+    ]);
+    plaidItems = p.results ?? [];
+    budgets = b.results ?? [];
+    profilesActivity = pa.results ?? [];
+  }
+
+  const plaidByUser = new Map<string, "active" | "needs_reauth" | "disconnected" | null>();
   for (const u of customerIds) plaidByUser.set(u, null);
-  for (const r of plaidItems ?? []) plaidByUser.set(r.user_id, r.status);
+  for (const r of plaidItems) plaidByUser.set(r.user_id, r.status);
 
-  const budgetByUser = new Set<string>((budgets ?? []).map((b) => b.user_id));
+  const budgetByUser = new Set<string>(budgets.map((b) => b.user_id));
   const activityByUser = new Map<string, string | null>(
-    (profilesActivity ?? []).map((p) => [p.id, p.last_active_at]),
+    profilesActivity.map((p) => [p.id, p.last_active_at]),
   );
 
   const enrichedRows: ClientRow[] = customers.map((c) => {
@@ -202,7 +211,6 @@ export default async function CoachDashboardPage() {
 
       {/* Realtime: refresh when a client accepts an invite or disconnects, or
           when an invitation status changes. RLS scopes events to this coach. */}
-      <RealtimeMount tables={["coach_connections", "client_invitations"]} />
     </div>
   );
 }

@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { invalidateFeatureFlagCache } from "@/lib/features";
-import type { FeatureFlag } from "@/supabase/types";
+import { invalidateFeatureFlagCache, listFeatureFlags } from "@/lib/features";
 import { toggleFeatureFlag, createFeatureFlag, deleteFeatureFlag } from "./actions";
 
 export const metadata: Metadata = {
@@ -24,15 +22,11 @@ function formatDateTime(iso: string): string {
  * pick the change up within the 5-minute TTL.
  */
 export default async function FeatureFlagsPage() {
-  // Side-effect: make sure the next request path sees current data too.
-  invalidateFeatureFlagCache();
+  // Side-effect: invalidate the KV cache so this admin page and the rest of
+  // the app see the latest D1 state on the next read.
+  await invalidateFeatureFlagCache();
 
-  const admin = createAdminClient();
-  const { data: flags } = await admin
-    .from("feature_flags")
-    .select("key, enabled, description, enabled_for_user_ids, created_at, updated_at")
-    .order("key", { ascending: true })
-    .returns<FeatureFlag[]>();
+  const flags = await listFeatureFlags();
 
   return (
     <div className="max-w-5xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
@@ -57,7 +51,7 @@ export default async function FeatureFlagsPage() {
             </tr>
           </thead>
           <tbody>
-            {(flags ?? []).map((f) => (
+            {flags.map((f) => (
               <tr key={f.key} className="border-t border-stone-100 dark:border-gray-800">
                 <td className="px-6 py-4 font-mono text-xs text-brand-black dark:text-white">{f.key}</td>
                 <td className="px-6 py-4 text-slate-600 dark:text-slate-300 max-w-md">{f.description ?? "—"}</td>
@@ -94,7 +88,7 @@ export default async function FeatureFlagsPage() {
                 </td>
               </tr>
             ))}
-            {(flags ?? []).length === 0 && (
+            {flags.length === 0 && (
               <tr><td colSpan={5} className="px-6 py-8 text-center text-sm text-slate-500">No flags yet.</td></tr>
             )}
           </tbody>

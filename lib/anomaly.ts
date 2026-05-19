@@ -16,7 +16,7 @@
  */
 
 import { rateLimit } from "@/lib/rate-limit";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { createResendClient } from "@/lib/email";
 import { SITE_NAME } from "@/lib/constants";
 
@@ -41,17 +41,22 @@ interface AnomalyContext {
 async function recordAndAlert(ctx: AnomalyContext): Promise<void> {
   // Write to audit_log
   try {
-    const admin = createAdminClient();
-    await admin.from("audit_log").insert({
-      user_id: ctx.userId ?? null,
-      action: "ANOMALY_DETECTED",
-      resource_type: "security",
-      resource_id: null,
-      ip_address: ctx.ip ?? null,
-      user_agent: ctx.userAgent ?? null,
-      success: false,
-      metadata: { kind: ctx.kind, ...ctx.detail },
-    });
+    const env = await getEnvAsync();
+    await env.DB_AUDIT
+      .prepare(
+        `INSERT INTO audit_log
+           (id, user_id, action, resource_type, resource_id,
+            ip_address, user_agent, success, metadata)
+         VALUES (?, ?, 'ANOMALY_DETECTED', 'security', NULL, ?, ?, 0, ?)`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        ctx.userId ?? null,
+        ctx.ip ?? null,
+        ctx.userAgent ?? null,
+        JSON.stringify({ kind: ctx.kind, ...ctx.detail }),
+      )
+      .run();
   } catch {
     // Never let audit failure propagate.
   }

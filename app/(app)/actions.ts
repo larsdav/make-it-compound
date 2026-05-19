@@ -5,17 +5,24 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { z } from "zod";
-import { encryptNote, decryptNote, encryptAccountMask } from "@/lib/encryption";
+import { getEnvAsync } from "@/lib/cf-context";
+import { encryptNote, encryptAccountMask } from "@/lib/encryption";
 import { auditAction } from "@/lib/audit";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { toUserMessage } from "@/lib/errors";
-import type { GoalType, DebtType, PayoffStrategy, AccountType, AccountSubtype, CategoryRuleMatchType, ProfileUpdate } from "@/supabase/types";
 
 async function getUser() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/auth/sign-in");
   return { supabase, user };
+}
+
+// Resolve the bindings once per call. Done as a separate helper so we don't
+// pay the cost on calls that exit early on validation errors.
+async function getDbs() {
+  const env = await getEnvAsync();
+  return { core: env.DB_CORE, ledger: env.DB_LEDGER, audit: env.DB_AUDIT };
 }
 
 // ── Profile ──────────────────────────────────────────────────────────────────
@@ -32,15 +39,29 @@ export async function updateProfile(input: {
   monthly_income: string;
 }) {
   if (!profileSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
-  const { error } = await supabase.from("profiles").update({
-    full_name: input.full_name || null,
-    household_size: input.household_size ? parseInt(input.household_size) : null,
-    monthly_income_cents: input.monthly_income ? Math.round(parseFloat(input.monthly_income) * 100) : null,
-  }).eq("id", user.id);
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core
+      .prepare(
+        `UPDATE profiles SET
+           full_name            = ?,
+           household_size       = ?,
+           monthly_income_cents = ?,
+           updated_at           = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?`,
+      )
+      .bind(
+        input.full_name || null,
+        input.household_size ? parseInt(input.household_size) : null,
+        input.monthly_income ? Math.round(parseFloat(input.monthly_income) * 100) : null,
+        user.id,
+      )
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   void auditAction({ userId: user.id, action: "profile.update", resourceType: "profile", resourceId: user.id, success: true });
   revalidatePath("/app/settings");
   return {};
@@ -58,56 +79,79 @@ export async function upsertBudgets(
   items: { category_id: string; month: string; amount_cents: number }[]
 ) {
   if (!z.array(budgetItemSchema).safeParse(items).success) return { error: "Invalid budget data" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
-  const rows = items.map(i => ({ ...i, user_id: user.id }));
-  const { error } = await supabase
-    .from("budgets")
-    .upsert(rows, { onConflict: "user_id,category_id,month" });
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core.batch(
+      items.map((i) =>
+        core
+          .prepare(
+            `INSERT INTO budgets (id, user_id, category_id, month, amount_cents)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(user_id, category_id, month) DO UPDATE SET
+               amount_cents = excluded.amount_cents,
+               updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+          )
+          .bind(crypto.randomUUID(), user.id, i.category_id, i.month, i.amount_cents),
+      ),
+    );
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/budget");
   return {};
 }
 
 export async function copyLastMonthBudget(currentMonthStart: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(currentMonthStart)) return { error: "Invalid month" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
   const [year, mon] = currentMonthStart.split("-").map(Number) as [number, number];
   const prevDate = new Date(year, mon - 2, 1);
   const prevMonthStart = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, "0")}-01`;
 
-  const { data: prevBudgets, error: fetchErr } = await supabase
-    .from("budgets")
-    .select("category_id, amount_cents")
-    .eq("month", prevMonthStart);
-
-  if (fetchErr) return { error: fetchErr.message };
+  const { results: prevBudgets } = await core
+    .prepare("SELECT category_id, amount_cents FROM budgets WHERE user_id = ? AND month = ?")
+    .bind(user.id, prevMonthStart)
+    .all<{ category_id: string; amount_cents: number }>();
   if (!prevBudgets || prevBudgets.length === 0) return { error: "No budget found for last month." };
 
-  const rows = prevBudgets.map(b => ({
-    user_id: user.id,
-    category_id: b.category_id,
-    month: currentMonthStart,
-    amount_cents: b.amount_cents,
-  }));
-
-  const { error } = await supabase
-    .from("budgets")
-    .upsert(rows, { onConflict: "user_id,category_id,month" });
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core.batch(
+      prevBudgets.map((b) =>
+        core
+          .prepare(
+            `INSERT INTO budgets (id, user_id, category_id, month, amount_cents)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(user_id, category_id, month) DO UPDATE SET
+               amount_cents = excluded.amount_cents,
+               updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+          )
+          .bind(crypto.randomUUID(), user.id, b.category_id, currentMonthStart, b.amount_cents),
+      ),
+    );
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/budget");
   return {};
 }
 
 export async function deleteBudget(id: string) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
-  const { error } = await supabase.from("budgets").delete().eq("id", id).eq("user_id", user.id);
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core
+      .prepare("DELETE FROM budgets WHERE id = ? AND user_id = ?")
+      .bind(id, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/budget");
   return {};
 }
@@ -134,20 +178,30 @@ const goalSchema = z.object({
 
 export async function createGoal(input: GoalInput) {
   if (!goalSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
-  const { error } = await supabase.from("goals").insert({
-    user_id: user.id,
-    name: input.name,
-    type: input.type as GoalType,
-    target_amount_cents: Math.round(parseFloat(input.target_amount || "0") * 100),
-    current_amount_cents: Math.round(parseFloat(input.current_amount || "0") * 100),
-    target_date: input.target_date || null,
-    account_id: input.account_id || null,
-    status: "active" as const,
-  });
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core
+      .prepare(
+        `INSERT INTO goals (id, user_id, name, type, target_amount_cents,
+                            current_amount_cents, target_date, account_id, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        user.id,
+        input.name,
+        input.type,
+        Math.round(parseFloat(input.target_amount || "0") * 100),
+        Math.round(parseFloat(input.current_amount || "0") * 100),
+        input.target_date || null,
+        input.account_id || null,
+      )
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/goals");
   return {};
 }
@@ -155,28 +209,53 @@ export async function createGoal(input: GoalInput) {
 export async function updateGoal(id: string, input: GoalInput) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   if (!goalSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
-  const { error } = await supabase.from("goals").update({
-    name: input.name,
-    type: input.type as GoalType,
-    target_amount_cents: Math.round(parseFloat(input.target_amount || "0") * 100),
-    current_amount_cents: Math.round(parseFloat(input.current_amount || "0") * 100),
-    target_date: input.target_date || null,
-    account_id: input.account_id || null,
-  }).eq("id", id).eq("user_id", user.id);
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core
+      .prepare(
+        `UPDATE goals SET
+           name                 = ?,
+           type                 = ?,
+           target_amount_cents  = ?,
+           current_amount_cents = ?,
+           target_date          = ?,
+           account_id           = ?,
+           updated_at           = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ? AND user_id = ?`,
+      )
+      .bind(
+        input.name,
+        input.type,
+        Math.round(parseFloat(input.target_amount || "0") * 100),
+        Math.round(parseFloat(input.current_amount || "0") * 100),
+        input.target_date || null,
+        input.account_id || null,
+        id,
+        user.id,
+      )
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/goals");
   return {};
 }
 
 export async function deleteGoal(id: string) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
-  const { error } = await supabase.from("goals").delete().eq("id", id).eq("user_id", user.id);
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core
+      .prepare("DELETE FROM goals WHERE id = ? AND user_id = ?")
+      .bind(id, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/goals");
   return {};
 }
@@ -207,21 +286,33 @@ const debtSchema = z.object({
 
 export async function createDebt(input: DebtInput) {
   if (!debtSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
-  const { error } = await supabase.from("debts").insert({
-    user_id: user.id,
-    name: input.name,
-    type: input.type as DebtType,
-    balance_cents: Math.round(parseFloat(input.balance || "0") * 100),
-    original_balance_cents: Math.round(parseFloat(input.original_balance || "0") * 100),
-    apr_basis_points: Math.round(parseFloat(input.apr || "0") * 100),
-    min_payment_cents: Math.round(parseFloat(input.min_payment || "0") * 100),
-    payoff_strategy: (input.payoff_strategy || "avalanche") as PayoffStrategy,
-    account_id: input.account_id || null,
-  });
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core
+      .prepare(
+        `INSERT INTO debts (id, user_id, name, type, balance_cents,
+                            original_balance_cents, apr_basis_points,
+                            min_payment_cents, payoff_strategy, account_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        user.id,
+        input.name,
+        input.type,
+        Math.round(parseFloat(input.balance || "0") * 100),
+        Math.round(parseFloat(input.original_balance || "0") * 100),
+        Math.round(parseFloat(input.apr || "0") * 100),
+        Math.round(parseFloat(input.min_payment || "0") * 100),
+        input.payoff_strategy || "avalanche",
+        input.account_id || null,
+      )
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/goals");
   return {};
 }
@@ -229,30 +320,56 @@ export async function createDebt(input: DebtInput) {
 export async function updateDebt(id: string, input: DebtInput) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   if (!debtSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
-  const { error } = await supabase.from("debts").update({
-    name: input.name,
-    type: input.type as DebtType,
-    balance_cents: Math.round(parseFloat(input.balance || "0") * 100),
-    original_balance_cents: Math.round(parseFloat(input.original_balance || "0") * 100),
-    apr_basis_points: Math.round(parseFloat(input.apr || "0") * 100),
-    min_payment_cents: Math.round(parseFloat(input.min_payment || "0") * 100),
-    payoff_strategy: (input.payoff_strategy || "avalanche") as PayoffStrategy,
-    account_id: input.account_id || null,
-  }).eq("id", id).eq("user_id", user.id);
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core
+      .prepare(
+        `UPDATE debts SET
+           name                    = ?,
+           type                    = ?,
+           balance_cents           = ?,
+           original_balance_cents  = ?,
+           apr_basis_points        = ?,
+           min_payment_cents       = ?,
+           payoff_strategy         = ?,
+           account_id              = ?,
+           updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ? AND user_id = ?`,
+      )
+      .bind(
+        input.name,
+        input.type,
+        Math.round(parseFloat(input.balance || "0") * 100),
+        Math.round(parseFloat(input.original_balance || "0") * 100),
+        Math.round(parseFloat(input.apr || "0") * 100),
+        Math.round(parseFloat(input.min_payment || "0") * 100),
+        input.payoff_strategy || "avalanche",
+        input.account_id || null,
+        id,
+        user.id,
+      )
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/goals");
   return {};
 }
 
 export async function deleteDebt(id: string) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
-  const { supabase, user } = await getUser();
-
-  const { error } = await supabase.from("debts").delete().eq("id", id).eq("user_id", user.id);
-  if (error) return { error: toUserMessage(error) };
+  const { user } = await getUser();
+  const { core } = await getDbs();
+  try {
+    await core
+      .prepare("DELETE FROM debts WHERE id = ? AND user_id = ?")
+      .bind(id, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/goals");
   return {};
 }
@@ -262,15 +379,21 @@ export async function deleteDebt(id: string) {
 export async function updateTransactionCategory(id: string, category_id: string | null) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   if (category_id !== null && !z.string().uuid().safeParse(category_id).success) return { error: "Invalid category" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { ledger } = await getDbs();
 
-  const { error } = await supabase
-    .from("transactions")
-    .update({ category_id })
-    .eq("id", id)
-    .eq("user_id", user.id);
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await ledger
+      .prepare(
+        `UPDATE transactions SET category_id = ?,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ? AND user_id = ?`,
+      )
+      .bind(category_id, id, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
@@ -280,15 +403,21 @@ export async function updateTransactionCategory(id: string, category_id: string 
 export async function updateTransactionNote(id: string, notes: string) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   if (!z.string().max(500).safeParse(notes).success) return { error: "Note too long" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { ledger } = await getDbs();
 
-  const { error } = await supabase
-    .from("transactions")
-    .update({ notes: notes || null })
-    .eq("id", id)
-    .eq("user_id", user.id);
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await ledger
+      .prepare(
+        `UPDATE transactions SET notes = ?,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ? AND user_id = ?`,
+      )
+      .bind(notes || null, id, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/transactions");
   return {};
 }
@@ -296,16 +425,29 @@ export async function updateTransactionNote(id: string, notes: string) {
 // ── Net Worth Snapshots ───────────────────────────────────────────────────────
 
 export async function upsertNetWorthSnapshot(net_worth_cents: number, assets_cents: number, debts_cents: number) {
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
   const now = new Date();
   const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
 
-  const { error } = await supabase
-    .from("net_worth_snapshots")
-    .upsert({ user_id: user.id, month, net_worth_cents, assets_cents, debts_cents }, { onConflict: "user_id,month" });
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core
+      .prepare(
+        `INSERT INTO net_worth_snapshots
+           (id, user_id, month, net_worth_cents, assets_cents, debts_cents)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, month) DO UPDATE SET
+           net_worth_cents = excluded.net_worth_cents,
+           assets_cents    = excluded.assets_cents,
+           debts_cents     = excluded.debts_cents,
+           updated_at      = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+      )
+      .bind(crypto.randomUUID(), user.id, month, net_worth_cents, assets_cents, debts_cents)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   return {};
 }
 
@@ -333,23 +475,32 @@ const accountSchema = z.object({
 
 export async function createAccount(input: AccountInput) {
   if (!accountSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
-  const { error } = await supabase.from("accounts").insert({
-    user_id: user.id,
-    name: input.name,
-    institution_name: input.institution_name || null,
-    mask: input.mask ? encryptAccountMask(input.mask) : null,
-    type: input.type as AccountType,
-    subtype: input.subtype as AccountSubtype,
-    current_balance_cents: Math.round(parseFloat(input.current_balance || "0") * 100),
-    available_balance_cents: input.available_balance
-      ? Math.round(parseFloat(input.available_balance) * 100)
-      : null,
-    is_manual: true,
-  });
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core
+      .prepare(
+        `INSERT INTO accounts
+           (id, user_id, name, institution_name, mask, type, subtype,
+            current_balance_cents, available_balance_cents, is_manual)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        user.id,
+        input.name,
+        input.institution_name || null,
+        input.mask ? encryptAccountMask(input.mask) : null,
+        input.type,
+        input.subtype,
+        Math.round(parseFloat(input.current_balance || "0") * 100),
+        input.available_balance ? Math.round(parseFloat(input.available_balance) * 100) : null,
+      )
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   void auditAction({ userId: user.id, action: "account.create", resourceType: "account", success: true });
   revalidatePath("/app/accounts");
   return {};
@@ -358,22 +509,40 @@ export async function createAccount(input: AccountInput) {
 export async function updateAccount(id: string, input: AccountInput) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   if (!accountSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
-  const { error, count } = await supabase.from("accounts").update({
-    name: input.name,
-    institution_name: input.institution_name || null,
-    mask: input.mask ? encryptAccountMask(input.mask) : null,
-    type: input.type as AccountType,
-    subtype: input.subtype as AccountSubtype,
-    current_balance_cents: Math.round(parseFloat(input.current_balance || "0") * 100),
-    available_balance_cents: input.available_balance
-      ? Math.round(parseFloat(input.available_balance) * 100)
-      : null,
-  }, { count: "exact" }).eq("id", id).eq("user_id", user.id);
-
-  if (error) return { error: toUserMessage(error) };
-  if (count === 0) {
+  let updated;
+  try {
+    updated = await core
+      .prepare(
+        `UPDATE accounts SET
+           name                    = ?,
+           institution_name        = ?,
+           mask                    = ?,
+           type                    = ?,
+           subtype                 = ?,
+           current_balance_cents   = ?,
+           available_balance_cents = ?,
+           updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ? AND user_id = ?`,
+      )
+      .bind(
+        input.name,
+        input.institution_name || null,
+        input.mask ? encryptAccountMask(input.mask) : null,
+        input.type,
+        input.subtype,
+        Math.round(parseFloat(input.current_balance || "0") * 100),
+        input.available_balance ? Math.round(parseFloat(input.available_balance) * 100) : null,
+        id,
+        user.id,
+      )
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
+  if ((updated.meta?.changes ?? 0) === 0) {
     void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "account" });
     return { error: "Account not found." };
   }
@@ -384,14 +553,20 @@ export async function updateAccount(id: string, input: AccountInput) {
 
 export async function deleteAccount(id: string) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
-  const { error, count } = await supabase.from("accounts").delete({ count: "exact" }).eq("id", id).eq("user_id", user.id);
-  if (error) {
+  let res;
+  try {
+    res = await core
+      .prepare("DELETE FROM accounts WHERE id = ? AND user_id = ?")
+      .bind(id, user.id)
+      .run();
+  } catch (err) {
     void auditAction({ userId: user.id, action: "account.delete", resourceType: "account", resourceId: id, success: false });
-    return { error: toUserMessage(error) };
+    return { error: toUserMessage(err) };
   }
-  if (count === 0) {
+  if ((res.meta?.changes ?? 0) === 0) {
     void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "account" });
     return { error: "Account not found." };
   }
@@ -418,27 +593,35 @@ const categorySchema = z.object({
 
 export async function createCategory(input: CategoryInput) {
   if (!categorySchema.safeParse(input).success) return { error: "Invalid input" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
-  const { data: maxSort } = await supabase
-    .from("categories")
-    .select("sort_order")
-    .eq("user_id", user.id)
-    .order("sort_order", { ascending: false })
-    .limit(1)
-    .single();
+  const max = await core
+    .prepare("SELECT MAX(sort_order) AS s FROM categories WHERE user_id = ?")
+    .bind(user.id)
+    .first<{ s: number | null }>();
+  const nextSort = (max?.s ?? 0) + 1;
 
-  const { error } = await supabase.from("categories").insert({
-    user_id: user.id,
-    name: input.name,
-    icon: input.icon,
-    color: input.color,
-    is_income: input.is_income ?? false,
-    is_archived: false,
-    sort_order: (maxSort?.sort_order ?? 0) + 1,
-  });
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core
+      .prepare(
+        `INSERT INTO categories
+           (id, user_id, name, icon, color, is_income, is_archived, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        user.id,
+        input.name,
+        input.icon,
+        input.color,
+        input.is_income ? 1 : 0,
+        nextSort,
+      )
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/settings/categories");
   revalidatePath("/app/budget");
   revalidatePath("/app/transactions");
@@ -448,16 +631,20 @@ export async function createCategory(input: CategoryInput) {
 export async function updateCategory(id: string, input: CategoryInput) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   if (!categorySchema.safeParse(input).success) return { error: "Invalid input" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
-  const { error } = await supabase.from("categories").update({
-    name: input.name,
-    icon: input.icon,
-    color: input.color,
-    is_income: input.is_income ?? false,
-  }).eq("id", id).eq("user_id", user.id);
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core
+      .prepare(
+        `UPDATE categories SET name = ?, icon = ?, color = ?, is_income = ?
+         WHERE id = ? AND user_id = ?`,
+      )
+      .bind(input.name, input.icon, input.color, input.is_income ? 1 : 0, id, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/settings/categories");
   revalidatePath("/app/budget");
   revalidatePath("/app/transactions");
@@ -466,14 +653,17 @@ export async function updateCategory(id: string, input: CategoryInput) {
 
 export async function archiveCategory(id: string, archive: boolean) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
-  const { error } = await supabase.from("categories")
-    .update({ is_archived: archive })
-    .eq("id", id)
-    .eq("user_id", user.id);
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core
+      .prepare("UPDATE categories SET is_archived = ? WHERE id = ? AND user_id = ?")
+      .bind(archive ? 1 : 0, id, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/settings/categories");
   revalidatePath("/app/budget");
   revalidatePath("/app/transactions");
@@ -504,34 +694,39 @@ const transactionInputSchema = z.object({
 
 export async function createTransaction(input: TransactionInput) {
   if (!transactionInputSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { ledger } = await getDbs();
 
-  // transactions.account_id is NOT NULL in the schema — without this guard the
-  // insert silently fails with a Postgres UUID-syntax error, the user sees a
-  // toast that may scroll off, and the new transaction never appears. Surface
-  // a clear message instead.
   if (!input.account_id || !z.string().uuid().safeParse(input.account_id).success) {
     return { error: "Pick an account before saving the transaction." };
   }
 
-  // Positive amount_cents = expense, negative = income (Plaid convention)
   const amountCents = Math.round(parseFloat(input.amount || "0") * 100);
   const finalAmount = input.is_income ? -amountCents : amountCents;
 
-  const { error } = await supabase.from("transactions").insert({
-    user_id: user.id,
-    date: input.date,
-    name: input.name,
-    merchant_name: input.name,
-    amount_cents: finalAmount,
-    category_id: input.category_id || null,
-    account_id: input.account_id,
-    notes: input.notes || null,
-    pending: false,
-    is_manual: true,
-  });
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await ledger
+      .prepare(
+        `INSERT INTO transactions
+           (id, user_id, date, name, merchant_name, amount_cents,
+            category_id, account_id, notes, pending, is_manual)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        user.id,
+        input.date,
+        input.name,
+        input.name,
+        finalAmount,
+        input.category_id || null,
+        input.account_id,
+        input.notes || null,
+      )
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   void auditAction({ userId: user.id, action: "transaction.create", resourceType: "transaction", success: true });
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
@@ -541,17 +736,21 @@ export async function createTransaction(input: TransactionInput) {
 
 export async function deleteTransaction(id: string) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { ledger } = await getDbs();
 
-  const { error, count } = await supabase
-    .from("transactions")
-    .delete({ count: "exact" })
-    .eq("id", id)
-    .eq("user_id", user.id)
-    .eq("is_manual", true); // safety: only allow deleting manually-created transactions
-
-  if (error) return { error: toUserMessage(error) };
-  if (count === 0) {
+  let res;
+  try {
+    res = await ledger
+      .prepare(
+        "DELETE FROM transactions WHERE id = ? AND user_id = ? AND is_manual = 1",
+      )
+      .bind(id, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
+  if ((res.meta?.changes ?? 0) === 0) {
     void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "transaction" });
     return { error: "Transaction not found." };
   }
@@ -565,15 +764,21 @@ export async function deleteTransaction(id: string) {
 export async function bulkUpdateTransactionCategory(ids: string[], category_id: string | null) {
   if (!z.array(z.string().uuid()).min(1).safeParse(ids).success) return { error: "Invalid ids" };
   if (category_id !== null && !z.string().uuid().safeParse(category_id).success) return { error: "Invalid category" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { ledger } = await getDbs();
 
-  const { error } = await supabase
-    .from("transactions")
-    .update({ category_id })
-    .in("id", ids)
-    .eq("user_id", user.id);
-
-  if (error) return { error: toUserMessage(error) };
+  const placeholders = ids.map(() => "?").join(",");
+  try {
+    await ledger
+      .prepare(
+        `UPDATE transactions SET category_id = ?
+         WHERE id IN (${placeholders}) AND user_id = ?`,
+      )
+      .bind(category_id, ...ids, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   void auditAction({ userId: user.id, action: "transaction.bulk_update", resourceType: "transaction", success: true, metadata: { count: ids.length } });
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
@@ -583,16 +788,21 @@ export async function bulkUpdateTransactionCategory(ids: string[], category_id: 
 
 export async function bulkDeleteTransactions(ids: string[]) {
   if (!z.array(z.string().uuid()).min(1).safeParse(ids).success) return { error: "Invalid ids" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { ledger } = await getDbs();
 
-  const { error } = await supabase
-    .from("transactions")
-    .delete()
-    .in("id", ids)
-    .eq("user_id", user.id)
-    .eq("is_manual", true);
-
-  if (error) return { error: toUserMessage(error) };
+  const placeholders = ids.map(() => "?").join(",");
+  try {
+    await ledger
+      .prepare(
+        `DELETE FROM transactions
+         WHERE id IN (${placeholders}) AND user_id = ? AND is_manual = 1`,
+      )
+      .bind(...ids, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   void auditAction({ userId: user.id, action: "transaction.delete", resourceType: "transaction", success: true, metadata: { count: ids.length } });
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
@@ -606,21 +816,25 @@ export async function updateCoachingNotes(clientId: string, notes: string) {
   if (!z.string().uuid().safeParse(clientId).success) return { error: "Invalid id" };
   if (!z.string().max(10000).safeParse(notes).success) return { error: "Notes too long" };
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).single();
+  const profile = await core
+    .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ role: string }>();
   if (profile?.role !== "admin") return { error: "Unauthorized" };
 
   const stored = notes ? encryptNote(notes) : null;
 
-  const { error } = await supabase
-    .from("profiles")
-    .update({ coaching_notes: stored })
-    .eq("id", clientId);
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core
+      .prepare("UPDATE profiles SET coaching_notes = ? WHERE id = ?")
+      .bind(stored, clientId)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath(`/admin/clients/${clientId}`);
   return {};
 }
@@ -630,15 +844,13 @@ export async function updateCoachingNotes(clientId: string, notes: string) {
 export async function sendSummaryEmail(clientId: string) {
   if (!z.string().uuid().safeParse(clientId).success) return { error: "Invalid id" };
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
+  const { user } = await getUser();
+  const { core, ledger } = await getDbs();
 
-  const { data: adminProfile } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
+  const adminProfile = await core
+    .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ role: string }>();
   if (adminProfile?.role !== "admin") return { error: "Unauthorized" };
 
   const resendKey = process.env.RESEND_API_KEY;
@@ -650,42 +862,71 @@ export async function sendSummaryEmail(clientId: string) {
   const monthLabel = now.toLocaleDateString("en-US", { month: "long", year: "numeric" });
 
   const adminClient = createAdminClient();
-  const [
-    { data: clientProfile },
-    { data: accounts },
-    { data: spendTxns },
-    { data: incomeTxns },
-    { data: budgets },
-    { data: goals },
-    { data: clientUser },
-  ] = await Promise.all([
-    supabase.from("profiles").select("full_name").eq("id", clientId).single(),
-    supabase.from("accounts").select("type, current_balance_cents").eq("user_id", clientId),
-    supabase.from("transactions").select("amount_cents, category_id, categories(name)").eq("user_id", clientId).gte("date", monthStart).lte("date", monthEnd).gt("amount_cents", 0) as unknown as Promise<{ data: { amount_cents: number; category_id: string | null; categories: { name: string } | { name: string }[] | null }[] | null; error: unknown }>,
-    supabase.from("transactions").select("amount_cents").eq("user_id", clientId).gte("date", monthStart).lte("date", monthEnd).lt("amount_cents", 0),
-    supabase.from("budgets").select("amount_cents").eq("user_id", clientId).eq("month", monthStart),
-    supabase.from("goals").select("name, target_amount_cents, current_amount_cents").eq("user_id", clientId).eq("status", "active").limit(3),
-    adminClient.auth.admin.getUserById(clientId).catch(() => ({ data: null })),
-  ]);
+  const [clientProfile, accountsRes, spendTxnsRes, incomeTxnsRes, budgetsRes, goalsRes, clientUser] =
+    await Promise.all([
+      core.prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1").bind(clientId).first<{ full_name: string | null }>(),
+      core.prepare("SELECT type, current_balance_cents FROM accounts WHERE user_id = ?").bind(clientId)
+        .all<{ type: string; current_balance_cents: number }>(),
+      ledger
+        .prepare(
+          `SELECT id, amount_cents, category_id FROM transactions
+           WHERE user_id = ? AND date >= ? AND date <= ? AND amount_cents > 0`,
+        )
+        .bind(clientId, monthStart, monthEnd)
+        .all<{ id: string; amount_cents: number; category_id: string | null }>(),
+      ledger
+        .prepare(
+          `SELECT amount_cents FROM transactions
+           WHERE user_id = ? AND date >= ? AND date <= ? AND amount_cents < 0`,
+        )
+        .bind(clientId, monthStart, monthEnd)
+        .all<{ amount_cents: number }>(),
+      core.prepare("SELECT amount_cents FROM budgets WHERE user_id = ? AND month = ?")
+        .bind(clientId, monthStart)
+        .all<{ amount_cents: number }>(),
+      core.prepare(
+        `SELECT name, target_amount_cents, current_amount_cents FROM goals
+         WHERE user_id = ? AND status = 'active' LIMIT 3`,
+      ).bind(clientId).all<{ name: string; target_amount_cents: number; current_amount_cents: number }>(),
+      adminClient.auth.admin.getUserById(clientId).catch(() => ({ data: null })),
+    ]);
+
+  const accounts = accountsRes.results ?? [];
+  const spendTxns = spendTxnsRes.results ?? [];
+  const incomeTxns = incomeTxnsRes.results ?? [];
+  const budgets = budgetsRes.results ?? [];
+  const goals = goalsRes.results ?? [];
+
+  // Hydrate category names from compound-core in one query.
+  const catIds = Array.from(new Set(spendTxns.map((t) => t.category_id).filter((x): x is string => !!x)));
+  const catMap = new Map<string, string>();
+  if (catIds.length > 0) {
+    const ph = catIds.map(() => "?").join(",");
+    const catRes = await core
+      .prepare(`SELECT id, name FROM categories WHERE id IN (${ph})`)
+      .bind(...catIds)
+      .all<{ id: string; name: string }>();
+    for (const c of catRes.results ?? []) catMap.set(c.id, c.name);
+  }
 
   const clientEmail = (clientUser as { user?: { email?: string } } | null)?.user?.email;
   if (!clientEmail) return { error: "Could not find client email" };
 
   const fmt = (c: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(c / 100);
 
-  const totalAssets = (accounts ?? []).filter(a => a.type === "depository" || a.type === "investment").reduce((s, a) => s + a.current_balance_cents, 0);
-  const totalDebt = (accounts ?? []).filter(a => a.type === "credit" || a.type === "loan").reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
-  const netWorth = totalAssets - totalDebt;
-  const totalSpent = (spendTxns ?? []).reduce((s, t) => s + t.amount_cents, 0);
-  const totalIncome = (incomeTxns ?? []).reduce((s, t) => s + Math.abs(t.amount_cents), 0);
-  const totalBudgeted = (budgets ?? []).reduce((s, b) => s + b.amount_cents, 0);
+  const totalAssets = accounts.filter((a) => a.type === "depository" || a.type === "investment").reduce((s, a) => s + a.current_balance_cents, 0);
+  const totalDebt   = accounts.filter((a) => a.type === "credit" || a.type === "loan").reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
+  const netWorth    = totalAssets - totalDebt;
+  const totalSpent  = spendTxns.reduce((s, t) => s + t.amount_cents, 0);
+  const totalIncome = incomeTxns.reduce((s, t) => s + Math.abs(t.amount_cents), 0);
+  const totalBudgeted = budgets.reduce((s, b) => s + b.amount_cents, 0);
 
-  // Top 3 spending categories
   const catSpend: Record<string, { name: string; total: number }> = {};
-  for (const t of spendTxns ?? []) {
-    const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string } | null | undefined;
-    if (!cat || !t.category_id) continue;
-    catSpend[t.category_id] = { name: cat.name, total: (catSpend[t.category_id]?.total ?? 0) + t.amount_cents };
+  for (const t of spendTxns) {
+    if (!t.category_id) continue;
+    const name = catMap.get(t.category_id);
+    if (!name) continue;
+    catSpend[t.category_id] = { name, total: (catSpend[t.category_id]?.total ?? 0) + t.amount_cents };
   }
   const topCats = Object.values(catSpend).sort((a, b) => b.total - a.total).slice(0, 3);
 
@@ -721,10 +962,10 @@ export async function sendSummaryEmail(clientId: string) {
     ${topCats.map(c => `<p style="margin: 0 0 6px; font-size: 14px; display: flex; justify-content: space-between;"><span>${c.name}</span><strong>${fmt(c.total)}</strong></p>`).join("")}
   </div>` : ""}
 
-  ${(goals ?? []).length > 0 ? `
+  ${goals.length > 0 ? `
   <div style="background: #f9f8f4; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
     <p style="margin: 0 0 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #6b7280;">Goals</p>
-    ${(goals ?? []).map(g => {
+    ${goals.map(g => {
       const pct = g.target_amount_cents > 0 ? Math.min(Math.round((g.current_amount_cents / g.target_amount_cents) * 100), 100) : 0;
       return `<p style="margin: 0 0 6px; font-size: 14px;">${g.name}: <strong>${fmt(g.current_amount_cents)}</strong> / ${fmt(g.target_amount_cents)} <span style="color: #6b7280">(${pct}%)</span></p>`;
     }).join("")}
@@ -753,12 +994,14 @@ export async function sendSummaryEmail(clientId: string) {
     return { error: `Email send failed: ${err}` };
   }
 
-  await supabase.from("audit_log").insert({
-    user_id: user.id,
-    action: "admin_send_summary_email",
-    target_user_id: clientId,
-    metadata: { month: monthLabel },
-  });
+  const { audit } = await getDbs();
+  await audit
+    .prepare(
+      `INSERT INTO audit_log (id, user_id, action, target_user_id, metadata)
+       VALUES (?, ?, 'admin_send_summary_email', ?, ?)`,
+    )
+    .bind(crypto.randomUUID(), user.id, clientId, JSON.stringify({ month: monthLabel }))
+    .run();
 
   return {};
 }
@@ -779,42 +1022,58 @@ const ruleSchema = z.object({
 
 export async function createCategoryRule(input: RuleInput) {
   if (!ruleSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
-  const { error } = await supabase.from("category_rules").insert({
-    user_id: user.id,
-    pattern: input.pattern,
-    match_type: input.match_type as CategoryRuleMatchType,
-    category_id: input.category_id,
-  });
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core
+      .prepare(
+        `INSERT INTO category_rules (id, user_id, pattern, match_type, category_id)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .bind(crypto.randomUUID(), user.id, input.pattern, input.match_type, input.category_id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/settings/rules");
   return {};
 }
 
 export async function deleteCategoryRule(id: string) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
-  const { supabase, user } = await getUser();
-
-  const { error } = await supabase.from("category_rules").delete().eq("id", id).eq("user_id", user.id);
-  if (error) return { error: toUserMessage(error) };
+  const { user } = await getUser();
+  const { core } = await getDbs();
+  try {
+    await core
+      .prepare("DELETE FROM category_rules WHERE id = ? AND user_id = ?")
+      .bind(id, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/settings/rules");
   return {};
 }
 
 export async function applyCategorizationRules() {
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core, ledger } = await getDbs();
 
-  const [{ data: rules }, { data: uncategorized }] = await Promise.all([
-    supabase.from("category_rules").select("id, pattern, match_type, category_id").eq("user_id", user.id),
-    supabase.from("transactions")
-      .select("id, name, merchant_name")
-      .eq("user_id", user.id)
-      .is("category_id", null),
+  const [rulesRes, uncatRes] = await Promise.all([
+    core
+      .prepare("SELECT id, pattern, match_type, category_id FROM category_rules WHERE user_id = ?")
+      .bind(user.id)
+      .all<{ id: string; pattern: string; match_type: string; category_id: string }>(),
+    ledger
+      .prepare("SELECT id, name, merchant_name FROM transactions WHERE user_id = ? AND category_id IS NULL")
+      .bind(user.id)
+      .all<{ id: string; name: string; merchant_name: string | null }>(),
   ]);
+  const rules = rulesRes.results ?? [];
+  const uncategorized = uncatRes.results ?? [];
 
-  if (!rules?.length || !uncategorized?.length) return { applied: 0 };
+  if (!rules.length || !uncategorized.length) return { applied: 0 };
 
   const updates: { id: string; category_id: string }[] = [];
   for (const txn of uncategorized) {
@@ -832,21 +1091,26 @@ export async function applyCategorizationRules() {
     }
   }
 
-  // Batch updates: group by category_id so we do one UPDATE per distinct category
-  // instead of one UPDATE per transaction (K queries instead of N).
+  // Batch updates: one UPDATE per distinct category.
   const byCat = new Map<string, string[]>();
   for (const u of updates) {
     const ids = byCat.get(u.category_id) ?? [];
     ids.push(u.id);
     byCat.set(u.category_id, ids);
   }
-  for (const [category_id, ids] of byCat) {
-    const { error } = await supabase
-      .from("transactions")
-      .update({ category_id })
-      .in("id", ids)
-      .eq("user_id", user.id);
-    if (error) return { error: toUserMessage(error), applied: 0 };
+  try {
+    for (const [category_id, ids] of byCat) {
+      const ph = ids.map(() => "?").join(",");
+      await ledger
+        .prepare(
+          `UPDATE transactions SET category_id = ?
+           WHERE id IN (${ph}) AND user_id = ?`,
+        )
+        .bind(category_id, ...ids, user.id)
+        .run();
+    }
+  } catch (err) {
+    return { error: toUserMessage(err), applied: 0 };
   }
 
   if (updates.length > 0) {
@@ -861,13 +1125,16 @@ export async function applyCategorizationRules() {
 
 export async function toggleBudgetRollover(budgetId: string, rollover: boolean) {
   if (!z.string().uuid().safeParse(budgetId).success) return { error: "Invalid id" };
-  const { supabase, user } = await getUser();
-
-  const { error } = await supabase.from("budgets")
-    .update({ rollover })
-    .eq("id", budgetId).eq("user_id", user.id);
-
-  if (error) return { error: toUserMessage(error) };
+  const { user } = await getUser();
+  const { core } = await getDbs();
+  try {
+    await core
+      .prepare("UPDATE budgets SET rollover = ? WHERE id = ? AND user_id = ?")
+      .bind(rollover ? 1 : 0, budgetId, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/budget");
   return {};
 }
@@ -886,30 +1153,50 @@ export async function splitTransaction(transactionId: string, splits: SplitInput
   if (!z.string().uuid().safeParse(transactionId).success) return { error: "Invalid id" };
   if (!z.array(splitSchema).min(2).safeParse(splits).success) return { error: "Invalid splits" };
 
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core, ledger } = await getDbs();
 
-  // Verify the transaction belongs to this user
-  const { data: txn } = await supabase
-    .from("transactions").select("amount_cents").eq("id", transactionId).eq("user_id", user.id).single();
+  const txn = await ledger
+    .prepare("SELECT amount_cents FROM transactions WHERE id = ? AND user_id = ? LIMIT 1")
+    .bind(transactionId, user.id)
+    .first<{ amount_cents: number }>();
   if (!txn) return { error: "Transaction not found" };
 
-  // Delete existing splits then insert new ones
-  await supabase.from("transaction_splits").delete().eq("transaction_id", transactionId);
+  try {
+    // transaction_splits lives in compound-core
+    await core
+      .prepare("DELETE FROM transaction_splits WHERE transaction_id = ? AND user_id = ?")
+      .bind(transactionId, user.id)
+      .run();
 
-  const rows = splits.map(s => ({
-    transaction_id: transactionId,
-    user_id: user.id,
-    category_id: s.category_id || null,
-    amount_cents: Math.round(parseFloat(s.amount || "0") * 100) * (txn.amount_cents < 0 ? -1 : 1),
-    note: s.note || null,
-  }));
+    const sign = txn.amount_cents < 0 ? -1 : 1;
+    await core.batch(
+      splits.map((s) =>
+        core
+          .prepare(
+            `INSERT INTO transaction_splits
+               (id, transaction_id, user_id, category_id, amount_cents, note)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+          )
+          .bind(
+            crypto.randomUUID(),
+            transactionId,
+            user.id,
+            s.category_id || null,
+            Math.round(parseFloat(s.amount || "0") * 100) * sign,
+            s.note || null,
+          ),
+      ),
+    );
 
-  const { error } = await supabase.from("transaction_splits").insert(rows);
-  if (error) return { error: toUserMessage(error) };
-
-  // Mark transaction as split by nulling its category (splits carry the categories)
-  const { error: markError } = await supabase.from("transactions").update({ category_id: null }).eq("id", transactionId).eq("user_id", user.id);
-  if (markError) return { error: markError.message };
+    // Mark the transaction as split by nulling its category.
+    await ledger
+      .prepare("UPDATE transactions SET category_id = NULL WHERE id = ? AND user_id = ?")
+      .bind(transactionId, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
 
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
@@ -918,12 +1205,17 @@ export async function splitTransaction(transactionId: string, splits: SplitInput
 
 export async function unsplitTransaction(transactionId: string) {
   if (!z.string().uuid().safeParse(transactionId).success) return { error: "Invalid id" };
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core } = await getDbs();
 
-  const { error } = await supabase.from("transaction_splits")
-    .delete().eq("transaction_id", transactionId).eq("user_id", user.id);
-
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core
+      .prepare("DELETE FROM transaction_splits WHERE transaction_id = ? AND user_id = ?")
+      .bind(transactionId, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
   revalidatePath("/app/transactions");
   return {};
 }
@@ -942,13 +1234,17 @@ export async function importTransactions(rows: CsvRow[]) {
     category_id: z.string().uuid().optional(),
   })).min(1).max(500).safeParse(rows).success === false) return { error: "Invalid import data" };
 
-  const { supabase, user } = await getUser();
+  const { user } = await getUser();
+  const { core, ledger } = await getDbs();
 
-  // Fetch category rules to auto-categorize
-  const { data: rules } = await supabase.from("category_rules").select("id, pattern, match_type, category_id").eq("user_id", user.id);
+  const rulesRes = await core
+    .prepare("SELECT id, pattern, match_type, category_id FROM category_rules WHERE user_id = ?")
+    .bind(user.id)
+    .all<{ id: string; pattern: string; match_type: string; category_id: string }>();
+  const rules = rulesRes.results ?? [];
 
   function matchRule(name: string): string | null {
-    if (!rules?.length) return null;
+    if (!rules.length) return null;
     const label = name.toLowerCase();
     for (const rule of rules) {
       const p = rule.pattern.toLowerCase();
@@ -958,37 +1254,50 @@ export async function importTransactions(rows: CsvRow[]) {
     return null;
   }
 
-  const inserts = rows.map(r => {
-    const amountCents = Math.round(parseFloat(r.amount || "0") * 100);
-    return {
-      user_id: user.id,
-      account_id: r.account_id,
-      date: r.date,
-      name: r.name,
-      merchant_name: r.name,
-      amount_cents: r.is_income ? -amountCents : amountCents,
-      category_id: r.category_id || matchRule(r.name) || null,
-      pending: false,
-      is_manual: true,
-    };
-  });
-
-  const { error } = await supabase.from("transactions").insert(inserts);
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await ledger.batch(
+      rows.map((r) => {
+        const amountCents = Math.round(parseFloat(r.amount || "0") * 100);
+        return ledger
+          .prepare(
+            `INSERT INTO transactions
+               (id, user_id, account_id, date, name, merchant_name,
+                amount_cents, category_id, pending, is_manual)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 1)`,
+          )
+          .bind(
+            crypto.randomUUID(),
+            user.id,
+            r.account_id,
+            r.date,
+            r.name,
+            r.name,
+            r.is_income ? -amountCents : amountCents,
+            r.category_id || matchRule(r.name) || null,
+          );
+      }),
+    );
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
 
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
-  return { imported: inserts.length };
+  return { imported: rows.length };
 }
 
 // ── Admin: client management ──────────────────────────────────────────────────
 
 async function requireAdmin() {
-  const { supabase, user } = await getUser();
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).single();
+  const { user } = await getUser();
+  const { core } = await getDbs();
+  const profile = await core
+    .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ role: string }>();
   if (profile?.role !== "admin") throw new Error("Forbidden");
-  return { supabase, user };
+  return { user };
 }
 
 const adminClientSchema = z.object({
@@ -1012,16 +1321,25 @@ export async function adminUpdateClient(
   if (!parsed.success) return { error: "Invalid input" };
 
   const { user: adminUser } = await requireAdmin();
-  const admin = createAdminClient();
+  const { core } = await getDbs();
 
-  const update: Record<string, unknown> = {};
-  if (input.full_name !== undefined) update.full_name = input.full_name || null;
-  if (input.status !== undefined) update.status = input.status;
-  if (input.household_size !== undefined) update.household_size = input.household_size;
-  if (input.monthly_income_cents !== undefined) update.monthly_income_cents = input.monthly_income_cents;
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  if (input.full_name !== undefined) { sets.push("full_name = ?"); params.push(input.full_name || null); }
+  if (input.status !== undefined)    { sets.push("status = ?");    params.push(input.status); }
+  if (input.household_size !== undefined) { sets.push("household_size = ?"); params.push(input.household_size); }
+  if (input.monthly_income_cents !== undefined) { sets.push("monthly_income_cents = ?"); params.push(input.monthly_income_cents); }
+  if (sets.length === 0) return {};
+  sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
 
-  const { error } = await admin.from("profiles").update(update as ProfileUpdate).eq("id", clientId);
-  if (error) return { error: toUserMessage(error) };
+  try {
+    await core
+      .prepare(`UPDATE profiles SET ${sets.join(", ")} WHERE id = ?`)
+      .bind(...params, clientId)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
 
   void auditAction({ userId: adminUser.id, action: "admin.update_client", resourceType: "user", resourceId: clientId, success: true });
   revalidatePath(`/admin/clients/${clientId}`);
@@ -1037,16 +1355,22 @@ export async function adminDeleteClient(clientId: string) {
 
   void auditAction({ userId: adminUser.id, action: "admin.delete_client", resourceType: "user", resourceId: clientId, success: false, metadata: { stage: "initiated" } });
 
-  // Revoke all active sessions before deletion so any open tabs are
-  // immediately signed out. signOut with scope "others" on the admin client
-  // invalidates every refresh token for the user.
   await admin.auth.admin.signOut(clientId, "others");
 
-  // Delete the auth user — cascades to profiles and all related data via FK on delete cascade
   const { error } = await admin.auth.admin.deleteUser(clientId);
   if (error) {
     void auditAction({ userId: adminUser.id, action: "admin.delete_client", resourceType: "user", resourceId: clientId, success: false, metadata: { error: "deleteUser failed" } });
     return { error: toUserMessage(error) };
+  }
+
+  // Cascade deletes happen at the Supabase Auth level. D1 rows for this user
+  // are removed by the FK cascade-on-delete declared in schema/core.sql when
+  // we delete from profiles. Do that explicitly here so the D1 state matches.
+  try {
+    const { core } = await getDbs();
+    await core.prepare("DELETE FROM profiles WHERE id = ?").bind(clientId).run();
+  } catch {
+    /* non-fatal — admin can hand-clean */
   }
 
   void auditAction({ userId: adminUser.id, action: "admin.delete_client", resourceType: "user", resourceId: clientId, success: true });

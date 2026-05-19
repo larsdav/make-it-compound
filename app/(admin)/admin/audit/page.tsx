@@ -1,28 +1,36 @@
 import type { Metadata } from "next";
-import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 
 export const metadata: Metadata = {
   title: "Admin · Audit log",
   robots: { index: false, follow: false },
 };
 
-interface AuditRow {
+interface RawAuditRow {
   id: string;
-  actor_id: string | null;
+  user_id: string | null;
   action: string;
   target_user_id: string | null;
-  metadata: Record<string, unknown>;
+  metadata: string;
   created_at: string;
 }
 
 export default async function AuditLogPage() {
-  const supabase = await createClient();
-  const { data: rows } = await supabase
-    .from("audit_log")
-    .select("id, actor_id, action, target_user_id, metadata, created_at")
-    .order("created_at", { ascending: false })
-    .limit(200)
-    .returns<AuditRow[]>();
+  const env = await getEnvAsync();
+  const { results } = await env.DB_AUDIT
+    .prepare(
+      `SELECT id, user_id, action, target_user_id, metadata, created_at
+       FROM audit_log
+       ORDER BY created_at DESC
+       LIMIT 200`,
+    )
+    .all<RawAuditRow>();
+
+  const rows = (results ?? []).map((r) => {
+    let metadata: unknown = {};
+    try { metadata = JSON.parse(r.metadata); } catch { metadata = {}; }
+    return { ...r, metadata };
+  });
 
   return (
     <div className="max-w-5xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
@@ -39,7 +47,7 @@ export default async function AuditLogPage() {
       </header>
 
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
-        {!rows || rows.length === 0 ? (
+        {rows.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-500">No entries yet.</div>
         ) : (
           <div className="overflow-x-auto">

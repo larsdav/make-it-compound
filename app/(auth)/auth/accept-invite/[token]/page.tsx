@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import AcceptInviteForm from "./AcceptInviteForm";
 
 export const metadata: Metadata = {
@@ -14,13 +14,14 @@ export default async function AcceptInvitePage({
   params: Promise<{ token: string }>;
 }) {
   const { token } = await params;
-  const supabase = await createClient();
+  const env = await getEnvAsync();
 
-  const { data: invite } = await supabase
-    .from("invites")
-    .select("id, email, expires_at, redeemed_at")
-    .eq("token", token)
-    .maybeSingle();
+  const invite = await env.DB_CORE
+    .prepare(
+      "SELECT id, email, expires_at, redeemed_at FROM invites WHERE token = ? LIMIT 1",
+    )
+    .bind(token)
+    .first<{ id: string; email: string; expires_at: string; redeemed_at: string | null }>();
 
   const now = new Date();
   const expired = invite ? new Date(invite.expires_at) < now : false;

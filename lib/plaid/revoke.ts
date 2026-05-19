@@ -19,7 +19,7 @@
  * Returns counters so callers can log a summary.
  */
 
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
 import { decryptPlaidAccessToken } from "@/lib/encryption";
 import { auditAction } from "@/lib/audit";
@@ -39,13 +39,15 @@ export async function revokeAllUserPlaidItems(
   userId: string,
   reason: string,
 ): Promise<RevokeAllResult> {
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
 
-  const { data: items } = await admin
-    .from("plaid_items")
-    .select("id, item_id, access_token_encrypted")
-    .eq("user_id", userId)
-    .neq("status", "disconnected");
+  const { results: items } = await env.DB_CORE
+    .prepare(
+      `SELECT id, item_id, access_token_encrypted FROM plaid_items
+       WHERE user_id = ? AND status != 'disconnected'`,
+    )
+    .bind(userId)
+    .all<{ id: string; item_id: string; access_token_encrypted: string }>();
 
   if (!items || items.length === 0) {
     return { attempted: 0, revoked: 0, failed: 0 };
@@ -91,10 +93,13 @@ export async function revokeAllUserPlaidItems(
     }
 
     // Local disconnect regardless of Plaid outcome.
-    await admin
-      .from("plaid_items")
-      .update({ status: "disconnected" })
-      .eq("id", item.id);
+    await env.DB_CORE
+      .prepare(
+        "UPDATE plaid_items SET status = 'disconnected', " +
+        "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
+      )
+      .bind(item.id)
+      .run();
 
     if (plaidRevoked) {
       void auditAction({

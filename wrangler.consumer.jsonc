@@ -1,0 +1,104 @@
+// Separate worker from the main Next.js app. Hosts all Queue consumers
+// (one consumer entry per queue → all dispatched to the same queue handler
+// inside src/workers/queue-consumer.ts, switched on batch.queue).
+//
+// Cron triggers live here too; the main worker has none.
+// Deploy with: npm run consumer:deploy
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "make-it-compound-consumer",
+  "main": "src/workers/queue-consumer.ts",
+  "compatibility_date": "2026-05-15",
+  "compatibility_flags": ["nodejs_compat"],
+
+  "d1_databases": [
+    {
+      "binding": "DB_CORE",
+      "database_name": "compound-core",
+      "database_id": "ff53caaa-1e44-4d3e-80e4-e2d05b28b64b"
+    },
+    {
+      "binding": "DB_LEDGER",
+      "database_name": "compound-ledger",
+      "database_id": "9de7edc2-1172-496d-92ea-0cffe3f0071a"
+    },
+    {
+      "binding": "DB_AUDIT",
+      "database_name": "compound-audit",
+      "database_id": "6926b394-02c0-4299-90e0-b954e3028b55"
+    },
+    {
+      "binding": "DB_SESSIONS",
+      "database_name": "compound-sessions",
+      "database_id": "0d0d491a-32d6-4357-841d-ef1d39067c6b"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "KV_CACHE",
+      "id": "e6226dc1b7db4a2598157d118eb2fde8"
+    }
+  ],
+  "queues": {
+    "producers": [
+      { "binding": "PLAID_QUEUE",  "queue": "compound-plaid-queue" },
+      { "binding": "STRIPE_QUEUE", "queue": "compound-stripe-queue" },
+      { "binding": "EMAIL_QUEUE",  "queue": "compound-email-queue" }
+    ],
+    "consumers": [
+      {
+        "queue": "compound-plaid-queue",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 3
+      },
+      {
+        "queue": "compound-stripe-queue",
+        "max_batch_size": 10,
+        "max_batch_timeout": 5,
+        "max_retries": 3
+      },
+      {
+        "queue": "compound-email-queue",
+        "max_batch_size": 25,
+        "max_batch_timeout": 10,
+        "max_retries": 3
+      }
+    ]
+  },
+  "r2_buckets": [
+    { "binding": "R2", "bucket_name": "compound-files" }
+  ],
+  "vectorize": [
+    { "binding": "VECTORIZE", "index_name": "compound-embeddings" }
+  ],
+  "ai": { "binding": "AI" },
+  "triggers": {
+    "crons": [
+      "0 2 * * *",
+      "0 3 * * 1"
+    ]
+  },
+  // Full observability — captures invocation traces + console logs at 100%
+  // sampling. Explicit so dashboard toggles persist across deploys.
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": true,
+      "persist": true,
+      "head_sampling_rate": 1
+    }
+  },
+  "vars": {
+    "CLOUDFLARE_ACCOUNT_ID": "64aa1ee0afc40580ee580b68139fd0ed",
+    "DB_CORE_ID": "ff53caaa-1e44-4d3e-80e4-e2d05b28b64b",
+    "DB_LEDGER_ID": "9de7edc2-1172-496d-92ea-0cffe3f0071a",
+    "DB_AUDIT_ID": "6926b394-02c0-4299-90e0-b954e3028b55",
+    "DB_SESSIONS_ID": "0d0d491a-32d6-4357-841d-ef1d39067c6b"
+  }
+}

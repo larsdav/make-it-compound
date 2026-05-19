@@ -21,8 +21,9 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { timingSafeEqual } from "node:crypto";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { rateLimit } from "@/lib/rate-limit";
+import { getEnvAsync } from "@/lib/cf-context";
+import { CacheService } from "@/lib/db";
 
 const HEALTH_RATE_LIMIT_MAX        = 10;
 const HEALTH_RATE_LIMIT_WINDOW_MS  = 60_000;
@@ -85,20 +86,22 @@ export async function GET(req: NextRequest) {
     return notFound();
   }
 
-  // ── Supabase probe ─────────────────────────────────────────────────────────
-  // Single-row, single-column query against the dedicated health_check table.
-  // Uses the service-role admin client so RLS doesn't block the read.
+  // ── Storage probe ──────────────────────────────────────────────────────────
+  // Touch both KV and D1 so the health signal covers the actual storage stack.
+  // Failures log server-side; the body stays bare.
   try {
-    const admin = createAdminClient();
-    const { data, error } = await admin
-      .from("health_check")
-      .select("id")
-      .eq("id", 1)
-      .single();
+    const env = await getEnvAsync();
+    const cache = new CacheService(env.KV_CACHE);
 
-    if (error || data?.id !== 1) {
-      // Log server-side only — never return the detail to the caller.
-      console.error("[health] supabase probe failed:", error?.message ?? "no row returned");
+    // KV write+read round-trip on a dedicated key (single op via existing get).
+    await cache.set(CacheService.healthMetadataKey(), { ts: Date.now() }, 60);
+    const kvRead = await cache.get<{ ts: number }>(CacheService.healthMetadataKey());
+
+    // D1 round-trip against the lightest table — no UUID lookup needed.
+    const d1Row = await env.DB_CORE.prepare("SELECT 1 AS ok").first<{ ok: number }>();
+
+    if (!kvRead || d1Row?.ok !== 1) {
+      console.error("[health] storage probe degraded");
       return NextResponse.json(
         { status: "degraded", timestamp: new Date().toISOString() },
         { status: 503 },
@@ -110,8 +113,6 @@ export async function GET(req: NextRequest) {
       { status: 200 },
     );
   } catch (err) {
-    // Catches missing-env exceptions from createAdminClient and any unexpected
-    // thrown error from the Supabase client. Logged server-side; body stays bare.
     console.error("[health] probe threw:", err instanceof Error ? err.message : err);
     return NextResponse.json(
       { status: "degraded", timestamp: new Date().toISOString() },

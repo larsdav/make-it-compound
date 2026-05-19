@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { revokeAllUserPlaidItems } from "@/lib/plaid/revoke";
 import { auditAction } from "@/lib/audit";
 
@@ -16,11 +16,11 @@ async function assertAdmin(): Promise<string> {
     throw new Error("Unauthorized");
   }
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .maybeSingle();
+  const env = await getEnvAsync();
+  const profile = await env.DB_CORE
+    .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ role: string }>();
   if (profile?.role !== "admin") throw new Error("Unauthorized");
 
   return user.id;
@@ -38,12 +38,15 @@ export async function revokeOrphan(formData: FormData): Promise<void> {
 
   const result = await revokeAllUserPlaidItems(userId, "admin_orphan_cleanup");
 
-  const admin = createAdminClient();
-  await admin
-    .from("plaid_orphaned_items")
-    .update({ resolved_at: new Date().toISOString(), resolution: "revoked" })
-    .eq("user_id", userId)
-    .is("resolved_at", null);
+  const env = await getEnvAsync();
+  await env.DB_CORE
+    .prepare(
+      `UPDATE plaid_orphaned_items
+       SET resolved_at = ?, resolution = 'revoked'
+       WHERE user_id = ? AND resolved_at IS NULL`,
+    )
+    .bind(new Date().toISOString(), userId)
+    .run();
 
   void auditAction({
     userId:       actorId,
@@ -63,12 +66,15 @@ export async function dismissOrphan(formData: FormData): Promise<void> {
   const userId  = String(formData.get("userId") ?? "");
   if (!userId) throw new Error("Missing userId");
 
-  const admin = createAdminClient();
-  await admin
-    .from("plaid_orphaned_items")
-    .update({ resolved_at: new Date().toISOString(), resolution: "dismissed" })
-    .eq("user_id", userId)
-    .is("resolved_at", null);
+  const env = await getEnvAsync();
+  await env.DB_CORE
+    .prepare(
+      `UPDATE plaid_orphaned_items
+       SET resolved_at = ?, resolution = 'dismissed'
+       WHERE user_id = ? AND resolved_at IS NULL`,
+    )
+    .bind(new Date().toISOString(), userId)
+    .run();
 
   void auditAction({
     userId:       actorId,

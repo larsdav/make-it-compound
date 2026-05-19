@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import CategoriesManager from "./CategoriesManager";
 
 export const metadata: Metadata = {
@@ -10,12 +12,33 @@ export const metadata: Metadata = {
 export default async function CategoriesPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/auth/sign-in");
+  const env = await getEnvAsync();
 
-  const { data: categories } = await supabase
-    .from("categories")
-    .select("id, name, icon, color, is_income, is_archived, sort_order")
-    .eq("user_id", user!.id)
-    .order("sort_order");
+  type RawCategory = {
+    id: string;
+    name: string;
+    icon: string | null;
+    color: string | null;
+    is_income: number;
+    is_archived: number;
+    sort_order: number;
+  };
+
+  const { results } = await env.DB_CORE
+    .prepare(
+      `SELECT id, name, icon, color, is_income, is_archived, sort_order
+       FROM categories WHERE user_id = ?
+       ORDER BY sort_order`,
+    )
+    .bind(user.id)
+    .all<RawCategory>();
+
+  const categories = (results ?? []).map((c) => ({
+    ...c,
+    is_income: c.is_income === 1,
+    is_archived: c.is_archived === 1,
+  }));
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -24,7 +47,7 @@ export default async function CategoriesPage() {
         <h1 className="text-2xl font-bold text-brand-black dark:text-white">Categories</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">Manage your budget and transaction categories.</p>
       </div>
-      <CategoriesManager categories={categories ?? []} />
+      <CategoriesManager categories={categories} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import InviteForm from "./InviteForm";
 import InviteTable from "./InviteTable";
 
@@ -29,13 +29,16 @@ function formatDate(iso: string) {
 }
 
 export default async function AdminInvitesPage() {
-  const supabase = await createClient();
-  const { data: invites } = await supabase
-    .from("invites")
-    .select("id, email, token, first_name, last_name, household_size, expires_at, redeemed_at, created_at")
-    .order("created_at", { ascending: false })
-    .limit(500)
-    .returns<Invite[]>();
+  const env = await getEnvAsync();
+  const { results: invites } = await env.DB_CORE
+    .prepare(
+      `SELECT id, email, token, first_name, last_name, household_size,
+              expires_at, redeemed_at, created_at
+       FROM invites
+       ORDER BY created_at DESC
+       LIMIT 500`,
+    )
+    .all<Invite>();
 
   return (
     <div className="max-w-4xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
@@ -57,7 +60,7 @@ export default async function AdminInvitesPage() {
 
       <h2 className="text-lg font-bold text-brand-black dark:text-white mb-4">Recent invites</h2>
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
-        <InviteTable invites={invites ?? []} />
+        <InviteTable invites={invites} />
       </div>
     </div>
   );

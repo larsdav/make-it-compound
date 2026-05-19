@@ -1,29 +1,19 @@
 /**
  * Centralised cost-and-usage metrics for /admin and the daily cost-monitor
- * edge function.
+ * worker.
  *
- * All queries here use the service-role admin client. Never expose these
- * functions to the client or import this module from a client component —
- * the result objects are aggregates and safe to render, but the *path* to
- * computing them goes through credentials that must stay server-side.
- *
- * Pricing assumptions:
- *   PRICE_MONTHLY_USD / PRICE_ANNUAL_USD live in app/(main)/_home/pricing-constants.
- *   When pricing changes update those + verify the Stripe Dashboard products.
- *
- * Stripe fee estimate:
- *   Stripe's standard US rate is 2.9% + $0.30 per successful charge. We
- *   approximate monthly fees as `MRR × 0.029 + activeMonthly × 0.30`.
- *   Annual subs only renew once a year so we exclude their $0.30 per-charge
- *   from the monthly estimate.
+ * Reads run against D1. The Worker-level cost-monitor cron writes its size
+ * results to the KV key `metrics:dbSizeBytes` (Phase 6); we read that
+ * cached value here so the admin page never has to call the CF management
+ * API itself.
  */
 
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { PRICE_MONTHLY_USD, PRICE_ANNUAL_USD } from "@/app/(main)/_home/pricing-constants";
 import { COACH_PLAN_DISPLAY } from "@/lib/coach/billing";
-import type { CoachSubscriptionPlan } from "@/supabase/types";
+import type { CoachSubscriptionPlan } from "@/lib/types/db";
 
-// ── Constants ───────────────────────────────────────────────────────────────
+// â”€â”€ Constants â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const DEFAULT_PLAID_COST_PER_ITEM_USD = 0.50;
 export const STRIPE_FEE_PCT = 0.029;
@@ -31,18 +21,15 @@ export const STRIPE_FEE_PER_CHARGE_USD = 0.30;
 
 /** Resend free-tier monthly send limit. Update if you upgrade plans. */
 export const RESEND_PLAN_LIMIT = 3000;
-/** Supabase Pro plan included DB size cap, in bytes (8 GB). */
-export const SUPABASE_DB_SIZE_LIMIT_BYTES = 8 * 1024 * 1024 * 1024;
-/** Supabase free-tier DB size cap, in bytes (500 MB). */
+/** D1 hard limit per database, in bytes (10 GB). The daily cron alerts at 8 GB. */
+export const D1_DB_SIZE_LIMIT_BYTES = 10 * 1024 * 1024 * 1024;
+/** Legacy Supabase free-tier cap, kept for older audit comparisons. */
 export const SUPABASE_DB_SIZE_FREE_LIMIT_BYTES = 500 * 1024 * 1024;
 
-/** Default per-user "too many items" outlier threshold. */
 export const ITEMS_PER_USER_ALERT_THRESHOLD = 5;
-
-/** Plaid Items thresholds at which the cost monitor pings admin. */
 export const PLAID_ITEM_ALERT_THRESHOLDS = [500, 1000, 2000] as const;
 
-// ── Helpers ─────────────────────────────────────────────────────────────────
+// â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export function plaidCostPerItem(): number {
   const raw = process.env.PLAID_COST_PER_ITEM;
@@ -55,170 +42,207 @@ export function currentPeriodMonth(d: Date = new Date()): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 }
 
-// ── Aggregated metrics ──────────────────────────────────────────────────────
+// â”€â”€ Aggregated metrics â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export interface CostMetrics {
-  // Plaid
-  activeItems:          number;
-  needsReauthItems:     number;
-  plaidCostPerItem:     number;
-  plaidMonthlyCost:     number;
-  plaidPerPayingUser:   number | null;
-  plaidPctOfMrr:        number | null; // 0..1
-  avgItemsPerUser:      number;        // active items / active subs
-  // Revenue
-  activeSubsTotal:      number;
-  activeSubsMonthly:    number;
-  activeSubsAnnual:     number;
-  trialingSubs:         number;
-  mrrUsd:               number;
-  // Stripe fees (estimated, monthly)
-  stripeFeesUsd:        number;
-  // Email
-  emailSendsThisMonth:  number;
-  emailPlanLimit:       number;
-  emailUsagePct:        number; // 0..1
-  // Supabase
-  dbSizeBytes:          number;
-  dbSizeLimitBytes:     number;
-  dbUsagePct:           number; // 0..1
-  // Outliers
+  activeItems: number;
+  needsReauthItems: number;
+  plaidCostPerItem: number;
+  plaidMonthlyCost: number;
+  plaidPerPayingUser: number | null;
+  plaidPctOfMrr: number | null;
+  avgItemsPerUser: number;
+  activeSubsTotal: number;
+  activeSubsMonthly: number;
+  activeSubsAnnual: number;
+  trialingSubs: number;
+  mrrUsd: number;
+  stripeFeesUsd: number;
+  emailSendsThisMonth: number;
+  emailPlanLimit: number;
+  emailUsagePct: number;
+  dbSizeBytes: number;
+  dbSizeLimitBytes: number;
+  dbUsagePct: number;
   usersOverItemThreshold: { userId: string; items: number }[];
-  // Orphans
   unresolvedOrphanedItems: number;
-  // Compound for Coaches
-  coachesApproved:         number;
-  coachesAtClientLimit:    number;
+  coachesApproved: number;
+  coachesAtClientLimit: number;
   pendingCoachApplications: number;
-  coachMrrUsd:             number;
-  combinedMrrUsd:          number;
+  coachMrrUsd: number;
+  combinedMrrUsd: number;
 }
 
-/**
- * Pulls every metric in one shot. Each underlying query is fast and indexed;
- * we still parallelise so the admin overview renders quickly under load.
- */
 export async function fetchCostMetrics(): Promise<CostMetrics> {
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
   const periodMonth = currentPeriodMonth();
 
+  // All single-row aggregates fan out in parallel against compound-core +
+  // compound-audit. D1 latency is low enough that this is sub-100ms total.
   const [
-    { count: activeItems },
-    { count: needsReauthItems },
-    { data: activeSubs },
-    { count: trialingSubs },
-    { data: emailRow },
-    { data: dbSizeRpc },
-    { data: outliers },
-    { count: orphans },
-    { count: coachesApproved },
-    { count: pendingCoachApplications },
-    { data: coachSubs },
+    activeItemsRow,
+    needsReauthRow,
+    activeSubsRows,
+    trialingRow,
+    emailRow,
+    outliersRows,
+    orphansRow,
+    coachesApprovedRow,
+    coachesPendingRow,
+    coachSubsRows,
+    cachedSize,
   ] = await Promise.all([
-    admin.from("plaid_items").select("id", { count: "exact", head: true }).eq("status", "active"),
-    admin.from("plaid_items").select("id", { count: "exact", head: true }).eq("status", "needs_reauth"),
-    admin.from("subscriptions").select("plan").eq("status", "active"),
-    admin.from("subscriptions").select("id", { count: "exact", head: true }).eq("status", "trialing"),
-    admin.from("email_send_counters").select("count").eq("period_month", periodMonth).maybeSingle(),
-    admin.rpc("db_size_bytes"),
-    admin.rpc("users_over_item_threshold", { p_threshold: ITEMS_PER_USER_ALERT_THRESHOLD }),
-    admin.from("plaid_orphaned_items").select("id", { count: "exact", head: true }).is("resolved_at", null),
-    admin.from("coach_profiles").select("id", { count: "exact", head: true }).eq("application_status", "approved"),
-    admin.from("coach_profiles").select("id", { count: "exact", head: true }).eq("application_status", "pending"),
-    admin.from("coach_subscriptions").select("plan, status, client_limit, coach_id").in("status", ["active", "trialing"]),
+    env.DB_CORE
+      .prepare("SELECT COUNT(*) AS n FROM plaid_items WHERE status = 'active'")
+      .first<{ n: number }>(),
+    env.DB_CORE
+      .prepare("SELECT COUNT(*) AS n FROM plaid_items WHERE status = 'needs_reauth'")
+      .first<{ n: number }>(),
+    env.DB_CORE
+      .prepare("SELECT plan FROM subscriptions WHERE status = 'active'")
+      .all<{ plan: string }>(),
+    env.DB_CORE
+      .prepare("SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'trialing'")
+      .first<{ n: number }>(),
+    env.DB_AUDIT
+      .prepare("SELECT count FROM email_send_counters WHERE period_month = ? LIMIT 1")
+      .bind(periodMonth)
+      .first<{ count: number }>(),
+    env.DB_CORE
+      .prepare(
+        `SELECT user_id, COUNT(*) AS items_count
+         FROM plaid_items
+         WHERE status = 'active'
+         GROUP BY user_id
+         HAVING COUNT(*) > ?`,
+      )
+      .bind(ITEMS_PER_USER_ALERT_THRESHOLD)
+      .all<{ user_id: string; items_count: number }>(),
+    env.DB_CORE
+      .prepare(
+        "SELECT COUNT(*) AS n FROM plaid_orphaned_items WHERE resolved_at IS NULL",
+      )
+      .first<{ n: number }>(),
+    env.DB_CORE
+      .prepare(
+        "SELECT COUNT(*) AS n FROM coach_profiles WHERE application_status = 'approved'",
+      )
+      .first<{ n: number }>(),
+    env.DB_CORE
+      .prepare(
+        "SELECT COUNT(*) AS n FROM coach_profiles WHERE application_status = 'pending'",
+      )
+      .first<{ n: number }>(),
+    env.DB_CORE
+      .prepare(
+        `SELECT plan, status, client_limit, coach_id
+         FROM coach_subscriptions
+         WHERE status IN ('active','trialing')`,
+      )
+      .all<{ plan: string; status: string; client_limit: number; coach_id: string }>(),
+    env.KV_CACHE.get<{ bytes: number; at: string }>("metrics:dbSizeBytes", "json"),
   ]);
 
-  // ── Coach MRR + at-limit count ───────────────────────────────────────────
+  const activeSubs = activeSubsRows.results ?? [];
+  const coachSubs = coachSubsRows.results ?? [];
+  const outliers = outliersRows.results ?? [];
+
+  // â”€â”€ Coach MRR + at-limit count â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   let coachMrrUsd = 0;
-  const coachIdsAtLimit: string[] = [];
-  for (const cs of coachSubs ?? []) {
+  for (const cs of coachSubs) {
     coachMrrUsd += COACH_PLAN_DISPLAY[cs.plan as CoachSubscriptionPlan].priceUsd;
   }
-  // Resolve at-limit coaches with a single roll-up query — cheaper than N+1.
-  if (coachSubs && coachSubs.length > 0) {
+  const coachIdsAtLimit: string[] = [];
+  if (coachSubs.length > 0) {
     const coachIds = coachSubs.map((c) => c.coach_id);
-    const { data: counts } = await admin
-      .from("coach_connections")
-      .select("coach_id")
-      .in("coach_id", coachIds)
-      .eq("status", "active");
+    const placeholders = coachIds.map(() => "?").join(",");
+    const { results: counts } = await env.DB_CORE
+      .prepare(
+        `SELECT coach_id, COUNT(*) AS n
+         FROM coach_connections
+         WHERE coach_id IN (${placeholders}) AND status = 'active'
+         GROUP BY coach_id`,
+      )
+      .bind(...coachIds)
+      .all<{ coach_id: string; n: number }>();
     const byCoach = new Map<string, number>();
-    for (const row of counts ?? []) byCoach.set(row.coach_id, (byCoach.get(row.coach_id) ?? 0) + 1);
+    for (const row of counts ?? []) byCoach.set(row.coach_id, row.n);
     for (const cs of coachSubs) {
       const active = byCoach.get(cs.coach_id) ?? 0;
       if (active >= cs.client_limit) coachIdsAtLimit.push(cs.coach_id);
     }
   }
 
-  const activeMonthly = (activeSubs ?? []).filter((s) => s.plan === "monthly").length;
-  const activeAnnual  = (activeSubs ?? []).filter((s) => s.plan === "annual").length;
+  const activeMonthly = activeSubs.filter((s) => s.plan === "monthly").length;
+  const activeAnnual = activeSubs.filter((s) => s.plan === "annual").length;
   const activeSubsTotal = activeMonthly + activeAnnual;
 
   const mrrUsd =
-    activeMonthly * PRICE_MONTHLY_USD +
-    activeAnnual  * (PRICE_ANNUAL_USD / 12);
+    activeMonthly * PRICE_MONTHLY_USD + activeAnnual * (PRICE_ANNUAL_USD / 12);
 
   const costPerItem = plaidCostPerItem();
-  const plaidMonthlyCost = (activeItems ?? 0) * costPerItem;
+  const activeItems = activeItemsRow?.n ?? 0;
+  const needsReauthItems = needsReauthRow?.n ?? 0;
+  const plaidMonthlyCost = activeItems * costPerItem;
   const plaidPerPayingUser = activeSubsTotal > 0 ? plaidMonthlyCost / activeSubsTotal : null;
-  const plaidPctOfMrr      = mrrUsd > 0 ? plaidMonthlyCost / mrrUsd : null;
-  const avgItemsPerUser    = activeSubsTotal > 0 ? (activeItems ?? 0) / activeSubsTotal : 0;
-
+  const plaidPctOfMrr = mrrUsd > 0 ? plaidMonthlyCost / mrrUsd : null;
+  const avgItemsPerUser = activeSubsTotal > 0 ? activeItems / activeSubsTotal : 0;
   const stripeFeesUsd = mrrUsd * STRIPE_FEE_PCT + activeMonthly * STRIPE_FEE_PER_CHARGE_USD;
 
-  const emailSends   = emailRow?.count ?? 0;
+  const emailSends = emailRow?.count ?? 0;
   const emailUsagePct = RESEND_PLAN_LIMIT > 0 ? emailSends / RESEND_PLAN_LIMIT : 0;
 
-  const dbSizeBytes = typeof dbSizeRpc === "number" ? dbSizeRpc : 0;
-  const dbUsagePct  = SUPABASE_DB_SIZE_LIMIT_BYTES > 0 ? dbSizeBytes / SUPABASE_DB_SIZE_LIMIT_BYTES : 0;
+  // D1 size â€” populated by the daily cron writing to KV. If unset, 0.
+  const dbSizeBytes = cachedSize?.bytes ?? 0;
+  const dbUsagePct = dbSizeBytes / D1_DB_SIZE_LIMIT_BYTES;
 
   return {
-    activeItems:        activeItems ?? 0,
-    needsReauthItems:   needsReauthItems ?? 0,
-    plaidCostPerItem:   costPerItem,
+    activeItems,
+    needsReauthItems,
+    plaidCostPerItem: costPerItem,
     plaidMonthlyCost,
     plaidPerPayingUser,
     plaidPctOfMrr,
     avgItemsPerUser,
     activeSubsTotal,
-    activeSubsMonthly:  activeMonthly,
-    activeSubsAnnual:   activeAnnual,
-    trialingSubs:       trialingSubs ?? 0,
+    activeSubsMonthly: activeMonthly,
+    activeSubsAnnual: activeAnnual,
+    trialingSubs: trialingRow?.n ?? 0,
     mrrUsd,
     stripeFeesUsd,
     emailSendsThisMonth: emailSends,
-    emailPlanLimit:      RESEND_PLAN_LIMIT,
+    emailPlanLimit: RESEND_PLAN_LIMIT,
     emailUsagePct,
     dbSizeBytes,
-    dbSizeLimitBytes:   SUPABASE_DB_SIZE_LIMIT_BYTES,
+    dbSizeLimitBytes: D1_DB_SIZE_LIMIT_BYTES,
     dbUsagePct,
-    usersOverItemThreshold: (outliers ?? []).map((row) => ({
+    usersOverItemThreshold: outliers.map((row) => ({
       userId: row.user_id,
-      items:  Number(row.items_count),
+      items: Number(row.items_count),
     })),
-    unresolvedOrphanedItems: orphans ?? 0,
-    coachesApproved:          coachesApproved ?? 0,
-    coachesAtClientLimit:     coachIdsAtLimit.length,
-    pendingCoachApplications: pendingCoachApplications ?? 0,
+    unresolvedOrphanedItems: orphansRow?.n ?? 0,
+    coachesApproved: coachesApprovedRow?.n ?? 0,
+    coachesAtClientLimit: coachIdsAtLimit.length,
+    pendingCoachApplications: coachesPendingRow?.n ?? 0,
     coachMrrUsd,
-    combinedMrrUsd:           mrrUsd + coachMrrUsd,
+    combinedMrrUsd: mrrUsd + coachMrrUsd,
   };
 }
 
-// ── Formatters (display only) ───────────────────────────────────────────────
+// â”€â”€ Formatters (display only) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export function formatUsd(n: number): string {
   return `$${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 }
 
 export function formatBytes(n: number): string {
-  if (n < 1024)              return `${n} B`;
-  if (n < 1024 ** 2)         return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 ** 3)         return `${(n / 1024 ** 2).toFixed(1)} MB`;
-  return                            `${(n / 1024 ** 3).toFixed(2)} GB`;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 ** 2) return `${(n / 1024).toFixed(1)} KB`;
+  if (n < 1024 ** 3) return `${(n / 1024 ** 2).toFixed(1)} MB`;
+  return `${(n / 1024 ** 3).toFixed(2)} GB`;
 }
 
 export function formatPct(p: number | null): string {
-  if (p === null || !Number.isFinite(p)) return "—";
+  if (p === null || !Number.isFinite(p)) return "â€”";
   return `${(p * 100).toFixed(1)}%`;
 }

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import BudgetMonthPicker from "./BudgetMonthPicker";
 import BudgetEditor from "./BudgetEditor";
 
@@ -31,38 +33,64 @@ export default async function BudgetPage({
   const prevMonthEnd   = new Date(prevDate.getFullYear(), prevDate.getMonth() + 1, 0).toISOString().split("T")[0]!;
 
   const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/auth/sign-in");
 
-  const [
-    { data: budgets },
-    { data: spendRows },
-    { data: allCategories },
-    { data: prevSpendRows },
-  ] = await Promise.all([
-    supabase
-      .from("budgets")
-      .select("id, amount_cents, category_id, rollover, categories(id, name, icon, color, is_income)")
-      .eq("month", monthStart),
-    supabase
-      .from("transactions")
-      .select("category_id, amount_cents")
-      .gte("date", monthStart)
-      .lte("date", monthEnd),
-    supabase
-      .from("categories")
-      .select("id, name, icon, color, is_income")
-      .eq("is_archived", false)
-      .order("sort_order"),
-    // Last month's actual spend for comparison
-    supabase
-      .from("transactions")
-      .select("category_id, amount_cents")
-      .gte("date", prevMonthStart)
-      .lte("date", prevMonthEnd)
-      .gt("amount_cents", 0),
+  const env = await getEnvAsync();
+
+  type RawCategory = { id: string; name: string; icon: string; color: string; is_income: number };
+  type RawBudget = { id: string; amount_cents: number; category_id: string; rollover: number };
+  type SpendRow = { category_id: string | null; amount_cents: number };
+
+  const [rawBudgetsRes, spendRowsRes, rawCatsRes, prevSpendRowsRes] = await Promise.all([
+    env.DB_CORE
+      .prepare(
+        `SELECT id, amount_cents, category_id, rollover
+         FROM budgets WHERE user_id = ? AND month = ?`,
+      )
+      .bind(user.id, monthStart)
+      .all<RawBudget>(),
+    env.DB_LEDGER
+      .prepare(
+        `SELECT category_id, amount_cents FROM transactions
+         WHERE user_id = ? AND date >= ? AND date <= ?`,
+      )
+      .bind(user.id, monthStart, monthEnd)
+      .all<SpendRow>(),
+    env.DB_CORE
+      .prepare(
+        `SELECT id, name, icon, color, is_income FROM categories
+         WHERE user_id = ? AND is_archived = 0 ORDER BY sort_order`,
+      )
+      .bind(user.id)
+      .all<RawCategory>(),
+    env.DB_LEDGER
+      .prepare(
+        `SELECT category_id, amount_cents FROM transactions
+         WHERE user_id = ? AND date >= ? AND date <= ? AND amount_cents > 0`,
+      )
+      .bind(user.id, prevMonthStart, prevMonthEnd)
+      .all<SpendRow>(),
   ]);
 
+  const allCategories = (rawCatsRes.results ?? []).map((c) => ({
+    ...c,
+    is_income: c.is_income === 1,
+  }));
+  const catById = new Map(allCategories.map((c) => [c.id, c]));
+
+  const budgets = (rawBudgetsRes.results ?? []).map((b) => ({
+    id: b.id,
+    amount_cents: b.amount_cents,
+    category_id: b.category_id,
+    rollover: b.rollover === 1,
+    categories: catById.get(b.category_id) ?? null,
+  }));
+  const spendRows = spendRowsRes.results ?? [];
+  const prevSpendRows = prevSpendRowsRes.results ?? [];
+
   const spendByCat: Record<string, number> = {};
-  for (const row of spendRows ?? []) {
+  for (const row of spendRows) {
     if (row.category_id && row.amount_cents > 0) {
       spendByCat[row.category_id] = (spendByCat[row.category_id] ?? 0) + row.amount_cents;
     }
@@ -70,24 +98,20 @@ export default async function BudgetPage({
 
   // Last month's spend per category
   const prevSpendByCat: Record<string, number> = {};
-  for (const row of prevSpendRows ?? []) {
+  for (const row of prevSpendRows) {
     if (row.category_id) {
       prevSpendByCat[row.category_id] = (prevSpendByCat[row.category_id] ?? 0) + row.amount_cents;
     }
   }
 
-  type BudgetRow = {
-    id: string; amount_cents: number; category_id: string; rollover: boolean;
-    categories: { id: string; name: string; icon: string; color: string; is_income: boolean } | null;
-  };
-
-  const expenseBudgets = ((budgets ?? []) as unknown as BudgetRow[]).filter(b => !b.categories?.is_income);
-  const incomeBudgets  = ((budgets ?? []) as unknown as BudgetRow[]).filter(b => b.categories?.is_income);
+  const expenseBudgets = budgets.filter((b) => !b.categories?.is_income);
+  const incomeBudgets  = budgets.filter((b) => b.categories?.is_income);
 
   const incomeByCat: Record<string, number> = {};
-  for (const row of spendRows ?? []) {
-    const cat = allCategories?.find(c => c.id === row.category_id);
-    if (row.category_id && cat?.is_income) {
+  for (const row of spendRows) {
+    if (!row.category_id) continue;
+    const cat = catById.get(row.category_id);
+    if (cat?.is_income) {
       incomeByCat[row.category_id] = (incomeByCat[row.category_id] ?? 0) + Math.abs(row.amount_cents);
     }
   }
@@ -133,7 +157,7 @@ export default async function BudgetPage({
       <BudgetEditor
         budgets={expenseBudgets}
         incomeBudgets={incomeBudgets}
-        allCategories={allCategories ?? []}
+        allCategories={allCategories}
         spendByCat={spendByCat}
         prevSpendByCat={prevSpendByCat}
         incomeByCat={incomeByCat}

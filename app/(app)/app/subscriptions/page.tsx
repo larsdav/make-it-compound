@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 
 export const metadata: Metadata = { title: "Subscriptions", robots: { index: false, follow: false } };
 
@@ -10,18 +12,49 @@ function fmt(cents: number) {
 
 export default async function SubscriptionsPage() {
   const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/auth/sign-in");
+  const env = await getEnvAsync();
 
   const now = new Date();
-  const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1).toISOString().split("T")[0];
+  const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1).toISOString().split("T")[0]!;
   const currentMonthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
-  const currentMonthEnd   = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split("T")[0];
 
-  const { data: txns } = await supabase
-    .from("transactions")
-    .select("id, date, amount_cents, merchant_name, name, categories(name, icon, color)")
-    .gte("date", sixMonthsAgo)
-    .gt("amount_cents", 0)
-    .order("date", { ascending: false });
+  type RawTxn = {
+    id: string;
+    date: string;
+    amount_cents: number;
+    merchant_name: string | null;
+    name: string;
+    category_id: string | null;
+  };
+
+  const txnsRes = await env.DB_LEDGER
+    .prepare(
+      `SELECT id, date, amount_cents, merchant_name, name, category_id
+       FROM transactions
+       WHERE user_id = ? AND date >= ? AND amount_cents > 0
+       ORDER BY date DESC`,
+    )
+    .bind(user.id, sixMonthsAgo)
+    .all<RawTxn>();
+  const txnRows = txnsRes.results ?? [];
+
+  // Cross-DB hydrate categories
+  const catIds = Array.from(new Set(txnRows.map((t) => t.category_id).filter((x): x is string => !!x)));
+  const catMap = new Map<string, { name: string; icon: string; color: string }>();
+  if (catIds.length > 0) {
+    const ph = catIds.map(() => "?").join(",");
+    const catRes = await env.DB_CORE
+      .prepare(`SELECT id, name, icon, color FROM categories WHERE id IN (${ph})`)
+      .bind(...catIds)
+      .all<{ id: string; name: string; icon: string; color: string }>();
+    for (const c of catRes.results ?? []) catMap.set(c.id, { name: c.name, icon: c.icon, color: c.color });
+  }
+  const txns = txnRows.map((t) => ({
+    ...t,
+    categories: t.category_id ? catMap.get(t.category_id) ?? null : null,
+  }));
 
   // Build per-merchant history
   type MerchantData = {
@@ -32,10 +65,10 @@ export default async function SubscriptionsPage() {
 
   const merchants: Record<string, MerchantData> = {};
 
-  for (const t of txns ?? []) {
+  for (const t of txns) {
     const key = t.merchant_name || t.name || "";
     if (!key) continue;
-    const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name?: string; icon?: string; color?: string } | null | undefined;
+    const cat = t.categories;
     const monthKey = t.date.slice(0, 7);
 
     if (!merchants[key]) merchants[key] = { icon: cat?.icon ?? "💳", color: cat?.color ?? "#94a3b8", category: cat?.name ?? "Uncategorized", monthAmounts: {}, lastDate: t.date };

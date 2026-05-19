@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import SpendingCharts from "./SpendingChartsLazy";
 import MonthlyReportButton from "./MonthlyReportButton";
 
@@ -10,6 +12,10 @@ export const metadata: Metadata = {
 
 export default async function AnalyticsPage() {
   const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/auth/sign-in");
+  const userId = user.id;
+  const env = await getEnvAsync();
 
   const now = new Date();
 
@@ -44,64 +50,94 @@ export default async function AnalyticsPage() {
   const currentMonthStart = months[months.length - 1]!.start;
   const currentMonthEnd   = months[months.length - 1]!.end;
 
-  // Fetch only what's needed for each computation — aggregated in SQL where possible
-  const [
-    { data: cashFlowRows },
-    { data: yoyCashFlowRows },
-    { data: catSpendRows },
-    { data: trendRows },
-    { data: accounts },
-  ] = await Promise.all([
-    // Cash flow per month: 6 rows instead of 600
-    supabase.rpc("cash_flow_by_month", { p_start: sixMonthsAgo, p_end: months[months.length - 1]!.end }),
-    // YoY: same shape, prior year dates
-    supabase.rpc("cash_flow_by_month", { p_start: yoySixMonthsAgo, p_end: yoySixMonthsEnd }),
-    // Category spending this month: one row per category
-    supabase
-      .from("transactions")
-      .select("amount_cents, category_id, categories(name, icon, color, is_income)")
-      .gte("date", currentMonthStart)
-      .lte("date", currentMonthEnd)
-      .gt("amount_cents", 0) as unknown as Promise<{ data: { amount_cents: number; category_id: string | null; categories: { name: string; icon: string; color: string; is_income: boolean } | { name: string; icon: string; color: string; is_income: boolean }[] | null }[] | null; error: unknown }>,
-    // Trend: last 6 months raw (needed for top-5 category breakdown).
-    // Capped at 2000 rows — beyond this the chart aggregates are indistinguishable.
-    supabase
-      .from("transactions")
-      .select("date, amount_cents, category_id, categories(name, icon, color, is_income)")
-      .gte("date", sixMonthsAgo)
-      .gt("amount_cents", 0)
-      .limit(2000) as unknown as Promise<{ data: { date: string; amount_cents: number; category_id: string | null; categories: { name: string; icon: string; color: string; is_income: boolean } | { name: string; icon: string; color: string; is_income: boolean }[] | null }[] | null; error: unknown }>,
-    supabase.from("accounts").select("type, current_balance_cents"),
+  // Aggregate cash flow per month directly in SQLite — replaces the Supabase
+  // RPC `cash_flow_by_month` that we used to call.
+  type CashFlowRow = { month: string; income: number; expense: number };
+  type CatSpendRaw = { amount_cents: number; category_id: string | null };
+  type TrendRaw = { date: string; amount_cents: number; category_id: string | null };
+  type RawCategory = { id: string; name: string; icon: string; color: string; is_income: number };
+
+  const [cashFlowAgg, yoyCashFlowAgg, catSpendRes, trendRes, accountsRes, categoriesRes] = await Promise.all([
+    env.DB_LEDGER
+      .prepare(
+        `SELECT substr(date,1,7) AS month,
+                COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
+                COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END), 0) AS expense
+         FROM transactions
+         WHERE user_id = ? AND date >= ? AND date <= ?
+         GROUP BY substr(date,1,7)`,
+      )
+      .bind(userId, sixMonthsAgo, months[months.length - 1]!.end)
+      .all<CashFlowRow>(),
+    env.DB_LEDGER
+      .prepare(
+        `SELECT substr(date,1,7) AS month,
+                COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
+                COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END), 0) AS expense
+         FROM transactions
+         WHERE user_id = ? AND date >= ? AND date <= ?
+         GROUP BY substr(date,1,7)`,
+      )
+      .bind(userId, yoySixMonthsAgo, yoySixMonthsEnd)
+      .all<CashFlowRow>(),
+    env.DB_LEDGER
+      .prepare(
+        `SELECT amount_cents, category_id FROM transactions
+         WHERE user_id = ? AND date >= ? AND date <= ? AND amount_cents > 0`,
+      )
+      .bind(userId, currentMonthStart, currentMonthEnd)
+      .all<CatSpendRaw>(),
+    env.DB_LEDGER
+      .prepare(
+        `SELECT date, amount_cents, category_id FROM transactions
+         WHERE user_id = ? AND date >= ? AND amount_cents > 0
+         LIMIT 2000`,
+      )
+      .bind(userId, sixMonthsAgo)
+      .all<TrendRaw>(),
+    env.DB_CORE
+      .prepare("SELECT type, current_balance_cents FROM accounts WHERE user_id = ?")
+      .bind(userId)
+      .all<{ type: string; current_balance_cents: number }>(),
+    env.DB_CORE
+      .prepare("SELECT id, name, icon, color, is_income FROM categories WHERE user_id = ?")
+      .bind(userId)
+      .all<RawCategory>(),
   ]);
+
+  const cashFlowRows = cashFlowAgg.results ?? [];
+  const yoyCashFlowRows = yoyCashFlowAgg.results ?? [];
+  const accounts = accountsRes.results ?? [];
+
+  // Hydrate categories onto the spend + trend rows.
+  const catById = new Map(
+    (categoriesRes.results ?? []).map((c) => [c.id, {
+      name: c.name, icon: c.icon, color: c.color, is_income: c.is_income === 1,
+    }]),
+  );
+  const attachCat = <T extends { category_id: string | null }>(r: T) => ({
+    ...r,
+    categories: r.category_id ? catById.get(r.category_id) ?? null : null,
+  });
+  const catSpendRows = (catSpendRes.results ?? []).map(attachCat);
+  const trendRows = (trendRes.results ?? []).map(attachCat);
 
   // ── Cash flow by month ────────────────────────────────────────
   // Falls back to client-side if RPC not yet deployed
-  const cashFlow: { month: string; income: number; expense: number; net: number }[] = (() => {
-    if (cashFlowRows && cashFlowRows.length > 0) {
-      return months.map(m => {
-        const row = (cashFlowRows as { month: string; income: number; expense: number }[])
-          .find(r => r.month.startsWith(m.value)) ?? { income: 0, expense: 0 };
-        return { month: m.label, income: row.income, expense: row.expense, net: row.income - row.expense };
-      });
-    }
-    return months.map(m => ({ month: m.label, income: 0, expense: 0, net: 0 }));
-  })();
+  const cashFlow = months.map((m) => {
+    const row = cashFlowRows.find((r) => r.month === m.value) ?? { income: 0, expense: 0 };
+    return { month: m.label, income: row.income, expense: row.expense, net: row.income - row.expense };
+  });
 
-  const yoyCashFlow: { month: string; income: number; expense: number; net: number }[] = (() => {
-    if (yoyCashFlowRows && yoyCashFlowRows.length > 0) {
-      return yoyMonths.map(m => {
-        const row = (yoyCashFlowRows as { month: string; income: number; expense: number }[])
-          .find(r => r.month.startsWith(m.start.slice(0, 7))) ?? { income: 0, expense: 0 };
-        return { month: m.label, income: row.income, expense: row.expense, net: row.income - row.expense };
-      });
-    }
-    return yoyMonths.map(m => ({ month: m.label, income: 0, expense: 0, net: 0 }));
-  })();
+  const yoyCashFlow = yoyMonths.map((m) => {
+    const row = yoyCashFlowRows.find((r) => r.month === m.start.slice(0, 7)) ?? { income: 0, expense: 0 };
+    return { month: m.label, income: row.income, expense: row.expense, net: row.income - row.expense };
+  });
 
   // ── Spending by category (current month) ─────────────────────
   const spendByCat: Record<string, { name: string; icon: string; color: string; total: number }> = {};
-  for (const t of catSpendRows ?? []) {
-    const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string; is_income: boolean } | null | undefined;
+  for (const t of catSpendRows) {
+    const cat = t.categories;
     if (!cat || cat.is_income || !t.category_id) continue;
     if (!spendByCat[t.category_id]) spendByCat[t.category_id] = { name: cat.name, icon: cat.icon, color: cat.color, total: 0 };
     spendByCat[t.category_id]!.total += t.amount_cents;
@@ -110,7 +146,7 @@ export default async function AnalyticsPage() {
 
   // ── Month-over-month trend for top 5 categories ───────────────
   const top5Cats = topCategories.slice(0, 5);
-  const trendTxns = trendRows ?? [];
+  const trendTxns = trendRows;
   const trendData = months.map(m => {
     const row: Record<string, number | string> = { month: m.label };
     const monthTxns = trendTxns.filter(t => t.date >= m.start && t.date <= m.end);
@@ -128,7 +164,7 @@ export default async function AnalyticsPage() {
   // ── Average monthly spend per category (last 6 months) ───────
   const avgByCat: Record<string, { name: string; icon: string; color: string; avg: number }> = {};
   for (const t of trendTxns) {
-    const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string; is_income: boolean } | null | undefined;
+    const cat = t.categories;
     if (!cat || cat.is_income || !t.category_id) continue;
     if (!avgByCat[t.category_id]) avgByCat[t.category_id] = { name: cat.name, icon: cat.icon, color: cat.color, avg: 0 };
     avgByCat[t.category_id]!.avg += t.amount_cents;

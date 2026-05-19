@@ -1,6 +1,6 @@
 import { Resend } from "resend";
 import { SITE_NAME, SITE_URL } from "@/lib/constants";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { currentPeriodMonth } from "@/lib/admin/metrics";
 
 export function createResendClient() {
@@ -91,16 +91,26 @@ export function htmlToText(html: string): string {
  * to the caller.
  */
 function trackEmailSend(): void {
-  try {
-    const admin = createAdminClient();
-    void admin
-      .rpc("bump_email_send_counter", { p_month: currentPeriodMonth(), p_n: 1 })
-      .then(({ error }) => {
-        if (error) console.warn("[email] bump_email_send_counter failed:", error.message);
-      });
-  } catch (err) {
-    console.warn("[email] trackEmailSend exception:", err instanceof Error ? err.message : err);
-  }
+  // Fire-and-forget UPSERT counter increment. The Postgres RPC
+  // bump_email_send_counter is replaced with an inline SQLite UPSERT.
+  void (async () => {
+    try {
+      const env = await getEnvAsync();
+      const month = currentPeriodMonth();
+      await env.DB_AUDIT
+        .prepare(
+          `INSERT INTO email_send_counters (period_month, count)
+           VALUES (?, 1)
+           ON CONFLICT(period_month) DO UPDATE SET
+             count = count + 1,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+        )
+        .bind(month)
+        .run();
+    } catch (err) {
+      console.warn("[email] trackEmailSend exception:", err instanceof Error ? err.message : err);
+    }
+  })();
 }
 
 export async function sendInviteEmail(

@@ -14,7 +14,7 @@
  * Run via POST /api/jobs/reconcile (typically every 15–30 minutes).
  */
 
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { enqueueSync, failJob } from "@/lib/queue/sync-queue";
 
 /** Item is considered stale this many minutes after its last successful sync. */
@@ -55,23 +55,27 @@ export async function runReconciliation(): Promise<ReconciliationResult> {
  * enqueue a reconciliation-triggered sync for each.
  */
 async function reconcileStaleItems(): Promise<number> {
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
   const staleBefore = new Date(Date.now() - STALE_SYNC_THRESHOLD_MIN * 60_000).toISOString();
 
-  // Items whose last_synced_at is stale (or null) and whose status is active.
-  const { data: items, error } = await admin
-    .from("plaid_items")
-    .select("item_id, user_id, last_synced_at")
-    .eq("status", "active")
-    .or(`last_synced_at.is.null,last_synced_at.lt.${staleBefore}`)
-    .limit(100);
-
-  if (error) {
-    console.error("[reconciliation] stale items query failed:", error.message);
+  let items: { item_id: string; user_id: string; last_synced_at: string | null }[] = [];
+  try {
+    const res = await env.DB_CORE
+      .prepare(
+        `SELECT item_id, user_id, last_synced_at FROM plaid_items
+         WHERE status = 'active'
+           AND (last_synced_at IS NULL OR last_synced_at < ?)
+         LIMIT 100`,
+      )
+      .bind(staleBefore)
+      .all<{ item_id: string; user_id: string; last_synced_at: string | null }>();
+    items = res.results ?? [];
+  } catch (err) {
+    console.error("[reconciliation] stale items query failed:", err instanceof Error ? err.message : err);
     return 0;
   }
 
-  if (!items || items.length === 0) return 0;
+  if (items.length === 0) return 0;
 
   // For each stale item, attempt to enqueue. enqueueSync() coalesces if a
   // pending/processing job already exists for the item, so this is safe.
@@ -100,21 +104,25 @@ async function reconcileStaleItems(): Promise<number> {
  * dead-letter threshold still applies.
  */
 async function resetStuckJobs(): Promise<number> {
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
   const cutoff = new Date(Date.now() - STUCK_JOB_THRESHOLD_MIN * 60_000).toISOString();
 
-  const { data: stuck, error } = await admin
-    .from("transactions_sync_queue")
-    .select("id")
-    .eq("status", "processing")
-    .lt("started_at", cutoff)
-    .limit(100);
-
-  if (error) {
-    console.error("[reconciliation] stuck jobs query failed:", error.message);
+  let stuck: { id: string }[] = [];
+  try {
+    const res = await env.DB_CORE
+      .prepare(
+        `SELECT id FROM transactions_sync_queue
+         WHERE status = 'processing' AND started_at < ?
+         LIMIT 100`,
+      )
+      .bind(cutoff)
+      .all<{ id: string }>();
+    stuck = res.results ?? [];
+  } catch (err) {
+    console.error("[reconciliation] stuck jobs query failed:", err instanceof Error ? err.message : err);
     return 0;
   }
-  if (!stuck || stuck.length === 0) return 0;
+  if (stuck.length === 0) return 0;
 
   let reset = 0;
   for (const job of stuck) {
@@ -132,24 +140,27 @@ async function resetStuckJobs(): Promise<number> {
  * and re-enqueue.
  */
 async function reenqueueStuckEvents(): Promise<number> {
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
   const cutoff = new Date(Date.now() - STUCK_EVENT_THRESHOLD_MIN * 60_000).toISOString();
 
-  // Events received before the cutoff that are still in 'received' OR
-  // 'processing' with no completed job.
-  const { data: stuck, error } = await admin
-    .from("webhook_events")
-    .select("id, item_id")
-    .in("status", ["received", "processing"])
-    .lt("received_at", cutoff)
-    .not("item_id", "is", null)
-    .limit(100);
-
-  if (error) {
-    console.error("[reconciliation] stuck events query failed:", error.message);
+  let stuck: { id: string; item_id: string | null }[] = [];
+  try {
+    const res = await env.DB_AUDIT
+      .prepare(
+        `SELECT id, item_id FROM webhook_events
+         WHERE status IN ('received','processing')
+           AND received_at < ?
+           AND item_id IS NOT NULL
+         LIMIT 100`,
+      )
+      .bind(cutoff)
+      .all<{ id: string; item_id: string | null }>();
+    stuck = res.results ?? [];
+  } catch (err) {
+    console.error("[reconciliation] stuck events query failed:", err instanceof Error ? err.message : err);
     return 0;
   }
-  if (!stuck || stuck.length === 0) return 0;
+  if (stuck.length === 0) return 0;
 
   let reenqueued = 0;
   for (const event of stuck) {

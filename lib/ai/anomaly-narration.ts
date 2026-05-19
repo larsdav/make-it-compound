@@ -1,0 +1,47 @@
+/**
+ * Workers AI anomaly narration.
+ *
+ * Turns a raw anomaly signal ("Entertainment up 47%") into a user-friendly
+ * one-sentence alert ("You've spent a bit more on Entertainment than usual
+ * this month — worth a quick look."). Used by the in-app notification path
+ * + the alert email.
+ *
+ * Falls back to a deterministic templated message on AI failure so the
+ * alert always lands with SOMETHING readable.
+ */
+
+import type { CompoundEnv } from "@/lib/db/env";
+
+const MODEL = "@cf/mistral/mistral-7b-instruct-v0.1";
+
+export interface AnomalyContext {
+  category: string;
+  percentAbove: number;
+  currentSpend: number; // cents
+  averageSpend: number; // cents
+}
+
+export async function narrateAnomaly(
+  ctx: AnomalyContext,
+  env: CompoundEnv,
+): Promise<string> {
+  const cur = (ctx.currentSpend / 100).toFixed(0);
+  const avg = (ctx.averageSpend / 100).toFixed(0);
+
+  const fallback =
+    `${ctx.category} spending is ${ctx.percentAbove}% above your 3-month average this month ($${cur} vs $${avg} avg).`;
+
+  try {
+    const prompt =
+`A user's spending in ${ctx.category} is ${ctx.percentAbove}% above their 3-month average this month ($${cur} vs $${avg} avg). In one sentence, write a friendly alert message they would see in the app. Do not be alarmist. No emoji.`;
+
+    const out = (await env.AI.run(MODEL, {
+      messages: [{ role: "user", content: prompt }],
+      max_tokens: 60,
+    })) as { response?: string };
+    const text = (out.response ?? "").trim();
+    return text || fallback;
+  } catch {
+    return fallback;
+  }
+}

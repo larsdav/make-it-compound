@@ -1,0 +1,149 @@
+/**
+ * Weekly stale-item detector — runs Mondays at 03:00 UTC.
+ *
+ * Scans for users who haven't been active recently AND own active Plaid
+ * Items. Each Item costs ~$0.50/month regardless of whether the user is
+ * engaged — letting them sit indefinitely is the single largest avoidable
+ * Plaid expense.
+ *
+ * Decision rules (no AI yet — that's a follow-up):
+ *   • Re-engage (active ≤ 30d):    enqueue a reengage email
+ *   • Warn (30d < active ≤ 60d):   enqueue a 7-day-warning email
+ *   • Surface (active > 60d):      record in plaid_orphaned_items for
+ *                                  admin review at /admin/orphaned-items.
+ *                                  We do NOT auto-revoke — admin confirms.
+ */
+
+import type {
+  D1Database,
+  Queue,
+} from "@cloudflare/workers-types";
+
+interface StaleItemEnv {
+  DB_CORE: D1Database;
+  DB_AUDIT: D1Database;
+  EMAIL_QUEUE: Queue<unknown>;
+}
+
+interface Candidate {
+  user_id: string;
+  last_active_at: string | null;
+  plaid_item_id: string;
+  subscription_status: string | null;
+}
+
+const REENGAGE_AFTER_DAYS = 21;
+const WARN_AFTER_DAYS = 30;
+const SURFACE_AFTER_DAYS = 60;
+
+export async function runStaleItemDetector(env: StaleItemEnv): Promise<void> {
+  const reengageCutoff = isoDaysAgo(REENGAGE_AFTER_DAYS);
+
+  // Find candidates: any user with an active Plaid Item whose last_active_at
+  // is older than the re-engage threshold (or null = never seen). Limited to
+  // 500 per run; the cron repeats weekly so the backlog drains.
+  const { results } = await env.DB_CORE
+    .prepare(
+      `SELECT p.id AS user_id, p.last_active_at, pi.item_id AS plaid_item_id,
+              s.status AS subscription_status
+       FROM profiles p
+       JOIN plaid_items pi ON pi.user_id = p.id AND pi.status = 'active'
+       LEFT JOIN subscriptions s ON s.user_id = p.id
+       WHERE (p.last_active_at IS NULL OR p.last_active_at < ?)
+       LIMIT 500`,
+    )
+    .bind(reengageCutoff)
+    .all<Candidate>();
+
+  if (!results || results.length === 0) return;
+
+  for (const row of results) {
+    const days = daysSince(row.last_active_at);
+    const decision = classify(days);
+    await executeDecision(env, row, decision);
+    await writeAudit(env, row.user_id, { decision, days, itemId: row.plaid_item_id });
+  }
+}
+
+type Decision = "reengage" | "warn" | "surface";
+
+function classify(daysSinceActive: number | null): Decision {
+  // null = never seen → treat as "surface" so admin reviews before we churn.
+  if (daysSinceActive === null) return "surface";
+  if (daysSinceActive > SURFACE_AFTER_DAYS) return "surface";
+  if (daysSinceActive > WARN_AFTER_DAYS) return "warn";
+  return "reengage";
+}
+
+async function executeDecision(
+  env: StaleItemEnv,
+  candidate: Candidate,
+  decision: Decision,
+): Promise<void> {
+  // Email needs the user's address — fetch from Supabase auth in the route
+  // handler that triggers this OR pull from profiles if we mirror it.
+  // For now we enqueue with userId only; the email consumer resolves the
+  // address itself (it can read from profiles + Supabase auth admin).
+  switch (decision) {
+    case "reengage":
+      await env.EMAIL_QUEUE.send({
+        type: "reengage",
+        userId: candidate.user_id,
+      });
+      return;
+    case "warn":
+      await env.EMAIL_QUEUE.send({
+        type: "bank_disconnect_warning",
+        userId: candidate.user_id,
+        daysUntilDisconnect: 7,
+      });
+      return;
+    case "surface":
+      // Record an orphan row for admin review. Auto-revoke is intentionally
+      // not done here — admin confirms at /admin/orphaned-items.
+      await env.DB_CORE
+        .prepare(
+          `INSERT INTO plaid_orphaned_items
+             (id, plaid_item_id, user_id, subscription_status)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(plaid_item_id, detected_at) DO NOTHING`,
+        )
+        .bind(
+          crypto.randomUUID(),
+          candidate.plaid_item_id,
+          candidate.user_id,
+          candidate.subscription_status,
+        )
+        .run();
+      return;
+  }
+}
+
+async function writeAudit(
+  env: StaleItemEnv,
+  userId: string,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  try {
+    await env.DB_AUDIT
+      .prepare(
+        `INSERT INTO audit_log (id, user_id, action, metadata, success)
+         VALUES (?, ?, 'stale_item.decision', ?, 1)`,
+      )
+      .bind(crypto.randomUUID(), userId, JSON.stringify(metadata))
+      .run();
+  } catch {
+    /* never block on audit */
+  }
+}
+
+function isoDaysAgo(days: number): string {
+  const d = new Date();
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString();
+}
+
+function daysSince(iso: string | null): number | null {
+  if (!iso) return null;
+  return Math.floor((Date.now() - new Date(iso).getTime()) / (24 * 60 * 60 * 1000));
+}

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 
 /**
  * Server component that surfaces a prominent banner when the user has at
@@ -12,20 +12,19 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * the user re-authenticates the connection.
  */
 export default async function ReauthBanner({ userId }: { userId: string }) {
-  // Service role: bypasses RLS and is cheaper than the user-session client
-  // for a single indexed lookup. The query is filtered by user_id so the
-  // service-role bypass doesn't expose anything cross-user.
-  const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("plaid_items")
-    .select("id, institution_name, requires_reauth_at")
-    .eq("user_id", userId)
-    .eq("status", "needs_reauth")
-    .order("requires_reauth_at", { ascending: false })
-    .limit(3);
+  const env = await getEnvAsync();
+  const { results } = await env.DB_CORE
+    .prepare(
+      `SELECT id, institution_name, requires_reauth_at FROM plaid_items
+       WHERE user_id = ? AND status = 'needs_reauth'
+       ORDER BY requires_reauth_at DESC
+       LIMIT 3`,
+    )
+    .bind(userId)
+    .all<{ id: string; institution_name: string | null; requires_reauth_at: string | null }>();
 
-  if (error || !data || data.length === 0) return null;
-
+  if (!results || results.length === 0) return null;
+  const data = results;
   const count = data.length;
   const firstInstitution = data[0]?.institution_name ?? "your bank";
 

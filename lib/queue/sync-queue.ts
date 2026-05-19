@@ -1,191 +1,232 @@
 /**
- * transactions_sync_queue helpers.
+ * transactions_sync_queue helpers â€” D1 edition (bridge layer).
  *
- * The queue stores work items for Plaid /transactions/sync calls. The worker
- * route claims jobs via the SECURITY DEFINER function `claim_next_sync_job`
- * (atomic UPDATE … FOR UPDATE SKIP LOCKED).
- *
- * Lifecycle: pending → processing → (completed | failed → dead_letter)
+ * NOTE: This table is a temporary bridge. Phase 5 replaces it with
+ * Cloudflare Queues (compound-plaid-queue). Keep the API stable so
+ * the cutover only touches this file.
  */
 
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import type {
   TransactionsSyncJob,
   SyncJobStatus,
   SyncJobTrigger,
-} from "@/supabase/types";
+} from "@/lib/types/db";
 import type { SyncStats } from "@/schemas/domain/queue";
 
-export interface EnqueueSyncInput {
-  plaidItemId:    string;
-  userId?:        string | null;
-  trigger:        SyncJobTrigger;
-  webhookEventId?: string | null;
-  /** Optional delay before the job becomes eligible. */
-  delaySeconds?:  number;
+const COLUMNS =
+  "id, plaid_item_id, user_id, trigger, webhook_event_id, status, " +
+  "scheduled_at, started_at, completed_at, attempts, last_error, " +
+  "cursor_before, cursor_after, stats, created_at, updated_at";
+
+interface RawJob {
+  id: string;
+  plaid_item_id: string;
+  user_id: string | null;
+  trigger: SyncJobTrigger;
+  webhook_event_id: string | null;
+  status: SyncJobStatus;
+  scheduled_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  attempts: number;
+  last_error: string | null;
+  cursor_before: string | null;
+  cursor_after: string | null;
+  stats: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
-/**
- * Enqueue a new sync job. If a pending or processing job already exists
- * for the same plaid_item_id from a 'webhook' trigger, we skip the insert
- * to coalesce bursts of webhooks for the same item (Plaid sends one
- * SYNC_UPDATES_AVAILABLE per batch — a single in-flight job catches them).
- */
+function hydrate(r: RawJob): TransactionsSyncJob {
+  let stats: TransactionsSyncJob["stats"] = null;
+  if (r.stats) {
+    try { stats = JSON.parse(r.stats); } catch { stats = null; }
+  }
+  return { ...r, stats };
+}
+
+export interface EnqueueSyncInput {
+  plaidItemId: string;
+  userId?: string | null;
+  trigger: SyncJobTrigger;
+  webhookEventId?: string | null;
+  delaySeconds?: number;
+}
+
 export async function enqueueSync(input: EnqueueSyncInput): Promise<{
-  enqueued:    boolean;
-  jobId:       string | null;
-  reason?:     string;
+  enqueued: boolean;
+  jobId: string | null;
+  reason?: string;
 }> {
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
 
-  // Coalesce only for webhook triggers — manual/initial/reconciliation
-  // always create a fresh row so admins / users get a definite handle.
+  // Coalesce webhook-triggered enqueues if an in-flight job already exists.
   if (input.trigger === "webhook") {
-    const { data: existing } = await admin
-      .from("transactions_sync_queue")
-      .select("id")
-      .eq("plaid_item_id", input.plaidItemId)
-      .in("status", ["pending", "processing"])
-      .limit(1)
-      .maybeSingle();
-
+    const existing = await env.DB_CORE
+      .prepare(
+        `SELECT id FROM transactions_sync_queue
+         WHERE plaid_item_id = ? AND status IN ('pending','processing')
+         LIMIT 1`,
+      )
+      .bind(input.plaidItemId)
+      .first<{ id: string }>();
     if (existing) {
       return { enqueued: false, jobId: existing.id, reason: "already_queued" };
     }
   }
 
+  const id = crypto.randomUUID();
   const scheduledAt = input.delaySeconds
     ? new Date(Date.now() + input.delaySeconds * 1_000).toISOString()
     : new Date().toISOString();
 
-  const { data, error } = await admin
-    .from("transactions_sync_queue")
-    .insert({
-      plaid_item_id:     input.plaidItemId,
-      user_id:           input.userId        ?? null,
-      trigger:           input.trigger,
-      webhook_event_id:  input.webhookEventId ?? null,
-      scheduled_at:      scheduledAt,
-    })
-    .select("id")
-    .single();
-
-  if (error) throw new Error(`enqueueSync failed: ${error.message}`);
-  return { enqueued: true, jobId: data.id };
+  try {
+    await env.DB_CORE
+      .prepare(
+        `INSERT INTO transactions_sync_queue
+           (id, plaid_item_id, user_id, trigger, webhook_event_id, scheduled_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        id,
+        input.plaidItemId,
+        input.userId ?? null,
+        input.trigger,
+        input.webhookEventId ?? null,
+        scheduledAt,
+      )
+      .run();
+  } catch (err) {
+    throw new Error(`enqueueSync failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return { enqueued: true, jobId: id };
 }
 
-// ── Claim ────────────────────────────────────────────────────────────────────
+// â”€â”€ Claim â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /**
- * Claim the next pending job atomically via the `claim_next_sync_job` RPC.
- * Returns null when no job is ready.
- *
- * This is the only safe way to dequeue under concurrent workers — it uses
- * SELECT FOR UPDATE SKIP LOCKED to avoid double-processing.
+ * Atomic claim. Replaces the Postgres `claim_next_sync_job` SECURITY DEFINER
+ * with a SELECT-then-conditional-UPDATE. If another worker beats us, recurse.
  */
 export async function claimNextJob(): Promise<TransactionsSyncJob | null> {
-  const admin = createAdminClient();
-  const { data, error } = await admin.rpc("claim_next_sync_job");
-  if (error) throw new Error(`claimNextJob failed: ${error.message}`);
-  // RPC returns the row, or null when nothing matches.
-  return (data as unknown as TransactionsSyncJob | null) ?? null;
+  const env = await getEnvAsync();
+  const now = new Date().toISOString();
+
+  const candidate = await env.DB_CORE
+    .prepare(
+      `SELECT id FROM transactions_sync_queue
+       WHERE status = 'pending' AND scheduled_at <= ?
+       ORDER BY scheduled_at ASC LIMIT 1`,
+    )
+    .bind(now)
+    .first<{ id: string }>();
+  if (!candidate) return null;
+
+  const claim = await env.DB_CORE
+    .prepare(
+      `UPDATE transactions_sync_queue
+       SET status = 'processing', started_at = ?, attempts = attempts + 1
+       WHERE id = ? AND status = 'pending'`,
+    )
+    .bind(now, candidate.id)
+    .run();
+  if ((claim.meta?.changes ?? 0) === 0) {
+    return claimNextJob();
+  }
+
+  const row = await env.DB_CORE
+    .prepare(`SELECT ${COLUMNS} FROM transactions_sync_queue WHERE id = ? LIMIT 1`)
+    .bind(candidate.id)
+    .first<RawJob>();
+  return row ? hydrate(row) : null;
 }
 
-// ── Completion / failure ─────────────────────────────────────────────────────
+// â”€â”€ Completion / failure â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export async function completeJob(
   jobId: string,
   result: { cursorBefore?: string | null; cursorAfter?: string | null; stats: SyncStats },
 ): Promise<void> {
-  const admin = createAdminClient();
-  const { error } = await admin
-    .from("transactions_sync_queue")
-    .update({
-      status:        "completed",
-      completed_at:  new Date().toISOString(),
-      cursor_before: result.cursorBefore ?? null,
-      cursor_after:  result.cursorAfter  ?? null,
-      stats:         result.stats as never,
-      last_error:    null,
-    })
-    .eq("id", jobId);
-  if (error) throw new Error(`completeJob failed: ${error.message}`);
+  const env = await getEnvAsync();
+  await env.DB_CORE
+    .prepare(
+      `UPDATE transactions_sync_queue SET
+         status = 'completed',
+         completed_at = ?,
+         cursor_before = ?,
+         cursor_after = ?,
+         stats = ?,
+         last_error = NULL
+       WHERE id = ?`,
+    )
+    .bind(
+      new Date().toISOString(),
+      result.cursorBefore ?? null,
+      result.cursorAfter ?? null,
+      JSON.stringify(result.stats),
+      jobId,
+    )
+    .run();
 }
 
 export async function failJob(jobId: string, error: string): Promise<number> {
-  const admin = createAdminClient();
-  const { data, error: updateError } = await admin
-    .from("transactions_sync_queue")
-    .update({
-      status:     "failed",
-      last_error: error,
-    })
-    .eq("id", jobId)
-    .select("attempts")
-    .single();
-  if (updateError) throw new Error(`failJob failed: ${updateError.message}`);
-  return data.attempts;
+  const env = await getEnvAsync();
+  await env.DB_CORE
+    .prepare(
+      "UPDATE transactions_sync_queue SET status = 'failed', last_error = ? WHERE id = ?",
+    )
+    .bind(error, jobId)
+    .run();
+  const row = await env.DB_CORE
+    .prepare("SELECT attempts FROM transactions_sync_queue WHERE id = ? LIMIT 1")
+    .bind(jobId)
+    .first<{ attempts: number }>();
+  return row?.attempts ?? 0;
 }
 
-/**
- * Mark a failed job as eligible for retry by setting status back to 'pending'
- * with an exponential back-off delay before it can be claimed again.
- */
 export async function rescheduleJob(jobId: string, attempt: number): Promise<void> {
-  const admin = createAdminClient();
-  // 30 s, 2 min, 8 min back-off
+  const env = await getEnvAsync();
   const delaySeconds = Math.min(30 * Math.pow(4, attempt - 1), 1800);
-  const scheduledAt  = new Date(Date.now() + delaySeconds * 1_000).toISOString();
+  const scheduledAt = new Date(Date.now() + delaySeconds * 1_000).toISOString();
 
-  const { error } = await admin
-    .from("transactions_sync_queue")
-    .update({
-      status:       "pending",
-      scheduled_at: scheduledAt,
-    })
-    .eq("id", jobId);
-  if (error) throw new Error(`rescheduleJob failed: ${error.message}`);
+  await env.DB_CORE
+    .prepare(
+      "UPDATE transactions_sync_queue SET status = 'pending', scheduled_at = ? WHERE id = ?",
+    )
+    .bind(scheduledAt, jobId)
+    .run();
 }
 
 export async function markJobDeadLetter(jobId: string): Promise<void> {
-  const admin = createAdminClient();
-  const { error } = await admin
-    .from("transactions_sync_queue")
-    .update({ status: "dead_letter" })
-    .eq("id", jobId);
-  if (error) throw new Error(`markJobDeadLetter failed: ${error.message}`);
+  const env = await getEnvAsync();
+  await env.DB_CORE
+    .prepare("UPDATE transactions_sync_queue SET status = 'dead_letter' WHERE id = ?")
+    .bind(jobId)
+    .run();
 }
 
-// ── Status getters ────────────────────────────────────────────────────────────
+// â”€â”€ Status getters â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export async function getJob(jobId: string): Promise<TransactionsSyncJob | null> {
-  const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("transactions_sync_queue")
-    .select("*")
-    .eq("id", jobId)
-    .maybeSingle();
-  if (error) throw new Error(`getJob failed: ${error.message}`);
-  return data;
+  const env = await getEnvAsync();
+  const row = await env.DB_CORE
+    .prepare(`SELECT ${COLUMNS} FROM transactions_sync_queue WHERE id = ? LIMIT 1`)
+    .bind(jobId)
+    .first<RawJob>();
+  return row ? hydrate(row) : null;
 }
 
 export async function countJobsByStatus(): Promise<Record<SyncJobStatus, number>> {
-  const admin = createAdminClient();
-  const statuses: SyncJobStatus[] = ["pending", "processing", "completed", "failed", "dead_letter"];
-
+  const env = await getEnvAsync();
+  const { results } = await env.DB_CORE
+    .prepare(
+      `SELECT status, COUNT(*) AS n FROM transactions_sync_queue GROUP BY status`,
+    )
+    .all<{ status: SyncJobStatus; n: number }>();
   const counts: Record<SyncJobStatus, number> = {
     pending: 0, processing: 0, completed: 0, failed: 0, dead_letter: 0,
   };
-
-  await Promise.all(
-    statuses.map(async (s) => {
-      const { count } = await admin
-        .from("transactions_sync_queue")
-        .select("id", { count: "exact", head: true })
-        .eq("status", s);
-      counts[s] = count ?? 0;
-    })
-  );
-
+  for (const r of results ?? []) counts[r.status] = r.n;
   return counts;
 }

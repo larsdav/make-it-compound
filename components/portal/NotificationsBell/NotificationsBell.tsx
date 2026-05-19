@@ -3,7 +3,7 @@
 import { startTransition, useEffect, useOptimistic, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { Notification } from "@/supabase/types";
+import type { Notification } from "@/lib/types/db";
 import {
   markNotificationRead,
   markAllNotificationsRead,
@@ -16,7 +16,7 @@ interface Props {
 }
 
 /**
- * Header bell — shows the unread count, opens a dropdown panel of recent
+ * Header bell â€” shows the unread count, opens a dropdown panel of recent
  * notifications. Realtime subscription on `notifications` filtered by
  * `user_id=eq.<self>` keeps the list and badge in sync without router
  * refreshes. Mark-read and dismiss go through server actions.
@@ -102,10 +102,10 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
           aria-label="Notifications"
           // Single absolute panel anchored to the bell wrapper's right edge
           // across every viewport. Width grows by breakpoint:
-          //   • Phone   (< sm):  380px, capped at 92vw so a 320-CSS-px phone
+          //   â€¢ Phone   (< sm):  380px, capped at 92vw so a 320-CSS-px phone
           //                      can't overflow horizontally.
-          //   • Tablet  (sm):    420px — a small phone landscape size.
-          //   • Desktop (lg):    clamp(360px, 25vw, 520px) — about a quarter
+          //   â€¢ Tablet  (sm):    420px â€” a small phone landscape size.
+          //   â€¢ Desktop (lg):    clamp(360px, 25vw, 520px) â€” about a quarter
           //                      of the page, never too narrow on a small
           //                      laptop, never too wide on an ultrawide.
           // top-full + mt-2 drops the panel just below the bell button.
@@ -129,7 +129,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
                 onClick={() => setOpen(false)}
                 className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-xl leading-none p-1 -mr-1"
               >
-                ×
+                Ã—
               </button>
             </div>
           </header>
@@ -169,7 +169,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
                         aria-label={`Dismiss notification: ${n.title}`}
                         className="text-slate-300 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-300 text-lg leading-none"
                       >
-                        ×
+                        Ã—
                       </button>
                     </div>
                   </li>

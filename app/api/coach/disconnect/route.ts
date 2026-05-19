@@ -14,6 +14,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { sendCoachDisconnectedEmail } from "@/lib/email";
 
@@ -22,25 +23,30 @@ export async function POST() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  const env = await getEnvAsync();
   const admin = createAdminClient();
 
-  const { data: connection } = await admin
-    .from("coach_connections")
-    .select("id, coach_id")
-    .eq("customer_id", user.id)
-    .eq("status", "active")
-    .maybeSingle();
+  const connection = await env.DB_CORE
+    .prepare(
+      "SELECT id, coach_id FROM coach_connections " +
+      "WHERE customer_id = ? AND status = 'active' LIMIT 1",
+    )
+    .bind(user.id)
+    .first<{ id: string; coach_id: string }>();
 
   if (!connection) {
     return NextResponse.json({ error: "No active coach connection." }, { status: 404 });
   }
 
-  const { error: updateErr } = await admin
-    .from("coach_connections")
-    .update({ status: "removed", removed_at: new Date().toISOString() })
-    .eq("id", connection.id);
+  const updateRes = await env.DB_CORE
+    .prepare(
+      "UPDATE coach_connections SET status = 'removed', removed_at = ?, " +
+      "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
+    )
+    .bind(new Date().toISOString(), connection.id)
+    .run();
 
-  if (updateErr) {
+  if (!updateRes.success) {
     return NextResponse.json({ error: "Could not disconnect. Please try again." }, { status: 500 });
   }
 
@@ -54,9 +60,11 @@ export async function POST() {
   });
 
   // Email both sides best-effort.
-  const [{ data: coachProfile }, { data: customerProfile }, { data: coachUser }] = await Promise.all([
-    admin.from("profiles").select("full_name").eq("id", connection.coach_id).maybeSingle(),
-    admin.from("profiles").select("full_name").eq("id", user.id).maybeSingle(),
+  const [coachProfile, customerProfile, { data: coachUser }] = await Promise.all([
+    env.DB_CORE.prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+      .bind(connection.coach_id).first<{ full_name: string | null }>(),
+    env.DB_CORE.prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+      .bind(user.id).first<{ full_name: string | null }>(),
     admin.auth.admin.getUserById(connection.coach_id),
   ]);
 

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import {
   fetchCostMetrics,
   formatUsd,
@@ -31,25 +32,37 @@ function formatDate(iso: string | null): string {
  * cost-monitor edge function — this page is read-only.
  */
 export default async function AdminOverviewPage() {
+  const env     = await getEnvAsync();
   const admin   = createAdminClient();
   const metrics = await fetchCostMetrics();
 
-  const [
-    { count: totalUsers },
-    { count: pastDueCount },
-    { count: cancelledCount },
-    { data: recentProfiles },
-    { data: authUsers },
-  ] = await Promise.all([
-    admin.from("profiles").select("id", { count: "exact", head: true }),
-    admin.from("subscriptions").select("id", { count: "exact", head: true }).eq("status", "past_due"),
-    admin.from("subscriptions").select("id", { count: "exact", head: true }).eq("status", "cancelled"),
-    admin.from("profiles")
-      .select("id, full_name, role, created_at, onboarding_completed_at")
-      .order("created_at", { ascending: false })
-      .limit(10),
+  interface RecentProfileRow {
+    id: string;
+    full_name: string | null;
+    role: string;
+    created_at: string;
+    onboarding_completed_at: string | null;
+  }
+
+  const [totalUsersRow, pastDueRow, cancelledRow, recentRes, { data: authUsers }] = await Promise.all([
+    env.DB_CORE.prepare("SELECT COUNT(*) AS n FROM profiles").first<{ n: number }>(),
+    env.DB_CORE.prepare("SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'past_due'")
+      .first<{ n: number }>(),
+    env.DB_CORE.prepare("SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'cancelled'")
+      .first<{ n: number }>(),
+    env.DB_CORE
+      .prepare(
+        `SELECT id, full_name, role, created_at, onboarding_completed_at
+         FROM profiles ORDER BY created_at DESC LIMIT 10`,
+      )
+      .all<RecentProfileRow>(),
     admin.auth.admin.listUsers({ perPage: 1000 }),
   ]);
+
+  const totalUsers     = totalUsersRow?.n ?? 0;
+  const pastDueCount   = pastDueRow?.n ?? 0;
+  const cancelledCount = cancelledRow?.n ?? 0;
+  const recentProfiles = recentRes.results ?? [];
 
   const emailMap = new Map((authUsers?.users ?? []).map((u) => [u.id, u.email ?? null]));
 
@@ -67,15 +80,15 @@ export default async function AdminOverviewPage() {
 
       {/* KPIs */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-        <Stat label="Total users" value={String(totalUsers ?? 0)} />
+        <Stat label="Total users" value={String(totalUsers)} />
         <Stat label="Active subs" value={String(metrics.activeSubsTotal)} sub={`${metrics.activeSubsMonthly} mo · ${metrics.activeSubsAnnual} yr`} />
         <Stat label="In trial"    value={String(metrics.trialingSubs)} />
         <Stat label="Est. MRR"    value={formatUsd(metrics.mrrUsd)} />
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10">
-        <SubStat label="Past due"  value={pastDueCount ?? 0}  tone="warn" />
-        <SubStat label="Cancelled" value={cancelledCount ?? 0} tone="bad" />
+        <SubStat label="Past due"  value={pastDueCount}  tone="warn" />
+        <SubStat label="Cancelled" value={cancelledCount} tone="bad" />
         <Link href="/admin/subscriptions" className="md:col-span-2 bg-stone-100 dark:bg-gray-800 hover:bg-stone-200 dark:hover:bg-gray-700 rounded-2xl px-5 py-4 transition-colors flex items-center justify-between">
           <span className="text-sm font-semibold text-brand-black dark:text-white">All subscriptions →</span>
         </Link>
@@ -193,7 +206,7 @@ export default async function AdminOverviewPage() {
               </tr>
             </thead>
             <tbody>
-              {(recentProfiles ?? []).map((p) => (
+              {recentProfiles.map((p) => (
                 <tr key={p.id} className="border-t border-stone-100 dark:border-gray-800">
                   <td className="px-6 py-3 text-brand-black dark:text-white">{p.full_name ?? "—"}</td>
                   <td className="px-6 py-3 text-slate-500">{emailMap.get(p.id) ?? "—"}</td>
@@ -204,7 +217,7 @@ export default async function AdminOverviewPage() {
                   </td>
                 </tr>
               ))}
-              {(recentProfiles ?? []).length === 0 && (
+              {recentProfiles.length === 0 && (
                 <tr><td colSpan={5} className="px-6 py-8 text-center text-sm text-slate-500">No users yet.</td></tr>
               )}
             </tbody>

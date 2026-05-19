@@ -8,7 +8,7 @@
 
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { getStripe } from "@/lib/stripe";
 
 function appUrl(): string {
@@ -22,12 +22,11 @@ export async function POST() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const admin = createAdminClient();
-  const { data: sub } = await admin
-    .from("subscriptions")
-    .select("stripe_customer_id")
-    .eq("user_id", user.id)
-    .maybeSingle();
+  const env = await getEnvAsync();
+  const sub = await env.DB_CORE
+    .prepare("SELECT stripe_customer_id FROM subscriptions WHERE user_id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ stripe_customer_id: string | null }>();
 
   if (!sub?.stripe_customer_id) {
     // User hasn't done their first checkout — there's no Stripe customer to

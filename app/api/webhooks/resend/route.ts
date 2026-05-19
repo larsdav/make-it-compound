@@ -22,6 +22,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { notify } from "@/lib/notifications";
 
 const REPLAY_WINDOW_SECONDS = 5 * 60;
@@ -102,31 +103,39 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
   const recipient = Array.isArray(event.data?.to) ? event.data?.to[0] : event.data?.to;
 
-  // Idempotent insert via the (resend_id, event_type, occurred_at) unique
-  // constraint. Svix retries on non-2xx, so we want duplicates to no-op.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const payload = event as unknown as any;
-  const { error } = await admin.from("email_events").insert({
-    resend_id:  event.data?.email_id ?? null,
-    event_type: event.type,
-    recipient:  recipient ?? "unknown",
-    subject:    event.data?.subject ?? null,
-    payload,
-    occurred_at: event.created_at,
-  });
-  // Unique-violation is fine (duplicate retry); other errors get logged.
-  if (error && !/duplicate key|unique/i.test(error.message)) {
-    console.error("[resend/webhook] insert failed:", error.message);
+  try {
+    await env.DB_AUDIT
+      .prepare(
+        `INSERT INTO email_events
+           (id, resend_id, event_type, recipient, subject, payload, occurred_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        event.data?.email_id ?? null,
+        event.type,
+        recipient ?? "unknown",
+        event.data?.subject ?? null,
+        JSON.stringify(event),
+        event.created_at,
+      )
+      .run();
+  } catch (err) {
+    // Unique-violation is fine (duplicate retry); other errors get logged.
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!/duplicate|unique/i.test(msg)) {
+      console.error("[resend/webhook] insert failed:", msg);
+    }
   }
 
-  // Bounce / complaint → tell the admin in-app so they spot deliverability
-  // problems without grepping the email_events table.
+  // Bounce / complaint → in-app admin alert.
   if (event.type === "email.bounced" || event.type === "email.complained") {
     const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
     if (adminEmail) {
+      const admin = createAdminClient();
       const { data: { users } } = await admin.auth.admin.listUsers({ perPage: 1000 });
       const adminUser = users.find((u) => u.email?.toLowerCase() === adminEmail);
       if (adminUser) {

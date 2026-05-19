@@ -13,10 +13,10 @@
  * to gate access on active subscription status.
  */
 
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { getStripe } from "@/lib/stripe";
 import { clientLimitForPlan } from "@/lib/coach/limits";
-import type { CoachSubscriptionPlan, SubscriptionStatus } from "@/supabase/types";
+import type { CoachSubscriptionPlan, SubscriptionStatus } from "@/lib/types/db";
 
 export const COACH_PLAN_DISPLAY: Record<CoachSubscriptionPlan, { name: string; priceUsd: number; clients: string }> = {
   starter: { name: "Starter", priceUsd: 49,  clients: "up to 10 clients" },
@@ -50,22 +50,29 @@ export interface CoachSubscriptionState {
 }
 
 export async function getCoachSubscriptionState(coachId: string): Promise<CoachSubscriptionState> {
-  const admin = createAdminClient();
-  const { data } = await admin
-    .from("coach_subscriptions")
-    .select("plan, status, client_limit, current_period_ends_at")
-    .eq("coach_id", coachId)
-    .maybeSingle();
+  const env = await getEnvAsync();
+  const data = await env.DB_CORE
+    .prepare(
+      "SELECT plan, status, client_limit, current_period_ends_at " +
+      "FROM coach_subscriptions WHERE coach_id = ? LIMIT 1",
+    )
+    .bind(coachId)
+    .first<{
+      plan: CoachSubscriptionPlan;
+      status: SubscriptionStatus;
+      client_limit: number;
+      current_period_ends_at: string | null;
+    }>();
 
   if (!data) {
     return { hasActive: false, status: null, plan: null, clientLimit: 0, currentPeriodEndsAt: null };
   }
 
   return {
-    hasActive:           data.status === "active" || data.status === "trialing",
-    status:              data.status,
-    plan:                data.plan,
-    clientLimit:         data.client_limit,
+    hasActive: data.status === "active" || data.status === "trialing",
+    status: data.status,
+    plan: data.plan,
+    clientLimit: data.client_limit,
     currentPeriodEndsAt: data.current_period_ends_at,
   };
 }
@@ -87,12 +94,11 @@ export async function createCoachCheckoutSession(input: {
   const stripe = getStripe();
 
   // Reuse an existing Stripe customer if we have one for this coach.
-  const admin = createAdminClient();
-  const { data: existingSub } = await admin
-    .from("coach_subscriptions")
-    .select("stripe_customer_id")
-    .eq("coach_id", input.coachId)
-    .maybeSingle();
+  const env = await getEnvAsync();
+  const existingSub = await env.DB_CORE
+    .prepare("SELECT stripe_customer_id FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
+    .bind(input.coachId)
+    .first<{ stripe_customer_id: string | null }>();
 
   let customerId = existingSub?.stripe_customer_id ?? undefined;
   if (!customerId) {
@@ -124,12 +130,11 @@ export async function createCoachPortalSession(input: {
   coachId:   string;
   returnUrl: string;
 }): Promise<{ url: string | null; error?: string }> {
-  const admin = createAdminClient();
-  const { data } = await admin
-    .from("coach_subscriptions")
-    .select("stripe_customer_id")
-    .eq("coach_id", input.coachId)
-    .maybeSingle();
+  const env = await getEnvAsync();
+  const data = await env.DB_CORE
+    .prepare("SELECT stripe_customer_id FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
+    .bind(input.coachId)
+    .first<{ stripe_customer_id: string | null }>();
   if (!data?.stripe_customer_id) return { url: null, error: "No Stripe customer for this coach" };
 
   const stripe = getStripe();

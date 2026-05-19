@@ -1,0 +1,150 @@
+/**
+ * AI-personalised re-engagement email generator.
+ *
+ * Pulls real spending signals from D1 and feeds them to the model so the
+ * subject + preview line reference something the user actually cares about.
+ * Generic "we miss you" emails convert poorly; personalised financial
+ * nudges convert. This directly impacts how many Plaid Items stay
+ * revenue-positive.
+ *
+ * Run from the email queue consumer when processing a `reengage` job.
+ * Caches the generated copy per-user per-week so repeated runs don't
+ * regenerate from scratch.
+ */
+
+import type { CompoundEnv } from "@/lib/db/env";
+
+const MODEL = "@cf/mistral/mistral-7b-instruct-v0.1";
+
+function currentWeekKey(d = new Date()): string {
+  // ISO week-of-year (good enough for cache eviction granularity).
+  const start = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const diff = (d.getTime() - start.getTime()) / 86_400_000;
+  const week = Math.floor((diff + start.getUTCDay()) / 7);
+  return `${d.getUTCFullYear()}-W${week.toString().padStart(2, "0")}`;
+}
+
+export interface ReengageCopy {
+  subject: string;
+  previewText: string;
+  bodyHeadline: string;
+}
+
+interface UserSnapshot {
+  topCategory: { name: string; amountCents: number } | null;
+  unusualSpend: { category: string; percentChange: number } | null;
+  budgetStatus: { overCount: number } | null;
+}
+
+/**
+ * Pull the bare-minimum financial snapshot from D1. Each query is bounded
+ * to the current month and returns at most a handful of rows.
+ */
+async function snapshot(userId: string, env: CompoundEnv): Promise<UserSnapshot> {
+  const now = new Date();
+  const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
+  const monthEnd = new Date(now.getUTCFullYear(), now.getUTCMonth() + 1, 0).toISOString().slice(0, 10);
+
+  try {
+    // Top spending category this month.
+    const topRow = await env.DB_LEDGER
+      .prepare(
+        `SELECT category, SUM(amount_cents) AS total_cents
+         FROM transactions
+         WHERE user_id = ? AND date >= ? AND date <= ? AND amount_cents > 0
+         GROUP BY category
+         ORDER BY total_cents DESC
+         LIMIT 1`,
+      )
+      .bind(userId, monthStart, monthEnd)
+      .first<{ category: string | null; total_cents: number }>();
+
+    // How many budgets are over for the current month.
+    const budgets = await env.DB_CORE
+      .prepare("SELECT category_id, amount_cents FROM budgets WHERE user_id = ? AND month = ?")
+      .bind(userId, monthStart)
+      .all<{ category_id: string; amount_cents: number }>();
+    let overCount = 0;
+    for (const b of budgets.results ?? []) {
+      const spent = await env.DB_LEDGER
+        .prepare(
+          `SELECT COALESCE(SUM(amount_cents), 0) AS spent
+           FROM transactions
+           WHERE user_id = ? AND category_id = ? AND date >= ? AND date <= ?
+             AND amount_cents > 0`,
+        )
+        .bind(userId, b.category_id, monthStart, monthEnd)
+        .first<{ spent: number }>();
+      if ((spent?.spent ?? 0) > b.amount_cents) overCount++;
+    }
+
+    return {
+      topCategory: topRow?.category
+        ? { name: topRow.category, amountCents: topRow.total_cents }
+        : null,
+      // unusualSpend left null for now — needs prior-month comparison
+      // already implemented in spending-summary.ts; punt for first cut.
+      unusualSpend: null,
+      budgetStatus: { overCount },
+    };
+  } catch (err) {
+    console.error("[ai/reengage] snapshot failed:", err instanceof Error ? err.message : err);
+    return { topCategory: null, unusualSpend: null, budgetStatus: null };
+  }
+}
+
+const FALLBACK: ReengageCopy = {
+  subject: "Your budget update is waiting",
+  previewText: "See what changed in your finances",
+  bodyHeadline: "Your spending insights are ready",
+};
+
+export async function generateReengagementEmail(
+  userId: string,
+  env: CompoundEnv,
+): Promise<ReengageCopy> {
+  const cacheKey = `ai:reengage:${userId}:${currentWeekKey()}`;
+  const cached = await env.KV_CACHE.get<ReengageCopy>(cacheKey, "json");
+  if (cached) return cached;
+
+  const snap = await snapshot(userId, env);
+  const contextParts: string[] = [];
+  if (snap.topCategory) {
+    contextParts.push(
+      `Top spending category: ${snap.topCategory.name} ($${(snap.topCategory.amountCents / 100).toFixed(0)})`,
+    );
+  }
+  if (snap.budgetStatus && snap.budgetStatus.overCount > 0) {
+    contextParts.push(`${snap.budgetStatus.overCount} budget categories are over limit`);
+  }
+  if (contextParts.length === 0) return FALLBACK;
+
+  const prompt =
+`Generate a re-engagement email for a budgeting app user who hasn't logged in recently. Use their real financial data so it feels personal.
+
+User's financial snapshot:
+${contextParts.join("\n")}
+
+Return JSON ONLY (no prose):
+{"subject": "max 9 words, no emoji, specific", "previewText": "max 12 words", "bodyHeadline": "max 12 words"}`;
+
+  try {
+    const out = (await env.AI.run(MODEL, {
+      messages: [{ role: "user", content: prompt }],
+      max_tokens: 120,
+    })) as { response?: string };
+    const raw = out.response ?? "";
+    const match = raw.match(/\{[\s\S]*\}/);
+    if (!match) throw new Error("no JSON in model output");
+    const parsed = JSON.parse(match[0]) as Partial<ReengageCopy>;
+    const result: ReengageCopy = {
+      subject: parsed.subject?.trim() || FALLBACK.subject,
+      previewText: parsed.previewText?.trim() || FALLBACK.previewText,
+      bodyHeadline: parsed.bodyHeadline?.trim() || FALLBACK.bodyHeadline,
+    };
+    await env.KV_CACHE.put(cacheKey, JSON.stringify(result), { expirationTtl: 60 * 60 * 24 * 2 });
+    return result;
+  } catch {
+    return FALLBACK;
+  }
+}

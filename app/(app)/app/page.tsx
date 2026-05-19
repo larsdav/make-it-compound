@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
 import DashboardCharts from "./DashboardChartsLazy";
 import FinancialHealthScore from "@/components/portal/FinancialHealthScore";
-import RealtimeMount from "@/components/portal/RealtimeMount";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -31,38 +31,82 @@ export default async function AppDashboard() {
   // Last 6 months for cash flow
   const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1).toISOString().split("T")[0]!;
 
-  const [
-    { data: accounts },
-    { data: spendTxns },
-    { data: incomeTxns },
-    { data: budgets },
-    { data: goals },
-    { data: recentTxns },
-    { data: allTxns },
-    { data: snapshots },
-  ] = await Promise.all([
-    supabase.from("accounts").select("type, current_balance_cents"),
-    supabase.from("transactions")
-      .select("amount_cents, category_id, categories(name, icon, color)")
-      .gte("date", monthStart).lte("date", monthEnd).gt("amount_cents", 0),
-    supabase.from("transactions")
-      .select("amount_cents")
-      .gte("date", monthStart).lte("date", monthEnd).lt("amount_cents", 0),
-    supabase.from("budgets").select("amount_cents, category_id, categories(name, icon)").eq("month", monthStart) as unknown as Promise<{ data: { amount_cents: number; category_id: string; categories: { name: string; icon: string } | { name: string; icon: string }[] | null }[] | null; error: unknown }>,
-    supabase.from("goals").select("name, type, target_amount_cents, current_amount_cents").eq("status", "active"),
-    supabase.from("transactions")
-      .select("id, date, name, merchant_name, amount_cents, categories(name, icon, color)")
-      .order("date", { ascending: false }).order("created_at", { ascending: false }).limit(5),
-    supabase.from("transactions")
-      .select("date, amount_cents, merchant_name, name, categories(name, icon, color)")
-      .gte("date", sixMonthsAgo)
-      .order("date")
-      .limit(2000),
-    supabase.from("net_worth_snapshots")
-      .select("month, net_worth_cents, assets_cents, debts_cents")
-      .order("month")
-      .limit(13),
+  if (!userId) {
+    return null;
+  }
+  const env = await getEnvAsync();
+
+  type CatRow = { id: string; name: string; icon: string; color: string };
+
+  const [accountsRes, spendTxnsRaw, incomeTxnsRaw, budgetsRaw, goalsRes, recentTxnsRaw, allTxnsRaw, snapshotsRes] = await Promise.all([
+    env.DB_CORE.prepare("SELECT type, current_balance_cents FROM accounts WHERE user_id = ?")
+      .bind(userId).all<{ type: string; current_balance_cents: number }>(),
+    env.DB_LEDGER.prepare(
+      `SELECT amount_cents, category_id FROM transactions
+       WHERE user_id = ? AND date >= ? AND date <= ? AND amount_cents > 0`,
+    ).bind(userId, monthStart, monthEnd).all<{ amount_cents: number; category_id: string | null }>(),
+    env.DB_LEDGER.prepare(
+      `SELECT amount_cents FROM transactions
+       WHERE user_id = ? AND date >= ? AND date <= ? AND amount_cents < 0`,
+    ).bind(userId, monthStart, monthEnd).all<{ amount_cents: number }>(),
+    env.DB_CORE.prepare(
+      "SELECT amount_cents, category_id FROM budgets WHERE user_id = ? AND month = ?",
+    ).bind(userId, monthStart).all<{ amount_cents: number; category_id: string }>(),
+    env.DB_CORE.prepare(
+      `SELECT name, type, target_amount_cents, current_amount_cents
+       FROM goals WHERE user_id = ? AND status = 'active'`,
+    ).bind(userId).all<{ name: string; type: string; target_amount_cents: number; current_amount_cents: number }>(),
+    env.DB_LEDGER.prepare(
+      `SELECT id, date, name, merchant_name, amount_cents, category_id
+       FROM transactions WHERE user_id = ?
+       ORDER BY date DESC, created_at DESC LIMIT 5`,
+    ).bind(userId).all<{ id: string; date: string; name: string; merchant_name: string | null; amount_cents: number; category_id: string | null }>(),
+    env.DB_LEDGER.prepare(
+      `SELECT date, amount_cents, merchant_name, name, category_id
+       FROM transactions WHERE user_id = ? AND date >= ?
+       ORDER BY date LIMIT 2000`,
+    ).bind(userId, sixMonthsAgo).all<{ date: string; amount_cents: number; merchant_name: string | null; name: string; category_id: string | null }>(),
+    env.DB_CORE.prepare(
+      `SELECT month, net_worth_cents, assets_cents, debts_cents
+       FROM net_worth_snapshots WHERE user_id = ? ORDER BY month LIMIT 13`,
+    ).bind(userId).all<{ month: string; net_worth_cents: number; assets_cents: number; debts_cents: number }>(),
   ]);
+
+  const accounts = accountsRes.results ?? [];
+  const goals = goalsRes.results ?? [];
+  const snapshots = snapshotsRes.results ?? [];
+  const recentRows = recentTxnsRaw.results ?? [];
+  const allRows = allTxnsRaw.results ?? [];
+  const spendRows = spendTxnsRaw.results ?? [];
+  const incomeTxns = incomeTxnsRaw.results ?? [];
+  const budgetRows = budgetsRaw.results ?? [];
+
+  // Hydrate categories in one cross-DB lookup.
+  const allCatIds = new Set<string>();
+  for (const r of [...recentRows, ...allRows, ...spendRows]) {
+    if (r.category_id) allCatIds.add(r.category_id);
+  }
+  for (const b of budgetRows) if (b.category_id) allCatIds.add(b.category_id);
+  const catMap = new Map<string, CatRow>();
+  if (allCatIds.size > 0) {
+    const ids = Array.from(allCatIds);
+    const ph = ids.map(() => "?").join(",");
+    const catRes = await env.DB_CORE
+      .prepare(`SELECT id, name, icon, color FROM categories WHERE id IN (${ph})`)
+      .bind(...ids)
+      .all<CatRow>();
+    for (const c of catRes.results ?? []) catMap.set(c.id, c);
+  }
+  // Attach hydrated category fields back onto each row so the rest of the
+  // (long, already-written) page logic works unchanged.
+  const attachCat = <T extends { category_id: string | null }>(r: T) => ({
+    ...r,
+    categories: r.category_id ? catMap.get(r.category_id) ?? null : null,
+  });
+  const spendTxns = spendRows.map(attachCat);
+  const budgets = budgetRows.map(attachCat);
+  const recentTxns = recentRows.map(attachCat);
+  const allTxns = allRows.map(attachCat);
 
   const hasData = (accounts ?? []).length > 0;
 
@@ -90,7 +134,7 @@ export default async function AppDashboard() {
   const catSpend: Record<string, { name: string; icon: string; color: string; total: number }> = {};
   for (const t of spendTxns ?? []) {
     if (!t.category_id) continue;
-    const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string } | null | undefined;
+    const cat = t.categories;
     if (!cat) continue;
     if (!catSpend[t.category_id]) catSpend[t.category_id] = { ...cat, total: 0 };
     catSpend[t.category_id]!.total += t.amount_cents;
@@ -98,12 +142,10 @@ export default async function AppDashboard() {
   const topCats = Object.values(catSpend).sort((a, b) => b.total - a.total).slice(0, 5);
 
   // Per-category over-budget alerts (≥80% of limit)
-  const overBudgetCategories = (budgets ?? [])
+  const overBudgetCategories = budgets
     .filter(b => b.amount_cents > 0 && b.category_id)
     .map(b => {
-      const cat = (Array.isArray((b as { categories?: unknown }).categories)
-        ? ((b as { categories?: unknown[] }).categories ?? [])[0]
-        : (b as { categories?: unknown }).categories) as { name: string; icon: string } | null | undefined;
+      const cat = b.categories;
       const spent = catSpend[b.category_id]?.total ?? 0;
       const pct = spent / b.amount_cents;
       return { name: cat?.name ?? "Category", icon: cat?.icon ?? "📊", spent, limit: b.amount_cents, pct };
@@ -154,7 +196,7 @@ export default async function AppDashboard() {
     merchantMonthCount[key].months.add(monthKey);
     merchantMonthCount[key].totalCents += t.amount_cents;
     merchantMonthCount[key].count++;
-    const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name?: string; icon?: string; color?: string } | null | undefined;
+    const cat = t.categories;
     if (cat?.icon) merchantMonthCount[key].icon = cat.icon;
     if (cat?.color) merchantMonthCount[key].color = cat.color;
   }
@@ -216,7 +258,7 @@ export default async function AppDashboard() {
   const prevCatMonthly: Record<string, { __months?: Record<string, number> }> = {};
   for (const t of allTxns ?? []) {
     if (t.amount_cents <= 0) continue;
-    const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string } | null | undefined;
+    const cat = t.categories;
     if (!cat?.name) continue;
     const inPrev = prevThreeMonths.some(m => t.date >= m.start && t.date <= m.end);
     if (!inPrev) continue;
@@ -550,7 +592,7 @@ export default async function AppDashboard() {
           </div>
           <div className="divide-y divide-stone-100 dark:divide-gray-800">
             {(recentTxns ?? []).map((t) => {
-              const cat = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string; icon: string; color: string } | null | undefined;
+              const cat = t.categories;
               return (
                 <div key={t.id} className="flex items-center gap-4 px-6 py-3.5">
                   <div
@@ -572,13 +614,6 @@ export default async function AppDashboard() {
           </div>
         </div>
       )}
-      <RealtimeMount
-        tables={[
-          { table: "transactions", filter: `user_id=eq.${userId}` },
-          "accounts",
-          "budgets",
-        ]}
-      />
     </div>
   );
 }

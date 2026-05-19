@@ -1,25 +1,59 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import RulesManager from "./RulesManager";
 
-type Rule = { id: string; pattern: string; match_type: string; category_id: string; categories: { name: string; icon: string; color: string } | null };
+type Rule = {
+  id: string;
+  pattern: string;
+  match_type: string;
+  category_id: string;
+  categories: { name: string; icon: string; color: string } | null;
+};
 
 export const metadata: Metadata = { title: "Auto-categorization Rules", robots: { index: false, follow: false } };
 
 export default async function RulesPage() {
   const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/auth/sign-in");
+  const env = await getEnvAsync();
 
-  const [{ data: rules }, { data: categories }] = await Promise.all([
-    supabase
-      .from("category_rules")
-      .select("id, pattern, match_type, category_id, categories(name, icon, color)")
-      .order("created_at"),
-    supabase
-      .from("categories")
-      .select("id, name, icon, color, is_income")
-      .eq("is_archived", false)
-      .order("sort_order"),
+  type RawRule = { id: string; pattern: string; match_type: string; category_id: string };
+  type RawCategory = { id: string; name: string; icon: string; color: string; is_income: number };
+
+  const [rulesRes, categoriesRes] = await Promise.all([
+    env.DB_CORE
+      .prepare(
+        `SELECT id, pattern, match_type, category_id
+         FROM category_rules WHERE user_id = ?
+         ORDER BY created_at`,
+      )
+      .bind(user.id)
+      .all<RawRule>(),
+    env.DB_CORE
+      .prepare(
+        `SELECT id, name, icon, color, is_income FROM categories
+         WHERE user_id = ? AND is_archived = 0
+         ORDER BY sort_order`,
+      )
+      .bind(user.id)
+      .all<RawCategory>(),
   ]);
+
+  const categories = (categoriesRes.results ?? []).map((c) => ({
+    ...c,
+    is_income: c.is_income === 1,
+  }));
+  const catById = new Map(categories.map((c) => [c.id, c]));
+  const rules: Rule[] = (rulesRes.results ?? []).map((r) => {
+    const cat = catById.get(r.category_id);
+    return {
+      ...r,
+      categories: cat ? { name: cat.name, icon: cat.icon, color: cat.color } : null,
+    };
+  });
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -31,8 +65,8 @@ export default async function RulesPage() {
         </p>
       </div>
       <RulesManager
-        rules={(rules ?? []) as unknown as Rule[]}
-        categories={categories ?? []}
+        rules={rules}
+        categories={categories}
       />
     </div>
   );

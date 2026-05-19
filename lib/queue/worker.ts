@@ -1,5 +1,5 @@
 /**
- * Background worker — claims and processes jobs from transactions_sync_queue.
+ * Background worker â€” claims and processes jobs from transactions_sync_queue.
  *
  * Invoked by:
  *   POST /api/jobs/process  (cron-triggered every N minutes)
@@ -9,7 +9,7 @@
  * SELECT FOR UPDATE SKIP LOCKED.
  *
  * The actual Plaid traffic + DB writes live in lib/plaid/sync.ts. This
- * file just orchestrates: claim → call sync helper → record outcome.
+ * file just orchestrates: claim â†’ call sync helper â†’ record outcome.
  */
 
 import { initialSync, incrementalSync } from "@/lib/plaid/sync";
@@ -27,14 +27,14 @@ import {
   getWebhookEvent,
 } from "@/lib/queue/webhook-events";
 import { moveToDeadLetter, MAX_WEBHOOK_ATTEMPTS } from "@/lib/queue/dead-letter";
-import { createAdminClient } from "@/lib/supabase/admin";
-import type { TransactionsSyncJob } from "@/supabase/types";
+import { getEnvAsync } from "@/lib/cf-context";
+import type { TransactionsSyncJob } from "@/lib/types/db";
 import type { SyncStats } from "@/schemas/domain/queue";
 
 /** Per-job retry ceiling before the job is dead-lettered. */
 export const MAX_JOB_ATTEMPTS = 3;
 
-/** Default cap on jobs per worker run — prevents runaway invocations. */
+/** Default cap on jobs per worker run â€” prevents runaway invocations. */
 export const DEFAULT_MAX_JOBS_PER_RUN = 10;
 
 export interface WorkerRunResult {
@@ -63,7 +63,7 @@ export async function processQueue(maxJobs: number = DEFAULT_MAX_JOBS_PER_RUN): 
     const job = await claimNextJob();
     if (!job) {
       emptyClaims++;
-      break; // queue empty — stop trying
+      break; // queue empty â€” stop trying
     }
     drained++;
 
@@ -121,7 +121,7 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
 
     if (attemptsSoFar >= MAX_JOB_ATTEMPTS) {
       await markJobDeadLetter(job.id);
-      // Surface the dead-letter to the user — they need to know sync is
+      // Surface the dead-letter to the user â€” they need to know sync is
       // broken so they can reconnect or contact support. Fire-and-forget;
       // a notification failure must not block the worker.
       if (job.user_id) {
@@ -143,16 +143,16 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
   }
 }
 
-// ── Plaid sync ───────────────────────────────────────────────────────────────
+// â”€â”€ Plaid sync â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /**
  * Execute the right sync flavour for the job's Plaid item.
  *
- *   • First time we've ever seen this Item (cursor IS NULL):
+ *   â€¢ First time we've ever seen this Item (cursor IS NULL):
  *       use /transactions/get for 90 days of history, then store an empty
  *       cursor so the next call switches to /sync.
  *
- *   • Every subsequent call (cursor is "" or a real value):
+ *   â€¢ Every subsequent call (cursor is "" or a real value):
  *       /transactions/sync, paginated, with the cursor persisted after
  *       every successful page.
  *
@@ -160,39 +160,31 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
  * lib/plaid/sync.ts. This worker just orchestrates.
  *
  * Plaid is only ever called from this code path or from the manual
- * Refresh-balance button — never from page renders.
+ * Refresh-balance button â€” never from page renders.
  */
 export async function runPlaidSync(job: TransactionsSyncJob): Promise<{
   cursorBefore: string | null;
   cursorAfter:  string | null;
   stats:        SyncStats;
 }> {
-  const admin = createAdminClient();
+  const env = await getEnvAsync();
 
-  const { data: item } = await admin
-    .from("plaid_items")
-    .select("cursor")
-    .eq("item_id", job.plaid_item_id)
-    .maybeSingle();
+  const item = await env.DB_CORE
+    .prepare("SELECT cursor FROM plaid_items WHERE item_id = ? LIMIT 1")
+    .bind(job.plaid_item_id)
+    .first<{ cursor: string | null }>();
   if (!item) throw new Error(`plaid_items row not found for item_id=${job.plaid_item_id}`);
 
   const cursorBefore = item.cursor;
 
-  // Either initialSync (null cursor) or incrementalSync. incrementalSync
-  // itself diverts to initialSync if cursor is null — so we can always call
-  // it and the right thing happens. Calling explicitly here keeps the
-  // control flow obvious.
   const stats = item.cursor === null
     ? await initialSync(job.plaid_item_id)
     : await incrementalSync(job.plaid_item_id);
 
-  // Re-read the cursor after the call (helpers update it transactionally
-  // per page; the latest value is on the row now).
-  const { data: after } = await admin
-    .from("plaid_items")
-    .select("cursor")
-    .eq("item_id", job.plaid_item_id)
-    .maybeSingle();
+  const after = await env.DB_CORE
+    .prepare("SELECT cursor FROM plaid_items WHERE item_id = ? LIMIT 1")
+    .bind(job.plaid_item_id)
+    .first<{ cursor: string | null }>();
 
   return {
     cursorBefore,

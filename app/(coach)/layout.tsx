@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getEnvAsync } from "@/lib/cf-context";
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
@@ -34,11 +34,11 @@ export default async function CoachLayout({ children }: { children: React.ReactN
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", user.id)
-    .single();
+  const env = await getEnvAsync();
+  const profile = await env.DB_CORE
+    .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ role: string }>();
 
   if (profile?.role !== "coach" && profile?.role !== "admin") {
     notFound();
@@ -46,12 +46,10 @@ export default async function CoachLayout({ children }: { children: React.ReactN
 
   // Admin bypass — admin can browse /coach/* without any coach setup.
   if (profile.role !== "admin") {
-    const admin = createAdminClient();
-    const { data: cp } = await admin
-      .from("coach_profiles")
-      .select("application_status")
-      .eq("id", user.id)
-      .maybeSingle();
+    const cp = await env.DB_CORE
+      .prepare("SELECT application_status FROM coach_profiles WHERE id = ? LIMIT 1")
+      .bind(user.id)
+      .first<{ application_status: string }>();
     if (!cp || cp.application_status !== "approved") {
       // Approved-coach hasn't been set up — treat as enumeration attempt.
       notFound();

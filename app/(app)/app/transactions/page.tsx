@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
 import TransactionFilters from "./TransactionFilters";
 import TransactionList from "./TransactionList";
 import ActionsMenu from "./ActionsMenu";
-import RealtimeMount from "@/components/portal/RealtimeMount";
 
 export const metadata: Metadata = {
   title: "Transactions",
@@ -22,7 +23,9 @@ export default async function TransactionsPage({
   const { month, account, q, all, page: pageParam, from, to } = await searchParams;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  const userId = user?.id ?? "";
+  if (!user) redirect("/auth/sign-in");
+  const userId = user.id;
+  const env = await getEnvAsync();
 
   const now = new Date();
   const activeMonth = month ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -36,53 +39,96 @@ export default async function TransactionsPage({
   const currentPage = Math.max(1, parseInt(pageParam ?? "1", 10));
   const offset      = (currentPage - 1) * PAGE_SIZE;
 
-  const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 2, 1).toISOString().split("T")[0];
+  const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 2, 1).toISOString().split("T")[0]!;
 
-  const [{ data: accounts }, { data: allCategories }, txnResult, { data: recurringData }] = await Promise.all([
-    supabase.from("accounts").select("id, name, mask").order("name"),
-    supabase.from("categories").select("id, name, icon, color").eq("is_archived", false).order("sort_order"),
-    (() => {
-      let query = supabase
-        .from("transactions")
-        .select("id, date, name, merchant_name, amount_cents, pending, notes, category_id, account_id, is_manual, categories(name, color, icon), accounts(name, mask)")
-        .order("date", { ascending: false })
-        .order("created_at", { ascending: false })
-        .range(offset, offset + PAGE_SIZE - 1);
-      if (dateFrom) query = query.gte("date", dateFrom);
-      if (dateTo)   query = query.lte("date", dateTo);
-      if (account) query = query.eq("account_id", account);
-      if (q)       query = (query as unknown as { or: (filter: string) => typeof query }).or(`name.ilike.%${q}%,merchant_name.ilike.%${q}%`);
-      return query;
-    })(),
-    supabase.from("transactions")
-      .select("name, merchant_name, date")
-      .gte("date", threeMonthsAgo)
-      .gt("amount_cents", 0),
+  type RawAccount = { id: string; name: string; mask: string | null };
+  type RawCategory = { id: string; name: string; icon: string; color: string };
+  type RawTxn = {
+    id: string;
+    date: string;
+    name: string;
+    merchant_name: string | null;
+    amount_cents: number;
+    pending: number;
+    notes: string | null;
+    category_id: string | null;
+    account_id: string;
+    is_manual: number;
+  };
+
+  // Build the dynamic transaction query for compound-ledger.
+  const filters: string[] = ["user_id = ?"];
+  const params: unknown[] = [userId];
+  if (dateFrom) { filters.push("date >= ?"); params.push(dateFrom); }
+  if (dateTo)   { filters.push("date <= ?"); params.push(dateTo); }
+  if (account)  { filters.push("account_id = ?"); params.push(account); }
+  if (q) {
+    const like = `%${q.replace(/[%_]/g, (m) => `\\${m}`)}%`;
+    filters.push("(name LIKE ? ESCAPE '\\\\' OR merchant_name LIKE ? ESCAPE '\\\\')");
+    params.push(like, like);
+  }
+  const whereSql = filters.join(" AND ");
+
+  const [accountsRes, categoriesRes, txnsRes, recurringRes] = await Promise.all([
+    env.DB_CORE
+      .prepare("SELECT id, name, mask FROM accounts WHERE user_id = ? ORDER BY name")
+      .bind(userId)
+      .all<RawAccount>(),
+    env.DB_CORE
+      .prepare(
+        `SELECT id, name, icon, color FROM categories
+         WHERE user_id = ? AND is_archived = 0 ORDER BY sort_order`,
+      )
+      .bind(userId)
+      .all<RawCategory>(),
+    env.DB_LEDGER
+      .prepare(
+        `SELECT id, date, name, merchant_name, amount_cents, pending, notes,
+                category_id, account_id, is_manual
+         FROM transactions WHERE ${whereSql}
+         ORDER BY date DESC, created_at DESC
+         LIMIT ? OFFSET ?`,
+      )
+      .bind(...params, PAGE_SIZE, offset)
+      .all<RawTxn>(),
+    env.DB_LEDGER
+      .prepare(
+        `SELECT name, merchant_name, date FROM transactions
+         WHERE user_id = ? AND date >= ? AND amount_cents > 0`,
+      )
+      .bind(userId, threeMonthsAgo)
+      .all<{ name: string; merchant_name: string | null; date: string }>(),
   ]);
 
-  // Surface PostgREST errors instead of silently rendering an empty list.
-  // Earlier this swallowed a "Could not find a relationship" error caused by
-  // the partitioning migration dropping FKs (fixed in 0031). Any future
-  // breakage of the embedded-resource joins will now scream in the logs —
-  // unpack message/details/hint/code so the log line is actually readable.
-  if (txnResult.error) {
-    const e = txnResult.error;
-    console.error("[transactions/page] PostgREST query failed:", {
-      message: e.message,
-      details: (e as { details?: string }).details ?? null,
-      hint:    (e as { hint?:    string }).hint    ?? null,
-      code:    (e as { code?:    string }).code    ?? null,
-    });
-  }
-  const txns = txnResult.data ?? [];
-  const decryptedAccounts = (accounts ?? []).map(a => ({
+  const allCategories = categoriesRes.results ?? [];
+  const accountsList = accountsRes.results ?? [];
+  const recurringData = recurringRes.results ?? [];
+
+  // Hydrate join shapes the rendering code expects.
+  const catById = new Map(allCategories.map((c) => [c.id, c]));
+  const accountById = new Map(accountsList.map((a) => [a.id, a]));
+  const txns = (txnsRes.results ?? []).map((t) => {
+    const cat = t.category_id ? catById.get(t.category_id) ?? null : null;
+    const acc = accountById.get(t.account_id) ?? null;
+    return {
+      ...t,
+      pending: t.pending === 1,
+      is_manual: t.is_manual === 1,
+      categories: cat ? { name: cat.name, color: cat.color, icon: cat.icon } : null,
+      accounts: acc
+        ? { name: acc.name, mask: acc.mask ? decryptAccountMask(acc.mask) : null }
+        : null,
+    };
+  });
+
+  const decryptedAccounts = accountsList.map((a) => ({
     ...a,
     mask: a.mask ? decryptAccountMask(a.mask) : null,
   }));
 
   // Detect recurring: merchant appears in 2+ different calendar months
   const merchantMonths: Record<string, Set<string>> = {};
-  for (const t of recurringData ?? []) {
+  for (const t of recurringData) {
     const key = (t.merchant_name ?? t.name).toLowerCase().trim();
     const mo  = t.date.slice(0, 7);
     if (!merchantMonths[key]) merchantMonths[key] = new Set();
@@ -135,9 +181,9 @@ export default async function TransactionsPage({
         <div className="flex items-center gap-2 mt-1 shrink-0">
           <ActionsMenu
             month={activeMonth}
-            categories={allCategories ?? []}
+            categories={allCategories}
             accounts={decryptedAccounts.map(a => ({ id: a.id, name: a.name }))}
-            transactions={txns as unknown as { date: string; name: string; merchant_name: string | null; amount_cents: number; categories: { name: string } | null; accounts: { name: string; mask: string | null } | null }[]}
+            transactions={txns}
             totalIncome={totalIncome}
             totalSpend={totalSpend}
           />
@@ -162,7 +208,7 @@ export default async function TransactionsPage({
           <TransactionList
             grouped={{}}
             dates={[]}
-            allCategories={allCategories ?? []}
+            allCategories={allCategories}
             recurringSet={recurringSet}
             accounts={decryptedAccounts}
             activeMonth={activeMonth}
@@ -188,9 +234,9 @@ export default async function TransactionsPage({
       ) : (
         <>
           <TransactionList
-            grouped={grouped as unknown as Record<string, { id: string; date: string; name: string; merchant_name: string | null; amount_cents: number; pending: boolean; notes: string | null; categories: { name: string; icon: string | null; color: string | null } | null; accounts: { name: string; mask: string | null } | null; category_id: string | null; is_manual?: boolean }[]>}
+            grouped={grouped}
             dates={dates}
-            allCategories={allCategories ?? []}
+            allCategories={allCategories}
             recurringSet={recurringSet}
             accounts={decryptedAccounts}
             activeMonth={activeMonth}
@@ -233,12 +279,6 @@ export default async function TransactionsPage({
       )}
       {/* Scope the transactions subscription to this user's rows server-side
           so the broadcast itself is filtered, not just RLS at the client. */}
-      <RealtimeMount
-        tables={[
-          { table: "transactions", filter: `user_id=eq.${userId}` },
-          "accounts",
-        ]}
-      />
     </div>
   );
 }
