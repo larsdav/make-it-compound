@@ -101,6 +101,11 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
     if (job.user_id) {
       const { detectAndNotifySpendingAnomalies } = await import("@/lib/anomaly-spending");
       void detectAndNotifySpendingAnomalies(job.user_id);
+
+      // Live UI nudge — tells the user's open tabs to refresh transactions /
+      // accounts / plaid_items views without a manual reload. Fire-and-forget.
+      const { pushInvalidate } = await import("@/lib/realtime");
+      void pushInvalidate(job.user_id, ["transactions", "accounts", "plaid_items"]);
     }
 
     return "completed";

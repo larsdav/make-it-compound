@@ -364,17 +364,26 @@ async function handleInternalPush(request: Request, env: ConsumerEnv): Promise<R
   const body = await request.json().catch(() => null) as {
     userId?: string;
     notification?: unknown;
+    invalidate?: { tables: string[] };
   } | null;
-  if (!body?.userId || !body.notification) {
+  if (!body?.userId || (!body.notification && !body.invalidate)) {
     return new Response("bad body", { status: 400 });
   }
 
   const id = env.NOTIFICATION_HUB.idFromName(body.userId);
   const stub = env.NOTIFICATION_HUB.get(id);
-  const res = await stub.fetch("https://do/push", {
+
+  // Two push shapes:
+  //   • notification → DO /push     → broadcast `{type:"notification", payload}`
+  //   • invalidate   → DO /invalidate → broadcast `{type:"invalidate", payload}`
+  const path = body.notification ? "/push" : "/invalidate";
+  const payload = body.notification
+    ? { notification: body.notification }
+    : { invalidate: body.invalidate };
+  const res = await stub.fetch(`https://do${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ notification: body.notification }),
+    body: JSON.stringify(payload),
   });
   return res as unknown as Response;
 }

@@ -73,6 +73,15 @@ export function useNotificationStream(cb: Callbacks): void {
           } else if (parsed.type === "dismiss") {
             const id = (parsed.payload as { id?: string })?.id;
             if (id) cbRef.current.onDismiss?.(id);
+          } else if (parsed.type === "invalidate") {
+            // Fan out to any RealtimeMount listening on the window. Done as
+            // an event rather than another callback so multiple consumers
+            // (different tables on different pages) can each react without
+            // having to thread props through every layout.
+            const tables = (parsed.payload as { tables?: string[] })?.tables ?? [];
+            if (tables.length > 0) {
+              window.dispatchEvent(new CustomEvent("mic:invalidate", { detail: { tables } }));
+            }
           }
         };
 

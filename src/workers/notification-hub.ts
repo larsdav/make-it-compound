@@ -32,7 +32,7 @@ declare const WebSocketPair: {
 };
 
 interface OutgoingMessage {
-  type: "notification" | "mark_read" | "dismiss" | "ping";
+  type: "notification" | "mark_read" | "dismiss" | "ping" | "invalidate";
   payload?: unknown;
 }
 
@@ -70,6 +70,21 @@ export class NotificationHub {
         return new Response("missing notification", { status: 400 });
       }
       this.broadcast({ type: "notification", payload: body.notification });
+      return new Response("ok");
+    }
+
+    // ── Live UI invalidation ────────────────────────────────────────────────
+    // Server-side mutation paths (Plaid sync, Stripe webhook, etc.) call
+    // pushInvalidate(userId, tables) which lands here. Broadcasting tells
+    // every live socket for the user to nudge router.refresh().
+    if (url.pathname === "/invalidate" && request.method === "POST") {
+      const body = await request.json().catch(() => null) as {
+        invalidate?: { tables: string[] };
+      } | null;
+      if (!body?.invalidate?.tables?.length) {
+        return new Response("missing invalidate.tables", { status: 400 });
+      }
+      this.broadcast({ type: "invalidate", payload: { tables: body.invalidate.tables } });
       return new Response("ok");
     }
 

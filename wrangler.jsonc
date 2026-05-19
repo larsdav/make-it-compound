@@ -132,8 +132,10 @@
     "DB_LEDGER_ID": "9de7edc2-1172-496d-92ea-0cffe3f0071a",
     "DB_AUDIT_ID": "6926b394-02c0-4299-90e0-b954e3028b55",
     "DB_SESSIONS_ID": "0d0d491a-32d6-4357-841d-ef1d39067c6b",
-    // Filled after AI Gateway is created in the CF dashboard:
-    "AI_GATEWAY_URL": "",
+    // AI Gateway base — providers/paths are appended in lib/ai/gateway.ts.
+    // The /compat/chat/completions suffix is for OpenAI-compatible callers;
+    // we route per-provider so we use the bare gateway URL.
+    "AI_GATEWAY_URL": "https://gateway.ai.cloudflare.com/v1/64aa1ee0afc40580ee580b68139fd0ed/make-it-compound",
     // Consumer worker URL — used by lib/notifications.notify() to push
     // live updates to the NotificationHub Durable Object.
     "CONSUMER_WORKER_URL": "https://make-it-compound-consumer.dlarsen-64a.workers.dev"
