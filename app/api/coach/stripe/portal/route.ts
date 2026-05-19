@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/auth/server";
 import { createCoachPortalSession } from "@/lib/coach/billing";
 import { SITE_URL } from "@/lib/constants";
 

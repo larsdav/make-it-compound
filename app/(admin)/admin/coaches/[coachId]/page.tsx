@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { listConnectedCustomers } from "@/lib/coach/access";
 import { COACH_PLAN_DISPLAY } from "@/lib/coach/billing";

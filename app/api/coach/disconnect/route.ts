@@ -12,8 +12,8 @@
  */
 
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/auth/server";
+import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { sendCoachDisconnectedEmail } from "@/lib/email";

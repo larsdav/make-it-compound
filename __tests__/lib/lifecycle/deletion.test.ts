@@ -51,7 +51,7 @@ const mockSignOut       = jest.fn(async () => ({ error: null }));
 const mockGetUserById   = jest.fn(async () => state.authUser);
 const mockDeleteUser    = jest.fn(async () => state.deleteUser);
 
-jest.mock("@/lib/supabase/admin", () => ({
+jest.mock("@/lib/auth/admin", () => ({
   createAdminClient: () => ({
     from: mockFrom,
     auth: {

@@ -7,7 +7,7 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { enforceClientLimit } from "@/lib/coach/limits";
 import type { ClientInvitation } from "@/lib/types/db";

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/auth/server";
 import { getCoachSubscriptionState, COACH_PLAN_DISPLAY } from "@/lib/coach/billing";
 import BillingActions from "./BillingActions";
 

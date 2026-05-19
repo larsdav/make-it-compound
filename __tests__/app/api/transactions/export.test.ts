@@ -9,7 +9,7 @@ import { NextRequest } from "next/server";
 const mockGetUser = jest.fn();
 const mockFrom = jest.fn();
 
-jest.mock("@/lib/supabase/server", () => ({
+jest.mock("@/lib/auth/server", () => ({
   createClient: jest.fn().mockResolvedValue({
     auth: { getUser: mockGetUser },
     from: mockFrom,

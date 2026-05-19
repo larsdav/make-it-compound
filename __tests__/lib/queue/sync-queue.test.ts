@@ -68,7 +68,7 @@ function buildChain(table: string) {
 const mockFrom = jest.fn((table: string) => buildChain(table));
 const mockRpc  = jest.fn(async () => state.rpcOutcome);
 
-jest.mock("@/lib/supabase/admin", () => ({
+jest.mock("@/lib/auth/admin", () => ({
   createAdminClient: () => ({ from: mockFrom, rpc: mockRpc }),
 }));
 

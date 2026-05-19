@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { headers } from "next/headers";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import PortalSidebar from "@/components/portal/PortalSidebar";

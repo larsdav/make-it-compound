@@ -8,7 +8,7 @@
  *     Idempotent: missing rows / sessions / Plaid items are not errors.
  */
 
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { revokeAllUserPlaidItems } from "@/lib/plaid/revoke";
 import { sendDeletionScheduledEmail, sendDeletionCompletedEmail } from "@/lib/email";

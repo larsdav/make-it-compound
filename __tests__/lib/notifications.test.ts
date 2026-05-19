@@ -67,7 +67,7 @@ const mockRpc = jest.fn(async (name: string, args: unknown) => {
   return { data: "new-notification-id", error: null };
 });
 
-jest.mock("@/lib/supabase/admin", () => ({
+jest.mock("@/lib/auth/admin", () => ({
   createAdminClient: () => ({ from: mockFrom, rpc: mockRpc }),
 }));
 

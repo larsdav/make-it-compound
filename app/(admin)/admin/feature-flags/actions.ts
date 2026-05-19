@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/auth/server";
 import { invalidateFeatureFlagCache } from "@/lib/features";
 import { auditAction } from "@/lib/audit";
 import { getEnvAsync } from "@/lib/cf-context";

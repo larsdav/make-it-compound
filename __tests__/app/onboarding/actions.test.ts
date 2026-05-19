@@ -19,7 +19,7 @@ const state = {
 const lastUpdate = { payload: null as any };
 
 const mockGetUser = jest.fn(async () => ({ data: { user: state.user }, error: null }));
-jest.mock("@/lib/supabase/server", () => ({
+jest.mock("@/lib/auth/server", () => ({
   createClient: async () => ({
     from: () => ({
       // The lookup chain needs to support BOTH single() (used by the

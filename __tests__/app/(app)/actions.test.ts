@@ -17,7 +17,7 @@ const mockFrom = jest.fn();
 const mockRevalidatePath = jest.fn();
 const mockRedirect = jest.fn();
 
-jest.mock("@/lib/supabase/server", () => ({
+jest.mock("@/lib/auth/server", () => ({
   createClient: jest.fn().mockResolvedValue({
     auth: { getUser: mockGetUser },
     from: mockFrom,
@@ -40,7 +40,7 @@ jest.mock("@/lib/audit", () => ({
   writeAuditLog: jest.fn(),
 }));
 
-jest.mock("@/lib/supabase/admin", () => ({
+jest.mock("@/lib/auth/admin", () => ({
   createAdminClient: jest.fn().mockReturnValue({
     from: jest.fn().mockReturnValue({ insert: jest.fn().mockResolvedValue({ error: null }) }),
     auth: { admin: { deleteUser: jest.fn(), signOut: jest.fn(), listUsers: jest.fn().mockResolvedValue({ data: { users: [] } }) } },

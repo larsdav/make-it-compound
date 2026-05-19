@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/auth/server";
+import { createAdminClient } from "@/lib/auth/admin";
 import { z } from "zod";
 import { getEnvAsync } from "@/lib/cf-context";
 import { encryptNote, encryptAccountMask } from "@/lib/encryption";

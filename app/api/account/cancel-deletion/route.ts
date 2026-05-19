@@ -10,7 +10,7 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/auth/server";
 import { writeAuditLog } from "@/lib/audit";
 import { cancelDeletion } from "@/lib/lifecycle/deletion";
 

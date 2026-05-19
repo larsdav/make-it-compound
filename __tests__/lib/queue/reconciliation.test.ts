@@ -49,7 +49,7 @@ function buildChain(table: string) {
 }
 
 const mockFrom = jest.fn((table: string) => buildChain(table));
-jest.mock("@/lib/supabase/admin", () => ({
+jest.mock("@/lib/auth/admin", () => ({
   createAdminClient: () => ({ from: mockFrom }),
 }));
 

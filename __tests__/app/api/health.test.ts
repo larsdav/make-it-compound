@@ -27,7 +27,7 @@ const probeState: { outcome: ProbeOutcome; createAdminThrows: boolean } = {
 
 const mockSingle = jest.fn(async () => probeState.outcome);
 
-jest.mock("@/lib/supabase/admin", () => ({
+jest.mock("@/lib/auth/admin", () => ({
   createAdminClient: () => {
     if (probeState.createAdminThrows) {
       throw new Error("Missing SUPABASE service-role env vars");

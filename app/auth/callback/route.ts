@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { cookies } from "next/headers";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/auth/server";
 import { writeAuditLog, auditAction } from "@/lib/audit";
 import { ensureSubscription } from "@/lib/subscription";
 import { redeemInvitation } from "@/lib/coach/invitations";

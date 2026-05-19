@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/auth/server";
 import { assertCoachAccess, logCoachAccess } from "@/lib/coach/access";
 import ClientView from "@/components/coach/ClientView";
 

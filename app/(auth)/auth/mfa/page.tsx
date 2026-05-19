@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { createClient } from "@/lib/auth/server";
 import MfaVerifyForm from "./MfaVerifyForm";
 
 export const metadata: Metadata = {

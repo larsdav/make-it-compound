@@ -55,11 +55,13 @@
       "Bash(env)",
       "PowerShell(Get-ChildItem Env: | Where-Object { $_.Name -match 'CLOUDFLARE|^CF_' } | Format-Table Name,Value -AutoSize)",
       "Bash(grep -n '\"//\"' wrangler.jsonc)",
-      "Bash(cat > *)"
+      "Bash(cat > *)",
+      "Bash(mkdir -p lib/auth && mv lib/supabase/*.ts lib/auth/ 2>&1 && rmdir lib/supabase 2>&1 && ls lib/auth/ && echo --- && ls lib/supabase/ 2>&1)"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",
-      "\\tmp"
+      "\\tmp",
+      "c:\\make-it-compound\\lib\\supabase"
     ]
   }
 }

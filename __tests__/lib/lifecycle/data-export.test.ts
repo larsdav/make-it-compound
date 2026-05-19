@@ -54,7 +54,7 @@ const mockFrom = jest.fn((table: string) => ({
   update: jest.fn(() => ({ eq: jest.fn(async () => ({ data: null, error: null })) })),
 }));
 
-jest.mock("@/lib/supabase/admin", () => ({
+jest.mock("@/lib/auth/admin", () => ({
   createAdminClient: () => ({ from: mockFrom }),
 }));
 

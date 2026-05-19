@@ -16,7 +16,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import type Stripe from "stripe";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { verifyStripeSignature, planForPriceId, subscriptionKindForPriceId } from "@/lib/stripe";
 import { coachPlanForPriceId, clientLimitForPlan } from "@/lib/coach/billing";

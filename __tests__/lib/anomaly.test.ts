@@ -14,7 +14,7 @@
 
 // Mock supabase admin client — capture audit_log inserts
 const mockInsert = jest.fn().mockResolvedValue({ error: null });
-jest.mock("@/lib/supabase/admin", () => ({
+jest.mock("@/lib/auth/admin", () => ({
   createAdminClient: () => ({
     from: () => ({ insert: mockInsert }),
   }),

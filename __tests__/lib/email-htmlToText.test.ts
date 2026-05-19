@@ -6,7 +6,7 @@
  * a human can actually read across the styles we use in templates.
  */
 
-jest.mock("@/lib/supabase/admin", () => ({
+jest.mock("@/lib/auth/admin", () => ({
   createAdminClient: () => ({ rpc: jest.fn(async () => ({ error: null })) }),
 }));
 

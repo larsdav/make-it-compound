@@ -10,14 +10,14 @@ const mockGetUser = jest.fn();
 const mockUserFrom = jest.fn();
 const mockAdminFrom = jest.fn();
 
-jest.mock("@/lib/supabase/server", () => ({
+jest.mock("@/lib/auth/server", () => ({
   createClient: jest.fn().mockResolvedValue({
     auth: { getUser: mockGetUser },
     from: mockUserFrom,
   }),
 }));
 
-jest.mock("@/lib/supabase/admin", () => ({
+jest.mock("@/lib/auth/admin", () => ({
   createAdminClient: jest.fn().mockReturnValue({
     from: mockAdminFrom,
   }),
