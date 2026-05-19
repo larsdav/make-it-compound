@@ -188,32 +188,41 @@ export async function middleware(request: NextRequest) {
   const needsProfileCheck = isAppRoute || isAdminRoute || isCoachRoute;
 
   if (needsProfileCheck) {
-    // D1 reads via the Cloudflare context. Profile + subscription parallelized.
-    // Note: middleware runs on the Edge runtime — getCloudflareContext() is
-    // available because OpenNext injects bindings into all server contexts.
-    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
-    const ctx = await getCloudflareContext({ async: true });
-    const env = ctx.env as unknown as {
-      DB_CORE: D1Database;
-    };
+    // D1 reads via the Cloudflare context. In dev, the OpenNext binding
+    // init in next.config.ts is fire-and-forget; a request that lands
+    // during that window will throw "getCloudflareContext not initialized".
+    // We catch it and let the request continue with null profile/sub so
+    // route handlers can render — they'll do their own auth/data checks.
+    let profile:      { role: string | null; onboarding_completed_at: string | null; deletion_scheduled_at: string | null } | null = null;
+    let subscription: { status: "trialing" | "active" | "past_due" | "cancelled" | "paused" } | null = null;
+    try {
+      const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+      const ctx = await getCloudflareContext({ async: true });
+      const env = ctx.env as unknown as { DB_CORE: D1Database };
 
-    const [profile, subscription] = await Promise.all([
-      env.DB_CORE
-        .prepare(
-          "SELECT role, onboarding_completed_at, deletion_scheduled_at " +
-          "FROM profiles WHERE id = ? LIMIT 1",
-        )
-        .bind(user.id)
-        .first<{
-          role: string | null;
-          onboarding_completed_at: string | null;
-          deletion_scheduled_at: string | null;
-        }>(),
-      env.DB_CORE
-        .prepare("SELECT status FROM subscriptions WHERE user_id = ? LIMIT 1")
-        .bind(user.id)
-        .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused" }>(),
-    ]);
+      [profile, subscription] = await Promise.all([
+        env.DB_CORE
+          .prepare(
+            "SELECT role, onboarding_completed_at, deletion_scheduled_at " +
+            "FROM profiles WHERE id = ? LIMIT 1",
+          )
+          .bind(user.id)
+          .first<{
+            role: string | null;
+            onboarding_completed_at: string | null;
+            deletion_scheduled_at: string | null;
+          }>(),
+        env.DB_CORE
+          .prepare("SELECT status FROM subscriptions WHERE user_id = ? LIMIT 1")
+          .bind(user.id)
+          .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused" }>(),
+      ]);
+    } catch (err) {
+      // Dev-only race: OpenNext bindings not ready yet. In production this
+      // shouldn't happen; if it does we'd rather log and let the page render
+      // than 500 the whole request.
+      console.error("[middleware] profile/sub lookup failed:", err instanceof Error ? err.message : err);
+    }
 
     // ── Scheduled-deletion gate ─────────────────────────────────────────────
     // Account is in the 7-day grace window — pull them to the cancel page so

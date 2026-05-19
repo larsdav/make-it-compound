@@ -12,7 +12,9 @@
  */
 
 export async function register() {
-  // No-op for now. Reserved for runtime init (e.g. Sentry.init).
+  // No-op for now. The OpenNext dev init lives in next.config.ts because
+  // the bundler that loads instrumentation.ts can't execute the dynamic
+  // imports OpenNext does internally.
 }
 
 export const onRequestError: NonNullable<
