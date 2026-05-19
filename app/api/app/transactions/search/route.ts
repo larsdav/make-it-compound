@@ -18,6 +18,7 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { searchTransactions } from "@/lib/ai/transaction-search";
 import { decryptAccountMask } from "@/lib/encryption";
+import { rateLimit } from "@/lib/rate-limit";
 
 const BodySchema = z.object({
   query: z.string().min(1).max(200),
@@ -28,6 +29,16 @@ export async function POST(req: NextRequest) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  // Per-user rate limit — Vectorize queries cost AI inference + bandwidth.
+  // 30/min is generous for a real user (typing-debounce ~300ms = ~3/s peak).
+  const rl = rateLimit(`txn-search:${user.id}`, 30, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Too many requests" }, {
+      status: 429,
+      headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) },
+    });
+  }
 
   const body = BodySchema.safeParse(await req.json().catch(() => ({})));
   if (!body.success) {

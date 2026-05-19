@@ -17,8 +17,23 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { searchContent, type ContentTier } from "@/lib/ai/embeddings";
+import { rateLimit } from "@/lib/rate-limit";
 
 export async function GET(req: NextRequest) {
+  // Per-IP rate limit — content search is public (no auth required) so the
+  // IP is our only handle on a scraper. 60/min/IP covers any real user.
+  const ip =
+    req.headers.get("cf-connecting-ip") ??
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    "unknown";
+  const rl = rateLimit(`content-search:${ip}`, 60, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Too many requests" }, {
+      status: 429,
+      headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) },
+    });
+  }
+
   const query = req.nextUrl.searchParams.get("q")?.trim() ?? "";
   if (!query) return NextResponse.json({ results: [] });
   if (query.length > 200) return NextResponse.json({ error: "Query too long" }, { status: 400 });

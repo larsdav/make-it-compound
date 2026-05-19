@@ -1,12 +1,36 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateBody } from "@/lib/validate";
 import { subscribeRequestSchema } from "@/schemas/api";
+import { rateLimit } from "@/lib/rate-limit";
 
+/**
+ * POST /api/subscribe — intentionally PUBLIC (newsletter capture from the
+ * marketing homepage). Auth is N/A; we rate-limit per IP and per email so
+ * scrapers can't spam ConvertKit's API on our dime.
+ */
 export async function POST(request: NextRequest) {
+  const ip =
+    request.headers.get("cf-connecting-ip") ??
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    "unknown";
+  // 10 requests per IP per 15 minutes — generous for a real user, kills bots.
+  const ipLimit = rateLimit(`subscribe:ip:${ip}`, 10, 15 * 60 * 1000);
+  if (!ipLimit.allowed) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  }
+
   const parsed = await validateBody(request, subscribeRequestSchema);
   if (!parsed.ok) return parsed.response;
 
   const { email, firstName } = parsed.data;
+
+  // Per-email limit — stops an attacker from churning through the same
+  // address (e.g. trying to flood a victim's inbox via ConvertKit).
+  const emailLimit = rateLimit(`subscribe:email:${email.toLowerCase()}`, 3, 60 * 60 * 1000);
+  if (!emailLimit.allowed) {
+    // Pretend success — don't leak that the rate limit triggered.
+    return NextResponse.json({ ok: true });
+  }
 
   const apiKey = process.env.CONVERTKIT_API_KEY;
   const formId = process.env.NEXT_PUBLIC_CONVERTKIT_FORM_ID;

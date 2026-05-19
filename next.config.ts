@@ -73,10 +73,15 @@ const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-XSS-Protection", value: "1; mode=block" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
-  // Strict-Transport-Security — 1 year, includeSubdomains. Cloudflare can also
-  // serve this at the edge; declaring here makes the policy code-as-config.
-  { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains; preload" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+  // Strict-Transport-Security — 2 years, includeSubdomains, preload-ready.
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+  // Cross-origin isolation. COOP prevents popup-window opener access from
+  // cross-origin pages (Spectre mitigation, helpful for any future
+  // SharedArrayBuffer use). CORP blocks cross-origin embedders from loading
+  // our content as a resource — same-site allows our own subdomains.
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+  { key: "Cross-Origin-Resource-Policy", value: "same-site" },
   // CSP — see the CSP_DIRECTIVES object above for allowed sources.
   { key: "Content-Security-Policy", value: CSP },
 ];

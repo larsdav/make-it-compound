@@ -195,7 +195,37 @@ export async function hardDeleteUser(userId: string): Promise<HardDeleteResult> 
   // ── Step 2: Sign out all sessions ──────────────────────────────────────────
   await admin.auth.admin.signOut(userId, "global").catch(() => {/* best effort */});
 
-  // ── Step 3: Delete the auth user (cascades through profiles → owned rows) ─
+  // ── Step 3: Delete D1 rows ─────────────────────────────────────────────────
+  // auth.users (Supabase) and profiles (D1) live in separate databases —
+  // there is NO cross-system cascade. We have to delete from D1 explicitly.
+  //
+  // Within compound-core, every owned table (subscriptions, accounts,
+  // categories, budgets, goals, debts, coach_*, plaid_items, …) has
+  // `REFERENCES profiles(id) ON DELETE CASCADE`, so a single DELETE on
+  // profiles wipes the whole graph in one statement.
+  //
+  // compound-ledger (transactions) and compound-sessions (session_notes,
+  // client_invitations) are separate DBs — we delete from them directly.
+  // compound-audit (audit_log) is intentionally retained per the retention
+  // policy and gets anonymized on schedule by the nightly cron rather than
+  // hard-deleted here.
+  try {
+    const env = await getEnvAsync();
+    await Promise.allSettled([
+      // compound-core cascade — single DELETE wipes the user's whole row graph.
+      env.DB_CORE.prepare("DELETE FROM profiles WHERE id = ?").bind(userId).run(),
+      env.DB_LEDGER.prepare("DELETE FROM transactions WHERE user_id = ?").bind(userId).run(),
+      env.DB_SESSIONS.prepare("DELETE FROM session_notes WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run(),
+      env.DB_SESSIONS.prepare("DELETE FROM client_invitations WHERE coach_id = ? OR accepted_by_user_id = ?").bind(userId, userId).run(),
+    ]);
+  } catch (err) {
+    // Log but don't abort — auth.users will still be deleted below so the
+    // user is effectively gone. Orphan rows in D1 are recoverable via a
+    // cleanup script if needed.
+    console.error("[deletion] D1 wipe failed:", err instanceof Error ? err.message : err);
+  }
+
+  // ── Step 4: Delete the auth user (last — point of no return) ───────────────
   const { error: deleteError } = await admin.auth.admin.deleteUser(userId);
   if (deleteError) {
     // Treat "user not found" as success — supports idempotency under retries.
