@@ -1,12 +1,84 @@
 import type { NextConfig } from "next";
 import bundleAnalyzer from "@next/bundle-analyzer";
 
+/**
+ * Content Security Policy.
+ *
+ * Strategy: explicit allowlist of the third parties we use, `'unsafe-inline'`
+ * scoped to `script-src` because Next inlines the theme-bootstrap script via
+ * `next/script` (refactor to nonces later if/when we add untrusted-content
+ * surfaces). All other directives are tight.
+ *
+ * If a script/style is blocked at runtime, the browser console shows the CSP
+ * violation with the source — add it here, redeploy.
+ */
+const CSP_DIRECTIVES: Record<string, string[]> = {
+  "default-src": ["'self'"],
+  "script-src": [
+    "'self'",
+    "'unsafe-inline'",          // theme bootstrap + Next runtime
+    "'unsafe-eval'",            // Next dev only — harmless in prod (Next strips dev tooling at build)
+    "https://js.stripe.com",
+    "https://cdn.plaid.com",
+    "https://challenges.cloudflare.com",
+    "https://static.cloudflare.com",
+    "https://www.googletagmanager.com",
+    "https://www.google-analytics.com",
+  ],
+  "style-src": ["'self'", "'unsafe-inline'"],  // Tailwind + Next critical CSS
+  "img-src": [
+    "'self'",
+    "data:",
+    "blob:",
+    "https://cdn.sanity.io",
+    "https://*.stripe.com",
+    "https://www.google-analytics.com",
+  ],
+  "font-src": ["'self'", "data:", "https://fonts.gstatic.com"],
+  "connect-src": [
+    "'self'",
+    "https://vhtgxnhchlbucrkonogx.supabase.co",
+    "wss://vhtgxnhchlbucrkonogx.supabase.co",
+    "https://api.stripe.com",
+    "https://m.stripe.network",
+    "https://q.stripe.com",
+    "https://r.stripe.com",
+    "https://production.plaid.com",
+    "https://development.plaid.com",
+    "https://sandbox.plaid.com",
+    "https://gateway.ai.cloudflare.com",
+    "https://make-it-compound-consumer.dlarsen-64a.workers.dev",
+    "wss://make-it-compound-consumer.dlarsen-64a.workers.dev",
+    "https://www.google-analytics.com",
+  ],
+  "frame-src": [
+    "https://js.stripe.com",
+    "https://hooks.stripe.com",
+    "https://challenges.cloudflare.com",
+    "https://cdn.plaid.com",
+  ],
+  "frame-ancestors": ["'none'"],   // belt-and-suspenders with X-Frame-Options: DENY
+  "form-action": ["'self'"],
+  "base-uri": ["'self'"],
+  "object-src": ["'none'"],
+  "upgrade-insecure-requests": [],
+};
+
+const CSP = Object.entries(CSP_DIRECTIVES)
+  .map(([k, v]) => (v.length === 0 ? k : `${k} ${v.join(" ")}`))
+  .join("; ");
+
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-XSS-Protection", value: "1; mode=block" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  // Strict-Transport-Security — 1 year, includeSubdomains. Cloudflare can also
+  // serve this at the edge; declaring here makes the policy code-as-config.
+  { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains; preload" },
+  // CSP — see the CSP_DIRECTIVES object above for allowed sources.
+  { key: "Content-Security-Policy", value: CSP },
 ];
 
 /**
