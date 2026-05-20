@@ -1,10 +1,28 @@
 import { redirect } from "next/navigation";
+import Script from "next/script";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import { ThemeProvider } from "@/components/portal/ThemeProvider";
 import ReauthBanner from "@/components/portal/ReauthBanner";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
+
+/**
+ * Speculation Rules — tells supporting browsers (Chrome/Edge 121+) to
+ * prerender in-app routes on hover/focus intent. Cuts perceived navigation
+ * latency to roughly zero on the second click anywhere inside the portal.
+ * `eagerness: "moderate"` triggers after ~200 ms of hover; the browser caps
+ * concurrent prerenders so this doesn't fan out across the whole sidebar.
+ * Marketing routes are excluded — only `/app/*` matches.
+ */
+const SPECULATION_RULES = JSON.stringify({
+  prerender: [
+    {
+      where: { href_matches: "/app/*" },
+      eagerness: "moderate",
+    },
+  ],
+});
 
 export default async function AppLayout({
   children,
@@ -36,6 +54,12 @@ export default async function AppLayout({
 
   return (
     <ThemeProvider>
+      {/* Speculation Rules — opt-in prerender of in-app navigation targets.
+          See SPECULATION_RULES const above. Renders as a plain inline JSON
+          script; non-supporting browsers ignore the unknown script type. */}
+      <Script id="mic-speculation-rules" type="speculationrules">
+        {SPECULATION_RULES}
+      </Script>
       <div className="min-h-screen flex bg-brand-cream dark:bg-gray-950">
         <PortalSidebar
           isAdmin={profile?.role === "admin"}

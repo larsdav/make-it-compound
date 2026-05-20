@@ -110,6 +110,14 @@ const longLivedImmutable = [
 ];
 
 const nextConfig: NextConfig = {
+  experimental: {
+    // View Transitions API — Next wraps client navigations in
+    // `document.startViewTransition()` when supported (Chrome/Edge 111+,
+    // Safari 18+). Smooths the route swap with a built-in cross-fade and
+    // unlocks named-element morphing via CSS view-transition-name.
+    // Gracefully degrades to instant navigation when unsupported.
+    viewTransition: true,
+  },
   images: {
     remotePatterns: [
       {

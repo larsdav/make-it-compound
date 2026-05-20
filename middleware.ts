@@ -4,6 +4,7 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { rateLimit } from "@/lib/rate-limit";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { gateForApp, isPathAlwaysAllowed } from "@/schemas/domain/subscription";
+import { verifyAccessTokenFast } from "@/lib/auth/jwt-fast";
 
 /**
  * Runs on every request matched by `config.matcher` below.
@@ -145,26 +146,47 @@ export async function middleware(request: NextRequest) {
 
   let response = NextResponse.next({ request });
 
-  const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
-      },
-      setAll(cookiesToSet) {
-        cookiesToSet.forEach(({ name, value }) =>
-          request.cookies.set(name, value)
-        );
-        response = NextResponse.next({ request });
-        cookiesToSet.forEach(({ name, value, options }) =>
-          response.cookies.set(name, value, options)
-        );
-      },
-    },
-  });
+  // Fast path: verify the Supabase access-token JWT locally with the
+  // project's JWT secret. Skips a 30-80 ms round-trip to Supabase on every
+  // request. Returns null when the token is missing, expired, near-expiry,
+  // or otherwise unverifiable — the slow path below handles those cases
+  // (including refresh).
+  const fast = await verifyAccessTokenFast(request);
+  let user: { id: string; email?: string | null } | null = fast
+    ? { id: fast.id, email: fast.email }
+    : null;
+  let aalCurrentIsAal2 = fast?.aal === "aal2";
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Slow path — fall back to the Supabase client. Also the only path that
+  // refreshes expiring sessions, so it MUST run when fast verification
+  // misses. We lazily construct the client only when needed.
+  let supabase: ReturnType<typeof createServerClient> | null = null;
+  function ensureSupabase() {
+    if (supabase) return supabase;
+    supabase = createServerClient(supabaseUrl!, supabaseAnonKey!, {
+      cookies: {
+        getAll() {
+          return request.cookies.getAll();
+        },
+        setAll(cookiesToSet) {
+          cookiesToSet.forEach(({ name, value }) =>
+            request.cookies.set(name, value)
+          );
+          response = NextResponse.next({ request });
+          cookiesToSet.forEach(({ name, value, options }) =>
+            response.cookies.set(name, value, options)
+          );
+        },
+      },
+    });
+    return supabase;
+  }
+
+  if (!user) {
+    const sb = ensureSupabase();
+    const { data } = await sb.auth.getUser();
+    user = data.user;
+  }
 
   // Stash the verified user in a request header so server components can
   // read it via `getRequestUser()` instead of running `auth.getUser()`
@@ -192,12 +214,19 @@ export async function middleware(request: NextRequest) {
   // Skip MFA pages themselves to avoid a redirect loop.
   const isMfaRoute = pathname.startsWith("/auth/mfa");
   if (!isMfaRoute) {
-    const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (aalData?.nextLevel === "aal2" && aalData.currentLevel !== "aal2") {
-      const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = "/auth/mfa";
-      redirectUrl.searchParams.set("next", pathname);
-      return NextResponse.redirect(redirectUrl);
+    // Fast path: the JWT carries an `aal` claim. When it says aal2, the
+    // user already completed MFA — no Supabase round-trip needed. When it
+    // says aal1, we still need the slow path to know whether they have
+    // ENROLLED a factor (and thus need to upgrade).
+    if (!aalCurrentIsAal2) {
+      const sb = ensureSupabase();
+      const { data: aalData } = await sb.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (aalData?.nextLevel === "aal2" && aalData.currentLevel !== "aal2") {
+        const redirectUrl = request.nextUrl.clone();
+        redirectUrl.pathname = "/auth/mfa";
+        redirectUrl.searchParams.set("next", pathname);
+        return NextResponse.redirect(redirectUrl);
+      }
     }
   }
 

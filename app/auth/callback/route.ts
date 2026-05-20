@@ -132,6 +132,19 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    // Pre-warm the KV-backed caches the next page render will read. Fire-and-
+    // forget — never block the redirect on cache warmup. The accounts-lite
+    // cache backs the transactions filter dropdown + several hot lookups; if
+    // the user goes straight to /app/transactions after auth, it's already
+    // hot when the page renders.
+    try {
+      const env = await getEnvAsync();
+      const { getAccountsLiteForUser } = await import("@/lib/accounts-cache");
+      void getAccountsLiteForUser(user.id, env).catch(() => undefined);
+    } catch {
+      /* never block auth on warmup */
+    }
+
     // Coach invitation redemption — if this user signed up via /signup?invite=
     // the page stored the token in an HttpOnly cookie. Consume it now so the
     // coach_connections row is created before the user lands on /app.

@@ -65,6 +65,22 @@ export default function RootLayout({
     <html lang="en" className={`${inter.variable} h-full`} suppressHydrationWarning>
       <head>
         {/*
+         * Preconnect hints for the third parties we load dynamically.
+         * Each saves a TLS handshake (~100-300 ms) the first time the user
+         * touches a Plaid Link iframe, Stripe Checkout, or the AI Gateway.
+         * `crossOrigin="anonymous"` matches the credentialed mode used by
+         * fetch + iframe; without it Chrome treats them as a separate
+         * connection and re-handshakes.
+         */}
+        <link rel="preconnect" href="https://vhtgxnhchlbucrkonogx.supabase.co" crossOrigin="anonymous" />
+        <link rel="preconnect" href="https://cdn.plaid.com" crossOrigin="anonymous" />
+        <link rel="preconnect" href="https://production.plaid.com" crossOrigin="anonymous" />
+        <link rel="preconnect" href="https://js.stripe.com" crossOrigin="anonymous" />
+        <link rel="preconnect" href="https://gateway.ai.cloudflare.com" crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href="https://api.stripe.com" />
+        <link rel="dns-prefetch" href="https://cdn.sanity.io" />
+
+        {/*
          * Pre-paint theme switch — set the html.dark class before first paint
          * to avoid a light→dark flash. In Next 16 the React reconciler warns
          * if you render a raw <script> tag inside a component, because it
