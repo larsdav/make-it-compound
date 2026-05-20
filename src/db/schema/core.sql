@@ -455,6 +455,38 @@ CREATE TABLE IF NOT EXISTS onboarding_answers (
 );
 CREATE INDEX IF NOT EXISTS idx_onboarding_answers_user_id ON onboarding_answers(user_id);
 
+-- ── households ───────────────────────────────────────────────────────────
+-- A household groups 2-6 users under a shared financial view.
+-- The owner invited all members and controls membership.
+-- Each profile has at most one household (household_id + household_role).
+-- Note: SQLite ALTER TABLE cannot add FK columns; household_id on profiles
+-- is enforced at the application layer (no cascade FK declared here).
+CREATE TABLE IF NOT EXISTS households (
+  id         TEXT PRIMARY KEY,
+  name       TEXT,           -- e.g. "Smith Family"
+  owner_id   TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_households_owner ON households(owner_id);
+
+-- ── household_invitations ─────────────────────────────────────────────────
+-- Token-based email invites sent by the household owner to a partner.
+-- Redeemed at /auth/callback when the ?household_invite= query param is set.
+CREATE TABLE IF NOT EXISTS household_invitations (
+  id            TEXT PRIMARY KEY,
+  household_id  TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
+  invited_email TEXT NOT NULL,
+  invited_by    TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  token         TEXT NOT NULL UNIQUE,
+  expires_at    TEXT NOT NULL,
+  accepted_at   TEXT,
+  accepted_by   TEXT REFERENCES profiles(id) ON DELETE SET NULL,
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_household_inv_household ON household_invitations(household_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_household_inv_email     ON household_invitations(invited_email);
+CREATE INDEX IF NOT EXISTS idx_household_inv_pending   ON household_invitations(expires_at) WHERE accepted_at IS NULL;
+
 -- ── household_share_links ─────────────────────────────────────────────────
 -- Read-only public share tokens for the partner/household view.
 CREATE TABLE IF NOT EXISTS household_share_links (
@@ -556,6 +588,12 @@ CREATE INDEX IF NOT EXISTS idx_goal_contributions_goal
   ON savings_goal_contributions(goal_id, contributed_at DESC);
 CREATE INDEX IF NOT EXISTS idx_goal_contributions_user
   ON savings_goal_contributions(user_id, contributed_at DESC);
+
+-- ── categories: tax-line tagging ────────────────────────────────────────────
+-- ALTER TABLE categories ADD COLUMN IF NOT EXISTS tax_line TEXT;
+-- Examples: 'mortgage_interest','charitable','medical','state_taxes',
+--           'business_expense','education','child_care' — null = not deductible.
+-- Applied via migration 0002_tax_categories.sql
 
 -- ── coach_profiles: directory fields ──────────────────────────────────────
 -- ALTER TABLE coach_profiles ADD COLUMN booking_url TEXT;

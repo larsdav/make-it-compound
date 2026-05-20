@@ -42,3 +42,12 @@ export type { SpendingByCategory, CategoryDelta } from "./spending-summary";
 
 export { narrateAnomaly } from "./anomaly-narration";
 export type { AnomalyContext } from "./anomaly-narration";
+
+export { narrateForecastWeek } from "./forecast-narrative";
+export type { ForecastWeekContext } from "./forecast-narrative";
+
+export { suggestTaxLines, TAX_LINES } from "./tax-suggest";
+export type { TaxLine, TaxSuggestionMap } from "./tax-suggest";
+
+export { generateTeenSummary } from "./teen-summary";
+export type { TeenSummaryContext } from "./teen-summary";

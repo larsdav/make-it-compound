@@ -10,7 +10,9 @@ import DeleteAccountPanel from "./DeleteAccountPanel";
 import DataExportPanel from "./DataExportPanel";
 import NotificationPrefsPanel from "./NotificationPrefsPanel";
 import { HouseholdSharePanel } from "./HouseholdSharePanel";
+import { HouseholdMembersPanel } from "./HouseholdMembersPanel";
 import { MAX_ACTIVE_LINKS_PER_USER } from "@/lib/household-share";
+import { getUserHousehold, getHouseholdMembers } from "@/lib/household";
 import type { NotificationPrefs } from "./notification-prefs-actions";
 
 export const metadata: Metadata = {
@@ -42,7 +44,7 @@ export default async function SettingsPage() {
 
   // No more mfa.listFactors() inline — that Supabase HTTP call alone added
   // 2-5 seconds. Moved to <MfaSection /> which streams via Suspense.
-  const [profileRaw, recentExportsRes, shareLinksRes] = await Promise.all([
+  const [profileRaw, recentExportsRes, shareLinksRes, householdRow] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT full_name, household_size, monthly_income_cents, notification_prefs
@@ -72,7 +74,12 @@ export default async function SettingsPage() {
       )
       .bind(user.id, nowIso)
       .all<ShareLinkRow>(),
+    getUserHousehold(user.id, env),
   ]);
+
+  const householdMembers = householdRow
+    ? await getHouseholdMembers(householdRow.id, env)
+    : [];
 
   const origin = process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com";
   const shareLinks = (shareLinksRes.results ?? []).map((r) => ({
@@ -158,7 +165,14 @@ export default async function SettingsPage() {
         </Suspense>
       </div>
 
-      {/* Household share links */}
+      {/* Household members — invite partner for shared financial view */}
+      <HouseholdMembersPanel
+        currentUserId={user.id}
+        isOwner={!householdRow || householdRow.owner_id === user.id}
+        members={householdMembers}
+      />
+
+      {/* Household share links — read-only link for a browser-based peek */}
       <HouseholdSharePanel initialLinks={shareLinks} maxLinks={MAX_ACTIVE_LINKS_PER_USER} />
 
       {/* Financial coach */}

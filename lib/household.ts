@@ -1,0 +1,278 @@
+/**
+ * Household membership helpers.
+ *
+ * A household groups 2-6 users under a shared financial view. The owner
+ * creates the household, invites partners by email, and can remove members.
+ * Members share read-only access to the owner's dashboard data (the combined
+ * household view) via the existing /app experience with a "household" context.
+ *
+ * Architecture note:
+ *   - Each profile keeps its own user_id — data is NOT merged in D1.
+ *   - The household view queries WHERE user_id IN (all household member ids)
+ *     for summary data (balances, spend totals).
+ *   - Full transaction/budget access remains per-user unless the member also
+ *     goes through Plaid link themselves (separate Plaid Items).
+ */
+
+import type { CompoundEnv } from "@/lib/db/env";
+import { trackedSend } from "@/lib/email";
+import { SITE_URL } from "@/lib/constants";
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+export interface HouseholdMember {
+  id:         string;  // profiles.id
+  email:      string;
+  fullName:   string | null;
+  role:       "owner" | "member";
+  joinedAt:   string;  // ISO 8601
+}
+
+export interface HouseholdRow {
+  id:        string;
+  name:      string | null;
+  owner_id:  string;
+  created_at: string;
+}
+
+/** Retrieve the household the user belongs to (owner or member). */
+export async function getUserHousehold(
+  userId: string,
+  env:    CompoundEnv,
+): Promise<HouseholdRow | null> {
+  // The user is either the owner, or has household_id set via invitation redemption.
+  const row = await env.DB_CORE
+    .prepare(
+      `SELECT h.id, h.name, h.owner_id, h.created_at
+       FROM households h
+       WHERE h.owner_id = ?
+         OR h.id = (SELECT household_id FROM profiles WHERE id = ? AND household_id IS NOT NULL)
+       LIMIT 1`,
+    )
+    .bind(userId, userId)
+    .first<HouseholdRow>();
+  return row ?? null;
+}
+
+/** All confirmed members (owner + accepted invitees) of a household. */
+export async function getHouseholdMembers(
+  householdId: string,
+  env:         CompoundEnv,
+): Promise<HouseholdMember[]> {
+  const rows = await env.DB_CORE
+    .prepare(
+      `SELECT p.id, p.full_name,
+              h.owner_id,
+              p.created_at
+       FROM profiles p
+       JOIN households h ON h.id = ?
+       WHERE p.id = h.owner_id
+          OR p.household_id = ?
+       ORDER BY p.created_at`,
+    )
+    .bind(householdId, householdId)
+    .all<{ id: string; full_name: string | null; owner_id: string; created_at: string }>();
+
+  return (rows.results ?? []).map((r) => ({
+    id:       r.id,
+    email:    "", // caller must join profiles.email from Supabase if needed
+    fullName: r.full_name,
+    role:     r.id === r.owner_id ? "owner" : "member",
+    joinedAt: r.created_at,
+  }));
+}
+
+/** Create a new household owned by this user (idempotent — returns existing if owner). */
+export async function ensureHousehold(
+  userId:  string,
+  name:    string | null,
+  env:     CompoundEnv,
+): Promise<string> {
+  const existing = await env.DB_CORE
+    .prepare("SELECT id FROM households WHERE owner_id = ? LIMIT 1")
+    .bind(userId)
+    .first<{ id: string }>();
+  if (existing) return existing.id;
+
+  const id = crypto.randomUUID();
+  await env.DB_CORE
+    .prepare("INSERT INTO households (id, name, owner_id) VALUES (?, ?, ?)")
+    .bind(id, name ?? null, userId)
+    .run();
+  return id;
+}
+
+export interface InviteResult {
+  ok:     boolean;
+  reason?: string;
+}
+
+/**
+ * Invite a partner to join the household. Creates or reuses the household
+ * record, then sends an email with a 7-day accept link.
+ *
+ * Rate limit: 5 pending invitations per household max.
+ */
+export async function createHouseholdInvitation(
+  ownerId:       string,
+  ownerEmail:    string,
+  ownerName:     string | null,
+  invitedEmail:  string,
+  householdName: string | null,
+  env:           CompoundEnv,
+): Promise<InviteResult> {
+  // Can't invite yourself
+  if (invitedEmail.toLowerCase() === ownerEmail.toLowerCase()) {
+    return { ok: false, reason: "You cannot invite yourself." };
+  }
+
+  const householdId = await ensureHousehold(ownerId, householdName, env);
+
+  // Check pending invitation count (cap at 5 outstanding)
+  const pendingCount = await env.DB_CORE
+    .prepare(
+      `SELECT COUNT(*) AS cnt FROM household_invitations
+       WHERE household_id = ? AND accepted_at IS NULL AND expires_at > ?`,
+    )
+    .bind(householdId, new Date().toISOString())
+    .first<{ cnt: number }>();
+
+  if ((pendingCount?.cnt ?? 0) >= 5) {
+    return { ok: false, reason: "Too many pending invitations. Revoke one before sending another." };
+  }
+
+  // Check if the email is already a member
+  const alreadyMember = await env.DB_CORE
+    .prepare(
+      `SELECT COUNT(*) AS cnt FROM profiles
+       WHERE household_id = ? AND id != ?`,
+    )
+    .bind(householdId, ownerId)
+    .first<{ cnt: number }>();
+  if ((alreadyMember?.cnt ?? 0) > 0) {
+    // Allow up to 5 members total
+    if ((alreadyMember?.cnt ?? 0) >= 5) {
+      return { ok: false, reason: "Household is full (max 5 members)." };
+    }
+  }
+
+  const token     = crypto.randomUUID().replace(/-/g, "");
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+  const inviteId  = crypto.randomUUID();
+
+  await env.DB_CORE
+    .prepare(
+      `INSERT INTO household_invitations
+         (id, household_id, invited_email, invited_by, token, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(inviteId, householdId, invitedEmail.toLowerCase(), ownerId, token, expiresAt)
+    .run();
+
+  const inviteUrl = `${SITE_URL}/signup?household_invite=${token}`;
+  const senderLabel = ownerName ?? ownerEmail;
+
+  await trackedSend({
+    to:      invitedEmail,
+    subject: `${senderLabel} invited you to their household on Compound`,
+    html: `
+<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:32px 16px">
+  <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
+    <div style="background:#085041;padding:28px 32px;text-align:center">
+      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">Make It <span style="color:#EF9F27">Compound</span></span>
+    </div>
+    <div style="padding:40px 32px">
+      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#1A1A18">${escapeHtml(senderLabel)} invited you to Compound</h1>
+      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">
+        ${escapeHtml(senderLabel)} uses Compound to track their family budget and wants you to join their household so you can both stay on the same financial page.
+      </p>
+      <div style="text-align:center;margin:24px 0">
+        <a href="${inviteUrl}" style="display:inline-block;background:#EF9F27;color:#1A1A18;font-weight:700;font-size:15px;padding:14px 32px;border-radius:12px;text-decoration:none">Accept invitation →</a>
+      </div>
+      <p style="margin:24px 0 0;font-size:12px;color:#94a3b8;text-align:center">This link expires in 7 days. If you didn&apos;t expect this, you can safely ignore it.</p>
+    </div>
+  </div>
+</body></html>`.trim(),
+  });
+
+  return { ok: true };
+}
+
+/**
+ * Redeem a household invitation token. Called from /auth/callback when a
+ * `household_invite` cookie is present after magic-link auth.
+ */
+export async function redeemHouseholdInvitation(
+  token:  string,
+  userId: string,
+  env:    CompoundEnv,
+): Promise<InviteResult> {
+  const inv = await env.DB_CORE
+    .prepare(
+      `SELECT id, household_id, invited_by, expires_at, accepted_at
+       FROM household_invitations
+       WHERE token = ? LIMIT 1`,
+    )
+    .bind(token)
+    .first<{ id: string; household_id: string; invited_by: string; expires_at: string; accepted_at: string | null }>();
+
+  if (!inv) return { ok: false, reason: "Invalid invitation token." };
+  if (inv.accepted_at) return { ok: false, reason: "Invitation already redeemed." };
+  if (new Date(inv.expires_at) < new Date()) return { ok: false, reason: "Invitation has expired." };
+  if (inv.invited_by === userId) return { ok: false, reason: "Owner cannot accept their own invitation." };
+
+  await env.DB_CORE.batch([
+    env.DB_CORE
+      .prepare(
+        `UPDATE household_invitations
+         SET accepted_at = ?, accepted_by = ?
+         WHERE id = ?`,
+      )
+      .bind(new Date().toISOString(), userId, inv.id),
+    env.DB_CORE
+      .prepare("UPDATE profiles SET household_id = ?, household_role = 'member' WHERE id = ?")
+      .bind(inv.household_id, userId),
+  ]);
+
+  return { ok: true };
+}
+
+/** Remove a member from a household (owner action). */
+export async function removeHouseholdMember(
+  memberId:    string,
+  householdId: string,
+  env:         CompoundEnv,
+): Promise<void> {
+  await env.DB_CORE
+    .prepare("UPDATE profiles SET household_id = NULL, household_role = 'member' WHERE id = ? AND household_id = ?")
+    .bind(memberId, householdId)
+    .run();
+}
+
+/** All members of the user's household including themselves (for combined queries). */
+export async function getHouseholdUserIds(
+  userId: string,
+  env:    CompoundEnv,
+): Promise<string[]> {
+  // User might be the owner or a member.
+  const profile = await env.DB_CORE
+    .prepare("SELECT household_id, household_role FROM profiles WHERE id = ? LIMIT 1")
+    .bind(userId)
+    .first<{ household_id: string | null; household_role: string }>();
+
+  if (!profile?.household_id) return [userId];
+
+  // Owner's ID is on the households row; members all share the same household_id.
+  const members = await env.DB_CORE
+    .prepare(
+      `SELECT p.id FROM profiles p
+       WHERE p.id = (SELECT owner_id FROM households WHERE id = ?)
+          OR p.household_id = ?`,
+    )
+    .bind(profile.household_id, profile.household_id)
+    .all<{ id: string }>();
+
+  return (members.results ?? []).map((r) => r.id);
+}

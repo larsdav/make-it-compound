@@ -24,6 +24,22 @@ export interface RecurringMerchant {
   typicalCents: number;
 }
 
+/**
+ * Richer recurring-merchant record used by the Forecast and Bills pages.
+ * Includes the most common day-of-month so we can place bills on a calendar,
+ * whether the charge has already posted this month, and 6-month frequency.
+ */
+export interface RecurringBill {
+  merchant:         string;
+  icon:             string;
+  color:            string;
+  category:         string;
+  typicalCents:     number;
+  typicalDay:       number;        // 1-31, most common day-of-month
+  seenThisMonth:    boolean;       // already charged in current calendar month
+  monthlyFrequency: number;        // fraction of last 6 months it appeared (0-1)
+}
+
 interface RecurringPayload {
   upcoming:   RecurringMerchant[];
   computedAt: string;
@@ -154,4 +170,149 @@ export async function computeRecurring(
     }))
     .sort((a, b) => b.typicalCents - a.typicalCents)
     .slice(0, 8);
+}
+
+// ── Bills / Forecast variant ─────────────────────────────────────────────────
+// Covers 6 months of history (vs 3 for the dashboard), includes merchants
+// already charged this month, and computes the typical day-of-month so
+// the bill calendar can place each item on the right week/day.
+
+const BILLS_TTL_SECONDS = 4 * 60 * 60; // 4-hour cache — longer window means changes land slower
+
+interface BillsPayload {
+  bills:       RecurringBill[];
+  computedAt:  string;
+}
+
+export async function getRecurringBillsForUser(
+  userId: string,
+  env:    CompoundEnv,
+): Promise<RecurringBill[]> {
+  const key = `bills:${userId}:${monthKey()}`;
+  const cached = await env.KV_CACHE.get(key);
+  if (cached) {
+    try {
+      return (JSON.parse(cached) as BillsPayload).bills;
+    } catch { /* fall through */ }
+  }
+
+  const bills = await computeAllRecurring(userId, env);
+  await env.KV_CACHE.put(
+    key,
+    JSON.stringify({ bills, computedAt: new Date().toISOString() } satisfies BillsPayload),
+    { expirationTtl: BILLS_TTL_SECONDS },
+  );
+  return bills;
+}
+
+export async function computeAllRecurring(
+  userId: string,
+  env:    CompoundEnv,
+): Promise<RecurringBill[]> {
+  const now = new Date();
+  const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
+  const monthEnd   = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+
+  // 6 prior months of history for a more reliable signal.
+  const priorMonths = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (i + 1), 1));
+    const yr = d.getUTCFullYear();
+    const mo = d.getUTCMonth() + 1;
+    return {
+      key:   `${yr}-${String(mo).padStart(2, "0")}`,
+      start: `${yr}-${String(mo).padStart(2, "0")}-01`,
+      end:   new Date(Date.UTC(yr, mo, 0)).toISOString().slice(0, 10),
+    };
+  });
+  const earliestStart = priorMonths[priorMonths.length - 1]!.start;
+
+  const { results: txns } = await env.DB_LEDGER
+    .prepare(
+      `SELECT date, name, merchant_name, amount_cents, category_id
+       FROM transactions
+       WHERE user_id = ? AND date >= ? AND amount_cents > 0
+       ORDER BY date DESC LIMIT 2000`,
+    )
+    .bind(userId, earliestStart)
+    .all<{
+      date: string;
+      name: string;
+      merchant_name: string | null;
+      amount_cents: number;
+      category_id: string | null;
+    }>();
+
+  const catIds = Array.from(new Set((txns ?? []).map((t) => t.category_id).filter((x): x is string => !!x)));
+  const catMeta = new Map<string, { name: string; icon: string; color: string }>();
+  if (catIds.length > 0) {
+    const ph = catIds.map(() => "?").join(",");
+    const cats = await env.DB_CORE
+      .prepare(`SELECT id, name, icon, color FROM categories WHERE id IN (${ph})`)
+      .bind(...catIds)
+      .all<{ id: string; name: string; icon: string; color: string }>();
+    for (const c of cats.results ?? []) catMeta.set(c.id, { name: c.name, icon: c.icon, color: c.color });
+  }
+
+  interface BillAgg {
+    months:     Set<string>;
+    days:       number[];
+    totalCents: number;
+    count:      number;
+    icon:       string;
+    color:      string;
+    category:   string;
+  }
+  const agg: Record<string, BillAgg> = {};
+
+  for (const t of txns ?? []) {
+    const key = t.merchant_name || t.name;
+    if (!key) continue;
+    const inPrior = priorMonths.some((m) => t.date >= m.start && t.date <= m.end);
+    if (!inPrior) continue;
+    const mk = t.date.slice(0, 7);
+    const day = parseInt(t.date.slice(8, 10), 10);
+
+    if (!agg[key]) agg[key] = { months: new Set(), days: [], totalCents: 0, count: 0, icon: "", color: "", category: "Other" };
+    const a = agg[key]!;
+    a.months.add(mk);
+    a.days.push(day);
+    a.totalCents += t.amount_cents;
+    a.count++;
+    const meta = t.category_id ? catMeta.get(t.category_id) : undefined;
+    if (meta) {
+      if (!a.icon)     a.icon     = meta.icon;
+      if (!a.color)    a.color    = meta.color;
+      if (!a.category) a.category = meta.name;
+    }
+  }
+
+  const seenThisMonthSet = new Set(
+    (txns ?? [])
+      .filter((t) => t.date >= monthStart && t.date <= monthEnd)
+      .map((t) => t.merchant_name || t.name)
+      .filter((x): x is string => !!x),
+  );
+
+  return Object.entries(agg)
+    .filter(([, data]) => data.months.size >= 3)
+    .map(([merchant, data]) => {
+      // Mode of day-of-month across all historical charges.
+      const dayCounts: Record<number, number> = {};
+      for (const d of data.days) dayCounts[d] = (dayCounts[d] ?? 0) + 1;
+      const typicalDay = parseInt(
+        Object.entries(dayCounts).sort(([, a], [, b]) => b - a)[0]?.[0] ?? "1",
+        10,
+      );
+      return {
+        merchant,
+        icon:             data.icon     || "🔄",
+        color:            data.color    || "#94a3b8",
+        category:         data.category || "Other",
+        typicalCents:     Math.round(data.totalCents / data.count),
+        typicalDay,
+        seenThisMonth:    seenThisMonthSet.has(merchant),
+        monthlyFrequency: data.months.size / 6,
+      } satisfies RecurringBill;
+    })
+    .sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);
 }

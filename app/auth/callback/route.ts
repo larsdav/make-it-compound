@@ -4,9 +4,11 @@ import { createClient } from "@/lib/auth/server";
 import { writeAuditLog, auditAction } from "@/lib/audit";
 import { ensureSubscription } from "@/lib/subscription";
 import { redeemInvitation } from "@/lib/coach/invitations";
+import { redeemHouseholdInvitation } from "@/lib/household";
 import { getEnvAsync } from "@/lib/cf-context";
 
-const COACH_INVITE_COOKIE = "mic_invite_token";
+const COACH_INVITE_COOKIE     = "mic_invite_token";
+const HOUSEHOLD_INVITE_COOKIE = "mic_household_invite";
 
 /**
  * Supabase OTP / magic-link callback.
@@ -165,6 +167,26 @@ export async function GET(request: NextRequest) {
     } catch (err) {
       console.error(
         "[auth/callback] coach invite redemption failed:",
+        err instanceof Error ? err.message : err,
+      );
+    }
+
+    // Household invitation redemption — partner clicked /signup?household_invite=<token>
+    // and the signup page stored the token in an HttpOnly cookie.
+    try {
+      const cookieStore2 = await cookies();
+      const householdToken = cookieStore2.get(HOUSEHOLD_INVITE_COOKIE)?.value;
+      if (householdToken) {
+        cookieStore2.set(HOUSEHOLD_INVITE_COOKIE, "", { path: "/", maxAge: 0 });
+        const env = await getEnvAsync();
+        const hResult = await redeemHouseholdInvitation(householdToken, user.id, env);
+        if (!hResult.ok) {
+          console.warn("[auth/callback] household invite not redeemed:", hResult.reason);
+        }
+      }
+    } catch (err) {
+      console.error(
+        "[auth/callback] household invite redemption failed:",
         err instanceof Error ? err.message : err,
       );
     }

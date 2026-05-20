@@ -11,6 +11,8 @@ export const metadata: Metadata = {
 
 /** Cookie used to carry the coach-invite token across the magic-link round-trip. */
 const COACH_INVITE_COOKIE = "mic_invite_token";
+/** Cookie used to carry the household-invite token across the magic-link round-trip. */
+const HOUSEHOLD_INVITE_COOKIE = "mic_household_invite";
 
 interface InvitePreview {
   coachName:      string;
@@ -56,10 +58,22 @@ async function previewInvite(token: string): Promise<InvitePreview | null> {
 export default async function SignupPage({
   searchParams,
 }: {
-  searchParams: Promise<{ invite?: string }>;
+  searchParams: Promise<{ invite?: string; household_invite?: string }>;
 }) {
-  const { invite } = await searchParams;
+  const { invite, household_invite } = await searchParams;
   let invitePreview: InvitePreview | null = null;
+
+  // Household invitation — UUID token (32 hex chars without dashes)
+  if (household_invite && /^[a-f0-9]{32}$/i.test(household_invite)) {
+    const c = await cookies();
+    c.set(HOUSEHOLD_INVITE_COOKIE, household_invite, {
+      httpOnly: true,
+      secure:   process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      path:     "/",
+      maxAge:   60 * 60, // 1 hour — covers the magic-link round-trip
+    });
+  }
 
   if (invite && /^[a-f0-9]{64}$/i.test(invite)) {
     invitePreview = await previewInvite(invite);

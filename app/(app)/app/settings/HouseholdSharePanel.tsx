@@ -113,12 +113,20 @@ export function HouseholdSharePanel({ initialLinks, maxLinks }: Props) {
               </p>
               <p className="text-xs text-slate-400 font-mono truncate mt-1">{l.url}</p>
             </div>
-            <div className="flex gap-2 shrink-0">
+            <div className="flex flex-wrap gap-2 shrink-0">
               <button
                 onClick={() => copy(l.url)}
+                title="Copy link (full budget view)"
                 className="px-3 py-1.5 text-xs font-semibold border border-stone-200 dark:border-gray-600 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
               >
                 Copy
+              </button>
+              <button
+                onClick={() => copy(`${l.url}?view=teen`)}
+                title="Copy teen-friendly link (simplified view for kids)"
+                className="px-3 py-1.5 text-xs font-semibold border border-purple-200 text-purple-600 rounded-lg hover:bg-purple-50 transition-colors"
+              >
+                Teen view
               </button>
               <button
                 onClick={() => revoke(l.id)}
