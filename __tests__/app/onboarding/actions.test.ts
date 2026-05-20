@@ -106,19 +106,23 @@ describe("setOnboardingStep", () => {
 });
 
 describe("completeOnboarding", () => {
-  it("stamps onboarding_completed_at and audits completion", async () => {
+  it("stamps onboarding_completed_at, audits completion, and redirects to /app", async () => {
     profileRow = { onboarding_step: 4, onboarding_completed_at: null };
-    const r = await completeOnboarding();
-    expect(r.error).toBeUndefined();
+    // completeOnboarding ends with redirect("/app"); next/navigation's
+    // redirect is mocked to throw "REDIRECT:/app" so we can observe both
+    // the side effects (DB update + audit) AND the redirect.
+    await expect(completeOnboarding()).rejects.toThrow("REDIRECT:/app");
     const upd = updateCall()!;
     expect(upd.sql).toMatch(/onboarding_completed_at/);
     expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "onboarding.completed" }));
+    expect(mockRedirect).toHaveBeenCalledWith("/app");
   });
 
-  it("is idempotent — re-running preserves the original timestamp", async () => {
+  it("is idempotent — re-running returns without redirect or update", async () => {
     profileRow = { onboarding_step: 4, onboarding_completed_at: "2026-01-01T00:00:00Z" };
     await completeOnboarding();
     expect(updateCall()).toBeUndefined();
     expect(mockAudit).not.toHaveBeenCalled();
+    expect(mockRedirect).not.toHaveBeenCalled();
   });
 });

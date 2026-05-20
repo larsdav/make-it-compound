@@ -20,7 +20,7 @@
  * component is rendered as the empty-state CTA (no accounts yet).
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { usePlaidLink, type PlaidLinkOnSuccessMetadata, type PlaidLinkError } from "react-plaid-link";
 import { toast } from "sonner";
@@ -131,15 +131,25 @@ export function PlaidLinkButton({
     onExit,
   });
 
-  async function handleClick() {
-    let token = linkToken;
-    if (!token) token = await fetchLinkToken();
-    if (token) {
-      // `ready` updates async after token changes; loop a few ticks.
-      // The usePlaidLink hook handles this — `open()` is safe once `token`
-      // is set, even before `ready` flips, because the hook queues the open.
+  // Two-click bug fix: when the user clicks BEFORE we've fetched a token,
+  // we set this flag, fetch the token, and let an effect open Link as
+  // soon as `ready` flips true. Without this, the first click does nothing
+  // because `open()` is bound to the previous (null) token.
+  const wantsOpenRef = useRef(false);
+  useEffect(() => {
+    if (wantsOpenRef.current && ready && linkToken) {
+      wantsOpenRef.current = false;
       open();
     }
+  }, [ready, linkToken, open]);
+
+  async function handleClick() {
+    if (ready && linkToken) {
+      open();
+      return;
+    }
+    wantsOpenRef.current = true;
+    if (!linkToken) await fetchLinkToken();
   }
 
   const disabled = loading || exchanging || (linkToken !== null && !ready);
