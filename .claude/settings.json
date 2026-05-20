@@ -91,7 +91,14 @@
       "Bash(cp /c/make-it-compound/wrangler.jsonc .)",
       "Bash(npm ci *)",
       "Skill(update-config)",
-      "Skill(update-config:*)"
+      "Skill(update-config:*)",
+      "mcp__Sanity__whoami",
+      "mcp__Sanity__list_projects",
+      "mcp__Sanity__list_datasets",
+      "mcp__Sanity__create_documents_from_json",
+      "mcp__Sanity__generate_image",
+      "mcp__Sanity__list_workspace_schemas",
+      "mcp__Sanity__get_document"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",
