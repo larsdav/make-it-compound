@@ -13,8 +13,6 @@ import { getEnvAsync } from "@/lib/cf-context";
 // Allow-listed prefixes. Everything else returns 404.
 const ALLOWED_PREFIXES = ["avatars/"];
 
-export const runtime = "edge";
-
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ key: string[] }> },

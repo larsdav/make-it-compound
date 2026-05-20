@@ -147,64 +147,36 @@ const WAF_RULES = [
 // Requires Pro plan. Script skips this block automatically on free.
 // Uses the Cloudflare Rulesets API (new-style rate limiting).
 
+// Free plan: 1 rate-limit rule slot. Pro+: up to 100.
+// On free we combine all sensitive endpoints into one rule. Pro gets the
+// fine-grained breakdown below — uncomment the additional rules when you
+// upgrade and they'll deploy automatically.
 const RATE_LIMIT_RULES = [
   {
-    description: "Auth brute-force protection — magic link + callback endpoints",
-    expression:  `starts_with(http.request.uri.path, "/auth/") or starts_with(http.request.uri.path, "/api/auth/")`,
+    description: "Sensitive endpoints — auth + signup + coach connect + coach apply",
+    expression: [
+      `starts_with(http.request.uri.path, "/auth/")`,
+      `starts_with(http.request.uri.path, "/api/auth/")`,
+      `http.request.uri.path eq "/api/coach/connect"`,
+      `http.request.uri.path eq "/signup"`,
+      `http.request.uri.path eq "/coaches/apply"`,
+    ].join(" or "),
     ratelimit: {
-      characteristics:      ["cf.unique_visitor_id"],
+      characteristics:      ["ip.src"],
       period:               300,   // 5 minutes
       requests_per_period:  10,
       mitigation_timeout:   600,   // 10-minute block
     },
     action: "block",
   },
-  {
-    description: "Signup + coach apply — stop form spam",
-    expression:  `(http.request.uri.path eq "/signup") or (http.request.uri.path eq "/coaches/apply")`,
-    ratelimit: {
-      characteristics:      ["ip.src"],
-      period:               600,   // 10 minutes
-      requests_per_period:  8,
-      mitigation_timeout:   3600,  // 1-hour block
-    },
-    action: "managed_challenge",
-  },
-  {
-    description: "General API rate limit — prevents scraping and runaway clients",
-    expression:  `starts_with(http.request.uri.path, "/api/")`,
-    ratelimit: {
-      characteristics:      ["ip.src"],
-      period:               60,
-      requests_per_period:  180,
-      mitigation_timeout:   60,
-    },
-    action: "block",
-    // Plaid and Stripe webhooks will hit this — add their IP ranges to a skip
-    // rule above this one if you start seeing false positives on webhook endpoints.
-  },
-  {
-    description: "Coach connection code — brute force the MIC-XXXXXX space",
-    expression:  `http.request.uri.path eq "/api/coach/connect"`,
-    ratelimit: {
-      characteristics:      ["ip.src"],
-      period:               3600,  // 1 hour
-      requests_per_period:  5,
-      mitigation_timeout:   86400, // 24-hour block
-    },
-    action: "block",
-  },
-  {
-    description: "Health check probe — prevent endpoint discovery via timing",
-    expression:  `starts_with(http.request.uri.path, "/api/health")`,
-    ratelimit: {
-      characteristics:      ["ip.src"],
-      period:               60,
-      requests_per_period:  20,
-      mitigation_timeout:   300,
-    },
-    action: "block",
-  },
+  // ── Pro-plan additions (drop into place when you upgrade) ─────────────────
+  // {
+  //   description: "General API rate limit — prevents scraping and runaway clients",
+  //   expression:  `starts_with(http.request.uri.path, "/api/")`,
+  //   ratelimit:   { characteristics: ["ip.src"], period: 60, requests_per_period: 180, mitigation_timeout: 60 },
+  //   action:      "block",
+  //   // Plaid + Stripe webhooks hit this — add a skip rule above with their IPs if you see false positives.
+  // },
 ];
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
