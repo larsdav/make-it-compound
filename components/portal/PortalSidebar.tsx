@@ -42,6 +42,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, onNavigate, onSignOut
             <Link
               key={href}
               href={href}
+              prefetch={false}
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
@@ -65,6 +66,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, onNavigate, onSignOut
             </p>
             <Link
               href="/coach"
+              prefetch={false}
               onClick={onNavigate}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
                 pathname.startsWith("/coach")
@@ -78,6 +80,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, onNavigate, onSignOut
             {isAdmin && (
               <Link
                 href="/admin"
+                prefetch={false}
                 onClick={onNavigate}
                 className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
                   pathname.startsWith("/admin")
@@ -168,6 +171,7 @@ export default function PortalSidebar({
             <Link
               key={label}
               href={href}
+              prefetch={false}
               className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium transition-colors ${
                 active ? "text-brand-green" : "text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
               }`}
