@@ -155,7 +155,7 @@ export async function middleware(request: NextRequest) {
   let user: { id: string; email?: string | null } | null = fast
     ? { id: fast.id, email: fast.email }
     : null;
-  let aalCurrentIsAal2 = fast?.aal === "aal2";
+  const aalCurrentIsAal2 = fast?.aal === "aal2";
 
   // Slow path — fall back to the Supabase client. Also the only path that
   // refreshes expiring sessions, so it MUST run when fast verification
