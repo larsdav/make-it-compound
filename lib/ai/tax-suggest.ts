@@ -60,7 +60,7 @@ export async function suggestTaxLines(
   }
 
   const validSet = new Set<string>(TAX_LINES);
-  let result: TaxSuggestionMap = {};
+  let result: TaxSuggestionMap | null = null;
 
   try {
     const out = (await env.AI.run(MODEL, {
@@ -72,6 +72,7 @@ export async function suggestTaxLines(
     const match = raw.match(/\{[\s\S]*\}/);
     if (match) {
       const parsed = JSON.parse(match[0]) as Record<string, unknown>;
+      result = {};
       for (const name of categoryNames) {
         const v = parsed[name];
         if (typeof v === "string" && validSet.has(v)) {
@@ -80,13 +81,16 @@ export async function suggestTaxLines(
           result[name] = null;
         }
       }
-    } else {
-      result = Object.fromEntries(categoryNames.map((n) => [n, null]));
     }
   } catch {
+    // AI call failed — don't cache so the next visit retries
+  }
+
+  if (result !== null) {
+    await env.KV_CACHE.put(cacheKey, JSON.stringify(result), { expirationTtl: 30 * 24 * 60 * 60 });
+  } else {
     result = Object.fromEntries(categoryNames.map((n) => [n, null]));
   }
 
-  await env.KV_CACHE.put(cacheKey, JSON.stringify(result), { expirationTtl: 30 * 24 * 60 * 60 });
   return result;
 }
