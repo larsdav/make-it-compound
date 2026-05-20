@@ -85,16 +85,20 @@ export async function buildSharedSummary(
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const monthEnd   = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
 
+  const { getTransferCategoryIds, transferExclusionClause } = await import("@/lib/categories/system");
+  const transferIds = await getTransferCategoryIds(link.user_id, env);
+  const excl = transferExclusionClause(transferIds);
+
   const { results } = await env.DB_LEDGER
     .prepare(
       `SELECT category_id, SUM(amount_cents) AS total_cents
        FROM transactions
-       WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0
+       WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0${excl.sql}
        GROUP BY category_id
        ORDER BY total_cents DESC
        LIMIT 5`,
     )
-    .bind(link.user_id, monthStart.toISOString().slice(0, 10), monthEnd.toISOString().slice(0, 10))
+    .bind(link.user_id, monthStart.toISOString().slice(0, 10), monthEnd.toISOString().slice(0, 10), ...excl.binds)
     .all<{ category_id: string | null; total_cents: number }>();
 
   const catIds = (results ?? []).map((r) => r.category_id).filter((x): x is string => !!x);

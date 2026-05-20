@@ -279,19 +279,23 @@ function HowItWorksSection() {
 
 function FeatureSplitSection() {
   const appFeatures = [
-    "Automatic bank sync via Plaid",
-    "Real-time budget tracking",
-    "Transaction categorization",
-    "Spending trends and insights",
-    "Budget vs actual reporting",
-    "Mobile-friendly — works on any device",
-    "Bank-level encryption on all your data",
+    "Automatic bank sync via Plaid — checking, savings, cards, loans",
+    "AI-categorized transactions you can correct in one tap",
+    "12-week cash-flow forecast with bill calendar",
+    "Sinking funds, debt payoff, and shared family goals",
+    "Annual interest tracker — see what your debt actually costs",
+    "Year-end tax category map for deductible spending",
+    "Read-only household share link (partner or teen view)",
+    "Weekly Budget Health Score with AI-generated narrative",
+    "Recurring subscription audit + anomaly alerts",
+    "Bank-level encryption — keys never leave Cloudflare",
   ];
   const coachFeatures = [
     "Connect your coach with a single code",
     "Coach gets read-only access — they can never change anything",
     "Every session starts with your real data, not estimates",
     "See exactly what your coach can and cannot see",
+    "Encrypted session notes — coach-private by design",
     "Remove access instantly, any time",
     "Works with any Make It Compound certified coach",
   ];
@@ -556,6 +560,16 @@ function FaqSection() {
       question: "How is Compound different from YNAB or Monarch?",
       answer:
         "YNAB and Monarch are great tools for people who already know what to do with their money. Compound is built for families who want both the tool and the guidance — a budget tracker and a coach in one place. No other budgeting app has a built-in coaching connection.",
+    },
+    {
+      question: "Can my partner or kids see the budget too?",
+      answer:
+        "Yes. You can invite a partner into a shared household so both of you see the same data in real time, and you can generate a read-only share link with a kid-friendly \"teen view\" — perfect for showing your teenager how household money works without giving them transaction-level access.",
+    },
+    {
+      question: "How does Compound stop double-counting credit card payments?",
+      answer:
+        "When you pay a credit card from checking, Compound recognizes the transfer and excludes it from your spending totals — the original purchases on the card were already categorized when they posted. Only the interest portion shows up on a dedicated Interest tracker so you can see exactly what debt is costing you each year.",
     },
   ];
 

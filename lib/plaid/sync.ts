@@ -21,6 +21,8 @@ import {
 } from "@/lib/plaid";
 import { decryptPlaidAccessToken } from "@/lib/encryption";
 import { categorizePlaidTransactions } from "@/lib/ai/categorize";
+import { ensureSystemCategories } from "@/lib/categories/system";
+import { detectSystemCategory, buildAccountTypeLookup } from "@/lib/categories/detect";
 import { upsertTransactionEmbedding, deleteTransactionEmbeddings } from "@/lib/ai/embeddings";
 import type { SyncStats } from "@/schemas/domain/queue";
 
@@ -144,12 +146,13 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   const ph = plaidAccountIds.map(() => "?").join(",");
   const accountsRes = await env.DB_CORE
     .prepare(
-      `SELECT id, plaid_account_id FROM accounts
+      `SELECT id, plaid_account_id, type FROM accounts
        WHERE user_id = ? AND plaid_account_id IN (${ph})`,
     )
     .bind(userId, ...plaidAccountIds)
-    .all<{ id: string; plaid_account_id: string }>();
-  const accountMap = new Map((accountsRes.results ?? []).map((a) => [a.plaid_account_id, a.id]));
+    .all<{ id: string; plaid_account_id: string; type: string }>();
+  const accountMap     = new Map((accountsRes.results ?? []).map((a) => [a.plaid_account_id, a.id]));
+  const accountTypeMap = buildAccountTypeLookup(accountsRes.results ?? []);
 
   const usable = txs.filter((t) => accountMap.has(t.account_id));
   if (usable.length === 0) return 0;
@@ -161,6 +164,32 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     .all<{ id: string; name: string }>();
   const categoryIdByName = new Map((catRows ?? []).map((c) => [c.name, c.id]));
   const validCategoryNames = Array.from(categoryIdByName.keys());
+
+  // ── System-category detection (interest charges + intra-account transfers) ─
+  // Runs FIRST so AI never overrides an interest charge with a generic
+  // "Bank Fees" label, and so credit-card-payment transfers don't burn an
+  // AI call only to be excluded from spending later.
+  const systemIds = await ensureSystemCategories(userId, env);
+  const systemHits = new Map<string, string>(); // plaid_tx_id → category_id
+  const afterSystem: typeof usable = [];
+  for (const t of usable) {
+    const matchedCategoryId = detectSystemCategory(
+      {
+        plaid_transaction_id: t.transaction_id,
+        account_id:           t.account_id,
+        merchant_name:        t.merchant_name ?? t.name,
+        raw_name:             t.name,
+        plaid_pfc_primary:    t.personal_finance_category?.primary ?? null,
+      },
+      accountTypeMap.get(t.account_id),
+      systemIds,
+    );
+    if (matchedCategoryId) {
+      systemHits.set(t.transaction_id, matchedCategoryId);
+    } else {
+      afterSystem.push(t);
+    }
+  }
 
   // ── Rule-based pre-categorization ──────────────────────────────────────────
   // User category_rules are a fast Map lookup that short-circuits the AI call.
@@ -193,7 +222,7 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   interface Categorization { category: string | null; merchantName: string; confidence: "high" | "medium" | "low" }
   const ruleHits = new Map<string, Categorization>();
   const needsAI:  typeof usable = [];
-  for (const t of usable) {
+  for (const t of afterSystem) {
     const merchant = t.merchant_name ?? t.name;
     const hit = matchRule(merchant);
     if (hit) {
@@ -284,7 +313,9 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   await env.DB_LEDGER.batch(
     dedupedUsable.map((t, i) => {
       const cat = categorized.get(t.transaction_id);
-      const categoryId = cat?.category ? (categoryIdByName.get(cat.category) ?? null) : null;
+      const systemCategoryId = systemHits.get(t.transaction_id) ?? null;
+      const categoryId = systemCategoryId
+        ?? (cat?.category ? (categoryIdByName.get(cat.category) ?? null) : null);
       return env.DB_LEDGER
         .prepare(
           `INSERT INTO transactions

@@ -1,0 +1,88 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import PageHero from "@/components/layout/PageHero";
+import RentVsBuyCalculator from "@/components/calculators/RentVsBuyCalculator";
+
+export const metadata: Metadata = {
+  title: "Rent vs. Buy Calculator — The Honest Version",
+  description:
+    "Most online rent-vs-buy calculators lie by leaving out maintenance, opportunity cost, and selling costs. This one doesn't. Run your numbers in 60 seconds.",
+  openGraph: {
+    title: "Rent vs. Buy — The Honest Calculator | Make It Compound",
+    description:
+      "Compare 30 years of renting vs. buying with property tax, maintenance, closing costs, appreciation, and the opportunity cost of your down payment all in.",
+  },
+};
+
+export default function RentVsBuyPage() {
+  return (
+    <>
+      <PageHero
+        eyebrow="Free Tool"
+        headline="Rent vs. Buy — The Honest Version"
+        subtitle="Most online calculators lie by leaving out maintenance, closing costs, and what your down payment could have earned invested. This one accounts for all of it."
+      />
+
+      <section className="bg-brand-cream py-16 lg:py-24">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+          <RentVsBuyCalculator />
+        </div>
+      </section>
+
+      {/* ── Why most calculators lie ── */}
+      <section className="bg-white py-16 lg:py-20">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
+          <h2 className="text-2xl lg:text-3xl font-bold text-brand-black mb-6">
+            Why the answer matters more than the headline
+          </h2>
+          <p className="text-slate-600 leading-relaxed mb-4">
+            &ldquo;Buying always wins over renting&rdquo; is a half-truth that has cost middle-income
+            families a lot of money. The honest math depends on five inputs most calculators
+            quietly omit:
+          </p>
+          <ul className="list-disc list-inside space-y-2 text-slate-600 leading-relaxed mb-6">
+            <li><strong>Maintenance & repairs.</strong> Roofs, water heaters, HVAC. Plan for 1% of home value per year.</li>
+            <li><strong>Closing costs.</strong> 3% in, 6% out. That&apos;s a 9% round-trip toll.</li>
+            <li><strong>Opportunity cost of the down payment.</strong> $45K parked in equity isn&apos;t earning 7% in an index fund.</li>
+            <li><strong>Property tax & insurance.</strong> Half of every monthly payment in some states.</li>
+            <li><strong>Time horizon.</strong> If you sell before year 5–7, transaction costs usually swamp appreciation.</li>
+          </ul>
+          <p className="text-slate-600 leading-relaxed">
+            Run your real numbers above. Then compare the &ldquo;net cost&rdquo; lines —
+            whichever ends lower is the option that built more wealth for the same monthly spend.
+          </p>
+        </div>
+      </section>
+
+      {/* ── CTA ── */}
+      <section className="bg-brand-green py-16 lg:py-20">
+        <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+          <p className="text-brand-gold font-semibold text-sm uppercase tracking-wider mb-3">
+            Bigger than a calculator
+          </p>
+          <h2 className="text-3xl lg:text-4xl font-bold text-white leading-tight mb-4">
+            See your full financial picture in Compound
+          </h2>
+          <p className="text-white/75 text-lg leading-relaxed mb-8">
+            Track every dollar, see how much you&apos;re paying in interest each year, and project
+            your cash flow 12 weeks out. Free for 14 days, no credit card.
+          </p>
+          <div className="flex flex-col sm:flex-row gap-4 justify-center">
+            <Link
+              href="/signup"
+              className="inline-flex items-center justify-center bg-brand-gold text-brand-black font-bold px-8 py-4 rounded-2xl hover:bg-amber-400 transition-colors text-sm"
+            >
+              Start Free Trial
+            </Link>
+            <Link
+              href="/resources"
+              className="inline-flex items-center justify-center border-2 border-white text-white font-semibold px-8 py-4 rounded-2xl hover:bg-white hover:text-brand-green transition-colors text-sm"
+            >
+              More Free Tools
+            </Link>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}

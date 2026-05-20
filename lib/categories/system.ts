@@ -1,0 +1,98 @@
+/**
+ * System categories — auto-created per user, used by sync-time detectors
+ * to bucket transfers and interest charges cleanly.
+ *
+ *   • "Credit card payment" (kind = 'transfer') — outflow from depository
+ *     to a credit card the user owns. Excluded from spending totals so the
+ *     original card purchases (already categorized) aren't double-counted.
+ *   • "Interest paid"      (kind = 'interest') — bank-issued interest /
+ *     finance charge line items. Surfaced on /app/interest as the "you
+ *     paid $X this year" rollup; still counts toward spending because it
+ *     IS money out of the household.
+ *
+ * Idempotent: safe to call on every sync. Returns the resolved category IDs
+ * so the detector can stamp `transactions.category_id` directly.
+ */
+
+import type { CompoundEnv } from "@/lib/db/env";
+
+export const SYSTEM_CATEGORY_NAMES = {
+  ccPayment:   "Credit card payment",
+  interest:    "Interest paid",
+} as const;
+
+export interface SystemCategoryIds {
+  ccPaymentId: string;
+  interestId:  string;
+}
+
+async function findOrCreate(
+  userId: string,
+  name:   string,
+  kind:   "transfer" | "interest",
+  icon:   string,
+  color:  string,
+  env:    CompoundEnv,
+): Promise<string> {
+  const existing = await env.DB_CORE
+    .prepare("SELECT id FROM categories WHERE user_id = ? AND name = ? LIMIT 1")
+    .bind(userId, name)
+    .first<{ id: string }>();
+  if (existing) {
+    // Backfill `kind` if a pre-migration row exists under the same name.
+    await env.DB_CORE
+      .prepare("UPDATE categories SET kind = ? WHERE id = ? AND kind != ?")
+      .bind(kind, existing.id, kind)
+      .run();
+    return existing.id;
+  }
+  const id = crypto.randomUUID();
+  await env.DB_CORE
+    .prepare(
+      `INSERT INTO categories (id, user_id, name, icon, color, kind, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?, 999)`,
+    )
+    .bind(id, userId, name, icon, color, kind)
+    .run();
+  return id;
+}
+
+/**
+ * IDs of categories that should be excluded from spending aggregations
+ * (today: anything kind = 'transfer'). Cached per-request only — call it
+ * once at the top of an aggregation path.
+ */
+export async function getTransferCategoryIds(
+  userId: string,
+  env:    CompoundEnv,
+): Promise<string[]> {
+  const { results } = await env.DB_CORE
+    .prepare("SELECT id FROM categories WHERE user_id = ? AND kind = 'transfer'")
+    .bind(userId)
+    .all<{ id: string }>();
+  return (results ?? []).map((r) => r.id);
+}
+
+/**
+ * Build a `AND category_id NOT IN (...)` snippet plus matching bind values
+ * for a transactions query. Returns empty strings + array when there are no
+ * transfer categories so the caller's prepared statement is still valid.
+ */
+export function transferExclusionClause(
+  ids: string[],
+): { sql: string; binds: string[] } {
+  if (ids.length === 0) return { sql: "", binds: [] };
+  const ph = ids.map(() => "?").join(",");
+  return { sql: ` AND (category_id IS NULL OR category_id NOT IN (${ph}))`, binds: ids };
+}
+
+export async function ensureSystemCategories(
+  userId: string,
+  env:    CompoundEnv,
+): Promise<SystemCategoryIds> {
+  const [ccPaymentId, interestId] = await Promise.all([
+    findOrCreate(userId, SYSTEM_CATEGORY_NAMES.ccPayment, "transfer", "💳", "#94A3B8", env),
+    findOrCreate(userId, SYSTEM_CATEGORY_NAMES.interest,  "interest", "📈", "#F43F5E", env),
+  ]);
+  return { ccPaymentId, interestId };
+}

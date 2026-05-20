@@ -102,15 +102,19 @@ export async function computeRecurring(
   });
   const earliestStart = priorMonths[priorMonths.length - 1]!.start;
 
+  const { getTransferCategoryIds, transferExclusionClause } = await import("@/lib/categories/system");
+  const transferIds = await getTransferCategoryIds(userId, env);
+  const excl = transferExclusionClause(transferIds);
+
   const { results: txns } = await env.DB_LEDGER
     .prepare(
       // LIMIT defends against a runaway scan for power users.
       `SELECT date, name, merchant_name, amount_cents, category_id
        FROM transactions
-       WHERE user_id = ? AND date >= ? AND amount_cents > 0
+       WHERE user_id = ? AND date >= ? AND amount_cents > 0${excl.sql}
        ORDER BY date DESC LIMIT 1500`,
     )
-    .bind(userId, earliestStart)
+    .bind(userId, earliestStart, ...excl.binds)
     .all<{
       date: string;
       name: string;
@@ -226,14 +230,18 @@ export async function computeAllRecurring(
   });
   const earliestStart = priorMonths[priorMonths.length - 1]!.start;
 
+  const { getTransferCategoryIds: getTransferIds2, transferExclusionClause: excl2 } = await import("@/lib/categories/system");
+  const transferIds2 = await getTransferIds2(userId, env);
+  const ex2 = excl2(transferIds2);
+
   const { results: txns } = await env.DB_LEDGER
     .prepare(
       `SELECT date, name, merchant_name, amount_cents, category_id
        FROM transactions
-       WHERE user_id = ? AND date >= ? AND amount_cents > 0
+       WHERE user_id = ? AND date >= ? AND amount_cents > 0${ex2.sql}
        ORDER BY date DESC LIMIT 2000`,
     )
-    .bind(userId, earliestStart)
+    .bind(userId, earliestStart, ...ex2.binds)
     .all<{
       date: string;
       name: string;
