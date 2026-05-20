@@ -463,67 +463,83 @@ export default async function AppDashboard() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* ── Top categories ── */}
-        {topCats.length > 0 && (
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-5">
-            <div className="flex items-center justify-between mb-5">
-              <p className="font-semibold text-brand-black dark:text-white">Top spending · {monthLabel}</p>
-              <Link href="/app/transactions" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
-                All transactions →
-              </Link>
-            </div>
-            <div className="space-y-3">
-              {topCats.map((cat) => {
-                const barPct = Math.round((cat.total / topCats[0]!.total) * 100);
-                return (
-                  <div key={cat.name}>
-                    <div className="flex items-center justify-between mb-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-base w-6 text-center">{cat.icon}</span>
-                        <span className="text-sm text-slate-700 dark:text-slate-300">{cat.name}</span>
+      {/* ── Top spending + Goals ──
+          Two-column on lg+. If only one side has data the other side renders
+          a contextual fallback (or the row collapses entirely) so the grid
+          never leaves a yawning empty column next to a populated card. */}
+      {(topCats.length > 0 || displayGoals.length > 0) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {topCats.length > 0 ? (
+            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-5">
+              <div className="flex items-center justify-between mb-5">
+                <p className="font-semibold text-brand-black dark:text-white">Top spending · {monthLabel}</p>
+                <Link href="/app/transactions" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
+                  All transactions →
+                </Link>
+              </div>
+              <div className="space-y-3">
+                {topCats.map((cat) => {
+                  const barPct = Math.round((cat.total / topCats[0]!.total) * 100);
+                  return (
+                    <div key={cat.name}>
+                      <div className="flex items-center justify-between mb-1">
+                        <div className="flex items-center gap-2">
+                          <span className="text-base w-6 text-center">{cat.icon}</span>
+                          <span className="text-sm text-slate-700 dark:text-slate-300">{cat.name}</span>
+                        </div>
+                        <span className="text-sm font-semibold text-brand-black dark:text-white">{fmt(cat.total)}</span>
                       </div>
-                      <span className="text-sm font-semibold text-brand-black dark:text-white">{fmt(cat.total)}</span>
+                      <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-1.5">
+                        <div className="h-1.5 rounded-full" style={{ width: `${barPct}%`, backgroundColor: cat.color }} />
+                      </div>
                     </div>
-                    <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-1.5">
-                      <div className="h-1.5 rounded-full" style={{ width: `${barPct}%`, backgroundColor: cat.color }} />
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        )}
+          ) : (
+            // Only goals — show a quick-glance "month at a glance" card opposite.
+            <MonthAtGlanceCard
+              monthLabel={monthLabel}
+              totalSpent={totalSpent}
+              totalIncome={totalIncome}
+              daysElapsed={daysElapsed}
+              daysInMonth={daysInMonth}
+              projectedMonthEnd={projectedMonthEnd}
+            />
+          )}
 
-        {/* ── Goals ── */}
-        {displayGoals.length > 0 && (
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-5">
-            <div className="flex items-center justify-between mb-5">
-              <p className="font-semibold text-brand-black dark:text-white">Active goals</p>
-              <Link href="/app/goals" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
-                View all →
-              </Link>
-            </div>
-            <div className="space-y-5">
-              {displayGoals.map((g) => {
-                const p = Math.min(Math.round((g.current_amount_cents / g.target_amount_cents) * 100), 100);
-                return (
-                  <div key={g.name}>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <p className="text-sm font-medium text-brand-black dark:text-white">{g.name}</p>
-                      <p className="text-sm font-bold text-brand-green">{p}%</p>
+          {displayGoals.length > 0 ? (
+            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-5">
+              <div className="flex items-center justify-between mb-5">
+                <p className="font-semibold text-brand-black dark:text-white">Active goals</p>
+                <Link href="/app/goals" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
+                  View all →
+                </Link>
+              </div>
+              <div className="space-y-5">
+                {displayGoals.map((g) => {
+                  const p = Math.min(Math.round((g.current_amount_cents / g.target_amount_cents) * 100), 100);
+                  return (
+                    <div key={g.name}>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <p className="text-sm font-medium text-brand-black dark:text-white">{g.name}</p>
+                        <p className="text-sm font-bold text-brand-green">{p}%</p>
+                      </div>
+                      <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2">
+                        <div className="h-2 rounded-full bg-brand-green" style={{ width: `${p}%` }} />
+                      </div>
+                      <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">{fmt(g.current_amount_cents)} of {fmt(g.target_amount_cents)}</p>
                     </div>
-                    <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2">
-                      <div className="h-2 rounded-full bg-brand-green" style={{ width: `${p}%` }} />
-                    </div>
-                    <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">{fmt(g.current_amount_cents)} of {fmt(g.target_amount_cents)}</p>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          ) : (
+            <StartAGoalCard topCats={topCats} totalSpent={totalSpent} />
+          )}
+        </div>
+      )}
 
       {/* ── Financial health score ── */}
       <FinancialHealthScore
@@ -610,6 +626,115 @@ export default async function AppDashboard() {
           balances change, or a plaid_item flips status. Debounced so a
           bulk webhook arrival only triggers one router.refresh(). */}
       <RealtimeMount tables={["transactions", "accounts", "plaid_items"]} />
+    </div>
+  );
+}
+
+/**
+ * Right-slot fallback shown when the user has no active goals yet. Picks
+ * the biggest spending category so the "redirect $X/mo into savings" prompt
+ * is grounded in the user's actual numbers — not a generic CTA.
+ */
+function StartAGoalCard({
+  topCats,
+  totalSpent,
+}: {
+  topCats: { name: string; icon: string; color: string; total: number }[];
+  totalSpent: number;
+}) {
+  const top = topCats[0];
+  // Realistic monthly redirect: 10% of the biggest category, rounded to $5.
+  const suggestedMonthly = top ? Math.max(25, Math.round((top.total * 0.10) / 500) * 5) : 50;
+  const oneYear = suggestedMonthly * 12;
+
+  return (
+    <div className="bg-gradient-to-br from-brand-green to-emerald-800 dark:from-emerald-900 dark:to-emerald-950 rounded-2xl px-6 py-5 text-white flex flex-col">
+      <div className="flex items-center justify-between mb-4">
+        <p className="font-semibold text-white">Start a savings goal</p>
+        <Link href="/app/goals" className="text-xs text-brand-gold font-semibold hover:text-amber-300 transition-colors">
+          Set one up →
+        </Link>
+      </div>
+
+      {top && totalSpent > 0 ? (
+        <p className="text-sm text-white/80 leading-relaxed mb-4">
+          Your top spending category is <span className="font-semibold text-white">{top.icon} {top.name}</span>.
+          Trimming it by ~10% and routing the difference to a sinking fund would build{" "}
+          <span className="font-semibold text-brand-gold">{fmt(oneYear)}</span> in a year.
+        </p>
+      ) : (
+        <p className="text-sm text-white/80 leading-relaxed mb-4">
+          Pick a target — emergency fund, vacation, car repair, whatever&apos;s next — and Compound
+          will track every dollar that moves toward it.
+        </p>
+      )}
+
+      <div className="grid grid-cols-3 gap-2 mb-4 text-center text-xs">
+        <GoalChip emoji="🛟" label="Emergency fund" amount="$1,000" />
+        <GoalChip emoji="🚗" label="Car repair"     amount="$2,000" />
+        <GoalChip emoji="✈️" label="Family trip"     amount="$3,500" />
+      </div>
+
+      <p className="text-[11px] text-white/50 mt-auto">
+        Sinking funds beat surprise bills every time.
+      </p>
+    </div>
+  );
+}
+
+function GoalChip({ emoji, label, amount }: { emoji: string; label: string; amount: string }) {
+  return (
+    <div className="bg-white/10 hover:bg-white/15 rounded-xl px-2 py-2.5 transition-colors">
+      <p className="text-base leading-none mb-1">{emoji}</p>
+      <p className="text-[10px] text-white/70 leading-tight">{label}</p>
+      <p className="text-xs font-semibold text-brand-gold mt-0.5">{amount}</p>
+    </div>
+  );
+}
+
+/**
+ * Left-slot fallback for the rare case where the user has goals but no
+ * spending yet this month (e.g. brand-new account synced mid-month).
+ * Surfaces the basic month dial so the row isn't asymmetric.
+ */
+function MonthAtGlanceCard({
+  monthLabel,
+  totalSpent,
+  totalIncome,
+  daysElapsed,
+  daysInMonth,
+  projectedMonthEnd,
+}: {
+  monthLabel: string;
+  totalSpent: number;
+  totalIncome: number;
+  daysElapsed: number;
+  daysInMonth: number;
+  projectedMonthEnd: number;
+}) {
+  const daysLeft = Math.max(0, daysInMonth - daysElapsed);
+  const net = totalIncome - totalSpent;
+  return (
+    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-5">
+      <p className="font-semibold text-brand-black dark:text-white mb-4">{monthLabel} at a glance</p>
+      <div className="grid grid-cols-2 gap-4 text-sm">
+        <div>
+          <p className="text-xs text-slate-400 dark:text-slate-500">Spent</p>
+          <p className="text-lg font-bold text-brand-black dark:text-white">{fmt(totalSpent)}</p>
+        </div>
+        <div>
+          <p className="text-xs text-slate-400 dark:text-slate-500">Net so far</p>
+          <p className={`text-lg font-bold ${net >= 0 ? "text-brand-green" : "text-rose-600"}`}>{fmt(net)}</p>
+        </div>
+        <div>
+          <p className="text-xs text-slate-400 dark:text-slate-500">Projected month-end</p>
+          <p className="text-lg font-bold text-brand-black dark:text-white">{fmt(projectedMonthEnd)}</p>
+        </div>
+        <div>
+          <p className="text-xs text-slate-400 dark:text-slate-500">Days left</p>
+          <p className="text-lg font-bold text-brand-black dark:text-white">{daysLeft}</p>
+        </div>
+      </div>
     </div>
   );
 }
