@@ -47,10 +47,22 @@ const D1_LIMIT_BYTES = 10 * 1024 * 1024 * 1024;
 const VECTORIZE_WARN = 4_500_000;
 const AUDIT_RETENTION_DAYS = 90;
 
+// Transactions older than this are moved from compound-ledger to R2 cold
+// storage. 24 months keeps year-over-year comparisons working on raw data
+// in D1; older months are still queryable via the export endpoint, which
+// falls back to R2 transparently.
+const TRANSACTION_HOT_WINDOW_MONTHS = 24;
+
+// Bound on per-run work — the daily cron processes at most this many
+// (user, month) groups per invocation so a backlog drains gradually
+// without blowing the worker CPU budget.
+const TRANSACTION_ARCHIVE_MAX_GROUPS = 200;
+
 export async function runDailyCron(env: DailyCronEnv): Promise<void> {
   await Promise.allSettled([
     checkD1Sizes(env),
     archiveOldAuditLogs(env),
+    archiveOldTransactions(env),
     checkVectorizeQuota(env),
     cleanupNotifications(env),
   ]);
@@ -240,6 +252,202 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
 
     if (results.length < 1000) break;
   }
+}
+
+// ── Transaction archive (>24 months → R2 + monthly summary) ────────────────
+//
+// Goal: keep compound-ledger bounded as users accumulate years of data.
+// Plaid alone returns 24 months on first link, so the hot window matches
+// the natural query pattern: YoY comparisons, tax-year exports, and the
+// monthly report all fit inside it. Anything older is moved to R2 as
+// NDJSON; aggregates are preserved in transaction_monthly_summary so
+// long-range analytics still work without reading R2.
+//
+// Algorithm (per cron run):
+//   1. Compute cutoff = first-of-month, 24 months ago
+//   2. Pull up to MAX_GROUPS (user_id, month) tuples that have rows
+//      older than the cutoff
+//   3. For each group:
+//        - Fetch the raw rows
+//        - Compute (and INSERT OR REPLACE) the per-category summary
+//        - Stream NDJSON to R2 at archives/transactions/<userId>/<month>.ndjson
+//        - DELETE the raw rows (FTS5 triggers cascade automatically)
+//
+// Idempotency: R2 key is deterministic (overwrites are fine; a partial
+// run will be picked up on the next cron tick). Summary upsert uses
+// INSERT OR REPLACE keyed on (user_id, month, category_key). The DELETE
+// runs against an explicit list of ids so it can't race a concurrent
+// sync that just landed new rows for an old date.
+
+function archiveCutoffMonth(now: Date = new Date()): string {
+  // first day of the month TRANSACTION_HOT_WINDOW_MONTHS months ago
+  const y = now.getUTCFullYear();
+  const m = now.getUTCMonth() - TRANSACTION_HOT_WINDOW_MONTHS;
+  const d = new Date(Date.UTC(y, m, 1));
+  return d.toISOString().slice(0, 10); // YYYY-MM-01
+}
+
+interface ArchiveGroup {
+  user_id: string;
+  month:   string; // YYYY-MM
+}
+
+interface RawTxn {
+  id:                string;
+  user_id:           string;
+  account_id:        string;
+  category_id:       string | null;
+  date:              string;
+  amount_cents:      number;
+  merchant_name:     string | null;
+  category:          string | null;
+  name:              string;
+  pending:           number;
+  notes:             string | null;
+  plaid_transaction_id: string | null;
+  is_manual:         number;
+  created_at:        string;
+}
+
+async function archiveOldTransactions(env: DailyCronEnv): Promise<void> {
+  const cutoffDate = archiveCutoffMonth(); // YYYY-MM-01
+
+  let groupsProcessed = 0;
+  let rowsArchived    = 0;
+
+  try {
+    // Find candidate (user_id, month) groups. Outer LIMIT bounds work;
+    // the user_id-leading index makes this cheap even at scale.
+    const { results: groups } = await env.DB_LEDGER
+      .prepare(
+        `SELECT user_id, substr(date, 1, 7) AS month
+         FROM transactions
+         WHERE date < ?
+         GROUP BY user_id, substr(date, 1, 7)
+         ORDER BY month ASC
+         LIMIT ?`,
+      )
+      .bind(cutoffDate, TRANSACTION_ARCHIVE_MAX_GROUPS)
+      .all<ArchiveGroup>();
+
+    if (!groups || groups.length === 0) return;
+
+    for (const g of groups) {
+      try {
+        const archived = await archiveOneUserMonth(env, g.user_id, g.month);
+        rowsArchived += archived;
+        groupsProcessed++;
+      } catch (err) {
+        // Log + skip this group — a partial failure shouldn't poison the
+        // whole batch. The group will be retried on the next cron run.
+        console.error(
+          `[daily-cron] archive ${g.user_id}/${g.month} failed:`,
+          err instanceof Error ? err.message : err,
+        );
+      }
+    }
+
+    console.log(
+      "[daily-cron] transactions archive:",
+      `groups=${groupsProcessed}`,
+      `rows=${rowsArchived}`,
+      `cutoff=${cutoffDate}`,
+    );
+  } catch (err) {
+    console.error(
+      "[daily-cron] transactions archive failed:",
+      err instanceof Error ? err.message : err,
+    );
+  }
+}
+
+async function archiveOneUserMonth(
+  env: DailyCronEnv,
+  userId: string,
+  month: string,
+): Promise<number> {
+  const monthStart = `${month}-01`;
+  // First day of the following month — used as the upper exclusive bound
+  // so December rolls cleanly into January of the next year.
+  const [y, m] = month.split("-").map(Number) as [number, number];
+  const next = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
+
+  const { results: rows } = await env.DB_LEDGER
+    .prepare(
+      `SELECT id, user_id, account_id, category_id, date, amount_cents,
+              merchant_name, category, name, pending, notes,
+              plaid_transaction_id, is_manual, created_at
+       FROM transactions
+       WHERE user_id = ? AND date >= ? AND date < ?`,
+    )
+    .bind(userId, monthStart, next)
+    .all<RawTxn>();
+
+  if (!rows || rows.length === 0) return 0;
+
+  // 1. Write to R2 as NDJSON. Key is deterministic — re-running overwrites
+  //    cleanly, and a half-finished archive is recovered on the next tick.
+  const ndjson = rows.map((r) => JSON.stringify(r)).join("\n");
+  const key = `archives/transactions/${userId}/${month}.ndjson`;
+  await env.R2.put(key, ndjson, {
+    httpMetadata: { contentType: "application/x-ndjson" },
+    customMetadata: {
+      userId,
+      month,
+      rowCount: String(rows.length),
+      archivedAt: new Date().toISOString(),
+    },
+  });
+
+  // 2. Compute per-category summary. Plaid sign convention: positive =
+  //    outflow (spend), negative = inflow (income). income_cents is stored
+  //    as the positive magnitude so report code doesn't have to flip signs.
+  interface Bucket {
+    txn_count:   number;
+    total_cents: number;
+    spend_cents: number;
+    income_cents: number;
+  }
+  const buckets = new Map<string, Bucket>();
+  for (const r of rows) {
+    const key = r.category_id ?? "__uncat__";
+    const b = buckets.get(key) ?? { txn_count: 0, total_cents: 0, spend_cents: 0, income_cents: 0 };
+    b.txn_count   += 1;
+    b.total_cents += r.amount_cents;
+    if (r.amount_cents > 0) b.spend_cents  += r.amount_cents;
+    else                    b.income_cents += -r.amount_cents;
+    buckets.set(key, b);
+  }
+
+  // 3. Upsert summary rows. INSERT OR REPLACE because a re-run after
+  //    partial failure must converge on the same final state.
+  const summaryStmts = Array.from(buckets.entries()).map(([categoryKey, b]) =>
+    env.DB_LEDGER
+      .prepare(
+        `INSERT OR REPLACE INTO transaction_monthly_summary
+           (user_id, month, category_key, txn_count, total_cents, spend_cents, income_cents)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(userId, month, categoryKey, b.txn_count, b.total_cents, b.spend_cents, b.income_cents),
+  );
+  if (summaryStmts.length > 0) {
+    await env.DB_LEDGER.batch(summaryStmts);
+  }
+
+  // 4. Delete the raw rows. FTS5 triggers cascade the index automatically.
+  //    Chunk to keep each DELETE statement under D1's parameter limit (100).
+  const ids = rows.map((r) => r.id);
+  const CHUNK = 80;
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const chunk = ids.slice(i, i + CHUNK);
+    const placeholders = chunk.map(() => "?").join(",");
+    await env.DB_LEDGER
+      .prepare(`DELETE FROM transactions WHERE id IN (${placeholders})`)
+      .bind(...chunk)
+      .run();
+  }
+
+  return rows.length;
 }
 
 // ── Vectorize quota ─────────────────────────────────────────────────────────

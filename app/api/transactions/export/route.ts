@@ -5,6 +5,51 @@ import { detectReadRateBurst } from "@/lib/anomaly";
 import { NextRequest, NextResponse } from "next/server";
 import { validateQuery } from "@/lib/validate";
 import { transactionExportQuerySchema } from "@/schemas/api";
+import type { R2Bucket } from "@cloudflare/workers-types";
+
+// Months at or before this cutoff have been moved to R2 by the nightly
+// archive job. Keep in sync with TRANSACTION_HOT_WINDOW_MONTHS in
+// src/workers/cron/daily.ts.
+const HOT_WINDOW_MONTHS = 24;
+
+function isArchivedMonth(month: string): boolean {
+  const now = new Date();
+  const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - HOT_WINDOW_MONTHS, 1))
+    .toISOString().slice(0, 7);
+  return month <= cutoff;
+}
+
+interface ArchivedRow {
+  id:             string;
+  date:           string;
+  name:           string;
+  merchant_name:  string | null;
+  amount_cents:   number;
+  pending:        number;
+  notes:          string | null;
+  category_id:    string | null;
+  account_id:     string;
+}
+
+async function loadFromArchive(r2: R2Bucket, userId: string, month: string): Promise<ArchivedRow[]> {
+  const key = `archives/transactions/${userId}/${month}.ndjson`;
+  const obj = await r2.get(key);
+  if (!obj) return [];
+  const text = await obj.text();
+  const out: ArchivedRow[] = [];
+  for (const line of text.split("\n")) {
+    if (!line) continue;
+    try {
+      const r = JSON.parse(line) as ArchivedRow;
+      out.push(r);
+    } catch {
+      // skip malformed line — don't fail the whole export
+    }
+  }
+  // Match the D1 order: newest first
+  out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  return out;
+}
 
 export async function GET(req: NextRequest) {
   const supabase = await createClient();
@@ -47,6 +92,14 @@ export async function GET(req: NextRequest) {
       .bind(user.id, monthStart, monthEnd)
       .all<RawTxn>();
     txns = res.results ?? [];
+
+    // Fall back to R2 cold storage when D1 has no rows AND the requested
+    // month is older than the 24-month hot window. Reading from R2 costs
+    // one GET per export (cheap) and only fires for genuinely-archived
+    // months — so an empty-but-recent month still returns immediately.
+    if (txns.length === 0 && isArchivedMonth(month)) {
+      txns = await loadFromArchive(env.R2, user.id, month);
+    }
   } catch {
     return NextResponse.json({ error: "Could not load transactions." }, { status: 500 });
   }

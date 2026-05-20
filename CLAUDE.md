@@ -614,6 +614,59 @@ keeps the wire quiet at scale.
 - Plaid access tokens deleted immediately on disconnection
 - Logs retained for 90 days then purged
 
+### Transaction Archive — D1 hot window + R2 cold storage
+
+Each D1 database is capped at **10 GB**. `compound-ledger` (transactions
+table) is the only one that grows unbounded with user activity, so it
+runs on a tiered storage model:
+
+| Tier | Where | Window | Used for |
+|---|---|---|---|
+| **Hot** | `compound-ledger.transactions` | last **24 months** | All UI queries — filters, search (FTS5), reports, analytics, exports |
+| **Permanent aggregates** | `compound-ledger.transaction_monthly_summary` | forever | Long-range analytics (>24mo) — `(user_id, month, category_key)` keyed |
+| **Cold** | R2 `compound-files` | >24 months | On-demand raw history — exports + audit |
+
+The nightly archive job (`archiveOldTransactions` in
+[src/workers/cron/daily.ts](src/workers/cron/daily.ts)) runs at 02:00 UTC
+inside `runDailyCron` and:
+
+1. Finds transactions where `date < first-of-month-24-months-ago`
+2. Groups by `(user_id, month)` — up to 200 groups per cron invocation
+3. For each group: streams NDJSON to
+   `r2://compound-files/archives/transactions/<userId>/<YYYY-MM>.ndjson`,
+   upserts the per-category row in `transaction_monthly_summary`, then
+   `DELETE`s the raw rows from D1. FTS5 triggers cascade automatically.
+4. Bounded per-run work so the worker CPU budget is never blown — a
+   first-time backlog drains over several cron ticks.
+
+**Reading archived data:** the export endpoint
+([app/api/transactions/export/route.ts](app/api/transactions/export/route.ts))
+queries D1 first. If D1 is empty AND the requested month is older than
+the hot window, it transparently falls back to the R2 archive. Add the
+same fallback to any other code path that needs raw history beyond 24
+months — `isArchivedMonth(month)` + `loadFromArchive(R2, userId, month)`
+is the pattern.
+
+**Reading long-range aggregates:** for "spending in 2022" trend charts,
+read from `transaction_monthly_summary` directly. The table is tiny
+(one row per user × month × category) so even unbounded growth stays
+well inside D1.
+
+### D1 size monitoring + 10 GB ceiling
+
+`checkD1Sizes` runs daily inside the same cron and writes to KV:
+
+| Threshold | Action |
+|---|---|
+| **8 GB** (warn) | `alert:db_size:<dbName>:<date>` set in KV — admin dashboard surfaces a banner |
+| **9.5 GB** (shard needed) | `alert:db_shard_needed:<dbName>` set in KV with no TTL — surfaces until cleared after sharding |
+
+At 9.5 GB the response is to shard `compound-ledger` by `user_id`-hash
+into multiple D1s and update `LedgerRouter` to route per-user. The
+archive job is intentionally aggressive (24-month cutoff) so we should
+never hit 9.5 GB before product-market fit; if we do, the shard work is
+a one-week project, not an emergency.
+
 ---
 
 ## TypeScript Guidelines

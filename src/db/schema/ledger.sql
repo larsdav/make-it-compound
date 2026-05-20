@@ -72,3 +72,30 @@ BEGIN
   INSERT INTO transactions_fts (name, merchant_name, user_id, transaction_id)
   VALUES (COALESCE(new.name,''), COALESCE(new.merchant_name,''), new.user_id, new.id);
 END;
+
+-- ── Permanent monthly aggregates (survive the 24-month archive) ──────────
+-- One row per (user, month, category). Populated by the nightly archive
+-- job at the moment raw transactions are moved to R2; the table itself is
+-- never deleted. Drives any analytics/report that needs to look further
+-- back than the 24-month hot window.
+--
+-- category_key is the category_id, or the literal '__uncat__' for rows
+-- with NULL category. SQLite PRIMARY KEY with NULL columns does not
+-- enforce uniqueness, so we use a sentinel string instead.
+--
+-- Amount sign convention follows Plaid: positive = outflow, negative = inflow.
+
+CREATE TABLE IF NOT EXISTS transaction_monthly_summary (
+  user_id      TEXT NOT NULL,
+  month        TEXT NOT NULL,  -- YYYY-MM
+  category_key TEXT NOT NULL,  -- category_id, or '__uncat__'
+  txn_count    INTEGER NOT NULL,
+  total_cents  INTEGER NOT NULL,  -- signed sum
+  spend_cents  INTEGER NOT NULL,  -- sum of positive (outflows)
+  income_cents INTEGER NOT NULL,  -- sum of negative magnitudes (inflows, stored as positive)
+  archived_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY (user_id, month, category_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_tms_user_month
+  ON transaction_monthly_summary(user_id, month DESC);
