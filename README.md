@@ -100,7 +100,8 @@ Every variable the app reads is validated by Zod at startup ([schemas/env.ts](sc
 | `PLAID_SECRET` | Per-environment secret (sandbox / development / production) |
 | `PLAID_ENV` | `sandbox`, `development`, or `production` |
 | `PLAID_WEBHOOK_SECRET` | Used to verify inbound Plaid webhooks |
-| `PLAID_COST_PER_ITEM` | USD per active Item per month — drives admin cost dashboard. Default `0.50` |
+| `PLAID_COST_PER_ACCOUNT` | USD per connected ACCOUNT per month — drives admin cost dashboard. Default `0.30` (Plaid 2026 model). Legacy `PLAID_COST_PER_ITEM` is still read as fallback. |
+| `PLAID_COST_REFRESH_PER_CALL` | USD per `/api/plaid/refresh-balance` call. Default `0.12` |
 
 ### Stripe — consumer
 

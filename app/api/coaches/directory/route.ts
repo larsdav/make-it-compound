@@ -9,11 +9,12 @@
  * The coach's email, full last name, and stripe IDs never leave the API.
  */
 
-import { NextResponse, type NextRequest } from "next/server";
+import { type NextRequest } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, forbidden } from "@/lib/api-error";
+import { jsonPrivate } from "@/lib/http-cache";
 
 const QuerySchema = z.object({
   specialty: z.string().trim().min(1).max(50).optional(),
@@ -111,5 +112,7 @@ export async function GET(req: NextRequest) {
     };
   });
 
-  return NextResponse.json({ coaches, nextCursor });
+  // Coach directory rarely changes within a session. 10min fresh + 1hr
+  // stale-while-revalidate lets the browser back-button feel instant.
+  return jsonPrivate({ coaches, nextCursor }, { maxAge: 600, staleWhileRevalidate: 3600 });
 }

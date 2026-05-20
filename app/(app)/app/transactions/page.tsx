@@ -64,15 +64,20 @@ export default async function TransactionsPage({
   if (dateTo)   { filters.push("date <= ?"); params.push(dateTo); }
   if (account)  { filters.push("account_id = ?"); params.push(account); }
   if (q) {
-    // Substring search, case-insensitive. We strip SQL LIKE wildcards from
-    // the user input rather than dealing with ESCAPE syntax — SQLite's
-    // ESCAPE clause takes exactly one char and dialect quirks across D1
-    // caused intermittent server errors. Worst case: a user searching for
-    // literal "%" gets matches for any string. Acceptable trade-off.
-    const safeQ = q.replace(/[%_]/g, "");
-    const like = `%${safeQ.toLowerCase()}%`;
-    filters.push("(LOWER(name) LIKE ? OR LOWER(IFNULL(merchant_name,'')) LIKE ?)");
-    params.push(like, like);
+    // FTS5 search against transactions_fts. Strip non-word chars (FTS5
+    // operator characters), split on whitespace, wrap each token in `*`
+    // for prefix matching so "starb" matches "Starbucks".
+    const tokens = q
+      .replace(/[^\w\s]/g, " ")
+      .split(/\s+/)
+      .filter((t) => t.length > 0)
+      .map((t) => `${t}*`);
+    if (tokens.length > 0) {
+      filters.push(
+        "id IN (SELECT transaction_id FROM transactions_fts WHERE transactions_fts MATCH ? AND user_id = ?)",
+      );
+      params.push(tokens.join(" "), userId);
+    }
   }
   const whereSql = filters.join(" AND ");
 

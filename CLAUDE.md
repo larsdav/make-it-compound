@@ -249,12 +249,26 @@ trace why a revocation happened from the audit log alone.
 `/admin` shows:
 
 - Active items count (rows with `plaid_items.status = 'active'`)
+- Active connected accounts (`accounts.plaid_item_id IS NOT NULL` for active items)
 - Needs-reauth count
-- Estimated monthly cost = `active_items × PLAID_COST_PER_ITEM`
+- Estimated monthly cost = `active_plaid_accounts × PLAID_COST_PER_ACCOUNT`
 - Cost per paying user = monthly cost ÷ count of `subscriptions.status = 'active'`
 
-`PLAID_COST_PER_ITEM` defaults to `0.50`. Override via env when the real
-contracted rate is known.
+**Plaid 2026 pricing (per Plaid dashboard) — units are per CONNECTED ACCOUNT, not per Item:**
+
+| Product | Rate | Enabled? |
+|---|---|---|
+| Transactions | $0.30 per connected account/month | ✅ |
+| Recurring Transactions | $0.15 per connected account/month | ❌ (in-app detection covers it for now) |
+| Transactions Refresh | $0.12 per successful call | ✅ (`/api/plaid/refresh-balance`, rate-limited 5/min/IP) |
+
+A typical Plaid Link brings 3-5 accounts per Item (checking + savings + CC
++ loans). At $0.30/account, a household with one Item averaging 4 accounts
+costs $1.20/month — about double the legacy $0.50/Item estimate. The
+admin cost dashboard reflects this.
+
+`PLAID_COST_PER_ACCOUNT` defaults to `0.30`. Legacy `PLAID_COST_PER_ITEM`
+env var is still read as a fallback so existing deploys don't break.
 
 ---
 
@@ -728,7 +742,8 @@ PLAID_CLIENT_ID=
 PLAID_SECRET=
 PLAID_ENV=                          # production (not sandbox)
 PLAID_WEBHOOK_SECRET=
-PLAID_COST_PER_ITEM=                # USD per active Item per month. Drives admin cost dashboard. Default 0.50 — update when real rate is known.
+PLAID_COST_PER_ACCOUNT=             # USD per active CONNECTED ACCOUNT per month (Plaid 2026 model). Default 0.30. Legacy PLAID_COST_PER_ITEM is still read as fallback.
+PLAID_COST_REFRESH_PER_CALL=        # USD per /api/plaid/refresh-balance call. Default 0.12.
 
 # Encryption
 ENCRYPTION_KEY=                     # AES-256 key — generate with: openssl rand -hex 32
@@ -905,22 +920,22 @@ Admin (`role='admin'` + `email = ADMIN_EMAIL`) bypasses ALL of the above
 
 ### Plaid cost impact of the coach model
 
-Each coach who onboards N clients adds **~N Plaid Items** to the platform's
-monthly Plaid bill — clients connect their own banks; coaches do not bring
-existing Plaid connections. At the default $0.50/Item rate:
+Each coach who onboards N clients adds Plaid Items (typically 3-5
+accounts per Item — checking + savings + CC + loans). At the 2026
+$0.30/account rate, with an average of 4 accounts per client:
 
-| Coaches × avg clients | New Plaid Items | New Plaid spend / mo |
+| Coaches × avg clients | New accounts | New Plaid spend / mo |
 |---|---|---|
-| 10 × 20  | 200  | $100 |
-| 50 × 25  | 1,250 | $625 |
-| 100 × 30 | 3,000 | $1,500 |
+| 10 × 20  | 800   | $240   |
+| 50 × 25  | 5,000 | $1,500 |
+| 100 × 30 | 12,000 | $3,600 |
 
 Coach revenue at the same scale (median Growth $99/mo): $990, $4,950, $9,900.
 The platform stays profitable on the coach model as long as each coach's
-contracted price exceeds `avg_clients × PLAID_COST_PER_ITEM`. At the
-default $0.50 rate, Growth's 30-client cap implies $15 of Plaid cost vs $99
-revenue — a comfortable ~85% gross margin. Re-check when the real Plaid
-contract rate is known by setting `PLAID_COST_PER_ITEM`.
+contracted price exceeds `avg_clients × avg_accounts × PLAID_COST_PER_ACCOUNT`.
+Growth's 30-client cap × 4 accounts × $0.30 = **$36 of Plaid cost vs $99
+revenue** — ~64% gross margin (down from the legacy 85% estimate because
+the unit changed). Re-check by setting `PLAID_COST_PER_ACCOUNT`.
 
 ### Database tables introduced (migration 0028)
 

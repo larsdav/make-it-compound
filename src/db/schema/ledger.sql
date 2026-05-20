@@ -41,3 +41,34 @@ CREATE INDEX IF NOT EXISTS idx_transactions_pending
 
 CREATE INDEX IF NOT EXISTS idx_transactions_plaid_id
   ON transactions(plaid_transaction_id) WHERE plaid_transaction_id IS NOT NULL;
+
+-- ── FTS5 full-text-search index ──────────────────────────────────────────
+-- D1 supports SQLite's FTS5 virtual-table type. transactions_fts holds the
+-- tokenized name + merchant_name for every row in transactions, kept in
+-- sync by the triggers below. /app/transactions search uses MATCH against
+-- this table — milliseconds regardless of corpus size, vs the LIKE scan
+-- it replaces.
+
+CREATE VIRTUAL TABLE IF NOT EXISTS transactions_fts USING fts5(
+  name,
+  merchant_name,
+  user_id        UNINDEXED,
+  transaction_id UNINDEXED,
+  tokenize = "unicode61 remove_diacritics 2"
+);
+
+CREATE TRIGGER IF NOT EXISTS transactions_fts_ai AFTER INSERT ON transactions
+BEGIN
+  INSERT INTO transactions_fts (name, merchant_name, user_id, transaction_id)
+  VALUES (COALESCE(new.name,''), COALESCE(new.merchant_name,''), new.user_id, new.id);
+END;
+CREATE TRIGGER IF NOT EXISTS transactions_fts_ad AFTER DELETE ON transactions
+BEGIN
+  DELETE FROM transactions_fts WHERE transaction_id = old.id;
+END;
+CREATE TRIGGER IF NOT EXISTS transactions_fts_au AFTER UPDATE ON transactions
+BEGIN
+  DELETE FROM transactions_fts WHERE transaction_id = old.id;
+  INSERT INTO transactions_fts (name, merchant_name, user_id, transaction_id)
+  VALUES (COALESCE(new.name,''), COALESCE(new.merchant_name,''), new.user_id, new.id);
+END;

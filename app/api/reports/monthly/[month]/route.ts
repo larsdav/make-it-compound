@@ -5,10 +5,11 @@
  * exists for that month — never confirm existence by leaking timing.
  */
 
-import { NextResponse, type NextRequest } from "next/server";
+import { type NextRequest } from "next/server";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, notFound } from "@/lib/api-error";
+import { jsonPrivate } from "@/lib/http-cache";
 import { monthlyReportSchema, reportKey } from "@/lib/reports/monthly";
 
 export async function GET(
@@ -30,5 +31,12 @@ export async function GET(
   const parsed = monthlyReportSchema.safeParse(json);
   if (!parsed.success) return notFound();
 
-  return NextResponse.json(parsed.data);
+  // Monthly reports are immutable once written. The current month gets a
+  // short cache (in case the cron re-renders), past months get 24h immutable.
+  const currentMonth = new Date().toISOString().slice(0, 7);
+  const isCurrent    = month === currentMonth;
+  return jsonPrivate(parsed.data, {
+    maxAge:               isCurrent ? 600   : 86400,
+    staleWhileRevalidate: isCurrent ? 3600  : 604800,
+  });
 }
