@@ -4,7 +4,9 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { updateProfile } from "@/app/(app)/actions";
-import { setOnboardingStep, completeOnboarding } from "./actions";
+import { setOnboardingStep, completeOnboarding, saveOnboardingAnswers } from "./actions";
+import type { BiggestStress, EmergencyFund } from "@/schemas/domain/lifecycle";
+import { STRESS_VALUES, EMERGENCY_FUND_VALUES } from "@/schemas/domain/lifecycle";
 import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/validation";
 import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 
@@ -43,6 +45,8 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
   const [monthlyIncome, setMonthlyIncome] = useState(
     profile?.monthly_income_cents ? String(profile.monthly_income_cents / 100) : ""
   );
+  const [biggestStress, setBiggestStress] = useState<BiggestStress | "">("");
+  const [emergencyFund, setEmergencyFund] = useState<EmergencyFund | "">("");
 
   /**
    * Move to a new step AND persist it server-side. The local optimistic
@@ -74,6 +78,18 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
     const result = await updateProfile({ full_name: fullName, household_size: householdSize, monthly_income: monthlyIncome });
     setSaving(false);
     if (result?.error) { setServerError(result.error); return; }
+
+    // Persist survey answers if the user filled them in. Fire-and-forget —
+    // a survey failure doesn't block progression through the wizard.
+    if (biggestStress && emergencyFund) {
+      const incomeVal = parseFloat(monthlyIncome);
+      void saveOnboardingAnswers({
+        monthlyTakeHome:     isFinite(incomeVal) ? Math.round(incomeVal * 100) : 0,
+        biggestStress,
+        emergencyFundStatus: emergencyFund,
+      });
+    }
+
     goToStep(2);
   }
 
@@ -226,6 +242,49 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
               </div>
               <p id="ob-income-hint" className="text-xs text-slate-400 mt-1">After taxes, optional</p>
               {fieldErrors.monthly_income && <p id="ob-income-err" className={errCls} role="alert">{fieldErrors.monthly_income}</p>}
+            </div>
+
+            <div>
+              <label htmlFor="ob-stress" className={labelCls}>What&apos;s your biggest money stress?</label>
+              <select
+                id="ob-stress"
+                value={biggestStress}
+                onChange={e => setBiggestStress(e.target.value as BiggestStress)}
+                className={inputCls}
+              >
+                <option value="">— choose one —</option>
+                <option value="not_enough_month">Running out of money before month-end</option>
+                <option value="credit_card_debt">Credit card or loan debt</option>
+                <option value="no_emergency_fund">No emergency fund</option>
+                <option value="partner_conflict">Money disagreements with my partner</option>
+                <option value="just_curious">Just here to explore</option>
+              </select>
+            </div>
+
+            <div>
+              <p className={labelCls} id="ob-efund-label">Emergency fund status</p>
+              <div role="radiogroup" aria-labelledby="ob-efund-label" className="space-y-2">
+                {([
+                  ["none",          "No emergency fund yet"],
+                  ["some",          "Less than 1 month of expenses"],
+                  ["one_to_three",  "1–3 months covered"],
+                  ["three_plus",    "3+ months (fully funded)"],
+                ] as [EmergencyFund, string][]).map(([val, label]) => (
+                  <label key={val} className="flex items-center gap-2.5 cursor-pointer group">
+                    <input
+                      type="radio"
+                      name="ob-efund"
+                      value={val}
+                      checked={emergencyFund === val}
+                      onChange={() => setEmergencyFund(val)}
+                      className="w-4 h-4 text-brand-green border-stone-300 focus:ring-brand-green"
+                    />
+                    <span className="text-sm text-slate-700 dark:text-slate-300 group-hover:text-brand-black dark:group-hover:text-white transition-colors">
+                      {label}
+                    </span>
+                  </label>
+                ))}
+              </div>
             </div>
 
             {serverError && (

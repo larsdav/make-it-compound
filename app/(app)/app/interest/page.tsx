@@ -55,22 +55,41 @@ export default async function InterestPage() {
        WHERE user_id = ? AND category_id = ? AND date >= ?
        GROUP BY ym ORDER BY ym ASC`,
     ).bind(user.id, interestId, trailingStart).all<{ ym: string; total: number }>(),
+    // account_id lives in DB_LEDGER but the account name/institution is in DB_CORE —
+    // D1 can't JOIN across databases, so fetch raw tx rows first, then enrich below.
     env.DB_LEDGER.prepare(
-      `SELECT t.date, t.merchant_name, t.name, t.amount_cents, a.name AS account_name, a.institution_name
-       FROM transactions t
-       LEFT JOIN accounts a ON a.id = t.account_id
-       WHERE t.user_id = ? AND t.category_id = ?
-       ORDER BY t.date DESC LIMIT 50`,
+      `SELECT date, merchant_name, name, amount_cents, account_id
+       FROM transactions
+       WHERE user_id = ? AND category_id = ?
+       ORDER BY date DESC LIMIT 50`,
     ).bind(user.id, interestId).all<{
-      date: string; merchant_name: string | null; name: string; amount_cents: number;
-      account_name: string | null; institution_name: string | null;
+      date: string; merchant_name: string | null; name: string;
+      amount_cents: number; account_id: string | null;
     }>(),
   ]);
 
   const ytdCents      = ytdRow?.total ?? 0;
   const lastYearCents = lastYearRow?.total ?? 0;
   const monthly       = monthlyRes.results ?? [];
-  const txns          = txnsRes.results ?? [];
+  const rawTxns       = txnsRes.results ?? [];
+
+  // Enrich with account names from DB_CORE (different D1 database — can't JOIN).
+  const accountIds = [...new Set(rawTxns.map(t => t.account_id).filter(Boolean))] as string[];
+  let accountMap: Map<string, { name: string; institution_name: string | null }> = new Map();
+  if (accountIds.length > 0) {
+    const placeholders = accountIds.map(() => "?").join(", ");
+    const { results: acctRows } = await env.DB_CORE
+      .prepare(`SELECT id, name, institution_name FROM accounts WHERE id IN (${placeholders}) AND user_id = ?`)
+      .bind(...accountIds, user.id)
+      .all<{ id: string; name: string; institution_name: string | null }>();
+    for (const a of acctRows ?? []) accountMap.set(a.id, { name: a.name, institution_name: a.institution_name });
+  }
+
+  const txns = rawTxns.map(t => ({
+    ...t,
+    account_name: t.account_id ? (accountMap.get(t.account_id)?.name ?? null) : null,
+    institution_name: t.account_id ? (accountMap.get(t.account_id)?.institution_name ?? null) : null,
+  }));
 
   const monthsElapsed = now.getUTCMonth() + 1;
   const projectedYearCents = monthsElapsed > 0 ? Math.round((ytdCents / monthsElapsed) * 12) : ytdCents;
