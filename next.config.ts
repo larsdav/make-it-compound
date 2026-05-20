@@ -22,6 +22,7 @@ const CSP_DIRECTIVES: Record<string, string[]> = {
     "https://cdn.plaid.com",
     "https://challenges.cloudflare.com",
     "https://static.cloudflare.com",
+    "https://static.cloudflareinsights.com",   // Cloudflare Web Analytics beacon
     "https://www.googletagmanager.com",
     "https://www.google-analytics.com",
   ],
@@ -49,6 +50,7 @@ const CSP_DIRECTIVES: Record<string, string[]> = {
     "https://gateway.ai.cloudflare.com",
     "https://make-it-compound-consumer.dlarsen-64a.workers.dev",
     "wss://make-it-compound-consumer.dlarsen-64a.workers.dev",
+    "https://cloudflareinsights.com",          // CF analytics fetch target
     "https://www.google-analytics.com",
   ],
   "frame-src": [

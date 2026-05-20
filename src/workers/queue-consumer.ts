@@ -34,7 +34,6 @@ import { runNudgeCron } from "./cron/nudge";
 import { runWinsCron } from "./cron/wins";
 import { runMonthlyReportCron } from "./cron/monthly-report";
 import { runTrialEmailSequence } from "./cron/trial-emails";
-import { runDrainSyncQueue } from "./cron/drain-sync-queue";
 import { jwtVerify } from "jose";
 
 export { NotificationHub } from "./notification-hub";
@@ -75,13 +74,30 @@ interface ConsumerEnv {
 
 // ── Message shapes ───────────────────────────────────────────────────────────
 
-interface PlaidQueueMessage {
-  webhookType: string;
-  webhookCode: string;
-  itemId: string;
-  webhookEventId?: string;
-  receivedAt: string;
-}
+type PlaidQueueMessage =
+  | {
+      kind: "webhook";
+      webhookType: string;
+      webhookCode: string;
+      itemId: string;
+      webhookEventId?: string;
+      receivedAt: string;
+    }
+  | {
+      kind: "initial_link";
+      itemId: string;
+      userId: string;
+      receivedAt: string;
+    }
+  // Legacy shape (no `kind` discriminant) — older /api/plaid/webhook
+  // payloads still in flight at cutover. Treated as kind="webhook".
+  | {
+      webhookType: string;
+      webhookCode: string;
+      itemId: string;
+      webhookEventId?: string;
+      receivedAt: string;
+    };
 
 interface StripeQueueMessage {
   eventId: string;
@@ -186,9 +202,6 @@ const consumerWorker = {
       case "0 9 * * *":
         ctx.waitUntil(runTrialEmailSequence(env));
         return;
-      case "*/2 * * * *":
-        ctx.waitUntil(runDrainSyncQueue(env));
-        return;
       default:
         console.warn(`[consumer/scheduled] unknown cron pattern: ${controller.cron}`);
     }
@@ -215,43 +228,75 @@ async function handlePlaidBatch(
 }
 
 async function processPlaidWebhook(msg: PlaidQueueMessage, env: ConsumerEnv): Promise<void> {
-  // Only TRANSACTIONS webhooks trigger a sync today.
-  if (msg.webhookType !== "TRANSACTIONS") return;
-  const interesting = ["SYNC_UPDATES_AVAILABLE", "INITIAL_UPDATE", "HISTORICAL_UPDATE", "DEFAULT_UPDATE"];
-  if (!interesting.includes(msg.webhookCode)) return;
+  // Discriminate. New shape: explicit `kind`. Legacy: assume webhook.
+  const kind = "kind" in msg ? msg.kind : "webhook";
 
-  // Look up the owning user from compound-core.
-  const item = await env.DB_CORE
-    .prepare("SELECT user_id FROM plaid_items WHERE item_id = ? LIMIT 1")
-    .bind(msg.itemId)
-    .first<{ user_id: string }>();
-  if (!item) {
-    await writeAudit(env, null, "plaid_item_not_found", { itemId: msg.itemId });
+  // ── initial_link: synthetic message from /api/plaid/exchange ─────────────
+  if (kind === "initial_link") {
+    const itemId = msg.itemId;
+    const item = await env.DB_CORE
+      .prepare("SELECT user_id FROM plaid_items WHERE item_id = ? LIMIT 1")
+      .bind(itemId)
+      .first<{ user_id: string }>();
+    if (!item) {
+      await writeAudit(env, null, "plaid_item_not_found", { itemId, kind });
+      return;
+    }
+    await runSyncForItem(itemId, item.user_id, env, kind);
     return;
   }
 
-  // Plaid sync logic lives in lib/plaid/sync — we can't import it here
-  // because it relies on getCloudflareContext which only resolves inside
-  // the main worker. The consumer instead enqueues a self-fetch against
-  // the main worker to do the work, OR we replicate the lib here.
-  //
-  // For now: write a queue-driven shadow audit row so the main worker's
-  // existing cron-style sync can pick it up via the D1 bridge table. This
-  // keeps Phase 5 a non-breaking strangler-pattern.
-  await env.DB_CORE
-    .prepare(
-      `INSERT INTO transactions_sync_queue
-         (id, plaid_item_id, user_id, trigger, webhook_event_id)
-       VALUES (?, ?, ?, 'webhook', ?)`,
-    )
-    .bind(crypto.randomUUID(), msg.itemId, item.user_id, msg.webhookEventId ?? null)
-    .run();
+  // ── webhook path ────────────────────────────────────────────────────────
+  // Only TRANSACTIONS-product webhooks trigger a sync today.
+  const w = msg as Exclude<PlaidQueueMessage, { kind: "initial_link" }>;
+  if (w.webhookType !== "TRANSACTIONS") return;
+  const interesting = ["SYNC_UPDATES_AVAILABLE", "INITIAL_UPDATE", "HISTORICAL_UPDATE", "DEFAULT_UPDATE"];
+  if (!interesting.includes(w.webhookCode)) return;
 
-  await writeAudit(env, item.user_id, "plaid_queue_processed", {
-    webhookType: msg.webhookType,
-    webhookCode: msg.webhookCode,
-    itemId: msg.itemId,
-  });
+  const item = await env.DB_CORE
+    .prepare("SELECT user_id FROM plaid_items WHERE item_id = ? LIMIT 1")
+    .bind(w.itemId)
+    .first<{ user_id: string }>();
+  if (!item) {
+    await writeAudit(env, null, "plaid_item_not_found", { itemId: w.itemId });
+    return;
+  }
+  await runSyncForItem(w.itemId, item.user_id, env, w.webhookCode);
+}
+
+/**
+ * Pull lib/plaid/sync into the consumer worker by passing env directly.
+ * The same library serves the main worker (via getCloudflareContext
+ * fallback) and the consumer worker (via explicit env injection) — single
+ * source of truth, no D1 bridge required.
+ */
+async function runSyncForItem(
+  plaidItemId: string,
+  userId:      string,
+  env:         ConsumerEnv,
+  triggerLabel: string,
+): Promise<void> {
+  const { incrementalSync } = await import("@/lib/plaid/sync");
+  // The `env` shape the consumer holds is a subset of CompoundEnv — every
+  // binding the sync code uses (DB_CORE, DB_LEDGER, AI, VECTORIZE,
+  // KV_CACHE, R2, ...) is present. Cast is safe.
+  try {
+    const stats = await incrementalSync(plaidItemId, env as unknown as Parameters<typeof incrementalSync>[1]);
+    await writeAudit(env, userId, "plaid_sync_completed", {
+      itemId: plaidItemId,
+      trigger: triggerLabel,
+      added: stats.added,
+      modified: stats.modified,
+      removed: stats.removed,
+    });
+  } catch (err) {
+    await writeAudit(env, userId, "plaid_sync_failed", {
+      itemId: plaidItemId,
+      trigger: triggerLabel,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    throw err;
+  }
 }
 
 // ── Stripe queue consumer ────────────────────────────────────────────────────

@@ -24,7 +24,6 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, unauthorized, badRequest } from "@/lib/api-error";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
 import { encryptPlaidAccessToken, encryptAccountMask } from "@/lib/encryption";
-import { enqueueSync } from "@/lib/queue/sync-queue";
 import { auditAction } from "@/lib/audit";
 
 const BodySchema = z.object({
@@ -89,10 +88,14 @@ export async function POST(req: NextRequest) {
     .bind(plaidItemId, user.id)
     .first<{ id: string }>();
   if (existing) {
-    // Already linked — kick a fresh sync and short-circuit.
-    // NB: `plaidItemId` is Plaid's item_id (the column `item_id`), not our
-    // internal row UUID — the queue worker looks it up via `WHERE item_id = ?`.
-    await enqueueSync({ plaidItemId, userId: user.id, trigger: "manual" });
+    // Already linked — kick a fresh sync via the Cloudflare Queue and
+    // short-circuit. The consumer auto-fires on message arrival.
+    await env.PLAID_QUEUE.send({
+      kind:       "initial_link",
+      itemId:     plaidItemId,
+      userId:     user.id,
+      receivedAt: new Date().toISOString(),
+    });
     return NextResponse.json({ itemId: existing.id, reLinked: true });
   }
 
@@ -173,10 +176,16 @@ export async function POST(req: NextRequest) {
   ];
   await env.DB_CORE.batch(stmts);
 
-  // 5. Initial transactions sync — drains in the consumer worker.
-  // NB: pass Plaid's item_id (not our internal row UUID) — the queue
-  // worker looks up plaid_items.item_id.
-  await enqueueSync({ plaidItemId, userId: user.id, trigger: "initial" });
+  // 5. Initial transactions sync — send to the Cloudflare Queue. The
+  // consumer worker auto-fires on message arrival, runs lib/plaid/sync
+  // with its own env, and writes transactions into compound-ledger. No
+  // cron, no D1 bridge — the queue is the source of work.
+  await env.PLAID_QUEUE.send({
+    kind:       "initial_link",
+    itemId:     plaidItemId,
+    userId:     user.id,
+    receivedAt: new Date().toISOString(),
+  });
 
   void auditAction({
     userId:       user.id,

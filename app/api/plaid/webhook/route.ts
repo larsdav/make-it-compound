@@ -25,7 +25,6 @@ import { validateResponse } from "@/lib/validate";
 import { plaidVerificationKeySchema } from "@/schemas/plaid";
 import { plaidWebhookEnvelopeSchema } from "@/schemas/api";
 import { recordWebhookEvent } from "@/lib/queue/webhook-events";
-import { enqueueSync } from "@/lib/queue/sync-queue";
 import { getEnvAsync } from "@/lib/cf-context";
 
 function getIp(req: NextRequest): string | null {
@@ -179,12 +178,13 @@ export async function POST(req: NextRequest) {
           webhookCode === "HISTORICAL_UPDATE"      ||
           webhookCode === "DEFAULT_UPDATE"
         ) {
-          // Fan out: (1) Cloudflare Queue (new flow, consumer worker drains
-          // it); (2) D1 bridge via enqueueSync (legacy cron-style drain).
-          // Both are idempotent on plaid_item_id+webhook_event_id so a
-          // double-run is safe. Phase 7 drops the bridge.
+          // Send to the Cloudflare Queue. The consumer worker auto-fires
+          // and runs lib/plaid/sync directly with its own env — no cron,
+          // no D1 bridge table. The webhook_events table provides dedup
+          // (record.eventId is hashed from the payload).
           const env = await getEnvAsync();
           await env.PLAID_QUEUE.send({
+            kind:           "webhook",
             webhookType,
             webhookCode,
             itemId:         item_id,
@@ -192,13 +192,6 @@ export async function POST(req: NextRequest) {
             receivedAt:     new Date().toISOString(),
           }).catch((err) => {
             console.error("[plaid/webhook] CF Queue send failed:", err instanceof Error ? err.message : err);
-          });
-          await enqueueSync({
-            plaidItemId:    item_id,
-            trigger:        "webhook",
-            webhookEventId: record.eventId,
-          }).catch((err) => {
-            console.error("[plaid/webhook] D1 bridge enqueue failed:", err instanceof Error ? err.message : err);
           });
         }
         // TRANSACTIONS_REMOVED also arrives via /sync's removed[] payload

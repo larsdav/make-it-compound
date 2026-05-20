@@ -11,6 +11,7 @@
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
+import type { CompoundEnv } from "@/lib/db/env";
 import { createAdminClient } from "@/lib/auth/admin";
 import {
   createPlaidClient,
@@ -50,8 +51,18 @@ interface PlaidAccountBalance {
   balances: { current: number | null; available: number | null };
 }
 
-async function loadItem(plaidItemId: string): Promise<{ item: PlaidItemRow; accessToken: string } | null> {
-  const env = await getEnvAsync();
+/**
+ * Resolve the Cloudflare bindings. Public functions accept an optional
+ * `env` argument so the consumer worker (which has env passed in directly
+ * and cannot use `getCloudflareContext`) can call them. When called from
+ * the main worker, omit `env` and the OpenNext context is used.
+ */
+async function resolveEnv(override?: CompoundEnv): Promise<CompoundEnv> {
+  return override ?? (await getEnvAsync());
+}
+
+async function loadItem(plaidItemId: string, envArg?: CompoundEnv): Promise<{ item: PlaidItemRow; accessToken: string } | null> {
+  const env = await resolveEnv(envArg);
   const data = await env.DB_CORE
     .prepare(
       `SELECT id, user_id, item_id, access_token_encrypted, cursor
@@ -75,8 +86,8 @@ async function loadItem(plaidItemId: string): Promise<{ item: PlaidItemRow; acce
   return { item: data, accessToken };
 }
 
-async function markNeedsReauth(plaidItemId: string, errorMessage: string): Promise<void> {
-  const env = await getEnvAsync();
+async function markNeedsReauth(plaidItemId: string, errorMessage: string, envArg?: CompoundEnv): Promise<void> {
+  const env = await resolveEnv(envArg);
   const now = new Date().toISOString();
   await env.DB_CORE
     .prepare(
@@ -124,9 +135,9 @@ async function markNeedsReauth(plaidItemId: string, errorMessage: string): Promi
   }
 }
 
-async function upsertTransactions(userId: string, txs: PlaidTx[]): Promise<number> {
+async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: CompoundEnv): Promise<number> {
   if (txs.length === 0) return 0;
-  const env = await getEnvAsync();
+  const env = await resolveEnv(envArg);
 
   // Map Plaid's per-Item account_id → our accounts.id (compound-core).
   const plaidAccountIds = Array.from(new Set(txs.map((t) => t.account_id)));
@@ -277,9 +288,9 @@ async function upsertTransactions(userId: string, txs: PlaidTx[]): Promise<numbe
   return usable.length;
 }
 
-async function deleteTransactions(userId: string, plaidTxIds: string[]): Promise<number> {
+async function deleteTransactions(userId: string, plaidTxIds: string[], envArg?: CompoundEnv): Promise<number> {
   if (plaidTxIds.length === 0) return 0;
-  const env = await getEnvAsync();
+  const env = await resolveEnv(envArg);
   const ph = plaidTxIds.map(() => "?").join(",");
 
   // Grab our internal ids first so we can also delete the matching
@@ -312,8 +323,8 @@ async function deleteTransactions(userId: string, plaidTxIds: string[]): Promise
 
 // ── initialSync ──────────────────────────────────────────────────────────────
 
-export async function initialSync(plaidItemId: string): Promise<SyncStats> {
-  const loaded = await loadItem(plaidItemId);
+export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Promise<SyncStats> {
+  const loaded = await loadItem(plaidItemId, envArg);
   if (!loaded) throw new Error(`Plaid item not found: ${plaidItemId}`);
   const { item, accessToken } = loaded;
 
@@ -338,13 +349,13 @@ export async function initialSync(plaidItemId: string): Promise<SyncStats> {
       );
 
       const txs = data.transactions as unknown as PlaidTx[];
-      stats.added += await upsertTransactions(item.user_id, txs);
+      stats.added += await upsertTransactions(item.user_id, txs, envArg);
 
       offset += txs.length;
       if (offset >= data.total_transactions || txs.length === 0) break;
     }
 
-    const env = await getEnvAsync();
+    const env = await resolveEnv(envArg);
     await env.DB_CORE
       .prepare(
         `UPDATE plaid_items SET
@@ -362,20 +373,20 @@ export async function initialSync(plaidItemId: string): Promise<SyncStats> {
     return stats;
   } catch (err) {
     const info = classifyPlaidError(err);
-    await recordItemError(plaidItemId, info);
+    await recordItemError(plaidItemId, info, envArg);
     throw err;
   }
 }
 
 // ── incrementalSync ──────────────────────────────────────────────────────────
 
-export async function incrementalSync(plaidItemId: string): Promise<SyncStats> {
-  const loaded = await loadItem(plaidItemId);
+export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv): Promise<SyncStats> {
+  const loaded = await loadItem(plaidItemId, envArg);
   if (!loaded) throw new Error(`Plaid item not found: ${plaidItemId}`);
   const { item, accessToken } = loaded;
 
   if (item.cursor === null) {
-    return initialSync(plaidItemId);
+    return initialSync(plaidItemId, envArg);
   }
 
   const plaid = createPlaidClient();
@@ -388,13 +399,13 @@ export async function incrementalSync(plaidItemId: string): Promise<SyncStats> {
         plaid.transactionsSync({ access_token: accessToken, cursor })
       );
 
-      stats.added    += await upsertTransactions(item.user_id, data.added    as unknown as PlaidTx[]);
-      stats.modified += await upsertTransactions(item.user_id, data.modified as unknown as PlaidTx[]);
-      stats.removed  += await deleteTransactions(item.user_id, data.removed.map((r) => r.transaction_id));
+      stats.added    += await upsertTransactions(item.user_id, data.added    as unknown as PlaidTx[], envArg);
+      stats.modified += await upsertTransactions(item.user_id, data.modified as unknown as PlaidTx[], envArg);
+      stats.removed  += await deleteTransactions(item.user_id, data.removed.map((r) => r.transaction_id), envArg);
 
       cursor = data.next_cursor;
 
-      const env = await getEnvAsync();
+      const env = await resolveEnv(envArg);
       await env.DB_CORE
         .prepare(
           `UPDATE plaid_items SET
@@ -415,17 +426,17 @@ export async function incrementalSync(plaidItemId: string): Promise<SyncStats> {
     return stats;
   } catch (err) {
     const info = classifyPlaidError(err);
-    await recordItemError(plaidItemId, info);
+    await recordItemError(plaidItemId, info, envArg);
     throw err;
   }
 }
 
 // ── refreshAccountBalances ───────────────────────────────────────────────────
 
-export async function refreshAccountBalances(plaidItemId: string): Promise<{
+export async function refreshAccountBalances(plaidItemId: string, envArg?: CompoundEnv): Promise<{
   accountsUpdated: number;
 }> {
-  const loaded = await loadItem(plaidItemId);
+  const loaded = await loadItem(plaidItemId, envArg);
   if (!loaded) throw new Error(`Plaid item not found: ${plaidItemId}`);
   const { item, accessToken } = loaded;
 
@@ -435,7 +446,7 @@ export async function refreshAccountBalances(plaidItemId: string): Promise<{
       plaid.accountsBalanceGet({ access_token: accessToken })
     );
 
-    const env = await getEnvAsync();
+    const env = await resolveEnv(envArg);
     const now = new Date().toISOString();
     const balances = data.accounts as unknown as PlaidAccountBalance[];
 
@@ -466,20 +477,20 @@ export async function refreshAccountBalances(plaidItemId: string): Promise<{
     return { accountsUpdated: updated };
   } catch (err) {
     const info = classifyPlaidError(err);
-    await recordItemError(plaidItemId, info);
+    await recordItemError(plaidItemId, info, envArg);
     throw err;
   }
 }
 
 // ── Item error recording ─────────────────────────────────────────────────────
 
-async function recordItemError(plaidItemId: string, info: PlaidErrorInfo): Promise<void> {
+async function recordItemError(plaidItemId: string, info: PlaidErrorInfo, envArg?: CompoundEnv): Promise<void> {
   if (info.category === "needs_reauth") {
-    await markNeedsReauth(plaidItemId, info.userMessage);
+    await markNeedsReauth(plaidItemId, info.userMessage, envArg);
     return;
   }
 
-  const env = await getEnvAsync();
+  const env = await resolveEnv(envArg);
   await env.DB_CORE
     .prepare(
       `UPDATE plaid_items SET
