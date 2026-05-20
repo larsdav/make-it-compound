@@ -75,7 +75,7 @@ export default async function InterestPage() {
 
   // Enrich with account names from DB_CORE (different D1 database — can't JOIN).
   const accountIds = [...new Set(rawTxns.map(t => t.account_id).filter(Boolean))] as string[];
-  let accountMap: Map<string, { name: string; institution_name: string | null }> = new Map();
+  const accountMap: Map<string, { name: string; institution_name: string | null }> = new Map();
   if (accountIds.length > 0) {
     const placeholders = accountIds.map(() => "?").join(", ");
     const { results: acctRows } = await env.DB_CORE

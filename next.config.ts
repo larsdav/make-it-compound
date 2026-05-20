@@ -46,6 +46,20 @@ const longLivedImmutable = [
   { key: "Cache-Control", value: "public, max-age=31536000, immutable" },
 ];
 
+// Favicon / app icons — content changes rarely; 1-day TTL lets CDN and
+// browsers cache aggressively while still picking up changes after a deploy.
+const iconCache = [
+  { key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=604800" },
+];
+
+// Marketing page HTML — safe to cache at the CDN for a short window since
+// none of these pages carry user-specific data. 5-minute s-maxage means a
+// Cloudflare edge serves the cached copy; stale-while-revalidate lets it
+// serve stale while quietly refreshing in the background (up to 1 hour).
+const marketingCache = [
+  { key: "Cache-Control", value: "public, s-maxage=300, stale-while-revalidate=3600" },
+];
+
 const nextConfig: NextConfig = {
   experimental: {
     // View Transitions API — Next wraps client navigations in
@@ -81,6 +95,15 @@ const nextConfig: NextConfig = {
       // and should be re-uploaded under a new filename to bust the cache.
       { source: "/_next/static/:path*", headers: longLivedImmutable },
       { source: "/images/:path*",       headers: longLivedImmutable },
+      // Icons served by Next.js App Router file conventions.
+      { source: "/favicon.ico",         headers: iconCache },
+      { source: "/icon.jpg",            headers: iconCache },
+      { source: "/apple-icon.jpg",      headers: iconCache },
+      // Marketing pages — no user data, safe for a short CDN cache.
+      { source: "/",                    headers: marketingCache },
+      { source: "/(about|pricing|resources|courses|work-with-me|book|for-coaches|cookies)", headers: marketingCache },
+      { source: "/blog/:path*",         headers: marketingCache },
+      { source: "/coaches/apply",       headers: marketingCache },
     ];
   },
 };

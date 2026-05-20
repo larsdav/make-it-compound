@@ -150,6 +150,6 @@
     "AI_GATEWAY_URL": "https://gateway.ai.cloudflare.com/v1/64aa1ee0afc40580ee580b68139fd0ed/make-it-compound",
     // Consumer worker URL — used by lib/notifications.notify() to push
     // live updates to the NotificationHub Durable Object.
-    "CONSUMER_WORKER_URL": "https://make-it-compound-consumer.dlarsen-64a.workers.dev"
+    "CONSUMER_WORKER_URL": "https://consumer.makeitcompound.com"
   }
 }

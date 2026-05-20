@@ -32,27 +32,29 @@ export default async function ReportsPage() {
   const listed = await env.R2.list({ prefix: `reports/${user.id}/`, limit: 24 });
   const objects = (listed.objects ?? []).sort((a, b) => b.key.localeCompare(a.key)).slice(0, 12);
 
-  const items: ListItem[] = [];
-  for (const obj of objects) {
-    try {
-      const r = await env.R2.get(obj.key);
-      if (!r) continue;
-      const parsed = monthlyReportSchema.safeParse(await r.json());
-      if (!parsed.success) continue;
-      const d = parsed.data;
-      items.push({
-        month:       d.month,
-        label:       d.label,
-        headline:    d.headline,
-        totalIncome: d.totalIncomeCents,
-        totalSpent:  d.totalSpentCents,
-        totalSaved:  d.totalSavedCents,
-        healthScore: d.healthScore,
-      });
-    } catch {
-      // skip malformed
-    }
-  }
+  const settled = await Promise.all(
+    objects.map(async (obj) => {
+      try {
+        const r = await env.R2.get(obj.key);
+        if (!r) return null;
+        const parsed = monthlyReportSchema.safeParse(await r.json());
+        if (!parsed.success) return null;
+        const d = parsed.data;
+        return {
+          month:       d.month,
+          label:       d.label,
+          headline:    d.headline,
+          totalIncome: d.totalIncomeCents,
+          totalSpent:  d.totalSpentCents,
+          totalSaved:  d.totalSavedCents,
+          healthScore: d.healthScore,
+        } satisfies ListItem;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const items = settled.filter((x): x is ListItem => x !== null);
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8">

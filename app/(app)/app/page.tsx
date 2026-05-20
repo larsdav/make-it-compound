@@ -36,6 +36,8 @@ export default async function AppDashboard() {
 
   // Last 6 months for cash flow
   const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1).toISOString().split("T")[0]!;
+  // 3 months back for anomaly detection — defined here so it joins the main Promise.all
+  const threeMonthsBackStart = new Date(now.getFullYear(), now.getMonth() - 3, 1).toISOString().split("T")[0]!;
 
   if (!userId) {
     return null;
@@ -44,13 +46,13 @@ export default async function AppDashboard() {
 
   type CatRow = { id: string; name: string; icon: string; color: string };
 
-  // Down to 7 parallel queries (was 10). Merged spend+income into one
-  // SUM CASE; collapsed last-6-months cash-flow into a per-month
-  // GROUP BY (was scanning 2000 raw rows in JS); trimmed net-worth
-  // snapshots to 6 months (was 13). Recurring detection is cached.
+  // 12 parallel fetches: 9 D1/KV queries + categories KV + recurring KV +
+  // anomaly D1. Previously categories, recurring, and the anomaly query ran
+  // serially after this block (~300 ms of chained latency eliminated).
   const [
     accountsRes, currentMonthTxns, budgetsRaw, goalsRes,
     recentTxnsRaw, cashFlowAgg, snapshotsRes, coachConnectionRow, coachNudgeDismissed,
+    cachedCategories, upcomingRecurring, prevAggRaw,
   ] = await Promise.all([
     env.DB_CORE.prepare(
       // Hide accounts whose Plaid Item was disconnected — net-worth math
@@ -96,6 +98,16 @@ export default async function AppDashboard() {
       "SELECT id FROM coach_connections WHERE customer_id = ? AND status = 'active' LIMIT 1",
     ).bind(userId).first<{ id: string }>().catch(() => null),
     env.KV_CACHE.get(`coach_nudge_dismissed:${userId}`).catch(() => null),
+    getCategoriesForUser(userId, env),
+    getRecurringForUser(userId, env),
+    env.DB_LEDGER.prepare(
+      `SELECT category_id,
+              substr(date,1,7) AS month,
+              SUM(amount_cents) AS spent
+       FROM transactions
+       WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0
+       GROUP BY category_id, substr(date,1,7)`,
+    ).bind(userId, threeMonthsBackStart, monthStart).all<{ category_id: string | null; month: string; spent: number }>(),
   ]);
   const hasConnectedCoach = !!coachConnectionRow;
   const coachNudgeInitiallyDismissed = coachNudgeDismissed === "1";
@@ -111,8 +123,6 @@ export default async function AppDashboard() {
   const incomeTxns = currentMonthRows.filter((t) => t.amount_cents < 0);
   const budgetRows = budgetsRaw.results ?? [];
 
-  // Hydrate categories via the KV-cached helper.
-  const cachedCategories = await getCategoriesForUser(userId, env);
   const catMap = new Map<string, CatRow>(
     cachedCategories.map((c) => [c.id, { id: c.id, name: c.name, icon: c.icon, color: c.color }]),
   );
@@ -137,7 +147,7 @@ export default async function AppDashboard() {
   // Only upsert if no snapshot exists for this month yet
   const snapshotExistsThisMonth = (snapshots ?? []).some(s => s.month === monthStart);
   if (hasData && !snapshotExistsThisMonth) {
-    await upsertNetWorthSnapshot(netWorth, totalAssets, totalDebt);
+    upsertNetWorthSnapshot(netWorth, totalAssets, totalDebt).catch(() => {});
   }
 
   const totalSpent    = (spendTxns ?? []).reduce((s, t) => s + t.amount_cents, 0);
@@ -188,11 +198,6 @@ export default async function AppDashboard() {
     return { month: m.label, income: row?.income ?? 0, expense: row?.expense ?? 0 };
   });
 
-  // Recurring transactions: pre-computed + KV-cached. Cache key is the
-  // current month so it auto-invalidates monthly; TTL is 25 hours for a
-  // belt-and-suspenders refresh inside the same month.
-  const upcomingRecurring = await getRecurringForUser(userId, env);
-
   // Financial health inputs
   const savingsRate = totalIncome > 0 ? Math.round(((totalIncome - totalSpent) / totalIncome) * 100) : null;
   const budgetAdherence = totalBudgeted > 0 ? Math.round((totalSpent / totalBudgeted) * 100) : null;
@@ -219,23 +224,9 @@ export default async function AppDashboard() {
   // Top 3 goals for dashboard display
   const displayGoals = (goals ?? []).filter(g => g.type !== "emergency_fund").slice(0, 3);
 
-  // Spending anomalies: compare current month vs 3-prior-month per-category
-  // averages. SQL aggregates so we don't ship 2000 rows back to compute it.
-  const threeMonthsBackStart = new Date(now.getFullYear(), now.getMonth() - 3, 1)
-    .toISOString().split("T")[0]!;
-  const { results: prevAggRows } = await env.DB_LEDGER
-    .prepare(
-      `SELECT category_id,
-              substr(date,1,7) AS month,
-              SUM(amount_cents) AS spent
-       FROM transactions
-       WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0
-       GROUP BY category_id, substr(date,1,7)`,
-    )
-    .bind(userId, threeMonthsBackStart, monthStart)
-    .all<{ category_id: string | null; month: string; spent: number }>();
+  // Spending anomalies — prevAggRaw fetched in the main Promise.all above.
   const prevCatMonthly: Record<string, Record<string, number>> = {};
-  for (const r of prevAggRows ?? []) {
+  for (const r of prevAggRaw.results ?? []) {
     if (!r.category_id) continue;
     const cat = catMap.get(r.category_id);
     if (!cat) continue;

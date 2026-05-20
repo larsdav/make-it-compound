@@ -33,25 +33,25 @@ export default async function ForecastPage() {
 
   const env = await getEnvAsync();
 
-  // Current liquid balance (checking + savings only — investment accounts skew the number)
-  const balancesRes = await env.DB_CORE
-    .prepare(
-      `SELECT SUM(current_balance_cents) AS total
-       FROM accounts
-       WHERE user_id = ?
-         AND subtype IN ('checking','savings','money market','cd')
-         AND (plaid_item_id IS NULL
-              OR plaid_item_id NOT IN (
-                SELECT id FROM plaid_items WHERE user_id = ? AND status = 'disconnected'
-              ))`,
-    )
-    .bind(user.id, user.id)
-    .first<{ total: number | null }>();
+  // Parallel: liquid balance + recurring bills are independent of each other.
+  const [balancesRes, bills] = await Promise.all([
+    env.DB_CORE
+      .prepare(
+        `SELECT SUM(current_balance_cents) AS total
+         FROM accounts
+         WHERE user_id = ?
+           AND subtype IN ('checking','savings','money market','cd')
+           AND (plaid_item_id IS NULL
+                OR plaid_item_id NOT IN (
+                  SELECT id FROM plaid_items WHERE user_id = ? AND status = 'disconnected'
+                ))`,
+      )
+      .bind(user.id, user.id)
+      .first<{ total: number | null }>(),
+    getRecurringBillsForUser(user.id, env),
+  ]);
 
   const liquidCents = balancesRes?.total ?? 0;
-
-  // All recurring bills with typical day-of-month
-  const bills = await getRecurringBillsForUser(user.id, env);
 
   // Build 12-week projection starting from today (UTC)
   const now = new Date();
