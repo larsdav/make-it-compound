@@ -4,6 +4,7 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import BillingPortalButton from "./BillingPortalButton";
 import CheckoutButtons from "./CheckoutButtons";
+import { AnnualUpsellBanner } from "@/components/app/AnnualUpsellBanner";
 
 export const metadata: Metadata = {
   title: "Billing",
@@ -35,19 +36,31 @@ export default async function BillingPage({
   if (!user) redirect("/login");
 
   const env = await getEnvAsync();
-  const sub = await env.DB_CORE
-    .prepare(
-      `SELECT plan, status, trial_ends_at, current_period_ends_at, stripe_customer_id
-       FROM subscriptions WHERE user_id = ? LIMIT 1`,
-    )
-    .bind(user.id)
-    .first<{
-      plan: string;
-      status: string;
-      trial_ends_at: string | null;
-      current_period_ends_at: string | null;
-      stripe_customer_id: string | null;
-    }>();
+  const [sub, annualDismissed] = await Promise.all([
+    env.DB_CORE
+      .prepare(
+        `SELECT plan, status, trial_ends_at, current_period_ends_at, stripe_customer_id
+         FROM subscriptions WHERE user_id = ? LIMIT 1`,
+      )
+      .bind(user.id)
+      .first<{
+        plan: string;
+        status: string;
+        trial_ends_at: string | null;
+        current_period_ends_at: string | null;
+        stripe_customer_id: string | null;
+      }>(),
+    env.KV_CACHE.get(`annual_upsell_dismissed:${user.id}`).catch(() => null),
+  ]);
+
+  // Show the upsell banner only to monthly subscribers who haven't dismissed.
+  const showAnnualUpsell =
+    sub?.plan === "monthly"
+    && (sub?.status === "active" || sub?.status === "trialing")
+    && annualDismissed !== "1";
+  // Portal URL with the annual price pre-flagged — the portal handler
+  // reads ?upgrade=annual and selects STRIPE_ANNUAL_PRICE_ID.
+  const portalUrl = "/api/stripe/portal?upgrade=annual";
 
   const statusMeta = sub ? STATUS_LABELS[sub.status] : null;
   const hasStripeCustomer = !!sub?.stripe_customer_id;
@@ -59,6 +72,10 @@ export default async function BillingPage({
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
         <h1 className="text-2xl font-bold text-brand-black dark:text-white">Billing &amp; subscription</h1>
       </div>
+
+      {showAnnualUpsell && (
+        <AnnualUpsellBanner portalUrl={portalUrl} initialDismissed={false} />
+      )}
 
       {checkout === "success" && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-4 py-3 text-sm text-emerald-800">

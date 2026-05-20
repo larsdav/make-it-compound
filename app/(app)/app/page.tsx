@@ -5,6 +5,10 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
 import DashboardCharts from "./DashboardChartsLazy";
 import FinancialHealthScore from "@/components/portal/FinancialHealthScore";
+import { WinOfWeekBanner } from "@/components/app/WinOfWeekBanner";
+import { BudgetHealthScore } from "@/components/app/BudgetHealthScore";
+import { SpendingInsightCard } from "@/components/app/SpendingInsightCard";
+import { FindACoachNudge } from "@/components/app/FindACoachNudge";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -38,7 +42,10 @@ export default async function AppDashboard() {
 
   type CatRow = { id: string; name: string; icon: string; color: string };
 
-  const [accountsRes, spendTxnsRaw, incomeTxnsRaw, budgetsRaw, goalsRes, recentTxnsRaw, allTxnsRaw, snapshotsRes] = await Promise.all([
+  const [
+    accountsRes, spendTxnsRaw, incomeTxnsRaw, budgetsRaw, goalsRes,
+    recentTxnsRaw, allTxnsRaw, snapshotsRes, coachConnectionRow, coachNudgeDismissed,
+  ] = await Promise.all([
     env.DB_CORE.prepare("SELECT type, current_balance_cents FROM accounts WHERE user_id = ?")
       .bind(userId).all<{ type: string; current_balance_cents: number }>(),
     env.DB_LEDGER.prepare(
@@ -70,7 +77,13 @@ export default async function AppDashboard() {
       `SELECT month, net_worth_cents, assets_cents, debts_cents
        FROM net_worth_snapshots WHERE user_id = ? ORDER BY month LIMIT 13`,
     ).bind(userId).all<{ month: string; net_worth_cents: number; assets_cents: number; debts_cents: number }>(),
+    env.DB_CORE.prepare(
+      "SELECT id FROM coach_connections WHERE customer_id = ? AND status = 'active' LIMIT 1",
+    ).bind(userId).first<{ id: string }>().catch(() => null),
+    env.KV_CACHE.get(`coach_nudge_dismissed:${userId}`).catch(() => null),
   ]);
+  const hasConnectedCoach = !!coachConnectionRow;
+  const coachNudgeInitiallyDismissed = coachNudgeDismissed === "1";
 
   const accounts = accountsRes.results ?? [];
   const goals = goalsRes.results ?? [];
@@ -328,6 +341,17 @@ export default async function AppDashboard() {
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
+      {/* ── Win of the Week (Fri/Sat only, auto-hides otherwise) ── */}
+      <WinOfWeekBanner />
+
+      {/* ── Budget health score + this-week insight ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="lg:col-span-2">
+          <BudgetHealthScore />
+        </div>
+        <SpendingInsightCard />
+      </div>
+
       {/* ── Net worth hero ── */}
       <div className="bg-brand-green rounded-2xl px-8 py-8 text-white">
         <p className="text-sm text-white/60 uppercase tracking-widest font-bold mb-1">Net Worth</p>
@@ -580,6 +604,12 @@ export default async function AppDashboard() {
           </div>
         </div>
       )}
+
+      {/* ── Find a coach nudge (only if no coach yet, dismissable) ── */}
+      <FindACoachNudge
+        initialDismissed={coachNudgeInitiallyDismissed}
+        hasConnectedCoach={hasConnectedCoach}
+      />
 
       {/* ── Recent transactions ── */}
       {(recentTxns ?? []).length > 0 && (

@@ -7,6 +7,8 @@ import MfaPanel from "./MfaPanel";
 import DeleteAccountPanel from "./DeleteAccountPanel";
 import DataExportPanel from "./DataExportPanel";
 import NotificationPrefsPanel from "./NotificationPrefsPanel";
+import { HouseholdSharePanel } from "./HouseholdSharePanel";
+import { MAX_ACTIVE_LINKS_PER_USER } from "@/lib/household-share";
 import type { NotificationPrefs } from "./notification-prefs-actions";
 
 export const metadata: Metadata = {
@@ -28,7 +30,15 @@ export default async function SettingsPage() {
     completed_at: string | null;
   };
 
-  const [profileRaw, { data: factors }, recentExportsRes] = await Promise.all([
+  type ShareLinkRow = {
+    id: string;
+    label: string | null;
+    expires_at: string;
+    created_at: string;
+    last_viewed_at: string | null;
+  };
+
+  const [profileRaw, { data: factors }, recentExportsRes, shareLinksRes] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT full_name, household_size, monthly_income_cents, notification_prefs
@@ -50,7 +60,26 @@ export default async function SettingsPage() {
       )
       .bind(user.id)
       .all<ExportRow>(),
+    env.DB_CORE
+      .prepare(
+        `SELECT id, label, expires_at, created_at, last_viewed_at
+         FROM household_share_links
+         WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?
+         ORDER BY created_at DESC`,
+      )
+      .bind(user.id, new Date().toISOString())
+      .all<ShareLinkRow>(),
   ]);
+
+  const origin = process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com";
+  const shareLinks = (shareLinksRes.results ?? []).map((r) => ({
+    id:           r.id,
+    label:        r.label,
+    expiresAt:    r.expires_at,
+    createdAt:    r.created_at,
+    lastViewedAt: r.last_viewed_at,
+    url:          `${origin}/share/${r.id}`,
+  }));
 
   const profile = profileRaw && {
     full_name: profileRaw.full_name,
@@ -122,6 +151,9 @@ export default async function SettingsPage() {
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-5">Security</h2>
         <MfaPanel enrolled={!!totpFactor} factorId={totpFactor?.id ?? null} />
       </div>
+
+      {/* Household share links */}
+      <HouseholdSharePanel initialLinks={shareLinks} maxLinks={MAX_ACTIVE_LINKS_PER_USER} />
 
       {/* Financial coach */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">

@@ -44,6 +44,12 @@ export default async function GoalsPage() {
   };
   type AccountRow = { id: string; name: string; mask: string | null };
 
+  // Date math is intentionally per-request — the cutoff for "recent
+  // contributions" shifts daily. Server-component render purity rule
+  // doesn't apply to time-of-request reads.
+  // eslint-disable-next-line react-hooks/purity
+  const sixtyDaysAgoIso = new Date(Date.now() - 60 * 86_400_000).toISOString();
+
   const [goalsRes, debtsRes, accountsRes, paceRes] = await Promise.all([
     env.DB_CORE
       .prepare(
@@ -75,7 +81,7 @@ export default async function GoalsPage() {
          WHERE user_id = ? AND contributed_at >= ?
          GROUP BY goal_id`,
       )
-      .bind(user.id, new Date(Date.now() - 60 * 86_400_000).toISOString())
+      .bind(user.id, sixtyDaysAgoIso)
       .all<{ goal_id: string; recent: number }>(),
   ]);
 

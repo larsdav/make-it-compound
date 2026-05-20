@@ -11,6 +11,8 @@ const NAV = [
   { label: "Transactions", href: "/app/transactions", icon: ListIcon },
   { label: "Budget",       href: "/app/budget",       icon: BudgetIcon },
   { label: "Goals & Debts",href: "/app/goals",        icon: GoalIcon },
+  { label: "Reports",      href: "/app/reports",      icon: ReportIcon },
+  { label: "Find a coach", href: "/app/find-a-coach", icon: CoachIcon },
   { label: "Analytics",     href: "/app/analytics",     icon: ChartIcon },
   { label: "Subscriptions", href: "/app/subscriptions", icon: RepeatIcon },
   { label: "Settings",      href: "/app/settings",      icon: GearIcon },
@@ -343,6 +345,20 @@ function SignOutIcon() {
   return (
     <svg className="w-[14px] h-[14px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+    </svg>
+  );
+}
+function ReportIcon() {
+  return (
+    <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 17v-2a4 4 0 014-4h6m-6-4l4 4-4 4M3 6v12a2 2 0 002 2h6" />
+    </svg>
+  );
+}
+function CoachIcon() {
+  return (
+    <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
     </svg>
   );
 }

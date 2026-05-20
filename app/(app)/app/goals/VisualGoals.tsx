@@ -17,7 +17,7 @@
  * which the Prompt 1 backend ships.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
@@ -152,17 +152,25 @@ function GoalCard({ goal, onChanged }: { goal: Goal; onChanged: () => Promise<vo
   const isCompleted = goal.currentAmount >= goal.targetAmount;
   const pct = goal.percentComplete;
 
-  // Load contribution history lazily — first expand triggers fetch.
-  useEffect(() => {
-    if (expanded && contributions === null && !loadingHistory) {
+  async function toggleExpand() {
+    const next = !expanded;
+    setExpanded(next);
+    // Lazy-load contribution history on first expand. Driven by the click
+    // handler instead of an effect to avoid setState-in-effect (which fires
+    // a cascading render that the React lint rule rejects).
+    if (next && contributions === null && !loadingHistory) {
       setLoadingHistory(true);
-      fetch(`/api/goals/${goal.id}`, { cache: "no-store" })
-        .then((r) => r.ok ? r.json() : null)
-        .then((j) => { if (j?.contributions) setContributions(j.contributions); })
-        .catch(() => undefined)
-        .finally(() => setLoadingHistory(false));
+      try {
+        const res = await fetch(`/api/goals/${goal.id}`, { cache: "no-store" });
+        if (res.ok) {
+          const j = await res.json() as { contributions?: Contribution[] };
+          if (j.contributions) setContributions(j.contributions);
+        }
+      } finally {
+        setLoadingHistory(false);
+      }
     }
-  }, [expanded, contributions, loadingHistory, goal.id]);
+  }
 
   async function archive() {
     if (!confirm(`Delete "${goal.title}"? Contributions will be lost.`)) return;
@@ -257,7 +265,7 @@ function GoalCard({ goal, onChanged }: { goal: Goal; onChanged: () => Promise<vo
             + Add contribution
           </button>
           <button
-            onClick={() => setExpanded((e) => !e)}
+            onClick={() => void toggleExpand()}
             className="px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
           >
             {expanded ? "Hide" : "History"}
