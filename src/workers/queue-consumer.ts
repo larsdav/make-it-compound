@@ -34,6 +34,7 @@ import { runNudgeCron } from "./cron/nudge";
 import { runWinsCron } from "./cron/wins";
 import { runMonthlyReportCron } from "./cron/monthly-report";
 import { runTrialEmailSequence } from "./cron/trial-emails";
+import { runDrainSyncQueue } from "./cron/drain-sync-queue";
 import { jwtVerify } from "jose";
 
 export { NotificationHub } from "./notification-hub";
@@ -184,6 +185,9 @@ const consumerWorker = {
         return;
       case "0 9 * * *":
         ctx.waitUntil(runTrialEmailSequence(env));
+        return;
+      case "*/2 * * * *":
+        ctx.waitUntil(runDrainSyncQueue(env));
         return;
       default:
         console.warn(`[consumer/scheduled] unknown cron pattern: ${controller.cron}`);

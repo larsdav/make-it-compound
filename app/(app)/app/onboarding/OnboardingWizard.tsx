@@ -6,6 +6,7 @@ import Link from "next/link";
 import { updateProfile } from "@/app/(app)/actions";
 import { setOnboardingStep, completeOnboarding } from "./actions";
 import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/validation";
+import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 
 interface Props {
   email: string;
@@ -337,12 +338,28 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
             )}
 
             <div className="flex flex-col gap-2">
-              <Link
-                href="/app/accounts"
-                className="w-full py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold text-center hover:bg-brand-green/90 transition-colors"
-              >
-                {hasAccounts ? "Manage accounts" : "Add accounts →"}
-              </Link>
+              {hasAccounts ? (
+                <Link
+                  href="/app/accounts"
+                  className="w-full py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold text-center hover:bg-brand-green/90 transition-colors"
+                >
+                  Manage accounts
+                </Link>
+              ) : (
+                <PlaidLinkButton
+                  label="Connect a bank →"
+                  className="w-full py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold text-center hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+                  onLinked={() => goToStep(3)}
+                />
+              )}
+              {!hasAccounts && (
+                <Link
+                  href="/app/accounts"
+                  className="w-full py-2.5 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 text-center hover:border-stone-300 dark:hover:border-gray-600 transition-colors"
+                >
+                  Add manually instead
+                </Link>
+              )}
               <button
                 onClick={() => goToStep(3)}
                 className="w-full py-2.5 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-600 transition-colors"

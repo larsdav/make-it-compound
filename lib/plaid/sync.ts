@@ -61,11 +61,17 @@ async function loadItem(plaidItemId: string): Promise<{ item: PlaidItemRow; acce
     .first<PlaidItemRow>();
   if (!data) return null;
 
-  // The legacy code stored access_token_encrypted as a hex-encoded UTF-8
-  // string. Preserve that path so existing rows round-trip.
-  const accessToken = decryptPlaidAccessToken(
-    Buffer.from(data.access_token_encrypted, "hex").toString("utf8"),
-  );
+  // Two storage formats are supported:
+  //   • Legacy: hex-encoded UTF-8 wrapping of the `enc:v1:...` string.
+  //   • New:    the `enc:v1:...` string stored directly (what
+  //             /api/plaid/exchange writes).
+  // Detect by leading prefix — `enc:v1:` is never valid hex, so anything
+  // starting with that is in the new format.
+  const raw = data.access_token_encrypted;
+  const encrypted = raw.startsWith("enc:v1:")
+    ? raw
+    : Buffer.from(raw, "hex").toString("utf8");
+  const accessToken = decryptPlaidAccessToken(encrypted);
   return { item: data, accessToken };
 }
 

@@ -90,7 +90,9 @@ export async function POST(req: NextRequest) {
     .first<{ id: string }>();
   if (existing) {
     // Already linked — kick a fresh sync and short-circuit.
-    await enqueueSync({ plaidItemId: existing.id, userId: user.id, trigger: "manual" });
+    // NB: `plaidItemId` is Plaid's item_id (the column `item_id`), not our
+    // internal row UUID — the queue worker looks it up via `WHERE item_id = ?`.
+    await enqueueSync({ plaidItemId, userId: user.id, trigger: "manual" });
     return NextResponse.json({ itemId: existing.id, reLinked: true });
   }
 
@@ -172,7 +174,9 @@ export async function POST(req: NextRequest) {
   await env.DB_CORE.batch(stmts);
 
   // 5. Initial transactions sync — drains in the consumer worker.
-  await enqueueSync({ plaidItemId: itemRowId, userId: user.id, trigger: "initial" });
+  // NB: pass Plaid's item_id (not our internal row UUID) — the queue
+  // worker looks up plaid_items.item_id.
+  await enqueueSync({ plaidItemId, userId: user.id, trigger: "initial" });
 
   void auditAction({
     userId:       user.id,

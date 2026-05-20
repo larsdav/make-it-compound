@@ -143,7 +143,13 @@ export async function completeOnboarding() {
   });
 
   revalidatePath("/app");
-  return {};
+  revalidatePath("/app/onboarding");
+  // Server-side redirect. router.push() from the client after a server
+  // action races the middleware's onboarding gate read — the new
+  // onboarding_completed_at hasn't propagated to the next RSC render yet
+  // and middleware redirects back to /app/onboarding. Letting Next perform
+  // the redirect from the action itself avoids that race.
+  redirect("/app");
 }
 
 /**
