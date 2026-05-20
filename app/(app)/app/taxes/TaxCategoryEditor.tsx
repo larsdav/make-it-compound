@@ -121,14 +121,22 @@ function CategoryRow({
       <div className="flex-1 min-w-0">
         <p className="text-sm text-brand-black dark:text-white truncate">{cat.name}</p>
         {cat.taxLine === null && cat.suggested && taxLineLabels[cat.suggested] && (
-          <button
-            onClick={() => onChange(cat.suggested)}
-            disabled={saving}
-            className="text-[10px] font-semibold text-brand-green hover:underline mt-0.5 disabled:opacity-50"
-            title="AI suggestion"
-          >
-            ✨ Suggested: {taxLineLabels[cat.suggested]} — apply
-          </button>
+          <span className="flex items-center gap-1.5 mt-0.5">
+            <button
+              onClick={() => onChange(cat.suggested)}
+              disabled={saving}
+              className="text-[10px] font-semibold text-brand-green hover:underline disabled:opacity-50"
+            >
+              ✨ Suggested: {taxLineLabels[cat.suggested]} — apply
+            </button>
+            <span
+              className="inline-flex items-center text-[9px] font-semibold text-slate-400 dark:text-slate-500 cursor-help"
+              title="AI-suggested based on your category name. You can override it with the dropdown."
+              aria-label="AI suggestion — tap for details"
+            >
+              AI ⓘ
+            </span>
+          </span>
         )}
       </div>
       <select

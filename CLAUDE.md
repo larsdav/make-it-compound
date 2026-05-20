@@ -10,6 +10,17 @@
 > - **Subscription-status KV cache deferred** until 1k+ MAU.
 > - **Pre-GA action items:** generate `public/og-image.png` (1200×630), `apple-icon.png`, `icon.svg`; add `npm audit --audit-level=high` job to CI; verify all 13 Resend template IDs.
 
+> **Changes since audit (2026-05-20):**
+> - **CSP is now fully dynamic** — `lib/csp.ts` reads `CONSUMER_WORKER_URL` at runtime for both HTTP and WSS entries in `connect-src`. Changing the env var in `wrangler.jsonc` is sufficient; no code change needed.
+> - **Nav prefetch disabled** — `PortalSidebar.tsx` uses `prefetch={false}` on all `<Link>` components. Speculation Rules in `app/(app)/layout.tsx` handle prerendering instead. Eliminates ~28 RSC prefetch requests on every portal page load.
+> - **Dashboard parallelized** — `app/(app)/app/page.tsx` consolidates 12 independent DB/KV fetches into a single `Promise.all`. `upsertNetWorthSnapshot` is fire-and-forget. Saves ~300ms per dashboard load.
+> - **Reports/forecast/insights/export parallelized** — serial `await` chains replaced with `Promise.all` across `/app/reports/page.tsx`, `/app/forecast/page.tsx`, `/api/insights/latest/route.ts`, `/api/transactions/export/route.ts`.
+> - **Favicon updated** — `app/favicon.ico`, `app/icon.jpg`, `app/apple-icon.jpg` are now the Make It Compound brand mark (generated via Sanity MCP → sharp conversion).
+> - **`canvas-confetti` removed** — replaced with a 30-line vanilla JS particle burst in `GoalsDebtsManager.tsx`. Removes 60 KB from the client bundle. No library dependency.
+> - **Worker bundle baseline (2026-05-20):** main handler 11.8 MB uncompressed / **2.7 MB gzip** (well under CF 10 MB limit). Middleware 807 KB / 178 KB gzip. Framework (Next + React) accounts for ~4 MB; cannot be reduced. See "Bundle size baseline" section for client-side bundle numbers.
+> - **`consumer.makeitcompound.com`** is the canonical consumer worker URL. All references updated: `wrangler.jsonc`, `lib/csp.ts` (now dynamic). The old `workers.dev` URL is fully retired.
+> - **AI usage documented** — see [docs/ai-usage.md](docs/ai-usage.md) for models, surfaces, caching strategy, and cost estimates.
+
 
 ## Business Overview
 **Brand:** Make It Compound
@@ -1100,6 +1111,26 @@ Run `npm run analyze` to regenerate the interactive treemaps (uses webpack
 because @next/bundle-analyzer isn't Turbopack-compatible yet). Reports
 write to `.next/analyze/{client,nodejs,edge}.html`.
 
+#### Cloudflare Worker bundle (server-side)
+
+Baseline (recorded 2026-05-20, Next 16.2.6):
+
+| Bundle | Uncompressed | Gzip | CF limit |
+|---|---|---|---|
+| Main worker (`handler.mjs`) | 11.8 MB | **2.7 MB** | 10 MB ✅ |
+| Middleware (`handler.mjs`) | 807 KB | **178 KB** | 10 MB ✅ |
+
+Worker bundle composition: ~4 MB is Next.js + React framework (unavoidable);
+~4 MB is app page/chunk code; ~1.4 MB is third-party SDKs (Stripe, Supabase,
+Sanity — all server-only). `serverExternalPackages` does not work in the CF
+Workers context because there is no filesystem at runtime — everything must
+be bundled by OpenNext.
+
+The main lever for future worker size reduction is moving to a lighter
+framework or splitting into multiple workers — both deferred until needed.
+
+#### Client-side bundles
+
 Baseline (recorded 2026-05, Next 16.2.6, webpack target):
 
 - **Total client `.next/static/chunks/` size:** ~11 MB raw (~3 MB gzipped)
@@ -1129,13 +1160,13 @@ explicit user action):
 |---|---|---|---|
 | `sanity` + studio | 2.3 MB | `/studio` (dev only) | none — keep gated |
 | `recharts` | 770 KB | `/app/analytics` | `chart.js` (~250 KB) or roll thin SVG charts |
-| `jspdf` + autotable | 500 KB | PDF export | server-side render via Puppeteer in Workers, then download |
+| `jspdf` + autotable | 500 KB | PDF export | **Move to server-side**: `GET /api/transactions/export-pdf` renders and streams a PDF from the Worker, removing the 500 KB chunk from the client entirely |
 | `react-plaid-link` | 490 KB | `/app/accounts` Link button | none — required by Plaid |
 | `next-sanity` | ~120 KB | blog rendering | none — required |
 | `stripe` | ~100 KB (server) | `/api/webhooks/stripe` | server-only, no client impact |
 | `plaid` (SDK) | ~150 KB (server) | webhook + sync | server-only, no client impact |
-| `papaparse` | ~50 KB | CSV export | hand-rolled `String.split` for narrow needs |
-| `canvas-confetti` | ~60 KB | onboarding celebration | could drop; UX win is small |
+| `papaparse` | ~50 KB | CSV import (`CsvImport.tsx`) | already lazy-loaded via `await import()` — no action needed |
+| ~~`canvas-confetti`~~ | ~~60 KB~~ | **removed 2026-05-20** | replaced with vanilla JS particle burst in `GoalsDebtsManager.tsx` |
 
 When adding a new dependency over 50 KB minified, audit it: does the route
 already exceed the user-route target, or is it lazy-loaded behind an
@@ -1143,11 +1174,42 @@ explicit user action? If neither, find a lighter alternative.
 
 ---
 
+## AI Features
+
+All AI features use **Cloudflare Workers AI** via the `env.AI` binding, routed through
+**Cloudflare AI Gateway** (`AI_GATEWAY_URL`) for caching, analytics, and rate limiting.
+Vector search uses **Cloudflare Vectorize** (`compound-embeddings` index, 768-dim BGE).
+
+Full details — models, surfaces, caching, cost estimates — in [docs/ai-usage.md](docs/ai-usage.md).
+
+### Quick reference
+
+| Feature | Model | Where | Cached? |
+|---|---|---|---|
+| Transaction auto-categorization | `llama-3.2-3b-instruct` | Plaid queue consumer | No |
+| Weekly spending insight | `llama-3.1-8b-instruct-fast` | Dashboard card | KV 8 days |
+| Tax-line suggestions | `llama-3.1-8b-instruct-fast` | `/app/taxes` | KV 30 days |
+| Forecast narrative | `llama-3.1-8b-instruct-fast` | `/app/forecast` low weeks | KV 7 days |
+| Anomaly narration | `llama-3.1-8b-instruct-fast` | Notification + email | No |
+| Re-engagement email copy | `llama-3.1-8b-instruct-fast` | Email queue consumer | KV 7 days |
+| Session note summary (coach) | `llama-3.1-8b-instruct-fast` | Coach platform | DB (on save) |
+| Semantic transaction search | `bge-base-en-v1.5` + Vectorize | Transaction search bar | Vectorize index |
+| Sanity content search | `bge-base-en-v1.5` + Vectorize | Marketing site search | Vectorize index |
+| Teen budget summary | `llama-3.1-8b-instruct-fast` | Family share link | KV 1 month |
+
+### AI rules
+
+- **User isolation in Vectorize is mandatory.** Every `env.VECTORIZE.query()` call MUST include `filter: { userId: { $eq: userId } }`. There is no row-level security in Vectorize — the filter is the only thing separating users.
+- **All AI calls must have a deterministic fallback.** Never block page render or a critical path on an AI call. If the model fails, show a templated message.
+- **Privacy:** financial transaction data stays inside Cloudflare's network. Workers AI does not log requests by default. Session notes are encrypted at rest before any AI summary is stored.
+- **Estimated total cost:** ~$10–20/month at 1k MAU, ~$80–150/month at 10k MAU.
+
+---
+
 ## Out of Scope (for now)
 
 - On-site payment processing
 - Custom course platform
-- Cloudflare Workers / D1 / KV
 - SMS-based MFA (TOTP only if MFA added)
 - Native mobile app
 ```

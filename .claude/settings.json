@@ -98,7 +98,8 @@
       "mcp__Sanity__create_documents_from_json",
       "mcp__Sanity__generate_image",
       "mcp__Sanity__list_workspace_schemas",
-      "mcp__Sanity__get_document"
+      "mcp__Sanity__get_document",
+      "Read(//c/Users/micro/.claude/projects/c--make-it-compound/memory/**)"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",
