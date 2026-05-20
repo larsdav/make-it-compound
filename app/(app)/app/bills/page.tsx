@@ -52,7 +52,6 @@ export default async function BillsPage() {
   };
 
   const byMonth: { ym: string; entries: BillEntry[]; totalCents: number; paidCents: number }[] = months.map(({ ym, days }) => {
-    const [yr, mo] = ym.split("-").map(Number) as [number, number];
     const entries: BillEntry[] = bills.map((b) => {
       const day = Math.min(b.typicalDay, days);
       const paid = ym === thisYM && b.seenThisMonth;

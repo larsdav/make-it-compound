@@ -78,12 +78,10 @@ function project(input: {
     const insuranceAnnual   = input.insuranceMonthly * 12;
     const hoaAnnual         = input.hoaMonthly * 12;
     let yearInterest = 0;
-    let yearPrincipal = 0;
     for (let m = 0; m < 12; m++) {
       const interest = mortgageBal * r;
       const principalPaid = Math.min(mortgagePI - interest, mortgageBal);
       yearInterest  += interest;
-      yearPrincipal += principalPaid;
       mortgageBal   -= principalPaid;
       if (mortgageBal <= 0) { mortgageBal = 0; break; }
     }

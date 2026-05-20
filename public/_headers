@@ -38,9 +38,14 @@
 /resources/*.xlsx
   Cache-Control: public,max-age=86400
 
-# Security headers on all routes
+# Security headers on all routes.
+# NOTE: For Next/Worker-rendered routes these are overridden by the stricter
+# `headers()` block in next.config.ts (X-Frame-Options DENY + full CSP).
+# This `_headers` file applies primarily to static asset paths Pages serves
+# directly. Keeping DENY here so a Pages-served static file (e.g. a PDF
+# preview) cannot be framed cross-origin either.
 /*
   X-Content-Type-Options: nosniff
-  X-Frame-Options: SAMEORIGIN
+  X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=()
