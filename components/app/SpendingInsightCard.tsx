@@ -45,7 +45,7 @@ export function SpendingInsightCard() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/insights/latest", { cache: "no-store" });
+        const res = await fetch("/api/insights/latest");
         if (!res.ok) throw new Error("fetch_failed");
         const json = (await res.json()) as Insight;
         if (!cancelled) setData(json);

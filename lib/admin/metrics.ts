@@ -15,7 +15,23 @@ import type { CoachSubscriptionPlan } from "@/lib/types/db";
 
 // â”€â”€ Constants â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+/**
+ * Plaid 2026 pricing (per Plaid dashboard):
+ *   • Transactions:           $0.30 per connected ACCOUNT / month
+ *   • Recurring Transactions: $0.15 per connected ACCOUNT / month   (not currently enabled)
+ *   • Transactions Refresh:   $0.12 per successful call             (`/api/plaid/refresh-balance`)
+ *
+ * The unit changed from per-Item to per-Account compared to legacy pricing
+ * (a single Plaid Item can hold many accounts — checking + savings + CC +
+ * loans), so the admin cost dashboard now counts connected accounts.
+ */
+export const DEFAULT_PLAID_COST_PER_ACCOUNT_USD          = 0.30;
+export const DEFAULT_PLAID_COST_RECURRING_PER_ACCOUNT_USD = 0.15;
+export const DEFAULT_PLAID_COST_REFRESH_PER_CALL_USD      = 0.12;
+
+/** @deprecated kept for downstream that still reads PLAID_COST_PER_ITEM env var. */
 export const DEFAULT_PLAID_COST_PER_ITEM_USD = 0.50;
+
 export const STRIPE_FEE_PCT = 0.029;
 export const STRIPE_FEE_PER_CHARGE_USD = 0.30;
 
@@ -31,11 +47,29 @@ export const PLAID_ITEM_ALERT_THRESHOLDS = [500, 1000, 2000] as const;
 
 // â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-export function plaidCostPerItem(): number {
-  const raw = process.env.PLAID_COST_PER_ITEM;
-  if (!raw) return DEFAULT_PLAID_COST_PER_ITEM_USD;
+/**
+ * Override via env: PLAID_COST_PER_ACCOUNT (preferred) — falls back to the
+ * legacy PLAID_COST_PER_ITEM if set (for backwards compat with existing
+ * worker secrets), then to the default ($0.30).
+ */
+export function plaidCostPerAccount(): number {
+  const raw = process.env.PLAID_COST_PER_ACCOUNT ?? process.env.PLAID_COST_PER_ITEM;
+  if (!raw) return DEFAULT_PLAID_COST_PER_ACCOUNT_USD;
   const v = parseFloat(raw);
-  return Number.isFinite(v) && v >= 0 ? v : DEFAULT_PLAID_COST_PER_ITEM_USD;
+  return Number.isFinite(v) && v >= 0 ? v : DEFAULT_PLAID_COST_PER_ACCOUNT_USD;
+}
+
+/** Same env override pattern for the refresh-balance per-call rate. */
+export function plaidCostRefreshPerCall(): number {
+  const raw = process.env.PLAID_COST_REFRESH_PER_CALL;
+  if (!raw) return DEFAULT_PLAID_COST_REFRESH_PER_CALL_USD;
+  const v = parseFloat(raw);
+  return Number.isFinite(v) && v >= 0 ? v : DEFAULT_PLAID_COST_REFRESH_PER_CALL_USD;
+}
+
+/** @deprecated Use plaidCostPerAccount(). Kept for any external callers. */
+export function plaidCostPerItem(): number {
+  return plaidCostPerAccount();
 }
 
 export function currentPeriodMonth(d: Date = new Date()): string {
@@ -47,11 +81,16 @@ export function currentPeriodMonth(d: Date = new Date()): string {
 export interface CostMetrics {
   activeItems: number;
   needsReauthItems: number;
+  activePlaidAccounts: number;
+  /** Per-account monthly rate from Plaid. Drives plaidMonthlyCost. */
+  plaidCostPerAccount: number;
+  /** @deprecated Same value as plaidCostPerAccount — kept so old UI still compiles. */
   plaidCostPerItem: number;
   plaidMonthlyCost: number;
   plaidPerPayingUser: number | null;
   plaidPctOfMrr: number | null;
   avgItemsPerUser: number;
+  avgAccountsPerUser: number;
   activeSubsTotal: number;
   activeSubsMonthly: number;
   activeSubsAnnual: number;
@@ -82,6 +121,7 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
   const [
     activeItemsRow,
     needsReauthRow,
+    activeAccountsRow,
     activeSubsRows,
     trialingRow,
     emailRow,
@@ -97,6 +137,13 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
       .first<{ n: number }>(),
     env.DB_CORE
       .prepare("SELECT COUNT(*) AS n FROM plaid_items WHERE status = 'needs_reauth'")
+      .first<{ n: number }>(),
+    env.DB_CORE
+      .prepare(
+        `SELECT COUNT(*) AS n FROM accounts
+         WHERE plaid_item_id IS NOT NULL
+           AND plaid_item_id IN (SELECT id FROM plaid_items WHERE status = 'active')`,
+      )
       .first<{ n: number }>(),
     env.DB_CORE
       .prepare("SELECT plan FROM subscriptions WHERE status = 'active'")
@@ -180,13 +227,17 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
   const mrrUsd =
     activeMonthly * PRICE_MONTHLY_USD + activeAnnual * (PRICE_ANNUAL_USD / 12);
 
-  const costPerItem = plaidCostPerItem();
-  const activeItems = activeItemsRow?.n ?? 0;
-  const needsReauthItems = needsReauthRow?.n ?? 0;
-  const plaidMonthlyCost = activeItems * costPerItem;
+  // Plaid bills per CONNECTED ACCOUNT now (not per Item). A typical link
+  // brings 3-5 accounts per Item, so the cost equation shifts meaningfully.
+  const costPerAccount     = plaidCostPerAccount();
+  const activeItems        = activeItemsRow?.n        ?? 0;
+  const needsReauthItems   = needsReauthRow?.n        ?? 0;
+  const activePlaidAccounts = activeAccountsRow?.n    ?? 0;
+  const plaidMonthlyCost   = activePlaidAccounts * costPerAccount;
   const plaidPerPayingUser = activeSubsTotal > 0 ? plaidMonthlyCost / activeSubsTotal : null;
-  const plaidPctOfMrr = mrrUsd > 0 ? plaidMonthlyCost / mrrUsd : null;
-  const avgItemsPerUser = activeSubsTotal > 0 ? activeItems / activeSubsTotal : 0;
+  const plaidPctOfMrr      = mrrUsd > 0 ? plaidMonthlyCost / mrrUsd : null;
+  const avgItemsPerUser    = activeSubsTotal > 0 ? activeItems / activeSubsTotal : 0;
+  const avgAccountsPerUser = activeSubsTotal > 0 ? activePlaidAccounts / activeSubsTotal : 0;
   const stripeFeesUsd = mrrUsd * STRIPE_FEE_PCT + activeMonthly * STRIPE_FEE_PER_CHARGE_USD;
 
   const emailSends = emailRow?.count ?? 0;
@@ -199,11 +250,14 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
   return {
     activeItems,
     needsReauthItems,
-    plaidCostPerItem: costPerItem,
+    activePlaidAccounts,
+    plaidCostPerAccount: costPerAccount,
+    plaidCostPerItem:    costPerAccount, // legacy field — same value now
     plaidMonthlyCost,
     plaidPerPayingUser,
     plaidPctOfMrr,
     avgItemsPerUser,
+    avgAccountsPerUser,
     activeSubsTotal,
     activeSubsMonthly: activeMonthly,
     activeSubsAnnual: activeAnnual,

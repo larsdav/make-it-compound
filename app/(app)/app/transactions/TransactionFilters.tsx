@@ -36,6 +36,7 @@ export default function TransactionFilters({
   const [dateTo, setDateTo] = useState(activeTo);
   const [showDateRange, setShowDateRange] = useState(!!activeFrom || !!activeTo);
   const searchRef = useRef<HTMLInputElement>(null);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     (window as unknown as Record<string, unknown>).__txnSearchFocus = () => searchRef.current?.focus();
@@ -109,9 +110,26 @@ export default function TransactionFilters({
             type="search"
             placeholder="Search by merchant or name… (press / to focus)"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") navigate({ q: search }); }}
-            onBlur={() => { if (search !== activeSearch) navigate({ q: search }); }}
+            onChange={(e) => {
+              const v = e.target.value;
+              setSearch(v);
+              // Debounce 400ms — typing "Walmart" now fires ONE query instead
+              // of seven. Enter / blur still commit immediately.
+              if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+              searchDebounceRef.current = setTimeout(() => {
+                if (v !== activeSearch) navigate({ q: v });
+              }, 400);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+                navigate({ q: search });
+              }
+            }}
+            onBlur={() => {
+              if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+              if (search !== activeSearch) navigate({ q: search });
+            }}
             className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 bg-stone-50 dark:bg-gray-800 text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent transition"
           />
         </div>

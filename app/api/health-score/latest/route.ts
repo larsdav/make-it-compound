@@ -9,10 +9,10 @@
  * weekly cron hasn't run their first Monday yet).
  */
 
-import { NextResponse } from "next/server";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized } from "@/lib/api-error";
+import { jsonPrivate } from "@/lib/http-cache";
 import type { ScoreComponents } from "@/lib/health-score";
 
 export async function GET() {
@@ -39,25 +39,26 @@ export async function GET() {
     }>();
 
   if (!results || results.length === 0) {
-    return NextResponse.json({
+    return jsonPrivate({
       score:         null,
       previousScore: null,
       delta:         null,
       narrative:     null,
       components:    null,
       scoreDate:     null,
-    });
+    }, { maxAge: 60, staleWhileRevalidate: 600 });
   }
 
   const [latest, previous] = results;
   const components: ScoreComponents = JSON.parse(latest!.components);
 
-  return NextResponse.json({
+  // Health score updates weekly via cron. 10min fresh + 6hr stale is safe.
+  return jsonPrivate({
     score:         latest!.score,
     previousScore: previous?.score ?? null,
     delta:         previous ? latest!.score - previous.score : null,
     narrative:     latest!.narrative,
     components,
     scoreDate:     latest!.score_date,
-  });
+  }, { maxAge: 600, staleWhileRevalidate: 21600 });
 }

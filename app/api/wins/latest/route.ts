@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized } from "@/lib/api-error";
+import { jsonPrivate } from "@/lib/http-cache";
 import { mondayOfThisWeek } from "@/lib/wins/detector";
 
 const WEEK_TTL_SECONDS = 8 * 24 * 60 * 60; // expire just past 7 days
@@ -30,7 +31,8 @@ export async function GET() {
     env.KV_CACHE.get(`win_dismissed:${user.id}:${weekStart}`),
   ]);
 
-  return NextResponse.json({
+  // Win is computed weekly. 5min fresh + 1hr stale-while-revalidate.
+  return jsonPrivate({
     win: row ? {
       winType:      row.win_type,
       winTitle:     row.win_title,
@@ -38,7 +40,7 @@ export async function GET() {
       weekStart:    row.week_start,
     } : null,
     dismissed: dismissed === "1",
-  });
+  }, { maxAge: 300, staleWhileRevalidate: 3600 });
 }
 
 export async function DELETE() {

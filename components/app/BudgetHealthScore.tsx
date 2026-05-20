@@ -43,7 +43,10 @@ export function BudgetHealthScore() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/health-score/latest", { cache: "no-store" });
+        // Let the browser honor the server's Cache-Control header
+        // (private, max-age=600, stale-while-revalidate=21600). Score
+        // updates weekly so re-fetching on every mount was wasteful.
+        const res = await fetch("/api/health-score/latest");
         if (!res.ok) return;
         const json = (await res.json()) as Payload;
         if (!cancelled) setData(json);

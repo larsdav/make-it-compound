@@ -37,7 +37,7 @@ export function WinOfWeekBanner() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/wins/latest", { cache: "no-store" });
+        const res = await fetch("/api/wins/latest");
         if (!res.ok) return;
         const json = (await res.json()) as Payload;
         if (!cancelled) setData(json);
