@@ -29,9 +29,9 @@ function celebrate(name: string) {
       zIndex: "9999",
       transform: "translate(-50%,-50%)",
       animation: `mic-confetti 0.9s ease-out forwards`,
-      "--tx": `${Math.cos((angle * Math.PI) / 180) * dist}px`,
-      "--ty": `${Math.sin((angle * Math.PI) / 180) * dist}px`,
-    } as CSSStyleDeclaration & Record<string, string>);
+    });
+    el.style.setProperty("--tx", `${Math.cos((angle * Math.PI) / 180) * dist}px`);
+    el.style.setProperty("--ty", `${Math.sin((angle * Math.PI) / 180) * dist}px`);
     document.body.appendChild(el);
     setTimeout(() => el.remove(), 950);
   }
