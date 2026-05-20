@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { createClient } from "@/lib/auth/server";
+import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import SettingsForm from "./SettingsForm";
 import MfaPanel from "./MfaPanel";
@@ -17,10 +19,10 @@ export const metadata: Metadata = {
 };
 
 export default async function SettingsPage() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getRequestUser();
   if (!user) redirect("/auth/sign-in");
   const env = await getEnvAsync();
+  const nowIso = new Date().toISOString();
 
   type ExportRow = {
     id: string;
@@ -38,7 +40,9 @@ export default async function SettingsPage() {
     last_viewed_at: string | null;
   };
 
-  const [profileRaw, { data: factors }, recentExportsRes, shareLinksRes] = await Promise.all([
+  // No more mfa.listFactors() inline — that Supabase HTTP call alone added
+  // 2-5 seconds. Moved to <MfaSection /> which streams via Suspense.
+  const [profileRaw, recentExportsRes, shareLinksRes] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT full_name, household_size, monthly_income_cents, notification_prefs
@@ -51,7 +55,6 @@ export default async function SettingsPage() {
         monthly_income_cents: number | null;
         notification_prefs: string;
       }>(),
-    supabase.auth.mfa.listFactors(),
     env.DB_CORE
       .prepare(
         `SELECT id, format, status, requested_at, completed_at
@@ -67,7 +70,7 @@ export default async function SettingsPage() {
          WHERE user_id = ? AND revoked_at IS NULL AND expires_at > ?
          ORDER BY created_at DESC`,
       )
-      .bind(user.id, new Date().toISOString())
+      .bind(user.id, nowIso)
       .all<ShareLinkRow>(),
   ]);
 
@@ -89,7 +92,6 @@ export default async function SettingsPage() {
       try { return JSON.parse(profileRaw.notification_prefs); } catch { return {}; }
     })(),
   };
-  const totpFactor = factors?.totp?.find((f) => f.status === "verified") ?? null;
   const recentExports = recentExportsRes.results ?? [];
 
   return (
@@ -146,10 +148,14 @@ export default async function SettingsPage() {
         <NotificationPrefsPanel initial={resolveInitialPrefs(profile?.notification_prefs)} />
       </div>
 
-      {/* Security */}
+      {/* Security — MFA factor lookup is a Supabase HTTP call. Stream it
+          via Suspense so the rest of the page renders immediately and this
+          section fills in 200-500ms later. */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-5">Security</h2>
-        <MfaPanel enrolled={!!totpFactor} factorId={totpFactor?.id ?? null} />
+        <Suspense fallback={<MfaSkeleton />}>
+          <MfaSection />
+        </Suspense>
       </div>
 
       {/* Household share links */}
@@ -206,4 +212,21 @@ function resolveInitialPrefs(raw: unknown): NotificationPrefs {
     inapp_plaid:     obj.inapp_plaid     !== false,
     inapp_activity:  obj.inapp_activity  !== false,
   };
+}
+
+async function MfaSection() {
+  const supabase = await createClient();
+  const { data: factors } = await supabase.auth.mfa.listFactors();
+  const totpFactor = factors?.totp?.find((f) => f.status === "verified") ?? null;
+  return <MfaPanel enrolled={!!totpFactor} factorId={totpFactor?.id ?? null} />;
+}
+
+function MfaSkeleton() {
+  return (
+    <div className="animate-pulse" aria-busy="true">
+      <div className="h-4 w-32 bg-stone-200 dark:bg-gray-700 rounded mb-3" />
+      <div className="h-3 w-full bg-stone-200 dark:bg-gray-700 rounded mb-2" />
+      <div className="h-10 w-40 bg-stone-200 dark:bg-gray-700 rounded mt-4" />
+    </div>
+  );
 }

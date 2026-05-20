@@ -11,6 +11,7 @@ import { auditAction } from "@/lib/audit";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { toUserMessage } from "@/lib/errors";
 import { invalidateCategoriesForUser } from "@/lib/categories-cache";
+import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 
 async function getUser() {
   const supabase = await createClient();
@@ -503,6 +504,7 @@ export async function createAccount(input: AccountInput) {
     return { error: toUserMessage(err) };
   }
   void auditAction({ userId: user.id, action: "account.create", resourceType: "account", success: true });
+  await invalidateAccountsForUser(user.id, await getEnvAsync());
   revalidatePath("/app/accounts");
   return {};
 }
@@ -548,6 +550,7 @@ export async function updateAccount(id: string, input: AccountInput) {
     return { error: "Account not found." };
   }
   void auditAction({ userId: user.id, action: "account.update", resourceType: "account", resourceId: id, success: true });
+  await invalidateAccountsForUser(user.id, await getEnvAsync());
   revalidatePath("/app/accounts");
   return {};
 }
@@ -572,6 +575,7 @@ export async function deleteAccount(id: string) {
     return { error: "Account not found." };
   }
   void auditAction({ userId: user.id, action: "account.delete", resourceType: "account", resourceId: id, success: true });
+  await invalidateAccountsForUser(user.id, await getEnvAsync());
   revalidatePath("/app/accounts");
   return {};
 }

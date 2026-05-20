@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
+import { getAccountsLiteForUser } from "@/lib/accounts-cache";
+import { getCategoriesForUser } from "@/lib/categories-cache";
 import TransactionFilters from "./TransactionFilters";
 import TransactionList from "./TransactionList";
 import ActionsMenu from "./ActionsMenu";
@@ -74,18 +76,11 @@ export default async function TransactionsPage({
   }
   const whereSql = filters.join(" AND ");
 
-  const [accountsRes, categoriesRes, txnsRes, recurringRes] = await Promise.all([
-    env.DB_CORE
-      .prepare("SELECT id, name, mask FROM accounts WHERE user_id = ? ORDER BY name")
-      .bind(userId)
-      .all<RawAccount>(),
-    env.DB_CORE
-      .prepare(
-        `SELECT id, name, icon, color FROM categories
-         WHERE user_id = ? AND is_archived = 0 ORDER BY sort_order`,
-      )
-      .bind(userId)
-      .all<RawCategory>(),
+  // Accounts + categories come from KV-cached helpers (10min and 1hr TTLs).
+  // Two round-trips replaced by KV reads on the hot path.
+  const [accountsLite, cachedCategories, txnsRes, recurringRes] = await Promise.all([
+    getAccountsLiteForUser(userId, env),
+    getCategoriesForUser(userId, env),
     env.DB_LEDGER
       .prepare(
         `SELECT id, date, name, merchant_name, amount_cents, pending, notes,
@@ -109,13 +104,12 @@ export default async function TransactionsPage({
       .all<{ name: string; merchant_name: string | null; date: string }>(),
   ]);
 
-  const allCategories = categoriesRes.results ?? [];
-  const accountsList = accountsRes.results ?? [];
+  const allCategories = cachedCategories;
   const recurringData = recurringRes.results ?? [];
 
   // Hydrate join shapes the rendering code expects.
   const catById = new Map(allCategories.map((c) => [c.id, c]));
-  const accountById = new Map(accountsList.map((a) => [a.id, a]));
+  const accountById = new Map(accountsLite.map((a) => [a.id, a]));
   const txns = (txnsRes.results ?? []).map((t) => {
     const cat = t.category_id ? catById.get(t.category_id) ?? null : null;
     const acc = accountById.get(t.account_id) ?? null;
@@ -124,16 +118,12 @@ export default async function TransactionsPage({
       pending: t.pending === 1,
       is_manual: t.is_manual === 1,
       categories: cat ? { name: cat.name, color: cat.color, icon: cat.icon } : null,
-      accounts: acc
-        ? { name: acc.name, mask: acc.mask ? decryptAccountMask(acc.mask) : null }
-        : null,
+      accounts: acc ? { name: acc.name, mask: acc.mask } : null,
     };
   });
 
-  const decryptedAccounts = accountsList.map((a) => ({
-    ...a,
-    mask: a.mask ? decryptAccountMask(a.mask) : null,
-  }));
+  // Already decrypted by getAccountsLiteForUser.
+  const decryptedAccounts = accountsLite;
 
   // Detect recurring: merchant appears in 2+ different calendar months
   const merchantMonths: Record<string, Set<string>> = {};

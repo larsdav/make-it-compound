@@ -1,0 +1,54 @@
+/**
+ * KV-cached read of the user's accounts (lightweight projection used by
+ * filter dropdowns, recent-txn hydration, etc.). Balance data is NOT
+ * cached here — pages that need fresh balances read from D1 directly.
+ *
+ * 10-minute TTL — accounts rarely change. Invalidated by every account
+ * mutation in app/(app)/actions.ts.
+ */
+
+import type { CompoundEnv } from "@/lib/db/env";
+import { decryptAccountMask } from "@/lib/encryption";
+
+const TTL_SECONDS = 10 * 60;
+
+export interface AccountLite {
+  id:   string;
+  name: string;
+  mask: string | null;
+}
+
+function key(userId: string): string {
+  return `accounts-lite:${userId}:v1`;
+}
+
+export async function getAccountsLiteForUser(
+  userId: string,
+  env:    CompoundEnv,
+): Promise<AccountLite[]> {
+  const cached = await env.KV_CACHE.get(key(userId));
+  if (cached) {
+    try { return JSON.parse(cached) as AccountLite[]; } catch { /* recompute */ }
+  }
+
+  const { results } = await env.DB_CORE
+    .prepare("SELECT id, name, mask FROM accounts WHERE user_id = ? ORDER BY name")
+    .bind(userId)
+    .all<{ id: string; name: string; mask: string | null }>();
+
+  const list: AccountLite[] = (results ?? []).map((a) => ({
+    id:   a.id,
+    name: a.name,
+    mask: a.mask ? decryptAccountMask(a.mask) : null,
+  }));
+
+  await env.KV_CACHE.put(key(userId), JSON.stringify(list), { expirationTtl: TTL_SECONDS });
+  return list;
+}
+
+export async function invalidateAccountsForUser(
+  userId: string,
+  env:    CompoundEnv,
+): Promise<void> {
+  await env.KV_CACHE.delete(key(userId));
+}
