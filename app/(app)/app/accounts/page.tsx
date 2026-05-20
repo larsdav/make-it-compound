@@ -42,13 +42,25 @@ export default async function AccountsPage() {
   const [{ results: accounts }, { results: plaidItems }] = await Promise.all([
     env.DB_CORE
       .prepare(
+        // Hide accounts whose Plaid Item is disconnected — when the user
+        // removes a bank we keep the rows for historical transactions but
+        // they shouldn't surface on the live accounts page (or net-worth
+        // math). Manual accounts (plaid_item_id IS NULL) are always shown.
         `SELECT id, name, mask, type, subtype, institution_name,
                 current_balance_cents, available_balance_cents, is_manual,
                 plaid_item_id
-         FROM accounts WHERE user_id = ?
+         FROM accounts
+         WHERE user_id = ?
+           AND (
+             plaid_item_id IS NULL
+             OR plaid_item_id NOT IN (
+               SELECT id FROM plaid_items
+               WHERE user_id = ? AND status = 'disconnected'
+             )
+           )
          ORDER BY institution_name, type, name`,
       )
-      .bind(user.id)
+      .bind(user.id, user.id)
       .all<AccountRow>(),
     env.DB_CORE
       .prepare(

@@ -51,10 +51,17 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
       .first<{ full_name: string | null; created_at: string }>(),
     env.DB_CORE
       .prepare(
+        // Coach view mirrors what the client sees on their accounts page —
+        // disconnected banks are hidden so net-worth totals match.
         `SELECT id, name, type, subtype, current_balance_cents
-         FROM accounts WHERE user_id = ?`,
+         FROM accounts
+         WHERE user_id = ?
+           AND (plaid_item_id IS NULL
+                OR plaid_item_id NOT IN (
+                  SELECT id FROM plaid_items WHERE user_id = ? AND status = 'disconnected'
+                ))`,
       )
-      .bind(customerId)
+      .bind(customerId, customerId)
       .all<AccountRow>(),
     env.DB_LEDGER
       .prepare(

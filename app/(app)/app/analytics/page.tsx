@@ -96,8 +96,17 @@ export default async function AnalyticsPage() {
       .bind(userId, sixMonthsAgo)
       .all<TrendRaw>(),
     env.DB_CORE
-      .prepare("SELECT type, current_balance_cents FROM accounts WHERE user_id = ?")
-      .bind(userId)
+      .prepare(
+        // Exclude accounts whose Plaid Item is disconnected so trend
+        // lines don't carry a removed bank's last-known balance forward.
+        `SELECT type, current_balance_cents FROM accounts
+         WHERE user_id = ?
+           AND (plaid_item_id IS NULL
+                OR plaid_item_id NOT IN (
+                  SELECT id FROM plaid_items WHERE user_id = ? AND status = 'disconnected'
+                ))`,
+      )
+      .bind(userId, userId)
       .all<{ type: string; current_balance_cents: number }>(),
     getCategoriesForUser(userId, env),
   ]);

@@ -873,7 +873,16 @@ export async function sendSummaryEmail(clientId: string) {
   const [clientProfile, accountsRes, spendTxnsRes, incomeTxnsRes, budgetsRes, goalsRes, clientUser] =
     await Promise.all([
       core.prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1").bind(clientId).first<{ full_name: string | null }>(),
-      core.prepare("SELECT type, current_balance_cents FROM accounts WHERE user_id = ?").bind(clientId)
+      core.prepare(
+        // Disconnected banks excluded so the coach overview totals match
+        // what the client sees on their dashboard.
+        `SELECT type, current_balance_cents FROM accounts
+         WHERE user_id = ?
+           AND (plaid_item_id IS NULL
+                OR plaid_item_id NOT IN (
+                  SELECT id FROM plaid_items WHERE user_id = ? AND status = 'disconnected'
+                ))`,
+      ).bind(clientId, clientId)
         .all<{ type: string; current_balance_cents: number }>(),
       ledger
         .prepare(

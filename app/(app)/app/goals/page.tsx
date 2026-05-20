@@ -70,8 +70,18 @@ export default async function GoalsPage() {
       .bind(user.id)
       .all<DebtRow>(),
     env.DB_CORE
-      .prepare("SELECT id, name, mask FROM accounts WHERE user_id = ? ORDER BY name")
-      .bind(user.id)
+      .prepare(
+        // Only offer live accounts in the "link to account" dropdown —
+        // a disconnected bank shouldn't be a valid goal target.
+        `SELECT id, name, mask FROM accounts
+         WHERE user_id = ?
+           AND (plaid_item_id IS NULL
+                OR plaid_item_id NOT IN (
+                  SELECT id FROM plaid_items WHERE user_id = ? AND status = 'disconnected'
+                ))
+         ORDER BY name`,
+      )
+      .bind(user.id, user.id)
       .all<AccountRow>(),
     env.DB_CORE
       .prepare(

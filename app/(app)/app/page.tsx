@@ -52,8 +52,16 @@ export default async function AppDashboard() {
     accountsRes, currentMonthTxns, budgetsRaw, goalsRes,
     recentTxnsRaw, cashFlowAgg, snapshotsRes, coachConnectionRow, coachNudgeDismissed,
   ] = await Promise.all([
-    env.DB_CORE.prepare("SELECT type, current_balance_cents FROM accounts WHERE user_id = ?")
-      .bind(userId).all<{ type: string; current_balance_cents: number }>(),
+    env.DB_CORE.prepare(
+      // Hide accounts whose Plaid Item was disconnected — net-worth math
+      // shouldn't include stale balances from removed banks.
+      `SELECT type, current_balance_cents FROM accounts
+       WHERE user_id = ?
+         AND (plaid_item_id IS NULL
+              OR plaid_item_id NOT IN (
+                SELECT id FROM plaid_items WHERE user_id = ? AND status = 'disconnected'
+              ))`,
+    ).bind(userId, userId).all<{ type: string; current_balance_cents: number }>(),
     env.DB_LEDGER.prepare(
       `SELECT amount_cents, category_id FROM transactions
        WHERE user_id = ? AND date >= ? AND date <= ?`,
