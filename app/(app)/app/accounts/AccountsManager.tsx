@@ -215,7 +215,20 @@ function AccountForm({
   );
 }
 
-export default function AccountsManager({ accounts: initialAccounts }: { accounts: Account[] }) {
+interface PlaidItem {
+  id:               string;
+  institution_name: string | null;
+  status:           string;
+  last_synced_at:   string | null;
+}
+
+export default function AccountsManager({
+  accounts: initialAccounts,
+  plaidItems = [],
+}: {
+  accounts:   Account[];
+  plaidItems?: PlaidItem[];
+}) {
   const router = useRouter();
   // Read accounts straight from props so router.refresh() + Realtime updates
   // are picked up automatically. `useOptimistic` then lets the delete handler
@@ -351,6 +364,10 @@ export default function AccountsManager({ accounts: initialAccounts }: { account
             className="inline-flex items-center gap-1.5 px-3 py-2 bg-brand-green text-white rounded-xl text-xs font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
           />
         </div>
+      )}
+
+      {plaidItems.length > 0 && !showAdd && !editId && (
+        <ConnectedBanksPanel items={plaidItems} />
       )}
 
       {/* Plaid explainer — shown when Plaid-linked accounts are present */}
@@ -525,5 +542,65 @@ function TrashIcon() {
     <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
     </svg>
+  );
+}
+
+function ConnectedBanksPanel({ items }: { items: PlaidItem[] }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState<string | null>(null);
+
+  async function disconnect(itemId: string, institution: string) {
+    if (!confirm(`Disconnect ${institution}? Existing transactions stay, but new ones will stop syncing.`)) return;
+    setBusy(itemId);
+    try {
+      const res = await fetch(`/api/plaid/items/${itemId}/disconnect`, { method: "POST" });
+      const json = await res.json() as { ok?: boolean; error?: string; note?: string };
+      if (!res.ok || !json.ok) {
+        toast.error(json.error ?? "Could not disconnect");
+        return;
+      }
+      toast.success(json.note ?? `${institution} disconnected.`);
+      router.refresh();
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+      <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider mb-3">
+        Connected banks
+      </h2>
+      <ul className="divide-y divide-stone-100 dark:divide-gray-800">
+        {items.map((it) => (
+          <li key={it.id} className="flex items-center justify-between py-3 gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-brand-black dark:text-white truncate">
+                {it.institution_name ?? "Unknown bank"}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {it.status === "needs_reauth" ? (
+                  <span className="text-amber-600">Needs re-auth</span>
+                ) : it.last_synced_at ? (
+                  <>Last synced {new Date(it.last_synced_at).toLocaleString()}</>
+                ) : (
+                  "Sync pending…"
+                )}
+              </p>
+            </div>
+            <button
+              onClick={() => disconnect(it.id, it.institution_name ?? "this bank")}
+              disabled={busy === it.id}
+              className="shrink-0 px-3 py-1.5 text-xs font-semibold text-rose-600 border border-rose-200 rounded-lg hover:bg-rose-50 disabled:opacity-50 transition-colors"
+            >
+              {busy === it.id ? "Disconnecting…" : "Disconnect"}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-slate-400 dark:text-slate-500 mt-3">
+        Disconnecting revokes Compound&apos;s access at Plaid. Your historical transactions remain.
+      </p>
+    </section>
   );
 }

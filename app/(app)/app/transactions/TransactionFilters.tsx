@@ -30,7 +30,7 @@ export default function TransactionFilters({
   months, accounts, activeMonth, activeAccount, activeSearch, totalIncome, totalSpend, crossMonth, activeFrom, activeTo,
 }: Props) {
   const router = useRouter();
-  const [, startTransition] = useTransition();
+  const [isPending, startTransition] = useTransition();
   const [search, setSearch] = useState(activeSearch);
   const [dateFrom, setDateFrom] = useState(activeFrom);
   const [dateTo, setDateTo] = useState(activeTo);
@@ -85,7 +85,19 @@ export default function TransactionFilters({
   const hasCustomRange = !!activeFrom && !!activeTo;
 
   return (
-    <div className="bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-2xl shadow-sm dark:shadow-none mb-6 overflow-hidden">
+    <div
+      aria-busy={isPending}
+      className={`bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-2xl shadow-sm dark:shadow-none mb-6 overflow-hidden relative transition-opacity ${isPending ? "opacity-80" : ""}`}
+    >
+      {/* In-flight indicator: a thin animated bar at the top + dim the filter card.
+          Makes filter clicks feel instant even when the server re-render
+          takes 1–3s. */}
+      <style>{`@keyframes txn-filter-slide { 0%{transform:translateX(-100%)} 100%{transform:translateX(400%)} }`}</style>
+      {isPending && (
+        <div aria-hidden="true" className="absolute top-0 left-0 right-0 h-0.5 overflow-hidden bg-brand-green/15 z-10">
+          <div className="h-full w-1/3 bg-brand-green" style={{ animation: "txn-filter-slide 1s linear infinite" }} />
+        </div>
+      )}
       {/* Search bar */}
       <div className="px-4 pt-4 pb-3">
         <div className="relative">

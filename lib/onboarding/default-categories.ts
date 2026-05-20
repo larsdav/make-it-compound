@@ -54,6 +54,7 @@ export const DEFAULT_CATEGORIES: ReadonlyArray<DefaultCategory> = [
   { name: "Entertainment",       icon: "🎉", color: "#0ea5e9", is_income: false, sort_order: 160 },
   { name: "Shopping",            icon: "🛍️", color: "#ec4899", is_income: false, sort_order: 170 },
   { name: "Amazon",              icon: "📦", color: "#d97706", is_income: false, sort_order: 180 },
+  { name: "Travel",              icon: "✈️", color: "#0891b2", is_income: false, sort_order: 185 },
 
   // ── Savings ──────────────────────────────────────────────────────────────
   { name: "Savings Transfer",    icon: "🏦", color: "#475569", is_income: false, sort_order: 190 },

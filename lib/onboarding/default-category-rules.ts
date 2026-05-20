@@ -61,6 +61,21 @@ export const DEFAULT_CATEGORY_RULES: ReadonlyArray<DefaultRule> = [
   // Pharmacy
   { pattern: "CVS",       categoryName: "Pharmacy" },
   { pattern: "WALGREENS", categoryName: "Pharmacy" },
+
+  // Travel — flights + hotels + the big rideshare/transit edge cases
+  { pattern: "UNITED AIRLINES",   categoryName: "Travel" },
+  { pattern: "DELTA AIR",         categoryName: "Travel" },
+  { pattern: "AMERICAN AIRLINES", categoryName: "Travel" },
+  { pattern: "SOUTHWEST",         categoryName: "Travel" },
+  { pattern: "JETBLUE",           categoryName: "Travel" },
+  { pattern: "ALASKA AIR",        categoryName: "Travel" },
+  { pattern: "MARRIOTT",          categoryName: "Travel" },
+  { pattern: "HILTON",            categoryName: "Travel" },
+  { pattern: "HYATT",             categoryName: "Travel" },
+  { pattern: "AIRBNB",            categoryName: "Travel" },
+  { pattern: "VRBO",              categoryName: "Travel" },
+  { pattern: "EXPEDIA",           categoryName: "Travel" },
+  { pattern: "BOOKING.COM",       categoryName: "Travel" },
 ] as const;
 
 /**

@@ -24,6 +24,14 @@ interface AccountRow {
   current_balance_cents: number;
   available_balance_cents: number | null;
   is_manual: number;
+  plaid_item_id: string | null;
+}
+
+interface PlaidItemRow {
+  id: string;
+  institution_name: string | null;
+  status: string;
+  last_synced_at: string | null;
 }
 
 export default async function AccountsPage() {
@@ -32,15 +40,26 @@ export default async function AccountsPage() {
   if (!user) redirect("/auth/sign-in");
 
   const env = await getEnvAsync();
-  const { results: accounts } = await env.DB_CORE
-    .prepare(
-      `SELECT id, name, mask, type, subtype, institution_name,
-              current_balance_cents, available_balance_cents, is_manual
-       FROM accounts WHERE user_id = ?
-       ORDER BY institution_name, type, name`,
-    )
-    .bind(user.id)
-    .all<AccountRow>();
+  const [{ results: accounts }, { results: plaidItems }] = await Promise.all([
+    env.DB_CORE
+      .prepare(
+        `SELECT id, name, mask, type, subtype, institution_name,
+                current_balance_cents, available_balance_cents, is_manual,
+                plaid_item_id
+         FROM accounts WHERE user_id = ?
+         ORDER BY institution_name, type, name`,
+      )
+      .bind(user.id)
+      .all<AccountRow>(),
+    env.DB_CORE
+      .prepare(
+        `SELECT id, institution_name, status, last_synced_at
+         FROM plaid_items WHERE user_id = ? AND status != 'disconnected'
+         ORDER BY created_at DESC`,
+      )
+      .bind(user.id)
+      .all<PlaidItemRow>(),
+  ]);
 
   const list = accounts.map((a) => ({
     ...a,
@@ -71,7 +90,7 @@ export default async function AccountsPage() {
         ))}
       </div>
 
-      <AccountsManager accounts={list} />
+      <AccountsManager accounts={list} plaidItems={plaidItems ?? []} />
     </div>
   );
 }
