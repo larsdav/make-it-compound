@@ -121,7 +121,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
           {profile?.full_name ?? "(no name set)"}
         </h1>
         <p className="text-sm text-slate-500 mt-1">
-          Client since {profile?.created_at ? new Date(profile.created_at).toLocaleDateString() : "—"}
+          Client since {profile?.created_at ? new Date(profile.created_at).toLocaleDateString("en-US", { timeZone: "UTC" }) : "—"}
         </p>
       </header>
 

@@ -115,7 +115,7 @@ export default async function BillingPage({
               <div className="flex justify-between">
                 <dt className="text-slate-500 dark:text-slate-400">Trial ends</dt>
                 <dd className="text-brand-black dark:text-white font-medium">
-                  {new Date(sub.trial_ends_at).toLocaleDateString()}
+                  {new Date(sub.trial_ends_at).toLocaleDateString("en-US", { timeZone: "UTC" })}
                 </dd>
               </div>
             )}
@@ -123,7 +123,7 @@ export default async function BillingPage({
               <div className="flex justify-between">
                 <dt className="text-slate-500 dark:text-slate-400">Renews</dt>
                 <dd className="text-brand-black dark:text-white font-medium">
-                  {new Date(sub.current_period_ends_at).toLocaleDateString()}
+                  {new Date(sub.current_period_ends_at).toLocaleDateString("en-US", { timeZone: "UTC" })}
                 </dd>
               </div>
             )}

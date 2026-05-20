@@ -582,7 +582,13 @@ function ConnectedBanksPanel({ items }: { items: PlaidItem[] }) {
                 {it.status === "needs_reauth" ? (
                   <span className="text-amber-600">Needs re-auth</span>
                 ) : it.last_synced_at ? (
-                  <>Last synced {new Date(it.last_synced_at).toLocaleString()}</>
+                  // toLocaleString() differs between the server's UTC
+                  // runtime and the user's local timezone/locale — the
+                  // string is intentionally client-resolved, so silence
+                  // the hydration warning instead of trying to match.
+                  <span suppressHydrationWarning>
+                    Last synced {new Date(it.last_synced_at).toLocaleString()}
+                  </span>
                 ) : (
                   "Sync pending…"
                 )}

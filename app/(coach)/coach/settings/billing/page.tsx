@@ -38,7 +38,7 @@ export default async function CoachBillingPage() {
             <p className="text-sm text-slate-500 mt-2">
               Status: <span className="font-mono">{sub.status}</span>
               {sub.currentPeriodEndsAt && (
-                <> · renews {new Date(sub.currentPeriodEndsAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}</>
+                <> · renews {new Date(sub.currentPeriodEndsAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" })}</>
               )}
             </p>
           </div>

@@ -137,6 +137,7 @@
     "DB_LEDGER_ID": "9de7edc2-1172-496d-92ea-0cffe3f0071a",
     "DB_AUDIT_ID": "6926b394-02c0-4299-90e0-b954e3028b55",
     "DB_SESSIONS_ID": "0d0d491a-32d6-4357-841d-ef1d39067c6b",
+    "PLAID_COST_PER_ITEM": "0.30", // $0.50 per 1000 items — see https://plaid.com/pricing/
     // AI Gateway base — providers/paths are appended in lib/ai/gateway.ts.
     // The /compat/chat/completions suffix is for OpenAI-compatible callers;
     // we route per-provider so we use the bare gateway URL.

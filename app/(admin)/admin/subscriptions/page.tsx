@@ -85,10 +85,10 @@ export default async function AdminSubscriptionsPage() {
                   <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_COLORS[s.status] ?? "bg-stone-100"}`}>{s.status}</span>
                 </td>
                 <td className="px-6 py-3 text-slate-500">
-                  {s.trial_ends_at ? new Date(s.trial_ends_at).toLocaleDateString() : "—"}
+                  {s.trial_ends_at ? new Date(s.trial_ends_at).toLocaleDateString("en-US", { timeZone: "UTC" }) : "—"}
                 </td>
                 <td className="px-6 py-3 text-slate-500">
-                  {s.current_period_ends_at ? new Date(s.current_period_ends_at).toLocaleDateString() : "—"}
+                  {s.current_period_ends_at ? new Date(s.current_period_ends_at).toLocaleDateString("en-US", { timeZone: "UTC" }) : "—"}
                 </td>
               </tr>
             ))}

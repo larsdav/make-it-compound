@@ -71,7 +71,7 @@ export default async function AdminUsersPage() {
                 <td className="px-6 py-3">
                   <span className="text-xs px-2 py-0.5 rounded-full bg-stone-100 dark:bg-gray-800">{p.role}</span>
                 </td>
-                <td className="px-6 py-3 text-slate-500">{new Date(p.created_at).toLocaleDateString()}</td>
+                <td className="px-6 py-3 text-slate-500">{new Date(p.created_at).toLocaleDateString("en-US", { timeZone: "UTC" })}</td>
                 <td className="px-6 py-3 text-slate-500">{p.onboarding_completed_at ? "✓" : "—"}</td>
                 <td className="px-6 py-3 font-mono text-xs text-brand-green">{p.coach_connection_code ?? ""}</td>
               </tr>

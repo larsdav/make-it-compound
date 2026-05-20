@@ -63,7 +63,7 @@ export default async function AuditLogPage() {
                 {rows.map((r) => (
                   <tr key={r.id}>
                     <td className="px-6 py-3 text-slate-500 dark:text-slate-400 whitespace-nowrap text-xs">
-                      {new Date(r.created_at).toLocaleString()}
+                      {new Date(r.created_at).toLocaleString("en-US", { timeZone: "UTC" })}
                     </td>
                     <td className="px-6 py-3 font-medium text-brand-black dark:text-white">{r.action}</td>
                     <td className="px-6 py-3 text-slate-500 dark:text-slate-400 font-mono text-xs max-w-[240px] truncate">
