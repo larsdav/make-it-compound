@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import ThemeToggle from "@/components/portal/ThemeToggle";
+import UserAvatar from "@/components/app/UserAvatar";
 
 const NAV = [
   { label: "Dashboard",    href: "/app",              icon: HomeIcon },
@@ -27,12 +28,13 @@ interface NavLinksProps {
   isAdmin: boolean;
   isCoach: boolean;
   userEmail: string;
+  userFullName: string | null;
+  avatarKey: string | null;
   onNavigate?: () => void;
   onSignOut: () => void;
 }
 
-function NavLinks({ pathname, isAdmin, isCoach, userEmail, onNavigate, onSignOut }: NavLinksProps) {
-  const initials = userEmail.slice(0, 2).toUpperCase();
+function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarKey, onNavigate, onSignOut }: NavLinksProps) {
   return (
     <>
       <nav aria-label="Portal navigation" className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
@@ -98,9 +100,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, onNavigate, onSignOut
 
       <div className="border-t border-stone-100 dark:border-gray-800 px-4 py-4">
         <div className="flex items-center gap-3 mb-3">
-          <div className="w-8 h-8 rounded-full bg-brand-green text-white flex items-center justify-center text-xs font-bold shrink-0">
-            {initials}
-          </div>
+          <UserAvatar avatarKey={avatarKey} email={userEmail} name={userFullName} size={32} />
           <p className="text-xs text-slate-500 dark:text-slate-400 truncate min-w-0">{userEmail}</p>
         </div>
         <div className="flex items-center justify-between">
@@ -123,10 +123,14 @@ export default function PortalSidebar({
   isAdmin,
   isCoach = false,
   userEmail,
+  userFullName = null,
+  avatarKey = null,
 }: {
   isAdmin: boolean;
   isCoach?: boolean;
   userEmail: string;
+  userFullName?: string | null;
+  avatarKey?: string | null;
 }) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -205,7 +209,7 @@ export default function PortalSidebar({
             <span className="block text-xs text-slate-400 dark:text-slate-500 mt-0.5">Client Portal</span>
           </Link>
         </div>
-        <NavLinks pathname={pathname} isAdmin={isAdmin} isCoach={isCoach} userEmail={userEmail} onSignOut={signOut} />
+        <NavLinks pathname={pathname} isAdmin={isAdmin} isCoach={isCoach} userEmail={userEmail} userFullName={userFullName} avatarKey={avatarKey} onSignOut={signOut} />
       </aside>
 
       {/* Mobile top bar */}
@@ -264,7 +268,7 @@ export default function PortalSidebar({
             <XIcon />
           </button>
         </div>
-        <NavLinks pathname={pathname} isAdmin={isAdmin} isCoach={isCoach} userEmail={userEmail} onNavigate={() => setMobileOpen(false)} onSignOut={signOut} />
+        <NavLinks pathname={pathname} isAdmin={isAdmin} isCoach={isCoach} userEmail={userEmail} userFullName={userFullName} avatarKey={avatarKey} onNavigate={() => setMobileOpen(false)} onSignOut={signOut} />
       </div>
     </>
   );

@@ -5,6 +5,7 @@ import { createClient } from "@/lib/auth/server";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import SettingsForm from "./SettingsForm";
+import AvatarUpload from "@/components/app/AvatarUpload";
 import MfaPanel from "./MfaPanel";
 import DeleteAccountPanel from "./DeleteAccountPanel";
 import DataExportPanel from "./DataExportPanel";
@@ -47,7 +48,7 @@ export default async function SettingsPage() {
   const [profileRaw, recentExportsRes, shareLinksRes, householdRow] = await Promise.all([
     env.DB_CORE
       .prepare(
-        `SELECT full_name, household_size, monthly_income_cents, notification_prefs
+        `SELECT full_name, household_size, monthly_income_cents, notification_prefs, avatar_r2_key
          FROM profiles WHERE id = ? LIMIT 1`,
       )
       .bind(user.id)
@@ -56,6 +57,7 @@ export default async function SettingsPage() {
         household_size: number | null;
         monthly_income_cents: number | null;
         notification_prefs: string;
+        avatar_r2_key: string | null;
       }>(),
     env.DB_CORE
       .prepare(
@@ -111,6 +113,14 @@ export default async function SettingsPage() {
       {/* Profile */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-5">Profile</h2>
+        <div className="mb-5 pb-5 border-b border-stone-100 dark:border-gray-800">
+          <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-2">Picture</p>
+          <AvatarUpload
+            currentAvatarKey={profileRaw?.avatar_r2_key ?? null}
+            email={user?.email ?? ""}
+            fullName={profile?.full_name ?? null}
+          />
+        </div>
         <div className="mb-5 pb-5 border-b border-stone-100 dark:border-gray-800">
           <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1">Email</p>
           <p className="text-sm text-brand-black dark:text-white">{user?.email}</p>

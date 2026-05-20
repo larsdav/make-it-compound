@@ -75,7 +75,12 @@ export async function middleware(request: NextRequest) {
       const kv = (ctx.env as unknown as { KV_CACHE?: { get: (k: string) => Promise<string | null> } }).KV_CACHE;
       const flag = kv ? await kv.get("app:maintenance:active") : null;
 
-      if (flag) {
+      const isAppOrPortal =
+        pathname.startsWith("/app") ||
+        pathname.startsWith("/coach") ||
+        pathname.startsWith("/admin");
+
+      if (flag && isAppOrPortal) {
         // Bypass via query param — validate against the server-side secret,
         // then set the cookie so subsequent requests pass through silently.
         const expected = process.env.MAINTENANCE_BYPASS_TOKEN;

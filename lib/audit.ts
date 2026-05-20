@@ -64,6 +64,8 @@ export type AuditAction =
   | "plaid.reconciliation"
   // Profile / settings
   | "profile.update"
+  | "profile.avatar.update"
+  | "profile.avatar.delete"
   | "settings.update"
   // Onboarding
   | "onboarding.step_advanced"

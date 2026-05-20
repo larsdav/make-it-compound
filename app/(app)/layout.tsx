@@ -41,13 +41,13 @@ export default async function AppLayout({
   // "Temporarily unavailable" HTML right after a deploy. Treat any failure
   // here as "no profile data" — the layout still renders, and downstream
   // pages do their own auth/data checks.
-  let profile: { role: string } | null = null;
+  let profile: { role: string; full_name: string | null; avatar_r2_key: string | null } | null = null;
   try {
     const env = await getEnvAsync();
     profile = await env.DB_CORE
-      .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+      .prepare("SELECT role, full_name, avatar_r2_key FROM profiles WHERE id = ? LIMIT 1")
       .bind(user.id)
-      .first<{ role: string }>();
+      .first<{ role: string; full_name: string | null; avatar_r2_key: string | null }>();
   } catch (err) {
     console.error("[(app)/layout] profile lookup failed:", err instanceof Error ? err.message : err);
   }
@@ -65,6 +65,8 @@ export default async function AppLayout({
           isAdmin={profile?.role === "admin"}
           isCoach={profile?.role === "coach" || profile?.role === "admin"}
           userEmail={user.email ?? ""}
+          userFullName={profile?.full_name ?? null}
+          avatarKey={profile?.avatar_r2_key ?? null}
         />
         <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 pt-14 pb-16 lg:pt-0 lg:pb-0 relative flex flex-col outline-none">
           {/* Re-auth banner — only renders when the user has Plaid items

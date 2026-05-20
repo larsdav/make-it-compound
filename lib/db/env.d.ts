@@ -10,6 +10,7 @@ import type {
   Ai,
   Fetcher,
   AnalyticsEngineDataset,
+  ImagesBinding,
 } from "@cloudflare/workers-types";
 
 export interface CompoundEnv {
@@ -34,6 +35,10 @@ export interface CompoundEnv {
   // Vectorize + Workers AI
   VECTORIZE: VectorizeIndex;
   AI: Ai;
+
+  // Cloudflare Images binding — used for avatar resize/WebP conversion.
+  // Configured in wrangler.jsonc under `images.binding`.
+  IMAGES: ImagesBinding;
 
   // Cloudflare Analytics Engine — product event sink (lib/analytics/track.ts)
   ANALYTICS: AnalyticsEngineDataset;
