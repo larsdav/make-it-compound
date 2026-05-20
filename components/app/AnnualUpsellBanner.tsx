@@ -30,7 +30,7 @@ export function AnnualUpsellBanner({ portalUrl, initialDismissed }: Props) {
       <button
         onClick={dismiss}
         aria-label="Dismiss annual upgrade suggestion"
-        className="absolute top-3 right-3 text-white/70 hover:text-white text-sm transition-colors"
+        className="absolute top-1 right-1 w-11 h-11 grid place-items-center text-base text-white/70 hover:text-white focus:outline-none focus:text-white focus:ring-2 focus:ring-white/40 rounded-lg transition-colors"
       >
         ✕
       </button>

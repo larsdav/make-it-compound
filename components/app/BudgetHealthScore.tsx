@@ -79,16 +79,17 @@ export function BudgetHealthScore() {
   const arcPct = (score / 100) * 360;
 
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
-      <div className="flex items-center gap-6">
+    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5 sm:p-6 h-full flex flex-col">
+      <div className="flex items-start gap-4 sm:gap-5 flex-1 min-h-0">
         <button
+          type="button"
           onClick={() => setExpanded((e) => !e)}
           aria-expanded={expanded}
-          aria-label="Toggle score breakdown"
-          className="relative shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-brand-green"
+          aria-label={`Health score ${score} of 100 — tap for breakdown`}
+          className="relative shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-brand-green focus:ring-offset-2 dark:focus:ring-offset-gray-900"
         >
           <div
-            className="h-28 w-28 rounded-full grid place-items-center transition-all duration-500"
+            className="h-24 w-24 sm:h-28 sm:w-28 rounded-full grid place-items-center transition-all duration-500"
             style={{
               background: `conic-gradient(${color} ${arcPct}deg, #e7e5e4 ${arcPct}deg)`,
             }}
@@ -97,28 +98,30 @@ export function BudgetHealthScore() {
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={score}
+            aria-valuetext={`${score} out of 100`}
           >
-            <div className="h-20 w-20 rounded-full bg-white dark:bg-gray-900 grid place-items-center">
+            <div className="h-[72px] w-[72px] sm:h-20 sm:w-20 rounded-full bg-white dark:bg-gray-900 grid place-items-center">
               <div>
-                <p className="text-3xl font-bold text-brand-black dark:text-white leading-none">{score}</p>
-                <p className="text-[10px] text-slate-400 text-center uppercase tracking-wider">/ 100</p>
+                <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-white leading-none">{score}</p>
+                <p className="text-[10px] text-slate-400 text-center uppercase tracking-wider mt-0.5">/ 100</p>
               </div>
             </div>
           </div>
         </button>
 
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2 mb-1">
-            <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider">Health score</h2>
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mb-1.5">
+            <h2 className="text-xs sm:text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider">Health score</h2>
             {delta !== null && delta !== 0 && (
-              <span className={`text-xs font-semibold ${delta > 0 ? "text-emerald-600" : "text-rose-600"}`}>
-                {delta > 0 ? "↑" : "↓"} {Math.abs(delta)} from last week
+              <span className={`text-[11px] sm:text-xs font-semibold ${delta > 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                {delta > 0 ? "↑" : "↓"} {Math.abs(delta)} vs last week
               </span>
             )}
           </div>
           {narrative && (
-            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{narrative}</p>
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-4">{narrative}</p>
           )}
+          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-2">Tap the dial for the breakdown</p>
         </div>
       </div>
 

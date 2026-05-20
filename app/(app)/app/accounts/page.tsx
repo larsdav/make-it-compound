@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/auth/server";
+import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
 import AccountsManager from "./AccountsManager";
@@ -35,8 +35,7 @@ interface PlaidItemRow {
 }
 
 export default async function AccountsPage() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getRequestUser();
   if (!user) redirect("/auth/sign-in");
 
   const env = await getEnvAsync();

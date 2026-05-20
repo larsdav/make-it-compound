@@ -31,7 +31,7 @@ export function FindACoachNudge({ initialDismissed, hasConnectedCoach }: Props) 
       <button
         onClick={dismiss}
         aria-label="Dismiss coach suggestion"
-        className="absolute top-3 right-3 text-slate-400 hover:text-slate-600 text-sm transition-colors"
+        className="absolute top-1 right-1 w-11 h-11 grid place-items-center text-base text-slate-400 hover:text-slate-600 focus:outline-none focus:text-slate-600 focus:ring-2 focus:ring-brand-green rounded-lg transition-colors"
       >
         ✕
       </button>

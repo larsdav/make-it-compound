@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { createClient } from "@/lib/auth/server";
+import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { getRecurringForUser } from "@/lib/recurring";
+import { getCategoriesForUser } from "@/lib/categories-cache";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
 import DashboardCharts from "./DashboardChartsLazy";
 import FinancialHealthScore from "@/components/portal/FinancialHealthScore";
@@ -24,8 +26,7 @@ function fmtDate(iso: string) {
 }
 
 export default async function AppDashboard() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getRequestUser();
   const userId = user?.id ?? "";
   const now = new Date();
   const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
@@ -94,22 +95,12 @@ export default async function AppDashboard() {
   const incomeTxns = incomeTxnsRaw.results ?? [];
   const budgetRows = budgetsRaw.results ?? [];
 
-  // Hydrate categories in one cross-DB lookup.
-  const allCatIds = new Set<string>();
-  for (const r of [...recentRows, ...allRows, ...spendRows]) {
-    if (r.category_id) allCatIds.add(r.category_id);
-  }
-  for (const b of budgetRows) if (b.category_id) allCatIds.add(b.category_id);
-  const catMap = new Map<string, CatRow>();
-  if (allCatIds.size > 0) {
-    const ids = Array.from(allCatIds);
-    const ph = ids.map(() => "?").join(",");
-    const catRes = await env.DB_CORE
-      .prepare(`SELECT id, name, icon, color FROM categories WHERE id IN (${ph})`)
-      .bind(...ids)
-      .all<CatRow>();
-    for (const c of catRes.results ?? []) catMap.set(c.id, c);
-  }
+  // Hydrate categories via the KV-cached helper. Far cheaper than the
+  // cross-DB lookup that previously ran on every dashboard render.
+  const cachedCategories = await getCategoriesForUser(userId, env);
+  const catMap = new Map<string, CatRow>(
+    cachedCategories.map((c) => [c.id, { id: c.id, name: c.name, icon: c.icon, color: c.color }]),
+  );
   // Attach hydrated category fields back onto each row so the rest of the
   // (long, already-written) page logic works unchanged.
   const attachCat = <T extends { category_id: string | null }>(r: T) => ({
@@ -186,51 +177,10 @@ export default async function AppDashboard() {
     return { month: m.label, income, expense };
   });
 
-  // Recurring transactions: merchants appearing in 2+ of the last 3 prior months
-  const priorMonths = Array.from({ length: 3 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - (i + 1), 1);
-    const yr = d.getFullYear();
-    const mo = d.getMonth() + 1;
-    return {
-      start: `${yr}-${String(mo).padStart(2, "0")}-01`,
-      end:   new Date(yr, mo, 0).toISOString().split("T")[0]!,
-    };
-  });
-
-  const merchantMonthCount: Record<string, { months: Set<string>; totalCents: number; count: number; icon: string; color: string }> = {};
-  for (const t of allTxns ?? []) {
-    if (t.amount_cents <= 0) continue;
-    const key = t.merchant_name || t.name;
-    if (!key) continue;
-    const inPrior = priorMonths.some(m => t.date >= m.start && t.date <= m.end);
-    if (!inPrior) continue;
-    const monthKey = t.date.slice(0, 7);
-    if (!merchantMonthCount[key]) merchantMonthCount[key] = { months: new Set(), totalCents: 0, count: 0, icon: "", color: "" };
-    merchantMonthCount[key].months.add(monthKey);
-    merchantMonthCount[key].totalCents += t.amount_cents;
-    merchantMonthCount[key].count++;
-    const cat = t.categories;
-    if (cat?.icon) merchantMonthCount[key].icon = cat.icon;
-    if (cat?.color) merchantMonthCount[key].color = cat.color;
-  }
-
-  const seenThisMonth = new Set(
-    (allTxns ?? [])
-      .filter(t => t.date >= monthStart && t.date <= monthEnd && t.amount_cents > 0)
-      .map(t => t.merchant_name || t.name)
-      .filter(Boolean)
-  );
-
-  const upcomingRecurring = Object.entries(merchantMonthCount)
-    .filter(([merchant, data]) => data.months.size >= 2 && !seenThisMonth.has(merchant))
-    .map(([merchant, data]) => ({
-      merchant,
-      icon: data.icon || "🔄",
-      color: data.color || "#94a3b8",
-      typicalCents: Math.round(data.totalCents / data.count),
-    }))
-    .sort((a, b) => b.typicalCents - a.typicalCents)
-    .slice(0, 8);
+  // Recurring transactions: pre-computed + KV-cached. Cache key is the
+  // current month so it auto-invalidates monthly; TTL is 25 hours for a
+  // belt-and-suspenders refresh inside the same month.
+  const upcomingRecurring = await getRecurringForUser(userId, env);
 
   // Financial health inputs
   const savingsRate = totalIncome > 0 ? Math.round(((totalIncome - totalSpent) / totalIncome) * 100) : null;
@@ -344,11 +294,12 @@ export default async function AppDashboard() {
       {/* ── Win of the Week (Fri/Sat only, auto-hides otherwise) ── */}
       <WinOfWeekBanner />
 
-      {/* ── Budget health score + this-week insight ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div className="lg:col-span-2">
-          <BudgetHealthScore />
-        </div>
+      {/* ── Budget health score + this-week insight ──
+          Two-column on lg+, stacked on mobile. items-stretch + h-full
+          keep the cards the same height so the right card never dangles
+          below the left. */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+        <BudgetHealthScore />
         <SpendingInsightCard />
       </div>
 

@@ -1,0 +1,84 @@
+/**
+ * KV-cached read of the user's categories.
+ *
+ * Categories rarely change — they're seeded at signup, and users only add
+ * a handful over their lifetime. But every page that renders a category
+ * icon (dashboard, transactions, budget, etc.) joins against `categories`.
+ * Pulling the list once into KV with a 1-hour TTL eliminates a D1 round
+ * trip on the hot path.
+ *
+ * Invalidation: on every mutating server action that touches categories,
+ * call `invalidateCategoriesForUser(userId, env)`. The settings page +
+ * Plaid sync paths don't read this cache (they read D1 directly for
+ * write-after-read consistency).
+ */
+
+import type { CompoundEnv } from "@/lib/db/env";
+
+const TTL_SECONDS = 60 * 60; // 1 hour
+
+export interface CategoryLite {
+  id:        string;
+  name:      string;
+  icon:      string;
+  color:     string;
+  is_income: boolean;
+  is_archived?: boolean;
+  sort_order?: number;
+}
+
+function key(userId: string): string {
+  return `categories:${userId}:v1`;
+}
+
+/**
+ * Read-through KV cache. Returns ACTIVE (non-archived) categories sorted
+ * by sort_order.
+ */
+export async function getCategoriesForUser(
+  userId: string,
+  env:    CompoundEnv,
+): Promise<CategoryLite[]> {
+  const cached = await env.KV_CACHE.get(key(userId));
+  if (cached) {
+    try { return JSON.parse(cached) as CategoryLite[]; } catch { /* recompute */ }
+  }
+
+  const { results } = await env.DB_CORE
+    .prepare(
+      `SELECT id, name, icon, color, is_income, is_archived, sort_order
+       FROM categories WHERE user_id = ?
+       ORDER BY sort_order`,
+    )
+    .bind(userId)
+    .all<{
+      id: string; name: string; icon: string; color: string;
+      is_income: number; is_archived: number; sort_order: number;
+    }>();
+
+  const list: CategoryLite[] = (results ?? [])
+    .filter((r) => r.is_archived === 0)
+    .map((r) => ({
+      id:         r.id,
+      name:       r.name,
+      icon:       r.icon,
+      color:      r.color,
+      is_income:  r.is_income === 1,
+      is_archived: r.is_archived === 1,
+      sort_order: r.sort_order,
+    }));
+
+  await env.KV_CACHE.put(key(userId), JSON.stringify(list), { expirationTtl: TTL_SECONDS });
+  return list;
+}
+
+/**
+ * Bust the cache. Call after any create/update/delete/archive of a
+ * category, OR after a new user is seeded.
+ */
+export async function invalidateCategoriesForUser(
+  userId: string,
+  env:    CompoundEnv,
+): Promise<void> {
+  await env.KV_CACHE.delete(key(userId));
+}

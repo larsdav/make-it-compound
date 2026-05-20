@@ -10,6 +10,7 @@ import { encryptNote, encryptAccountMask } from "@/lib/encryption";
 import { auditAction } from "@/lib/audit";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { toUserMessage } from "@/lib/errors";
+import { invalidateCategoriesForUser } from "@/lib/categories-cache";
 
 async function getUser() {
   const supabase = await createClient();
@@ -622,6 +623,7 @@ export async function createCategory(input: CategoryInput) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  await invalidateCategoriesForUser(user.id, await getEnvAsync());
   revalidatePath("/app/settings/categories");
   revalidatePath("/app/budget");
   revalidatePath("/app/transactions");
@@ -645,6 +647,7 @@ export async function updateCategory(id: string, input: CategoryInput) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  await invalidateCategoriesForUser(user.id, await getEnvAsync());
   revalidatePath("/app/settings/categories");
   revalidatePath("/app/budget");
   revalidatePath("/app/transactions");
@@ -664,6 +667,7 @@ export async function archiveCategory(id: string, archive: boolean) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  await invalidateCategoriesForUser(user.id, await getEnvAsync());
   revalidatePath("/app/settings/categories");
   revalidatePath("/app/budget");
   revalidatePath("/app/transactions");

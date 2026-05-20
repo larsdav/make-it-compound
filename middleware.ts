@@ -166,6 +166,16 @@ export async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
+  // Stash the verified user in a request header so server components can
+  // read it via `getRequestUser()` instead of running `auth.getUser()`
+  // again (which is a fresh HTTP round-trip to Supabase). Saves
+  // ~100-300ms per navigation.
+  if (user) {
+    request.headers.set("x-mic-user-id",    user.id);
+    request.headers.set("x-mic-user-email", user.email ?? "");
+    response = NextResponse.next({ request });
+  }
+
   if (!isAppRoute && !isAdminRoute && !isCoachRoute) {
     return response;
   }

@@ -17,7 +17,7 @@
  * which the Prompt 1 backend ships.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
@@ -215,9 +215,9 @@ function GoalCard({ goal, onChanged }: { goal: Goal; onChanged: () => Promise<vo
           <button
             onClick={archive}
             aria-label="Delete goal"
-            className="shrink-0 text-slate-400 hover:text-rose-500 text-sm transition-colors"
+            className="shrink-0 w-11 h-11 -mr-2 -mt-2 grid place-items-center text-base text-slate-400 hover:text-rose-500 focus:outline-none focus:text-rose-500 focus:ring-2 focus:ring-rose-300 rounded-lg transition-colors"
           >
-            ✕
+            <span aria-hidden="true">✕</span>
           </button>
         </div>
 
@@ -423,6 +423,20 @@ function AddGoalDialog({
   const [targetDollars, setTargetDollars]   = useState("");
   const [targetDate, setTargetDate]         = useState("");
   const [familyVisible, setFamilyVisible]   = useState(true);
+
+  // Modal: Escape closes, body scroll locked while open.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    document.addEventListener("keydown", onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [onClose]);
 
   async function save() {
     const target = Math.round(parseFloat(targetDollars) * 100);

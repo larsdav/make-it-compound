@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/auth/server";
+import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
 import TransactionFilters from "./TransactionFilters";
@@ -21,8 +21,7 @@ export default async function TransactionsPage({
   searchParams: Promise<{ month?: string; account?: string; q?: string; all?: string; page?: string; from?: string; to?: string }>;
 }) {
   const { month, account, q, all, page: pageParam, from, to } = await searchParams;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getRequestUser();
   if (!user) redirect("/auth/sign-in");
   const userId = user.id;
   const env = await getEnvAsync();

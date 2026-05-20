@@ -60,7 +60,7 @@ export function SpendingInsightCard() {
 
   if (loading) {
     return (
-      <div className="rounded-2xl border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5 animate-pulse">
+      <div className="rounded-2xl border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5 sm:p-6 animate-pulse h-full min-h-[140px]">
         <div className="h-4 w-24 bg-stone-200 dark:bg-gray-700 rounded mb-3" />
         <div className="h-3 w-full bg-stone-200 dark:bg-gray-700 rounded mb-2" />
         <div className="h-3 w-4/5 bg-stone-200 dark:bg-gray-700 rounded" />
@@ -68,34 +68,46 @@ export function SpendingInsightCard() {
     );
   }
 
-  if (error || !data) return null;
+  // Render an empty-state card (not nothing) so the dashboard grid keeps
+  // its layout. Dashed border + neutral copy signals "no data yet".
+  if (error || !data) {
+    return (
+      <div className="rounded-2xl border border-dashed border-stone-300 dark:border-gray-700 bg-transparent p-5 sm:p-6 h-full flex items-center justify-center text-center">
+        <p className="text-xs text-slate-500 dark:text-slate-400">Your first insight lands once your transactions sync.</p>
+      </div>
+    );
+  }
 
   if (data.dismissed) {
     return (
-      <div className="rounded-2xl border border-dashed border-stone-300 dark:border-gray-700 bg-transparent p-4 text-center">
+      <div className="rounded-2xl border border-dashed border-stone-300 dark:border-gray-700 bg-transparent p-5 sm:p-6 h-full flex items-center justify-center text-center">
         <p className="text-xs text-slate-500 dark:text-slate-400">See your next insight Friday.</p>
       </div>
     );
   }
 
   return (
-    <div className={`rounded-2xl border p-5 ${ACCENT[data.insightType]} dark:bg-gray-900 dark:border-gray-700 dark:text-slate-200`}>
-      <div className="flex items-start gap-3">
-        <span className="text-2xl shrink-0" aria-hidden="true">{ICON[data.insightType]}</span>
+    <article
+      aria-labelledby="insight-heading"
+      className={`relative rounded-2xl border p-5 sm:p-6 h-full overflow-hidden ${ACCENT[data.insightType]} dark:bg-gray-900 dark:border-gray-700 dark:text-slate-200`}
+    >
+      <button
+        type="button"
+        onClick={dismiss}
+        aria-label="Dismiss this insight"
+        className="absolute top-2 right-2 w-11 h-11 grid place-items-center text-base opacity-50 hover:opacity-100 focus:outline-none focus:opacity-100 focus:ring-2 focus:ring-current rounded-lg transition-opacity"
+      >
+        <span aria-hidden="true">✕</span>
+      </button>
+      <div className="flex items-start gap-3 sm:gap-4 pr-8">
+        <span className="text-2xl sm:text-3xl shrink-0 leading-none" aria-hidden="true">{ICON[data.insightType]}</span>
         <div className="flex-1 min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wider opacity-70 mb-1">
+          <p id="insight-heading" className="text-[11px] sm:text-xs font-bold uppercase tracking-widest opacity-70 mb-1.5">
             This week&apos;s insight
           </p>
-          <p className="text-sm leading-relaxed">{data.insight}</p>
+          <p className="text-sm leading-relaxed line-clamp-5">{data.insight}</p>
         </div>
-        <button
-          onClick={dismiss}
-          aria-label="Dismiss this insight"
-          className="shrink-0 -mr-1 -mt-1 px-2 py-1 text-xs opacity-50 hover:opacity-100 transition-opacity"
-        >
-          ✕
-        </button>
       </div>
-    </div>
+    </article>
   );
 }

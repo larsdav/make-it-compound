@@ -66,7 +66,7 @@ export function WinOfWeekBanner() {
         <button
           onClick={dismiss}
           aria-label="Dismiss this week's win"
-          className="shrink-0 -mr-1 -mt-1 px-2 py-1 text-sm opacity-70 hover:opacity-100 transition-opacity"
+          className="shrink-0 -mr-2 -mt-2 w-11 h-11 grid place-items-center text-base opacity-70 hover:opacity-100 focus:outline-none focus:opacity-100 focus:ring-2 focus:ring-white/40 rounded-lg transition-opacity"
         >
           ✕
         </button>
