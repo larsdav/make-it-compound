@@ -12,6 +12,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, unauthorized, badRequest } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { countActiveLinks, newShareExpiry, MAX_ACTIVE_LINKS_PER_USER } from "@/lib/household-share";
+import { track } from "@/lib/analytics/track";
 
 const BodySchema = z.object({
   label: z.string().trim().max(50).optional(),
@@ -53,6 +54,11 @@ export async function POST(req: NextRequest) {
     resourceId:   id,
     success:      true,
     metadata:     { has_label: !!label },
+  });
+
+  track(env, "share_link_created", {
+    userId:   user.id,
+    metadata: { has_label: String(!!label) },
   });
 
   const origin   = process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com";

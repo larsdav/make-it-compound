@@ -14,6 +14,7 @@ import { unauthorized, badRequest } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { goalCreateSchema } from "@/schemas/domain/goals";
 import { projectGoal } from "@/lib/goals";
+import { track } from "@/lib/analytics/track";
 
 interface GoalRow {
   id:                   string;
@@ -120,6 +121,12 @@ export async function POST(req: NextRequest) {
     resourceId:   id,
     success:      true,
     metadata:     { type: d.type, target_amount: d.targetAmount },
+  });
+
+  track(env, "goal_created", {
+    userId: user.id,
+    value:  d.targetAmount,
+    metadata: { type: d.type, family_visible: String(d.isFamilyVisible) },
   });
 
   return NextResponse.json({ id }, { status: 201 });

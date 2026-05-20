@@ -25,6 +25,7 @@ import { apiError, unauthorized, badRequest } from "@/lib/api-error";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
 import { encryptPlaidAccessToken, encryptAccountMask } from "@/lib/encryption";
 import { auditAction } from "@/lib/audit";
+import { track } from "@/lib/analytics/track";
 
 const BodySchema = z.object({
   publicToken:     z.string().min(10),
@@ -194,6 +195,15 @@ export async function POST(req: NextRequest) {
     resourceId:   itemRowId,
     success:      true,
     metadata:     { institution_id: institutionId, account_count: accounts.length },
+  });
+
+  track(env, "plaid_connected", {
+    userId: user.id,
+    value:  accounts.length,
+    metadata: {
+      institution_id:   institutionId ?? "",
+      institution_name: institutionName ?? "",
+    },
   });
 
   return NextResponse.json({

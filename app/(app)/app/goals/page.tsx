@@ -3,7 +3,9 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
+import { projectGoal } from "@/lib/goals";
 import GoalsDebtsManager from "./GoalsDebtsManager";
+import VisualGoals from "./VisualGoals";
 
 export const metadata: Metadata = {
   title: "Goals & Debts",
@@ -21,6 +23,9 @@ export default async function GoalsPage() {
     id: string;
     name: string;
     type: string;
+    emoji: string | null;
+    color: string;
+    is_family_visible: number;
     target_amount_cents: number;
     current_amount_cents: number;
     target_date: string | null;
@@ -39,12 +44,13 @@ export default async function GoalsPage() {
   };
   type AccountRow = { id: string; name: string; mask: string | null };
 
-  const [goalsRes, debtsRes, accountsRes] = await Promise.all([
+  const [goalsRes, debtsRes, accountsRes, paceRes] = await Promise.all([
     env.DB_CORE
       .prepare(
-        `SELECT id, name, type, target_amount_cents, current_amount_cents,
+        `SELECT id, name, type, emoji, color, is_family_visible,
+                target_amount_cents, current_amount_cents,
                 target_date, status, account_id
-         FROM goals WHERE user_id = ? AND status = 'active'
+         FROM goals WHERE user_id = ? AND status = 'active' AND archived_at IS NULL
          ORDER BY created_at`,
       )
       .bind(user.id)
@@ -62,12 +68,22 @@ export default async function GoalsPage() {
       .prepare("SELECT id, name, mask FROM accounts WHERE user_id = ? ORDER BY name")
       .bind(user.id)
       .all<AccountRow>(),
+    env.DB_CORE
+      .prepare(
+        `SELECT goal_id, SUM(amount_cents) AS recent
+         FROM savings_goal_contributions
+         WHERE user_id = ? AND contributed_at >= ?
+         GROUP BY goal_id`,
+      )
+      .bind(user.id, new Date(Date.now() - 60 * 86_400_000).toISOString())
+      .all<{ goal_id: string; recent: number }>(),
   ]);
 
-  const debts = debtsRes.results ?? [];
+  const debts       = debtsRes.results ?? [];
   const accountList = accountsRes.results ?? [];
+  const paceByGoal  = new Map((paceRes.results ?? []).map((r) => [r.goal_id, Math.round(r.recent / 2)]));
 
-  // Hydrate account name onto each goal (the old query used a SQL join).
+  // Hydrate account name onto each goal for the legacy GoalsDebtsManager.
   const accountById = new Map(accountList.map((a) => [a.id, a.name]));
   const goals = (goalsRes.results ?? []).map((g) => ({
     ...g,
@@ -79,18 +95,51 @@ export default async function GoalsPage() {
     mask: a.mask ? decryptAccountMask(a.mask) : null,
   }));
 
+  // Visual goals payload — matches /api/goals shape so the client component
+  // can re-fetch via that endpoint after mutations.
+  const visualGoals = (goalsRes.results ?? []).map((g) => ({
+    id:              g.id,
+    title:           g.name,
+    type:            g.type,
+    emoji:           g.emoji,
+    color:           g.color,
+    targetAmount:    g.target_amount_cents,
+    currentAmount:   g.current_amount_cents,
+    targetDate:      g.target_date,
+    isFamilyVisible: g.is_family_visible === 1,
+    status:          g.status,
+    percentComplete: g.target_amount_cents > 0
+      ? Math.min(Math.round((g.current_amount_cents / g.target_amount_cents) * 100), 100)
+      : 0,
+    projection: projectGoal({
+      targetCents:        g.target_amount_cents,
+      currentCents:       g.current_amount_cents,
+      targetDate:         g.target_date,
+      recentMonthlyCents: paceByGoal.get(g.id) ?? 0,
+    }),
+  }));
+
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <div className="mb-6">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Goals & Debts</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Goals & Debts</h1>
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-10">
+      <div>
+        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Savings</p>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Goals</h1>
       </div>
 
-      <GoalsDebtsManager
-        goals={goals}
-        debts={debts}
-        accounts={decryptedAccounts}
-      />
+      {/* Family-friendly visual goals — the main surface. */}
+      <VisualGoals initialGoals={visualGoals} />
+
+      {/* Debts section — under the legacy manager for now. */}
+      {debts.length > 0 && (
+        <div className="border-t border-stone-200 dark:border-gray-800 pt-8">
+          <h2 className="text-lg font-bold text-brand-black dark:text-white mb-4">Debts</h2>
+          <GoalsDebtsManager
+            goals={goals}
+            debts={debts}
+            accounts={decryptedAccounts}
+          />
+        </div>
+      )}
     </div>
   );
 }

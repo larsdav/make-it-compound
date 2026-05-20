@@ -9,6 +9,7 @@ import type {
   VectorizeIndex,
   Ai,
   Fetcher,
+  AnalyticsEngineDataset,
 } from "@cloudflare/workers-types";
 
 export interface CompoundEnv {
@@ -33,6 +34,9 @@ export interface CompoundEnv {
   // Vectorize + Workers AI
   VECTORIZE: VectorizeIndex;
   AI: Ai;
+
+  // Cloudflare Analytics Engine — product event sink (lib/analytics/track.ts)
+  ANALYTICS: AnalyticsEngineDataset;
 
   // Plain vars (from wrangler.jsonc [vars])
   AI_GATEWAY_URL: string;
