@@ -1,0 +1,191 @@
+/**
+ * POST /api/plaid/exchange
+ *
+ * Closes the Plaid Link loop:
+ *   1. Trade the browser's `public_token` for a long-lived `access_token`
+ *      and `item_id` via `/item/public_token/exchange`.
+ *   2. Fetch `/accounts/get` so we can seed `accounts` immediately —
+ *      the user wants to see their checking/savings the moment Link closes.
+ *   3. Persist `plaid_items` (encrypted access_token) + `accounts` in a
+ *      single D1 batch — atomic on either-both-or-neither semantics.
+ *   4. Enqueue an initial transactions sync. The consumer worker drains
+ *      the queue and writes to compound-ledger; the UI realtime channel
+ *      refreshes the page when rows appear.
+ *
+ * Idempotency: Plaid `item_id` is UNIQUE in `plaid_items`. If the same
+ * item gets exchanged twice (user re-links the same bank), we surface the
+ * existing row and skip the seed.
+ */
+
+import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
+import { createClient } from "@/lib/auth/server";
+import { getEnvAsync } from "@/lib/cf-context";
+import { apiError, unauthorized, badRequest } from "@/lib/api-error";
+import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
+import { encryptPlaidAccessToken, encryptAccountMask } from "@/lib/encryption";
+import { enqueueSync } from "@/lib/queue/sync-queue";
+import { auditAction } from "@/lib/audit";
+
+const BodySchema = z.object({
+  publicToken:     z.string().min(10),
+  institutionId:   z.string().optional(),
+  institutionName: z.string().optional(),
+});
+
+const PLAID_TYPE_TO_DB = (t: string): string => {
+  switch (t) {
+    case "depository": return "depository";
+    case "credit":     return "credit";
+    case "loan":       return "loan";
+    case "investment": return "investment";
+    default:           return "other";
+  }
+};
+
+const PLAID_SUBTYPE_TO_DB = (s: string | null | undefined): string => {
+  switch (s) {
+    case "checking":    return "checking";
+    case "savings":     return "savings";
+    case "credit card": return "credit card";
+    case "auto":        return "auto";
+    case "mortgage":    return "mortgage";
+    case "student":     return "student";
+    case "home equity": return "home equity";
+    case "money market":return "money market";
+    case "cd":          return "cd";
+    default:            return "other";
+  }
+};
+
+export async function POST(req: NextRequest) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return unauthorized();
+
+  const body = BodySchema.safeParse(await req.json().catch(() => ({})));
+  if (!body.success) return badRequest("Invalid request", body.error.issues);
+
+  const env    = await getEnvAsync();
+  const client = createPlaidClient();
+
+  // 1. Exchange the public token.
+  let accessToken: string;
+  let plaidItemId: string;
+  try {
+    const { data } = await callPlaid(() =>
+      client.itemPublicTokenExchange({ public_token: body.data.publicToken }),
+    );
+    accessToken = data.access_token;
+    plaidItemId = data.item_id;
+  } catch (err) {
+    const info = classifyPlaidError(err);
+    return apiError(502, info.userMessage, { code: info.errorCode });
+  }
+
+  // 2. Check for an existing Item with the same plaid item_id (idempotent re-link).
+  const existing = await env.DB_CORE
+    .prepare("SELECT id FROM plaid_items WHERE item_id = ? AND user_id = ? LIMIT 1")
+    .bind(plaidItemId, user.id)
+    .first<{ id: string }>();
+  if (existing) {
+    // Already linked — kick a fresh sync and short-circuit.
+    await enqueueSync({ plaidItemId: existing.id, userId: user.id, trigger: "manual" });
+    return NextResponse.json({ itemId: existing.id, reLinked: true });
+  }
+
+  // 3. Pull accounts so we can seed the UI immediately.
+  let accounts: Array<{
+    account_id: string;
+    name:       string;
+    mask:       string | null;
+    type:       string;
+    subtype:    string | null;
+    balances:   { current: number | null; available: number | null };
+  }>;
+  let institutionName = body.data.institutionName ?? null;
+  let institutionId   = body.data.institutionId   ?? null;
+  try {
+    const { data } = await callPlaid(() => client.accountsGet({ access_token: accessToken }));
+    accounts = data.accounts.map((a) => ({
+      account_id: a.account_id,
+      name:       a.name,
+      mask:       a.mask ?? null,
+      type:       String(a.type),
+      subtype:    a.subtype ? String(a.subtype) : null,
+      balances:   { current: a.balances.current, available: a.balances.available },
+    }));
+    if (data.item.institution_id && !institutionId) institutionId = data.item.institution_id;
+  } catch (err) {
+    const info = classifyPlaidError(err);
+    return apiError(502, info.userMessage, { code: info.errorCode });
+  }
+
+  // Resolve institution name if Plaid didn't give us one and the client didn't pass one.
+  if (institutionId && !institutionName) {
+    try {
+      const { data } = await callPlaid(() =>
+        client.institutionsGetById({
+          institution_id: institutionId!,
+          country_codes:  ["US"] as never,
+        }),
+      );
+      institutionName = data.institution.name;
+    } catch {
+      // Best-effort — leave null; UI shows "Unknown bank" gracefully.
+    }
+  }
+
+  // 4. Persist atomically.
+  const itemRowId  = crypto.randomUUID();
+  const encrypted  = encryptPlaidAccessToken(accessToken);
+
+  const stmts = [
+    env.DB_CORE
+      .prepare(
+        `INSERT INTO plaid_items (id, user_id, item_id, access_token_encrypted,
+                                  institution_id, institution_name, status)
+         VALUES (?, ?, ?, ?, ?, ?, 'active')`,
+      )
+      .bind(itemRowId, user.id, plaidItemId, encrypted, institutionId, institutionName),
+    ...accounts.map((a) =>
+      env.DB_CORE
+        .prepare(
+          `INSERT INTO accounts (id, user_id, name, mask, type, subtype,
+                                 institution_name, institution_id,
+                                 current_balance_cents, available_balance_cents,
+                                 is_manual, plaid_account_id, plaid_item_id,
+                                 balance_updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+        )
+        .bind(
+          crypto.randomUUID(), user.id, a.name,
+          a.mask ? encryptAccountMask(a.mask) : null,
+          PLAID_TYPE_TO_DB(a.type), PLAID_SUBTYPE_TO_DB(a.subtype),
+          institutionName, institutionId,
+          Math.round((a.balances.current ?? 0) * 100),
+          a.balances.available != null ? Math.round(a.balances.available * 100) : null,
+          a.account_id, itemRowId, new Date().toISOString(),
+        ),
+    ),
+  ];
+  await env.DB_CORE.batch(stmts);
+
+  // 5. Initial transactions sync — drains in the consumer worker.
+  await enqueueSync({ plaidItemId: itemRowId, userId: user.id, trigger: "initial" });
+
+  void auditAction({
+    userId:       user.id,
+    action:       "plaid.connect",
+    resourceType: "plaid_item",
+    resourceId:   itemRowId,
+    success:      true,
+    metadata:     { institution_id: institutionId, account_count: accounts.length },
+  });
+
+  return NextResponse.json({
+    itemId:       itemRowId,
+    accountCount: accounts.length,
+    institutionName,
+  });
+}

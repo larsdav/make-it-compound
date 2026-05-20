@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createAccount, updateAccount, deleteAccount, type AccountInput } from "@/app/(app)/actions";
 import { validateRequired, validateAmount, validateMask, hasErrors } from "@/lib/validation";
+import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 
 type Account = {
   id: string;
@@ -326,14 +327,29 @@ export default function AccountsManager({ accounts: initialAccounts }: { account
           <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🏦</div>
           <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No accounts yet</p>
           <p className="text-xs text-slate-400 dark:text-slate-500 mb-5 max-w-xs mx-auto">
-            Add your checking, savings, credit cards, and loans to track your complete financial picture.
+            Connect your bank in seconds with Plaid, or add accounts manually.
           </p>
-          <button
-            onClick={() => setShowAdd(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
-          >
-            <span className="text-lg leading-none" aria-hidden="true">+</span> Add your first account
-          </button>
+          <div className="flex flex-col sm:flex-row gap-2 justify-center">
+            <PlaidLinkButton
+              label="Connect a bank →"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+            />
+            <button
+              onClick={() => setShowAdd(true)}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-stone-200 dark:border-gray-600 text-brand-black dark:text-white rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
+            >
+              <span className="text-lg leading-none" aria-hidden="true">+</span> Add manually
+            </button>
+          </div>
+        </div>
+      )}
+
+      {accounts.length > 0 && !showAdd && !editId && (
+        <div className="flex flex-wrap gap-2 justify-end">
+          <PlaidLinkButton
+            label="+ Connect another bank"
+            className="inline-flex items-center gap-1.5 px-3 py-2 bg-brand-green text-white rounded-xl text-xs font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+          />
         </div>
       )}
 
