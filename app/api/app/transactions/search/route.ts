@@ -14,7 +14,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { createClient } from "@/lib/auth/server";
+import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { searchTransactions } from "@/lib/ai/transaction-search";
 import { decryptAccountMask } from "@/lib/encryption";
@@ -26,8 +26,7 @@ const BodySchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   // Per-user rate limit — Vectorize queries cost AI inference + bandwidth.

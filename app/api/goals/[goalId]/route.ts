@@ -7,7 +7,7 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@/lib/auth/server";
+import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, notFound, badRequest } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
@@ -46,8 +46,7 @@ export async function GET(
   ctx:  { params: Promise<{ goalId: string }> },
 ) {
   const { goalId } = await ctx.params;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();
@@ -90,8 +89,7 @@ export async function PATCH(
   ctx:  { params: Promise<{ goalId: string }> },
 ) {
   const { goalId } = await ctx.params;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) return unauthorized();
 
   const body = goalPatchSchema.safeParse(await req.json().catch(() => ({})));
@@ -136,8 +134,7 @@ export async function DELETE(
   ctx:  { params: Promise<{ goalId: string }> },
 ) {
   const { goalId } = await ctx.params;
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();

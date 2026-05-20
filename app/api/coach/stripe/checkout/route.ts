@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { createClient } from "@/lib/auth/server";
+import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { createCoachCheckoutSession } from "@/lib/coach/billing";
 import { auditAction } from "@/lib/audit";
@@ -18,8 +18,7 @@ const BodySchema = z.object({
  * the client should redirect to.
  */
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
 
   const env = await getEnvAsync();

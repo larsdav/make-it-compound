@@ -49,6 +49,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Audit dependencies (high + critical)
+        # Block merges on high/critical CVEs in prod deps. `--omit=dev` skips
+        # devDependencies so a Jest/eslint transitive doesn't gate a release.
+        # `|| true` is intentionally absent — a fail here MUST fail CI.
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Typecheck
         run: npx tsc --noEmit
 

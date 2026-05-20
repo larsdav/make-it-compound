@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { getRequestUser } from "@/lib/auth/request-user";
+import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError } from "@/lib/api-error";
 
@@ -17,7 +17,7 @@ export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ categoryId: string }> },
 ): Promise<NextResponse> {
-  const user = await getRequestUser();
+  const user = await getApiUser();
   if (!user) return apiError(401, "Unauthorized");
 
   const { categoryId } = await params;

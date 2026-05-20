@@ -9,15 +9,14 @@
  * weekly cron hasn't run their first Monday yet).
  */
 
-import { createClient } from "@/lib/auth/server";
+import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import type { ScoreComponents } from "@/lib/health-score";
 
 export async function GET() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();

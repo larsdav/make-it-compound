@@ -1,10 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { getRequestUser } from "@/lib/auth/request-user";
+import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError } from "@/lib/api-error";
 import { createHouseholdInvitation } from "@/lib/household";
-import { createClient } from "@/lib/auth/server";
 import { rateLimit } from "@/lib/rate-limit";
 
 const schema = z.object({
@@ -13,7 +12,7 @@ const schema = z.object({
 });
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
-  const user = await getRequestUser();
+  const user = await getApiUser();
   if (!user) return apiError(401, "Unauthorized");
 
   // Rate limit: 5 invitations per user per hour
@@ -31,10 +30,8 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
 
   const env = await getEnvAsync();
 
-  // Get the owner's email + name from Supabase (authoritative email source)
-  const supabase = await createClient();
-  const { data: { user: sbUser } } = await supabase.auth.getUser();
-  const ownerEmail = sbUser?.email ?? "";
+  // user.email is from the same verified Supabase session, set by getApiUser().
+  const ownerEmail = user.email;
 
   const profile = await env.DB_CORE
     .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")

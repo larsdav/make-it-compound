@@ -16,7 +16,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { createClient } from "@/lib/auth/server";
+import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, unauthorized, badRequest, rateLimited, notFound } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
@@ -33,8 +33,7 @@ const BodySchema = z.union([
 ]);
 
 export async function POST(req: NextRequest) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) return unauthorized();
 
   const rl = rateLimit(`plaid-link-token:${user.id}`, 10, 60_000);

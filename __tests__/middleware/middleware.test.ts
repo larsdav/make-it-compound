@@ -54,6 +54,14 @@ jest.mock("@supabase/ssr", () => ({
   }),
 }));
 
+// `lib/auth/jwt-fast` pulls in `jose`, which is ESM-only and not transformed
+// by Jest's default config. Mock the helpers — middleware behavior under
+// test does not require real JWT verification, just the auth gate flow.
+jest.mock("@/lib/auth/jwt-fast", () => ({
+  verifyAccessTokenFast: jest.fn().mockResolvedValue(null),
+  isAccessTokenExpired:  jest.fn().mockReturnValue(false),
+}));
+
 jest.mock("next/server", () => {
   const request = jest.requireActual("next/server");
   // Middleware now uses `new NextResponse(body, { status })` for 404 paths

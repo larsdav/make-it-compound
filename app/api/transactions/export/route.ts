@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/auth/server";
+import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
 import { detectReadRateBurst } from "@/lib/anomaly";
@@ -52,8 +52,7 @@ async function loadFromArchive(r2: R2Bucket, userId: string, month: string): Pro
 }
 
 export async function GET(req: NextRequest) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const parsed = validateQuery(req.nextUrl.searchParams, transactionExportQuerySchema);

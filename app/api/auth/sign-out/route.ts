@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/auth/server";
+import { getApiUser } from "@/lib/auth/api-user";
 import { writeAuditLog } from "@/lib/audit";
 
 /**
@@ -11,11 +12,11 @@ import { writeAuditLog } from "@/lib/audit";
  * all devices.
  */
 export async function POST(req: NextRequest) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
 
   // Revoke the session server-side. scope: "global" invalidates all refresh
   // tokens for this user, not just the current device.
+  const supabase = await createClient();
   await supabase.auth.signOut({ scope: "global" });
 
   if (user) {

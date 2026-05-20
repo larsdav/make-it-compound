@@ -13,7 +13,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/auth/server";
+import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized } from "@/lib/api-error";
 import { generateInsight, fallbackInsight, type InsightType } from "@/lib/ai/insights";
@@ -38,8 +38,7 @@ interface CachedInsight {
 }
 
 export async function GET() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();
@@ -128,8 +127,7 @@ export async function GET() {
 }
 
 export async function DELETE() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();

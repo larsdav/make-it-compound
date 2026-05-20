@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/auth/server";
+import { getApiUser } from "@/lib/auth/api-user";
 import { createCoachPortalSession } from "@/lib/coach/billing";
 import { SITE_URL } from "@/lib/constants";
 
@@ -8,8 +8,7 @@ import { SITE_URL } from "@/lib/constants";
  * Returns a Stripe Customer Portal URL the coach can use to manage billing.
  */
 export async function POST(): Promise<NextResponse> {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) return new NextResponse(null, { status: 404 });
 
   const result = await createCoachPortalSession({

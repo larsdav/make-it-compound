@@ -12,7 +12,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/auth/server";
+import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, forbidden } from "@/lib/api-error";
 import { categorizePlaidTransactions } from "@/lib/ai/categorize";
@@ -26,8 +26,7 @@ const SAMPLE = [
 ];
 
 export async function GET() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user)                                          return unauthorized();
   if (user.email !== process.env.ADMIN_EMAIL)         return forbidden();
 

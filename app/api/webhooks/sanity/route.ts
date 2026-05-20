@@ -12,29 +12,32 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
 import { getEnvAsync } from "@/lib/cf-context";
-import { indexSanityContent, deleteSanityContent, type ContentTier } from "@/lib/ai/embeddings";
+import { indexSanityContent, deleteSanityContent } from "@/lib/ai/embeddings";
 
-interface PortableTextBlock {
-  _type: string;
-  children?: Array<{ text?: string }>;
-}
+const portableTextBlockSchema = z.object({
+  _type:    z.string(),
+  children: z.array(z.object({ text: z.string().optional() })).optional(),
+});
 
-interface SanityWebhookBody {
-  _type?: string;
-  _id?: string;
-  operation?: "create" | "update" | "delete";
-  result?: {
-    _id?: string;
-    _type?: string;
-    title?: string;
-    slug?: { current?: string };
-    body?: PortableTextBlock[] | string;
-    tags?: string[];
-    isPremium?: boolean;
-    tier?: ContentTier;
-  };
-}
+const sanityWebhookSchema = z.object({
+  _type:     z.string().optional(),
+  _id:       z.string().optional(),
+  operation: z.enum(["create", "update", "delete"]).optional(),
+  result: z.object({
+    _id:       z.string().optional(),
+    _type:     z.string().optional(),
+    title:     z.string().max(500).optional(),
+    slug:      z.object({ current: z.string().max(500).optional() }).optional(),
+    body:      z.union([z.string(), z.array(portableTextBlockSchema)]).optional(),
+    tags:      z.array(z.string().max(200)).max(100).optional(),
+    isPremium: z.boolean().optional(),
+    tier:      z.enum(["free", "subscriber", "coach", "admin"]).optional(),
+  }).optional(),
+});
+
+type PortableTextBlock = z.infer<typeof portableTextBlockSchema>;
 
 const ALLOWED_TYPES = new Set(["blog_post", "resource", "course"]);
 
@@ -44,12 +47,13 @@ export async function POST(req: NextRequest) {
     return new NextResponse(null, { status: 404 });
   }
 
-  let body: SanityWebhookBody;
-  try {
-    body = await req.json() as SanityWebhookBody;
-  } catch {
-    return NextResponse.json({ ok: true });
+  const parsed = sanityWebhookSchema.safeParse(await req.json().catch(() => ({})));
+  if (!parsed.success) {
+    // Sanity sends some non-content events we ignore — return 200 instead of
+    // 400 so it doesn't keep retrying.
+    return NextResponse.json({ ok: true, ignored: "invalid_body" });
   }
+  const body = parsed.data;
 
   const env = await getEnvAsync();
   const docId = body.result?._id ?? body._id;

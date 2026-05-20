@@ -6,7 +6,7 @@
  */
 
 import { type NextRequest } from "next/server";
-import { createClient } from "@/lib/auth/server";
+import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, notFound } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
@@ -19,8 +19,7 @@ export async function GET(
   const { month } = await ctx.params;
   if (!/^\d{4}-\d{2}$/.test(month)) return notFound();
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();

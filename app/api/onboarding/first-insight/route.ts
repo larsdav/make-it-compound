@@ -8,15 +8,14 @@
  */
 
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/auth/server";
+import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized } from "@/lib/api-error";
 import { generateInsight, fallbackInsight } from "@/lib/ai/insights";
 import type { BiggestStress } from "@/schemas/domain/lifecycle";
 
 export async function POST() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();

@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@/lib/auth/server";
+import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { invitesRedeemQuerySchema } from "@/schemas/api";
 
@@ -19,10 +19,7 @@ export async function GET(request: NextRequest) {
   }
   const { token } = tokenParse.data;
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getApiUser();
 
   if (!user) {
     return NextResponse.redirect(`${origin}/auth/sign-in`);

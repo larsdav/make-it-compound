@@ -14,7 +14,7 @@
  */
 
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@/lib/auth/server";
+import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { searchContent, type ContentTier } from "@/lib/ai/embeddings";
 import { rateLimit } from "@/lib/rate-limit";
@@ -46,8 +46,7 @@ export async function GET(req: NextRequest) {
 }
 
 async function resolveTier(env: Awaited<ReturnType<typeof getEnvAsync>>): Promise<ContentTier> {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) return "free";
 
   const profile = await env.DB_CORE

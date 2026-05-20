@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@/lib/auth/server";
+import { getApiUser } from "@/lib/auth/api-user";
 import { createAdminClient } from "@/lib/auth/admin";
 
 // Block this route in production
@@ -8,8 +8,7 @@ export async function GET() {
     return NextResponse.json({ error: "Not available in production" }, { status: 403 });
   }
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
   }

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { getRequestUser } from "@/lib/auth/request-user";
+import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError } from "@/lib/api-error";
 import { getUserHousehold, removeHouseholdMember } from "@/lib/household";
@@ -9,7 +9,7 @@ const removeSchema = z.object({ memberId: z.string().uuid() });
 
 /** DELETE — owner removes a household member. */
 export async function DELETE(request: NextRequest): Promise<NextResponse> {
-  const user = await getRequestUser();
+  const user = await getApiUser();
   if (!user) return apiError(401, "Unauthorized");
 
   let body: z.infer<typeof removeSchema>;

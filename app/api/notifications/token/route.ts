@@ -13,13 +13,12 @@
 
 import { NextResponse } from "next/server";
 import { SignJWT } from "jose";
-import { createClient } from "@/lib/auth/server";
+import { getApiUser } from "@/lib/auth/api-user";
 
 const TOKEN_TTL_SECONDS = 60;
 
 export async function GET() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getApiUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
