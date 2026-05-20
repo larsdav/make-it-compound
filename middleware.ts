@@ -21,6 +21,17 @@ const AUTH_PATHS = ["/auth/callback", "/auth/mfa", "/api/auth/"];
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // ── /studio production guard ────────────────────────────────────────────
+  // SECURITY: /studio is the embedded Sanity Studio. Dev-only. We return
+  // 404 (not 403) in production so the route can't be confirmed to exist.
+  // Paired with the build-time guard in app/studio/layout.tsx — do not
+  // remove either.
+  if (pathname === "/studio" || pathname.startsWith("/studio/")) {
+    if (process.env.NODE_ENV !== "development") {
+      return new NextResponse(null, { status: 404 });
+    }
+  }
+
   // Pass through all static/public assets immediately — never run auth on these.
   if (
     pathname === "/manifest.json" ||

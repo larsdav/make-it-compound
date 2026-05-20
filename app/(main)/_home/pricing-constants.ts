@@ -20,4 +20,7 @@ export const PRICE_ANNUAL_SAVINGS_PCT = Math.round(
   ((PRICE_MONTHLY_USD * 12 - PRICE_ANNUAL_USD) / (PRICE_MONTHLY_USD * 12)) * 100,
 );
 
+/** Absolute dollar savings of annual vs. 12× monthly. Drives the badge copy. */
+export const PRICE_ANNUAL_SAVINGS_USD = PRICE_MONTHLY_USD * 12 - PRICE_ANNUAL_USD;
+
 export const TRIAL_DAYS = 14;

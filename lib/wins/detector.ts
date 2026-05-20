@@ -1,0 +1,243 @@
+/**
+ * Win-of-the-Week detector.
+ *
+ * Runs Fridays via the weekly cron and finds the BEST genuine win for the
+ * caller's week. Returns null if nothing qualifies — the cron then skips
+ * the email entirely. "Send nothing" is a real outcome, not a failure.
+ *
+ * Priority order matches the spec:
+ *   1. Category win        (stayed under in highest-spend category)
+ *   2. Savings win         (unspent balance > same point last month)
+ *   3. Streak win          (3+ login days this week)
+ *   4. Debt win            (extra debt payment beyond minimum)
+ *   5. Emergency-fund win  (any contribution to emergency_fund goal)
+ *   6. No-spend win        (2+ consecutive zero-discretionary days)
+ *   7. Budget-setup win    (touched the budget this week)
+ */
+
+import type { D1Database } from "@cloudflare/workers-types";
+
+export type WinType =
+  | "category" | "savings" | "streak" | "debt"
+  | "emergency_fund" | "no_spend" | "budget_setup";
+
+export interface DetectedWin {
+  winType:      WinType;
+  winTitle:     string;
+  winNarrative: string;
+}
+
+interface WinDetectorDeps {
+  DB_CORE:   D1Database;
+  DB_LEDGER: D1Database;
+  DB_AUDIT:  D1Database;
+}
+
+function fmtUsd(cents: number): string {
+  return `$${Math.round(Math.abs(cents) / 100).toLocaleString()}`;
+}
+
+function mondayOfThisWeek(now = new Date()): string {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() - (dayNum - 1));
+  return d.toISOString().slice(0, 10);
+}
+
+// ── win 1: category ─────────────────────────────────────────────────────────
+async function categoryWin(userId: string, env: WinDetectorDeps): Promise<DetectedWin | null> {
+  const weekStart = mondayOfThisWeek();
+
+  // User's #1 spend category this week
+  const topRow = await env.DB_LEDGER
+    .prepare(
+      `SELECT category_id, SUM(amount_cents) AS spent
+       FROM transactions
+       WHERE user_id = ? AND date >= ? AND amount_cents > 0
+       GROUP BY category_id
+       ORDER BY spent DESC LIMIT 1`,
+    )
+    .bind(userId, weekStart)
+    .first<{ category_id: string | null; spent: number }>();
+  if (!topRow?.category_id) return null;
+
+  // The budget for that category, weekly-pro-rated.
+  const budgetRow = await env.DB_CORE
+    .prepare(
+      `SELECT b.amount_cents, c.name
+       FROM budgets b JOIN categories c ON c.id = b.category_id
+       WHERE b.user_id = ? AND b.category_id = ? LIMIT 1`,
+    )
+    .bind(userId, topRow.category_id)
+    .first<{ amount_cents: number; name: string }>();
+  if (!budgetRow) return null;
+
+  const weeklyBudget = Math.round(budgetRow.amount_cents / 4);
+  if (weeklyBudget <= 0 || topRow.spent >= weeklyBudget) return null;
+
+  const saved = weeklyBudget - topRow.spent;
+  return {
+    winType:      "category",
+    winTitle:     `Stayed under ${budgetRow.name.toLowerCase()} budget`,
+    winNarrative: `You kept ${budgetRow.name.toLowerCase()} under ${fmtUsd(weeklyBudget)} this week — ${fmtUsd(saved)} below where you planned.`,
+  };
+}
+
+// ── win 2: savings ──────────────────────────────────────────────────────────
+async function savingsWin(userId: string, env: WinDetectorDeps): Promise<DetectedWin | null> {
+  const now = new Date();
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);
+  const lastMonth  = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const lastMonthStart = lastMonth.toISOString().slice(0, 10);
+  const sameDayLastMonth = new Date(Date.UTC(lastMonth.getUTCFullYear(), lastMonth.getUTCMonth(), now.getUTCDate()))
+    .toISOString().slice(0, 10);
+
+  const [thisMonth, lastSame] = await Promise.all([
+    env.DB_LEDGER
+      .prepare(`SELECT COALESCE(SUM(amount_cents),0) AS spent FROM transactions
+                WHERE user_id = ? AND date >= ? AND amount_cents > 0`)
+      .bind(userId, monthStart).first<{ spent: number }>(),
+    env.DB_LEDGER
+      .prepare(`SELECT COALESCE(SUM(amount_cents),0) AS spent FROM transactions
+                WHERE user_id = ? AND date >= ? AND date <= ? AND amount_cents > 0`)
+      .bind(userId, lastMonthStart, sameDayLastMonth).first<{ spent: number }>(),
+  ]);
+
+  const thisSpent = thisMonth?.spent ?? 0;
+  const lastSpent = lastSame?.spent ?? 0;
+  if (lastSpent <= 0 || thisSpent >= lastSpent) return null;
+
+  const saved = lastSpent - thisSpent;
+  return {
+    winType:      "savings",
+    winTitle:     "Spending less than last month",
+    winNarrative: `Same point last month you'd spent ${fmtUsd(lastSpent)} — this month you're at ${fmtUsd(thisSpent)}. That's ${fmtUsd(saved)} you've held onto.`,
+  };
+}
+
+// ── win 3: streak ───────────────────────────────────────────────────────────
+async function streakWin(userId: string, env: WinDetectorDeps): Promise<DetectedWin | null> {
+  const sevenDaysAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const row = await env.DB_AUDIT
+    .prepare(
+      `SELECT COUNT(DISTINCT substr(created_at, 1, 10)) AS days
+       FROM audit_log
+       WHERE user_id = ? AND created_at >= ? AND action = 'auth.login'`,
+    )
+    .bind(userId, sevenDaysAgo)
+    .first<{ days: number }>();
+  const days = row?.days ?? 0;
+  if (days < 3) return null;
+  return {
+    winType:      "streak",
+    winTitle:     `Showed up ${days} days this week`,
+    winNarrative: `You checked in ${days} days this week — the people who hit their goals are the ones who keep showing up.`,
+  };
+}
+
+// ── win 4 + 5: debt + emergency-fund (from savings_goal_contributions) ──────
+async function goalContributionWin(
+  userId: string,
+  env:    WinDetectorDeps,
+): Promise<DetectedWin | null> {
+  const weekStart = mondayOfThisWeek();
+  const { results } = await env.DB_CORE
+    .prepare(
+      `SELECT c.amount_cents, c.note, g.name, g.type
+       FROM savings_goal_contributions c
+       JOIN goals g ON g.id = c.goal_id
+       WHERE c.user_id = ? AND c.contributed_at >= ?
+       ORDER BY c.amount_cents DESC LIMIT 1`,
+    )
+    .bind(userId, weekStart)
+    .all<{ amount_cents: number; note: string | null; name: string; type: string }>();
+  const top = results?.[0];
+  if (!top || top.amount_cents <= 0) return null;
+
+  if (top.type === "debt_payoff") {
+    return {
+      winType:      "debt",
+      winTitle:     `Extra debt payment toward ${top.name}`,
+      winNarrative: `You put ${fmtUsd(top.amount_cents)} toward ${top.name} this week — every extra dollar saves you interest. That's real progress.`,
+    };
+  }
+  if (top.type === "emergency_fund") {
+    return {
+      winType:      "emergency_fund",
+      winTitle:     `Added to ${top.name}`,
+      winNarrative: `You added ${fmtUsd(top.amount_cents)} to ${top.name} this week — your future self is going to thank you.`,
+    };
+  }
+  return null;
+}
+
+// ── win 6: no-spend streak ──────────────────────────────────────────────────
+async function noSpendWin(userId: string, env: WinDetectorDeps): Promise<DetectedWin | null> {
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+  const { results } = await env.DB_LEDGER
+    .prepare(
+      `SELECT DISTINCT date FROM transactions
+       WHERE user_id = ? AND date >= ? AND amount_cents > 0
+       ORDER BY date ASC`,
+    )
+    .bind(userId, since)
+    .all<{ date: string }>();
+  const spendDays = new Set((results ?? []).map((r) => r.date));
+
+  // Look for the longest run of consecutive zero-spend days in the last 7.
+  let longest = 0, current = 0;
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
+    if (!spendDays.has(d)) { current++; longest = Math.max(longest, current); }
+    else current = 0;
+  }
+  if (longest < 2) return null;
+
+  return {
+    winType:      "no_spend",
+    winTitle:     `${longest}-day no-spend streak`,
+    winNarrative: `You went ${longest} days this week without a single discretionary spend. Tiny pauses like this are how the budget starts winning.`,
+  };
+}
+
+// ── win 7: budget setup engagement ──────────────────────────────────────────
+async function budgetSetupWin(userId: string, env: WinDetectorDeps): Promise<DetectedWin | null> {
+  const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const row = await env.DB_AUDIT
+    .prepare(
+      `SELECT 1 FROM audit_log
+       WHERE user_id = ? AND created_at >= ?
+         AND action IN ('budget.upsert','goal.create','goal.update','category.create','category.update')
+       LIMIT 1`,
+    )
+    .bind(userId, since)
+    .first<{ "1": number }>();
+  if (!row) return null;
+  return {
+    winType:      "budget_setup",
+    winTitle:     "Tuned up your plan this week",
+    winNarrative: "You spent time this week refining your budget. The people who win with money are the ones who revisit the plan — that's you.",
+  };
+}
+
+export async function detectWin(userId: string, env: WinDetectorDeps): Promise<DetectedWin | null> {
+  const detectors: Array<() => Promise<DetectedWin | null>> = [
+    () => categoryWin(userId, env),
+    () => savingsWin(userId, env),
+    () => streakWin(userId, env),
+    () => goalContributionWin(userId, env),
+    () => noSpendWin(userId, env),
+    () => budgetSetupWin(userId, env),
+  ];
+  for (const d of detectors) {
+    try {
+      const w = await d();
+      if (w) return w;
+    } catch (err) {
+      console.error("[wins/detector] detector failed:", err instanceof Error ? err.message : err);
+    }
+  }
+  return null;
+}
+
+export { mondayOfThisWeek };

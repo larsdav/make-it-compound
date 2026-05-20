@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 
 /**
  * Renders a top-of-viewport banner while `navigator.onLine === false`.
@@ -10,22 +10,24 @@ import { useEffect, useState } from "react";
  * before mount still shows the banner immediately. The component renders
  * nothing while online.
  */
+function subscribe(cb: () => void): () => void {
+  window.addEventListener("offline", cb);
+  window.addEventListener("online",  cb);
+  return () => {
+    window.removeEventListener("offline", cb);
+    window.removeEventListener("online",  cb);
+  };
+}
+const getOnline       = () => navigator.onLine;
+const getServerOnline = () => true; // SSR fallback — assume online so we render nothing on the server
+
 export function OfflineBanner() {
-  const [isOffline, setIsOffline] = useState(false);
-
-  useEffect(() => {
-    setIsOffline(typeof navigator !== "undefined" && !navigator.onLine);
-    const goOffline = () => setIsOffline(true);
-    const goOnline  = () => setIsOffline(false);
-    window.addEventListener("offline", goOffline);
-    window.addEventListener("online",  goOnline);
-    return () => {
-      window.removeEventListener("offline", goOffline);
-      window.removeEventListener("online",  goOnline);
-    };
-  }, []);
-
-  if (!isOffline) return null;
+  // useSyncExternalStore is the React-recommended way to subscribe to
+  // browser globals without the setState-in-effect anti-pattern. The
+  // server snapshot returns `true` (online) so SSR renders nothing —
+  // the rare offline-on-first-paint case lights up post-hydration.
+  const online = useSyncExternalStore(subscribe, getOnline, getServerOnline);
+  if (online) return null;
   return (
     <div
       role="alert"

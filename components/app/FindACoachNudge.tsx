@@ -1,0 +1,58 @@
+"use client";
+
+/**
+ * Dashboard nudge card for users without a connected coach. Permanently
+ * dismissable — once the user hits ✕, we set a no-TTL flag in KV (via
+ * /api/coach-nudge/dismiss) so they don't see it again on this account.
+ */
+
+import { useState } from "react";
+import Link from "next/link";
+
+interface Props {
+  initialDismissed:    boolean;
+  hasConnectedCoach:   boolean;
+}
+
+export function FindACoachNudge({ initialDismissed, hasConnectedCoach }: Props) {
+  const [dismissed, setDismissed] = useState(initialDismissed);
+
+  // `hasConnectedCoach` is server-derived — short-circuit in render rather
+  // than mirroring it into state via an effect.
+  if (dismissed || hasConnectedCoach) return null;
+
+  async function dismiss() {
+    setDismissed(true);
+    await fetch("/api/coach-nudge/dismiss", { method: "POST" }).catch(() => undefined);
+  }
+
+  return (
+    <div className="relative bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-2xl p-5">
+      <button
+        onClick={dismiss}
+        aria-label="Dismiss coach suggestion"
+        className="absolute top-3 right-3 text-slate-400 hover:text-slate-600 text-sm transition-colors"
+      >
+        ✕
+      </button>
+      <div className="flex items-start gap-4 pr-6">
+        <span className="text-3xl shrink-0" aria-hidden="true">👋</span>
+        <div className="flex-1 min-w-0">
+          <h3 className="text-sm font-bold text-brand-black dark:text-white mb-1">
+            Want a real person in your corner?
+          </h3>
+          <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed mb-3">
+            Connect with a Make It Compound coach — they can see your budget,
+            help you set goals, and meet with you monthly.
+          </p>
+          <Link
+            href="/app/find-a-coach"
+            className="inline-block px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
+          >
+            Meet our coaches →
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -30,6 +30,10 @@ import type {
 import { runDailyCron } from "./cron/daily";
 import { runStaleItemDetector } from "./cron/stale-items";
 import { runWeeklyScoreCron } from "./cron/weekly-score";
+import { runNudgeCron } from "./cron/nudge";
+import { runWinsCron } from "./cron/wins";
+import { runMonthlyReportCron } from "./cron/monthly-report";
+import { runTrialEmailSequence } from "./cron/trial-emails";
 import { jwtVerify } from "jose";
 
 export { NotificationHub } from "./notification-hub";
@@ -168,6 +172,18 @@ const consumerWorker = {
         return;
       case "0 6 * * 1":
         ctx.waitUntil(runWeeklyScoreCron(env));
+        return;
+      case "0 10 * * 3":
+        ctx.waitUntil(runNudgeCron(env));
+        return;
+      case "0 15 * * 5":
+        ctx.waitUntil(runWinsCron(env));
+        return;
+      case "0 7 1 * *":
+        ctx.waitUntil(runMonthlyReportCron(env));
+        return;
+      case "0 9 * * *":
+        ctx.waitUntil(runTrialEmailSequence(env));
         return;
       default:
         console.warn(`[consumer/scheduled] unknown cron pattern: ${controller.cron}`);

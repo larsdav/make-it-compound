@@ -84,7 +84,7 @@ export function SpendingInsightCard() {
         <span className="text-2xl shrink-0" aria-hidden="true">{ICON[data.insightType]}</span>
         <div className="flex-1 min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wider opacity-70 mb-1">
-            This week's insight
+            This week&apos;s insight
           </p>
           <p className="text-sm leading-relaxed">{data.insight}</p>
         </div>

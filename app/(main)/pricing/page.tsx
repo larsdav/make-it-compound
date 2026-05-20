@@ -5,6 +5,7 @@ import {
   PRICE_MONTHLY_USD as MONTHLY_USD,
   PRICE_ANNUAL_USD  as ANNUAL_USD,
   PRICE_ANNUAL_SAVINGS_PCT as SAVINGS_PCT,
+  PRICE_ANNUAL_SAVINGS_USD as SAVINGS_USD,
 } from "@/app/(main)/_home/pricing-constants";
 
 export const metadata: Metadata = {
@@ -61,6 +62,35 @@ export default function PricingPage() {
 
       <section className="px-6 pb-16">
         <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Annual first — anchor on the better-value plan. */}
+          <div className="bg-white rounded-2xl p-8 shadow-sm border-2 border-brand-green relative">
+            <span className="absolute -top-3 left-6 bg-brand-green text-white text-xs font-bold px-3 py-1 rounded-full">
+              Most popular
+            </span>
+            <span className="absolute -top-3 right-6 bg-brand-gold text-brand-black text-xs font-bold px-3 py-1 rounded-full">
+              Save ${SAVINGS_USD}/year
+            </span>
+            <h2 className="text-xl font-bold text-brand-black mb-1">Annual</h2>
+            <p className="text-sm text-slate-500 mb-6">Best value · {SAVINGS_PCT}% off</p>
+            <p className="mb-1">
+              <span className="text-5xl font-bold text-brand-black">${ANNUAL_USD}</span>
+              <span className="text-slate-500 text-sm ml-1">/ year</span>
+            </p>
+            <p className="text-sm text-slate-400 mb-2">
+              Just ${(ANNUAL_USD / 12).toFixed(2)}/mo, billed annually
+            </p>
+            <p className="text-xs text-brand-green font-semibold mb-6">
+              🔒 Lock in today&apos;s price
+            </p>
+            <Link
+              href="/signup?plan=annual"
+              className="block w-full py-3 text-center bg-brand-green text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors"
+            >
+              Start free trial
+            </Link>
+            <p className="text-xs text-slate-400 mt-3 text-center">14 days free</p>
+          </div>
+
           <div className="bg-white rounded-2xl p-8 shadow-sm border border-stone-100">
             <h2 className="text-xl font-bold text-brand-black mb-1">Monthly</h2>
             <p className="text-sm text-slate-500 mb-6">Most flexible</p>
@@ -69,30 +99,8 @@ export default function PricingPage() {
               <span className="text-slate-500 text-sm ml-1">/ month</span>
             </p>
             <Link
-              href="/signup"
+              href="/signup?plan=monthly"
               className="block w-full py-3 text-center bg-stone-100 text-brand-black rounded-xl font-semibold text-sm hover:bg-stone-200 transition-colors"
-            >
-              Start free trial
-            </Link>
-            <p className="text-xs text-slate-400 mt-3 text-center">14 days free</p>
-          </div>
-
-          <div className="bg-white rounded-2xl p-8 shadow-sm border-2 border-brand-green relative">
-            <span className="absolute -top-3 right-6 bg-brand-gold text-brand-black text-xs font-bold px-3 py-1 rounded-full">
-              Save {SAVINGS_PCT}%
-            </span>
-            <h2 className="text-xl font-bold text-brand-black mb-1">Annual</h2>
-            <p className="text-sm text-slate-500 mb-6">Best value</p>
-            <p className="mb-1">
-              <span className="text-5xl font-bold text-brand-black">${ANNUAL_USD}</span>
-              <span className="text-slate-500 text-sm ml-1">/ year</span>
-            </p>
-            <p className="text-sm text-slate-400 mb-7">
-              Just ${(ANNUAL_USD / 12).toFixed(2)}/mo, billed annually
-            </p>
-            <Link
-              href="/signup"
-              className="block w-full py-3 text-center bg-brand-green text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors"
             >
               Start free trial
             </Link>

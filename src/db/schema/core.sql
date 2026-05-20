@@ -485,3 +485,79 @@ CREATE TABLE IF NOT EXISTS budget_health_scores (
 );
 CREATE INDEX IF NOT EXISTS idx_health_scores_user_date
   ON budget_health_scores(user_id, score_date DESC);
+
+-- ── notification_preferences ──────────────────────────────────────────────
+-- Per-user email cadence + unsubscribe state for nudges, wins, monthly report.
+CREATE TABLE IF NOT EXISTS notification_preferences (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
+  nudges_enabled INTEGER NOT NULL DEFAULT 1,
+  nudge_frequency TEXT NOT NULL DEFAULT 'weekly'
+    CHECK (nudge_frequency IN ('weekly','biweekly','off')),
+  preferred_day TEXT NOT NULL DEFAULT 'wednesday',
+  email_wins_enabled INTEGER NOT NULL DEFAULT 1,
+  email_monthly_report_enabled INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+-- ── notification_log ──────────────────────────────────────────────────────
+-- Append-only ledger so the nudge cron can dedupe — and so support can see
+-- what was actually sent without paging through Resend.
+CREATE TABLE IF NOT EXISTS notification_log (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  notification_type TEXT NOT NULL
+    CHECK (notification_type IN ('mid_month_nudge','win_of_week','monthly_report','reengagement')),
+  sent_at TEXT NOT NULL,
+  email_subject TEXT,
+  resend_message_id TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_notification_log_user_type
+  ON notification_log(user_id, notification_type, sent_at DESC);
+
+-- ── weekly_wins ───────────────────────────────────────────────────────────
+-- One row per (user, week) when the Friday cron detects a genuine win.
+CREATE TABLE IF NOT EXISTS weekly_wins (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  win_type TEXT NOT NULL
+    CHECK (win_type IN ('category','savings','streak','debt','emergency_fund','no_spend','budget_setup')),
+  win_title TEXT NOT NULL,
+  win_narrative TEXT NOT NULL,
+  week_start TEXT NOT NULL,
+  email_sent_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE (user_id, week_start)
+);
+CREATE INDEX IF NOT EXISTS idx_weekly_wins_user_week
+  ON weekly_wins(user_id, week_start DESC);
+
+-- ── goals: extend with visual + family-share fields ───────────────────────
+-- (The base `goals` table is defined above. These ALTERs are listed here
+-- for documentation; real migration applied via wrangler.)
+-- ALTER TABLE goals ADD COLUMN emoji TEXT;
+-- ALTER TABLE goals ADD COLUMN color TEXT NOT NULL DEFAULT '#10B981';
+-- ALTER TABLE goals ADD COLUMN is_family_visible INTEGER NOT NULL DEFAULT 0;
+-- ALTER TABLE goals ADD COLUMN archived_at TEXT;
+
+-- ── savings_goal_contributions ────────────────────────────────────────────
+-- Per-deposit ledger for goals, independent of Plaid transactions so users
+-- can log birthday-money / tax-refund / etc. contributions by hand.
+CREATE TABLE IF NOT EXISTS savings_goal_contributions (
+  id              TEXT PRIMARY KEY,
+  goal_id         TEXT NOT NULL REFERENCES goals(id) ON DELETE CASCADE,
+  user_id         TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  amount_cents    INTEGER NOT NULL,
+  note            TEXT,
+  contributed_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_goal_contributions_goal
+  ON savings_goal_contributions(goal_id, contributed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_goal_contributions_user
+  ON savings_goal_contributions(user_id, contributed_at DESC);
+
+-- ── coach_profiles: directory fields ──────────────────────────────────────
+-- ALTER TABLE coach_profiles ADD COLUMN booking_url TEXT;
+-- ALTER TABLE coach_profiles ADD COLUMN avatar_r2_key TEXT;
+-- ALTER TABLE coach_profiles ADD COLUMN short_bio TEXT;

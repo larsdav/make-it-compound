@@ -1,0 +1,126 @@
+/**
+ * GET  /api/goals  — list all active goals for the caller
+ * POST /api/goals  — create a goal
+ *
+ * Goals share the existing `goals` table (extended by migration with
+ * emoji/color/is_family_visible/archived_at columns). The contribution
+ * ledger lives in `savings_goal_contributions`.
+ */
+
+import { NextResponse, type NextRequest } from "next/server";
+import { createClient } from "@/lib/auth/server";
+import { getEnvAsync } from "@/lib/cf-context";
+import { unauthorized, badRequest } from "@/lib/api-error";
+import { auditAction } from "@/lib/audit";
+import { goalCreateSchema } from "@/schemas/domain/goals";
+import { projectGoal } from "@/lib/goals";
+
+interface GoalRow {
+  id:                   string;
+  name:                 string;
+  type:                 string;
+  emoji:                string | null;
+  color:                string;
+  target_amount_cents:  number;
+  current_amount_cents: number;
+  target_date:          string | null;
+  is_family_visible:    number;
+  status:               string;
+  created_at:           string;
+}
+
+export async function GET() {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return unauthorized();
+
+  const env = await getEnvAsync();
+
+  const { results: goals } = await env.DB_CORE
+    .prepare(
+      `SELECT id, name, type, emoji, color, target_amount_cents,
+              current_amount_cents, target_date, is_family_visible, status, created_at
+       FROM goals
+       WHERE user_id = ? AND archived_at IS NULL
+       ORDER BY created_at DESC`,
+    )
+    .bind(user.id)
+    .all<GoalRow>();
+
+  // Recent-pace lookup: sum of contributions per goal in the last 60 days.
+  const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
+  const { results: pace } = await env.DB_CORE
+    .prepare(
+      `SELECT goal_id, SUM(amount_cents) AS recent_total
+       FROM savings_goal_contributions
+       WHERE user_id = ? AND contributed_at >= ?
+       GROUP BY goal_id`,
+    )
+    .bind(user.id, since)
+    .all<{ goal_id: string; recent_total: number }>();
+  const recentByGoal = new Map((pace ?? []).map((p) => [p.goal_id, Math.round(p.recent_total / 2)]));
+
+  const items = (goals ?? []).map((g) => {
+    const projection = projectGoal({
+      targetCents:         g.target_amount_cents,
+      currentCents:        g.current_amount_cents,
+      targetDate:          g.target_date,
+      recentMonthlyCents:  recentByGoal.get(g.id) ?? 0,
+    });
+    return {
+      id:               g.id,
+      title:            g.name,
+      type:             g.type,
+      emoji:            g.emoji,
+      color:            g.color,
+      targetAmount:     g.target_amount_cents,
+      currentAmount:    g.current_amount_cents,
+      targetDate:       g.target_date,
+      isFamilyVisible:  !!g.is_family_visible,
+      status:           g.status,
+      percentComplete:  g.target_amount_cents > 0
+        ? Math.min(Math.round((g.current_amount_cents / g.target_amount_cents) * 100), 100)
+        : 0,
+      projection,
+    };
+  });
+
+  return NextResponse.json({ goals: items });
+}
+
+export async function POST(req: NextRequest) {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return unauthorized();
+
+  const body = goalCreateSchema.safeParse(await req.json().catch(() => ({})));
+  if (!body.success) return badRequest("Invalid request", body.error.issues);
+
+  const env = await getEnvAsync();
+  const id  = crypto.randomUUID();
+  const d   = body.data;
+
+  await env.DB_CORE
+    .prepare(
+      `INSERT INTO goals (id, user_id, name, type, emoji, color,
+                          target_amount_cents, current_amount_cents,
+                          target_date, is_family_visible, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'active')`,
+    )
+    .bind(
+      id, user.id, d.title, d.type, d.emoji ?? null, d.color,
+      d.targetAmount, d.targetDate ?? null, d.isFamilyVisible ? 1 : 0,
+    )
+    .run();
+
+  void auditAction({
+    userId:       user.id,
+    action:       "goal.create",
+    resourceType: "goal",
+    resourceId:   id,
+    success:      true,
+    metadata:     { type: d.type, target_amount: d.targetAmount },
+  });
+
+  return NextResponse.json({ id }, { status: 201 });
+}

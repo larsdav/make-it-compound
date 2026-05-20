@@ -1,0 +1,225 @@
+/**
+ * Monthly family report — pure data assembler.
+ *
+ * Reads from D1 (compound-core, compound-ledger) + session_notes summary +
+ * weekly_wins, calls Workers AI for the headline/insight/preview, and
+ * returns a typed payload that's both:
+ *   • persisted to R2 at `reports/{userId}/{YYYY-MM}.json`
+ *   • rendered into the monthly email HTML at send time
+ *
+ * Kept separate from the cron so it can be unit-tested and re-run
+ * independently for a single user (e.g. admin "regenerate" button later).
+ */
+
+import type { D1Database, Ai } from "@cloudflare/workers-types";
+import { z } from "zod";
+
+const MODEL = "@cf/mistral/mistral-7b-instruct-v0.1";
+
+export const monthlyReportSchema = z.object({
+  month:        z.string().regex(/^\d{4}-\d{2}$/),
+  label:        z.string(),
+  headline:     z.string(),
+  totalIncomeCents: z.number().int(),
+  totalSpentCents:  z.number().int(),
+  totalSavedCents:  z.number().int(),
+  topCategories:    z.array(z.object({
+    name:          z.string(),
+    spentCents:    z.number().int(),
+    budgetedCents: z.number().int(),
+    deltaCents:    z.number().int(),
+  })),
+  biggestWin:       z.object({ title: z.string(), narrative: z.string() }).nullable(),
+  goalProgress:     z.array(z.object({
+    title:          z.string(),
+    currentCents:   z.number().int(),
+    targetCents:    z.number().int(),
+    percent:        z.number().int(),
+  })),
+  healthScore:      z.number().int().nullable(),
+  prevHealthScore:  z.number().int().nullable(),
+  coachInsight:     z.string().nullable(),
+  nextMonthPreview: z.string(),
+  generatedAt:      z.string(),
+});
+
+export type MonthlyReport = z.infer<typeof monthlyReportSchema>;
+
+interface AssembleDeps {
+  DB_CORE:     D1Database;
+  DB_LEDGER:   D1Database;
+  DB_SESSIONS: D1Database;
+  AI:          Ai;
+}
+
+/** Returns `{ from, to }` ISO date strings for the prior calendar month (UTC). */
+export function priorMonthRange(now = new Date()): { from: string; to: string; key: string; label: string } {
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const end   = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  return {
+    from:  start.toISOString().slice(0, 10),
+    to:    end.toISOString().slice(0, 10),
+    key:   `${start.getUTCFullYear()}-${String(start.getUTCMonth() + 1).padStart(2, "0")}`,
+    label: start.toLocaleString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }),
+  };
+}
+
+async function aiOneSentence(ai: Ai, prompt: string, fallback: string): Promise<string> {
+  try {
+    const out = (await ai.run(MODEL, {
+      messages:   [{ role: "user", content: prompt }],
+      max_tokens: 80,
+    })) as { response?: string };
+    const text = (out.response ?? "").trim().replace(/^["']|["']$/g, "");
+    return text || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export async function assembleMonthlyReport(
+  userId: string,
+  env:    AssembleDeps,
+): Promise<MonthlyReport | null> {
+  const { from, to, key, label } = priorMonthRange();
+
+  // ── Totals ─────────────────────────────────────────────────────────────
+  const profile = await env.DB_CORE
+    .prepare("SELECT monthly_income_cents FROM profiles WHERE id = ? LIMIT 1")
+    .bind(userId).first<{ monthly_income_cents: number | null }>();
+  const totalIncomeCents = profile?.monthly_income_cents ?? 0;
+
+  const spendRow = await env.DB_LEDGER
+    .prepare(
+      `SELECT COALESCE(SUM(amount_cents), 0) AS total
+       FROM transactions
+       WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0`,
+    )
+    .bind(userId, from, to).first<{ total: number }>();
+  const totalSpentCents = spendRow?.total ?? 0;
+  const totalSavedCents = Math.max(totalIncomeCents - totalSpentCents, 0);
+
+  // ── Top 3 categories vs budget ─────────────────────────────────────────
+  const catSpend = await env.DB_LEDGER
+    .prepare(
+      `SELECT category_id, SUM(amount_cents) AS spent
+       FROM transactions
+       WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0
+       GROUP BY category_id ORDER BY spent DESC LIMIT 3`,
+    )
+    .bind(userId, from, to).all<{ category_id: string | null; spent: number }>();
+  const catIds = (catSpend.results ?? []).map((r) => r.category_id).filter((x): x is string => !!x);
+  const meta = new Map<string, { name: string; amount: number }>();
+  if (catIds.length > 0) {
+    const ph = catIds.map(() => "?").join(",");
+    const cats = await env.DB_CORE
+      .prepare(`SELECT id, name FROM categories WHERE id IN (${ph})`)
+      .bind(...catIds).all<{ id: string; name: string }>();
+    const budgets = await env.DB_CORE
+      .prepare(`SELECT category_id, amount_cents FROM budgets WHERE user_id = ? AND category_id IN (${ph})`)
+      .bind(userId, ...catIds).all<{ category_id: string; amount_cents: number }>();
+    const budgetByCat = new Map((budgets.results ?? []).map((b) => [b.category_id, b.amount_cents]));
+    for (const c of cats.results ?? []) meta.set(c.id, { name: c.name, amount: budgetByCat.get(c.id) ?? 0 });
+  }
+  const topCategories = (catSpend.results ?? [])
+    .filter((r): r is { category_id: string; spent: number } => !!r.category_id)
+    .map((r) => {
+      const m = meta.get(r.category_id);
+      return {
+        name:          m?.name ?? "Other",
+        spentCents:    r.spent,
+        budgetedCents: m?.amount ?? 0,
+        deltaCents:    r.spent - (m?.amount ?? 0),
+      };
+    });
+
+  // ── Biggest win of the month ───────────────────────────────────────────
+  const winRow = await env.DB_CORE
+    .prepare(
+      `SELECT win_title, win_narrative FROM weekly_wins
+       WHERE user_id = ? AND week_start >= ? AND week_start < ?
+       ORDER BY created_at DESC LIMIT 1`,
+    )
+    .bind(userId, from, to).first<{ win_title: string; win_narrative: string }>();
+  const biggestWin = winRow ? { title: winRow.win_title, narrative: winRow.win_narrative } : null;
+
+  // ── Goal progress ──────────────────────────────────────────────────────
+  const goalsRes = await env.DB_CORE
+    .prepare(
+      `SELECT name, current_amount_cents, target_amount_cents
+       FROM goals
+       WHERE user_id = ? AND status = 'active' AND archived_at IS NULL
+       ORDER BY created_at DESC LIMIT 5`,
+    )
+    .bind(userId).all<{ name: string; current_amount_cents: number; target_amount_cents: number }>();
+  const goalProgress = (goalsRes.results ?? []).map((g) => ({
+    title:        g.name,
+    currentCents: g.current_amount_cents,
+    targetCents:  g.target_amount_cents,
+    percent:      g.target_amount_cents > 0
+      ? Math.min(Math.round((g.current_amount_cents / g.target_amount_cents) * 100), 100)
+      : 0,
+  }));
+
+  // ── Health score trend ─────────────────────────────────────────────────
+  const scores = await env.DB_CORE
+    .prepare(
+      `SELECT score FROM budget_health_scores
+       WHERE user_id = ? ORDER BY score_date DESC LIMIT 5`,
+    )
+    .bind(userId).all<{ score: number }>();
+  const healthScore     = scores.results?.[0]?.score ?? null;
+  const prevHealthScore = scores.results?.[4]?.score ?? scores.results?.[scores.results.length - 1]?.score ?? null;
+
+  // ── Coach insight (if any) ─────────────────────────────────────────────
+  const noteRow = await env.DB_SESSIONS
+    .prepare(
+      `SELECT summary FROM session_notes
+       WHERE client_id = ? AND summary IS NOT NULL
+       ORDER BY created_at DESC LIMIT 1`,
+    )
+    .bind(userId).first<{ summary: string | null }>();
+  let coachInsight: string | null = noteRow?.summary ?? null;
+  if (!coachInsight) {
+    coachInsight = await aiOneSentence(
+      env.AI,
+      `Write ONE actionable financial tip (one sentence, no markdown) for someone whose top category last month was ${topCategories[0]?.name ?? "general spending"}.`,
+      "Spend ten minutes this week reviewing one recurring subscription you haven't touched in 90 days.",
+    );
+  }
+
+  // ── AI: headline + next-month preview ─────────────────────────────────
+  const overCats = topCategories.filter((c) => c.deltaCents > 0).map((c) => c.name).join(", ") || "none";
+  const headline = await aiOneSentence(
+    env.AI,
+    `Write ONE punchy email headline (under 90 chars, no preamble, no quotes) summarizing this user's month. They had ${biggestWin ? `a win: ${biggestWin.title}.` : "no specific win."} Top spending: ${topCategories[0]?.name ?? "n/a"}. Saved: $${Math.round(totalSavedCents / 100)}.`,
+    `${label} — your month in numbers.`,
+  );
+  const nextMonthPreview = await aiOneSentence(
+    env.AI,
+    `In ONE sentence (no markdown, no preamble), suggest one focus area for the user's next month. Over-budget categories were: ${overCats}. Most recent win: ${biggestWin?.title ?? "none"}.`,
+    `Aim to keep your top category 10% under last month — small wins compound.`,
+  );
+
+  return {
+    month:            key,
+    label,
+    headline,
+    totalIncomeCents,
+    totalSpentCents,
+    totalSavedCents,
+    topCategories,
+    biggestWin,
+    goalProgress,
+    healthScore,
+    prevHealthScore,
+    coachInsight,
+    nextMonthPreview,
+    generatedAt:      new Date().toISOString(),
+  };
+}
+
+/** Build the R2 key for a report. */
+export function reportKey(userId: string, monthKey: string): string {
+  return `reports/${userId}/${monthKey}.json`;
+}

@@ -69,6 +69,11 @@
     "binding": "AI",
     "remote": true
   },
+  // Cloudflare Analytics Engine — product-event sink. See lib/analytics/track.ts.
+  // Dataset doesn't need to exist beforehand; first writeDataPoint creates it.
+  "analytics_engine_datasets": [
+    { "binding": "ANALYTICS", "dataset": "compound_events" }
+  ],
   // Cron triggers live on the consumer worker — see wrangler.consumer.jsonc.
   "images": {
     "binding": "IMAGES"

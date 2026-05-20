@@ -73,6 +73,11 @@
     { "binding": "VECTORIZE", "index_name": "compound-embeddings" }
   ],
   "ai": { "binding": "AI" },
+  // Analytics Engine — same dataset as the main worker so cron-fired events
+  // (monthly_report sent, win detected, etc.) join with API-fired events.
+  "analytics_engine_datasets": [
+    { "binding": "ANALYTICS", "dataset": "compound_events" }
+  ],
 
   // Durable Objects — NotificationHub holds live WebSocket connections per
   // user. The migrations block declares the class on its first deploy.
@@ -98,7 +103,11 @@
     "crons": [
       "0 2 * * *",
       "0 3 * * 1",
-      "0 6 * * 1"
+      "0 6 * * 1",
+      "0 10 * * 3",
+      "0 15 * * 5",
+      "0 7 1 * *",
+      "0 9 * * *"
     ]
   },
   // Full observability — captures invocation traces + console logs at 100%
