@@ -16,6 +16,12 @@
  * A static nonce is equivalent to no nonce.
  */
 export function buildCsp(nonce: string): string {
+  // Derive consumer URLs from the same env var the WebSocket client reads, so
+  // changing CONSUMER_WORKER_URL in wrangler.jsonc keeps the CSP in sync
+  // without a code change. Falls back to the canonical custom domain.
+  const consumerHttp = (process.env.CONSUMER_WORKER_URL ?? "https://consumer.makeitcompound.com").replace(/\/$/, "");
+  const consumerWss  = consumerHttp.replace(/^https:/, "wss:");
+
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
     "script-src": [
@@ -53,8 +59,8 @@ export function buildCsp(nonce: string): string {
       "https://development.plaid.com",
       "https://sandbox.plaid.com",
       "https://gateway.ai.cloudflare.com",
-      "https://consumer.makeitcompound.com",
-      "wss://consumer.makeitcompound.com",
+      consumerHttp,
+      consumerWss,
       "https://cloudflareinsights.com",
       "https://www.google-analytics.com",
     ],

@@ -103,28 +103,25 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Could not load transactions." }, { status: 500 });
   }
 
-  // Cross-DB hydrate: categories + accounts from compound-core.
+  // Cross-DB hydrate: categories + accounts from compound-core — both queries
+  // are independent of each other so run them in parallel.
   const catIds = Array.from(new Set(txns.map((t) => t.category_id).filter((x): x is string => !!x)));
   const accountIds = Array.from(new Set(txns.map((t) => t.account_id)));
   const catMap = new Map<string, string>();
   const accMap = new Map<string, { name: string; mask: string | null }>();
 
-  if (catIds.length > 0) {
-    const ph = catIds.map(() => "?").join(",");
-    const res = await env.DB_CORE
-      .prepare(`SELECT id, name FROM categories WHERE id IN (${ph})`)
-      .bind(...catIds)
-      .all<{ id: string; name: string }>();
-    for (const c of res.results ?? []) catMap.set(c.id, c.name);
-  }
-  if (accountIds.length > 0) {
-    const ph = accountIds.map(() => "?").join(",");
-    const res = await env.DB_CORE
-      .prepare(`SELECT id, name, mask FROM accounts WHERE id IN (${ph})`)
-      .bind(...accountIds)
-      .all<{ id: string; name: string; mask: string | null }>();
-    for (const a of res.results ?? []) accMap.set(a.id, { name: a.name, mask: a.mask });
-  }
+  const catPh = catIds.map(() => "?").join(",");
+  const accPh = accountIds.map(() => "?").join(",");
+  const [catRes, accRes] = await Promise.all([
+    catIds.length > 0
+      ? env.DB_CORE.prepare(`SELECT id, name FROM categories WHERE id IN (${catPh})`).bind(...catIds).all<{ id: string; name: string }>()
+      : Promise.resolve({ results: [] as { id: string; name: string }[] }),
+    accountIds.length > 0
+      ? env.DB_CORE.prepare(`SELECT id, name, mask FROM accounts WHERE id IN (${accPh})`).bind(...accountIds).all<{ id: string; name: string; mask: string | null }>()
+      : Promise.resolve({ results: [] as { id: string; name: string; mask: string | null }[] }),
+  ]);
+  for (const c of catRes.results ?? []) catMap.set(c.id, c.name);
+  for (const a of accRes.results ?? []) accMap.set(a.id, { name: a.name, mask: a.mask });
 
   void detectReadRateBurst({
     userId: user.id,

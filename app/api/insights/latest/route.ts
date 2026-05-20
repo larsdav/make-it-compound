@@ -57,26 +57,27 @@ export async function GET() {
     return NextResponse.json({ ...cached, dismissed });
   }
 
-  const answers = await env.DB_CORE
-    .prepare(
-      `SELECT monthly_take_home, biggest_stress
-       FROM onboarding_answers WHERE user_id = ? LIMIT 1`,
-    )
-    .bind(user.id)
-    .first<{ monthly_take_home: number; biggest_stress: BiggestStress }>();
-
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const { results } = await env.DB_LEDGER
-    .prepare(
-      `SELECT category_id, SUM(amount_cents) AS total_cents
-       FROM transactions
-       WHERE user_id = ? AND date >= ? AND amount_cents > 0
-       GROUP BY category_id
-       ORDER BY total_cents DESC
-       LIMIT 5`,
-    )
-    .bind(user.id, since)
-    .all<{ category_id: string | null; total_cents: number }>();
+  const [answers, { results }] = await Promise.all([
+    env.DB_CORE
+      .prepare(
+        `SELECT monthly_take_home, biggest_stress
+         FROM onboarding_answers WHERE user_id = ? LIMIT 1`,
+      )
+      .bind(user.id)
+      .first<{ monthly_take_home: number; biggest_stress: BiggestStress }>(),
+    env.DB_LEDGER
+      .prepare(
+        `SELECT category_id, SUM(amount_cents) AS total_cents
+         FROM transactions
+         WHERE user_id = ? AND date >= ? AND amount_cents > 0
+         GROUP BY category_id
+         ORDER BY total_cents DESC
+         LIMIT 5`,
+      )
+      .bind(user.id, since)
+      .all<{ category_id: string | null; total_cents: number }>(),
+  ]);
 
   let topCategories: Array<{ category: string; dollars: number }> = [];
   const catIds = (results ?? []).map((r) => r.category_id).filter((x): x is string => !!x);
