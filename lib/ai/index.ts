@@ -9,8 +9,8 @@
 
 export { aiGatewayFetch } from "./gateway";
 export type { AIProvider } from "./gateway";
-export { categorizePlaidTransactions, BUDGET_CATEGORIES } from "./categorize";
-export type { BudgetCategory, CategorizationResult } from "./categorize";
+export { categorizePlaidTransactions } from "./categorize";
+export type { CategorizationResult, CategorizationInput } from "./categorize";
 
 export { generateSpendingSummary } from "./spending-summary";
 

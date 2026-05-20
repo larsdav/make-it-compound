@@ -154,12 +154,16 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   const usable = txs.filter((t) => accountMap.has(t.account_id));
   if (usable.length === 0) return 0;
 
+  // ── User's categories: needed for both AI prompt + name→id mapping ─────────
+  const { results: catRows } = await env.DB_CORE
+    .prepare("SELECT id, name FROM categories WHERE user_id = ?")
+    .bind(userId)
+    .all<{ id: string; name: string }>();
+  const categoryIdByName = new Map((catRows ?? []).map((c) => [c.name, c.id]));
+  const validCategoryNames = Array.from(categoryIdByName.keys());
+
   // ── Rule-based pre-categorization ──────────────────────────────────────────
   // User category_rules are a fast Map lookup that short-circuits the AI call.
-  // Any transaction that matches a rule gets category=<rule.category_name>
-  // with high confidence; only the leftovers go to Workers AI. This saves
-  // ~30% of AI inferences on a typical sync and ensures branded merchants
-  // (Starbucks, Netflix, Amazon, …) always land in the right bucket.
   const { results: ruleRows } = await env.DB_CORE
     .prepare(
       `SELECT cr.pattern, cr.match_type, c.name AS category_name
@@ -179,24 +183,24 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     if (!merchant) return null;
     const m = merchant.toUpperCase();
     for (const r of rules) {
-      if (r.matchType === "exact" && m === r.pattern) return r.category;
+      if (r.matchType === "exact"       && m === r.pattern)       return r.category;
       if (r.matchType === "starts_with" && m.startsWith(r.pattern)) return r.category;
-      // default: contains
-      if (m.includes(r.pattern)) return r.category;
+      if (r.matchType === "contains"    && m.includes(r.pattern))   return r.category;
     }
     return null;
   }
 
-  const ruleHits = new Map<string, { category: string; merchantName: string; confidence: "high" }>();
-  const needsAI: typeof usable = [];
+  interface Categorization { category: string | null; merchantName: string; confidence: "high" | "medium" | "low" }
+  const ruleHits = new Map<string, Categorization>();
+  const needsAI:  typeof usable = [];
   for (const t of usable) {
     const merchant = t.merchant_name ?? t.name;
     const hit = matchRule(merchant);
     if (hit) {
       ruleHits.set(t.transaction_id, {
-        category: hit,
+        category:     hit,
         merchantName: t.merchant_name ?? t.name,
-        confidence: "high",
+        confidence:   "high",
       });
     } else {
       needsAI.push(t);
@@ -204,21 +208,24 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   }
 
   // ── AI categorization (Workers AI) for the unmatched remainder ─────────────
-  // Fail-soft: on any error we write the rows anyway with category='Other'.
-  const aiCategorized = needsAI.length === 0
-    ? new Map<string, { category: string; merchantName: string; confidence: "high" | "medium" | "low" }>()
+  // Fail-soft: rows the model can't categorize keep category=null and we
+  // leave category_id NULL on the INSERT (uncategorized in the UI) — better
+  // than dumping everything into a phantom "Other" bucket.
+  const aiCategorized = (needsAI.length === 0 || validCategoryNames.length === 0)
+    ? new Map<string, Categorization>()
     : await categorizePlaidTransactions(
         needsAI.map((t) => ({
           plaid_transaction_id: t.transaction_id,
-          merchant_name: t.merchant_name ?? t.name,
-          amount: t.amount,
-          plaid_category_hint: t.personal_finance_category?.primary ?? undefined,
+          merchant_name:        t.merchant_name ?? t.name,
+          amount:               t.amount,
+          plaid_category_hint:  t.personal_finance_category?.primary ?? undefined,
         })),
+        validCategoryNames,
         env,
-      ).catch(() => new Map<string, { category: string; merchantName: string; confidence: "high" | "medium" | "low" }>());
+      ).catch(() => new Map<string, Categorization>());
 
   // Unified lookup — rules first (always win), AI fills the rest.
-  const categorized = new Map<string, { category: string; merchantName: string; confidence: "high" | "medium" | "low" }>(aiCategorized);
+  const categorized = new Map<string, Categorization>(aiCategorized);
   for (const [k, v] of ruleHits) categorized.set(k, v);
 
   // Generate stable D1 row ids up-front so the embedding upsert (after the
@@ -228,13 +235,14 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   await env.DB_LEDGER.batch(
     usable.map((t, i) => {
       const cat = categorized.get(t.transaction_id);
+      const categoryId = cat?.category ? (categoryIdByName.get(cat.category) ?? null) : null;
       return env.DB_LEDGER
         .prepare(
           `INSERT INTO transactions
              (id, user_id, account_id, amount_cents, date, name, merchant_name,
-              merchant_name_normalized, category, ai_confidence,
+              merchant_name_normalized, category, category_id, ai_confidence,
               pending, plaid_transaction_id, is_manual)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
            ON CONFLICT(plaid_transaction_id) DO UPDATE SET
              account_id               = excluded.account_id,
              amount_cents             = excluded.amount_cents,
@@ -243,6 +251,7 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
              merchant_name            = excluded.merchant_name,
              merchant_name_normalized = excluded.merchant_name_normalized,
              category                 = excluded.category,
+             category_id              = COALESCE(excluded.category_id, transactions.category_id),
              ai_confidence            = excluded.ai_confidence,
              pending                  = excluded.pending,
              updated_at               = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
@@ -256,7 +265,8 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
           t.name,
           t.merchant_name ?? null,
           cat?.merchantName ?? t.merchant_name ?? t.name,
-          cat?.category ?? "Other",
+          cat?.category ?? null,
+          categoryId,
           cat?.confidence ?? "low",
           t.pending ? 1 : 0,
           t.transaction_id,

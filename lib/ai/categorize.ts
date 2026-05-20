@@ -1,10 +1,14 @@
 /**
  * Workers AI transaction categorization.
  *
- * Runs in the Plaid Queue consumer AFTER webhook signature validation and
- * BEFORE the D1 upsert. Plaid's `personal_finance_category.primary` is
- * passed in as `plaidCategoryHint` to improve accuracy without paying for
- * Plaid Enrich.
+ * Runs in the Plaid Queue consumer worker AFTER signature validation and
+ * BEFORE the D1 upsert. The caller passes in the user's actual categories
+ * (their `categories` table rows) so the AI picks from the *user's* set —
+ * not a hardcoded list — which lets us populate `transactions.category_id`
+ * with a real FK after this returns.
+ *
+ * Plaid's `personal_finance_category.primary` is also passed in as
+ * `plaid_category_hint` to anchor the model on small batches.
  *
  * Privacy: financial transaction data stays inside Cloudflare's network —
  * Workers AI does not log requests by default.
@@ -12,28 +16,22 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 
-export const BUDGET_CATEGORIES = [
-  "Housing", "Food & Dining", "Transport", "Healthcare",
-  "Entertainment", "Shopping", "Utilities", "Income",
-  "Savings & Investments", "Personal Care", "Education", "Other",
-] as const;
-
-export type BudgetCategory = typeof BUDGET_CATEGORIES[number];
 export type AiConfidence = "high" | "medium" | "low";
 
 export interface CategorizationInput {
   plaid_transaction_id: string;
-  merchant_name: string;
-  amount: number;
+  merchant_name:        string;
+  amount:               number;
   /** Plaid's `personal_finance_category.primary` if available. Boosts accuracy. */
   plaid_category_hint?: string;
 }
 
 export interface CategorizationResult {
-  category: BudgetCategory;
+  /** One of the names in the user's `categories` table, or null if AI failed. */
+  category:     string | null;
   /** Clean, human-readable merchant name. */
   merchantName: string;
-  confidence: AiConfidence;
+  confidence:   AiConfidence;
 }
 
 const BATCH_SIZE = 20;
@@ -45,87 +43,128 @@ function chunk<T>(arr: T[], size: number): T[][] {
   return out;
 }
 
-function buildPrompt(batch: CategorizationInput[]): string {
-  return (
-`You are a financial transaction categorizer. For each transaction below, return a JSON array of objects with fields: id, category, merchantName, confidence.
+function buildPrompt(batch: CategorizationInput[], validCategories: string[]): string {
+  const cats = validCategories.join(", ");
+  const lines = batch.map((t) => {
+    const hint = t.plaid_category_hint ? ` [plaid:${t.plaid_category_hint}]` : "";
+    const amt  = `$${Math.abs(t.amount).toFixed(2)}`;
+    return `${t.plaid_transaction_id}|${t.merchant_name}|${amt}${hint}`;
+  }).join("\n");
 
-Valid categories: ${BUDGET_CATEGORIES.join(", ")}.
-confidence is one of: high, medium, low.
+  // Mistral 7B is unreliable at long JSON. Keep the prompt compact and ask
+  // for one object per line in JSON-array form. Forbid prose explicitly.
+  return `Categorize each transaction below. Use ONLY these category names: ${cats}.
 
-Transactions:
-${batch.map((t) => {
-  const hint = t.plaid_category_hint ? ` [plaid hint: ${t.plaid_category_hint}]` : "";
-  return `${t.plaid_transaction_id}: "${t.merchant_name}" $${Math.abs(t.amount).toFixed(2)}${hint}`;
-}).join("\n")}
+For each transaction, output one JSON object on one line of the form:
+{"id":"<id>","category":"<exact name from the list>","merchant":"<short merchant name>","confidence":"high|medium|low"}
 
-Return ONLY a valid JSON array. No prose, no markdown.`
-  );
+Wrap the whole output in a JSON array. No prose, no markdown, no preamble.
+
+Transactions (id|merchant|amount[hint]):
+${lines}`;
 }
 
 interface ModelResponse {
   response?: string;
 }
 
+function tryExtractJsonArray(raw: string): unknown[] | null {
+  // 1) Naive — the whole response is a JSON array.
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("[")) {
+    try { return JSON.parse(trimmed) as unknown[]; } catch { /* fall through */ }
+  }
+  // 2) Find the first `[ ... ]` (greedy to last `]`).
+  const m = raw.match(/\[[\s\S]*\]/);
+  if (m) {
+    try { return JSON.parse(m[0]) as unknown[]; } catch { /* fall through */ }
+  }
+  // 3) Per-line JSON objects (model output one-per-line, no array wrap).
+  const objects: unknown[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const o = line.trim();
+    if (o.startsWith("{") && o.endsWith("}")) {
+      try { objects.push(JSON.parse(o)); } catch { /* skip */ }
+    }
+  }
+  return objects.length > 0 ? objects : null;
+}
+
+function normalizeCategory(raw: string, validSet: Set<string>): string | null {
+  if (!raw) return null;
+  const direct = validSet.has(raw) ? raw : null;
+  if (direct) return direct;
+  // Case-insensitive fallback.
+  const lower = raw.toLowerCase();
+  for (const v of validSet) if (v.toLowerCase() === lower) return v;
+  return null;
+}
+
 /**
- * Batch-categorize Plaid transactions. Falls back to `Other` per row on any
- * parse failure or model error — never blocks a sync.
+ * Batch-categorize Plaid transactions against the user's category list.
+ * Returns null `category` per row when the model fails — the caller can
+ * decide to leave `category_id` NULL rather than mis-categorizing.
  */
 export async function categorizePlaidTransactions(
-  transactions: CategorizationInput[],
-  env: CompoundEnv,
+  transactions:    CategorizationInput[],
+  validCategories: string[],
+  env:             CompoundEnv,
 ): Promise<Map<string, CategorizationResult>> {
   const results = new Map<string, CategorizationResult>();
-  if (transactions.length === 0) return results;
+  if (transactions.length === 0 || validCategories.length === 0) return results;
 
+  const validSet = new Set(validCategories);
   const batches = chunk(transactions, BATCH_SIZE);
 
   for (const batch of batches) {
+    let rawText = "";
     try {
       const out = (await env.AI.run(MODEL, {
-        messages: [{ role: "user", content: buildPrompt(batch) }],
-        max_tokens: 500,
+        messages:   [{ role: "user", content: buildPrompt(batch, validCategories) }],
+        max_tokens: 600,
       })) as ModelResponse;
+      rawText = out.response ?? "";
 
-      const raw = out.response ?? "";
-      // Extract the first JSON array — small models sometimes leak prose.
-      const match = raw.match(/\[[\s\S]*\]/);
-      if (!match) throw new Error("no JSON array in response");
-
-      const parsed = JSON.parse(match[0]) as Array<{
-        id: string; category: string; merchantName: string; confidence: string;
-      }>;
+      const parsed = tryExtractJsonArray(rawText);
+      if (!parsed) throw new Error("no parseable JSON in response");
 
       for (const item of parsed) {
-        const cat = BUDGET_CATEGORIES.includes(item.category as BudgetCategory)
-          ? (item.category as BudgetCategory)
-          : "Other";
-        const conf: AiConfidence = (["high", "medium", "low"] as const).includes(item.confidence as AiConfidence)
-          ? (item.confidence as AiConfidence)
-          : "low";
-        results.set(item.id, {
-          category: cat,
-          merchantName: item.merchantName || (batch.find((b) => b.plaid_transaction_id === item.id)?.merchant_name ?? ""),
-          confidence: conf,
+        if (!item || typeof item !== "object") continue;
+        const r = item as Record<string, unknown>;
+        const id   = typeof r.id   === "string" ? r.id   : null;
+        const cat  = typeof r.category === "string" ? r.category : "";
+        const merc = typeof r.merchant === "string" ? r.merchant
+                   : typeof r.merchantName === "string" ? r.merchantName : "";
+        const conf = (["high", "medium", "low"] as const).includes(r.confidence as AiConfidence)
+          ? (r.confidence as AiConfidence) : "low";
+        if (!id) continue;
+        const normalized = normalizeCategory(cat, validSet);
+        results.set(id, {
+          category:     normalized,
+          merchantName: merc || (batch.find((b) => b.plaid_transaction_id === id)?.merchant_name ?? ""),
+          confidence:   normalized ? conf : "low",
         });
       }
-    } catch {
-      // Per-batch fallback — never let categorization block a sync.
-      for (const t of batch) {
-        results.set(t.plaid_transaction_id, {
-          category: "Other",
-          merchantName: t.merchant_name,
-          confidence: "low",
-        });
-      }
+    } catch (err) {
+      // Surfacing the failure helps catch model regressions; the consumer
+      // worker's tail captures these. Per-row fallback below.
+      console.error("[ai/categorize] batch failed:", {
+        size: batch.length,
+        sample: batch[0]?.merchant_name,
+        err: err instanceof Error ? err.message : String(err),
+        raw: rawText.slice(0, 200),
+      });
     }
 
-    // Defensive: any rows the model dropped from its response get the fallback.
+    // Defensive: any rows the model dropped get a null-category fallback so
+    // the caller writes the row with category_id NULL (uncategorized) rather
+    // than a bogus default.
     for (const t of batch) {
       if (!results.has(t.plaid_transaction_id)) {
         results.set(t.plaid_transaction_id, {
-          category: "Other",
+          category:     null,
           merchantName: t.merchant_name,
-          confidence: "low",
+          confidence:   "low",
         });
       }
     }
