@@ -24,7 +24,7 @@ export interface CategoryDelta {
   direction: "up" | "down" | "flat";
 }
 
-const MODEL = "@cf/mistral/mistral-7b-instruct-v0.1";
+const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
 function monthKey(d = new Date()): string {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;

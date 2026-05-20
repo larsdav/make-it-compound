@@ -19,7 +19,7 @@ import { assertCoachAccess, logCoachAccess } from "@/lib/coach/access";
 import type { Ai } from "@cloudflare/workers-types";
 
 const CACHE_TTL_SECONDS = 4 * 60 * 60;
-const MODEL = "@cf/mistral/mistral-7b-instruct-v0.1";
+const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
 interface Brief {
   lastSessionDate:      string | null;

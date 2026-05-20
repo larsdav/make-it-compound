@@ -27,7 +27,7 @@ interface WeeklyScoreEnv {
   KV_CACHE:  KVNamespace;
 }
 
-const MODEL = "@cf/mistral/mistral-7b-instruct-v0.1";
+const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const BATCH_SIZE = 200;
 
 async function generateNarrative(

@@ -13,7 +13,7 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import type { BiggestStress } from "@/schemas/domain/lifecycle";
 
-const MODEL = "@cf/mistral/mistral-7b-instruct-v0.1";
+const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
 export type InsightType = "spending" | "savings" | "debt" | "wins" | "general";
 

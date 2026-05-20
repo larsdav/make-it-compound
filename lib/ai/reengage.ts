@@ -14,7 +14,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 
-const MODEL = "@cf/mistral/mistral-7b-instruct-v0.1";
+const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
 function currentWeekKey(d = new Date()): string {
   // ISO week-of-year (good enough for cache eviction granularity).

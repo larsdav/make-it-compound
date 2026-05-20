@@ -14,7 +14,7 @@
 import type { D1Database, Ai } from "@cloudflare/workers-types";
 import { z } from "zod";
 
-const MODEL = "@cf/mistral/mistral-7b-instruct-v0.1";
+const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
 export const monthlyReportSchema = z.object({
   month:        z.string().regex(/^\d{4}-\d{2}$/),

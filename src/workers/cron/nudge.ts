@@ -19,7 +19,7 @@ interface NudgeEnv {
   AI:          Ai;
 }
 
-const MODEL = "@cf/mistral/mistral-7b-instruct-v0.1";
+const MODEL = "@cf/meta/llama-3.2-3b-instruct";
 const BATCH = 200;
 
 type Pace = "ahead" | "on" | "behind";

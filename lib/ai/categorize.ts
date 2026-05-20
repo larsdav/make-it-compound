@@ -35,7 +35,7 @@ export interface CategorizationResult {
 }
 
 const BATCH_SIZE = 20;
-const MODEL = "@cf/mistral/mistral-7b-instruct-v0.1";
+const MODEL = "@cf/meta/llama-3.2-3b-instruct";
 
 function chunk<T>(arr: T[], size: number): T[][] {
   const out: T[][] = [];

@@ -8,7 +8,7 @@
 
 import type { Ai } from "@cloudflare/workers-types";
 
-const MODEL = "@cf/mistral/mistral-7b-instruct-v0.1";
+const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
 export async function summarizeSessionNote(
   noteBody: string,

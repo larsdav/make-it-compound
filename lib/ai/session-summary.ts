@@ -12,7 +12,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 
-const MODEL = "@cf/mistral/mistral-7b-instruct-v0.1";
+const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
 export async function summarizeSessionNote(
   noteText: string,
