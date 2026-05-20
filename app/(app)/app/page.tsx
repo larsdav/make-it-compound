@@ -11,6 +11,7 @@ import { WinOfWeekBanner } from "@/components/app/WinOfWeekBanner";
 import { BudgetHealthScore } from "@/components/app/BudgetHealthScore";
 import { SpendingInsightCard } from "@/components/app/SpendingInsightCard";
 import { FindACoachNudge } from "@/components/app/FindACoachNudge";
+import RealtimeMount from "@/components/portal/RealtimeMount";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -43,20 +44,20 @@ export default async function AppDashboard() {
 
   type CatRow = { id: string; name: string; icon: string; color: string };
 
+  // Down to 7 parallel queries (was 10). Merged spend+income into one
+  // SUM CASE; collapsed last-6-months cash-flow into a per-month
+  // GROUP BY (was scanning 2000 raw rows in JS); trimmed net-worth
+  // snapshots to 6 months (was 13). Recurring detection is cached.
   const [
-    accountsRes, spendTxnsRaw, incomeTxnsRaw, budgetsRaw, goalsRes,
-    recentTxnsRaw, allTxnsRaw, snapshotsRes, coachConnectionRow, coachNudgeDismissed,
+    accountsRes, currentMonthTxns, budgetsRaw, goalsRes,
+    recentTxnsRaw, cashFlowAgg, snapshotsRes, coachConnectionRow, coachNudgeDismissed,
   ] = await Promise.all([
     env.DB_CORE.prepare("SELECT type, current_balance_cents FROM accounts WHERE user_id = ?")
       .bind(userId).all<{ type: string; current_balance_cents: number }>(),
     env.DB_LEDGER.prepare(
       `SELECT amount_cents, category_id FROM transactions
-       WHERE user_id = ? AND date >= ? AND date <= ? AND amount_cents > 0`,
+       WHERE user_id = ? AND date >= ? AND date <= ?`,
     ).bind(userId, monthStart, monthEnd).all<{ amount_cents: number; category_id: string | null }>(),
-    env.DB_LEDGER.prepare(
-      `SELECT amount_cents FROM transactions
-       WHERE user_id = ? AND date >= ? AND date <= ? AND amount_cents < 0`,
-    ).bind(userId, monthStart, monthEnd).all<{ amount_cents: number }>(),
     env.DB_CORE.prepare(
       "SELECT amount_cents, category_id FROM budgets WHERE user_id = ? AND month = ?",
     ).bind(userId, monthStart).all<{ amount_cents: number; category_id: string }>(),
@@ -69,14 +70,19 @@ export default async function AppDashboard() {
        FROM transactions WHERE user_id = ?
        ORDER BY date DESC, created_at DESC LIMIT 5`,
     ).bind(userId).all<{ id: string; date: string; name: string; merchant_name: string | null; amount_cents: number; category_id: string | null }>(),
+    // Cash flow chart in 6 GROUP BY rows instead of 2000 raw txns.
     env.DB_LEDGER.prepare(
-      `SELECT date, amount_cents, merchant_name, name, category_id
-       FROM transactions WHERE user_id = ? AND date >= ?
-       ORDER BY date LIMIT 2000`,
-    ).bind(userId, sixMonthsAgo).all<{ date: string; amount_cents: number; merchant_name: string | null; name: string; category_id: string | null }>(),
+      `SELECT substr(date,1,7) AS month,
+              COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
+              COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END), 0) AS expense
+       FROM transactions
+       WHERE user_id = ? AND date >= ?
+       GROUP BY substr(date,1,7)`,
+    ).bind(userId, sixMonthsAgo).all<{ month: string; income: number; expense: number }>(),
     env.DB_CORE.prepare(
       `SELECT month, net_worth_cents, assets_cents, debts_cents
-       FROM net_worth_snapshots WHERE user_id = ? ORDER BY month LIMIT 13`,
+       FROM net_worth_snapshots WHERE user_id = ?
+       ORDER BY month DESC LIMIT 6`,
     ).bind(userId).all<{ month: string; net_worth_cents: number; assets_cents: number; debts_cents: number }>(),
     env.DB_CORE.prepare(
       "SELECT id FROM coach_connections WHERE customer_id = ? AND status = 'active' LIMIT 1",
@@ -90,19 +96,18 @@ export default async function AppDashboard() {
   const goals = goalsRes.results ?? [];
   const snapshots = snapshotsRes.results ?? [];
   const recentRows = recentTxnsRaw.results ?? [];
-  const allRows = allTxnsRaw.results ?? [];
-  const spendRows = spendTxnsRaw.results ?? [];
-  const incomeTxns = incomeTxnsRaw.results ?? [];
+  const currentMonthRows = currentMonthTxns.results ?? [];
+  // Single-pass split of the current month's rows into spend (positive)
+  // and income (negative). Avoids running two near-identical D1 queries.
+  const spendRows  = currentMonthRows.filter((t) => t.amount_cents > 0);
+  const incomeTxns = currentMonthRows.filter((t) => t.amount_cents < 0);
   const budgetRows = budgetsRaw.results ?? [];
 
-  // Hydrate categories via the KV-cached helper. Far cheaper than the
-  // cross-DB lookup that previously ran on every dashboard render.
+  // Hydrate categories via the KV-cached helper.
   const cachedCategories = await getCategoriesForUser(userId, env);
   const catMap = new Map<string, CatRow>(
     cachedCategories.map((c) => [c.id, { id: c.id, name: c.name, icon: c.icon, color: c.color }]),
   );
-  // Attach hydrated category fields back onto each row so the rest of the
-  // (long, already-written) page logic works unchanged.
   const attachCat = <T extends { category_id: string | null }>(r: T) => ({
     ...r,
     categories: r.category_id ? catMap.get(r.category_id) ?? null : null,
@@ -110,7 +115,6 @@ export default async function AppDashboard() {
   const spendTxns = spendRows.map(attachCat);
   const budgets = budgetRows.map(attachCat);
   const recentTxns = recentRows.map(attachCat);
-  const allTxns = allRows.map(attachCat);
 
   const hasData = (accounts ?? []).length > 0;
 
@@ -158,23 +162,22 @@ export default async function AppDashboard() {
     .sort((a, b) => b.pct - a.pct)
     .slice(0, 5);
 
-  // Cash flow: last 6 months
+  // Cash flow: SQL already returned per-month sums. Reshape to the
+  // chart-friendly { month, income, expense } the chart component
+  // expects, falling back to 0 for months with no data.
   const months = Array.from({ length: 6 }, (_, i) => {
     const d = new Date(now.getFullYear(), now.getMonth() - (5 - i), 1);
     const yr = d.getFullYear();
     const mo = d.getMonth() + 1;
     return {
+      key:   `${yr}-${String(mo).padStart(2, "0")}`,
       label: d.toLocaleDateString("en-US", { month: "short" }),
-      start: `${yr}-${String(mo).padStart(2, "0")}-01`,
-      end:   new Date(yr, mo, 0).toISOString().split("T")[0]!,
     };
   });
-
-  const cashFlow = months.map(m => {
-    const txns = (allTxns ?? []).filter(t => t.date >= m.start && t.date <= m.end);
-    const income  = txns.filter(t => t.amount_cents < 0).reduce((s, t) => s + Math.abs(t.amount_cents), 0);
-    const expense = txns.filter(t => t.amount_cents > 0).reduce((s, t) => s + t.amount_cents, 0);
-    return { month: m.label, income, expense };
+  const cashFlowByMonth = new Map((cashFlowAgg.results ?? []).map((r) => [r.month, r]));
+  const cashFlow = months.map((m) => {
+    const row = cashFlowByMonth.get(m.key);
+    return { month: m.label, income: row?.income ?? 0, expense: row?.expense ?? 0 };
   });
 
   // Recurring transactions: pre-computed + KV-cached. Cache key is the
@@ -208,38 +211,37 @@ export default async function AppDashboard() {
   // Top 3 goals for dashboard display
   const displayGoals = (goals ?? []).filter(g => g.type !== "emergency_fund").slice(0, 3);
 
-  // Spending anomalies: compare current month vs 3-month avg
-  const prevThreeMonths = Array.from({ length: 3 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - (i + 1), 1);
-    const yr = d.getFullYear();
-    const mo = d.getMonth() + 1;
-    return {
-      start: `${yr}-${String(mo).padStart(2, "0")}-01`,
-      end:   new Date(yr, mo, 0).toISOString().split("T")[0]!,
-    };
-  });
-  const prevCatMonthly: Record<string, { __months?: Record<string, number> }> = {};
-  for (const t of allTxns ?? []) {
-    if (t.amount_cents <= 0) continue;
-    const cat = t.categories;
-    if (!cat?.name) continue;
-    const inPrev = prevThreeMonths.some(m => t.date >= m.start && t.date <= m.end);
-    if (!inPrev) continue;
-    const moKey = t.date.slice(0, 7);
+  // Spending anomalies: compare current month vs 3-prior-month per-category
+  // averages. SQL aggregates so we don't ship 2000 rows back to compute it.
+  const threeMonthsBackStart = new Date(now.getFullYear(), now.getMonth() - 3, 1)
+    .toISOString().split("T")[0]!;
+  const { results: prevAggRows } = await env.DB_LEDGER
+    .prepare(
+      `SELECT category_id,
+              substr(date,1,7) AS month,
+              SUM(amount_cents) AS spent
+       FROM transactions
+       WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0
+       GROUP BY category_id, substr(date,1,7)`,
+    )
+    .bind(userId, threeMonthsBackStart, monthStart)
+    .all<{ category_id: string | null; month: string; spent: number }>();
+  const prevCatMonthly: Record<string, Record<string, number>> = {};
+  for (const r of prevAggRows ?? []) {
+    if (!r.category_id) continue;
+    const cat = catMap.get(r.category_id);
+    if (!cat) continue;
     if (!prevCatMonthly[cat.name]) prevCatMonthly[cat.name] = {};
-    // we use a simple sum-per-period approach
-    const catEntry = prevCatMonthly[cat.name]!;
-    if (!catEntry.__months) catEntry.__months = {};
-    catEntry.__months[moKey] = (catEntry.__months[moKey] ?? 0) + t.amount_cents;
+    prevCatMonthly[cat.name]![r.month] = r.spent;
   }
   const anomalies: { name: string; icon: string; color: string; current: number; avg: number; pctOver: number }[] = [];
   for (const cat of Object.values(catSpend)) {
-    const months = prevCatMonthly[cat.name]?.__months as Record<string, number> | undefined;
+    const months = prevCatMonthly[cat.name];
     if (!months) continue;
     const vals = Object.values(months);
     if (vals.length < 2) continue;
     const avg = vals.reduce((s, v) => s + v, 0) / vals.length;
-    if (avg < 1000) continue; // ignore tiny categories
+    if (avg < 1000) continue;
     const pctOver = ((cat.total - avg) / avg) * 100;
     if (pctOver > 30) anomalies.push({ name: cat.name, icon: cat.icon, color: cat.color, current: cat.total, avg, pctOver });
   }
@@ -595,6 +597,11 @@ export default async function AppDashboard() {
           </div>
         </div>
       )}
+
+      {/* Auto-refresh when Plaid sync writes new transactions, account
+          balances change, or a plaid_item flips status. Debounced so a
+          bulk webhook arrival only triggers one router.refresh(). */}
+      <RealtimeMount tables={["transactions", "accounts", "plaid_items"]} />
     </div>
   );
 }

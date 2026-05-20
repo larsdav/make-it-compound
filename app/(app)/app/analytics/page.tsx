@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/auth/server";
+import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { getCategoriesForUser } from "@/lib/categories-cache";
 import SpendingCharts from "./SpendingChartsLazy";
 import MonthlyReportButton from "./MonthlyReportButton";
 
@@ -11,8 +12,7 @@ export const metadata: Metadata = {
 };
 
 export default async function AnalyticsPage() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getRequestUser();
   if (!user) redirect("/auth/sign-in");
   const userId = user.id;
   const env = await getEnvAsync();
@@ -57,7 +57,7 @@ export default async function AnalyticsPage() {
   type TrendRaw = { date: string; amount_cents: number; category_id: string | null };
   type RawCategory = { id: string; name: string; icon: string; color: string; is_income: number };
 
-  const [cashFlowAgg, yoyCashFlowAgg, catSpendRes, trendRes, accountsRes, categoriesRes] = await Promise.all([
+  const [cashFlowAgg, yoyCashFlowAgg, catSpendRes, trendRes, accountsRes, cachedCategories] = await Promise.all([
     env.DB_LEDGER
       .prepare(
         `SELECT substr(date,1,7) AS month,
@@ -99,20 +99,18 @@ export default async function AnalyticsPage() {
       .prepare("SELECT type, current_balance_cents FROM accounts WHERE user_id = ?")
       .bind(userId)
       .all<{ type: string; current_balance_cents: number }>(),
-    env.DB_CORE
-      .prepare("SELECT id, name, icon, color, is_income FROM categories WHERE user_id = ?")
-      .bind(userId)
-      .all<RawCategory>(),
+    getCategoriesForUser(userId, env),
   ]);
 
   const cashFlowRows = cashFlowAgg.results ?? [];
   const yoyCashFlowRows = yoyCashFlowAgg.results ?? [];
   const accounts = accountsRes.results ?? [];
 
-  // Hydrate categories onto the spend + trend rows.
+  // Hydrate categories onto the spend + trend rows. Categories already
+  // come pre-shaped from getCategoriesForUser (KV-cached).
   const catById = new Map(
-    (categoriesRes.results ?? []).map((c) => [c.id, {
-      name: c.name, icon: c.icon, color: c.color, is_income: c.is_income === 1,
+    cachedCategories.map((c) => [c.id, {
+      name: c.name, icon: c.icon, color: c.color, is_income: c.is_income,
     }]),
   );
   const attachCat = <T extends { category_id: string | null }>(r: T) => ({

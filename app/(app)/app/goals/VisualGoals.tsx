@@ -74,13 +74,27 @@ export default function VisualGoals({ initialGoals }: { initialGoals: Goal[] }) 
   const [addOpen, setAddOpen] = useState(false);
   const [busy, setBusy]       = useState(false);
 
-  // Re-fetch from /api/goals so projections + percents stay live after
-  // mutations. Cheap — one query.
+  // Re-fetch from /api/goals to refresh projections after mutations.
+  // For instant feedback we mutate local state FIRST (optimistic) and
+  // only call refresh() for the projection-math reconciliation in the
+  // background.
   const refresh = useCallback(async () => {
     const res = await fetch("/api/goals", { cache: "no-store" });
     if (!res.ok) return;
     const json = await res.json() as { goals: Goal[] };
     setGoals(json.goals);
+  }, []);
+
+  // Optimistic patches. The card re-renders immediately, the API call
+  // catches up. On error we toast + roll back via refresh().
+  const patchGoal = useCallback((id: string, patch: Partial<Goal>) => {
+    setGoals((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)));
+  }, []);
+  const addGoalLocal = useCallback((g: Goal) => {
+    setGoals((prev) => [...prev, g]);
+  }, []);
+  const removeGoalLocal = useCallback((id: string) => {
+    setGoals((prev) => prev.filter((g) => g.id !== id));
   }, []);
 
   return (
@@ -104,7 +118,13 @@ export default function VisualGoals({ initialGoals }: { initialGoals: Goal[] }) 
       ) : (
         <ul className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {goals.map((g) => (
-            <GoalCard key={g.id} goal={g} onChanged={refresh} />
+            <GoalCard
+              key={g.id}
+              goal={g}
+              onChanged={refresh}
+              onOptimisticPatch={patchGoal}
+              onOptimisticRemove={removeGoalLocal}
+            />
           ))}
         </ul>
       )}
@@ -112,7 +132,11 @@ export default function VisualGoals({ initialGoals }: { initialGoals: Goal[] }) 
       {addOpen && (
         <AddGoalDialog
           onClose={() => setAddOpen(false)}
-          onCreated={() => { setAddOpen(false); void refresh(); }}
+          onCreated={(newGoal) => {
+            setAddOpen(false);
+            addGoalLocal(newGoal);
+            void refresh(); // background — let projection numbers catch up
+          }}
           busy={busy}
           setBusy={setBusy}
         />
@@ -142,7 +166,14 @@ function EmptyState({ onAdd }: { onAdd: () => void }) {
   );
 }
 
-function GoalCard({ goal, onChanged }: { goal: Goal; onChanged: () => Promise<void> }) {
+function GoalCard({
+  goal, onChanged, onOptimisticPatch, onOptimisticRemove,
+}: {
+  goal:               Goal;
+  onChanged:          () => Promise<void>;
+  onOptimisticPatch:  (id: string, patch: Partial<Goal>) => void;
+  onOptimisticRemove: (id: string) => void;
+}) {
   const [expanded, setExpanded] = useState(false);
   const [contributeOpen, setContributeOpen] = useState(false);
   const [contributions, setContributions]   = useState<Contribution[] | null>(null);
@@ -174,14 +205,31 @@ function GoalCard({ goal, onChanged }: { goal: Goal; onChanged: () => Promise<vo
 
   async function archive() {
     if (!confirm(`Delete "${goal.title}"? Contributions will be lost.`)) return;
+    // Optimistic remove — card disappears instantly.
+    onOptimisticRemove(goal.id);
     const res = await fetch(`/api/goals/${goal.id}`, { method: "DELETE" });
     if (res.ok) {
       toast.success("Goal archived");
-      await onChanged();
       router.refresh();
     } else {
       toast.error("Could not delete");
+      // Rollback by re-fetching the canonical list.
+      await onChanged();
     }
+  }
+
+  // Wrapped for ContributePanel — optimistically bumps the card's current
+  // amount + percent BEFORE the server returns. The eventual onChanged()
+  // syncs the projection numbers (recentMonthly / forecastDate).
+  function handleContribution(amountCents: number, completed: boolean) {
+    const newCurrent = Math.max(goal.currentAmount + amountCents, 0);
+    onOptimisticPatch(goal.id, {
+      currentAmount:   newCurrent,
+      percentComplete: goal.targetAmount > 0
+        ? Math.min(Math.round((newCurrent / goal.targetAmount) * 100), 100)
+        : 0,
+      status: completed ? "completed" : goal.status,
+    });
   }
 
   return (
@@ -275,6 +323,7 @@ function GoalCard({ goal, onChanged }: { goal: Goal; onChanged: () => Promise<vo
         {contributeOpen && (
           <ContributePanel
             goalId={goal.id}
+            onContribute={handleContribution}
             onDone={async () => { setContributeOpen(false); await onChanged(); }}
             onCancel={() => setContributeOpen(false)}
           />
@@ -292,11 +341,12 @@ function GoalCard({ goal, onChanged }: { goal: Goal; onChanged: () => Promise<vo
 }
 
 function ContributePanel({
-  goalId, onDone, onCancel,
+  goalId, onContribute, onDone, onCancel,
 }: {
-  goalId:   string;
-  onDone:   () => Promise<void> | void;
-  onCancel: () => void;
+  goalId:       string;
+  onContribute: (cents: number, completed: boolean) => void;
+  onDone:       () => Promise<void> | void;
+  onCancel:     () => void;
 }) {
   const [dollars, setDollars] = useState("");
   const [note, setNote]       = useState("");
@@ -308,6 +358,10 @@ function ContributePanel({
       toast.error("Enter a dollar amount");
       return;
     }
+    // Optimistic: bump the card BEFORE the network round-trip. We don't
+    // yet know `completed` server-side, but the goal-cap math gives us a
+    // safe optimistic guess (server will reconcile on next refresh).
+    onContribute(cents, false);
     setBusy(true);
     try {
       const res = await fetch(`/api/goals/${goalId}/contribute`, {
@@ -316,8 +370,16 @@ function ContributePanel({
         body: JSON.stringify({ amount: cents, note: note.trim() || undefined }),
       });
       const json = await res.json() as { completed?: boolean; error?: string };
-      if (!res.ok) { toast.error(json.error ?? "Could not save"); return; }
+      if (!res.ok) {
+        toast.error(json.error ?? "Could not save");
+        // Roll back the optimistic bump.
+        onContribute(-cents, false);
+        return;
+      }
       toast.success(json.completed ? "🎉 Goal reached!" : "Contribution saved");
+      // If the server returned completed=true and we didn't think so,
+      // patch local state to reflect that.
+      if (json.completed) onContribute(0, true);
       await onDone();
     } finally {
       setBusy(false);
@@ -413,7 +475,7 @@ function AddGoalDialog({
   onClose, onCreated, busy, setBusy,
 }: {
   onClose:   () => void;
-  onCreated: () => void;
+  onCreated: (g: Goal) => void;
   busy:      boolean;
   setBusy:   (b: boolean) => void;
 }) {
@@ -461,8 +523,31 @@ function AddGoalDialog({
         toast.error(j.error ?? "Could not create");
         return;
       }
+      const j = await res.json() as { id: string };
       toast.success("Goal added");
-      onCreated();
+      // Synthesize a Goal payload that matches /api/goals — the next
+      // refresh() will fill in projection numbers from the server.
+      const newGoal: Goal = {
+        id:              j.id,
+        title:           title.trim(),
+        type:            "savings",
+        emoji,
+        color,
+        targetAmount:    target,
+        currentAmount:   0,
+        targetDate:      targetDate || null,
+        isFamilyVisible: familyVisible,
+        status:          "active",
+        percentComplete: 0,
+        projection: {
+          monthsRemaining: null,
+          requiredMonthly: target,
+          recentMonthly:   0,
+          onTrack:         null,
+          forecastDate:    null,
+        },
+      };
+      onCreated(newGoal);
     } finally {
       setBusy(false);
     }

@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/auth/server";
+import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { getCategoriesForUser } from "@/lib/categories-cache";
 import BudgetMonthPicker from "./BudgetMonthPicker";
 import BudgetEditor from "./BudgetEditor";
 
@@ -32,17 +33,16 @@ export default async function BudgetPage({
   const prevMonthStart = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, "0")}-01`;
   const prevMonthEnd   = new Date(prevDate.getFullYear(), prevDate.getMonth() + 1, 0).toISOString().split("T")[0]!;
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getRequestUser();
   if (!user) redirect("/auth/sign-in");
 
   const env = await getEnvAsync();
 
-  type RawCategory = { id: string; name: string; icon: string; color: string; is_income: number };
   type RawBudget = { id: string; amount_cents: number; category_id: string; rollover: number };
   type SpendRow = { category_id: string | null; amount_cents: number };
 
-  const [rawBudgetsRes, spendRowsRes, rawCatsRes, prevSpendRowsRes] = await Promise.all([
+  // Categories from KV cache. Budgets + spend stay in D1 (per-month data).
+  const [rawBudgetsRes, spendRowsRes, allCategories, prevSpendRowsRes] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT id, amount_cents, category_id, rollover
@@ -57,13 +57,7 @@ export default async function BudgetPage({
       )
       .bind(user.id, monthStart, monthEnd)
       .all<SpendRow>(),
-    env.DB_CORE
-      .prepare(
-        `SELECT id, name, icon, color, is_income FROM categories
-         WHERE user_id = ? AND is_archived = 0 ORDER BY sort_order`,
-      )
-      .bind(user.id)
-      .all<RawCategory>(),
+    getCategoriesForUser(user.id, env),
     env.DB_LEDGER
       .prepare(
         `SELECT category_id, amount_cents FROM transactions
@@ -73,10 +67,6 @@ export default async function BudgetPage({
       .all<SpendRow>(),
   ]);
 
-  const allCategories = (rawCatsRes.results ?? []).map((c) => ({
-    ...c,
-    is_income: c.is_income === 1,
-  }));
   const catById = new Map(allCategories.map((c) => [c.id, c]));
 
   const budgets = (rawBudgetsRes.results ?? []).map((b) => ({
