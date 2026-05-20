@@ -68,6 +68,10 @@ export type AuditAction =
   // Onboarding
   | "onboarding.step_advanced"
   | "onboarding.completed"
+  | "onboarding.answers_saved"
+  // Household share links
+  | "share_link.created"
+  | "share_link.revoked"
   // Account deletion
   | "account_deletion.initiated"
   | "account_deletion.scheduled"
@@ -139,7 +143,8 @@ export type ResourceType =
   | "coach_application"
   | "coach_invitation"
   | "session_note"
-  | "coach_subscription";
+  | "coach_subscription"
+  | "share_link";
 
 export interface AuditEntry {
   userId: string | null;

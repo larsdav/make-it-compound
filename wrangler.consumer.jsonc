@@ -97,7 +97,8 @@
   "triggers": {
     "crons": [
       "0 2 * * *",
-      "0 3 * * 1"
+      "0 3 * * 1",
+      "0 6 * * 1"
     ]
   },
   // Full observability — captures invocation traces + console logs at 100%

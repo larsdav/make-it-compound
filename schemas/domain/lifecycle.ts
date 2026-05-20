@@ -26,6 +26,33 @@ export const setOnboardingStepSchema = z.object({
 
 export const completeOnboardingSchema = z.object({});
 
+// ── Onboarding survey (3 questions) ──────────────────────────────────────────
+
+export const STRESS_VALUES = [
+  "not_enough_month",
+  "credit_card_debt",
+  "no_emergency_fund",
+  "partner_conflict",
+  "just_curious",
+] as const;
+
+export const EMERGENCY_FUND_VALUES = [
+  "none",
+  "some",
+  "one_to_three",
+  "three_plus",
+] as const;
+
+export const onboardingAnswersSchema = z.object({
+  monthlyTakeHome:     z.number().int().min(0).max(1_000_000_00),
+  biggestStress:       z.enum(STRESS_VALUES),
+  emergencyFundStatus: z.enum(EMERGENCY_FUND_VALUES),
+});
+
+export type OnboardingAnswers = z.infer<typeof onboardingAnswersSchema>;
+export type BiggestStress     = z.infer<typeof onboardingAnswersSchema>["biggestStress"];
+export type EmergencyFund     = z.infer<typeof onboardingAnswersSchema>["emergencyFundStatus"];
+
 // ── Soft delete ───────────────────────────────────────────────────────────────
 
 /** How long after the user requests deletion before the row is hard-deleted. */

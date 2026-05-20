@@ -29,6 +29,7 @@ import type {
 } from "@cloudflare/workers-types";
 import { runDailyCron } from "./cron/daily";
 import { runStaleItemDetector } from "./cron/stale-items";
+import { runWeeklyScoreCron } from "./cron/weekly-score";
 import { jwtVerify } from "jose";
 
 export { NotificationHub } from "./notification-hub";
@@ -164,6 +165,9 @@ const consumerWorker = {
         return;
       case "0 3 * * 1":
         ctx.waitUntil(runStaleItemDetector(env));
+        return;
+      case "0 6 * * 1":
+        ctx.waitUntil(runWeeklyScoreCron(env));
         return;
       default:
         console.warn(`[consumer/scheduled] unknown cron pattern: ${controller.cron}`);

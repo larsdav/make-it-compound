@@ -430,3 +430,58 @@ CREATE TABLE IF NOT EXISTS failed_webhooks (
 );
 CREATE INDEX IF NOT EXISTS idx_failed_webhooks_notified
   ON failed_webhooks(admin_notified, failed_at) WHERE admin_notified = 0;
+
+-- ─────────────────────────────────────────────────────────────────────────────
+-- Retention & Engagement features (Prompt 1 of 3 — 2026-05-20)
+-- ─────────────────────────────────────────────────────────────────────────────
+
+-- ── onboarding_answers ─────────────────────────────────────────────────────
+-- Captures the three onboarding-survey questions. One row per user; if the
+-- user re-runs onboarding we UPSERT in place.
+CREATE TABLE IF NOT EXISTS onboarding_answers (
+  id                    TEXT PRIMARY KEY,
+  user_id               TEXT NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
+  monthly_take_home     INTEGER NOT NULL,  -- cents
+  biggest_stress        TEXT NOT NULL
+                          CHECK (biggest_stress IN (
+                            'not_enough_month','credit_card_debt','no_emergency_fund',
+                            'partner_conflict','just_curious'
+                          )),
+  emergency_fund_status TEXT NOT NULL
+                          CHECK (emergency_fund_status IN (
+                            'none','some','one_to_three','three_plus'
+                          )),
+  created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_onboarding_answers_user_id ON onboarding_answers(user_id);
+
+-- ── household_share_links ─────────────────────────────────────────────────
+-- Read-only public share tokens for the partner/household view.
+CREATE TABLE IF NOT EXISTS household_share_links (
+  id              TEXT PRIMARY KEY,           -- UUID, also the share token
+  user_id         TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  label           TEXT,                       -- optional, max 50 chars enforced in app layer
+  expires_at      TEXT NOT NULL,              -- ISO 8601
+  revoked_at      TEXT,                       -- nullable
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  last_viewed_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_household_share_user
+  ON household_share_links(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_household_share_active
+  ON household_share_links(user_id) WHERE revoked_at IS NULL;
+
+-- ── budget_health_scores ──────────────────────────────────────────────────
+-- One row per (user, week). Computed Monday 06:00 UTC by weekly cron.
+CREATE TABLE IF NOT EXISTS budget_health_scores (
+  id          TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  score       INTEGER NOT NULL CHECK (score BETWEEN 0 AND 100),
+  score_date  TEXT NOT NULL,    -- YYYY-MM-DD (Monday of score week, UTC)
+  components  TEXT NOT NULL,    -- JSON: { spendingVsBudget, savingsRate, categoryConsistency, engagement }
+  narrative   TEXT,             -- AI-generated single sentence
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE (user_id, score_date)
+);
+CREATE INDEX IF NOT EXISTS idx_health_scores_user_date
+  ON budget_health_scores(user_id, score_date DESC);

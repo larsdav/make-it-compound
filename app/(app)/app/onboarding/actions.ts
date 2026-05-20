@@ -9,7 +9,9 @@ import { toUserMessage } from "@/lib/errors";
 import { validateInput } from "@/lib/validate";
 import {
   setOnboardingStepSchema,
+  onboardingAnswersSchema,
   ONBOARDING_TOTAL_STEPS,
+  type OnboardingAnswers,
 } from "@/schemas/domain/lifecycle";
 
 /**
@@ -141,5 +143,56 @@ export async function completeOnboarding() {
   });
 
   revalidatePath("/app");
+  return {};
+}
+
+/**
+ * Persist the three-question onboarding survey. Idempotent UPSERT on
+ * user_id. Stored in `onboarding_answers` so the First-Insight engine and
+ * weekly Budget Health Score can read the user's stated goals.
+ */
+export async function saveOnboardingAnswers(input: OnboardingAnswers) {
+  const parsed = validateInput(input, onboardingAnswersSchema);
+  if (!parsed.ok) return { error: parsed.error };
+
+  const { user, db } = await requireUser();
+  const { monthlyTakeHome, biggestStress, emergencyFundStatus } = parsed.data;
+
+  try {
+    await db
+      .prepare(
+        `INSERT INTO onboarding_answers
+           (id, user_id, monthly_take_home, biggest_stress, emergency_fund_status)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET
+           monthly_take_home     = excluded.monthly_take_home,
+           biggest_stress        = excluded.biggest_stress,
+           emergency_fund_status = excluded.emergency_fund_status`,
+      )
+      .bind(crypto.randomUUID(), user.id, monthlyTakeHome, biggestStress, emergencyFundStatus)
+      .run();
+
+    // Mirror the income figure onto profiles so existing income-aware code
+    // (analytics, debt payoff, etc.) keeps working without a join.
+    await db
+      .prepare(
+        `UPDATE profiles SET monthly_income_cents = ?,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`,
+      )
+      .bind(monthlyTakeHome, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
+
+  void auditAction({
+    userId: user.id,
+    action: "onboarding.answers_saved",
+    resourceType: "profile",
+    resourceId: user.id,
+    success: true,
+    metadata: { biggest_stress: biggestStress, emergency_fund_status: emergencyFundStatus },
+  });
+
   return {};
 }
