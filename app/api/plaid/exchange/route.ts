@@ -23,7 +23,8 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, unauthorized, badRequest } from "@/lib/api-error";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
-import { encryptPlaidAccessToken, encryptAccountMask } from "@/lib/encryption";
+import { encryptPlaidAccessToken, encryptAccountMask, decryptAccountMask } from "@/lib/encryption";
+import type { D1PreparedStatement } from "@cloudflare/workers-types";
 import { auditAction } from "@/lib/audit";
 import { track } from "@/lib/analytics/track";
 
@@ -142,11 +143,35 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // 4. Persist atomically.
+  // 4. Persist atomically. Before insert, check for existing accounts at
+  // the same institution with the same mask — that means the user is
+  // re-linking a bank they previously disconnected (Plaid issued a new
+  // item_id but it's the same real-world account). Repoint those existing
+  // account rows to the new plaid_item_id rather than creating duplicates.
+  const existingForInstitution = institutionId
+    ? await env.DB_CORE
+        .prepare(
+          `SELECT id, mask, plaid_account_id FROM accounts
+           WHERE user_id = ? AND institution_id = ? AND mask IS NOT NULL`,
+        )
+        .bind(user.id, institutionId)
+        .all<{ id: string; mask: string; plaid_account_id: string | null }>()
+    : { results: [] as Array<{ id: string; mask: string; plaid_account_id: string | null }> };
+
+  // Map decrypted mask → existing accounts.id. Used to repoint instead of insert.
+  const existingByMask = new Map<string, string>();
+  for (const a of existingForInstitution.results ?? []) {
+    try {
+      const decrypted = decryptAccountMask(a.mask);
+      existingByMask.set(decrypted, a.id);
+    } catch { /* skip undecryptable rows */ }
+  }
+
   const itemRowId  = crypto.randomUUID();
   const encrypted  = encryptPlaidAccessToken(accessToken);
+  let repointed = 0;
 
-  const stmts = [
+  const stmts: D1PreparedStatement[] = [
     env.DB_CORE
       .prepare(
         `INSERT INTO plaid_items (id, user_id, item_id, access_token_encrypted,
@@ -154,28 +179,63 @@ export async function POST(req: NextRequest) {
          VALUES (?, ?, ?, ?, ?, ?, 'active')`,
       )
       .bind(itemRowId, user.id, plaidItemId, encrypted, institutionId, institutionName),
-    ...accounts.map((a) =>
-      env.DB_CORE
-        .prepare(
-          `INSERT INTO accounts (id, user_id, name, mask, type, subtype,
-                                 institution_name, institution_id,
-                                 current_balance_cents, available_balance_cents,
-                                 is_manual, plaid_account_id, plaid_item_id,
-                                 balance_updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
-        )
-        .bind(
-          crypto.randomUUID(), user.id, a.name,
-          a.mask ? encryptAccountMask(a.mask) : null,
-          PLAID_TYPE_TO_DB(a.type), PLAID_SUBTYPE_TO_DB(a.subtype),
-          institutionName, institutionId,
-          Math.round((a.balances.current ?? 0) * 100),
-          a.balances.available != null ? Math.round(a.balances.available * 100) : null,
-          a.account_id, itemRowId, new Date().toISOString(),
-        ),
-    ),
   ];
+
+  for (const a of accounts) {
+    const decryptedMask = a.mask;
+    const existingId = decryptedMask ? existingByMask.get(decryptedMask) : undefined;
+    if (existingId) {
+      // Repoint the existing account at the new plaid_item_id + new Plaid account_id.
+      repointed++;
+      stmts.push(
+        env.DB_CORE
+          .prepare(
+            `UPDATE accounts SET
+               plaid_item_id           = ?,
+               plaid_account_id        = ?,
+               current_balance_cents   = ?,
+               available_balance_cents = ?,
+               balance_updated_at      = ?,
+               updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE id = ? AND user_id = ?`,
+          )
+          .bind(
+            itemRowId,
+            a.account_id,
+            Math.round((a.balances.current ?? 0) * 100),
+            a.balances.available != null ? Math.round(a.balances.available * 100) : null,
+            new Date().toISOString(),
+            existingId,
+            user.id,
+          ),
+      );
+    } else {
+      stmts.push(
+        env.DB_CORE
+          .prepare(
+            `INSERT INTO accounts (id, user_id, name, mask, type, subtype,
+                                   institution_name, institution_id,
+                                   current_balance_cents, available_balance_cents,
+                                   is_manual, plaid_account_id, plaid_item_id,
+                                   balance_updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+          )
+          .bind(
+            crypto.randomUUID(), user.id, a.name,
+            a.mask ? encryptAccountMask(a.mask) : null,
+            PLAID_TYPE_TO_DB(a.type), PLAID_SUBTYPE_TO_DB(a.subtype),
+            institutionName, institutionId,
+            Math.round((a.balances.current ?? 0) * 100),
+            a.balances.available != null ? Math.round(a.balances.available * 100) : null,
+            a.account_id, itemRowId, new Date().toISOString(),
+          ),
+      );
+    }
+  }
   await env.DB_CORE.batch(stmts);
+  if (repointed > 0) {
+    console.log(`[plaid/exchange] re-link: repointed ${repointed} accounts to new item ${itemRowId}`);
+  }
 
   // 5. Initial transactions sync — send to the Cloudflare Queue. The
   // consumer worker auto-fires on message arrival, runs lib/plaid/sync

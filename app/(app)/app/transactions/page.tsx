@@ -63,8 +63,14 @@ export default async function TransactionsPage({
   if (dateTo)   { filters.push("date <= ?"); params.push(dateTo); }
   if (account)  { filters.push("account_id = ?"); params.push(account); }
   if (q) {
-    const like = `%${q.replace(/[%_]/g, (m) => `\\${m}`)}%`;
-    filters.push("(name LIKE ? ESCAPE '\\\\' OR merchant_name LIKE ? ESCAPE '\\\\')");
+    // Substring search, case-insensitive. We strip SQL LIKE wildcards from
+    // the user input rather than dealing with ESCAPE syntax — SQLite's
+    // ESCAPE clause takes exactly one char and dialect quirks across D1
+    // caused intermittent server errors. Worst case: a user searching for
+    // literal "%" gets matches for any string. Acceptable trade-off.
+    const safeQ = q.replace(/[%_]/g, "");
+    const like = `%${safeQ.toLowerCase()}%`;
+    filters.push("(LOWER(name) LIKE ? OR LOWER(IFNULL(merchant_name,'')) LIKE ?)");
     params.push(like, like);
   }
   const whereSql = filters.join(" AND ");
@@ -93,8 +99,12 @@ export default async function TransactionsPage({
       .all<RawTxn>(),
     env.DB_LEDGER
       .prepare(
+        // LIMIT 1000 to defend against blow-up on large users — the recurring
+        // detector only needs distinct merchant×month tuples and a few
+        // thousand rows is plenty even for a heavy spender.
         `SELECT name, merchant_name, date FROM transactions
-         WHERE user_id = ? AND date >= ? AND amount_cents > 0`,
+         WHERE user_id = ? AND date >= ? AND amount_cents > 0
+         ORDER BY date DESC LIMIT 1000`,
       )
       .bind(userId, threeMonthsAgo)
       .all<{ name: string; merchant_name: string | null; date: string }>(),

@@ -69,6 +69,8 @@ interface ConsumerEnv {
   CLOUDFLARE_API_TOKEN?: string;
   ADMIN_ALERT_EMAIL?: string;
   SUPABASE_JWT_SECRET: string;
+  SUPABASE_SERVICE_ROLE_KEY: string;
+  NEXT_PUBLIC_SUPABASE_URL: string;
   JOBS_TRIGGER_SECRET: string;
 }
 
@@ -110,7 +112,12 @@ type EmailQueueMessage =
   | { type: "reauth_required"; userId: string; email: string; institution: string }
   | { type: "bank_disconnect_warning"; userId: string; email: string; daysUntilDisconnect: number }
   | { type: "bank_disconnected_inactive"; userId: string; email: string }
-  | { type: "reengage"; userId: string; email: string };
+  | { type: "reengage"; userId: string; email: string }
+  // Sent by the recurring crons (lib/workers/cron/*.ts):
+  | { type: "mid_month_nudge"; userId: string; subject: string; body: string; unsubToken: string }
+  | { type: "win_of_week"; userId: string; firstName: string; subject: string; winTitle: string; winNarrative: string; unsubToken: string }
+  | { type: "monthly_report"; userId: string; firstName: string; subject: string; report: unknown; unsubToken: string }
+  | { type: "trial_email"; userId: string; firstName: string; subject: string; stage: "day_11" | "day_13" | "day_14" };
 
 // ── Top-level worker ─────────────────────────────────────────────────────────
 
@@ -344,27 +351,28 @@ async function handleEmailBatch(
 }
 
 async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promise<void> {
-  // Template registry — these strings match the Resend template IDs we
-  // create in the Resend dashboard. Phase 6 adds AI-personalised content
-  // for the `reengage` case.
-  const templates: Record<EmailQueueMessage["type"], string> = {
-    reauth_required: "reauth_required",
-    bank_disconnect_warning: "bank_disconnect_warning",
-    bank_disconnected_inactive: "bank_disconnected_inactive",
-    reengage: "reengage",
-  };
-  const template = templates[msg.type];
-  if (!template) return;
+  // Recipient resolution. Older message shapes carry `email` directly;
+  // the cron-generated shapes carry only userId and we look up the email
+  // via Supabase admin API so we never serialize PII through the queue.
+  let recipient: string | null = null;
+  if ("email" in msg && msg.email) {
+    recipient = msg.email;
+  } else if ("userId" in msg && msg.userId) {
+    recipient = await lookupUserEmail(env, msg.userId);
+  }
+  if (!recipient) {
+    console.warn(`[email] no recipient for ${msg.type}; skipping`);
+    return;
+  }
 
-  const subjectFor = (m: EmailQueueMessage): string => {
-    switch (m.type) {
-      case "reauth_required":          return `Action required: reconnect ${m.institution}`;
-      case "bank_disconnect_warning":  return `We'll disconnect your bank in ${m.daysUntilDisconnect} days`;
-      case "bank_disconnected_inactive": return "Your bank connection has been removed";
-      case "reengage":                  return "Your budget update is waiting";
-    }
-  };
+  const { subject, html } = renderEmail(msg);
+  if (!subject || !html) {
+    console.warn(`[email] no body for ${msg.type}; skipping`);
+    return;
+  }
 
+  // Always call Resend through the same path. Plain HTML — Resend dynamic
+  // templates are optional and the body we generate is self-contained.
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: {
@@ -373,13 +381,136 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
     },
     body: JSON.stringify({
       from: "Compound <hello@makeitcompound.com>",
-      to: [msg.email],
-      subject: subjectFor(msg),
-      template_id: template,
-      dynamic_template_data: { ...msg, ctaUrl: "https://makeitcompound.com/app" },
+      to: [recipient],
+      subject,
+      html,
     }),
   });
-  if (!res.ok) throw new Error(`Resend failed ${res.status}: ${await res.text()}`);
+  if (!res.ok) {
+    throw new Error(`Resend failed ${res.status}: ${await res.text()}`);
+  }
+
+  // Bump the monthly send counter so the admin cost dashboard sees the
+  // traffic and the threshold alerter can warn before plan limits hit.
+  // Fire-and-forget — never block the email send on bookkeeping.
+  void bumpEmailCounter(env).catch((e) =>
+    console.warn("[email] counter bump failed:", e instanceof Error ? e.message : e),
+  );
+}
+
+async function lookupUserEmail(env: ConsumerEnv, userId: string): Promise<string | null> {
+  if (!env.SUPABASE_SERVICE_ROLE_KEY || !env.NEXT_PUBLIC_SUPABASE_URL) return null;
+  try {
+    const res = await fetch(
+      `${env.NEXT_PUBLIC_SUPABASE_URL}/auth/v1/admin/users/${encodeURIComponent(userId)}`,
+      {
+        headers: {
+          "Authorization": `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+          "apikey":         env.SUPABASE_SERVICE_ROLE_KEY,
+        },
+      },
+    );
+    if (!res.ok) return null;
+    const j = await res.json() as { email?: string };
+    return j.email ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function bumpEmailCounter(env: ConsumerEnv): Promise<void> {
+  const month = new Date().toISOString().slice(0, 7);
+  await env.DB_AUDIT
+    .prepare(
+      `INSERT INTO email_send_counters (period_month, count)
+       VALUES (?, 1)
+       ON CONFLICT(period_month) DO UPDATE SET
+         count = count + 1,
+         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+    )
+    .bind(month)
+    .run();
+}
+
+function renderEmail(msg: EmailQueueMessage): { subject: string; html: string } {
+  const siteUrl = "https://makeitcompound.com";
+  const wrap = (innerHtml: string, footerHtml = "") => `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#FAF8F4;font-family:system-ui,sans-serif">
+<div style="max-width:560px;margin:24px auto;padding:24px;background:#fff;border-radius:16px;color:#1A1A18">
+${innerHtml}
+${footerHtml}
+</div></body></html>`;
+
+  switch (msg.type) {
+    case "reauth_required":
+      return {
+        subject: `Action required: reconnect ${msg.institution}`,
+        html: wrap(`<p>Your bank connection with <strong>${escapeHtml(msg.institution)}</strong> needs to be reauthorized.</p><p><a href="${siteUrl}/app/accounts" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Reconnect now</a></p>`),
+      };
+    case "bank_disconnect_warning":
+      return {
+        subject: `We'll disconnect your bank in ${msg.daysUntilDisconnect} days`,
+        html: wrap(`<p>Your bank hasn't synced in a while. We'll disconnect it in <strong>${msg.daysUntilDisconnect} days</strong> unless you reconnect.</p><p><a href="${siteUrl}/app/accounts" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Reconnect now</a></p>`),
+      };
+    case "bank_disconnected_inactive":
+      return {
+        subject: "Your bank connection has been removed",
+        html: wrap(`<p>We've disconnected your inactive bank. Your historical transactions stay; you can reconnect anytime.</p><p><a href="${siteUrl}/app/accounts" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Reconnect a bank</a></p>`),
+      };
+    case "reengage":
+      return {
+        subject: "Your budget update is waiting",
+        html: wrap(`<p>It's been a minute. Pop in and see how the month is shaping up.</p><p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`),
+      };
+    case "mid_month_nudge":
+      return {
+        subject: msg.subject,
+        html: wrap(
+          `<p>${escapeHtml(msg.body)}</p><p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open dashboard</a></p>`,
+          unsubFooter(msg.unsubToken, "nudge", siteUrl),
+        ),
+      };
+    case "win_of_week":
+      return {
+        subject: msg.subject,
+        html: wrap(
+          `<p>Hey ${escapeHtml(msg.firstName)},</p><p style="background:#085041;color:#fff;padding:16px;border-radius:12px"><strong>🎉 ${escapeHtml(msg.winTitle)}</strong><br/>${escapeHtml(msg.winNarrative)}</p><p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">See your dashboard</a></p>`,
+          unsubFooter(msg.unsubToken, "wins", siteUrl),
+        ),
+      };
+    case "monthly_report":
+      // Full template lives in lib/email/templates/monthly-report.ts but
+      // that import would pull half the app into the consumer worker.
+      // Send a compact summary here; the dashboard has the full report.
+      return {
+        subject: msg.subject,
+        html: wrap(
+          `<p>Hey ${escapeHtml(msg.firstName)} — your monthly report is ready in the dashboard.</p><p><a href="${siteUrl}/app/reports" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your report</a></p>`,
+          unsubFooter(msg.unsubToken, "monthly_report", siteUrl),
+        ),
+      };
+    case "trial_email": {
+      const ctaUrl = msg.stage === "day_14" ? `${siteUrl}/app/settings/billing` : `${siteUrl}/pricing`;
+      const ctaLabel = msg.stage === "day_14" ? "Reactivate" : "Choose your plan";
+      const body = msg.stage === "day_11"
+        ? `Three days left in your free trial. Pick a plan and keep your budget rolling.`
+        : msg.stage === "day_13"
+        ? `Tomorrow your trial ends. Don't lose your budget data.`
+        : `Your 14 days are up. Your data is safe — reactivate in 30 seconds.`;
+      return {
+        subject: msg.subject,
+        html: wrap(`<p>Hey ${escapeHtml(msg.firstName)},</p><p>${body}</p><p><a href="${ctaUrl}" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">${ctaLabel}</a></p>`),
+      };
+    }
+  }
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+}
+
+function unsubFooter(token: string, type: string, siteUrl: string): string {
+  const url = `${siteUrl}/api/notifications/unsubscribe?token=${encodeURIComponent(token)}&type=${type}`;
+  return `<p style="margin-top:24px;color:#6b7280;font-size:12px;text-align:center"><a href="${url}" style="color:#6b7280">Unsubscribe from these emails</a></p>`;
 }
 
 // ── Notification HTTP handlers ──────────────────────────────────────────────

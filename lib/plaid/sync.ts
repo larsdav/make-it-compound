@@ -228,12 +228,61 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   const categorized = new Map<string, Categorization>(aiCategorized);
   for (const [k, v] of ruleHits) categorized.set(k, v);
 
+  // ── Re-link dedup ──────────────────────────────────────────────────────────
+  // When a user removes a bank and re-links the SAME real-world bank, Plaid
+  // assigns a new item_id AND fresh transaction_ids for the same historical
+  // transactions. plaid_transaction_id (UNIQUE) would let them all through.
+  // To stop that, fetch existing rows in the date range of the incoming batch
+  // and build a key set of (date|amount_cents|merchant). Anything with a
+  // matching key but a DIFFERENT plaid_transaction_id is a re-link duplicate
+  // — skip the INSERT for those.
+  const datesInBatch = usable.map((t) => t.date);
+  const minDate = datesInBatch.reduce((a, b) => (a < b ? a : b));
+  const maxDate = datesInBatch.reduce((a, b) => (a > b ? a : b));
+  const existingRes = await env.DB_LEDGER
+    .prepare(
+      `SELECT plaid_transaction_id, date, amount_cents,
+              LOWER(IFNULL(merchant_name, name)) AS merchant_lower
+       FROM transactions
+       WHERE user_id = ? AND date >= ? AND date <= ?`,
+    )
+    .bind(userId, minDate, maxDate)
+    .all<{ plaid_transaction_id: string | null; date: string; amount_cents: number; merchant_lower: string }>();
+
+  const existingKeys = new Set<string>();
+  for (const r of existingRes.results ?? []) {
+    if (!r.plaid_transaction_id) continue;
+    existingKeys.add(`${r.date}|${r.amount_cents}|${r.merchant_lower}|${r.plaid_transaction_id}`);
+  }
+  // Build "is a duplicate of any existing" lookup (ignoring transaction_id).
+  const existingNonIdKeys = new Set<string>();
+  for (const r of existingRes.results ?? []) {
+    existingNonIdKeys.add(`${r.date}|${r.amount_cents}|${r.merchant_lower}`);
+  }
+
+  const dedupedUsable = usable.filter((t) => {
+    const merchantLower = (t.merchant_name ?? t.name).toLowerCase();
+    const amountCents = Math.round(t.amount * 100);
+    const key      = `${t.date}|${amountCents}|${merchantLower}`;
+    const exactKey = `${key}|${t.transaction_id}`;
+    // Allow if this exact transaction_id already exists (upsert path) OR
+    // no matching tuple exists at all. Skip only when a tuple exists from
+    // a DIFFERENT plaid_transaction_id (re-link case).
+    if (existingKeys.has(exactKey))     return true;
+    if (!existingNonIdKeys.has(key))    return true;
+    return false;
+  });
+  if (dedupedUsable.length < usable.length) {
+    console.log(`[plaid/sync] re-link dedup: skipped ${usable.length - dedupedUsable.length} duplicate transactions for user=${userId}`);
+  }
+
   // Generate stable D1 row ids up-front so the embedding upsert (after the
   // batch) can reference the same id Vectorize stores.
-  const rowIds = usable.map(() => crypto.randomUUID());
+  const rowIds = dedupedUsable.map(() => crypto.randomUUID());
 
+  if (dedupedUsable.length === 0) return 0;
   await env.DB_LEDGER.batch(
-    usable.map((t, i) => {
+    dedupedUsable.map((t, i) => {
       const cat = categorized.get(t.transaction_id);
       const categoryId = cat?.category ? (categoryIdByName.get(cat.category) ?? null) : null;
       return env.DB_LEDGER
@@ -277,8 +326,8 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   // ── Vectorize embedding upsert (async, non-blocking) ─────────────────────
   // The sync return value doesn't depend on embeddings landing; a Vectorize
   // outage must never delay a Plaid sync. Errors logged and dropped.
-  for (let i = 0; i < usable.length; i++) {
-    const t = usable[i]!;
+  for (let i = 0; i < dedupedUsable.length; i++) {
+    const t = dedupedUsable[i]!;
     const cat = categorized.get(t.transaction_id);
     void upsertTransactionEmbedding(
       {
@@ -295,7 +344,7 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     );
   }
 
-  return usable.length;
+  return dedupedUsable.length;
 }
 
 async function deleteTransactions(userId: string, plaidTxIds: string[], envArg?: CompoundEnv): Promise<number> {
