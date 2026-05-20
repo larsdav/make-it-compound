@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
+import { headers } from "next/headers";
 import Script from "next/script";
 import { Toaster } from "sonner";
 import { OfflineBanner } from "@/components/OfflineBanner";
@@ -58,37 +59,30 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
+  // Read the per-request nonce set by middleware so Next.js propagates it to
+  // all <script> tags it generates — enabling CSP without 'unsafe-inline'.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
+
   return (
     <html lang="en" className={`${inter.variable} h-full`} suppressHydrationWarning>
       <head>
-        {/*
-         * Preconnect hints for the third parties we load dynamically.
-         * Each saves a TLS handshake (~100-300 ms) the first time the user
-         * touches a Plaid Link iframe, Stripe Checkout, or the AI Gateway.
-         * `crossOrigin="anonymous"` matches the credentialed mode used by
-         * fetch + iframe; without it Chrome treats them as a separate
-         * connection and re-handshakes.
-         */}
+        {/* Keep preconnects to ≤4 — Lighthouse warns above 4.
+            Priority: Supabase (auth data) → Plaid CDN → Stripe JS → Sanity images.
+            Everything else gets dns-prefetch only (DNS warming, no TLS). */}
         <link rel="preconnect" href="https://vhtgxnhchlbucrkonogx.supabase.co" crossOrigin="anonymous" />
         <link rel="preconnect" href="https://cdn.plaid.com" crossOrigin="anonymous" />
-        <link rel="preconnect" href="https://production.plaid.com" crossOrigin="anonymous" />
         <link rel="preconnect" href="https://js.stripe.com" crossOrigin="anonymous" />
-        <link rel="preconnect" href="https://gateway.ai.cloudflare.com" crossOrigin="anonymous" />
+        <link rel="preconnect" href="https://cdn.sanity.io" crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href="https://production.plaid.com" />
         <link rel="dns-prefetch" href="https://api.stripe.com" />
-        <link rel="dns-prefetch" href="https://cdn.sanity.io" />
+        <link rel="dns-prefetch" href="https://gateway.ai.cloudflare.com" />
 
-        {/*
-         * Pre-paint theme switch — set the html.dark class before first paint
-         * to avoid a light→dark flash. In Next 16 the React reconciler warns
-         * if you render a raw <script> tag inside a component, because it
-         * never executes the inner code on client re-render. next/script with
-         * strategy="beforeInteractive" produces the same pre-hydration effect
-         * without the warning: Next inlines this into the HTML at SSR time.
-         */}
-        <Script id="mic-theme-bootstrap" strategy="beforeInteractive">
+        {/* Pre-paint theme switch — runs before first paint to avoid a flash.
+            The nonce prop is required so our CSP (no 'unsafe-inline') allows it. */}
+        <Script id="mic-theme-bootstrap" strategy="beforeInteractive" nonce={nonce}>
           {`(function(){try{var t=localStorage.getItem('mic-theme');var d=t||(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');if(d==='dark')document.documentElement.classList.add('dark');}catch(e){}})();`}
         </Script>
       </head>
@@ -109,6 +103,7 @@ export default function RootLayout({
             src="https://static.cloudflare.com/beacon.js/v1/beam.js"
             data-cf-beacon={`{"token": "${process.env.NEXT_PUBLIC_CF_ANALYTICS_TOKEN}"}`}
             strategy="afterInteractive"
+            nonce={nonce}
           />
         )}
         {/* Google Analytics 4 */}
@@ -117,8 +112,9 @@ export default function RootLayout({
             <Script
               src={`https://www.googletagmanager.com/gtag/js?id=${process.env.NEXT_PUBLIC_GA_ID}`}
               strategy="afterInteractive"
+              nonce={nonce}
             />
-            <Script id="ga-init" strategy="afterInteractive">
+            <Script id="ga-init" strategy="afterInteractive" nonce={nonce}>
               {`window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config','${process.env.NEXT_PUBLIC_GA_ID}');`}
             </Script>
           </>

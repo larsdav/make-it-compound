@@ -2,74 +2,13 @@ import type { NextConfig } from "next";
 import bundleAnalyzer from "@next/bundle-analyzer";
 
 /**
- * Content Security Policy.
+ * Security headers applied to every route.
  *
- * Strategy: explicit allowlist of the third parties we use, `'unsafe-inline'`
- * scoped to `script-src` because Next inlines the theme-bootstrap script via
- * `next/script` (refactor to nonces later if/when we add untrusted-content
- * surfaces). All other directives are tight.
- *
- * If a script/style is blocked at runtime, the browser console shows the CSP
- * violation with the source — add it here, redeploy.
+ * CSP is intentionally absent here — it is set per-request in middleware.ts
+ * using a per-request nonce so `'unsafe-inline'` can be dropped from
+ * script-src in favour of `'nonce-{value}' 'strict-dynamic'`.
+ * See lib/csp.ts for the CSP builder.
  */
-const CSP_DIRECTIVES: Record<string, string[]> = {
-  "default-src": ["'self'"],
-  "script-src": [
-    "'self'",
-    "'unsafe-inline'",          // theme bootstrap + Next runtime
-    "'unsafe-eval'",            // Next dev only — harmless in prod (Next strips dev tooling at build)
-    "https://js.stripe.com",
-    "https://cdn.plaid.com",
-    "https://challenges.cloudflare.com",
-    "https://static.cloudflare.com",
-    "https://static.cloudflareinsights.com",   // Cloudflare Web Analytics beacon
-    "https://www.googletagmanager.com",
-    "https://www.google-analytics.com",
-  ],
-  "style-src": ["'self'", "'unsafe-inline'"],  // Tailwind + Next critical CSS
-  "img-src": [
-    "'self'",
-    "data:",
-    "blob:",
-    "https://cdn.sanity.io",
-    "https://*.stripe.com",
-    "https://www.google-analytics.com",
-  ],
-  "font-src": ["'self'", "data:", "https://fonts.gstatic.com"],
-  "connect-src": [
-    "'self'",
-    "https://vhtgxnhchlbucrkonogx.supabase.co",
-    "wss://vhtgxnhchlbucrkonogx.supabase.co",
-    "https://api.stripe.com",
-    "https://m.stripe.network",
-    "https://q.stripe.com",
-    "https://r.stripe.com",
-    "https://production.plaid.com",
-    "https://development.plaid.com",
-    "https://sandbox.plaid.com",
-    "https://gateway.ai.cloudflare.com",
-    "https://make-it-compound-consumer.dlarsen-64a.workers.dev",
-    "wss://make-it-compound-consumer.dlarsen-64a.workers.dev",
-    "https://cloudflareinsights.com",          // CF analytics fetch target
-    "https://www.google-analytics.com",
-  ],
-  "frame-src": [
-    "https://js.stripe.com",
-    "https://hooks.stripe.com",
-    "https://challenges.cloudflare.com",
-    "https://cdn.plaid.com",
-  ],
-  "frame-ancestors": ["'none'"],   // belt-and-suspenders with X-Frame-Options: DENY
-  "form-action": ["'self'"],
-  "base-uri": ["'self'"],
-  "object-src": ["'none'"],
-  "upgrade-insecure-requests": [],
-};
-
-const CSP = Object.entries(CSP_DIRECTIVES)
-  .map(([k, v]) => (v.length === 0 ? k : `${k} ${v.join(" ")}`))
-  .join("; ");
-
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
@@ -84,8 +23,6 @@ const securityHeaders = [
   // our content as a resource — same-site allows our own subdomains.
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
   { key: "Cross-Origin-Resource-Policy", value: "same-site" },
-  // CSP — see the CSP_DIRECTIVES object above for allowed sources.
-  { key: "Content-Security-Policy", value: CSP },
 ];
 
 /**

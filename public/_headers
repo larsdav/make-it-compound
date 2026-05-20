@@ -27,9 +27,21 @@
 /*.woff
   Cache-Control: public,max-age=31536000,immutable
 
-# Favicon and manifest
+# Favicon, manifest and PWA icons
 /favicon.ico
   Cache-Control: public,max-age=86400
+
+/manifest.json
+  Cache-Control: public,max-age=86400
+
+/icon-192.png
+  Cache-Control: public,max-age=604800
+
+/icon-512.png
+  Cache-Control: public,max-age=604800
+
+/icon-512-maskable.png
+  Cache-Control: public,max-age=604800
 
 # Downloadable resources — cache for a day
 /resources/*.pdf

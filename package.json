@@ -17,7 +17,7 @@
     "analyze": "cross-env ANALYZE=true next build --webpack",
     "consumer:dev": "wrangler dev --config wrangler.consumer.jsonc",
     "consumer:deploy": "wrangler deploy --config wrangler.consumer.jsonc",
-    "maintenance:on":  "wrangler kv key put --binding=KV_CACHE --remote --preview false \"app:maintenance:active\" \"true\"",
+    "maintenance:on": "wrangler kv key put --binding=KV_CACHE --remote --preview false \"app:maintenance:active\" \"true\"",
     "maintenance:off": "wrangler kv key delete --binding=KV_CACHE --remote --preview false \"app:maintenance:active\"",
     "migrate:export": "tsx scripts/migrate-supabase-to-cloudflare.ts",
     "migrate:apply": "node scripts/apply-migrations.mjs"
@@ -47,7 +47,6 @@
     "sanity": "^5.25.1",
     "sonner": "^2.0.7",
     "stripe": "^22.1.1",
-    "styled-components": "^6.4.1",
     "zod": "^4.4.3"
   },
   "devDependencies": {

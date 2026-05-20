@@ -5,6 +5,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { gateForApp, isPathAlwaysAllowed } from "@/schemas/domain/subscription";
 import { verifyAccessTokenFast } from "@/lib/auth/jwt-fast";
+import { buildCsp } from "@/lib/csp";
 
 /**
  * Runs on every request matched by `config.matcher` below.
@@ -19,8 +20,20 @@ import { verifyAccessTokenFast } from "@/lib/auth/jwt-fast";
  */
 const AUTH_PATHS = ["/auth/callback", "/auth/mfa", "/api/auth/"];
 
+/** Sets the CSP response header (plus the nonce for server components). */
+function applyNonceCsp(response: NextResponse, nonce: string): NextResponse {
+  response.headers.set("Content-Security-Policy", buildCsp(nonce));
+  return response;
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // Generate a per-request nonce for the Content-Security-Policy.
+  // Must be set on the request headers BEFORE any NextResponse.next({ request })
+  // call so server components can read it via headers().get('x-nonce').
+  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  request.headers.set("x-nonce", nonce);
 
   // ── /studio production guard ────────────────────────────────────────────
   // SECURITY: /studio is the embedded Sanity Studio. Dev-only. We return
@@ -199,7 +212,7 @@ export async function middleware(request: NextRequest) {
   }
 
   if (!isAppRoute && !isAdminRoute && !isCoachRoute) {
-    return response;
+    return applyNonceCsp(response, nonce);
   }
 
   if (!user) {
@@ -337,7 +350,7 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  return response;
+  return applyNonceCsp(response, nonce);
 }
 
 export const config = {
