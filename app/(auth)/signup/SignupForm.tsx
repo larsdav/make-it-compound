@@ -2,59 +2,134 @@
 
 import { useState } from "react";
 import { Turnstile } from "@marsidev/react-turnstile";
-import { requestSignupMagicLink } from "@/app/(auth)/auth/sign-in/actions";
+import { requestSignupMagicLink, verifyOtpCode } from "@/app/(auth)/auth/sign-in/actions";
 
-type Status = "idle" | "loading" | "sent" | "error";
+/**
+ * Signup — email + 6-digit code. Same OTP flow as sign-in so new
+ * customers don't run into the same PKCE / email-scanner issues that
+ * killed the magic-link path.
+ */
+type Status = "idle" | "requesting" | "awaiting_code" | "verifying" | "error";
 
 export default function SignupForm() {
-  const [status, setStatus] = useState<Status>("idle");
+  const [status, setStatus]   = useState<Status>("idle");
+  const [email, setEmail]     = useState("");
+  const [code, setCode]       = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const [captchaToken, setCaptchaToken] = useState<string | null>(() =>
-    !process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ? "dev" : null
+    !process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ? "dev" : null,
   );
 
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  async function handleRequest(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const form = e.currentTarget;
-    const email = (form.elements.namedItem("email") as HTMLInputElement).value.trim();
-    if (!email || !captchaToken) return;
+    if (!email.trim() || !captchaToken) return;
 
-    setStatus("loading");
+    setStatus("requesting");
     setErrorMsg("");
 
-    // After auth, land in onboarding so first-time customers don't see the
-    // gate logic flicker.
+    // After auth, land in onboarding so first-time customers don't see
+    // the gate logic flicker.
     const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent("/app/onboarding")}`;
 
-    const result = await requestSignupMagicLink({ email, redirectTo });
-
+    const result = await requestSignupMagicLink({ email: email.trim(), redirectTo });
     if (result?.error) {
       setErrorMsg(result.error);
       setStatus("error");
       return;
     }
-    setStatus("sent");
+    setStatus("awaiting_code");
   }
 
-  if (status === "sent") {
+  async function handleVerify(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (code.length !== 6) {
+      setErrorMsg("Enter the 6-digit code from the email.");
+      return;
+    }
+    setStatus("verifying");
+    setErrorMsg("");
+
+    const result = await verifyOtpCode({ email: email.trim(), token: code });
+    if (result?.error) {
+      setErrorMsg(result.error);
+      setStatus("awaiting_code");
+      return;
+    }
+    window.location.href = "/app/onboarding";
+  }
+
+  // ── Code entry screen ─────────────────────────────────────────────────
+  if (status === "awaiting_code" || status === "verifying") {
     return (
-      <div className="bg-brand-green-light border border-brand-green/20 rounded-xl p-5 text-center">
-        <div className="w-10 h-10 rounded-full bg-brand-green flex items-center justify-center mx-auto mb-3">
-          <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-          </svg>
+      <form onSubmit={handleVerify} className="space-y-4">
+        <div className="bg-brand-green-light border border-brand-green/20 rounded-xl p-4 text-sm text-slate-700">
+          We sent a 6-digit code to <strong>{email}</strong>. Enter it below to start your free 14-day trial.
         </div>
-        <p className="font-semibold text-brand-black mb-1">Check your inbox</p>
-        <p className="text-sm text-slate-600 leading-relaxed">
-          We sent you a magic link to create your account. Click it to finish setting up your free 14-day trial.
+
+        <div>
+          <label htmlFor="otp" className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">
+            6-digit code
+          </label>
+          <input
+            id="otp"
+            name="otp"
+            inputMode="numeric"
+            pattern="\d{6}"
+            autoComplete="one-time-code"
+            maxLength={6}
+            required
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            disabled={status === "verifying"}
+            className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black text-center text-2xl font-mono tracking-[0.5em] placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
+            placeholder="••••••"
+            autoFocus
+          />
+        </div>
+
+        {errorMsg && (
+          <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3" role="alert">
+            {errorMsg}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={status === "verifying" || code.length !== 6}
+          className="w-full bg-brand-green text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+        >
+          {status === "verifying" ? (
+            <>
+              <svg className="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+              </svg>
+              Verifying…
+            </>
+          ) : (
+            "Start free trial →"
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => { setCode(""); setErrorMsg(""); setStatus("idle"); }}
+          className="w-full text-xs text-slate-500 hover:text-brand-black transition-colors"
+        >
+          Use a different email
+        </button>
+
+        <p className="text-xs text-slate-500 text-center">
+          14 days free · no credit card required
         </p>
-      </div>
+      </form>
     );
   }
 
+  // ── Email entry screen ────────────────────────────────────────────────
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={handleRequest} className="space-y-4">
       <div>
         <label htmlFor="email" className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">
           Email address
@@ -65,7 +140,9 @@ export default function SignupForm() {
           type="email"
           autoComplete="email"
           required
-          disabled={status === "loading"}
+          disabled={status === "requesting"}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
           placeholder="you@example.com"
           className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
         />
@@ -88,10 +165,10 @@ export default function SignupForm() {
 
       <button
         type="submit"
-        disabled={status === "loading" || !captchaToken}
+        disabled={status === "requesting" || !captchaToken}
         className="w-full bg-brand-green text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
       >
-        {status === "loading" ? "Sending link…" : "Start free trial →"}
+        {status === "requesting" ? "Sending code…" : "Send sign-up code →"}
       </button>
 
       <p className="text-xs text-slate-500 text-center">

@@ -1,5 +1,6 @@
 "use server";
 
+import { z } from "zod";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/auth/server";
 import { createAdminClient } from "@/lib/auth/admin";
@@ -128,16 +129,12 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
  * callback used by other auth flows. The client then redirects to the
  * normal post-login destination.
  */
-const otpSchema = (() => {
-  // Inline to keep schemas/api.ts unaware of OTP — that module describes
-  // public DTOs; this is an internal action input.
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const { z } = require("zod") as typeof import("zod");
-  return z.object({
-    email: z.string().email().max(254).transform((s) => s.toLowerCase()),
-    token: z.string().regex(/^\d{6}$/, "Code must be 6 digits"),
-  });
-})();
+// Inline schema — keeps schemas/api.ts focused on public DTOs while this
+// internal action validates its own input.
+const otpSchema = z.object({
+  email: z.string().email().max(254).transform((s) => s.toLowerCase()),
+  token: z.string().regex(/^\d{6}$/, "Code must be 6 digits"),
+});
 
 export async function verifyOtpCode(input: { email: string; token: string }) {
   const parsed = otpSchema.safeParse(input);

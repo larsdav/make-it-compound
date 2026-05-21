@@ -30,7 +30,7 @@ export default async function LoginPage({
       <div className="bg-white rounded-3xl shadow-sm p-8 lg:p-10">
         <h1 className="text-2xl font-bold text-brand-black mb-2">Welcome back</h1>
         <p className="text-sm text-slate-600 leading-relaxed mb-8">
-          Enter your email and we&apos;ll send you a magic link.
+          Enter your email and we&apos;ll send you a sign-in code.
         </p>
 
         <SignInForm nextPath={next} initialError={initialError} />
