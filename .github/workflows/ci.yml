@@ -16,149 +16,206 @@ concurrency:
 permissions:
   contents: read
 
+# Shared placeholders for every env var the Zod env schema's `required`
+# group enforces. Real secrets live as Worker secrets — these only
+# satisfy validation during the build step.
+env:
+  NEXT_PUBLIC_SUPABASE_URL:       "https://example.supabase.co"
+  NEXT_PUBLIC_SUPABASE_ANON_KEY:  "ci_placeholder_anon_key_xxxxxxxxxxxxxxxxx"
+  SUPABASE_SERVICE_ROLE_KEY:      "ci_placeholder_service_role_key_xxxxxxxx"
+  DATA_ENCRYPTION_KEY:            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  RESEND_API_KEY:                 "re_ci_placeholder_xxxxxxxxxxxx"
+  NEXT_PUBLIC_SANITY_PROJECT_ID:  "placeholder"
+  NEXT_PUBLIC_SANITY_DATASET:     "production"
+  NEXT_PUBLIC_SANITY_API_VERSION: "2026-05-12"
+  NEXT_TELEMETRY_DISABLED:        "1"
+  # Bump Node heap so `next build --webpack` doesn't OOM on the Sanity +
+  # Next + React graph. GitHub runners have 7 GB RAM.
+  NODE_OPTIONS:                   "--max-old-space-size=6144"
+
 jobs:
-  ci:
-    name: typecheck · lint · test · build
+  # ── Setup: cache node_modules ────────────────────────────────────────────
+  # Single install run, then every downstream job restores from cache.
+  # node_modules cache hits are 5-10s vs ~60s for `npm ci` cold.
+  setup:
+    name: setup (install + cache)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    # Placeholder values for every env var the schema's `required` group
-    # enforces. Real secrets live in Cloudflare Pages — these just satisfy
-    # the Zod check so `next build` can finish during CI.
-    env:
-      NEXT_PUBLIC_SUPABASE_URL:      "https://example.supabase.co"
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: "ci_placeholder_anon_key_xxxxxxxxxxxxxxxxx"
-      SUPABASE_SERVICE_ROLE_KEY:     "ci_placeholder_service_role_key_xxxxxxxx"
-      DATA_ENCRYPTION_KEY:           "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-      RESEND_API_KEY:                "re_ci_placeholder_xxxxxxxxxxxx"
-      NEXT_PUBLIC_SANITY_PROJECT_ID: "placeholder"
-      NEXT_PUBLIC_SANITY_DATASET:    "production"
-      NEXT_PUBLIC_SANITY_API_VERSION: "2026-05-12"
-      NEXT_TELEMETRY_DISABLED:       "1"
-      # Bump Node heap so `next build --webpack` doesn't OOM on the
-      # Sanity + Next + React graph. GitHub runners have 7 GB RAM.
-      NODE_OPTIONS:                  "--max-old-space-size=6144"
-
+    timeout-minutes: 5
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: npm
+          node-version: 22
+      - name: Cache node_modules
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        # `--prefer-offline` lets npm reuse the local cache from setup-node.
+        # `--no-audit --no-fund` strip output noise + skip a network call.
+        run: npm ci --prefer-offline --no-audit --no-fund
 
-      - name: Install dependencies
-        run: npm ci
+  # ── Static gates (parallel) ──────────────────────────────────────────────
+  # These four run concurrently after setup. Wall-clock = max of any one,
+  # not the sum.
 
-      - name: Audit dependencies (high + critical)
-        # Block merges on high/critical CVEs in prod deps. `--omit=dev` skips
-        # devDependencies so a Jest/eslint transitive doesn't gate a release.
-        # `|| true` is intentionally absent — a fail here MUST fail CI.
-        run: npm audit --omit=dev --audit-level=high
+  typecheck:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npx tsc --noEmit
 
-      - name: Typecheck
-        run: npx tsc --noEmit
+  lint:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npm run lint
 
-      - name: Lint
-        run: npm run lint
+  test:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      # --maxWorkers=2 — Jest defaults to 1 in CI. Two cores on a free
+      # runner cuts a 30s suite to ~15s.
+      - run: npm test -- --ci --maxWorkers=2 --coverage=false
 
-      - name: Test
-        run: npm test -- --ci --runInBand --coverage=false
+  audit:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      # Block merges on high/critical CVEs in prod deps. `--omit=dev` skips
+      # devDependencies so a Jest/eslint transitive doesn't gate a release.
+      - run: npm audit --omit=dev --audit-level=high
 
-      - name: Build
-        # Webpack rather than turbopack — keeps the build consistent with
-        # `npm run analyze` and avoids Turbopack instability on CI runners.
-        run: npx next build --webpack
+  # ── Build + bundle (also gated on setup, runs in parallel with static
+  # gates so it doesn't wait for them). Caches `.next/cache` between runs
+  # so webpack only re-bundles what changed.
+  build:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
-  # ── SAST job ───────────────────────────────────────────────────────────────
-  # Static analysis via Semgrep — catches common security bugs in custom
-  # code that `npm audit` (deps only) can't see. Uses Semgrep's free
-  # registry rulesets: OWASP Top Ten + TypeScript + Next.js bundles.
-  # `continue-on-error: false` once we've triaged baseline findings; for
-  # now we let the job report findings without blocking merges so a fresh
-  # rule release doesn't gate a deploy.
+      # Next.js webpack cache — biggest single build-time saver. Keyed on
+      # lockfile + source so a dep bump or refactor invalidates correctly.
+      - name: Cache .next/cache
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: next-cache-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ hashFiles('**/*.[jt]s', '**/*.[jt]sx', 'next.config.ts', 'tsconfig.json') }}
+          restore-keys: |
+            next-cache-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+            next-cache-${{ runner.os }}-
+
+      - name: Build (Next.js + OpenNext)
+        # On push-to-main we'll deploy from the artifact below, so we build
+        # the full OpenNext bundle. On PRs we still want to catch
+        # build-time errors but don't need OpenNext — `next build` alone is
+        # ~60s faster.
+        run: |
+          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            npx opennextjs-cloudflare build
+          else
+            npx next build --webpack
+          fi
+
+      - name: Upload deploy artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: open-next-bundle
+          path: |
+            .open-next
+            .next
+          retention-days: 1
+          if-no-files-found: error
+
+  # ── SAST (Semgrep) — independent, no setup dep ───────────────────────────
   sast:
     name: SAST (Semgrep)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents:        read
-      security-events: write   # required to upload SARIF to GitHub Code Scanning
-      actions:         read    # silences telemetry warning from upload-sarif
+      security-events: write
+      actions:         read
     container:
       image: returntocorp/semgrep
     steps:
       - uses: actions/checkout@v4
       - name: Semgrep scan
-        # `--error` makes Semgrep exit non-zero on findings — turned off
-        # for now so a new rule release doesn't block deploys. Findings
-        # still appear in the job log + the optional Code Scanning UI.
         run: semgrep ci --text --sarif --output=semgrep.sarif --config p/owasp-top-ten --config p/typescript --config p/nextjs --config p/javascript
         continue-on-error: true
       - name: Upload SARIF (best-effort)
-        # Requires GitHub Code Scanning to be enabled on the repo
-        # (Settings → Code security and analysis → Code scanning).
-        # If disabled or unavailable on the plan, the upload fails — we
-        # tolerate that here so the SAST job still runs visibly.
         if: always()
         continue-on-error: true
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: semgrep.sarif
 
-  # ── Deploy job ─────────────────────────────────────────────────────────────
-  # Runs only on direct pushes to main (not PRs) after the `ci` job passes.
-  # Needs CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID set as repository
-  # secrets. Token scope: Workers Scripts:Edit, D1:Edit (so the worker can
-  # be uploaded and the routes attached). The worker's own secrets stay set
-  # in the Cloudflare dashboard — this deploy uses --keep-vars to preserve
-  # them, so anything not declared in wrangler.jsonc is left untouched.
+  # ── Deploy — runs ONLY on push to main, after every check passes.
+  # Downloads the pre-built artifact from the build job so we don't rebuild.
   deploy:
     name: deploy → makeitcompound.com
-    needs: ci
+    needs: [typecheck, lint, test, audit, build]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-
-    env:
-      # Same placeholders as CI — they only need to satisfy the env schema
-      # during the OpenNext build step. Real values live as Worker secrets.
-      NEXT_PUBLIC_SUPABASE_URL:      "https://example.supabase.co"
-      NEXT_PUBLIC_SUPABASE_ANON_KEY: "ci_placeholder_anon_key_xxxxxxxxxxxxxxxxx"
-      SUPABASE_SERVICE_ROLE_KEY:     "ci_placeholder_service_role_key_xxxxxxxx"
-      DATA_ENCRYPTION_KEY:           "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-      RESEND_API_KEY:                "re_ci_placeholder_xxxxxxxxxxxx"
-      NEXT_PUBLIC_SANITY_PROJECT_ID: "placeholder"
-      NEXT_PUBLIC_SANITY_DATASET:    "production"
-      NEXT_PUBLIC_SANITY_API_VERSION: "2026-05-12"
-      NEXT_TELEMETRY_DISABLED:       "1"
-      # Node's default heap (~1.7 GB) is too small for OpenNext's bundle
-      # step. GitHub Actions runners have 7 GB RAM — give Node 6 GB so the
-      # build doesn't OOM on the Next + Sanity dependency graph.
-      NODE_OPTIONS:                  "--max-old-space-size=6144"
-
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache@v4
         with:
-          node-version: 20
-          cache: npm
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
-      - run: npm ci
+      - name: Download deploy artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: open-next-bundle
 
-      - name: Build worker bundle (webpack → OpenNext)
-        run: npx opennextjs-cloudflare build
-
-      # Deploy using the wrangler version pinned in package.json. The
-      # cloudflare/wrangler-action installs its OWN wrangler which has
-      # diverged from ours and was failing to find `main` in wrangler.jsonc
-      # ("Missing entry-point"). Going through `npx` uses the same version
-      # we run locally, which we know works.
       - name: Deploy main worker
         env:
           CLOUDFLARE_API_TOKEN:  ${{ secrets.CLOUDFLARE_API_TOKEN }}
