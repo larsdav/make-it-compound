@@ -10,7 +10,13 @@
 > - **Subscription-status KV cache deferred** until 1k+ MAU.
 > - **Pre-GA action items:** generate `public/og-image.png` (1200×630), `apple-icon.png`, `icon.svg`; add `npm audit --audit-level=high` job to CI; verify all 13 Resend template IDs.
 
-> **Changes since audit (2026-05-20):**
+> **Changes since audit (2026-05-21):**
+> - **Profile pictures.** Avatar upload at `/app/settings`. Server-side resize via the `IMAGES` binding (256×256 WebP, quality 80), stored in R2 under `avatars/<userId>-<ts>.webp`. Public read at `/api/r2/<key>` with prefix allow-list + `immutable` cache header. Sidebar + settings render through the shared `<UserAvatar>` (`components/app/UserAvatar.tsx`). Migration `0004_profile_avatar.sql` adds `profiles.avatar_r2_key`.
+> - **Proactive cost-threshold alerts** (`src/workers/cron/cost-alerts.ts`, runs inside daily cron). Checks Plaid items count (500/1000/2000 tripwires), Resend usage > 80% of plan, users with > 5 active Plaid items, newly-detected orphaned Plaid items, and D1 size (8 GB warn / 9.5 GB shard). Dedup via `cost_alert_history` (one fire per (metric, threshold, period_month)). Sends to `ADMIN_ALERT_EMAIL` via Resend.
+> - **Reconciliation cron** at `*/30 * * * *`. Consumer worker calls the main worker's `/api/jobs/reconcile` via `MAIN_APP` service binding. Self-heals three failure modes the webhook path can miss: stale Plaid items (>6 h since last sync), jobs stuck in `processing` (>15 min), webhook_events stuck in `received`/`processing` (>30 min). See `lib/queue/reconciliation.ts`.
+> - **App-only maintenance gate.** Middleware short-circuits `/app/*`, `/coach/*`, `/admin/*` with a 503 when KV key `app:maintenance:active` is set. Marketing site is unaffected. Bypass via `?mic-bypass=<MAINTENANCE_BYPASS_TOKEN>` (sets a 24 h cookie).
+> - **Email-counter increment now survives request tear-down.** `trackEmailSend` in `lib/email.ts` uses `ctx.waitUntil` so the D1 UPSERT completes after the response returns. Previously the floating promise was killed by Cloudflare Workers before the write landed — every Resend send was silently failing to increment the counter.
+> - **Webhook event retention split.** Daily cron archives `processed` events to R2 + deletes at 90 d. `failed` / `dead_letter` / `received` events older than 90 d get `flagged_for_review_at` (migration `0005`) — never deleted, so ops can investigate. `markEventProcessing` is now wired into the queue worker (was dead code).
 > - **CSP is now fully dynamic** — `lib/csp.ts` reads `CONSUMER_WORKER_URL` at runtime for both HTTP and WSS entries in `connect-src`. Changing the env var in `wrangler.jsonc` is sufficient; no code change needed.
 > - **Nav prefetch disabled** — `PortalSidebar.tsx` uses `prefetch={false}` on all `<Link>` components. Speculation Rules in `app/(app)/layout.tsx` handle prerendering instead. Eliminates ~28 RSC prefetch requests on every portal page load.
 > - **Dashboard parallelized** — `app/(app)/app/page.tsx` consolidates 12 independent DB/KV fetches into a single `Promise.all`. `upsertNetWorthSnapshot` is fire-and-forget. Saves ~300ms per dashboard load.
@@ -298,23 +304,16 @@ Every user-initiated mutation should:
 
 Reference implementation: `TransactionRow.handleCategoryChange`. The pattern is intentionally light — no client cache library is needed because the App Router invalidates server-rendered pages via `revalidatePath`.
 
-### 2. Supabase Realtime for server-driven changes
+### 2. WebSocket invalidation for server-driven changes
 
 For changes that happen without user action (Plaid webhook sync, Stripe webhook flipping subscription status, coach access events):
 
-- Tables in scope are in the `supabase_realtime` publication (migration 0022): `transactions`, `accounts`, `plaid_items`, `transactions_sync_queue`, `subscriptions`, `coach_access_log`
-- Pages opt in via the **`<RealtimeMount tables={[...]} />`** helper (`components/portal/RealtimeMount.tsx`)
-- The mount uses **`useRealtimeRefresh`** (`lib/hooks/useRealtimeRefresh.ts`) which:
-  - Opens one channel per table
+- The consumer worker owns a `NotificationHub` Durable Object keyed by `idFromName(userId)` — one DO per user, so user isolation is enforced at the routing layer (no cross-user leakage possible).
+- Server-side mutations call `lib/realtime.pushInvalidate(userId, tables)` after they commit. That posts an `mic:invalidate` message to the user's DO, which fans it out to every open WebSocket connection for that user.
+- Pages opt in via the **`<RealtimeMount tables={[...]} />`** helper (`components/portal/RealtimeMount.tsx`). The mount:
+  - Subscribes to the `mic:invalidate` window event dispatched by `useNotificationStream` (the notifications WebSocket inside `components/portal/NotificationsBell/`)
   - Debounces a burst of events (default 500 ms) into a single `router.refresh()` — so a Plaid sync that writes 200 transactions does not trigger 200 re-renders
-  - Cleans up channels on unmount; no leaks
-  - Inherits RLS — users only receive changes for rows they're allowed to read
-
-### 3. Plaid sync indicator
-
-The portal header floats a tiny `<PlaidSyncIndicator />` that reads `transactions_sync_queue` via Realtime. It shows "Syncing your transactions…" while a job is in-flight, "Synced just now" briefly after completion, and "Sync failed — retry from Accounts" on terminal failure. When idle it renders nothing.
-
-The indicator is wired in `app/(app)/layout.tsx`; the underlying hook is `lib/hooks/usePlaidSyncStatus.ts`.
+  - Cleans up the listener on unmount
 
 ### Adding Realtime to a new page
 
@@ -490,32 +489,18 @@ Alerts sent to admin email via environment variable.
 ## Database Performance & Scale
 
 The three tables that grow unbounded (`transactions`, `audit_log`,
-`webhook_events`) are partitioned, indexed, and on a retention schedule
-designed to keep query plans flat as the data grows.
+`webhook_events`) are kept small via R2 archival, not partitioning. D1 has
+no native partitioning, and at our query patterns + retention thresholds we
+don't need it — the indexes below keep plans flat well past where archival
+truncates the hot window.
 
-### Partitioning strategy
+### Storage model
 
-| Table | Partition column | Granularity |
+| Table | Hot window in D1 | Cold storage |
 |---|---|---|
-| `transactions_v2` | `date` (date) | 1 partition per month |
-| `audit_log_v2` | `created_at` (timestamptz) | 1 partition per month |
-| `webhook_events_v2` | `received_at` (timestamptz) | 1 partition per month |
-
-Each parent table has a `_default` partition catching anything outside the
-prepared range. The function `public.maintain_monthly_partitions()` creates
-the current month plus 12 forward — wire it to `pg_cron` once per night:
-
-```sql
-select cron.schedule(
-  'maintain-monthly-partitions',
-  '15 3 * * *',
-  $$select public.maintain_monthly_partitions();$$
-);
-```
-
-The `_v2` tables sit alongside the original tables — app code still points
-at the unpartitioned versions until you run the production cutover
-(separate runbook). See migration `0023_partition_growing_tables.sql`.
+| `transactions` (in `compound-ledger`) | last 24 months | R2 NDJSON at `archives/transactions/<userId>/<YYYY-MM>.ndjson` + permanent `transaction_monthly_summary` aggregates in D1 |
+| `audit_log` (in `compound-audit`) | last 90 days | R2 NDJSON at `archives/audit/<YYYY>/<MM>/audit-*.ndjson` |
+| `webhook_events` (in `compound-audit`) | `processed`: 90 days, then R2-archived + deleted; `failed`/`dead_letter`/`received`: kept indefinitely, flagged for review at 90 days | R2 NDJSON at `archives/webhooks/<YYYY>/<MM>/webhooks-*.ndjson` |
 
 ### Index conventions
 
@@ -525,29 +510,24 @@ Every owned-data table gets:
 2. **Composite or single-column index on every FK** — so deletes/joins don't
    sequentially scan
 3. **Partial indexes for nullable lookups** — e.g.
-   `transactions_v2_plaid_idx on (plaid_transaction_id) where ... is not null`
-
-Partitioned tables: indexes go on the parent; Postgres propagates them to
-every partition (including ones created automatically each month).
+   `transactions_plaid_idx on (plaid_transaction_id) where plaid_transaction_id is not null`
 
 ### Retention schedule
 
-Runs nightly at 03:30 UTC via the Edge Function
-`supabase/functions/nightly-retention`. Calls the SQL orchestrator
-`public.run_retention()` which:
+Runs nightly at 02:00 UTC inside `runDailyCron` (`src/workers/cron/daily.ts`).
+No separate retention worker; archive + delete happens in the same daily
+pass that monitors D1 sizes and runs cost-alert checks:
 
 | Action | Source | Target | Threshold |
 |---|---|---|---|
-| Archive | `transactions_v2` | `transactions_archive` | older than 24 months |
-| Archive | `audit_log_v2` | `audit_log_archive` | older than 90 days |
-| Hard delete | `audit_log_archive` | — | older than 7 years (compliance) |
-| Hard delete | `webhook_events_v2` (status=processed) | — | older than 90 days |
-| Flag for review | `webhook_events_v2` (status in failed/dead_letter/received) | (sets `flagged_for_review_at`) | older than 90 days — NEVER deleted |
+| Archive + delete | `audit_log` | R2 NDJSON | older than 90 days |
+| Archive + delete | `transactions` (raw rows in `compound-ledger`) | R2 NDJSON + `transaction_monthly_summary` upsert | older than 24 months |
+| Archive + delete | `webhook_events` (status=processed) | R2 NDJSON | older than 90 days |
+| Flag for review | `webhook_events` (status in failed/dead_letter/received) | sets `flagged_for_review_at` | older than 90 days — NEVER deleted |
 
-The Edge Function uses a shared-secret bearer token
-(`RETENTION_TRIGGER_SECRET`) and refuses everything else with **404** (anti
-enumeration). Deploy: `supabase functions deploy nightly-retention
---no-verify-jwt`. Schedule from the Supabase dashboard.
+R2 objects are not auto-deleted by the app. If 7-year compliance retention
+is required, configure an R2 bucket lifecycle policy in the Cloudflare
+dashboard rather than scheduling a delete job.
 
 ### Query rules — enforce in code review
 

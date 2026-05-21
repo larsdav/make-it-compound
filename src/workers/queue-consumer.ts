@@ -17,6 +17,7 @@
 
 import type {
   D1Database,
+  Fetcher,
   KVNamespace,
   MessageBatch,
   Queue,
@@ -72,6 +73,11 @@ interface ConsumerEnv {
   SUPABASE_SERVICE_ROLE_KEY: string;
   NEXT_PUBLIC_SUPABASE_URL: string;
   JOBS_TRIGGER_SECRET: string;
+
+  // Service binding to the main worker — used by the reconciliation cron
+  // to invoke /api/jobs/reconcile. Optional so a deploy without the binding
+  // configured falls through with a warning rather than crashing.
+  MAIN_APP?: Fetcher;
 }
 
 // ── Message shapes ───────────────────────────────────────────────────────────
@@ -208,6 +214,26 @@ const consumerWorker = {
         return;
       case "0 9 * * *":
         ctx.waitUntil(runTrialEmailSequence(env));
+        return;
+      case "*/30 * * * *":
+        // Self-healing for the webhook-driven Plaid pipeline — see
+        // lib/queue/reconciliation.ts for the three failure modes covered.
+        // We call the main worker via service binding because the
+        // reconciliation helpers depend on OpenNext's getEnvAsync, which
+        // doesn't resolve outside the Next.js worker context.
+        ctx.waitUntil((async () => {
+          if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
+            console.warn("[consumer/scheduled] reconcile skipped — MAIN_APP binding or JOBS_TRIGGER_SECRET missing");
+            return;
+          }
+          const res = await env.MAIN_APP.fetch("https://make-it-compound/api/jobs/reconcile", {
+            method:  "POST",
+            headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
+          });
+          if (!res.ok) {
+            console.error(`[consumer/scheduled] reconcile failed ${res.status}: ${await res.text()}`);
+          }
+        })());
         return;
       default:
         console.warn(`[consumer/scheduled] unknown cron pattern: ${controller.cron}`);

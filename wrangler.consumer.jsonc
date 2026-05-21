@@ -11,6 +11,13 @@
   "compatibility_date": "2026-05-15",
   "compatibility_flags": ["nodejs_compat"],
 
+  // Service binding to the main Next.js worker — used by the 30-min
+  // reconciliation cron to POST /api/jobs/reconcile via a worker-to-worker
+  // call (no public DNS, no TLS handshake, no extra cost).
+  "services": [
+    { "binding": "MAIN_APP", "service": "make-it-compound" }
+  ],
+
   "d1_databases": [
     {
       "binding": "DB_CORE",
@@ -107,7 +114,8 @@
       "0 10 * * 3",
       "0 15 * * 5",
       "0 7 1 * *",
-      "0 9 * * *"
+      "0 9 * * *",
+      "*/30 * * * *"
     ]
   },
   // Full observability — captures invocation traces + console logs at 100%
