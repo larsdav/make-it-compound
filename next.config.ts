@@ -143,8 +143,21 @@ export default withSentryConfig(withBundleAnalyzer(nextConfig), {
   org:     "make-it-compound",
   project: "javascript-nextjs",
 
-  // Only print upload logs in CI; quiet local builds.
-  silent: !process.env.CI,
+  // Quiet build logs everywhere. Sentry's default chatter adds ~30s and
+  // shows "no auth token" warnings that aren't actionable.
+  silent: true,
+
+  // Don't phone home with build metrics. Sentry's own telemetry pings
+  // (separate from our error reporting) add three network calls per build
+  // — Node, Edge, Client — which contributed to a build timeout in CI.
+  telemetry: false,
+
+  // Source map upload only works when SENTRY_AUTH_TOKEN is set. Without
+  // it the plugin does nothing useful; opt out so we don't pay the plugin
+  // cost in CI where we don't set the token today.
+  sourcemaps: {
+    disable: !process.env.SENTRY_AUTH_TOKEN,
+  },
 
   // Smaller, faster builds. The "wider" upload bundles extra client files
   // for prettier stack traces but adds 30-90s to CI runs — skip it.

@@ -115,7 +115,10 @@ jobs:
   build:
     needs: setup
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    # 20 minutes — cold builds (no .next/cache) regularly hit 8-10 minutes
+    # because OpenNext re-bundles Sanity + Next + React + Recharts + Plaid
+    # SDKs from scratch. Warm-cache builds finish in 2-3 min.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
