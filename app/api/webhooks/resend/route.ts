@@ -106,15 +106,19 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const env = await getEnvAsync();
   const recipient = Array.isArray(event.data?.to) ? event.data?.to[0] : event.data?.to;
 
+  // Use svix-id as the row id so a duplicate webhook delivery (Svix
+  // retries on any non-2xx) silently no-ops via INSERT OR IGNORE.
+  const svixId = req.headers.get("svix-id")!;
+  let inserted = false;
   try {
-    await env.DB_AUDIT
+    const res = await env.DB_AUDIT
       .prepare(
-        `INSERT INTO email_events
+        `INSERT OR IGNORE INTO email_events
            (id, resend_id, event_type, recipient, subject, payload, occurred_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
-        crypto.randomUUID(),
+        svixId,
         event.data?.email_id ?? null,
         event.type,
         recipient ?? "unknown",
@@ -123,11 +127,29 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         event.created_at,
       )
       .run();
+    inserted = (res.meta?.changes ?? 0) > 0;
   } catch (err) {
-    // Unique-violation is fine (duplicate retry); other errors get logged.
-    const msg = err instanceof Error ? err.message : String(err);
-    if (!/duplicate|unique/i.test(msg)) {
-      console.error("[resend/webhook] insert failed:", msg);
+    console.error("[resend/webhook] insert failed:", err instanceof Error ? err.message : String(err));
+  }
+
+  // Bump the monthly send counter on the first delivery of an `email.sent`
+  // event only. Skipping when `inserted=false` keeps the counter accurate
+  // through Svix retries.
+  if (inserted && event.type === "email.sent") {
+    const month = new Date().toISOString().slice(0, 7);
+    try {
+      await env.DB_AUDIT
+        .prepare(
+          `INSERT INTO email_send_counters (period_month, count)
+           VALUES (?, 1)
+           ON CONFLICT(period_month) DO UPDATE SET
+             count = count + 1,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+        )
+        .bind(month)
+        .run();
+    } catch (err) {
+      console.error("[resend/webhook] counter bump failed:", err instanceof Error ? err.message : String(err));
     }
   }
 

@@ -265,6 +265,19 @@ export async function POST(req: NextRequest) {
     },
   });
 
+  // Confirmation email — fire-and-forget so a Resend outage doesn't block
+  // the user's return to the accounts page.
+  if (user.email && institutionName) {
+    const { sendBankConnectionSuccessEmail } = await import("@/lib/email");
+    void sendBankConnectionSuccessEmail({
+      email:           user.email,
+      institutionName,
+      accountCount:    accounts.length,
+    }).catch((err) => {
+      console.error("[plaid/exchange] connection-success email failed:", err instanceof Error ? err.message : err);
+    });
+  }
+
   return NextResponse.json({
     itemId:       itemRowId,
     accountCount: accounts.length,

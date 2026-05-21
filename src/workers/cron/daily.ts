@@ -276,6 +276,51 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
   if ((flagged.meta?.changes ?? 0) > 0) {
     console.log(`[daily-cron] flagged ${flagged.meta?.changes} stale webhook_events for review`);
   }
+
+  // ── email_events retention ─────────────────────────────────────────────
+  // Most event types (sent/delivered/opened/clicked) are pure analytics —
+  // archive at 90d. Bounce + complaint events stay 1 year because sender
+  // reputation investigations sometimes need that window.
+  const emailHotCutoff   = cutoffISO;
+  const emailLongCutoff  = (() => {
+    const d = new Date();
+    d.setUTCDate(d.getUTCDate() - 365);
+    return d.toISOString();
+  })();
+
+  for (let i = 0; i < 20; i++) {
+    const { results } = await env.DB_AUDIT
+      .prepare(
+        `SELECT id, resend_id, event_type, recipient, subject, payload, occurred_at, received_at
+         FROM email_events
+         WHERE (
+           (event_type IN ('email.bounced','email.complained') AND received_at < ?)
+           OR
+           (event_type NOT IN ('email.bounced','email.complained') AND received_at < ?)
+         )
+         ORDER BY received_at ASC
+         LIMIT 1000`,
+      )
+      .bind(emailLongCutoff, emailHotCutoff)
+      .all<Record<string, unknown>>();
+    if (!results || results.length === 0) break;
+
+    const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
+    const now = new Date();
+    const key = `archives/email-events/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/email-events-${Date.now()}-${i}.ndjson`;
+    await env.R2.put(key, ndjson, {
+      httpMetadata: { contentType: "application/x-ndjson" },
+    });
+
+    const ids = results.map((r) => r.id as string);
+    const placeholders = ids.map(() => "?").join(",");
+    await env.DB_AUDIT
+      .prepare(`DELETE FROM email_events WHERE id IN (${placeholders})`)
+      .bind(...ids)
+      .run();
+
+    if (results.length < 1000) break;
+  }
 }
 
 // ── Transaction archive (>24 months → R2 + monthly summary) ────────────────

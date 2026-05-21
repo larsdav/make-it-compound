@@ -13,6 +13,8 @@
 import { getEnvAsync } from "@/lib/cf-context";
 import { narrateAnomaly } from "@/lib/ai/anomaly-narration";
 import { notify } from "@/lib/notifications";
+import { createAdminClient } from "@/lib/auth/admin";
+import { sendUnusualActivityEmail } from "@/lib/email";
 
 const THRESHOLD_PERCENT = 25;
 const MIN_CURRENT_CENTS = 5000;  // $50 — ignore noise on tiny categories
@@ -50,6 +52,8 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
       .bind(monthStart, threeMonthsAgo, monthStart, userId, threeMonthsAgo, MIN_CURRENT_CENTS, MIN_AVERAGE_CENTS * 3)
       .all<CategoryRow>();
 
+    const triggered: { category: string; pct: number; narration: string }[] = [];
+
     for (const row of results ?? []) {
       const averageMonthly = row.prev_3mo_cents / 3;
       const pct = Math.round(((row.current_cents - averageMonthly) / averageMonthly) * 100);
@@ -73,6 +77,32 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
         actionUrl: "/app/transactions",
         metadata: { category: row.category, percentAbove: pct, currentCents: row.current_cents },
       });
+
+      triggered.push({ category: row.category, pct, narration: body });
+    }
+
+    // One summary email per detection run — only when something actually
+    // fired. The in-app notification above is the primary channel; email
+    // is for users who don't open the app daily.
+    if (triggered.length > 0) {
+      try {
+        const admin = createAdminClient();
+        const { data } = await admin.auth.admin.getUserById(userId);
+        const email = data.user?.email;
+        if (email) {
+          const top = triggered[0]!;
+          const detail = triggered.length === 1
+            ? `${top.narration} (up ${top.pct}% from your 3-month average)`
+            : `${top.category} is up ${top.pct}% and ${triggered.length - 1} other categor${triggered.length - 1 === 1 ? "y is" : "ies are"} also trending high.`;
+          await sendUnusualActivityEmail({
+            email,
+            category: triggered.length === 1 ? top.category : "Spending up across categories",
+            detail,
+          });
+        }
+      } catch (err) {
+        console.error("[anomaly-spending] email send failed:", err instanceof Error ? err.message : err);
+      }
     }
   } catch (err) {
     console.error("[anomaly-spending] detection failed:", err instanceof Error ? err.message : err);

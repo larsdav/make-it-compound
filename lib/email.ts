@@ -107,7 +107,17 @@ export function htmlToText(html: string): string {
 async function trackEmailSend(): Promise<void> {
   const { getCloudflareContext } = await import("@opennextjs/cloudflare");
   const cfCtx = await getCloudflareContext({ async: true });
-  const env   = cfCtx.env as unknown as { DB_AUDIT: { prepare: (q: string) => { bind: (...a: unknown[]) => { run: () => Promise<unknown> } } } };
+  const env   = cfCtx.env as unknown as {
+    DB_AUDIT: { prepare: (q: string) => { bind: (...a: unknown[]) => { run: () => Promise<unknown> } } };
+    RESEND_WEBHOOK_SECRET?: string;
+  };
+
+  // When the Resend webhook is configured, the `/api/webhooks/resend`
+  // handler is the source of truth for the counter (bumps once per
+  // `email.sent` Svix delivery, dedup'd by svix-id). Skip the local
+  // increment so the count isn't doubled.
+  if (env.RESEND_WEBHOOK_SECRET) return;
+
   const month = currentPeriodMonth();
 
   const write = env.DB_AUDIT
