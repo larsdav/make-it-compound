@@ -47,9 +47,6 @@ jest.mock("sonner", () => ({
   toast: { success: jest.fn(), error: jest.fn() },
 }));
 
-// canvas-confetti is loaded by the page's celebration helper.
-jest.mock("canvas-confetti", () => jest.fn());
-
 beforeAll(() => {
   Object.defineProperty(window, "confirm", { writable: true, value: () => true });
 });

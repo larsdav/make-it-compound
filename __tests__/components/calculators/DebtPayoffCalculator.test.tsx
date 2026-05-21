@@ -3,8 +3,6 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import DebtPayoffCalculator from "@/components/calculators/DebtPayoffCalculator";
 
-jest.mock("canvas-confetti", () => jest.fn());
-
 describe("DebtPayoffCalculator", () => {
   it("renders Your Debts and Your Results headings", () => {
     render(<DebtPayoffCalculator />);
