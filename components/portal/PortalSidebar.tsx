@@ -6,22 +6,69 @@ import { usePathname } from "next/navigation";
 import ThemeToggle from "@/components/portal/ThemeToggle";
 import UserAvatar from "@/components/app/UserAvatar";
 
-const NAV = [
-  { label: "Dashboard",    href: "/app",              icon: HomeIcon },
-  { label: "Accounts",     href: "/app/accounts",     icon: BankIcon },
-  { label: "Transactions", href: "/app/transactions", icon: ListIcon },
-  { label: "Budget",       href: "/app/budget",       icon: BudgetIcon },
-  { label: "Goals & Debts",href: "/app/goals",        icon: GoalIcon },
-  { label: "Reports",      href: "/app/reports",      icon: ReportIcon },
-  { label: "Find a coach", href: "/app/find-a-coach", icon: CoachIcon },
-  { label: "Analytics",    href: "/app/analytics",    icon: ChartIcon },
-  { label: "Subscriptions",href: "/app/subscriptions",icon: RepeatIcon },
-  { label: "Forecast",     href: "/app/forecast",     icon: ForecastIcon },
-  { label: "Bills",        href: "/app/bills",        icon: BillIcon },
-  { label: "Tax Summary",  href: "/app/taxes",        icon: TaxIcon },
-  { label: "Interest paid", href: "/app/interest",    icon: InterestIcon },
-  { label: "Settings",     href: "/app/settings",     icon: GearIcon },
+// Roles a nav item is visible to. Customer covers everyone; coach/admin
+// see additional items appended to their section.
+type NavRole = "customer" | "coach" | "admin";
+
+// Sections render in this order. Items keep their section's order within.
+type NavSection = "money" | "planning" | "taxes" | "account" | "staff";
+
+const SECTION_LABELS: Record<NavSection, string> = {
+  money:    "Money",
+  planning: "Planning",
+  taxes:    "Taxes",
+  account:  "Account",
+  staff:    "",  // role-gated; the label resolves to Coach or Admin at render time
+};
+const SECTION_ORDER: NavSection[] = ["money", "planning", "taxes", "account", "staff"];
+
+interface NavItem {
+  label:     string;
+  href:      string;
+  icon:      () => React.ReactElement;
+  section:   NavSection;
+  /** "primary" = bottom-nav on mobile; omitted = drawer only. */
+  mobile?:   "primary";
+  /** If set, only show when the user has one of these roles. */
+  roles?:    NavRole[];
+}
+
+// Single source of truth. Mobile bottom-nav is derived from `mobile: "primary"`;
+// role-gated items append to the bottom of the list at render time. Adding a
+// new page = add a row here, and it shows up everywhere it should.
+const NAV: NavItem[] = [
+  { label: "Dashboard",    href: "/app",              icon: HomeIcon,     section: "money",    mobile: "primary" },
+  { label: "Accounts",     href: "/app/accounts",     icon: BankIcon,     section: "money" },
+  { label: "Transactions", href: "/app/transactions", icon: ListIcon,     section: "money",    mobile: "primary" },
+  { label: "Budget",       href: "/app/budget",       icon: BudgetIcon,   section: "money",    mobile: "primary" },
+  { label: "Bills",        href: "/app/bills",        icon: BillIcon,     section: "money" },
+
+  { label: "Goals & Debts",href: "/app/goals",        icon: GoalIcon,     section: "planning", mobile: "primary" },
+  { label: "Reports",      href: "/app/reports",      icon: ReportIcon,   section: "planning" },
+  { label: "Analytics",    href: "/app/analytics",    icon: ChartIcon,    section: "planning" },
+  { label: "Forecast",     href: "/app/forecast",     icon: ForecastIcon, section: "planning" },
+  { label: "Subscriptions",href: "/app/subscriptions",icon: RepeatIcon,   section: "planning" },
+
+  { label: "Tax Summary",  href: "/app/taxes",        icon: TaxIcon,      section: "taxes" },
+  { label: "Interest paid",href: "/app/interest",     icon: InterestIcon, section: "taxes" },
+
+  { label: "Find a coach", href: "/app/find-a-coach", icon: CoachIcon,    section: "account" },
+  { label: "Settings",     href: "/app/settings",     icon: GearIcon,     section: "account" },
+
+  { label: "Coach view",      href: "/coach", icon: ShieldIcon, section: "staff", roles: ["coach", "admin"] },
+  { label: "Admin Dashboard", href: "/admin", icon: ShieldIcon, section: "staff", roles: ["admin"] },
 ];
+
+/** Active when the path matches exactly OR is a descendant (with `/app` carve-out). */
+function isActiveRoute(pathname: string, href: string): boolean {
+  if (pathname === href) return true;
+  // /app/accounts shouldn't light up "Dashboard" (/app) — root needs exact match.
+  return href !== "/app" && pathname.startsWith(href);
+}
+
+function visibleFor(role: NavRole): NavItem[] {
+  return NAV.filter((item) => !item.roles || item.roles.includes(role));
+}
 
 interface NavLinksProps {
   pathname: string;
@@ -35,67 +82,66 @@ interface NavLinksProps {
 }
 
 function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarKey, onNavigate, onSignOut }: NavLinksProps) {
+  const role: NavRole = isAdmin ? "admin" : isCoach ? "coach" : "customer";
+  const items = visibleFor(role);
+
+  // Group items by section preserving SECTION_ORDER. Empty sections drop out.
+  const grouped: { section: NavSection; items: NavItem[] }[] = SECTION_ORDER
+    .map((section) => ({ section, items: items.filter((i) => i.section === section) }))
+    .filter((g) => g.items.length > 0);
+
   return (
     <>
-      <nav aria-label="Portal navigation" className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
-        {NAV.map(({ label, href, icon: Icon }) => {
-          const active = pathname === href || (href !== "/app" && pathname.startsWith(href));
+      <nav aria-label="Portal navigation" className="flex-1 px-3 py-4 overflow-y-auto">
+        {grouped.map(({ section, items: sectionItems }, idx) => {
+          const isStaff = section === "staff";
+          const label   = isStaff ? (isAdmin ? "Admin" : "Coach") : SECTION_LABELS[section];
           return (
-            <Link
-              key={href}
-              href={href}
-              prefetch={false}
-              onClick={onNavigate}
-              aria-current={active ? "page" : undefined}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
-                active
-                  ? "bg-brand-green text-white"
-                  : "text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 hover:text-brand-black dark:hover:text-white"
-              }`}
+            <div
+              key={section}
+              className={idx > 0 ? "pt-4 mt-3 border-t border-stone-100 dark:border-gray-800" : ""}
             >
-              <span aria-hidden="true" className={active ? "text-white" : "text-slate-400 dark:text-slate-500 group-hover:text-brand-green transition-colors"}>
-                <Icon />
-              </span>
-              {label}
-            </Link>
+              {label && (
+                <p className="px-3 pb-1 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+                  {label}
+                </p>
+              )}
+              <div className="space-y-0.5">
+                {sectionItems.map(({ label: itemLabel, href, icon: Icon }) => {
+                  const active = isActiveRoute(pathname, href);
+                  const baseClass = "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group";
+                  const stateClass = isStaff
+                    ? active
+                      ? "bg-brand-gold/10 text-brand-gold"
+                      : "text-slate-600 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
+                    : active
+                      ? "bg-brand-green text-white"
+                      : "text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 hover:text-brand-black dark:hover:text-white";
+                  const iconClass = isStaff
+                    ? "text-brand-gold"
+                    : active
+                      ? "text-white"
+                      : "text-slate-400 dark:text-slate-500 group-hover:text-brand-green transition-colors";
+                  return (
+                    <Link
+                      key={href}
+                      href={href}
+                      prefetch={false}
+                      onClick={onNavigate}
+                      aria-current={active ? "page" : undefined}
+                      className={`${baseClass} ${stateClass}`}
+                    >
+                      <span aria-hidden="true" className={iconClass}>
+                        <Icon />
+                      </span>
+                      {itemLabel}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
           );
         })}
-
-        {(isCoach || isAdmin) && (
-          <div className="pt-4 mt-3 border-t border-stone-100 dark:border-gray-800 space-y-0.5">
-            <p className="px-3 pb-1 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
-              {isAdmin ? "Admin" : "Coach"}
-            </p>
-            <Link
-              href="/coach"
-              prefetch={false}
-              onClick={onNavigate}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
-                pathname.startsWith("/coach")
-                  ? "bg-brand-gold/10 text-brand-gold"
-                  : "text-slate-600 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
-              }`}
-            >
-              <span className="text-brand-gold"><ShieldIcon /></span>
-              Coach view
-            </Link>
-            {isAdmin && (
-              <Link
-                href="/admin"
-                prefetch={false}
-                onClick={onNavigate}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group ${
-                  pathname.startsWith("/admin")
-                    ? "bg-brand-gold/10 text-brand-gold"
-                    : "text-slate-600 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
-                }`}
-              >
-                <span className="text-brand-gold"><ShieldIcon /></span>
-                Admin Dashboard
-              </Link>
-            )}
-          </div>
-        )}
       </nav>
 
       <div className="border-t border-stone-100 dark:border-gray-800 px-4 py-4">
@@ -162,18 +208,24 @@ export default function PortalSidebar({
 
   return (
     <>
-      {/* Mobile bottom nav */}
+      {/* Mobile bottom nav — derived from NAV (`mobile: "primary"`).
+          Short labels are tuned for the cramped bottom-bar (e.g. "Txns"
+          instead of "Transactions"). */}
       <nav aria-label="Mobile navigation" className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-gray-900 border-t border-stone-200 dark:border-gray-700 flex items-stretch h-16 safe-area-bottom">
-        {([
-          { label: "Home",   href: "/app",              icon: HomeIcon },
-          { label: "Txns",   href: "/app/transactions", icon: ListIcon },
-          { label: "Budget", href: "/app/budget",       icon: BudgetIcon },
-          { label: "Goals",  href: "/app/goals",        icon: GoalIcon },
-        ] as { label: string; href: string; icon: () => React.ReactElement }[]).map(({ label, href, icon: Icon }) => {
-          const active = pathname === href || (href !== "/app" && pathname.startsWith(href));
+        {NAV.filter((n) => n.mobile === "primary").map(({ label, href, icon: Icon }) => {
+          const active = isActiveRoute(pathname, href);
+          // Bottom-nav uses abbreviated labels to fit four items + the More button
+          // across narrow viewports. Keep this map close to the data so adding a
+          // new primary entry forces a deliberate label decision.
+          const shortLabel = ({
+            "/app":              "Home",
+            "/app/transactions": "Txns",
+            "/app/budget":       "Budget",
+            "/app/goals":        "Goals",
+          } as Record<string, string>)[href] ?? label;
           return (
             <Link
-              key={label}
+              key={href}
               href={href}
               prefetch={false}
               className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium transition-colors ${
@@ -182,7 +234,7 @@ export default function PortalSidebar({
               aria-current={active ? "page" : undefined}
             >
               <span className={active ? "text-brand-green" : ""} aria-hidden="true"><Icon /></span>
-              {label}
+              {shortLabel}
             </Link>
           );
         })}
