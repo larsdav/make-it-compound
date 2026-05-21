@@ -66,7 +66,7 @@ async function recordAndAlert(ctx: AnomalyContext): Promise<void> {
   if (!adminEmail) return;
 
   try {
-    const resend = createResendClient();
+    const resend = await createResendClient();
     const fromDomain = process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
     const subject = `[${SITE_NAME}] Security alert: ${ctx.kind}`;
 

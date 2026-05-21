@@ -129,7 +129,7 @@ export async function alertAdminDeadLetter(failedWebhookId: string): Promise<{ s
 </html>`.trim();
 
   try {
-    const resend     = createResendClient();
+    const resend     = await createResendClient();
     const fromDomain = process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
     await resend.emails.send({
       from:    `${SITE_NAME} Alerts <${fromDomain}>`,
