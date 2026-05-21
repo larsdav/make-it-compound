@@ -50,7 +50,7 @@ export async function trackedSend(input: TrackedSendInput): Promise<void> {
     attachments: input.attachments,
   });
   if (error) throw new Error(`Email send failed: ${error.message}`);
-  trackEmailSend();
+  await trackEmailSend();
 }
 
 /**
@@ -81,36 +81,44 @@ export function htmlToText(html: string): string {
 }
 
 /**
- * Fire-and-forget increment of the monthly Resend send counter (table
- * `email_send_counters`). Called after every successful email send so the
- * admin cost dashboard and the threshold alerter have an in-DB view of our
- * Resend usage.
+ * Increment of the monthly Resend send counter (table `email_send_counters`).
+ * Called after every successful email send so the admin cost dashboard and
+ * the threshold alerter have an in-DB view of our Resend usage.
  *
- * Failures are swallowed deliberately — losing a count is acceptable; the
- * downside of throwing here would be a successful email reporting failure
- * to the caller.
+ * The DB write is wrapped in `ctx.waitUntil()` so it survives the worker
+ * tear-down that happens when the caller's Server Action returns — without
+ * waitUntil, a fire-and-forget promise on Cloudflare Workers is killed the
+ * moment the request handler resolves, and the counter never increments.
+ *
+ * Falls back to awaiting the write if no execution context is available
+ * (e.g. unit tests). Failures are swallowed — losing a count is acceptable
+ * and we never want to fail a successful email send because of telemetry.
  */
-function trackEmailSend(): void {
-  // Fire-and-forget UPSERT counter increment. The Postgres RPC
-  // bump_email_send_counter is replaced with an inline SQLite UPSERT.
-  void (async () => {
-    try {
-      const env = await getEnvAsync();
-      const month = currentPeriodMonth();
-      await env.DB_AUDIT
-        .prepare(
-          `INSERT INTO email_send_counters (period_month, count)
-           VALUES (?, 1)
-           ON CONFLICT(period_month) DO UPDATE SET
-             count = count + 1,
-             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
-        )
-        .bind(month)
-        .run();
-    } catch (err) {
-      console.warn("[email] trackEmailSend exception:", err instanceof Error ? err.message : err);
-    }
-  })();
+async function trackEmailSend(): Promise<void> {
+  const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+  const cfCtx = await getCloudflareContext({ async: true });
+  const env   = cfCtx.env as unknown as { DB_AUDIT: { prepare: (q: string) => { bind: (...a: unknown[]) => { run: () => Promise<unknown> } } } };
+  const month = currentPeriodMonth();
+
+  const write = env.DB_AUDIT
+    .prepare(
+      `INSERT INTO email_send_counters (period_month, count)
+       VALUES (?, 1)
+       ON CONFLICT(period_month) DO UPDATE SET
+         count = count + 1,
+         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+    )
+    .bind(month)
+    .run()
+    .catch((err) => {
+      console.warn("[email] trackEmailSend write failed:", err instanceof Error ? err.message : err);
+    });
+
+  if (cfCtx.ctx?.waitUntil) {
+    cfCtx.ctx.waitUntil(write as Promise<unknown>);
+  } else {
+    await write;
+  }
 }
 
 export async function sendInviteEmail(

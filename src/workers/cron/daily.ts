@@ -19,6 +19,7 @@ import type {
   R2Bucket,
   VectorizeIndex,
 } from "@cloudflare/workers-types";
+import { checkCostThresholds } from "./cost-alerts";
 
 interface DailyCronEnv {
   DB_CORE: D1Database;
@@ -37,8 +38,9 @@ interface DailyCronEnv {
   DB_LEDGER_ID: string;
   DB_AUDIT_ID: string;
   DB_SESSIONS_ID: string;
-  // Optional admin email for alerts (no email send here; we cache a flag in KV).
+  // Admin email + Resend key for proactive cost-threshold alerts.
   ADMIN_ALERT_EMAIL?: string;
+  RESEND_API_KEY?: string;
 }
 
 const D1_WARN_GB = 8;
@@ -59,12 +61,15 @@ const TRANSACTION_HOT_WINDOW_MONTHS = 24;
 const TRANSACTION_ARCHIVE_MAX_GROUPS = 200;
 
 export async function runDailyCron(env: DailyCronEnv): Promise<void> {
+  // checkD1Sizes runs first because checkCostThresholds reads its KV output
+  // (`metrics:dbSizeBytes`) to decide whether to fire the D1 size alert.
+  await checkD1Sizes(env);
   await Promise.allSettled([
-    checkD1Sizes(env),
     archiveOldAuditLogs(env),
     archiveOldTransactions(env),
     checkVectorizeQuota(env),
     cleanupNotifications(env),
+    checkCostThresholds(env),
   ]);
 }
 
@@ -219,7 +224,9 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
     if (results.length < 1000) break;
   }
 
-  // Same logic for webhook_events that have reached terminal state.
+  // Archive only PROCESSED webhook_events older than the cutoff. Failed,
+  // dead-lettered, and stuck-in-received events are NEVER deleted — they're
+  // flagged for ops review below so we never silently lose a broken signal.
   for (let i = 0; i < 20; i++) {
     const { results } = await env.DB_AUDIT
       .prepare(
@@ -228,7 +235,7 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
                 received_at, processed_at
          FROM webhook_events
          WHERE received_at < ?
-           AND status IN ('processed','dead_letter')
+           AND status = 'processed'
          ORDER BY received_at ASC
          LIMIT 1000`,
       )
@@ -251,6 +258,23 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
       .run();
 
     if (results.length < 1000) break;
+  }
+
+  // Flag stale failed/dead_letter/received events (>90d, not already flagged)
+  // so /admin can list them. Idempotent — `flagged_for_review_at IS NULL`
+  // guards against re-flagging on subsequent runs.
+  const flagged = await env.DB_AUDIT
+    .prepare(
+      `UPDATE webhook_events
+       SET flagged_for_review_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE received_at < ?
+         AND status IN ('failed','dead_letter','received')
+         AND flagged_for_review_at IS NULL`,
+    )
+    .bind(cutoffISO)
+    .run();
+  if ((flagged.meta?.changes ?? 0) > 0) {
+    console.log(`[daily-cron] flagged ${flagged.meta?.changes} stale webhook_events for review`);
   }
 }
 

@@ -22,6 +22,7 @@ import {
   markJobDeadLetter,
 } from "@/lib/queue/sync-queue";
 import {
+  markEventProcessing,
   markEventProcessed,
   markEventFailed,
   getWebhookEvent,
@@ -86,6 +87,13 @@ export async function processQueue(maxJobs: number = DEFAULT_MAX_JOBS_PER_RUN): 
 type JobOutcome = "completed" | "failed" | "dead_letter";
 
 async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
+  // Flip the originating webhook event to 'processing' so a crash mid-sync
+  // leaves a recoverable trace — the reconciliation job can find events
+  // stuck in 'processing' and re-enqueue them.
+  if (job.webhook_event_id) {
+    await markEventProcessing(job.webhook_event_id).catch(() => undefined);
+  }
+
   try {
     const result = await runPlaidSync(job);
     await completeJob(job.id, result);

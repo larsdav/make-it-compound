@@ -45,12 +45,16 @@ CREATE TABLE IF NOT EXISTS webhook_events (
   last_error       TEXT,
   received_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   processed_at     TEXT,
+  flagged_for_review_at TEXT,
   UNIQUE (source, payload_hash)
 );
 CREATE INDEX IF NOT EXISTS idx_webhook_events_status
   ON webhook_events(status, received_at);
 CREATE INDEX IF NOT EXISTS idx_webhook_events_item_id
   ON webhook_events(item_id) WHERE item_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_webhook_events_flagged
+  ON webhook_events(flagged_for_review_at)
+  WHERE flagged_for_review_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_webhook_events_received
   ON webhook_events(received_at DESC);
 

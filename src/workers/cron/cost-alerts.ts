@@ -1,0 +1,270 @@
+/**
+ * Cost-threshold monitor — runs inside the daily cron on the consumer worker.
+ *
+ * Why this exists:
+ *   The admin dashboard at /admin computes cost metrics on-render, but if
+ *   nobody loads the page, threshold breaches go unnoticed. This module
+ *   proactively checks each threshold every 24 h and emails the admin when
+ *   one trips. The cost_alert_history table dedups so a single threshold
+ *   fires at most once per month.
+ *
+ * Surfaces alerts for:
+ *   • Plaid Items count > 500 / 1000 / 2000
+ *   • Resend monthly sends > 80% of plan limit
+ *   • Users with > 5 active Plaid Items (outlier per user)
+ *   • Newly-detected orphaned Plaid Items (subscription cancelled but Item
+ *     still active — we keep paying Plaid for nothing)
+ *   • D1 size > 8 GB (warn) or > 9.5 GB (shard needed)
+ *
+ * Adding a new alert: add a row to THRESHOLDS, write a check function that
+ * pushes `Alert` objects into the array, and the deliver loop handles
+ * dedup + email + history bookkeeping for you.
+ */
+
+import type { D1Database, KVNamespace } from "@cloudflare/workers-types";
+
+export interface CostAlertEnv {
+  DB_CORE:               D1Database;
+  DB_AUDIT:              D1Database;
+  KV_CACHE:              KVNamespace;
+  RESEND_API_KEY?:       string;
+  ADMIN_ALERT_EMAIL?:    string;
+}
+
+interface Alert {
+  metric:    string;
+  threshold: number;
+  observed:  number;
+  subject:   string;
+  body:      string; // HTML
+}
+
+// Plan limits — keep in sync with lib/admin/metrics.ts. Inlined here so the
+// cron worker doesn't import Next.js code paths.
+const RESEND_PLAN_LIMIT       = 3_000;     // Resend free tier
+const RESEND_USAGE_THRESHOLD  = 0.80;      // 80% of plan
+const PLAID_ITEM_TRIPWIRES    = [500, 1_000, 2_000];
+const PLAID_ITEMS_PER_USER    = 5;
+const D1_WARN_BYTES           = 8 * 1024 ** 3;   // 8 GB
+const D1_SHARD_BYTES          = 9.5 * 1024 ** 3; // 9.5 GB
+
+function currentPeriodMonth(): string {
+  return new Date().toISOString().slice(0, 7); // YYYY-MM
+}
+
+// ── Threshold checks ─────────────────────────────────────────────────────────
+
+async function checkPlaidItems(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const row = await env.DB_CORE
+    .prepare("SELECT COUNT(*) AS n FROM plaid_items WHERE status = 'active'")
+    .first<{ n: number }>();
+  const count = row?.n ?? 0;
+  for (const t of PLAID_ITEM_TRIPWIRES) {
+    if (count >= t) {
+      alerts.push({
+        metric:    "plaid_items_count",
+        threshold: t,
+        observed:  count,
+        subject:   `Plaid Items crossed ${t.toLocaleString()}`,
+        body:      `<p>You now have <strong>${count.toLocaleString()}</strong> active Plaid Items, crossing the ${t.toLocaleString()} tripwire. Re-evaluate the per-Item Plaid contract — at $0.30/account and ~4 accounts/Item, this is roughly <strong>$${(count * 4 * 0.30).toFixed(0)}/mo</strong> in Plaid spend.</p>`,
+      });
+    }
+  }
+}
+
+async function checkEmailUsage(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const month = currentPeriodMonth();
+  const row = await env.DB_AUDIT
+    .prepare("SELECT count FROM email_send_counters WHERE period_month = ? LIMIT 1")
+    .bind(month)
+    .first<{ count: number }>();
+  const count = row?.count ?? 0;
+  const pct = count / RESEND_PLAN_LIMIT;
+  if (pct >= RESEND_USAGE_THRESHOLD) {
+    alerts.push({
+      metric:    "email_usage_pct",
+      threshold: RESEND_USAGE_THRESHOLD,
+      observed:  pct,
+      subject:   `Resend usage at ${Math.round(pct * 100)}% of plan`,
+      body:      `<p>You've sent <strong>${count.toLocaleString()}</strong> emails this month against a plan limit of ${RESEND_PLAN_LIMIT.toLocaleString()}. At ${Math.round(pct * 100)}% utilisation, plan to upgrade Resend before the cap.</p>`,
+    });
+  }
+}
+
+async function checkUsersOverItemThreshold(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const res = await env.DB_CORE
+    .prepare(
+      `SELECT user_id, COUNT(*) AS items
+       FROM plaid_items
+       WHERE status = 'active'
+       GROUP BY user_id
+       HAVING items > ?
+       ORDER BY items DESC
+       LIMIT 20`,
+    )
+    .bind(PLAID_ITEMS_PER_USER)
+    .all<{ user_id: string; items: number }>();
+  const outliers = res.results ?? [];
+  if (outliers.length === 0) return;
+
+  const list = outliers
+    .map((o) => `<li><code>${o.user_id}</code> — ${o.items} items</li>`)
+    .join("");
+  alerts.push({
+    metric:    "users_over_item_threshold",
+    threshold: PLAID_ITEMS_PER_USER,
+    observed:  outliers.length,
+    subject:   `${outliers.length} user(s) with > ${PLAID_ITEMS_PER_USER} active Plaid Items`,
+    body:      `<p>The following users have more than ${PLAID_ITEMS_PER_USER} active Plaid Items — investigate before they multiply your Plaid bill:</p><ul>${list}</ul>`,
+  });
+}
+
+/**
+ * Detect Plaid Items belonging to users whose subscription is cancelled —
+ * we're paying Plaid for an Item we will never sync. Inserts each new orphan
+ * into `plaid_orphaned_items` (idempotent on the daily detected_at) so the
+ * admin can resolve them at /admin/orphaned-items.
+ *
+ * Alerts the admin only when *new* orphans appear today.
+ */
+async function detectOrphanedPlaidItems(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const today = new Date().toISOString().slice(0, 10);
+  const res = await env.DB_CORE
+    .prepare(
+      `SELECT pi.id AS plaid_item_id, pi.user_id, s.status AS subscription_status
+       FROM plaid_items pi
+       JOIN subscriptions s ON s.user_id = pi.user_id
+       WHERE pi.status = 'active'
+         AND s.status IN ('cancelled', 'paused')`,
+    )
+    .all<{ plaid_item_id: string; user_id: string; subscription_status: string }>();
+  const candidates = res.results ?? [];
+  if (candidates.length === 0) return;
+
+  let inserted = 0;
+  for (const row of candidates) {
+    const id = `${row.plaid_item_id}-${today}`;
+    const result = await env.DB_CORE
+      .prepare(
+        `INSERT OR IGNORE INTO plaid_orphaned_items
+         (id, plaid_item_id, user_id, subscription_status)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .bind(id, row.plaid_item_id, row.user_id, row.subscription_status)
+      .run();
+    if ((result.meta?.changes ?? 0) > 0) inserted++;
+  }
+
+  if (inserted > 0) {
+    alerts.push({
+      metric:    "plaid_orphans_detected",
+      threshold: 1,
+      observed:  inserted,
+      subject:   `${inserted} new orphaned Plaid Item(s) detected`,
+      body:      `<p><strong>${inserted}</strong> Plaid Item(s) belong to users with cancelled or paused subscriptions. We're paying for them but never syncing. Resolve at /admin/orphaned-items.</p>`,
+    });
+  }
+}
+
+async function checkD1Size(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const cached = await env.KV_CACHE.get<{ bytes: number; at: string }>("metrics:dbSizeBytes", "json");
+  if (!cached?.bytes) return;
+
+  if (cached.bytes >= D1_SHARD_BYTES) {
+    alerts.push({
+      metric:    "d1_size_shard_needed",
+      threshold: D1_SHARD_BYTES,
+      observed:  cached.bytes,
+      subject:   `D1 size at ${(cached.bytes / 1024 ** 3).toFixed(2)} GB — shard now`,
+      body:      `<p>Aggregate D1 size is <strong>${(cached.bytes / 1024 ** 3).toFixed(2)} GB</strong>, past the 9.5 GB shard threshold. Begin the user-hash sharding work on compound-ledger immediately to stay under the 10 GB ceiling.</p>`,
+    });
+  } else if (cached.bytes >= D1_WARN_BYTES) {
+    alerts.push({
+      metric:    "d1_size_warn",
+      threshold: D1_WARN_BYTES,
+      observed:  cached.bytes,
+      subject:   `D1 size at ${(cached.bytes / 1024 ** 3).toFixed(2)} GB`,
+      body:      `<p>Aggregate D1 size is <strong>${(cached.bytes / 1024 ** 3).toFixed(2)} GB</strong>, past the 8 GB warning threshold. Verify retention is running and plan the sharding work before 9.5 GB.</p>`,
+    });
+  }
+}
+
+// ── Delivery ─────────────────────────────────────────────────────────────────
+
+async function hasAlertFired(
+  env:       CostAlertEnv,
+  metric:    string,
+  threshold: number,
+  month:     string,
+): Promise<boolean> {
+  const row = await env.DB_AUDIT
+    .prepare("SELECT 1 FROM cost_alert_history WHERE metric = ? AND threshold = ? AND period_month = ? LIMIT 1")
+    .bind(metric, threshold, month)
+    .first<{ 1: number }>();
+  return row !== null;
+}
+
+async function recordAlertFired(
+  env:      CostAlertEnv,
+  alert:    Alert,
+  month:    string,
+): Promise<void> {
+  const id = `${alert.metric}-${alert.threshold}-${month}`;
+  await env.DB_AUDIT
+    .prepare(
+      `INSERT OR IGNORE INTO cost_alert_history
+       (id, metric, threshold, observed, period_month)
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+    .bind(id, alert.metric, alert.threshold, alert.observed, month)
+    .run();
+}
+
+async function sendAlertEmail(env: CostAlertEnv, alert: Alert): Promise<void> {
+  if (!env.RESEND_API_KEY || !env.ADMIN_ALERT_EMAIL) {
+    console.warn("[cost-alerts] missing RESEND_API_KEY or ADMIN_ALERT_EMAIL — skipping send");
+    return;
+  }
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization:  `Bearer ${env.RESEND_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from:    "Compound <hello@makeitcompound.com>",
+      to:      [env.ADMIN_ALERT_EMAIL],
+      subject: `[cost-alert] ${alert.subject}`,
+      html:    `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px"><h2 style="color:#1A1A18">${alert.subject}</h2>${alert.body}<p style="font-size:12px;color:#94a3b8;margin-top:24px;border-top:1px solid #e2e8f0;padding-top:12px">Sent by the daily cost-alert cron. Dedup: this alert fires at most once per month per (metric, threshold).</p></div>`,
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`Resend failed ${res.status}: ${await res.text()}`);
+  }
+}
+
+// ── Entry point ──────────────────────────────────────────────────────────────
+
+export async function checkCostThresholds(env: CostAlertEnv): Promise<void> {
+  const alerts: Alert[] = [];
+  const month = currentPeriodMonth();
+
+  await Promise.allSettled([
+    checkPlaidItems(env, alerts),
+    checkEmailUsage(env, alerts),
+    checkUsersOverItemThreshold(env, alerts),
+    detectOrphanedPlaidItems(env, alerts),
+    checkD1Size(env, alerts),
+  ]);
+
+  for (const alert of alerts) {
+    try {
+      if (await hasAlertFired(env, alert.metric, alert.threshold, month)) continue;
+      await sendAlertEmail(env, alert);
+      await recordAlertFired(env, alert, month);
+      console.log(`[cost-alerts] fired ${alert.metric} (threshold ${alert.threshold}, observed ${alert.observed})`);
+    } catch (err) {
+      console.error(`[cost-alerts] failed to deliver ${alert.metric}:`, err instanceof Error ? err.message : err);
+    }
+  }
+}
