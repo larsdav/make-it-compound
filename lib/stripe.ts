@@ -23,11 +23,12 @@ export function getStripe(): Stripe {
   if (cached) return cached;
   const key = process.env.STRIPE_SECRET_KEY;
   if (!key) throw new Error("STRIPE_SECRET_KEY is not configured");
-  // apiVersion: omitted so we track the SDK's pinned default. Cloudflare
-  // Workers / Edge: use httpClient: Stripe.createFetchHttpClient() if you
-  // hit "ReferenceError: process is not defined" — for now we run in the
-  // Node runtime on /api/* routes.
-  cached = new Stripe(key);
+  // Use the fetch-based HTTP client — the SDK's default Node http client
+  // doesn't work inside the Cloudflare Workers runtime that OpenNext
+  // deploys to, so checkout sessions silently failed before this fix.
+  cached = new Stripe(key, {
+    httpClient: Stripe.createFetchHttpClient(),
+  });
   return cached;
 }
 

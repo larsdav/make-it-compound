@@ -153,12 +153,14 @@ const WAF_RULES = [
 // upgrade and they'll deploy automatically.
 const RATE_LIMIT_RULES = [
   {
-    description: "Sensitive endpoints — auth + signup + coach connect + coach apply",
+    // Note: /signup is intentionally NOT in this rule — it's a GET that
+    // just renders the page, and the downstream magic-link endpoint
+    // (/api/auth/*) is already covered. Turnstile guards the form itself.
+    description: "Sensitive endpoints — auth + coach connect + coach apply",
     expression: [
       `starts_with(http.request.uri.path, "/auth/")`,
       `starts_with(http.request.uri.path, "/api/auth/")`,
       `http.request.uri.path eq "/api/coach/connect"`,
-      `http.request.uri.path eq "/signup"`,
       `http.request.uri.path eq "/coaches/apply"`,
     ].join(" or "),
     ratelimit: {

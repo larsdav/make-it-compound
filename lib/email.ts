@@ -3,8 +3,18 @@ import { SITE_NAME, SITE_URL } from "@/lib/constants";
 import { getEnvAsync } from "@/lib/cf-context";
 import { currentPeriodMonth } from "@/lib/admin/metrics";
 
-export function createResendClient() {
-  const apiKey = process.env.RESEND_API_KEY;
+export async function createResendClient() {
+  // Prefer the Cloudflare context env — secrets land there on the Workers
+  // runtime. process.env is a fallback for jest + any non-Workers context.
+  let apiKey: string | undefined = process.env.RESEND_API_KEY;
+  if (!apiKey) {
+    try {
+      const env = await getEnvAsync();
+      apiKey = (env as unknown as { RESEND_API_KEY?: string }).RESEND_API_KEY;
+    } catch {
+      /* not in a Worker context */
+    }
+  }
   if (!apiKey) throw new Error("Missing RESEND_API_KEY env var");
   return new Resend(apiKey);
 }
@@ -36,7 +46,7 @@ interface TrackedSendInput {
  * Throws on Resend errors so the caller's existing try/catch keeps working.
  */
 export async function trackedSend(input: TrackedSendInput): Promise<void> {
-  const resend     = createResendClient();
+  const resend     = await createResendClient();
   const fromDomain = input.from ?? process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
   const text       = input.text ?? htmlToText(input.html);
 
