@@ -1,3 +1,4 @@
+import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
 import bundleAnalyzer from "@next/bundle-analyzer";
 
@@ -137,4 +138,32 @@ const withBundleAnalyzer = bundleAnalyzer({
   openAnalyzer: false,
 });
 
-export default withBundleAnalyzer(nextConfig);
+export default withSentryConfig(withBundleAnalyzer(nextConfig), {
+  // See https://www.npmjs.com/package/@sentry/webpack-plugin#options
+  org:     "make-it-compound",
+  project: "javascript-nextjs",
+
+  // Only print upload logs in CI; quiet local builds.
+  silent: !process.env.CI,
+
+  // Smaller, faster builds. The "wider" upload bundles extra client files
+  // for prettier stack traces but adds 30-90s to CI runs — skip it.
+  widenClientFileUpload: false,
+
+  webpack: {
+    // We're on Cloudflare Workers, not Vercel — skip Vercel cron
+    // instrumentation. (Our cron monitoring lives on the consumer worker.)
+    automaticVercelMonitors: false,
+    // Disable Sentry's React component annotation — adds wrapper code to
+    // every component and we don't use the feature.
+    reactComponentAnnotation: { enabled: false },
+    // Tree-shake Sentry debug logging out of production bundles.
+    treeshake: {
+      removeDebugLogging: true,
+    },
+  },
+
+  // tunnelRoute deliberately NOT set — adds Worker CPU on every browser
+  // request to proxy Sentry POSTs. Only worth it if ad-blockers are
+  // suppressing client errors in volume; revisit if Sentry shows a gap.
+});

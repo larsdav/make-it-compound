@@ -227,6 +227,41 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(redirectUrl);
   }
 
+  // ── Idle session timeout ────────────────────────────────────────────────
+  // 30-min inactivity timeout on top of Supabase JWT expiry — required for
+  // SOC2 CC6.1. The check is gated by SESSION_TIMEOUT_SECRET; if unset
+  // (dev/test), the check is bypassed. Refreshes the activity cookie on
+  // every authenticated portal request.
+  {
+    const { checkAndRefreshActivity, ACTIVITY_COOKIE_NAME, COOKIE_MAX_AGE_S } = await import("@/lib/session-timeout");
+    const activityResult = await checkAndRefreshActivity(
+      request.cookies.get(ACTIVITY_COOKIE_NAME)?.value,
+      process.env.SESSION_TIMEOUT_SECRET,
+    );
+    if (!activityResult.valid && activityResult.reason === "expired") {
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = "/auth/sign-in";
+      redirectUrl.searchParams.set("next", pathname);
+      redirectUrl.searchParams.set("reason", "session_timeout");
+      const res = NextResponse.redirect(redirectUrl);
+      // Clear the stale cookie so the next request gets a fresh one post-login
+      res.cookies.delete(ACTIVITY_COOKIE_NAME);
+      return res;
+    }
+    // On valid (or first request) — set/refresh the cookie on the outgoing
+    // response. Skipped silently when activityResult.newCookie is undefined
+    // (i.e. SESSION_TIMEOUT_SECRET wasn't configured).
+    if (activityResult.newCookie) {
+      response.cookies.set(ACTIVITY_COOKIE_NAME, activityResult.newCookie, {
+        httpOnly: true,
+        secure:   true,
+        sameSite: "lax",
+        path:     "/",
+        maxAge:   COOKIE_MAX_AGE_S,
+      });
+    }
+  }
+
   // MFA gate: if the user has enrolled a TOTP factor but hasn't completed the
   // MFA challenge this session, redirect to the verify page.
   // Skip MFA pages themselves to avoid a redirect loop.

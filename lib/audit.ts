@@ -167,32 +167,142 @@ function extractRequestContext(req: NextRequest | null): { ip: string | null; us
   return { ip, userAgent };
 }
 
+// ── Tamper-evident hash chain ────────────────────────────────────────────────
+//
+// Each audit row carries a `row_hash` computed from its canonical payload +
+// the previous row's hash. Silent deletion or in-place edit of any historical
+// row breaks the chain on every subsequent row, so an auditor can re-derive
+// hashes and detect tampering.
+//
+// Read-then-write isn't strictly serializable on D1, so two concurrent inserts
+// may share the same prev_hash and form a branch. That's still tamper-evident
+// (the branch is detectable as not reconciling); we just don't get a single
+// total order. Acceptable for an audit log of human + low-frequency events.
+
+const HEX = (b: Uint8Array) => Array.from(b).map((x) => x.toString(16).padStart(2, "0")).join("");
+const GENESIS_HASH = "0".repeat(64);
+
+async function sha256Hex(input: string): Promise<string> {
+  const bytes = new TextEncoder().encode(input);
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return HEX(new Uint8Array(hash));
+}
+
+/**
+ * Compose the canonical row payload that gets hashed. Stable across runs and
+ * languages — sorted-key JSON of the durable fields, joined to prev_hash.
+ */
+function canonicalRowPayload(row: {
+  id:            string;
+  user_id:       string | null;
+  action:        string;
+  resource_type: string | null;
+  resource_id:   string | null;
+  success:       number;
+  metadata:      string;
+  created_at:    string;
+}): string {
+  // Use a fixed key order so a reader can re-derive the hash exactly.
+  return JSON.stringify({
+    id:            row.id,
+    user_id:       row.user_id,
+    action:        row.action,
+    resource_type: row.resource_type,
+    resource_id:   row.resource_id,
+    success:       row.success,
+    metadata:      row.metadata,
+    created_at:    row.created_at,
+  });
+}
+
+/** Compute row_hash = SHA-256(canonical_payload + prev_hash). */
+async function computeRowHash(
+  row: Parameters<typeof canonicalRowPayload>[0],
+  prevHash: string,
+): Promise<string> {
+  return sha256Hex(canonicalRowPayload(row) + prevHash);
+}
+
+interface AuditEnv {
+  DB_AUDIT: {
+    prepare: (sql: string) => {
+      bind: (...p: unknown[]) => {
+        first: <T>() => Promise<T | null>;
+        run:   () => Promise<unknown>;
+        all:   <T>() => Promise<{ results?: T[] }>;
+      };
+    };
+  };
+}
+
+/** Fetch the most recent row's hash, or the genesis hash if the log is empty. */
+async function readLastHash(env: AuditEnv): Promise<string> {
+  const row = await env.DB_AUDIT
+    .prepare("SELECT row_hash FROM audit_log WHERE row_hash IS NOT NULL ORDER BY created_at DESC LIMIT 1")
+    .bind()
+    .first<{ row_hash: string }>();
+  return row?.row_hash ?? GENESIS_HASH;
+}
+
+/** Shared writer used by both writeAuditLog and auditAction. */
+async function insertAuditRow(
+  entry: AuditEntry,
+  ip: string | null,
+  userAgent: string | null,
+): Promise<void> {
+  const env = await getEnvAsync() as unknown as AuditEnv;
+  const id         = crypto.randomUUID();
+  const created_at = new Date().toISOString();
+  const metadata   = JSON.stringify(entry.metadata ?? {});
+  const success    = entry.success === false ? 0 : 1;
+
+  const prevHash = await readLastHash(env);
+  const rowHash  = await computeRowHash(
+    {
+      id,
+      user_id:       entry.userId,
+      action:        entry.action,
+      resource_type: entry.resourceType ?? null,
+      resource_id:   entry.resourceId ?? null,
+      success,
+      metadata,
+      created_at,
+    },
+    prevHash,
+  );
+
+  await env.DB_AUDIT
+    .prepare(
+      `INSERT INTO audit_log
+         (id, user_id, action, resource_type, resource_id,
+          ip_address, user_agent, success, metadata,
+          created_at, prev_hash, row_hash)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(
+      id,
+      entry.userId,
+      entry.action,
+      entry.resourceType ?? null,
+      entry.resourceId ?? null,
+      ip,
+      userAgent,
+      success,
+      metadata,
+      created_at,
+      prevHash,
+      rowHash,
+    )
+    .run();
+}
+
 export async function writeAuditLog(
   req: NextRequest | null,
   entry: AuditEntry,
 ): Promise<void> {
   try {
     const { ip, userAgent } = extractRequestContext(req);
-    const env = await getEnvAsync();
-    await env.DB_AUDIT
-      .prepare(
-        `INSERT INTO audit_log
-           (id, user_id, action, resource_type, resource_id,
-            ip_address, user_agent, success, metadata)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        crypto.randomUUID(),
-        entry.userId,
-        entry.action,
-        entry.resourceType ?? null,
-        entry.resourceId ?? null,
-        ip,
-        userAgent,
-        entry.success === false ? 0 : 1,
-        JSON.stringify(entry.metadata ?? {}),
-      )
-      .run();
+    await insertAuditRow(entry, ip, userAgent);
   } catch {
     // Never let audit failure break primary operation.
   }
@@ -214,29 +324,61 @@ export async function auditAction(entry: AuditEntry): Promise<void> {
       h.get("x-forwarded-for")?.split(",")[0]?.trim() ??
       null;
     const userAgent = h.get("user-agent") ?? null;
-    const env = await getEnvAsync();
-    await env.DB_AUDIT
-      .prepare(
-        `INSERT INTO audit_log
-           (id, user_id, action, resource_type, resource_id,
-            ip_address, user_agent, success, metadata)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        crypto.randomUUID(),
-        entry.userId,
-        entry.action,
-        entry.resourceType ?? null,
-        entry.resourceId ?? null,
-        ip,
-        userAgent,
-        entry.success === false ? 0 : 1,
-        JSON.stringify(entry.metadata ?? {}),
-      )
-      .run();
+    await insertAuditRow(entry, ip, userAgent);
   } catch {
     // `next/headers` throws when called outside a request context (cron,
     // queue consumer, etc.). Fall through to the request-less writer.
     return writeAuditLog(null, entry);
   }
+}
+
+/**
+ * Verify the integrity of the entire (or a window of the) audit log. Returns
+ * a list of broken-chain row ids — empty list means the chain is intact.
+ *
+ * Usage: an admin script or a periodic SOC2 control-test job calls this and
+ * alerts on any non-empty result. Read-only — safe to run any time.
+ */
+export async function verifyAuditChain(limit = 10_000): Promise<{ ok: boolean; broken: string[] }> {
+  const env = await getEnvAsync() as unknown as AuditEnv & {
+    DB_AUDIT: { prepare: (sql: string) => { bind: (...p: unknown[]) => { all: <T>() => Promise<{ results?: T[] }> } } };
+  };
+  const { results = [] } = await env.DB_AUDIT
+    .prepare(
+      `SELECT id, user_id, action, resource_type, resource_id,
+              success, metadata, created_at, prev_hash, row_hash
+       FROM audit_log
+       WHERE row_hash IS NOT NULL
+       ORDER BY created_at ASC
+       LIMIT ?`,
+    )
+    .bind(limit)
+    .all<{
+      id: string; user_id: string | null; action: string;
+      resource_type: string | null; resource_id: string | null;
+      success: number; metadata: string; created_at: string;
+      prev_hash: string; row_hash: string;
+    }>();
+
+  const broken: string[] = [];
+  let expectedPrev = GENESIS_HASH;
+  for (const row of results) {
+    const recomputed = await computeRowHash(
+      {
+        id:            row.id,
+        user_id:       row.user_id,
+        action:        row.action,
+        resource_type: row.resource_type,
+        resource_id:   row.resource_id,
+        success:       row.success,
+        metadata:      row.metadata,
+        created_at:    row.created_at,
+      },
+      row.prev_hash,
+    );
+    if (recomputed !== row.row_hash) broken.push(row.id);
+    if (row.prev_hash !== expectedPrev) broken.push(row.id);
+    expectedPrev = row.row_hash;
+  }
+  return { ok: broken.length === 0, broken };
 }

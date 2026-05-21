@@ -59,11 +59,29 @@ export function subscriptionKindForPriceId(priceId: string | null | undefined): 
 /**
  * Wrap Stripe's webhook signature verification with consistent error handling.
  * Returns the parsed event or throws — the route handler catches and 400s.
+ *
+ * Rotation support: accepts STRIPE_WEBHOOK_SECRET (current) AND optionally
+ * STRIPE_WEBHOOK_SECRET_PREVIOUS during a rotation window. If either
+ * verifies the signature, we accept the event. Set the PREVIOUS variable
+ * when rotating, leave it unset once Stripe is using the new endpoint.
  */
 export function verifyStripeSignature(rawBody: string, signatureHeader: string | null): Stripe.Event {
-  const secret = process.env.STRIPE_WEBHOOK_SECRET;
-  if (!secret) throw new Error("STRIPE_WEBHOOK_SECRET is not configured");
+  const secrets = [
+    process.env.STRIPE_WEBHOOK_SECRET,
+    process.env.STRIPE_WEBHOOK_SECRET_PREVIOUS,
+  ].filter((s): s is string => typeof s === "string" && s.length > 0);
+
+  if (secrets.length === 0) throw new Error("STRIPE_WEBHOOK_SECRET is not configured");
   if (!signatureHeader) throw new Error("Missing stripe-signature header");
 
-  return getStripe().webhooks.constructEvent(rawBody, signatureHeader, secret);
+  const stripe = getStripe();
+  let lastErr: unknown;
+  for (const secret of secrets) {
+    try {
+      return stripe.webhooks.constructEvent(rawBody, signatureHeader, secret);
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr ?? new Error("Stripe webhook signature did not match any configured secret");
 }

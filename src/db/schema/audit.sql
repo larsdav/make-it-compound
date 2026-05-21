@@ -18,7 +18,10 @@ CREATE TABLE IF NOT EXISTS audit_log (
   ip_address     TEXT,
   user_agent     TEXT,
   success        INTEGER NOT NULL DEFAULT 1,
-  created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  -- Tamper-evident hash chain — see migration 0006 for design notes.
+  prev_hash      TEXT,
+  row_hash       TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_audit_log_user_created
   ON audit_log(user_id, created_at DESC) WHERE user_id IS NOT NULL;
@@ -26,6 +29,9 @@ CREATE INDEX IF NOT EXISTS idx_audit_log_action_created
   ON audit_log(action, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_log_created
   ON audit_log(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_log_row_hash
+  ON audit_log(row_hash)
+  WHERE row_hash IS NOT NULL;
 
 -- ── webhook_events ──────────────────────────────────────────────────────────
 -- Idempotency ledger for inbound webhooks. payload_hash = provider event id.

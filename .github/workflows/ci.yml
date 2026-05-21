@@ -69,6 +69,33 @@ jobs:
         # `npm run analyze` and avoids Turbopack instability on CI runners.
         run: npx next build --webpack
 
+  # ── SAST job ───────────────────────────────────────────────────────────────
+  # Static analysis via Semgrep — catches common security bugs in custom
+  # code that `npm audit` (deps only) can't see. Uses Semgrep's free
+  # registry rulesets: OWASP Top Ten + TypeScript + Next.js bundles.
+  # `continue-on-error: false` once we've triaged baseline findings; for
+  # now we let the job report findings without blocking merges so a fresh
+  # rule release doesn't gate a deploy.
+  sast:
+    name: SAST (Semgrep)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write   # to upload SARIF results to GitHub Code Scanning
+    container:
+      image: returntocorp/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - name: Semgrep scan
+        run: semgrep ci --sarif --output=semgrep.sarif --config p/owasp-top-ten --config p/typescript --config p/nextjs --config p/javascript
+        continue-on-error: true
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: semgrep.sarif
+
   # ── Deploy job ─────────────────────────────────────────────────────────────
   # Runs only on direct pushes to main (not PRs) after the `ci` job passes.
   # Needs CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID set as repository

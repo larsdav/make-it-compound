@@ -1,37 +1,86 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
 
 /**
- * AES-256-GCM field-level encryption for sensitive values stored in Supabase.
+ * AES-256-GCM field-level encryption for sensitive values stored in D1.
  *
- * Single env var: DATA_ENCRYPTION_KEY (a strong random passphrase, min 32 chars).
- * A fixed per-domain scrypt salt domain-separates coaching notes vs Plaid tokens
- * so that even if one key usage is compromised, others aren't affected.
+ * Key versioning + rotation:
  *
- * Ciphertext format (all hex, colon-delimited):
- *   enc:v1:<iv_hex>:<tag_hex>:<ciphertext_hex>
+ *   Env vars: DATA_ENCRYPTION_KEY        — current (writes use this)
+ *             DATA_ENCRYPTION_KEY_V1     — historical, optional
+ *             DATA_ENCRYPTION_KEY_V2     — historical, optional
+ *             ENCRYPTION_KEY_VERSION     — version number written by encrypt()
+ *                                          (defaults to "1" if unset)
  *
- * Plaintext passthrough: if DATA_ENCRYPTION_KEY is not set the value is stored
- * as-is and returned as-is. This lets the app run in dev/CI without key config.
- * In production the key MUST be set — add a startup assertion if needed.
+ *   Ciphertext format (all hex, colon-delimited):
+ *     enc:v<N>:<iv_hex>:<tag_hex>:<ciphertext_hex>
+ *
+ *   On READ: parse the version from the prefix, look up the matching key
+ *   (DATA_ENCRYPTION_KEY_V<N>; falls back to DATA_ENCRYPTION_KEY for v1
+ *   to stay back-compat with the previous single-key setup).
+ *
+ *   On WRITE: always use the CURRENT version. To rotate:
+ *     1. Set DATA_ENCRYPTION_KEY_V1 = (old DATA_ENCRYPTION_KEY value)
+ *     2. Generate new key → set DATA_ENCRYPTION_KEY = (new value) and
+ *        ENCRYPTION_KEY_VERSION = "2"
+ *     3. Optionally run a migration script that decrypts + re-encrypts
+ *        existing values; or simply let new writes use v2 while old
+ *        reads decrypt against V1 indefinitely.
+ *
+ * A fixed per-domain scrypt salt domain-separates coaching notes vs Plaid
+ * tokens so that even if one key usage is compromised, others aren't.
+ *
+ * Plaintext passthrough: if no key is configured at all, the value is
+ * stored as-is. Dev/CI safety hatch — production MUST set the key.
  */
 
 const ALGORITHM = "aes-256-gcm" as const;
-const PREFIX = "enc:v1:";
+const PREFIX_RE = /^enc:v(\d+):/;
 
 type Domain = "coaching_notes" | "plaid_access_token" | "plaid_cursor" | "account_mask";
 
-function deriveKey(domain: Domain): Buffer | null {
-  const raw = process.env.DATA_ENCRYPTION_KEY;
+function currentVersion(): number {
+  const raw = process.env.ENCRYPTION_KEY_VERSION;
+  if (!raw) return 1;
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) && n > 0 ? n : 1;
+}
+
+/**
+ * Look up the raw passphrase for a given key version.
+ *
+ *   v1 → DATA_ENCRYPTION_KEY_V1 OR DATA_ENCRYPTION_KEY (back-compat)
+ *   v2 → DATA_ENCRYPTION_KEY_V2 OR (if version === current) DATA_ENCRYPTION_KEY
+ *   …
+ */
+function lookupRawKey(version: number): string | null {
+  const versioned = process.env[`DATA_ENCRYPTION_KEY_V${version}`];
+  if (versioned) return versioned;
+  // The CURRENT version always falls back to the un-versioned env var.
+  if (version === currentVersion()) {
+    return process.env.DATA_ENCRYPTION_KEY ?? null;
+  }
+  // v1 also falls back to DATA_ENCRYPTION_KEY for back-compat with the
+  // pre-rotation setup, even if the current version is higher.
+  if (version === 1) {
+    return process.env.DATA_ENCRYPTION_KEY ?? null;
+  }
+  return null;
+}
+
+/** Derive a domain-specific 256-bit key for the given key version. */
+function deriveKey(domain: Domain, version: number): Buffer | null {
+  const raw = lookupRawKey(version);
   if (!raw) return null;
   // scrypt with a domain-specific salt — each domain gets a distinct derived key.
   // N=16384 is intentionally low: this is called per-field at request time, not
-  // for password hashing. The randomness comes from DATA_ENCRYPTION_KEY, not scrypt.
+  // for password hashing. The randomness comes from the env var, not scrypt.
   return scryptSync(raw, `make-it-compound:${domain}`, 32, { N: 16384 });
 }
 
 export function encrypt(plaintext: string, domain: Domain): string {
   if (!plaintext) return plaintext;
-  const key = deriveKey(domain);
+  const version = currentVersion();
+  const key = deriveKey(domain, version);
   if (!key) return plaintext; // no key configured — store plaintext
 
   const iv = randomBytes(12); // 96-bit IV for GCM
@@ -39,17 +88,20 @@ export function encrypt(plaintext: string, domain: Domain): string {
   const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag(); // 128-bit auth tag
 
-  return `${PREFIX}${iv.toString("hex")}:${tag.toString("hex")}:${encrypted.toString("hex")}`;
+  return `enc:v${version}:${iv.toString("hex")}:${tag.toString("hex")}:${encrypted.toString("hex")}`;
 }
 
 export function decrypt(stored: string, domain: Domain): string {
-  if (!stored || !stored.startsWith(PREFIX)) return stored; // plaintext — return as-is
+  if (!stored) return stored;
+  const versionMatch = stored.match(PREFIX_RE);
+  if (!versionMatch) return stored; // plaintext — return as-is
 
-  const key = deriveKey(domain);
-  if (!key) return stored; // key not configured — return raw
+  const version = parseInt(versionMatch[1]!, 10);
+  const key = deriveKey(domain, version);
+  if (!key) return stored; // key for this version not configured — return raw
 
   try {
-    // Format: enc:v1:<iv>:<tag>:<ct>  — split gives ["enc", "v1", iv, tag, ct]
+    // Format: enc:v<N>:<iv>:<tag>:<ct>  — split gives ["enc", "v<N>", iv, tag, ct]
     const parts = stored.split(":");
     const ivHex = parts[2];
     const tagHex = parts[3];
@@ -71,7 +123,7 @@ export function decrypt(stored: string, domain: Domain): string {
 }
 
 export function isEncrypted(value: string): boolean {
-  return value.startsWith(PREFIX);
+  return PREFIX_RE.test(value);
 }
 
 // ── Domain-specific convenience wrappers ─────────────────────────────────────

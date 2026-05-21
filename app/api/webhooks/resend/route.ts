@@ -83,14 +83,21 @@ function verifySvixSignature(rawBody: string, headers: Headers, secret: string):
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const secret = process.env.RESEND_WEBHOOK_SECRET;
+  // Rotation support: accept current + previous secret. Set
+  // RESEND_WEBHOOK_SECRET_PREVIOUS during the rotation window; leave it
+  // unset once the new endpoint is fully cut over.
+  const secrets = [
+    process.env.RESEND_WEBHOOK_SECRET,
+    process.env.RESEND_WEBHOOK_SECRET_PREVIOUS,
+  ].filter((s): s is string => typeof s === "string" && s.length > 0);
   // No secret configured = no webhook accepted. 404 instead of 503 so the
   // route can't be enumerated.
-  if (!secret) return new NextResponse(null, { status: 404 });
+  if (secrets.length === 0) return new NextResponse(null, { status: 404 });
 
   const rawBody = await req.text();
 
-  if (!verifySvixSignature(rawBody, req.headers, secret)) {
+  const signatureValid = secrets.some((s) => verifySvixSignature(rawBody, req.headers, s));
+  if (!signatureValid) {
     // Distinct status so legitimate misconfiguration shows up in our logs
     // without giving an attacker enumeration signal.
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });

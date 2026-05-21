@@ -81,7 +81,14 @@ describe("isEncrypted", () => {
   it("returns false for plaintext", () => {
     expect(isEncrypted(PLAINTEXT)).toBe(false);
     expect(isEncrypted("")).toBe(false);
-    expect(isEncrypted("enc:v2:something")).toBe(false);
+    // Bogus version field — not a valid prefix
+    expect(isEncrypted("enc:vX:not-a-version")).toBe(false);
+  });
+
+  it("recognizes any numeric version prefix (multi-version rotation support)", () => {
+    expect(isEncrypted("enc:v1:foo")).toBe(true);
+    expect(isEncrypted("enc:v2:foo")).toBe(true);
+    expect(isEncrypted("enc:v42:foo")).toBe(true);
   });
 });
 

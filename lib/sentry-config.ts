@@ -1,0 +1,107 @@
+/**
+ * Shared Sentry init options used by all three runtime entry points
+ * (sentry.server.config.ts, sentry.edge.config.ts, instrumentation-client.ts).
+ *
+ * Hardening over the Sentry wizard defaults:
+ *
+ *   • sendDefaultPii = false — financial app, never auto-send IP / cookies /
+ *     headers / bodies. PII leakage to a third party = SOC2 + GDPR violation.
+ *     We attach `user.id` explicitly in the few places we want it.
+ *
+ *   • tracesSampleRate = 0.1 — capture 10% of transactions, not 100%.
+ *     Sentry free tier is 10k transactions/mo; at the user's traffic level
+ *     100% would hit the cap in days. Errors are still captured at 100%.
+ *
+ *   • beforeSend — defense-in-depth scrubber. Strips any field whose key
+ *     matches /token|secret|password|cookie|encrypt|plaid|stripe_secret/
+ *     and hashes email addresses to domain-only.
+ *
+ *   • Empty DSN = no-op. Lets CI / dev run without sending events.
+ */
+
+import type { ErrorEvent, EventHint } from "@sentry/nextjs";
+
+const SENSITIVE_KEY = /(?:password|token|secret|api[_-]?key|cookie|authorization|encrypt|plaid|stripe_secret|stripe_key|webhook_secret)/i;
+
+function scrubValue(v: unknown): unknown {
+  if (typeof v === "string") {
+    // Email → domain-only ("a@b.com" → "***@b.com")
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) {
+      return `***@${v.split("@")[1]}`;
+    }
+    // Token / key shapes
+    if (/^(?:eyJ|sk_|pk_|whsec_|access-|public-|bearer )/i.test(v)) {
+      return "[REDACTED]";
+    }
+    return v;
+  }
+  if (Array.isArray(v)) return v.map(scrubValue);
+  if (v && typeof v === "object") return scrubObject(v as Record<string, unknown>);
+  return v;
+}
+
+function scrubObject(obj: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (SENSITIVE_KEY.test(k)) {
+      out[k] = "[REDACTED]";
+    } else {
+      out[k] = scrubValue(v);
+    }
+  }
+  return out;
+}
+
+export function beforeSend(event: ErrorEvent, _hint: EventHint): ErrorEvent | null {
+  // Drop request body entirely — never want transaction data, form posts,
+  // or auth payloads sent to a third-party error tracker.
+  if (event.request) {
+    event.request.data = undefined;
+    event.request.cookies = undefined;
+    if (event.request.headers) {
+      const cleanHeaders: Record<string, string> = {};
+      for (const [k, v] of Object.entries(event.request.headers)) {
+        if (!SENSITIVE_KEY.test(k)) cleanHeaders[k] = typeof v === "string" ? v : String(v);
+      }
+      event.request.headers = cleanHeaders;
+    }
+  }
+
+  // Strip user email if it slipped through (sendDefaultPii=false should
+  // prevent this, but defense in depth).
+  if (event.user) {
+    event.user.email = undefined;
+    event.user.ip_address = undefined;
+  }
+
+  // Recursively scrub `extra` and `contexts`.
+  if (event.extra)    event.extra    = scrubObject(event.extra);
+  if (event.contexts) event.contexts = scrubObject(event.contexts) as typeof event.contexts;
+
+  return event;
+}
+
+export const sharedSentryOptions = {
+  dsn: process.env.NEXT_PUBLIC_SENTRY_DSN ?? "",
+
+  // Errors are captured at 100% by default (sampling applies to traces).
+  // We disable tracing entirely: every traced request on Workers wraps in
+  // spans + ships a transaction event, which is real CPU + bandwidth cost.
+  // Cloudflare's built-in Workers dashboard already shows p99 timings;
+  // turn this back on when you need user-level APM.
+  tracesSampleRate: 0,
+
+  // Disable Sentry's log forwarding. We already capture every console.*
+  // call via Cloudflare Workers Logs at 100% sampling (see wrangler.jsonc
+  // observability block). Forwarding to Sentry too means one HTTPS POST
+  // per log line — brutal on Workers, and the data is redundant.
+  enableLogs: false,
+
+  // CRITICAL: never send PII for a financial app — see beforeSend below.
+  sendDefaultPii: false,
+  beforeSend,
+
+  // Don't send events in dev / CI — DSN absence already disables, but
+  // making the intent explicit avoids accidental events from local runs.
+  enabled: (process.env.NEXT_PUBLIC_SENTRY_DSN ?? "").length > 0,
+};
