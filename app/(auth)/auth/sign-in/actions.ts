@@ -118,3 +118,65 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
   if (error) return { error: "Something went wrong. Please try again." };
   return {};
 }
+
+/**
+ * Verify a 6-digit OTP code emailed to the user. Bypasses the PKCE
+ * magic-link flow entirely — no cookie verifier required, no
+ * email-scanner prefetch hazard, no cross-browser sensitivity.
+ *
+ * On success Supabase sets the session cookies via the same `setAll`
+ * callback used by other auth flows. The client then redirects to the
+ * normal post-login destination.
+ */
+const otpSchema = (() => {
+  // Inline to keep schemas/api.ts unaware of OTP — that module describes
+  // public DTOs; this is an internal action input.
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { z } = require("zod") as typeof import("zod");
+  return z.object({
+    email: z.string().email().max(254).transform((s) => s.toLowerCase()),
+    token: z.string().regex(/^\d{6}$/, "Code must be 6 digits"),
+  });
+})();
+
+export async function verifyOtpCode(input: { email: string; token: string }) {
+  const parsed = otpSchema.safeParse(input);
+  if (!parsed.success) return { error: "Invalid code format." };
+
+  const { email, token } = parsed.data;
+
+  // Same rate limits as the link-issuance path — bound to email to
+  // prevent brute-forcing the 6-digit code (1e6 combos but only seconds
+  // of try-time per token).
+  const headerStore = await headers();
+  const ip =
+    headerStore.get("cf-connecting-ip") ??
+    headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+    "unknown";
+
+  const ipLimit = rateLimit(`otp_verify:ip:${ip}`, 20, AUTH_RATE_LIMIT_WINDOW_MS);
+  if (!ipLimit.allowed) {
+    void detectFailedLoginBurst({ ip, userAgent: headerStore.get("user-agent") });
+    return { error: "Too many attempts. Please wait a few minutes." };
+  }
+  const emailLimit = rateLimit(`otp_verify:email:${email}`, 10, AUTH_RATE_LIMIT_WINDOW_MS);
+  if (!emailLimit.allowed) {
+    return { error: "Too many attempts. Please wait a few minutes." };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.verifyOtp({
+    email,
+    token,
+    type: "email",
+  });
+
+  if (error || !data.session) {
+    void detectFailedLoginBurst({ ip, userAgent: headerStore.get("user-agent") });
+    return { error: "Code is invalid or has expired. Request a new one." };
+  }
+
+  // Success — the Supabase SDK already set the session cookies on the
+  // response via setAll. Return ok; client navigates.
+  return { ok: true };
+}
