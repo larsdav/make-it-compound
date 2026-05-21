@@ -1,0 +1,138 @@
+/**
+ * GET /api/transactions
+ *
+ * Cursor-paginated transaction list, filtered by the authenticated user.
+ *
+ * Query params:
+ *   limit       max 100, default 50
+ *   cursor      "<date>|<id>" from previous page's `nextCursor`
+ *   from        YYYY-MM-DD (inclusive)
+ *   to          YYYY-MM-DD (inclusive)
+ *   account_id  UUID — filter to one connected account
+ *   category_id UUID — filter to one category (or "uncategorized" for NULL)
+ *   q           free-text — matches merchant / name (LIKE prefix)
+ *
+ * Response:
+ *   {
+ *     transactions: Transaction[],
+ *     nextCursor:   string | null,
+ *   }
+ *
+ * Mobile + web both call this; do NOT use Next.js cache/revalidate hooks
+ * here so the response shape is identical across clients.
+ */
+
+import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
+import { getApiUser } from "@/lib/auth/api-user";
+import { getEnvAsync } from "@/lib/cf-context";
+import { unauthorized, badRequest, serverError } from "@/lib/api-error";
+
+const querySchema = z.object({
+  limit:       z.coerce.number().int().min(1).max(100).default(50),
+  cursor:      z.string().optional(),
+  from:        z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  to:          z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  account_id:  z.string().uuid().optional(),
+  category_id: z.union([z.string().uuid(), z.literal("uncategorized")]).optional(),
+  q:           z.string().max(100).optional(),
+});
+
+interface TransactionRow {
+  id:           string;
+  date:         string;
+  merchant_name: string | null;
+  name:         string;
+  amount_cents: number;
+  category_id:  string | null;
+  account_id:   string;
+  notes:        string | null;
+  pending:      number;
+  created_at:   string;
+}
+
+export async function GET(req: NextRequest) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  const url = new URL(req.url);
+  const parsed = querySchema.safeParse(Object.fromEntries(url.searchParams));
+  if (!parsed.success) return badRequest("Invalid query", parsed.error.flatten());
+
+  const { limit, cursor, from, to, account_id, category_id, q } = parsed.data;
+
+  // Build WHERE clauses dynamically. user_id ALWAYS first (composite index
+  // is leading on it). All other filters are AND-combined.
+  const wheres: string[] = ["user_id = ?"];
+  const params: unknown[] = [user.id];
+
+  if (from) { wheres.push("date >= ?"); params.push(from); }
+  if (to)   { wheres.push("date <= ?"); params.push(to); }
+  if (account_id) { wheres.push("account_id = ?"); params.push(account_id); }
+  if (category_id === "uncategorized") {
+    wheres.push("category_id IS NULL");
+  } else if (category_id) {
+    wheres.push("category_id = ?"); params.push(category_id);
+  }
+  if (q) {
+    // Prefix match on merchant + name. FTS5 is the better long-term path
+    // (see app/transactions/search) but this works for the simple case.
+    wheres.push("(merchant_name LIKE ? OR name LIKE ?)");
+    params.push(`${q}%`, `${q}%`);
+  }
+
+  // Cursor pagination — keyset on (date desc, id desc). Encodes as
+  // "<iso_date>|<uuid>".
+  if (cursor) {
+    const [cDate, cId] = cursor.split("|");
+    if (!cDate || !cId) return badRequest("Invalid cursor");
+    wheres.push("(date < ? OR (date = ? AND id < ?))");
+    params.push(cDate, cDate, cId);
+  }
+
+  // limit + 1 to detect whether there's a next page without a separate count query
+  params.push(limit + 1);
+
+  const env = await getEnvAsync();
+  let rows: TransactionRow[];
+  try {
+    const res = await env.DB_LEDGER
+      .prepare(
+        `SELECT id, date, merchant_name, name, amount_cents, category_id,
+                account_id, notes, pending, created_at
+         FROM transactions
+         WHERE ${wheres.join(" AND ")}
+         ORDER BY date DESC, id DESC
+         LIMIT ?`,
+      )
+      .bind(...params)
+      .all<TransactionRow>();
+    rows = res.results ?? [];
+  } catch (err) {
+    console.error("[api/transactions] query failed:", err instanceof Error ? err.message : err);
+    return serverError();
+  }
+
+  let nextCursor: string | null = null;
+  if (rows.length > limit) {
+    rows = rows.slice(0, limit);
+    const last = rows[rows.length - 1]!;
+    nextCursor = `${last.date}|${last.id}`;
+  }
+
+  return NextResponse.json({
+    transactions: rows.map((r) => ({
+      id:           r.id,
+      date:         r.date,
+      merchantName: r.merchant_name,
+      name:         r.name,
+      amountCents:  r.amount_cents,
+      categoryId:   r.category_id,
+      accountId:    r.account_id,
+      notes:        r.notes,
+      pending:      r.pending === 1,
+      createdAt:    r.created_at,
+    })),
+    nextCursor,
+  });
+}

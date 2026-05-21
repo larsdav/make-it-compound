@@ -1,0 +1,147 @@
+/**
+ * /api/transactions/[id]
+ *
+ *   GET    — fetch a single transaction (user-scoped)
+ *   PATCH  — update category and/or note. Body: { categoryId?, notes? }
+ *
+ * The current web app uses Server Actions for these; this API mirror is
+ * for mobile and any other non-Next.js client. Both eventually hit the
+ * same D1 with the same WHERE-user_id contract.
+ */
+
+import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
+import { getApiUser } from "@/lib/auth/api-user";
+import { getEnvAsync } from "@/lib/cf-context";
+import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
+import { auditAction } from "@/lib/audit";
+
+const idSchema = z.string().uuid();
+
+const patchSchema = z.object({
+  categoryId: z.union([z.string().uuid(), z.null()]).optional(),
+  notes:      z.string().max(2000).optional(),
+});
+
+interface TransactionRow {
+  id:           string;
+  date:         string;
+  merchant_name: string | null;
+  name:         string;
+  amount_cents: number;
+  category_id:  string | null;
+  account_id:   string;
+  notes:        string | null;
+  pending:      number;
+  created_at:   string;
+}
+
+function serialize(r: TransactionRow) {
+  return {
+    id:           r.id,
+    date:         r.date,
+    merchantName: r.merchant_name,
+    name:         r.name,
+    amountCents:  r.amount_cents,
+    categoryId:   r.category_id,
+    accountId:    r.account_id,
+    notes:        r.notes,
+    pending:      r.pending === 1,
+    createdAt:    r.created_at,
+  };
+}
+
+export async function GET(
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  const { id } = await params;
+  if (!idSchema.safeParse(id).success) return badRequest("Invalid id");
+
+  const env = await getEnvAsync();
+  const row = await env.DB_LEDGER
+    .prepare(
+      `SELECT id, date, merchant_name, name, amount_cents, category_id,
+              account_id, notes, pending, created_at
+       FROM transactions
+       WHERE id = ? AND user_id = ? LIMIT 1`,
+    )
+    .bind(id, user.id)
+    .first<TransactionRow>();
+
+  if (!row) return notFound("Transaction not found");
+  return NextResponse.json(serialize(row));
+}
+
+export async function PATCH(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  const { id } = await params;
+  if (!idSchema.safeParse(id).success) return badRequest("Invalid id");
+
+  let body: unknown;
+  try { body = await req.json(); } catch { return badRequest("Invalid JSON"); }
+
+  const parsed = patchSchema.safeParse(body);
+  if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
+  const { categoryId, notes } = parsed.data;
+  if (categoryId === undefined && notes === undefined) {
+    return badRequest("At least one of categoryId, notes must be provided");
+  }
+
+  const env = await getEnvAsync();
+
+  // Build the partial UPDATE. user_id filter is enforced regardless of
+  // which columns the client wants to change.
+  const sets: string[] = [];
+  const args: unknown[] = [];
+  if (categoryId !== undefined) { sets.push("category_id = ?"); args.push(categoryId); }
+  if (notes !== undefined)      { sets.push("notes = ?");       args.push(notes); }
+  sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
+  args.push(id, user.id);
+
+  try {
+    const res = await env.DB_LEDGER
+      .prepare(`UPDATE transactions SET ${sets.join(", ")} WHERE id = ? AND user_id = ?`)
+      .bind(...args)
+      .run();
+
+    if ((res.meta?.changes ?? 0) === 0) {
+      // Either the row doesn't exist OR it belongs to another user — same
+      // 404 for both so we don't leak existence.
+      return notFound("Transaction not found");
+    }
+  } catch (err) {
+    console.error("[api/transactions/:id] update failed:", err instanceof Error ? err.message : err);
+    return serverError();
+  }
+
+  void auditAction({
+    userId:       user.id,
+    action:       "transaction.update",
+    resourceType: "transaction",
+    resourceId:   id,
+    success:      true,
+    metadata:     { fields: Object.keys(parsed.data) },
+  });
+
+  // Return the updated row so the client doesn't need a follow-up GET.
+  const fresh = await env.DB_LEDGER
+    .prepare(
+      `SELECT id, date, merchant_name, name, amount_cents, category_id,
+              account_id, notes, pending, created_at
+       FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`,
+    )
+    .bind(id, user.id)
+    .first<TransactionRow>();
+
+  if (!fresh) return notFound("Transaction not found");
+  return NextResponse.json(serialize(fresh));
+}

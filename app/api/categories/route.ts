@@ -1,0 +1,113 @@
+/**
+ * /api/categories
+ *
+ *   GET  — list the user's categories (active by default; pass
+ *          ?includeArchived=1 to include archived ones)
+ *   POST — create a new category
+ *
+ * Categories belong to a user; the seed set is created during
+ * onboarding. Per-category settings (tax line, kind, icon) live on the
+ * row itself, not in a separate config.
+ */
+
+import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
+import { getApiUser } from "@/lib/auth/api-user";
+import { getEnvAsync } from "@/lib/cf-context";
+import { unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { auditAction } from "@/lib/audit";
+import { invalidateCategoriesForUser } from "@/lib/categories-cache";
+
+interface CategoryRow {
+  id:           string;
+  name:         string;
+  icon:         string | null;
+  is_income:    number;
+  kind:         string;
+  tax_line:     string | null;
+  archived_at:  string | null;
+  created_at:   string;
+}
+
+function serialize(c: CategoryRow) {
+  return {
+    id:         c.id,
+    name:       c.name,
+    icon:       c.icon,
+    isIncome:   c.is_income === 1,
+    kind:       c.kind,
+    taxLine:    c.tax_line,
+    archivedAt: c.archived_at,
+    createdAt:  c.created_at,
+  };
+}
+
+export async function GET(req: NextRequest) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  const url = new URL(req.url);
+  const includeArchived = url.searchParams.get("includeArchived") === "1";
+
+  const env = await getEnvAsync();
+  const archivedFilter = includeArchived ? "" : " AND archived_at IS NULL";
+  try {
+    const res = await env.DB_CORE
+      .prepare(
+        `SELECT id, name, icon, is_income, kind, tax_line, archived_at, created_at
+         FROM categories WHERE user_id = ?${archivedFilter}
+         ORDER BY name`,
+      )
+      .bind(user.id)
+      .all<CategoryRow>();
+    return NextResponse.json({ categories: (res.results ?? []).map(serialize) });
+  } catch (err) {
+    console.error("[api/categories] GET failed:", err instanceof Error ? err.message : err);
+    return serverError();
+  }
+}
+
+const createSchema = z.object({
+  name:     z.string().min(1).max(80),
+  icon:     z.string().max(40).optional(),
+  isIncome: z.boolean().optional(),
+  kind:     z.enum(["expense", "income", "transfer", "interest"]).optional(),
+});
+
+export async function POST(req: NextRequest) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  let body: unknown;
+  try { body = await req.json(); } catch { return badRequest("Invalid JSON"); }
+
+  const parsed = createSchema.safeParse(body);
+  if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
+  const c = parsed.data;
+
+  const id = crypto.randomUUID();
+  const env = await getEnvAsync();
+  try {
+    await env.DB_CORE
+      .prepare(
+        `INSERT INTO categories (id, user_id, name, icon, is_income, kind)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        id, user.id, c.name, c.icon ?? null,
+        c.isIncome ? 1 : 0,
+        c.kind ?? (c.isIncome ? "income" : "expense"),
+      )
+      .run();
+  } catch (err) {
+    console.error("[api/categories] POST failed:", err instanceof Error ? err.message : err);
+    return serverError();
+  }
+
+  await invalidateCategoriesForUser(user.id, env);
+  void auditAction({
+    userId: user.id, action: "settings.update", resourceType: "category", resourceId: id, success: true,
+    metadata: { op: "create", name: c.name },
+  });
+  return NextResponse.json({ id }, { status: 201 });
+}

@@ -104,14 +104,13 @@ function getSecretKey(): Uint8Array | null {
 }
 
 /**
- * Verify the access token locally. Returns the user on success; null on
- * any failure (caller must fall back to supabase.auth.getUser()).
+ * Verify a raw JWT string. Used by both the cookie path (middleware) and
+ * the Bearer-header path (mobile / API clients). Returns the user on
+ * success; null on any failure.
  */
-export async function verifyAccessTokenFast(req: NextRequest): Promise<FastUser | null> {
+export async function verifyAccessTokenString(token: string): Promise<FastUser | null> {
   const key = getSecretKey();
   if (!key) return null;
-
-  const token = readAccessToken(req);
   if (!token) return null;
 
   try {
@@ -137,4 +136,14 @@ export async function verifyAccessTokenFast(req: NextRequest): Promise<FastUser 
   } catch {
     return null;
   }
+}
+
+/**
+ * Cookie-based verification (middleware path). Reads + reassembles the
+ * Supabase session cookie, extracts access_token, and verifies it.
+ */
+export async function verifyAccessTokenFast(req: NextRequest): Promise<FastUser | null> {
+  const token = readAccessToken(req);
+  if (!token) return null;
+  return verifyAccessTokenString(token);
 }

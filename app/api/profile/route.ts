@@ -1,0 +1,122 @@
+/**
+ * /api/profile
+ *
+ *   GET   — current user's profile (no avatar binary; uses avatar_r2_key)
+ *   PATCH — update name / household / income / notification prefs
+ *
+ * Email is intentionally read-only here — change requires Supabase Auth
+ * email-change flow (which sends a verification email). Avatar upload
+ * lives at /api/profile/avatar.
+ */
+
+import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
+import { getApiUser } from "@/lib/auth/api-user";
+import { getEnvAsync } from "@/lib/cf-context";
+import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
+import { auditAction } from "@/lib/audit";
+
+interface ProfileRow {
+  id:                       string;
+  full_name:                string | null;
+  role:                     string;
+  household_size:           number | null;
+  monthly_income_cents:     number | null;
+  avatar_r2_key:            string | null;
+  notification_prefs:       string;
+  onboarding_completed_at:  string | null;
+  coach_connection_code:    string | null;
+  created_at:               string;
+  updated_at:               string;
+}
+
+function safeParseJson(s: string): unknown {
+  try { return JSON.parse(s); } catch { return {}; }
+}
+
+export async function GET() {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  const env = await getEnvAsync();
+  const row = await env.DB_CORE
+    .prepare(
+      `SELECT id, full_name, role, household_size, monthly_income_cents,
+              avatar_r2_key, notification_prefs, onboarding_completed_at,
+              coach_connection_code, created_at, updated_at
+       FROM profiles WHERE id = ? LIMIT 1`,
+    )
+    .bind(user.id)
+    .first<ProfileRow>();
+
+  if (!row) return notFound("Profile not found");
+
+  return NextResponse.json({
+    id:                    row.id,
+    email:                 user.email,
+    fullName:              row.full_name,
+    role:                  row.role,
+    householdSize:         row.household_size,
+    monthlyIncomeCents:    row.monthly_income_cents,
+    avatarUrl:             row.avatar_r2_key ? `/api/r2/${row.avatar_r2_key}` : null,
+    notificationPrefs:     safeParseJson(row.notification_prefs),
+    onboardingCompletedAt: row.onboarding_completed_at,
+    coachConnectionCode:   row.coach_connection_code,
+    createdAt:             row.created_at,
+    updatedAt:             row.updated_at,
+  });
+}
+
+const patchSchema = z.object({
+  fullName:           z.string().max(100).nullable().optional(),
+  householdSize:      z.number().int().min(1).max(20).nullable().optional(),
+  monthlyIncomeCents: z.number().int().min(0).max(999_999_999_00).nullable().optional(),
+  notificationPrefs:  z.record(z.string(), z.boolean()).optional(),
+});
+
+const COLUMN_BY_KEY: Record<keyof z.infer<typeof patchSchema>, string> = {
+  fullName:           "full_name",
+  householdSize:      "household_size",
+  monthlyIncomeCents: "monthly_income_cents",
+  notificationPrefs:  "notification_prefs",
+};
+
+export async function PATCH(req: NextRequest) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  let body: unknown;
+  try { body = await req.json(); } catch { return badRequest("Invalid JSON"); }
+
+  const parsed = patchSchema.safeParse(body);
+  if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
+
+  const entries = Object.entries(parsed.data).filter(([, v]) => v !== undefined);
+  if (entries.length === 0) return badRequest("At least one field is required");
+
+  const sets: string[] = [];
+  const args: unknown[] = [];
+  for (const [k, v] of entries) {
+    sets.push(`${COLUMN_BY_KEY[k as keyof typeof COLUMN_BY_KEY]} = ?`);
+    args.push(k === "notificationPrefs" ? JSON.stringify(v) : v ?? null);
+  }
+  sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
+  args.push(user.id);
+
+  const env = await getEnvAsync();
+  try {
+    await env.DB_CORE
+      .prepare(`UPDATE profiles SET ${sets.join(", ")} WHERE id = ?`)
+      .bind(...args)
+      .run();
+  } catch (err) {
+    console.error("[api/profile] PATCH failed:", err instanceof Error ? err.message : err);
+    return serverError();
+  }
+
+  void auditAction({
+    userId: user.id, action: "profile.update", resourceType: "profile", resourceId: user.id, success: true,
+    metadata: { fields: entries.map(([k]) => k) },
+  });
+  return NextResponse.json({ ok: true });
+}
