@@ -148,20 +148,24 @@ jobs:
         if: github.event_name == 'push'
         run: |
           test -d .open-next || (echo "::error::.open-next not produced by build" && exit 1)
-          test -d .next      || (echo "::error::.next not produced by build" && exit 1)
-          ls -la .open-next .next | head -20
+          test -f .open-next/worker.js || (echo "::error::.open-next/worker.js missing" && exit 1)
+          echo ".open-next size:"
+          du -sh .open-next
 
       - name: Upload deploy artifact
         if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: open-next-bundle-${{ github.sha }}
-          path: |
-            .open-next
-            .next
+          # ONLY .open-next — wrangler reads worker.js + assets/ from here.
+          # .next is intermediate output and not needed at deploy time;
+          # uploading it adds 100+ MB of webpack cache for no benefit.
+          path: .open-next
           retention-days: 1
           if-no-files-found: error
-          include-hidden-files: true
+          # Default compression is 6; cap at 9 for max size reduction since
+          # this artifact contains a lot of JS that compresses well.
+          compression-level: 9
 
   # ── SAST (Semgrep) — independent of setup ────────────────────────────────
   sast:
@@ -193,9 +197,12 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    environment:
-      name: dev
-      url: https://dev.makeitcompound.com
+    # To enable deploy history + reviewer gating later:
+    #   1. Repo Settings → Environments → New environment → "dev"
+    #   2. Uncomment the `environment:` block below
+    # environment:
+    #   name: dev
+    #   url: https://dev.makeitcompound.com
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -233,9 +240,13 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    environment:
-      name: production
-      url: https://makeitcompound.com
+    # To enable deploy history + reviewer gating later:
+    #   1. Repo Settings → Environments → New environment → "production"
+    #   2. (Optional) Add Required Reviewers to require approval for prod
+    #   3. Uncomment the `environment:` block below
+    # environment:
+    #   name: production
+    #   url: https://makeitcompound.com
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
