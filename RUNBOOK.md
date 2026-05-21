@@ -560,3 +560,31 @@ SELECT * FROM public.audit_log
 | `maintain_monthly_partitions()` | `pg_cron` | daily 03:15 UTC |
 | `nightly-retention` edge function | Supabase scheduled invocation | daily 03:30 UTC |
 | `daily-cost-monitor` edge function | Supabase scheduled invocation | daily 13:00 UTC |
+
+
+
+Phase 1 complete — all dev infrastructure provisioned
+Save this somewhere — I'll need it for Phase 2:
+
+D1 databases
+Binding	Name	ID
+DB_CORE	compound-core-dev	a4581e9e-0149-40ff-bab2-794771305d8a
+DB_LEDGER	compound-ledger-dev	89dbeb91-1c0b-4d42-b53e-50e7552ed692
+DB_AUDIT	compound-audit-dev	e70fa777-cf28-4c4f-bc5f-90cc3b0aef52
+DB_SESSIONS	compound-sessions-dev	e146474d-b28d-477a-957a-dbcf1ad85d73
+All schemas applied, all migrations 0001–0006 either applied or no-op (schema already includes them).
+
+KV namespace
+Binding	ID
+KV_CACHE	c4b8e69dd642498ea9df7d02830e6422
+R2 bucket
+Binding	Bucket
+R2	compound-files-dev
+Queues
+Binding	Queue	ID
+PLAID_QUEUE	compound-plaid-queue-dev	0e5e1f1adeff4fbeb8f5cd4a8b2760bc
+STRIPE_QUEUE	compound-stripe-queue-dev	4d26aa3d07a7493fb8eb81ca579899db
+EMAIL_QUEUE	compound-email-queue-dev	175ec940b2bf4f2284cbc9d9e4c4691f
+Vectorize
+Binding	Index
+VECTORIZE	compound-embeddings-dev
