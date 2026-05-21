@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 # Cancel in-flight runs for the same PR / branch when a new commit arrives —
@@ -29,14 +29,10 @@ env:
   NEXT_PUBLIC_SANITY_DATASET:     "production"
   NEXT_PUBLIC_SANITY_API_VERSION: "2026-05-12"
   NEXT_TELEMETRY_DISABLED:        "1"
-  # Bump Node heap so `next build --webpack` doesn't OOM on the Sanity +
-  # Next + React graph. GitHub runners have 7 GB RAM.
   NODE_OPTIONS:                   "--max-old-space-size=6144"
 
 jobs:
-  # ── Setup: cache node_modules ────────────────────────────────────────────
-  # Single install run, then every downstream job restores from cache.
-  # node_modules cache hits are 5-10s vs ~60s for `npm ci` cold.
+  # ── Setup: install + cache node_modules ──────────────────────────────────
   setup:
     name: setup (install + cache)
     runs-on: ubuntu-latest
@@ -53,13 +49,9 @@ jobs:
           path: node_modules
           key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - if: steps.cache.outputs.cache-hit != 'true'
-        # `--prefer-offline` lets npm reuse the local cache from setup-node.
-        # `--no-audit --no-fund` strip output noise + skip a network call.
         run: npm ci --prefer-offline --no-audit --no-fund
 
-  # ── Static gates (parallel) ──────────────────────────────────────────────
-  # These four run concurrently after setup. Wall-clock = max of any one,
-  # not the sum.
+  # ── Static gates — run in parallel after setup ───────────────────────────
 
   typecheck:
     needs: setup
@@ -101,8 +93,6 @@ jobs:
         with:
           path: node_modules
           key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-      # --maxWorkers=2 — Jest defaults to 1 in CI. Two cores on a free
-      # runner cuts a 30s suite to ~15s.
       - run: npm test -- --ci --maxWorkers=2 --coverage=false
 
   audit:
@@ -117,13 +107,11 @@ jobs:
         with:
           path: node_modules
           key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-      # Block merges on high/critical CVEs in prod deps. `--omit=dev` skips
-      # devDependencies so a Jest/eslint transitive doesn't gate a release.
       - run: npm audit --omit=dev --audit-level=high
 
-  # ── Build + bundle (also gated on setup, runs in parallel with static
-  # gates so it doesn't wait for them). Caches `.next/cache` between runs
-  # so webpack only re-bundles what changed.
+  # ── Build + bundle ───────────────────────────────────────────────────────
+  # On push (any branch): full OpenNext bundle → artifact for the deploy job.
+  # On PRs: just `next build --webpack` to validate, no artifact needed.
   build:
     needs: setup
     runs-on: ubuntu-latest
@@ -137,8 +125,6 @@ jobs:
           path: node_modules
           key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
-      # Next.js webpack cache — biggest single build-time saver. Keyed on
-      # lockfile + source so a dep bump or refactor invalidates correctly.
       - name: Cache .next/cache
         uses: actions/cache@v4
         with:
@@ -148,30 +134,36 @@ jobs:
             next-cache-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
             next-cache-${{ runner.os }}-
 
-      - name: Build (Next.js + OpenNext)
-        # On push-to-main we'll deploy from the artifact below, so we build
-        # the full OpenNext bundle. On PRs we still want to catch
-        # build-time errors but don't need OpenNext — `next build` alone is
-        # ~60s faster.
+      # Two distinct steps so the artifact upload below can rely on
+      # .open-next existing whenever the push path runs.
+      - name: Build (PR — next build only)
+        if: github.event_name == 'pull_request'
+        run: npx next build --webpack
+
+      - name: Build (push — full OpenNext bundle)
+        if: github.event_name == 'push'
+        run: npx opennextjs-cloudflare build
+
+      - name: Verify artifact paths exist
+        if: github.event_name == 'push'
         run: |
-          if [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
-            npx opennextjs-cloudflare build
-          else
-            npx next build --webpack
-          fi
+          test -d .open-next || (echo "::error::.open-next not produced by build" && exit 1)
+          test -d .next      || (echo "::error::.next not produced by build" && exit 1)
+          ls -la .open-next .next | head -20
 
       - name: Upload deploy artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
-          name: open-next-bundle
+          name: open-next-bundle-${{ github.sha }}
           path: |
             .open-next
             .next
           retention-days: 1
           if-no-files-found: error
+          include-hidden-files: true
 
-  # ── SAST (Semgrep) — independent, no setup dep ───────────────────────────
+  # ── SAST (Semgrep) — independent of setup ────────────────────────────────
   sast:
     name: SAST (Semgrep)
     runs-on: ubuntu-latest
@@ -184,24 +176,26 @@ jobs:
       image: returntocorp/semgrep
     steps:
       - uses: actions/checkout@v4
-      - name: Semgrep scan
-        run: semgrep ci --text --sarif --output=semgrep.sarif --config p/owasp-top-ten --config p/typescript --config p/nextjs --config p/javascript
+      - run: semgrep ci --text --sarif --output=semgrep.sarif --config p/owasp-top-ten --config p/typescript --config p/nextjs --config p/javascript
         continue-on-error: true
-      - name: Upload SARIF (best-effort)
-        if: always()
+      - if: always()
         continue-on-error: true
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: semgrep.sarif
 
-  # ── Deploy — runs ONLY on push to main, after every check passes.
-  # Downloads the pre-built artifact from the build job so we don't rebuild.
-  deploy:
-    name: deploy → makeitcompound.com
+  # ── Deploy to DEV — runs on push to `dev` branch ─────────────────────────
+  # Currently automatic. Switch to `workflow_dispatch`-only once you want
+  # manual gating.
+  deploy-dev:
+    name: deploy → dev.makeitcompound.com
     needs: [typecheck, lint, test, audit, build]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    environment:
+      name: dev
+      url: https://dev.makeitcompound.com
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -214,15 +208,55 @@ jobs:
       - name: Download deploy artifact
         uses: actions/download-artifact@v4
         with:
-          name: open-next-bundle
+          name: open-next-bundle-${{ github.sha }}
 
-      - name: Deploy main worker
+      - name: Deploy main worker (dev)
+        env:
+          CLOUDFLARE_API_TOKEN:  ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy --config wrangler.dev.jsonc --keep-vars
+
+      - name: Deploy consumer worker (dev)
+        env:
+          CLOUDFLARE_API_TOKEN:  ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy --config wrangler.consumer.dev.jsonc
+
+  # ── Deploy to PROD — runs on push to `main` branch ───────────────────────
+  # AUTOMATIC for now. To switch to manual-only later:
+  #   1. Change the `if:` to `github.event_name == 'workflow_dispatch'`
+  #   2. (Optional) require a GitHub Environment "production" with a
+  #      required-reviewer approval rule in repo settings
+  deploy-prod:
+    name: deploy → makeitcompound.com
+    needs: [typecheck, lint, test, audit, build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: production
+      url: https://makeitcompound.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Download deploy artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: open-next-bundle-${{ github.sha }}
+
+      - name: Deploy main worker (prod)
         env:
           CLOUDFLARE_API_TOKEN:  ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler deploy --keep-vars
 
-      - name: Deploy consumer worker
+      - name: Deploy consumer worker (prod)
         env:
           CLOUDFLARE_API_TOKEN:  ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
