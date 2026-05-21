@@ -262,7 +262,7 @@ export async function middleware(request: NextRequest) {
     // We catch it and let the request continue with null profile/sub so
     // route handlers can render — they'll do their own auth/data checks.
     let profile:      { role: string | null; onboarding_completed_at: string | null; deletion_scheduled_at: string | null } | null = null;
-    let subscription: { status: "trialing" | "active" | "past_due" | "cancelled" | "paused" } | null = null;
+    let subscription: { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null } | null = null;
     try {
       const { getCloudflareContext } = await import("@opennextjs/cloudflare");
       const ctx = await getCloudflareContext({ async: true });
@@ -281,9 +281,9 @@ export async function middleware(request: NextRequest) {
             deletion_scheduled_at: string | null;
           }>(),
         env.DB_CORE
-          .prepare("SELECT status FROM subscriptions WHERE user_id = ? LIMIT 1")
+          .prepare("SELECT status, trial_ends_at FROM subscriptions WHERE user_id = ? LIMIT 1")
           .bind(user.id)
-          .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused" }>(),
+          .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }>(),
       ]);
     } catch (err) {
       // Dev-only race: OpenNext bindings not ready yet. In production this

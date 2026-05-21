@@ -110,6 +110,26 @@ async function sendStage(env: TrialEmailEnv, stage: Stage): Promise<number> {
         )
         .run();
 
+      // On day-14, flip status to `cancelled` so admin metrics + UI reflect
+      // the lapse. The gate's date check (`trial_ends_at < now`) is the
+      // authoritative cut-off so a missed cron run doesn't leave access
+      // open — this just keeps the row consistent with reality. Only
+      // touches subs that haven't been upgraded to a paid Stripe plan.
+      if (stage === "day_14") {
+        await env.DB_CORE
+          .prepare(
+            `UPDATE subscriptions
+             SET status       = 'cancelled',
+                 cancelled_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                 updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE user_id = ?
+               AND status = 'trialing'
+               AND stripe_subscription_id IS NULL`,
+          )
+          .bind(c.user_id)
+          .run();
+      }
+
       sent++;
     } catch (err) {
       console.error(`[trial-emails:${stage}] user=${c.user_id} failed:`, err instanceof Error ? err.message : err);

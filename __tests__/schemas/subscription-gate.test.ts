@@ -56,6 +56,30 @@ describe("gateForApp", () => {
       expect(r.reason).toBe("no_subscription");
     }
   });
+
+  it("blocks trialing users whose trial has lapsed (D1-only trial)", () => {
+    const now = new Date("2026-06-01T00:00:00Z");
+    const r = gateForApp(
+      { status: "trialing", trial_ends_at: "2026-05-15T00:00:00Z" },
+      now,
+    );
+    expect(r.allow).toBe(false);
+    if (!r.allow) {
+      expect(r.redirectTo).toBe("/pricing");
+      expect(r.reason).toBe("trial_expired");
+    }
+  });
+
+  it("allows trialing users whose trial is still in the future", () => {
+    const now = new Date("2026-06-01T00:00:00Z");
+    expect(
+      gateForApp({ status: "trialing", trial_ends_at: "2026-06-10T00:00:00Z" }, now),
+    ).toEqual({ allow: true });
+  });
+
+  it("allows trialing users with no trial_ends_at (treat as open)", () => {
+    expect(gateForApp({ status: "trialing", trial_ends_at: null })).toEqual({ allow: true });
+  });
 });
 
 describe("isPathAlwaysAllowed", () => {

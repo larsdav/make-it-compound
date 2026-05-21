@@ -77,12 +77,30 @@ export type GateDecision =
  *                        user's fault — same redirect is fine)
  */
 export function gateForApp(
-  subscription: { status: z.infer<typeof subscriptionStatusSchema> } | null,
+  subscription: {
+    status:         z.infer<typeof subscriptionStatusSchema>;
+    trial_ends_at?: string | null;
+  } | null,
+  now: Date = new Date(),
 ): GateDecision {
   if (!subscription) {
     return { allow: false, redirectTo: "/pricing", reason: "no_subscription" };
   }
-  if (canAccessApp(subscription.status)) return { allow: true };
+  if (canAccessApp(subscription.status)) {
+    // Bootstrapped trials live entirely in D1 (no Stripe subscription = no
+    // webhook to flip status when the date passes). Enforce expiry here so
+    // a non-upgrading user can't stay in `trialing` indefinitely. The daily
+    // trial-emails cron also flips the row to `cancelled` for consistency,
+    // but the gate check is the authoritative cut-off.
+    if (
+      subscription.status === "trialing"
+      && subscription.trial_ends_at
+      && new Date(subscription.trial_ends_at).getTime() < now.getTime()
+    ) {
+      return { allow: false, redirectTo: "/pricing", reason: "trial_expired" };
+    }
+    return { allow: true };
+  }
   if (subscription.status === "past_due") {
     return { allow: false, redirectTo: "/app/settings/billing", reason: "past_due" };
   }

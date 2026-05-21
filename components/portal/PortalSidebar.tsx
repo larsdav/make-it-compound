@@ -219,7 +219,7 @@ export default function PortalSidebar({
           // new primary entry forces a deliberate label decision.
           const shortLabel = ({
             "/app":              "Home",
-            "/app/transactions": "Txns",
+            "/app/transactions": "Spend",
             "/app/budget":       "Budget",
             "/app/goals":        "Goals",
           } as Record<string, string>)[href] ?? label;
