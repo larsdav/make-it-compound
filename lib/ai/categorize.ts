@@ -65,10 +65,24 @@ ${lines}`;
 }
 
 interface ModelResponse {
-  response?: string;
+  // Workers AI returns this as a string normally, but the runtime may
+  // pre-parse it into an array/object when the model output is clearly
+  // JSON. Both shapes must be handled.
+  response?: string | unknown[] | Record<string, unknown>;
 }
 
-function tryExtractJsonArray(raw: string): unknown[] | null {
+function tryExtractJsonArray(raw: unknown): unknown[] | null {
+  // 0) Already a parsed array from Workers AI — return as-is.
+  if (Array.isArray(raw)) return raw;
+  // 0a) Parsed object with a `results`/`output`/`response` field.
+  if (raw && typeof raw === "object") {
+    for (const key of ["results", "output", "response", "data"] as const) {
+      const v = (raw as Record<string, unknown>)[key];
+      if (Array.isArray(v)) return v;
+    }
+    return null;
+  }
+  if (typeof raw !== "string") return null;
   // 1) Naive — the whole response is a JSON array.
   const trimmed = raw.trim();
   if (trimmed.startsWith("[")) {
@@ -117,15 +131,15 @@ export async function categorizePlaidTransactions(
   const batches = chunk(transactions, BATCH_SIZE);
 
   for (const batch of batches) {
-    let rawText = "";
+    let rawResponse: ModelResponse["response"] = "";
     try {
       const out = (await env.AI.run(MODEL, {
         messages:   [{ role: "user", content: buildPrompt(batch, validCategories) }],
         max_tokens: 600,
       })) as ModelResponse;
-      rawText = out.response ?? "";
+      rawResponse = out.response ?? "";
 
-      const parsed = tryExtractJsonArray(rawText);
+      const parsed = tryExtractJsonArray(rawResponse);
       if (!parsed) throw new Error("no parseable JSON in response");
 
       for (const item of parsed) {
@@ -152,7 +166,9 @@ export async function categorizePlaidTransactions(
         size: batch.length,
         sample: batch[0]?.merchant_name,
         err: err instanceof Error ? err.message : String(err),
-        raw: rawText.slice(0, 200),
+        raw: typeof rawResponse === "string"
+          ? rawResponse.slice(0, 200)
+          : JSON.stringify(rawResponse).slice(0, 200),
       });
     }
 

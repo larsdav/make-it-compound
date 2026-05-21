@@ -11,6 +11,9 @@
 > - **Pre-GA action items:** generate `public/og-image.png` (1200×630), `apple-icon.png`, `icon.svg`; add `npm audit --audit-level=high` job to CI; verify all 13 Resend template IDs.
 
 > **Changes since audit (2026-05-21):**
+> - **Resend webhook + email_events retention.** Webhook at `/api/webhooks/resend` (Svix-verified) records every email lifecycle event into `email_events`. On `email.sent` it also bumps `email_send_counters` — and the local `trackEmailSend()` in `lib/email.ts` now skips itself when `RESEND_WEBHOOK_SECRET` is set, so the webhook is the single source of truth for usage counting. Bounces + complaints fire admin in-app notifications. Daily cron archives `email_events` to R2 (bounces/complaints at 1 year, everything else 90 days).
+> - **Three previously-defined emails are now actually wired.** `sendBankConnectionSuccessEmail` fires at the end of `/api/plaid/exchange` after a successful Plaid Link. `sendUnusualActivityEmail` fires from `lib/anomaly-spending.ts` (one summary email per detection run, regardless of how many categories spiked). `createResendClient()` now also reads from the Cloudflare context env so secrets land correctly on the Workers runtime (was failing with "Missing RESEND_API_KEY env var" in production).
+> - **Stripe SDK uses fetch HTTP client.** `lib/stripe.ts` now constructs Stripe with `httpClient: Stripe.createFetchHttpClient()` — required because the SDK's default Node HTTP client doesn't work in the Cloudflare Workers runtime that OpenNext deploys to. Symptom before the fix: "Subscribe monthly" button did nothing because the checkout session call hung silently.
 > - **Profile pictures.** Avatar upload at `/app/settings`. Server-side resize via the `IMAGES` binding (256×256 WebP, quality 80), stored in R2 under `avatars/<userId>-<ts>.webp`. Public read at `/api/r2/<key>` with prefix allow-list + `immutable` cache header. Sidebar + settings render through the shared `<UserAvatar>` (`components/app/UserAvatar.tsx`). Migration `0004_profile_avatar.sql` adds `profiles.avatar_r2_key`.
 > - **Proactive cost-threshold alerts** (`src/workers/cron/cost-alerts.ts`, runs inside daily cron). Checks Plaid items count (500/1000/2000 tripwires), Resend usage > 80% of plan, users with > 5 active Plaid items, newly-detected orphaned Plaid items, and D1 size (8 GB warn / 9.5 GB shard). Dedup via `cost_alert_history` (one fire per (metric, threshold, period_month)). Sends to `ADMIN_ALERT_EMAIL` via Resend.
 > - **Reconciliation cron** at `*/30 * * * *`. Consumer worker calls the main worker's `/api/jobs/reconcile` via `MAIN_APP` service binding. Self-heals three failure modes the webhook path can miss: stale Plaid items (>6 h since last sync), jobs stuck in `processing` (>15 min), webhook_events stuck in `received`/`processing` (>30 min). See `lib/queue/reconciliation.ts`.
@@ -498,6 +501,7 @@ truncates the hot window.
 | `transactions` (in `compound-ledger`) | last 24 months | R2 NDJSON at `archives/transactions/<userId>/<YYYY-MM>.ndjson` + permanent `transaction_monthly_summary` aggregates in D1 |
 | `audit_log` (in `compound-audit`) | last 90 days | R2 NDJSON at `archives/audit/<YYYY>/<MM>/audit-*.ndjson` |
 | `webhook_events` (in `compound-audit`) | `processed`: 90 days, then R2-archived + deleted; `failed`/`dead_letter`/`received`: kept indefinitely, flagged for review at 90 days | R2 NDJSON at `archives/webhooks/<YYYY>/<MM>/webhooks-*.ndjson` |
+| `email_events` (in `compound-audit`) | bounces + complaints: 1 year; all other event types: 90 days | R2 NDJSON at `archives/email-events/<YYYY>/<MM>/*.ndjson` |
 
 ### Index conventions
 
@@ -521,6 +525,8 @@ pass that monitors D1 sizes and runs cost-alert checks:
 | Archive + delete | `transactions` (raw rows in `compound-ledger`) | R2 NDJSON + `transaction_monthly_summary` upsert | older than 24 months |
 | Archive + delete | `webhook_events` (status=processed) | R2 NDJSON | older than 90 days |
 | Flag for review | `webhook_events` (status in failed/dead_letter/received) | sets `flagged_for_review_at` | older than 90 days — NEVER deleted |
+| Archive + delete | `email_events` (bounces + complaints) | R2 NDJSON | older than 1 year (sender reputation evidence) |
+| Archive + delete | `email_events` (sent/delivered/opened/clicked/failed) | R2 NDJSON | older than 90 days |
 
 R2 objects are not auto-deleted by the app. If 7-year compliance retention
 is required, configure an R2 bucket lifecycle policy in the Cloudflare
@@ -800,6 +806,11 @@ HEALTH_CHECK_SECRET=                # Random 32+ char token — uptime monitor a
 JOBS_TRIGGER_SECRET=                # Bearer token for /api/jobs/reconcile + /api/jobs/process. Set as a wrangler secret on BOTH the main worker and the consumer worker (consumer uses it to call the main worker's reconcile route via MAIN_APP service binding). `openssl rand -hex 32`.
 MAINTENANCE_BYPASS_TOKEN=           # Token to bypass maintenance mode via ?mic-bypass=<token>. Sets a 24h HttpOnly cookie. `openssl rand -hex 32`.
 ADMIN_EMAIL=                        # Email of the single platform admin. /admin/* is gated by this AND role='admin'.
+
+# Resend
+RESEND_API_KEY=                     # Resend API key. Must be set on BOTH workers — the main worker sends transactional emails inline (welcome, billing, Plaid), the consumer worker sends from the email queue.
+RESEND_FROM_EMAIL=                  # Optional override for the from-address. Defaults to "noreply@makeitcompound.com".
+RESEND_WEBHOOK_SECRET=              # Svix signing secret (whsec_...) for /api/webhooks/resend. When set, the webhook becomes the source of truth for `email_send_counters` and the inline trackEmailSend() defers to it.
 
 # Marketing
 NEXT_PUBLIC_CALENDLY_URL=
