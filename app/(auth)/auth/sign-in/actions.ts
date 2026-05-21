@@ -133,9 +133,12 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
  */
 // Inline schema — keeps schemas/api.ts focused on public DTOs while this
 // internal action validates its own input.
+// Supabase OTP length is project-configurable (current default for new
+// projects is 8, older projects defaulted to 6). Accept 6–10 digits so a
+// dashboard setting change doesn't break our verify path.
 const otpSchema = z.object({
   email: z.string().email().max(254).transform((s) => s.toLowerCase()),
-  token: z.string().regex(/^\d{6}$/, "Code must be 6 digits"),
+  token: z.string().regex(/^\d{6,10}$/, "Enter the numeric code from your email"),
 });
 
 export async function verifyOtpCode(input: { email: string; token: string }) {
