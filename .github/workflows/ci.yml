@@ -35,6 +35,9 @@ jobs:
       NEXT_PUBLIC_SANITY_DATASET:    "production"
       NEXT_PUBLIC_SANITY_API_VERSION: "2026-05-12"
       NEXT_TELEMETRY_DISABLED:       "1"
+      # Bump Node heap so `next build --webpack` doesn't OOM on the
+      # Sanity + Next + React graph. GitHub runners have 7 GB RAM.
+      NODE_OPTIONS:                  "--max-old-space-size=6144"
 
     steps:
       - name: Checkout
@@ -81,8 +84,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: read
-      security-events: write   # to upload SARIF results to GitHub Code Scanning
+      contents:        read
+      security-events: write   # required to upload SARIF to GitHub Code Scanning
+      actions:         read    # silences telemetry warning from upload-sarif
     container:
       image: returntocorp/semgrep
     steps:
@@ -92,7 +96,7 @@ jobs:
         continue-on-error: true
       - name: Upload SARIF
         if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: semgrep.sarif
 
@@ -124,6 +128,10 @@ jobs:
       NEXT_PUBLIC_SANITY_DATASET:    "production"
       NEXT_PUBLIC_SANITY_API_VERSION: "2026-05-12"
       NEXT_TELEMETRY_DISABLED:       "1"
+      # Node's default heap (~1.7 GB) is too small for OpenNext's bundle
+      # step. GitHub Actions runners have 7 GB RAM — give Node 6 GB so the
+      # build doesn't OOM on the Next + Sanity dependency graph.
+      NODE_OPTIONS:                  "--max-old-space-size=6144"
 
     steps:
       - uses: actions/checkout@v4
