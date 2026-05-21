@@ -588,3 +588,134 @@ EMAIL_QUEUE	compound-email-queue-dev	175ec940b2bf4f2284cbc9d9e4c4691f
 Vectorize
 Binding	Index
 VECTORIZE	compound-embeddings-dev
+
+
+🔴 BLOCKERS — can't go live without these
+Stripe in live mode
+You're on sk_test_…. Switching to live requires:
+
+Stripe account fully activated (business info, bank account, identity verification — can take a few days)
+Create 5 LIVE prices in Stripe Dashboard (monthly, annual, coach starter/growth/pro). Same trial config (14 days on consumer prices).
+Create a live webhook endpoint at https://makeitcompound.com/api/webhooks/stripe subscribed to the same 6 events. Note the new whsec_….
+Rotate the 7 Stripe secrets on both workers: STRIPE_SECRET_KEY (sk_live_…), STRIPE_WEBHOOK_SECRET, 5 price IDs. Test mode keys keep working for dev.
+Plaid in production mode
+You're on sandbox. Switching requires:
+
+Plaid production approval (you applied? If not, can take 1-2 weeks — Plaid reviews privacy policy, business description, intended use)
+PLAID_ENV → production
+PLAID_SECRET → production secret (sandbox + dev secrets stay for dev/test)
+PLAID_WEBHOOK_SECRET → production webhook signing key
+Supabase production email working
+You verified the OTP code flow works in dev. For prod you need to:
+
+Configure custom SMTP in prod Supabase project (Resend SMTP, same instructions as dev — bypasses the 4/hr free-tier limit)
+Update the prod email template to show {{ .Token }} prominently
+Verify a fresh sign-up actually delivers the code in < 5s
+Sentry DSN set on production
+Code is wired but the secret isn't set:
+
+
+npx wrangler secret put NEXT_PUBLIC_SENTRY_DSN
+npx wrangler secret put NEXT_PUBLIC_SENTRY_DSN --config wrangler.consumer.jsonc
+Without this, error monitoring is a no-op.
+
+Session timeout secret set
+
+npx wrangler secret put SESSION_TIMEOUT_SECRET     # any 32+ char random
+Without this the 30-min idle timeout is bypassed (silent — won't error).
+
+[PLACEHOLDER] markers in marketing copy
+CLAUDE.md flags these. Run:
+
+
+grep -rn "\[PLACEHOLDER" app/ components/
+Replace each one — hero screenshot, 3 testimonial quotes/names/results, pricing finalization. Three of these are visible-to-public copy you should NOT ship as-is.
+
+og-image + favicon variants
+CLAUDE.md pre-GA list:
+
+public/og-image.png (1200×630) — what shows in Twitter/LinkedIn link previews
+apple-icon.png (180×180)
+icon.svg for modern browsers (you have .jpg versions already, but .svg is sharper)
+Pricing constants ↔ Stripe live prices match
+app/(main)/_home/pricing-constants.ts — make sure the dollar amounts displayed on /pricing actually match what the live Stripe prices charge. Easy to forget when flipping prices.
+
+🟠 SHOULD-DO before launch
+Uptime monitoring
+You have /api/health with token gating. Hook it to:
+
+UptimeRobot (free, 5-min checks) — easiest
+Cloudflare Workers Cron Health Check if you want zero external deps Configure the x-health-token header value as HEALTH_CHECK_SECRET. Alert to your email.
+Resend domain DKIM/SPF/DMARC fully verified
+Visit Resend Dashboard → Domains → makeitcompound.com → all three records green. Without DKIM/DMARC, Gmail and Outlook will mark your transactional emails as spam and OTP codes will land in junk folders.
+
+End-to-end smoke test with live keys
+Once Stripe + Plaid are live, run through the real flow once with your own card + bank:
+
+Sign up with a fresh email
+Complete onboarding
+Connect a real bank (your own, with $1 of real money to confirm)
+Verify transactions sync
+Upgrade to monthly ($12 charged to your card)
+Cancel from billing settings (refund within 24h)
+Delete account
+If any step has a hidden bug, it'll surface here. Plan ~1 hour.
+
+Apple/Google Mail rendering check
+Send yourself the welcome + magic-link OTP + payment-succeeded emails. Open in:
+
+Gmail web
+Gmail iOS
+Apple Mail
+Outlook Make sure they don't look broken (common: dark-mode background contrast, button color inversion).
+Cookie banner DECISION publicized
+You decided no banner. Make sure /cookies page clearly states what cookies are used and why, since some EU traffic will hit it.
+
+Sub-processor list page (for B2B sales)
+/subprocessors — list Cloudflare, Supabase, Stripe, Plaid, Resend, Sanity. Required by SOC2-curious customers, helpful for transparency.
+
+Stripe Tax (if charging US sales tax)
+US sales tax on coach subscriptions (B2B SaaS) is complex. Either:
+
+Enable Stripe Tax (auto-calculates, $0.50/transaction for tier 1) — recommended
+Manually exempt B2B coach customers via reverse-charge
+Just don't worry about it under $100k revenue thresholds in most states
+🟡 NICE-TO-HAVE
+Item	Why
+Phase 2 of dev env (Phase 1 just done)	Will save you many hours of "did I just break prod?" once you have users. Critical for sustainable iteration, not for launch.
+MFA enrollment prompt at onboarding (vs settings)	You said MFA is mandatory — verify the enforcement actually fires on sign-up, not just "available in settings."
+MFA recovery codes UI	First MFA user who loses their device = customer service ticket. Build this before user #1 enrolls.
+Lighthouse pass	Run Lighthouse against / and /app/dashboard. Target 90+ across all categories. Most likely culprits: largest contentful paint on the hero screenshot, layout shifts.
+Sitemap.xml + robots.txt	You probably have these. Verify /app/* is noindex and the rest is allowed.
+Test the 60-second account deletion flow	Last audit caught a critical cross-DB bug here. Don't ship without re-testing this once after all our recent changes.
+Live Sanity Studio access locked down	/studio returns 404 in production already. Confirm by trying to hit it.
+Pen test	Required for SOC2 Type 2, recommended for any fintech. ~$5k via Cobalt/HackerOne. Schedule for 30 days after launch when you have real flows in production.
+🔵 POST-LAUNCH (don't block on these)
+Mobile app (Phase 2 dev env first, then React Native build)
+SOC2 Type 1 audit
+WebAuthn / passkeys
+"Active sessions" page in settings
+Step-up auth for sensitive actions
+A/B testing pricing
+Customer support tool (help docs, support@ email setup, maybe Intercom)
+My honest recommended order for the next 2-3 weeks
+Week 1 — billing path is live
+
+Stripe live mode + new webhook + secrets (1-2 days waiting on Stripe approval)
+End-to-end smoke test with live card
+Week 2 — Plaid is live + emails work
+
+Plaid production approval (apply now if you haven't — gating)
+Custom SMTP in prod Supabase + template update
+Resend domain checks all green
+Email rendering QA across clients
+Week 3 — launch readiness
+
+All [PLACEHOLDER] content replaced
+og-image + icons generated
+Uptime monitoring hooked up
+Final end-to-end smoke test
+Soft launch to ~10 people first; full launch a week later if no surprises
+Don't try to do mobile, Phase 2 dev, or SOC2 paperwork before launch. Real users → real signal about what to fix. Pre-launch perfectionism on those will delay launch without adding value.
+
+Want me to start on any specific item from the blocker list? The fastest wins right now are setting Sentry + Session secrets (literally 2 commands) and replacing the [PLACEHOLDER] markers.
