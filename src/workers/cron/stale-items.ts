@@ -35,6 +35,8 @@ interface Candidate {
 const REENGAGE_AFTER_DAYS = 21;
 const WARN_AFTER_DAYS = 30;
 const SURFACE_AFTER_DAYS = 60;
+/** Don't send the same user another re-engage email within this window. */
+const REENGAGE_DEDUP_DAYS = 14;
 
 export async function runStaleItemDetector(env: StaleItemEnv): Promise<void> {
   const reengageCutoff = isoDaysAgo(REENGAGE_AFTER_DAYS);
@@ -85,12 +87,36 @@ async function executeDecision(
   // For now we enqueue with userId only; the email consumer resolves the
   // address itself (it can read from profiles + Supabase auth admin).
   switch (decision) {
-    case "reengage":
+    case "reengage": {
+      // Dedup: skip if we already sent a reengage email to this user in
+      // the last REENGAGE_DEDUP_DAYS. Without this, a user inactive 22-29
+      // days gets re-emailed every Monday until they roll into the warn
+      // bucket.
+      if (await alreadyReengagedRecently(env.DB_CORE, candidate.user_id)) {
+        return;
+      }
       await env.EMAIL_QUEUE.send({
         type: "reengage",
         userId: candidate.user_id,
       });
+      // Log the send so the next cron run sees it. The `reengage:stale:`
+      // prefix distinguishes these from trial reengage rows that use the
+      // same notification_type='reengagement' bucket.
+      await env.DB_CORE
+        .prepare(
+          `INSERT INTO notification_log
+             (id, user_id, notification_type, sent_at, email_subject)
+           VALUES (?, ?, 'reengagement', ?, ?)`,
+        )
+        .bind(
+          crypto.randomUUID(),
+          candidate.user_id,
+          new Date().toISOString(),
+          `reengage:stale:${candidate.user_id}`,
+        )
+        .run();
       return;
+    }
     case "warn":
       await env.EMAIL_QUEUE.send({
         type: "bank_disconnect_warning",
@@ -135,6 +161,22 @@ async function writeAudit(
   } catch {
     /* never block on audit */
   }
+}
+
+async function alreadyReengagedRecently(db: D1Database, userId: string): Promise<boolean> {
+  const cutoff = isoDaysAgo(REENGAGE_DEDUP_DAYS);
+  const row = await db
+    .prepare(
+      `SELECT 1 AS hit FROM notification_log
+       WHERE user_id = ?
+         AND notification_type = 'reengagement'
+         AND email_subject LIKE 'reengage:stale:%'
+         AND sent_at > ?
+       LIMIT 1`,
+    )
+    .bind(userId, cutoff)
+    .first<{ hit: number }>();
+  return !!row;
 }
 
 function isoDaysAgo(days: number): string {

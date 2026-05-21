@@ -391,7 +391,7 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
     return;
   }
 
-  const { subject, html } = renderEmail(msg);
+  const { subject, html } = await renderEmail(msg, env);
   if (!subject || !html) {
     console.warn(`[email] no body for ${msg.type}; skipping`);
     return;
@@ -458,7 +458,7 @@ async function bumpEmailCounter(env: ConsumerEnv): Promise<void> {
     .run();
 }
 
-function renderEmail(msg: EmailQueueMessage): { subject: string; html: string } {
+async function renderEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promise<{ subject: string; html: string }> {
   const siteUrl = "https://makeitcompound.com";
   const wrap = (innerHtml: string, footerHtml = "") => `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#FAF8F4;font-family:system-ui,sans-serif">
 <div style="max-width:560px;margin:24px auto;padding:24px;background:#fff;border-radius:16px;color:#1A1A18">
@@ -482,11 +482,24 @@ ${footerHtml}
         subject: "Your bank connection has been removed",
         html: wrap(`<p>We've disconnected your inactive bank. Your historical transactions stay; you can reconnect anytime.</p><p><a href="${siteUrl}/app/accounts" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Reconnect a bank</a></p>`),
       };
-    case "reengage":
+    case "reengage": {
+      // AI-personalised copy from real spending signals — see
+      // lib/ai/reengage.ts. Falls back to a generic template if the model
+      // call fails or no useful financial snapshot is available.
+      const { generateReengagementEmail } = await import("@/lib/ai/reengage");
+      // env shape matches CompoundEnv at runtime for the fields the helper
+      // uses (DB_LEDGER, DB_CORE, KV_CACHE, AI). Cast bypasses the strict
+      // type mismatch between the consumer env and the Next.js env type.
+      const copy = await generateReengagementEmail(msg.userId, env as unknown as import("@/lib/db/env").CompoundEnv);
       return {
-        subject: "Your budget update is waiting",
-        html: wrap(`<p>It's been a minute. Pop in and see how the month is shaping up.</p><p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`),
+        subject: copy.subject,
+        html: wrap(
+          `<p style="color:#475569;font-size:14px;margin:0 0 8px">${escapeHtml(copy.previewText)}</p>
+           <h2 style="margin:0 0 16px;font-size:20px">${escapeHtml(copy.bodyHeadline)}</h2>
+           <p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
+        ),
       };
+    }
     case "mid_month_nudge":
       return {
         subject: msg.subject,
