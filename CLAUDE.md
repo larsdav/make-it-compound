@@ -123,8 +123,8 @@ The marketing site drives discovery and email capture. Users log in via magic li
 | Booking | Calendly (embedded) |
 | Email marketing | ConvertKit or Beehiiv |
 | Video | YouTube (embedded, not self-hosted) |
-| Payments | Invoice via email — no payment processing on site |
-| Error tracking | Sentry |
+| Payments | Stripe (subscriptions) |
+| Error tracking | Workers tail logs + `error.tsx` digests — Sentry deferred until paid-user GA |
 
 ---
 
@@ -401,7 +401,7 @@ Idempotency: every event is deduped via `webhook_events.payload_hash = event.id`
 ## Security Implementation
 
 ### Non-Negotiables — Always Enforce
-- Row Level Security (RLS) enabled on every Supabase table — policies always use `auth.uid()`, never a request parameter
+- D1 has no RLS. Every query in app code MUST filter by `user_id`, and that `user_id` MUST come from the server-side Supabase session — never from a request body or URL param.
 - Supabase service role key never referenced in client-side code — server-side only
 - All secrets in environment variables — nothing hardcoded
 - userId always read from the session server-side — never trusted from the request body or URL params
@@ -470,18 +470,15 @@ Alerts sent to admin email via environment variable.
 
 ## Database Guidelines
 
-- RLS enabled on every table — no exceptions
-- All policies tied to `auth.uid()` — never to a parameter
-- Junction tables, metadata tables, and audit tables all have RLS
-- Postgres functions using `SECURITY DEFINER` must be audited — they bypass RLS
+- **D1, not Postgres.** Auth identity comes from Supabase, but all data lives in four D1 databases: `compound-core`, `compound-ledger`, `compound-audit`, `compound-sessions`. D1 has no RLS — every query in app code must filter by `user_id` explicitly. The server-side `getUser()` helper from Supabase Auth is the only trusted source of identity.
+- **Identity rule:** never accept `user_id` from a request body or URL param. Read it from the session via `await getUser()` inside the route/Server Action and use the verified value.
 - Indexes on all foreign keys and frequently queried columns
-- Cascade deletes at the database level as a safety net
 - All IDs are UUIDs
 - Never use `SELECT *` — always specify columns
 - Paginate all endpoints that could return large result sets
-- Supabase types auto-generated via CLI and used throughout the codebase:
+- D1 schema lives in `src/db/schema/{core,ledger,audit,sessions}.sql`; incremental migrations live in `src/db/migrations/NNNN_*.sql`. Apply remotely with:
   ```bash
-  supabase gen types typescript --project-id your-project-id > types/supabase.ts
+  npx wrangler d1 execute <db-name> --remote --file=src/db/migrations/<file>.sql
   ```
 
 ---
@@ -716,8 +713,7 @@ a one-week project, not an emergency.
 - No `console.log` in production — all logging goes through structured logging utility
 - Logging utility: includes timestamp, severity, context — scrubs sensitive fields automatically
 - Verbose logging in development only
-- Sentry configured for frontend and server-side error tracking
-- User context included in Sentry — financial data excluded
+- Sentry **deferred until paid-user GA** — see top of file. For now: Workers tail (`wrangler tail`) captures server logs at 100% sampling (configured in `wrangler.jsonc` observability block); client crashes show as `error.tsx` digests.
 - Slow API responses tracked (threshold: 2 seconds)
 - Health check endpoint at `/api/health` — gated by `x-health-token`; returns `{ status, timestamp }` only, never env or error details. Unauthorized callers see 404
 
@@ -801,7 +797,8 @@ SANITY_API_TOKEN=
 NEXT_PUBLIC_APP_URL=
 ADMIN_ALERT_EMAIL=
 HEALTH_CHECK_SECRET=                # Random 32+ char token — uptime monitor and CI send this as x-health-token. Generate with: openssl rand -hex 32. Must also be set as a GitHub Actions repository secret of the same name.
-COST_MONITOR_TRIGGER_SECRET=         # Bearer for the daily-cost-monitor edge function. `openssl rand -hex 32`. Set via `supabase secrets set` only — not needed at runtime in Cloudflare Pages.
+JOBS_TRIGGER_SECRET=                # Bearer token for /api/jobs/reconcile + /api/jobs/process. Set as a wrangler secret on BOTH the main worker and the consumer worker (consumer uses it to call the main worker's reconcile route via MAIN_APP service binding). `openssl rand -hex 32`.
+MAINTENANCE_BYPASS_TOKEN=           # Token to bypass maintenance mode via ?mic-bypass=<token>. Sets a 24h HttpOnly cookie. `openssl rand -hex 32`.
 ADMIN_EMAIL=                        # Email of the single platform admin. /admin/* is gated by this AND role='admin'.
 
 # Marketing
@@ -851,14 +848,13 @@ SENTRY_AUTH_TOKEN=
 
 ## Pre-Deployment Checklist
 
-- [ ] All environment variables set in Cloudflare Pages production environment
+- [ ] All secrets set on both workers via `wrangler secret put` (main + consumer)
 - [ ] Plaid environment set to production (not sandbox)
-- [ ] Supabase RLS verified enabled on every table
+- [ ] D1 migrations applied to all four databases via `wrangler d1 execute <db> --remote --file=...`
 - [ ] `npm audit` run — no high or critical vulnerabilities
-- [ ] Supabase types regenerated from current schema
 - [ ] No `console.log` statements in production code
 - [ ] No hardcoded secrets anywhere in codebase
-- [ ] Sentry active and receiving test events
+- [ ] Workers tail logs reviewed for a clean window — no unexpected errors
 - [ ] Health check endpoint returning 200
 - [ ] All `/app/*` routes verified as protected — unauthenticated access redirects
 - [ ] Account deletion flow tested end to end — database verified clean after
@@ -995,60 +991,52 @@ Companion helper functions: `coach_active_client_count(uuid)`,
 
 ## Cost Monitoring
 
-The admin dashboard at `/admin` surfaces every cost-relevant metric, and the
-daily `daily-cost-monitor` edge function emails the admin when any threshold
-trips. All numbers below are *estimates* — Stripe, Plaid, and Supabase are
-the authoritative source for billing.
+The admin dashboard at `/admin` surfaces every cost-relevant metric on
+demand, and `checkCostThresholds` (`src/workers/cron/cost-alerts.ts`) emails
+the admin when any threshold trips. Numbers below are *estimates* — Stripe,
+Plaid, and Cloudflare invoices are the authoritative source for billing.
 
 ### Per-user cost projections (steady-state)
 
-Assumptions: each paying user has ~1.2 Plaid Items (some link 2 accounts at
-different institutions); Plaid contract rate $0.50/Item/mo; Stripe US standard
-fees of 2.9% + $0.30 per monthly charge; Resend free tier 3,000 sends/mo;
-Supabase Pro $25/mo flat.
+Assumptions: each paying user has ~1.2 Plaid Items (~4 accounts each at
+2026 Plaid rate of $0.30/account/mo); Stripe US standard fees of 2.9% +
+$0.30 per monthly charge; D1 + Workers + R2 absorbed under Workers Paid
+$5/mo until ~10k MAU; Resend free tier 3,000 sends/mo.
 
-| Active paying users | Plaid items | Plaid spend | Stripe fees (mo) | Supabase | Resend | **Cost / user / mo** |
+| Active paying users | Plaid accounts | Plaid spend | Stripe fees (mo) | Cloudflare | Resend | **Cost / user / mo** |
 |---|---|---|---|---|---|---|
-| 100   | 120   | $60      | $35      | $25    | $0     | **$1.20**  |
-| 1,000 | 1,200 | $600     | $348     | $25    | $0     | **$0.97**  |
-| 10,000| 12,000| $6,000   | $3,480   | $599*  | $20**  | **$1.01**  |
+| 100   | ~480    | $144     | $35      | $5     | $0     | **$1.84**  |
+| 1,000 | ~4,800  | $1,440   | $348     | $5     | $0     | **$1.79**  |
+| 10,000| ~48,000 | $14,400  | $3,480   | $30*   | $20**  | **$1.79**  |
 
-\* Supabase Pro caps at 8 GB; 10k users likely needs a Team plan or a
-read-replica. Slot in current pricing when you cross 5k.
+\* At 10k MAU Workers Paid plus add-ons (Vectorize over-quota, KV reads) likely runs ~$30/mo.
 \*\* Resend Pro 50k sends/mo.
 
 ### Automated alert thresholds
 
+Implemented in `src/workers/cron/cost-alerts.ts`. Each `(metric, threshold,
+period_month)` tuple fires AT MOST ONCE per month via the `cost_alert_history`
+dedup ledger in `compound-audit`. Resetting an alert means deleting its row.
+
 | Metric | Threshold | Source of truth | Action |
 |---|---|---|---|
-| Plaid Items count | 500 / 1,000 / 2,000 (tripwires) | `plaid_items` where status='active' | Email admin — re-evaluate per-Item contract |
-| Supabase DB size | 500 MB (free-tier breach) | `pg_database_size()` via `db_size_bytes()` RPC | Email admin — confirm Pro plan enabled |
-| Supabase DB size | 7 GB (Pro warning) | same | Email admin — plan retention/archival |
+| Plaid Items count | 500 / 1,000 / 2,000 (tripwires) | `plaid_items` where status='active' | Email admin — re-evaluate per-account contract |
+| D1 aggregate size | 8 GB (warn) | `metrics:dbSizeBytes` KV (written by daily cron) | Email admin — verify retention is running |
+| D1 aggregate size | 9.5 GB (shard) | same | Email admin — begin user-hash sharding on compound-ledger |
 | Resend monthly sends | 80% of plan limit | `email_send_counters.count` | Email admin — review Resend plan |
-| Plaid Items per user | > 5 active | `users_over_item_threshold()` RPC | Email admin — investigate outlier |
-| Orphaned Plaid Items | ≥ 1 | `detect_plaid_orphans()` RPC | Email admin — review at `/admin/orphaned-items` |
+| Plaid Items per user | > 5 active | inline SQL `GROUP BY user_id HAVING > 5` | Email admin — investigate outlier |
+| Orphaned Plaid Items | ≥ 1 new today | `plaid_orphaned_items` (idempotent insert per day) | Email admin — review at `/admin/orphaned-items` |
 | Plaid cost share of MRR | ≥ 10% | computed (admin UI only, not alerted) | Margin warning on dashboard |
 
-Each `(metric, threshold, period_month)` tuple fires AT MOST ONCE per month
-via the `cost_alert_history` dedup ledger. Resetting an alert means deleting
-its row.
+### Plaid orphan detection
 
-### Plaid orphan detection schedule
-
-- Runs daily at 13:00 UTC via the `daily-cost-monitor` edge function
-- Detects Plaid Items belonging to users with cancelled subscriptions
-- Inserts unresolved rows into `plaid_orphaned_items` (idempotent per day)
+- Runs daily at 02:00 UTC inside `runDailyCron` (no separate cron worker)
+- Detects active `plaid_items` belonging to users with `cancelled`/`paused` subscriptions
+- Inserts each new orphan into `plaid_orphaned_items` (idempotent — daily detection key)
 - **Never auto-revokes** — admin manually confirms revocation at
-  `/admin/orphaned-items`. The button calls the same `revokeAllUserPlaidItems`
-  helper used by hard-delete and the Stripe `subscription.deleted` webhook
+  `/admin/orphaned-items`. The button calls `revokeAllUserPlaidItems` (same
+  helper used by hard-delete and the Stripe `subscription.deleted` webhook)
 - Resolved rows stay in the table as a historical audit trail
-
-Deployment:
-```bash
-supabase functions deploy daily-cost-monitor --no-verify-jwt
-supabase secrets set COST_MONITOR_TRIGGER_SECRET=$(openssl rand -hex 32)
-# Schedule from the Supabase dashboard: 0 13 * * *
-```
 
 ### Feature flag conventions
 

@@ -35,7 +35,7 @@ jest.mock("@/lib/queue/sync-queue", () => ({
   markJobDeadLetter: (...args: any[]) => mockMarkJobDead(...args),
 }));
 
-const mockMarkEventProcessing = jest.fn(async () => {});
+const mockMarkEventProcessing = jest.fn<Promise<void>, any[]>(async () => undefined);
 
 jest.mock("@/lib/queue/webhook-events", () => ({
   markEventProcessing: (...args: any[]) => mockMarkEventProcessing(...args),
