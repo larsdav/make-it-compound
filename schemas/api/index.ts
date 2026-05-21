@@ -103,6 +103,10 @@ export const plaidWebhookEnvelopeSchema = z.object({
 export const requestMagicLinkSchema = z.object({
   email,
   redirectTo: z.string().url(),
+  // Cloudflare Turnstile token from the client widget. Required when the
+  // Supabase project has captcha enforcement turned on. Length-capped to
+  // a sane ceiling — real tokens are ~500-1500 chars.
+  captchaToken: z.string().min(1).max(4000).optional(),
 });
 
 // ── Generic error response ────────────────────────────────────────────────────

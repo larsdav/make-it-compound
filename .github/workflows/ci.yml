@@ -28,6 +28,10 @@ env:
   NEXT_PUBLIC_SANITY_PROJECT_ID:  "placeholder"
   NEXT_PUBLIC_SANITY_DATASET:     "production"
   NEXT_PUBLIC_SANITY_API_VERSION: "2026-05-12"
+  # Turnstile site key — public by design, safe to commit. Required at
+  # build time so Next.js embeds it in the client bundle; otherwise the
+  # widget doesn't render and Supabase rejects captcha-gated auth calls.
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY: "0x4AAAAAADP_eYkQBV_NnLWY"
   NEXT_TELEMETRY_DISABLED:        "1"
   NODE_OPTIONS:                   "--max-old-space-size=6144"
 
