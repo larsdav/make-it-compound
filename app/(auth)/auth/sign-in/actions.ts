@@ -19,11 +19,11 @@ import { requestMagicLinkSchema } from "@/schemas/api";
  * Same rate limits as sign-in. Returns silently on rate-limit to avoid
  * leaking which emails were attempted.
  */
-export async function requestSignupMagicLink(input: { email: string; redirectTo: string }) {
+export async function requestSignupMagicLink(input: { email: string; redirectTo: string; captchaToken?: string }) {
   const parsed = requestMagicLinkSchema.safeParse(input);
   if (!parsed.success) return { error: "Invalid request." };
 
-  const { email, redirectTo } = parsed.data;
+  const { email, redirectTo, captchaToken } = parsed.data;
 
   const headerStore = await headers();
   const ip =
@@ -48,6 +48,7 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
     options: {
       emailRedirectTo: redirectTo,
       shouldCreateUser: true,
+      ...(captchaToken ? { captchaToken } : {}),
     },
   });
 
@@ -55,11 +56,11 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
   return {};
 }
 
-export async function requestMagicLink(input: { email: string; redirectTo: string }) {
+export async function requestMagicLink(input: { email: string; redirectTo: string; captchaToken?: string }) {
   const parsed = requestMagicLinkSchema.safeParse(input);
   if (!parsed.success) return { error: "Invalid request." };
 
-  const { email, redirectTo } = parsed.data;
+  const { email, redirectTo, captchaToken } = parsed.data;
 
   // Rate limit by IP — max 10 attempts per IP per 15 min
   const headerStore = await headers();
@@ -112,6 +113,7 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
     options: {
       emailRedirectTo: redirectTo,
       shouldCreateUser: false,
+      ...(captchaToken ? { captchaToken } : {}),
     },
   });
 

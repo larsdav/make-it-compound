@@ -154,10 +154,24 @@ jobs:
       - name: Verify artifact paths exist
         if: github.event_name == 'push'
         run: |
-          test -d .open-next || (echo "::error::.open-next not produced by build" && exit 1)
-          test -f .open-next/worker.js || (echo "::error::.open-next/worker.js missing" && exit 1)
+          set -e
+          echo "Working dir: $(pwd)"
+          echo "Top-level entries:"
+          ls -la | head -30
+          if [ ! -d .open-next ]; then
+            echo "::error::.open-next not produced by build — likely an OOM or build crash. Recent .next entries:"
+            ls -la .next 2>/dev/null | head -20 || echo "(no .next either)"
+            exit 1
+          fi
+          if [ ! -f .open-next/worker.js ]; then
+            echo "::error::.open-next/worker.js missing. .open-next contents:"
+            ls -la .open-next
+            exit 1
+          fi
           echo ".open-next size:"
           du -sh .open-next
+          echo ".open-next/worker.js size:"
+          du -h .open-next/worker.js
 
       - name: Upload deploy artifact
         if: github.event_name == 'push'

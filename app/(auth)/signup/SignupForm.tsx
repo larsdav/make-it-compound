@@ -32,7 +32,13 @@ export default function SignupForm() {
     // the gate logic flicker.
     const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent("/app/onboarding")}`;
 
-    const result = await requestSignupMagicLink({ email: email.trim(), redirectTo });
+    const result = await requestSignupMagicLink({
+      email: email.trim(),
+      redirectTo,
+      // Forward only real Turnstile tokens; the "dev" placeholder used
+      // when no site key is configured isn't a valid Supabase value.
+      ...(siteKey && captchaToken && captchaToken !== "dev" ? { captchaToken } : {}),
+    });
     if (result?.error) {
       setErrorMsg(result.error);
       setStatus("error");

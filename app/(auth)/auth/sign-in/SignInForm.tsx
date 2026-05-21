@@ -48,7 +48,13 @@ export default function SignInForm({
       nextPath ? `?next=${encodeURIComponent(nextPath)}` : ""
     }`;
 
-    const result = await requestMagicLink({ email: email.trim(), redirectTo });
+    const result = await requestMagicLink({
+      email: email.trim(),
+      redirectTo,
+      // Only forward a real Turnstile token; the "dev" fallback used when
+      // no site key is configured isn't a valid Supabase captcha value.
+      ...(siteKey && captchaToken && captchaToken !== "dev" ? { captchaToken } : {}),
+    });
     if (result?.error) {
       setErrorMsg(result.error);
       setStatus("error");
