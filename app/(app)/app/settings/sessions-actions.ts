@@ -3,8 +3,10 @@
 import { createClient } from "@/lib/auth/server";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
+import { headers } from "next/headers";
 import {
   listActiveSessionsForUser,
+  recordSignIn,
   revokeSessionById,
   revokeAllSessionsForUser,
   type ActiveSessionRow,
@@ -44,10 +46,37 @@ export async function getActiveSessionsForCurrentUser(): Promise<
   if (!user) return [];
 
   const env = await getEnvAsync();
-  const [sessions, currentSid] = await Promise.all([
+  const [initialSessions, currentSid] = await Promise.all([
     listActiveSessionsForUser(env.DB_CORE, user.id),
     currentSupabaseSid(),
   ]);
+
+  // Self-heal: if the caller is signed in but has no row for the current
+  // session, backfill it. Covers users who were already signed in when
+  // the active-sessions feature shipped — without this, their settings
+  // page shows an empty list even though they're obviously signed in.
+  let sessions = initialSessions;
+  const hasCurrentRow = currentSid !== null
+    && sessions.some((s) => s.supabase_sid === currentSid);
+  if (currentSid !== null && !hasCurrentRow) {
+    try {
+      const h = await headers();
+      const ip =
+        h.get("cf-connecting-ip") ??
+        h.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+        null;
+      await recordSignIn(env.DB_CORE, {
+        userId:      user.id,
+        supabaseSid: currentSid,
+        ip,
+        userAgent:   h.get("user-agent"),
+      });
+      sessions = await listActiveSessionsForUser(env.DB_CORE, user.id);
+    } catch {
+      // Best-effort — settings page renders fine with the empty list if
+      // the backfill fails.
+    }
+  }
 
   return sessions.map((s) => ({
     ...s,
