@@ -178,10 +178,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: open-next-bundle-${{ github.sha }}
-          # ONLY .open-next — wrangler reads worker.js + assets/ from here.
-          # .next is intermediate output and not needed at deploy time;
-          # uploading it adds 100+ MB of webpack cache for no benefit.
-          path: .open-next
+          # `upload-artifact@v4` skips hidden directories by default. The
+          # leading dot in `.open-next` triggers that filter, so a bare
+          # `path: .open-next` reports "no files found" even though the
+          # directory exists. Use a glob + include-hidden so the contents
+          # are picked up.
+          path: .open-next/**
+          include-hidden-files: true
           retention-days: 1
           if-no-files-found: error
           # Default compression is 6; cap at 9 for max size reduction since

@@ -1,155 +1,182 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "main": ".open-next/worker.js",
-  "name": "make-it-compound",
-  // Enable workers.dev preview URLs so versions deployed via
-  // `wrangler versions upload` are testable without taking 100% traffic.
-  "workers_dev": true,
-  "preview_urls": true,
-  "compatibility_date": "2026-05-15",
-  "compatibility_flags": [
-    "nodejs_compat"
-  ],
-  "assets": {
-    "directory": ".open-next/assets",
-    "binding": "ASSETS"
-  },
-  "services": [
-    {
-      "binding": "WORKER_SELF_REFERENCE",
-      "service": "make-it-compound"
-    }
-  ],
-  // D1 uses LOCAL bindings in dev (schema seeded via `npm run seed:local`).
-  // The remote-binding proxy was unstable today (CF 1105 errors after many
-  // deploys), so local is faster + more reliable for now. Other bindings
-  // (KV/Vectorize/AI) stay remote because they're harder to mock.
-  // To flip a binding back to remote: add `"remote": true`.
-  "d1_databases": [
-    { "binding": "DB_CORE",     "database_name": "compound-core",     "database_id": "ff53caaa-1e44-4d3e-80e4-e2d05b28b64b" },
-    { "binding": "DB_LEDGER",   "database_name": "compound-ledger",   "database_id": "9de7edc2-1172-496d-92ea-0cffe3f0071a" },
-    { "binding": "DB_AUDIT",    "database_name": "compound-audit",    "database_id": "6926b394-02c0-4299-90e0-b954e3028b55" },
-    { "binding": "DB_SESSIONS", "database_name": "compound-sessions", "database_id": "0d0d491a-32d6-4357-841d-ef1d39067c6b" }
-  ],
-  "kv_namespaces": [
-    {
-      "binding": "KV_CACHE",
-      "id": "e6226dc1b7db4a2598157d118eb2fde8",
-      "preview_id": "3c2c6ab0b8ea41198f6afe61b59ba33a",
-      "remote": true
-    }
-  ],
-  // Producers only. Consumers live in the separate consumer worker —
-  // see wrangler.consumer.jsonc. CF allows one consumer per queue.
-  "queues": {
-    "producers": [
-      { "binding": "PLAID_QUEUE",  "queue": "compound-plaid-queue",  "remote": true },
-      { "binding": "STRIPE_QUEUE", "queue": "compound-stripe-queue", "remote": true },
-      { "binding": "EMAIL_QUEUE",  "queue": "compound-email-queue",  "remote": true }
-    ]
-  },
-  "r2_buckets": [
-    {
-      "binding": "NEXT_INC_CACHE_R2_BUCKET",
-      "bucket_name": "make-it-compound-opennext-cache"
-    },
-    {
-      "binding": "R2",
-      "bucket_name": "compound-files"
-    }
-  ],
-  "vectorize": [
-    {
-      "binding": "VECTORIZE",
-      "index_name": "compound-embeddings",
-      "remote": true
-    }
-  ],
-  "ai": {
-    "binding": "AI",
-    "remote": true
-  },
-  // Cloudflare Analytics Engine — product-event sink. See lib/analytics/track.ts.
-  // Dataset doesn't need to exist beforehand; first writeDataPoint creates it.
-  "analytics_engine_datasets": [
-    { "binding": "ANALYTICS", "dataset": "compound_events" }
-  ],
-  // Cron triggers live on the consumer worker — see wrangler.consumer.jsonc.
-  "images": {
-    "binding": "IMAGES"
-  },
-  // Full observability — captures invocation traces + console logs at 100%
-  // sampling. Explicitly declared here so dashboard-side toggles aren't
-  // reverted on the next deploy.
-  "observability": {
-    "enabled": true,
-    "head_sampling_rate": 1,
-    "logs": {
-      "enabled": true,
-      "invocation_logs": true
-    },
-    "traces": {
-      "enabled": true,
-      "persist": true,
-      "head_sampling_rate": 1
-    }
-  },
-
-  // Realistic CPU budget. Default Workers Paid limit is 30s. We cap at
-  // 15s on the main app — a typical page render is <500ms; anything over
-  // that signals a runaway loop or a stuck DB query and should be killed
-  // rather than spending compute. Stays under the Workers Paid 30s ceiling.
-  "limits": {
-    "cpu_ms": 15000
-  },
-
-  // Custom-domain route. Lives here so deploys don't strip the production
-  // binding. `custom_domain: true` tells Cloudflare to serve the apex from
-  // this Worker — no Pages routing in between.
-  "routes": [
-    {
-      "pattern": "makeitcompound.com",
-      "zone_name": "makeitcompound.com",
-      "custom_domain": true
-    }
-  ],
-
-  // Smart placement — lets Cloudflare pick the optimal region per request
-  // for latency vs the backing D1 + Supabase auth round-trips.
-  "placement": {
-    "mode": "smart"
-  },
-
-  "vars": {
-    // Public values — safe to commit. Anything sensitive (service-role
-    // keys, signing secrets) goes through `wrangler secret put` and is
-    // not declared here.
-    "NEXT_PUBLIC_SUPABASE_URL": "https://vhtgxnhchlbucrkonogx.supabase.co",
-    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZodGd4bmhjaGxidWNya29ub2d4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg4NTU5NTYsImV4cCI6MjA5NDQzMTk1Nn0.q1jBG273pVngtDXjtbkRLy4T1mlST5x5QL3z4Qc0gGQ",
-    "NEXT_PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAADP_eYkQBV_NnLWY",
-    "NEXT_PUBLIC_SANITY_PROJECT_ID": "gyw86hod",
-    "NEXT_PUBLIC_SANITY_DATASET": "production",
-    "NEXT_PUBLIC_SANITY_API_VERSION": "2026-05-12",
-    "ADMIN_EMAIL": "david.larsen@makeitcompound.com",
-    "ADMIN_ALERT_EMAIL": "david.larsen@makeitcompound.com",
-    "CLOUDFLARE_ACCOUNT_ID": "64aa1ee0afc40580ee580b68139fd0ed",
-    "DB_CORE_ID": "ff53caaa-1e44-4d3e-80e4-e2d05b28b64b",
-    "DB_LEDGER_ID": "9de7edc2-1172-496d-92ea-0cffe3f0071a",
-    "DB_AUDIT_ID": "6926b394-02c0-4299-90e0-b954e3028b55",
-    "DB_SESSIONS_ID": "0d0d491a-32d6-4357-841d-ef1d39067c6b",
-    // Plaid 2026 unit costs (per Plaid dashboard). Drive the admin cost
-    // dashboard + monthly-cost alerts. Per CONNECTED ACCOUNT, not per Item —
-    // see CLAUDE.md "Plaid 2026 pricing" table. Legacy PLAID_COST_PER_ITEM
-    // is kept as a fallback alias so older code paths still resolve.
-    "PLAID_COST_PER_ACCOUNT":      "0.30",
-    "PLAID_COST_REFRESH_PER_CALL": "0.12",
-    "PLAID_COST_PER_ITEM":         "0.30",
-    // AI Gateway base — providers/paths are appended in lib/ai/gateway.ts.
-    // The /compat/chat/completions suffix is for OpenAI-compatible callers;
-    // we route per-provider so we use the bare gateway URL.
-    "AI_GATEWAY_URL": "https://gateway.ai.cloudflare.com/v1/64aa1ee0afc40580ee580b68139fd0ed/make-it-compound",
-    // Consumer worker URL — used by lib/notifications.notify() to push
-    // live updates to the NotificationHub Durable Object.
-    "CONSUMER_WORKER_URL": "https://consumer.makeitcompound.com"
-  }
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"main": ".open-next/worker.js",
+	"name": "make-it-compound",
+	// Enable workers.dev preview URLs so versions deployed via
+	// `wrangler versions upload` are testable without taking 100% traffic.
+	"workers_dev": true,
+	"preview_urls": true,
+	"compatibility_date": "2026-05-15",
+	"compatibility_flags": [
+		"nodejs_compat"
+	],
+	"assets": {
+		"directory": ".open-next/assets",
+		"binding": "ASSETS"
+	},
+	"services": [
+		{
+			"binding": "WORKER_SELF_REFERENCE",
+			"service": "make-it-compound"
+		}
+	],
+	// D1 uses LOCAL bindings in dev (schema seeded via `npm run seed:local`).
+	// The remote-binding proxy was unstable today (CF 1105 errors after many
+	// deploys), so local is faster + more reliable for now. Other bindings
+	// (KV/Vectorize/AI) stay remote because they're harder to mock.
+	// To flip a binding back to remote: add `"remote": true`.
+	"d1_databases": [
+		{
+			"binding": "DB_CORE",
+			"database_name": "compound-core",
+			"database_id": "ff53caaa-1e44-4d3e-80e4-e2d05b28b64b"
+		},
+		{
+			"binding": "DB_LEDGER",
+			"database_name": "compound-ledger",
+			"database_id": "9de7edc2-1172-496d-92ea-0cffe3f0071a"
+		},
+		{
+			"binding": "DB_AUDIT",
+			"database_name": "compound-audit",
+			"database_id": "6926b394-02c0-4299-90e0-b954e3028b55"
+		},
+		{
+			"binding": "DB_SESSIONS",
+			"database_name": "compound-sessions",
+			"database_id": "0d0d491a-32d6-4357-841d-ef1d39067c6b"
+		}
+	],
+	"kv_namespaces": [
+		{
+			"binding": "KV_CACHE",
+			"id": "e6226dc1b7db4a2598157d118eb2fde8",
+			"preview_id": "3c2c6ab0b8ea41198f6afe61b59ba33a",
+			"remote": true
+		}
+	],
+	// Producers only. Consumers live in the separate consumer worker —
+	// see wrangler.consumer.jsonc. CF allows one consumer per queue.
+	"queues": {
+		"producers": [
+			{
+				"binding": "PLAID_QUEUE",
+				"queue": "compound-plaid-queue",
+				"remote": true
+			},
+			{
+				"binding": "STRIPE_QUEUE",
+				"queue": "compound-stripe-queue",
+				"remote": true
+			},
+			{
+				"binding": "EMAIL_QUEUE",
+				"queue": "compound-email-queue",
+				"remote": true
+			}
+		]
+	},
+	"r2_buckets": [
+		{
+			"binding": "NEXT_INC_CACHE_R2_BUCKET",
+			"bucket_name": "make-it-compound-opennext-cache"
+		},
+		{
+			"binding": "R2",
+			"bucket_name": "compound-files"
+		}
+	],
+	"vectorize": [
+		{
+			"binding": "VECTORIZE",
+			"index_name": "compound-embeddings",
+			"remote": true
+		}
+	],
+	"ai": {
+		"binding": "AI",
+		"remote": true
+	},
+	// Cloudflare Analytics Engine — product-event sink. See lib/analytics/track.ts.
+	// Dataset doesn't need to exist beforehand; first writeDataPoint creates it.
+	"analytics_engine_datasets": [
+		{
+			"binding": "ANALYTICS",
+			"dataset": "compound_events"
+		}
+	],
+	// Cron triggers live on the consumer worker — see wrangler.consumer.jsonc.
+	"images": {
+		"binding": "IMAGES"
+	},
+	// Full observability — captures invocation traces + console logs at 100%
+	// sampling. Explicitly declared here so dashboard-side toggles aren't
+	// reverted on the next deploy.
+	"observability": {
+		"enabled": true,
+		"head_sampling_rate": 1,
+		"logs": {
+			"enabled": true,
+			"invocation_logs": true
+		},
+		"traces": {
+			"enabled": true,
+			"persist": true,
+			"head_sampling_rate": 1
+		}
+	},
+	// Realistic CPU budget. Default Workers Paid limit is 30s. We cap at
+	// 15s on the main app — a typical page render is <500ms; anything over
+	// that signals a runaway loop or a stuck DB query and should be killed
+	// rather than spending compute. Stays under the Workers Paid 30s ceiling.
+	"limits": {
+		"cpu_ms": 15000
+	},
+	// Custom-domain route. Lives here so deploys don't strip the production
+	// binding. `custom_domain: true` tells Cloudflare to serve the apex from
+	// this Worker — no Pages routing in between.
+	"routes": [
+		{
+			"pattern": "makeitcompound.com",
+			"zone_name": "makeitcompound.com",
+			"custom_domain": true
+		}
+	],
+	// Smart placement — lets Cloudflare pick the optimal region per request
+	// for latency vs the backing D1 + Supabase auth round-trips.
+	"placement": {
+		"mode": "smart"
+	},
+	"vars": {
+		// Public values — safe to commit. Anything sensitive (service-role
+		// keys, signing secrets) goes through `wrangler secret put` and is
+		// not declared here.
+		"NEXT_PUBLIC_SUPABASE_URL": "https://vhtgxnhchlbucrkonogx.supabase.co",
+		"NEXT_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZodGd4bmhjaGxidWNya29ub2d4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg4NTU5NTYsImV4cCI6MjA5NDQzMTk1Nn0.q1jBG273pVngtDXjtbkRLy4T1mlST5x5QL3z4Qc0gGQ",
+		"NEXT_PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAADP_eYkQBV_NnLWY",
+		"NEXT_PUBLIC_SANITY_PROJECT_ID": "gyw86hod",
+		"NEXT_PUBLIC_SANITY_DATASET": "production",
+		"NEXT_PUBLIC_SANITY_API_VERSION": "2026-05-12",
+		"ADMIN_EMAIL": "david.larsen@makeitcompound.com",
+		"ADMIN_ALERT_EMAIL": "david.larsen@makeitcompound.com",
+		"CLOUDFLARE_ACCOUNT_ID": "64aa1ee0afc40580ee580b68139fd0ed",
+		"DB_CORE_ID": "ff53caaa-1e44-4d3e-80e4-e2d05b28b64b",
+		"DB_LEDGER_ID": "9de7edc2-1172-496d-92ea-0cffe3f0071a",
+		"DB_AUDIT_ID": "6926b394-02c0-4299-90e0-b954e3028b55",
+		"DB_SESSIONS_ID": "0d0d491a-32d6-4357-841d-ef1d39067c6b",
+		// Plaid 2026 unit costs (per Plaid dashboard). Drive the admin cost
+		// dashboard + monthly-cost alerts. Per CONNECTED ACCOUNT, not per Item —
+		// see CLAUDE.md "Plaid 2026 pricing" table. Legacy PLAID_COST_PER_ITEM
+		// is kept as a fallback alias so older code paths still resolve.
+		"PLAID_COST_PER_ACCOUNT": "0.30",
+		"PLAID_COST_REFRESH_PER_CALL": "0.12",
+		"PLAID_COST_PER_ITEM": "0.30",
+		// AI Gateway base — providers/paths are appended in lib/ai/gateway.ts.
+		// The /compat/chat/completions suffix is for OpenAI-compatible callers;
+		// we route per-provider so we use the bare gateway URL.
+		"AI_GATEWAY_URL": "https://gateway.ai.cloudflare.com/v1/64aa1ee0afc40580ee580b68139fd0ed/make-it-compound",
+		// Consumer worker URL — used by lib/notifications.notify() to push
+		// live updates to the NotificationHub Durable Object.
+		"CONSUMER_WORKER_URL": "https://consumer.makeitcompound.com"
+	}
 }
