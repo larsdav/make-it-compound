@@ -364,6 +364,55 @@ export function householdScopeSql(
   };
 }
 
+/**
+ * Returns the user's `household_id` (for shared resources like budgets,
+ * goals, debts) or `null` if the user is solo.
+ *
+ * Resources keyed on household scope use this rule:
+ *   - row.household_id IS NOT NULL → readable + editable by every member
+ *     of that household. `user_id` is preserved as a creator/audit field.
+ *   - row.household_id IS NULL → owned solely by `user_id` (legacy / solo
+ *     user). Pre-migration rows for solo users stay this way forever.
+ *
+ * Lookup logic mirrors getHouseholdReadScope: profile.household_id is the
+ * single source of truth.
+ */
+export async function getHouseholdKey(
+  userId: string,
+  env:    CompoundEnv,
+): Promise<{ householdId: string | null }> {
+  const row = await env.DB_CORE
+    .prepare("SELECT household_id FROM profiles WHERE id = ? LIMIT 1")
+    .bind(userId)
+    .first<{ household_id: string | null }>();
+  return { householdId: row?.household_id ?? null };
+}
+
+/**
+ * Builds a WHERE clause that matches rows owned by EITHER the user's
+ * household OR (for legacy/solo rows) the user themselves.
+ *
+ *   household scope: WHERE (household_id = ? OR (household_id IS NULL AND user_id = ?))
+ *   solo:           WHERE user_id = ?
+ *
+ * Use this for ANY query against the shared-resource tables (budgets,
+ * goals, debts, savings_goal_contributions). Mutations should use the
+ * same clause so a member editing a shared row is allowed even though
+ * `user_id` doesn't match.
+ */
+export function sharedResourceWhere(
+  householdId: string | null,
+  userId:      string,
+): { sql: string; binds: string[] } {
+  if (householdId) {
+    return {
+      sql:   "(household_id = ? OR (household_id IS NULL AND user_id = ?))",
+      binds: [householdId, userId],
+    };
+  }
+  return { sql: "user_id = ?", binds: [userId] };
+}
+
 /** All members of the user's household including themselves (for combined queries). */
 export async function getHouseholdUserIds(
   userId: string,

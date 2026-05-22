@@ -12,6 +12,7 @@ import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { toUserMessage } from "@/lib/errors";
 import { invalidateCategoriesForUser } from "@/lib/categories-cache";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
+import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 
 async function getUser() {
   const supabase = await createClient();
@@ -24,7 +25,7 @@ async function getUser() {
 // pay the cost on calls that exit early on validation errors.
 async function getDbs() {
   const env = await getEnvAsync();
-  return { core: env.DB_CORE, ledger: env.DB_LEDGER, audit: env.DB_AUDIT };
+  return { core: env.DB_CORE, ledger: env.DB_LEDGER, audit: env.DB_AUDIT, env };
 }
 
 // ── Profile ──────────────────────────────────────────────────────────────────
@@ -77,17 +78,61 @@ const budgetItemSchema = z.object({
   amount_cents: z.number().int().min(0).max(100_000_00),
 });
 
+/**
+ * Upsert budget rows. Budgets are household-shared when the caller is in
+ * a household: anyone can update the row, and there is exactly one row
+ * per (household, category, month). Solo users continue to use the legacy
+ * (user_id, category_id, month) constraint.
+ *
+ * For households we manually do the upsert because the original UNIQUE
+ * INDEX is on (user_id, category_id, month) — that constraint can't
+ * deduplicate two members editing the same (household, category, month).
+ * The lookup-then-update pattern below is the safest path until we add a
+ * partial unique index on household rows in a future migration.
+ */
 export async function upsertBudgets(
   items: { category_id: string; month: string; amount_cents: number }[]
 ) {
   if (!z.array(budgetItemSchema).safeParse(items).success) return { error: "Invalid budget data" };
   const { user } = await getUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
+  const { householdId } = await getHouseholdKey(user.id, env);
 
   try {
-    await core.batch(
-      items.map((i) =>
-        core
+    for (const i of items) {
+      if (householdId) {
+        // Look for an existing row covering this household + category + month
+        // (might have been created by any household member). Update if so,
+        // otherwise insert a new one with the caller as creator.
+        const existing = await core
+          .prepare(
+            `SELECT id FROM budgets
+             WHERE category_id = ? AND month = ?
+               AND (household_id = ? OR (household_id IS NULL AND user_id = ?))
+             LIMIT 1`,
+          )
+          .bind(i.category_id, i.month, householdId, user.id)
+          .first<{ id: string }>();
+        if (existing) {
+          await core
+            .prepare(
+              `UPDATE budgets SET amount_cents = ?, household_id = ?,
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               WHERE id = ?`,
+            )
+            .bind(i.amount_cents, householdId, existing.id)
+            .run();
+        } else {
+          await core
+            .prepare(
+              `INSERT INTO budgets (id, user_id, household_id, category_id, month, amount_cents)
+               VALUES (?, ?, ?, ?, ?, ?)`,
+            )
+            .bind(crypto.randomUUID(), user.id, householdId, i.category_id, i.month, i.amount_cents)
+            .run();
+        }
+      } else {
+        await core
           .prepare(
             `INSERT INTO budgets (id, user_id, category_id, month, amount_cents)
              VALUES (?, ?, ?, ?, ?)
@@ -95,9 +140,10 @@ export async function upsertBudgets(
                amount_cents = excluded.amount_cents,
                updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
           )
-          .bind(crypto.randomUUID(), user.id, i.category_id, i.month, i.amount_cents),
-      ),
-    );
+          .bind(crypto.randomUUID(), user.id, i.category_id, i.month, i.amount_cents)
+          .run();
+      }
+    }
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -108,48 +154,39 @@ export async function upsertBudgets(
 export async function copyLastMonthBudget(currentMonthStart: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(currentMonthStart)) return { error: "Invalid month" };
   const { user } = await getUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
 
   const [year, mon] = currentMonthStart.split("-").map(Number) as [number, number];
   const prevDate = new Date(year, mon - 2, 1);
   const prevMonthStart = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, "0")}-01`;
 
   const { results: prevBudgets } = await core
-    .prepare("SELECT category_id, amount_cents FROM budgets WHERE user_id = ? AND month = ?")
-    .bind(user.id, prevMonthStart)
+    .prepare(`SELECT category_id, amount_cents FROM budgets WHERE ${scope.sql} AND month = ?`)
+    .bind(...scope.binds, prevMonthStart)
     .all<{ category_id: string; amount_cents: number }>();
   if (!prevBudgets || prevBudgets.length === 0) return { error: "No budget found for last month." };
 
-  try {
-    await core.batch(
-      prevBudgets.map((b) =>
-        core
-          .prepare(
-            `INSERT INTO budgets (id, user_id, category_id, month, amount_cents)
-             VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT(user_id, category_id, month) DO UPDATE SET
-               amount_cents = excluded.amount_cents,
-               updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
-          )
-          .bind(crypto.randomUUID(), user.id, b.category_id, currentMonthStart, b.amount_cents),
-      ),
-    );
-  } catch (err) {
-    return { error: toUserMessage(err) };
-  }
-  revalidatePath("/app/budget");
-  return {};
+  // Reuse upsertBudgets so the household dedup logic is shared.
+  return upsertBudgets(prevBudgets.map((b) => ({
+    category_id:  b.category_id,
+    month:        currentMonthStart,
+    amount_cents: b.amount_cents,
+  })));
 }
 
 export async function deleteBudget(id: string) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   const { user } = await getUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
 
   try {
     await core
-      .prepare("DELETE FROM budgets WHERE id = ? AND user_id = ?")
-      .bind(id, user.id)
+      .prepare(`DELETE FROM budgets WHERE id = ? AND ${scope.sql}`)
+      .bind(id, ...scope.binds)
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };
@@ -181,18 +218,20 @@ const goalSchema = z.object({
 export async function createGoal(input: GoalInput) {
   if (!goalSchema.safeParse(input).success) return { error: "Invalid input" };
   const { user } = await getUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
+  const { householdId } = await getHouseholdKey(user.id, env);
 
   try {
     await core
       .prepare(
-        `INSERT INTO goals (id, user_id, name, type, target_amount_cents,
+        `INSERT INTO goals (id, user_id, household_id, name, type, target_amount_cents,
                             current_amount_cents, target_date, account_id, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
       )
       .bind(
         crypto.randomUUID(),
         user.id,
+        householdId,
         input.name,
         input.type,
         Math.round(parseFloat(input.target_amount || "0") * 100),
@@ -212,10 +251,12 @@ export async function updateGoal(id: string, input: GoalInput) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   if (!goalSchema.safeParse(input).success) return { error: "Invalid input" };
   const { user } = await getUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
 
   try {
-    await core
+    const res = await core
       .prepare(
         `UPDATE goals SET
            name                 = ?,
@@ -225,7 +266,7 @@ export async function updateGoal(id: string, input: GoalInput) {
            target_date          = ?,
            account_id           = ?,
            updated_at           = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ? AND user_id = ?`,
+         WHERE id = ? AND ${scope.sql}`,
       )
       .bind(
         input.name,
@@ -235,9 +276,12 @@ export async function updateGoal(id: string, input: GoalInput) {
         input.target_date || null,
         input.account_id || null,
         id,
-        user.id,
+        ...scope.binds,
       )
       .run();
+    if ((res.meta?.changes ?? 0) === 0) {
+      return { error: "Goal not found" };
+    }
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -248,13 +292,18 @@ export async function updateGoal(id: string, input: GoalInput) {
 export async function deleteGoal(id: string) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   const { user } = await getUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
 
   try {
-    await core
-      .prepare("DELETE FROM goals WHERE id = ? AND user_id = ?")
-      .bind(id, user.id)
+    const res = await core
+      .prepare(`DELETE FROM goals WHERE id = ? AND ${scope.sql}`)
+      .bind(id, ...scope.binds)
       .run();
+    if ((res.meta?.changes ?? 0) === 0) {
+      return { error: "Goal not found" };
+    }
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -289,19 +338,21 @@ const debtSchema = z.object({
 export async function createDebt(input: DebtInput) {
   if (!debtSchema.safeParse(input).success) return { error: "Invalid input" };
   const { user } = await getUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
+  const { householdId } = await getHouseholdKey(user.id, env);
 
   try {
     await core
       .prepare(
-        `INSERT INTO debts (id, user_id, name, type, balance_cents,
+        `INSERT INTO debts (id, user_id, household_id, name, type, balance_cents,
                             original_balance_cents, apr_basis_points,
                             min_payment_cents, payoff_strategy, account_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         crypto.randomUUID(),
         user.id,
+        householdId,
         input.name,
         input.type,
         Math.round(parseFloat(input.balance || "0") * 100),
@@ -323,10 +374,12 @@ export async function updateDebt(id: string, input: DebtInput) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   if (!debtSchema.safeParse(input).success) return { error: "Invalid input" };
   const { user } = await getUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
 
   try {
-    await core
+    const res = await core
       .prepare(
         `UPDATE debts SET
            name                    = ?,
@@ -338,7 +391,7 @@ export async function updateDebt(id: string, input: DebtInput) {
            payoff_strategy         = ?,
            account_id              = ?,
            updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ? AND user_id = ?`,
+         WHERE id = ? AND ${scope.sql}`,
       )
       .bind(
         input.name,
@@ -350,9 +403,12 @@ export async function updateDebt(id: string, input: DebtInput) {
         input.payoff_strategy || "avalanche",
         input.account_id || null,
         id,
-        user.id,
+        ...scope.binds,
       )
       .run();
+    if ((res.meta?.changes ?? 0) === 0) {
+      return { error: "Debt not found" };
+    }
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -363,12 +419,17 @@ export async function updateDebt(id: string, input: DebtInput) {
 export async function deleteDebt(id: string) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   const { user } = await getUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
   try {
-    await core
-      .prepare("DELETE FROM debts WHERE id = ? AND user_id = ?")
-      .bind(id, user.id)
+    const res = await core
+      .prepare(`DELETE FROM debts WHERE id = ? AND ${scope.sql}`)
+      .bind(id, ...scope.binds)
       .run();
+    if ((res.meta?.changes ?? 0) === 0) {
+      return { error: "Debt not found" };
+    }
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -1143,11 +1204,13 @@ export async function applyCategorizationRules() {
 export async function toggleBudgetRollover(budgetId: string, rollover: boolean) {
   if (!z.string().uuid().safeParse(budgetId).success) return { error: "Invalid id" };
   const { user } = await getUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
   try {
     await core
-      .prepare("UPDATE budgets SET rollover = ? WHERE id = ? AND user_id = ?")
-      .bind(rollover ? 1 : 0, budgetId, user.id)
+      .prepare(`UPDATE budgets SET rollover = ? WHERE id = ? AND ${scope.sql}`)
+      .bind(rollover ? 1 : 0, budgetId, ...scope.binds)
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };

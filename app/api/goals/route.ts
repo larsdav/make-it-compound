@@ -15,6 +15,7 @@ import { auditAction } from "@/lib/audit";
 import { goalCreateSchema } from "@/schemas/domain/goals";
 import { projectGoal } from "@/lib/goals";
 import { track } from "@/lib/analytics/track";
+import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 
 interface GoalRow {
   id:                   string;
@@ -35,16 +36,18 @@ export async function GET() {
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
 
   const { results: goals } = await env.DB_CORE
     .prepare(
       `SELECT id, name, type, emoji, color, target_amount_cents,
               current_amount_cents, target_date, is_family_visible, status, created_at
        FROM goals
-       WHERE user_id = ? AND archived_at IS NULL
+       WHERE ${scope.sql} AND archived_at IS NULL
        ORDER BY created_at DESC`,
     )
-    .bind(user.id)
+    .bind(...scope.binds)
     .all<GoalRow>();
 
   // Recent-pace lookup: sum of contributions per goal in the last 60 days.
@@ -53,10 +56,10 @@ export async function GET() {
     .prepare(
       `SELECT goal_id, SUM(amount_cents) AS recent_total
        FROM savings_goal_contributions
-       WHERE user_id = ? AND contributed_at >= ?
+       WHERE ${scope.sql} AND contributed_at >= ?
        GROUP BY goal_id`,
     )
-    .bind(user.id, since)
+    .bind(...scope.binds, since)
     .all<{ goal_id: string; recent_total: number }>();
   const recentByGoal = new Map((pace ?? []).map((p) => [p.goal_id, Math.round(p.recent_total / 2)]));
 
@@ -98,16 +101,17 @@ export async function POST(req: NextRequest) {
   const env = await getEnvAsync();
   const id  = crypto.randomUUID();
   const d   = body.data;
+  const { householdId } = await getHouseholdKey(user.id, env);
 
   await env.DB_CORE
     .prepare(
-      `INSERT INTO goals (id, user_id, name, type, emoji, color,
+      `INSERT INTO goals (id, user_id, household_id, name, type, emoji, color,
                           target_amount_cents, current_amount_cents,
                           target_date, is_family_visible, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'active')`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'active')`,
     )
     .bind(
-      id, user.id, d.title, d.type, d.emoji ?? null, d.color,
+      id, user.id, householdId, d.title, d.type, d.emoji ?? null, d.color,
       d.targetAmount, d.targetDate ?? null, d.isFamilyVisible ? 1 : 0,
     )
     .run();

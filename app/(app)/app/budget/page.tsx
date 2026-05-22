@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getCategoriesForScope } from "@/lib/categories-cache";
-import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import BudgetMonthPicker from "./BudgetMonthPicker";
 import BudgetEditor from "./BudgetEditor";
 
@@ -39,25 +39,26 @@ export default async function BudgetPage({
 
   const env = await getEnvAsync();
 
-  type RawBudget = { id: string; amount_cents: number; category_id: string; rollover: number };
+  type RawBudget = { id: string; user_id: string; amount_cents: number; category_id: string; rollover: number };
   type SpendRow = { category_id: string | null; amount_cents: number };
 
-  // Household-aware: combined budgets + spend so the member sees the
-  // owner's budget tracking too. Edits remain per-user via the
-  // BudgetEditor server actions.
+  // Budgets are household-shared (migration 0010). Transactions are
+  // user-scoped so household spending sums across members but each
+  // person's transactions are still attributable.
   const scope    = await getHouseholdReadScope(user.id, env);
-  const bSc      = householdScopeSql(scope, "user_id");
   const tSc      = householdScopeSql(scope, "user_id");
   const pSc      = householdScopeSql(scope, "user_id");
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const budgetScope = sharedResourceWhere(householdId, user.id);
 
   // Categories from KV cache. Budgets + spend stay in D1 (per-month data).
   const [rawBudgetsRes, spendRowsRes, allCategories, prevSpendRowsRes] = await Promise.all([
     env.DB_CORE
       .prepare(
-        `SELECT id, amount_cents, category_id, rollover
-         FROM budgets WHERE ${bSc.whereClause} AND month = ?`,
+        `SELECT id, user_id, amount_cents, category_id, rollover
+         FROM budgets WHERE ${budgetScope.sql} AND month = ?`,
       )
-      .bind(...bSc.binds, monthStart)
+      .bind(...budgetScope.binds, monthStart)
       .all<RawBudget>(),
     env.DB_LEDGER
       .prepare(
@@ -78,6 +79,9 @@ export default async function BudgetPage({
 
   const catById = new Map(allCategories.map((c) => [c.id, c]));
 
+  // Budgets are household-shared: every member sees + edits the same
+  // rows. (Pre-migration solo users keep their own rows by virtue of
+  // household_id IS NULL in sharedResourceWhere.)
   const budgets = (rawBudgetsRes.results ?? []).map((b) => ({
     id: b.id,
     amount_cents: b.amount_cents,

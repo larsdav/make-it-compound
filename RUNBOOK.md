@@ -685,53 +685,6 @@ SOC2 Type 1 audit
 A/B testing pricing
 Customer support tool (help docs, support@ email setup, maybe Intercom)
 
-Household-aware reads — second pass. The initial household-sharing
-ship updated the three highest-value read paths to use
-getHouseholdReadScope + householdScopeSql (lib/household.ts):
-
-  Done already:
-    • /app                     (dashboard — full combined view)
-    • /app/accounts            (combined accounts + plaid items)
-    • /app/transactions        (combined feed + categories + recurring)
-
-  Remaining surfaces that still filter strictly by user_id and would
-  benefit from the same scope-expansion treatment:
-
-    • /app/budget              — show combined budgets or owner's only?
-                                  Open design question; default to
-                                  combined for consistency
-    • /app/goals               — combined goals (any member can see
-                                  everyone's progress)
-    • /app/debts               — combined debts (household net worth)
-    • /app/analytics           — combined spend / income analytics
-    • /app/forecast            — combined cash-flow projection
-    • /app/interest            — combined interest paid summary
-    • /app/taxes               — combined tax-line categorization
-    • /app/subscriptions       — combined recurring subscriptions
-    • /app/settings/categories — keep per-user (each user has their
-                                  own categories; the combined view
-                                  unions them via getCategoriesForScope
-                                  which is already wired)
-    • /app/settings/rules      — keep per-user (auto-categorization
-                                  rules are personal)
-
-  Pattern for each conversion:
-    1. const scope = await getHouseholdReadScope(user.id, env);
-    2. const sc = householdScopeSql(scope, "user_id");
-    3. Replace WHERE user_id = ? with WHERE ${sc.whereClause}
-    4. Replace .bind(userId, …) with .bind(...sc.binds, …)
-    5. Cache helpers: prefer …ForScope variants where they exist.
-
-  Mutations (every server action that creates/updates/deletes) MUST
-  stay strictly per-user — the audit log blames the actual actor and
-  a member can't accidentally edit the owner's records. The scope
-  helpers are READ-ONLY by design.
-
-  Lock-in: 16 tests in __tests__/lib/household.test.ts. The most
-  important is "returns null when the user's profile.household_id is
-  null" — guards against the original SSOT leak where owners with
-  null household_id still saw their household via a separate JOIN.
-
 WebAuthn / passkeys — defer. Supabase Auth doesn't ship native passkey support, so this is ~1-2 days of work building registration + verify ceremonies on top of `@simplewebauthn/server`. Strong UX win for users who want it but adds a parallel auth path that every "lost device" / coach-platform corner case needs re-thinking against. Revisit when there's concrete user demand or compliance pressure. See lib/mfa/ for the MFA work that already covers the SOC2-required factor.
 
 UptimeRobot — depth monitoring beyond the single /api/health probe. The launch setup only wires the gated health endpoint. Enhance over time to catch failure modes a single probe can't see:

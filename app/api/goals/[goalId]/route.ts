@@ -12,6 +12,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, notFound, badRequest } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { goalPatchSchema } from "@/schemas/domain/goals";
+import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 
 interface GoalRow {
   id:                   string;
@@ -28,16 +29,18 @@ interface GoalRow {
   archived_at:          string | null;
 }
 
-async function loadOwned(goalId: string, userId: string, env: Awaited<ReturnType<typeof getEnvAsync>>) {
+async function loadAccessible(goalId: string, userId: string, env: Awaited<ReturnType<typeof getEnvAsync>>) {
+  const { householdId } = await getHouseholdKey(userId, env);
+  const scope = sharedResourceWhere(householdId, userId);
   const row = await env.DB_CORE
     .prepare(
       `SELECT id, user_id, name, type, emoji, color, target_amount_cents,
               current_amount_cents, target_date, is_family_visible, status, archived_at
-       FROM goals WHERE id = ? LIMIT 1`,
+       FROM goals WHERE id = ? AND ${scope.sql} LIMIT 1`,
     )
-    .bind(goalId)
+    .bind(goalId, ...scope.binds)
     .first<GoalRow>();
-  if (!row || row.user_id !== userId || row.archived_at) return null;
+  if (!row || row.archived_at) return null;
   return row;
 }
 
@@ -50,18 +53,18 @@ export async function GET(
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();
-  const goal = await loadOwned(goalId, user.id, env);
+  const goal = await loadAccessible(goalId, user.id, env);
   if (!goal) return notFound();
 
   const { results: contribs } = await env.DB_CORE
     .prepare(
       `SELECT id, amount_cents, note, contributed_at
        FROM savings_goal_contributions
-       WHERE goal_id = ? AND user_id = ?
+       WHERE goal_id = ?
        ORDER BY contributed_at DESC
        LIMIT 100`,
     )
-    .bind(goalId, user.id)
+    .bind(goalId)
     .all<{ id: string; amount_cents: number; note: string | null; contributed_at: string }>();
 
   return NextResponse.json({
@@ -96,7 +99,7 @@ export async function PATCH(
   if (!body.success) return badRequest("Invalid request", body.error.issues);
 
   const env = await getEnvAsync();
-  const goal = await loadOwned(goalId, user.id, env);
+  const goal = await loadAccessible(goalId, user.id, env);
   if (!goal) return notFound();
 
   const sets: string[] = [];
@@ -114,8 +117,8 @@ export async function PATCH(
   sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
 
   await env.DB_CORE
-    .prepare(`UPDATE goals SET ${sets.join(", ")} WHERE id = ? AND user_id = ?`)
-    .bind(...vals, goalId, user.id)
+    .prepare(`UPDATE goals SET ${sets.join(", ")} WHERE id = ?`)
+    .bind(...vals, goalId)
     .run();
 
   void auditAction({
@@ -138,16 +141,16 @@ export async function DELETE(
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();
-  const goal = await loadOwned(goalId, user.id, env);
+  const goal = await loadAccessible(goalId, user.id, env);
   if (!goal) return notFound();
 
   await env.DB_CORE
     .prepare(
       `UPDATE goals SET archived_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
                         updated_at  = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE id = ? AND user_id = ?`,
+       WHERE id = ?`,
     )
-    .bind(goalId, user.id)
+    .bind(goalId)
     .run();
 
   void auditAction({

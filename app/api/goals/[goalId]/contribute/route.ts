@@ -16,6 +16,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, notFound, badRequest } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { contributionSchema } from "@/schemas/domain/goals";
+import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 
 export async function POST(
   req:  NextRequest,
@@ -29,15 +30,18 @@ export async function POST(
   if (!body.success) return badRequest("Invalid request", body.error.issues);
 
   const env = await getEnvAsync();
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
+
   const goal = await env.DB_CORE
     .prepare(
-      `SELECT id, user_id, target_amount_cents, current_amount_cents, archived_at
-       FROM goals WHERE id = ? LIMIT 1`,
+      `SELECT id, user_id, household_id, target_amount_cents, current_amount_cents, archived_at
+       FROM goals WHERE id = ? AND ${scope.sql} LIMIT 1`,
     )
-    .bind(goalId)
-    .first<{ id: string; user_id: string; target_amount_cents: number; current_amount_cents: number; archived_at: string | null }>();
+    .bind(goalId, ...scope.binds)
+    .first<{ id: string; user_id: string; household_id: string | null; target_amount_cents: number; current_amount_cents: number; archived_at: string | null }>();
 
-  if (!goal || goal.user_id !== user.id || goal.archived_at) return notFound();
+  if (!goal || goal.archived_at) return notFound();
 
   const { amount, note } = body.data;
   const newTotal = Math.max(goal.current_amount_cents + amount, 0);
@@ -50,19 +54,19 @@ export async function POST(
     env.DB_CORE
       .prepare(
         `INSERT INTO savings_goal_contributions
-           (id, goal_id, user_id, amount_cents, note, contributed_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+           (id, goal_id, user_id, household_id, amount_cents, note, contributed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(contribId, goalId, user.id, amount, note ?? null, now),
+      .bind(contribId, goalId, user.id, goal.household_id, amount, note ?? null, now),
     env.DB_CORE
       .prepare(
         `UPDATE goals SET
            current_amount_cents = ?,
            status = ?,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ? AND user_id = ?`,
+         WHERE id = ?`,
       )
-      .bind(newTotal, completed ? "completed" : "active", goalId, user.id),
+      .bind(newTotal, completed ? "completed" : "active", goalId),
   ]);
 
   void auditAction({

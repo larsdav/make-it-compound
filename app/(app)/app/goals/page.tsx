@@ -4,7 +4,7 @@ import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
 import { projectGoal } from "@/lib/goals";
-import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import GoalsDebtsManager from "./GoalsDebtsManager";
 import VisualGoals from "./VisualGoals";
 
@@ -21,6 +21,7 @@ export default async function GoalsPage() {
 
   type GoalRow = {
     id: string;
+    user_id: string;
     name: string;
     type: string;
     emoji: string | null;
@@ -34,6 +35,7 @@ export default async function GoalsPage() {
   };
   type DebtRow = {
     id: string;
+    user_id: string;
     name: string;
     type: string;
     balance_cents: number;
@@ -50,32 +52,35 @@ export default async function GoalsPage() {
   // eslint-disable-next-line react-hooks/purity
   const sixtyDaysAgoIso = new Date(Date.now() - 60 * 86_400_000).toISOString();
 
+  // Account/Plaid scope stays user_id-based (accounts are per-user owned).
+  // Budgets/goals/debts/contributions use the new shared scope.
   const scope    = await getHouseholdReadScope(user.id, env);
-  const gSc      = householdScopeSql(scope, "user_id");
-  const dSc      = householdScopeSql(scope, "user_id");
   const aSc      = householdScopeSql(scope, "user_id");
   const piSc     = householdScopeSql(scope, "user_id");
-  const cSc      = householdScopeSql(scope, "user_id");
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const goalScope = sharedResourceWhere(householdId, user.id);
+  const debtScope = sharedResourceWhere(householdId, user.id);
+  const contribScope = sharedResourceWhere(householdId, user.id);
 
   const [goalsRes, debtsRes, accountsRes, paceRes] = await Promise.all([
     env.DB_CORE
       .prepare(
-        `SELECT id, name, type, emoji, color, is_family_visible,
+        `SELECT id, user_id, name, type, emoji, color, is_family_visible,
                 target_amount_cents, current_amount_cents,
                 target_date, status, account_id
-         FROM goals WHERE ${gSc.whereClause} AND status = 'active' AND archived_at IS NULL
+         FROM goals WHERE ${goalScope.sql} AND status = 'active' AND archived_at IS NULL
          ORDER BY created_at`,
       )
-      .bind(...gSc.binds)
+      .bind(...goalScope.binds)
       .all<GoalRow>(),
     env.DB_CORE
       .prepare(
-        `SELECT id, name, type, balance_cents, original_balance_cents,
+        `SELECT id, user_id, name, type, balance_cents, original_balance_cents,
                 apr_basis_points, min_payment_cents, payoff_strategy
-         FROM debts WHERE ${dSc.whereClause}
+         FROM debts WHERE ${debtScope.sql}
          ORDER BY apr_basis_points DESC`,
       )
-      .bind(...dSc.binds)
+      .bind(...debtScope.binds)
       .all<DebtRow>(),
     env.DB_CORE
       .prepare(
@@ -95,10 +100,10 @@ export default async function GoalsPage() {
       .prepare(
         `SELECT goal_id, SUM(amount_cents) AS recent
          FROM savings_goal_contributions
-         WHERE ${cSc.whereClause} AND contributed_at >= ?
+         WHERE ${contribScope.sql} AND contributed_at >= ?
          GROUP BY goal_id`,
       )
-      .bind(...cSc.binds, sixtyDaysAgoIso)
+      .bind(...contribScope.binds, sixtyDaysAgoIso)
       .all<{ goal_id: string; recent: number }>(),
   ]);
 
@@ -122,6 +127,7 @@ export default async function GoalsPage() {
   // can re-fetch via that endpoint after mutations.
   const visualGoals = (goalsRes.results ?? []).map((g) => ({
     id:              g.id,
+    userId:          g.user_id,
     title:           g.name,
     type:            g.type,
     emoji:           g.emoji,

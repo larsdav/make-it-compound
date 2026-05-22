@@ -48,14 +48,14 @@ function celebrate(name: string) {
 }
 
 type Goal = {
-  id: string; name: string; type: string;
+  id: string; user_id?: string; name: string; type: string;
   target_amount_cents: number; current_amount_cents: number;
   target_date: string | null; status: string;
   accounts: { name: string } | null;
 };
 
 type Debt = {
-  id: string; name: string; type: string;
+  id: string; user_id?: string; name: string; type: string;
   balance_cents: number; original_balance_cents: number;
   apr_basis_points: number; min_payment_cents: number;
   payoff_strategy: string;
