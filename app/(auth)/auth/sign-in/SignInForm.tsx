@@ -2,19 +2,24 @@
 
 import { useState } from "react";
 import { Turnstile } from "@marsidev/react-turnstile";
-import { requestMagicLink } from "./actions";
+import { requestMagicLink, verifyOtpCode } from "./actions";
 
 /**
- * Sign-in — magic-link flow. Earlier this form ran a 6-digit OTP code
- * verification on top of the link; we reverted to link-only because the
- * link path is reliable across email clients while the 8-digit code that
- * Supabase generates in PKCE flow doesn't reliably verify via verifyOtp.
+ * Sign-in flow — email + 6-digit code (no link clicking required).
  *
- * The `verifyOtpCode` action stays in `./actions.ts` for future use (e.g.
- * if we move off PKCE or want a code-based fallback) — just not wired
- * from the UI right now.
+ * Why not magic-link only:
+ *   The link includes a PKCE code that needs the originating browser's
+ *   verifier cookie to exchange. Email scanners (Outlook / Defender /
+ *   Mimecast) prefetch links, browser handoff between mobile mail clients
+ *   and the system browser loses cookies, etc. — all leak as "link_invalid"
+ *   to the user. A 6-digit code typed in the same tab sidesteps every one
+ *   of those failure modes and is what banks + Plaid use for the same reason.
+ *
+ * The link still gets sent (Supabase template includes both); the UI just
+ * doesn't push users toward clicking it. Either path resolves to the same
+ * authenticated session.
  */
-type Status = "idle" | "loading" | "sent" | "error";
+type Status = "idle" | "requesting" | "awaiting_code" | "verifying" | "error";
 
 export default function SignInForm({
   nextPath,
@@ -23,20 +28,20 @@ export default function SignInForm({
   nextPath?: string;
   initialError?: string;
 }) {
-  const [status, setStatus] = useState<Status>("idle");
+  const [status, setStatus]   = useState<Status>("idle");
+  const [email, setEmail]     = useState("");
+  const [code, setCode]       = useState("");
   const [errorMsg, setErrorMsg] = useState(initialError ?? "");
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const [captchaToken, setCaptchaToken] = useState<string | null>(() =>
-    !siteKey ? "dev" : null,
+    !process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ? "dev" : null,
   );
 
-  async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+  async function handleRequest(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const form = e.currentTarget;
-    const email = (form.elements.namedItem("email") as HTMLInputElement).value.trim();
-    if (!email || !captchaToken) return;
+    if (!email.trim() || !captchaToken) return;
 
-    setStatus("loading");
+    setStatus("requesting");
     setErrorMsg("");
 
     const redirectTo = `${window.location.origin}/auth/callback${
@@ -44,45 +49,109 @@ export default function SignInForm({
     }`;
 
     const result = await requestMagicLink({
-      email,
+      email: email.trim(),
       redirectTo,
-      // Forward only real Turnstile tokens; the "dev" placeholder used
-      // when no site key is configured isn't a valid Supabase value.
+      // Only forward a real Turnstile token; the "dev" fallback used when
+      // no site key is configured isn't a valid Supabase captcha value.
       ...(siteKey && captchaToken && captchaToken !== "dev" ? { captchaToken } : {}),
     });
-
     if (result?.error) {
       setErrorMsg(result.error);
       setStatus("error");
       return;
     }
-    setStatus("sent");
+    setStatus("awaiting_code");
   }
 
-  if (status === "sent") {
+  async function handleVerify(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (code.length !== 6) {
+      setErrorMsg("Enter the 6-digit code from the email.");
+      return;
+    }
+    setStatus("verifying");
+    setErrorMsg("");
+
+    const result = await verifyOtpCode({ email: email.trim(), token: code });
+    if (result?.error) {
+      setErrorMsg(result.error);
+      setStatus("awaiting_code");
+      return;
+    }
+    // Success — Supabase set session cookies. Hard navigate so middleware
+    // picks up the fresh session on the destination.
+    window.location.href = nextPath ?? "/app";
+  }
+
+  // ── Code entry screen ──────────────────────────────────────────────────
+  if (status === "awaiting_code" || status === "verifying") {
     return (
-      <div className="bg-brand-green-light border border-brand-green/20 rounded-xl p-5 text-center">
-        <div className="w-10 h-10 rounded-full bg-brand-green flex items-center justify-center mx-auto mb-3">
-          <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-          </svg>
+      <form onSubmit={handleVerify} className="space-y-4">
+        <div className="bg-brand-green-light border border-brand-green/20 rounded-xl p-4 text-sm text-slate-700">
+          We sent a 6-digit code to <strong>{email}</strong>. It expires in 1 hour.
         </div>
-        <p className="font-semibold text-brand-black mb-1">Check your inbox</p>
-        <p className="text-sm text-slate-600 leading-relaxed">
-          We sent you a sign-in link. Click it to finish signing in. The link
-          expires in 1 hour.
-        </p>
-      </div>
+
+        <div>
+          <label htmlFor="otp" className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">
+            6-digit code
+          </label>
+          <input
+            id="otp"
+            name="otp"
+            inputMode="numeric"
+            pattern="\d{6}"
+            autoComplete="one-time-code"
+            maxLength={6}
+            required
+            value={code}
+            onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+            disabled={status === "verifying"}
+            className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black text-center text-2xl font-mono tracking-[0.5em] placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
+            placeholder="••••••"
+            autoFocus
+          />
+        </div>
+
+        {errorMsg && (
+          <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3" role="alert">
+            {errorMsg}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={status === "verifying" || code.length !== 6}
+          className="w-full bg-brand-green text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+        >
+          {status === "verifying" ? (
+            <>
+              <svg className="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24">
+                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
+              </svg>
+              Verifying…
+            </>
+          ) : (
+            "Sign in →"
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => { setCode(""); setErrorMsg(""); setStatus("idle"); }}
+          className="w-full text-xs text-slate-500 hover:text-brand-black transition-colors"
+        >
+          Use a different email
+        </button>
+      </form>
     );
   }
 
+  // ── Email entry screen ─────────────────────────────────────────────────
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={handleRequest} className="space-y-4">
       <div>
-        <label
-          htmlFor="email"
-          className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5"
-        >
+        <label htmlFor="email" className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">
           Email address
         </label>
         <input
@@ -91,7 +160,9 @@ export default function SignInForm({
           type="email"
           autoComplete="email"
           required
-          disabled={status === "loading"}
+          disabled={status === "requesting"}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
           className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
         />
       </div>
@@ -113,19 +184,19 @@ export default function SignInForm({
 
       <button
         type="submit"
-        disabled={status === "loading" || !captchaToken}
+        disabled={status === "requesting" || !captchaToken}
         className="w-full bg-brand-green text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
       >
-        {status === "loading" ? (
+        {status === "requesting" ? (
           <>
             <svg className="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24">
               <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
               <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
             </svg>
-            Sending link…
+            Sending code…
           </>
         ) : (
-          "Send sign-in link →"
+          "Send sign-in code →"
         )}
       </button>
     </form>
