@@ -2,9 +2,10 @@
 	"$schema": "node_modules/wrangler/config-schema.json",
 	"main": ".open-next/worker.js",
 	"name": "make-it-compound",
-	// Enable workers.dev preview URLs so versions deployed via
-	// `wrangler versions upload` are testable without taking 100% traffic.
-	"workers_dev": true,
+	// workers.dev URL DISABLED for prod — only the custom domain
+	// makeitcompound.com serves prod traffic. The dev environment has
+	// workers_dev:true (see env.dev below) for accessibility without DNS.
+	"workers_dev": false,
 	"preview_urls": true,
 	"compatibility_date": "2026-05-15",
 	"compatibility_flags": [
@@ -167,6 +168,7 @@
 		"NEXT_PUBLIC_SITE_URL": "https://makeitcompound.com",
 		"NEXT_PUBLIC_CALENDLY_URL": "https://calendly.com/makeitcompound",
 		"NEXT_PUBLIC_CONVERTKIT_FORM_ID": "9439571",
+		"ENVIRONMENT": "production",
 		// Plaid 2026 unit costs (per Plaid dashboard). Drive the admin cost
 		// dashboard + monthly-cost alerts. Per CONNECTED ACCOUNT, not per Item —
 		// see CLAUDE.md "Plaid 2026 pricing" table. Legacy PLAID_COST_PER_ITEM
@@ -180,6 +182,130 @@
 		"AI_GATEWAY_URL": "https://gateway.ai.cloudflare.com/v1/64aa1ee0afc40580ee580b68139fd0ed/make-it-compound",
 		// Consumer worker URL — used by lib/notifications.notify() to push
 		// live updates to the NotificationHub Durable Object.
-		"CONSUMER_WORKER_URL": "https://consumer.makeitcompound.com"
+		"CONSUMER_WORKER_URL": "https://consumer.makeitcompound.com",
+		"PLAID_ENV": "production"
+	},
+	// ── Dev environment ────────────────────────────────────────────────────
+	// Deploy: `npm run deploy:dev` (wraps `wrangler deploy --env dev`).
+	// Lives at https://make-it-compound-dev.<workers.dev-subdomain> — no
+	// custom domain, no production route, no cron triggers. Uses parallel
+	// D1/KV/R2 resources so dev writes never touch prod data.
+	//
+	// Wrangler `env.dev` does NOT inherit top-level config — every binding
+	// has to be repeated here. After changing top-level bindings, mirror
+	// the change in env.dev too.
+	"env": {
+		"dev": {
+			"name": "make-it-compound-dev",
+			"workers_dev": true,
+			"compatibility_date": "2026-05-15",
+			"compatibility_flags": ["nodejs_compat"],
+			"assets": {
+				"directory": ".open-next/assets",
+				"binding": "ASSETS"
+			},
+			"services": [
+				{
+					"binding": "WORKER_SELF_REFERENCE",
+					"service": "make-it-compound-dev"
+				}
+			],
+			"d1_databases": [
+				{
+					"binding": "DB_CORE",
+					"database_name": "compound-core-dev",
+					"database_id": "a4581e9e-0149-40ff-bab2-794771305d8a"
+				},
+				{
+					"binding": "DB_LEDGER",
+					"database_name": "compound-ledger-dev",
+					"database_id": "89dbeb91-1c0b-4d42-b53e-50e7552ed692"
+				},
+				{
+					"binding": "DB_AUDIT",
+					"database_name": "compound-audit-dev",
+					"database_id": "e70fa777-cf28-4c4f-bc5f-90cc3b0aef52"
+				},
+				{
+					"binding": "DB_SESSIONS",
+					"database_name": "compound-sessions-dev",
+					"database_id": "e146474d-b28d-477a-957a-dbcf1ad85d73"
+				}
+			],
+			"kv_namespaces": [
+				{
+					"binding": "KV_CACHE",
+					"id": "040c65e78fb24701be58b52d2d39008f",
+					"remote": true
+				}
+			],
+			// Dev queues are fully separated from prod — dev events never
+			// drain into the prod consumer and vice versa. Drained by
+			// make-it-compound-consumer-dev (see wrangler.consumer.jsonc).
+			"queues": {
+				"producers": [
+					{ "binding": "PLAID_QUEUE",  "queue": "compound-plaid-queue-dev",  "remote": true },
+					{ "binding": "STRIPE_QUEUE", "queue": "compound-stripe-queue-dev", "remote": true },
+					{ "binding": "EMAIL_QUEUE",  "queue": "compound-email-queue-dev",  "remote": true }
+				]
+			},
+			"r2_buckets": [
+				{ "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "make-it-compound-opennext-cache" },
+				{ "binding": "R2", "bucket_name": "compound-files-dev" }
+			],
+			"vectorize": [
+				{ "binding": "VECTORIZE", "index_name": "compound-embeddings", "remote": true }
+			],
+			"ai": {
+				"binding": "AI",
+				"remote": true
+			},
+			"analytics_engine_datasets": [
+				{ "binding": "ANALYTICS", "dataset": "compound_events_dev" }
+			],
+			"images": {
+				"binding": "IMAGES"
+			},
+			"observability": {
+				"enabled": true,
+				"head_sampling_rate": 1,
+				"logs": { "enabled": true, "invocation_logs": true },
+				"traces": { "enabled": true, "persist": true, "head_sampling_rate": 1 }
+			},
+			"limits": { "cpu_ms": 15000 },
+			"placement": { "mode": "smart" },
+			"vars": {
+				// Public values mirror prod where they're not env-specific.
+				// Things that NEED to differ in dev (Supabase project, Stripe
+				// keys, Plaid env, signing secrets, ADMIN_EMAIL, site URL)
+				// override here.
+				"NEXT_PUBLIC_SUPABASE_URL": "https://dkbkxcjoasijpditqrqw.supabase.co",
+				"NEXT_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRrYmt4Y2pvYXNpanBkaXRxcnF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzk0NjY0NTMsImV4cCI6MjA5NTA0MjQ1M30.8VeZdM4mmcGJXbbWjjSEr3P9JiHgYtiSJ6TC6U8R9mE",
+				"NEXT_PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAADP_eYkQBV_NnLWY",
+				"NEXT_PUBLIC_SANITY_PROJECT_ID": "gyw86hod",
+				"NEXT_PUBLIC_SANITY_DATASET": "production",
+				"NEXT_PUBLIC_SANITY_API_VERSION": "2026-05-12",
+				"ADMIN_EMAIL": "david.larsen@makeitcompound.com",
+				"ADMIN_ALERT_EMAIL": "david.larsen@makeitcompound.com",
+				"CLOUDFLARE_ACCOUNT_ID": "64aa1ee0afc40580ee580b68139fd0ed",
+				"DB_CORE_ID": "a4581e9e-0149-40ff-bab2-794771305d8a",
+				"DB_LEDGER_ID": "89dbeb91-1c0b-4d42-b53e-50e7552ed692",
+				"DB_AUDIT_ID": "e70fa777-cf28-4c4f-bc5f-90cc3b0aef52",
+				"DB_SESSIONS_ID": "e146474d-b28d-477a-957a-dbcf1ad85d73",
+				// NEXT_PUBLIC_SITE_URL is set after first deploy when CF
+				// gives the workers.dev subdomain. Default keeps prod URL
+				// out of dev pages so auth callbacks can't redirect there.
+				"NEXT_PUBLIC_SITE_URL": "https://make-it-compound-dev.dlarsen-64a.workers.dev",
+				"NEXT_PUBLIC_CALENDLY_URL": "https://calendly.com/makeitcompound",
+				"NEXT_PUBLIC_CONVERTKIT_FORM_ID": "9439571",
+				"PLAID_COST_PER_ACCOUNT": "0.30",
+				"PLAID_COST_REFRESH_PER_CALL": "0.12",
+				"PLAID_COST_PER_ITEM": "0.30",
+				"AI_GATEWAY_URL": "https://gateway.ai.cloudflare.com/v1/64aa1ee0afc40580ee580b68139fd0ed/make-it-compound",
+				"CONSUMER_WORKER_URL": "https://dev.consumer.makeitcompound.com",
+				"ENVIRONMENT": "development",
+				"PLAID_ENV": "sandbox"
+			}
+		}
 	}
 }

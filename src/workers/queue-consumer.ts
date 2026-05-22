@@ -215,6 +215,25 @@ const consumerWorker = {
       case "0 9 * * *":
         ctx.waitUntil(runTrialEmailSequence(env));
         return;
+      case "*/5 * * * *":
+        // Drain the data_exports queue. processNextExport depends on
+        // OpenNext's getEnvAsync (Next.js context) so we call the main
+        // worker's /api/jobs/process-exports route via service binding,
+        // same pattern as reconcile below.
+        ctx.waitUntil((async () => {
+          if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
+            console.warn("[consumer/scheduled] process-exports skipped — MAIN_APP binding or JOBS_TRIGGER_SECRET missing");
+            return;
+          }
+          const res = await env.MAIN_APP.fetch("https://make-it-compound/api/jobs/process-exports", {
+            method:  "POST",
+            headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
+          });
+          if (!res.ok) {
+            console.error(`[consumer/scheduled] process-exports failed ${res.status}: ${await res.text()}`);
+          }
+        })());
+        return;
       case "*/30 * * * *":
         // Self-healing for the webhook-driven Plaid pipeline — see
         // lib/queue/reconciliation.ts for the three failure modes covered.
