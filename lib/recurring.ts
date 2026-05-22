@@ -324,3 +324,141 @@ export async function computeAllRecurring(
     })
     .sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);
 }
+
+// ── Recurring income variant ─────────────────────────────────────────────────
+// Same approach as bills but scans negative-amount rows (deposits/payroll).
+// Used by the Forecast page to add expected inflows to the running balance.
+
+export interface RecurringIncome {
+  source:        string;          // merchant_name or name on the deposit
+  icon:          string;
+  color:         string;
+  typicalCents:  number;          // absolute value
+  typicalDay:    number;          // 1-31
+  seenThisMonth: boolean;
+  monthlyFrequency: number;
+}
+
+interface IncomePayload { income: RecurringIncome[]; computedAt: string }
+
+const INCOME_TTL_SECONDS = 4 * 60 * 60;
+
+export async function getRecurringIncomeForUser(
+  userId: string,
+  env:    CompoundEnv,
+): Promise<RecurringIncome[]> {
+  const key = `income:${userId}:${monthKey()}`;
+  const cached = await env.KV_CACHE.get(key);
+  if (cached) {
+    try { return (JSON.parse(cached) as IncomePayload).income; } catch { /* fall through */ }
+  }
+  const income = await computeRecurringIncome(userId, env);
+  await env.KV_CACHE.put(
+    key,
+    JSON.stringify({ income, computedAt: new Date().toISOString() } satisfies IncomePayload),
+    { expirationTtl: INCOME_TTL_SECONDS },
+  );
+  return income;
+}
+
+export async function computeRecurringIncome(
+  userId: string,
+  env:    CompoundEnv,
+): Promise<RecurringIncome[]> {
+  const now = new Date();
+  const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
+  const monthEnd   = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+
+  const priorMonths = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (i + 1), 1));
+    const yr = d.getUTCFullYear();
+    const mo = d.getUTCMonth() + 1;
+    return {
+      key:   `${yr}-${String(mo).padStart(2, "0")}`,
+      start: `${yr}-${String(mo).padStart(2, "0")}-01`,
+      end:   new Date(Date.UTC(yr, mo, 0)).toISOString().slice(0, 10),
+    };
+  });
+  const earliestStart = priorMonths[priorMonths.length - 1]!.start;
+
+  const { getTransferCategoryIds, transferExclusionClause } = await import("@/lib/categories/system");
+  const transferIds = await getTransferCategoryIds(userId, env);
+  const excl = transferExclusionClause(transferIds);
+
+  const { results: txns } = await env.DB_LEDGER
+    .prepare(
+      `SELECT date, name, merchant_name, amount_cents, category_id
+       FROM transactions
+       WHERE user_id = ? AND date >= ? AND amount_cents < 0${excl.sql}
+       ORDER BY date DESC LIMIT 2000`,
+    )
+    .bind(userId, earliestStart, ...excl.binds)
+    .all<{
+      date: string;
+      name: string;
+      merchant_name: string | null;
+      amount_cents: number;
+      category_id: string | null;
+    }>();
+
+  const catIds = Array.from(new Set((txns ?? []).map((t) => t.category_id).filter((x): x is string => !!x)));
+  const catMeta = new Map<string, { icon: string; color: string }>();
+  if (catIds.length > 0) {
+    const ph = catIds.map(() => "?").join(",");
+    const cats = await env.DB_CORE
+      .prepare(`SELECT id, icon, color FROM categories WHERE id IN (${ph})`)
+      .bind(...catIds)
+      .all<{ id: string; icon: string; color: string }>();
+    for (const c of cats.results ?? []) catMeta.set(c.id, { icon: c.icon, color: c.color });
+  }
+
+  interface Agg { months: Set<string>; days: number[]; totalAbs: number; count: number; icon: string; color: string }
+  const agg: Record<string, Agg> = {};
+  for (const t of txns ?? []) {
+    const key = t.merchant_name || t.name;
+    if (!key) continue;
+    const inPrior = priorMonths.some((m) => t.date >= m.start && t.date <= m.end);
+    if (!inPrior) continue;
+    const mk = t.date.slice(0, 7);
+    const day = parseInt(t.date.slice(8, 10), 10);
+    if (!agg[key]) agg[key] = { months: new Set(), days: [], totalAbs: 0, count: 0, icon: "", color: "" };
+    const a = agg[key]!;
+    a.months.add(mk);
+    a.days.push(day);
+    a.totalAbs += Math.abs(t.amount_cents);
+    a.count++;
+    const meta = t.category_id ? catMeta.get(t.category_id) : undefined;
+    if (meta) {
+      if (!a.icon)  a.icon  = meta.icon;
+      if (!a.color) a.color = meta.color;
+    }
+  }
+
+  const seenThisMonthSet = new Set(
+    (txns ?? [])
+      .filter((t) => t.date >= monthStart && t.date <= monthEnd)
+      .map((t) => t.merchant_name || t.name)
+      .filter((x): x is string => !!x),
+  );
+
+  return Object.entries(agg)
+    .filter(([, data]) => data.months.size >= 3)
+    .map(([source, data]) => {
+      const dayCounts: Record<number, number> = {};
+      for (const d of data.days) dayCounts[d] = (dayCounts[d] ?? 0) + 1;
+      const typicalDay = parseInt(
+        Object.entries(dayCounts).sort(([, a], [, b]) => b - a)[0]?.[0] ?? "1",
+        10,
+      );
+      return {
+        source,
+        icon:             data.icon  || "💰",
+        color:            data.color || "#10b981",
+        typicalCents:     Math.round(data.totalAbs / data.count),
+        typicalDay,
+        seenThisMonth:    seenThisMonthSet.has(source),
+        monthlyFrequency: data.months.size / 6,
+      } satisfies RecurringIncome;
+    })
+    .sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);
+}

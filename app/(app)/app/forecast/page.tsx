@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { getRecurringBillsForUser } from "@/lib/recurring";
+import { getRecurringBillsForUser, getRecurringIncomeForUser } from "@/lib/recurring";
 import { narrateForecastWeek } from "@/lib/ai/forecast-narrative";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 
@@ -24,8 +24,10 @@ interface WeekProjection {
   startDate:     string;     // YYYY-MM-DD (Monday)
   endDate:       string;     // YYYY-MM-DD (Sunday)
   bills:         { merchant: string; icon: string; color: string; cents: number }[];
+  income:        { source: string; icon: string; color: string; cents: number }[];
   totalOutflow:  number;     // cents
-  runningBalance: number;   // cents after this week's bills
+  totalInflow:   number;     // cents
+  runningBalance: number;   // cents after this week's bills + income
 }
 
 export default async function ForecastPage() {
@@ -41,7 +43,7 @@ export default async function ForecastPage() {
   // other. Recurring-bills stays per-user (it's a behavioural signal
   // about the caller's own spending pattern); liquid balance aggregates
   // across the whole household for the projection.
-  const [balancesRes, bills] = await Promise.all([
+  const [balancesRes, bills, income] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT SUM(current_balance_cents) AS total
@@ -56,6 +58,7 @@ export default async function ForecastPage() {
       .bind(...acctSc.binds, ...piSc.binds)
       .first<{ total: number | null }>(),
     getRecurringBillsForUser(user.id, env),
+    getRecurringIncomeForUser(user.id, env),
   ]);
 
   const liquidCents = balancesRes?.total ?? 0;
@@ -114,21 +117,53 @@ export default async function ForecastPage() {
       return true;
     });
 
+    // Same placement logic for income inflows.
+    const weekIncome: WeekProjection["income"] = [];
+    for (const inc of income) {
+      const monthsToCheck = new Set<string>();
+      const d = new Date(wStart);
+      while (d <= wEnd) {
+        monthsToCheck.add(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`);
+        d.setUTCDate(d.getUTCDate() + 1);
+      }
+      for (const ym of monthsToCheck) {
+        const [yr, mo] = ym.split("-").map(Number) as [number, number];
+        const lastDay = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
+        const day = Math.min(inc.typicalDay, lastDay);
+        const incDate = new Date(Date.UTC(yr, mo - 1, day));
+        if (incDate >= wStart && incDate <= wEnd) {
+          const isCurrentMonth = ym === `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+          if (isCurrentMonth && inc.seenThisMonth) continue;
+          weekIncome.push({ source: inc.source, icon: inc.icon, color: inc.color, cents: inc.typicalCents });
+        }
+      }
+    }
+    const seenInc = new Set<string>();
+    const dedupedIncome = weekIncome.filter((i) => {
+      if (seenInc.has(i.source)) return false;
+      seenInc.add(i.source);
+      return true;
+    });
+
     const totalOutflow = dedupedBills.reduce((s, b) => s + b.cents, 0);
-    runningBalance -= totalOutflow;
+    const totalInflow  = dedupedIncome.reduce((s, i) => s + i.cents, 0);
+    runningBalance = runningBalance + totalInflow - totalOutflow;
 
     weeks.push({
       weekLabel: `${fmtDate(wStart)} – ${fmtDate(wEnd)}`,
       startDate: wStart.toISOString().slice(0, 10),
       endDate:   wEnd.toISOString().slice(0, 10),
       bills:     dedupedBills,
+      income:    dedupedIncome,
       totalOutflow,
+      totalInflow,
       runningBalance,
     });
   }
 
   const totalProjectedOut = weeks.reduce((s, w) => s + w.totalOutflow, 0);
-  const hasData = bills.length > 0;
+  const totalProjectedIn  = weeks.reduce((s, w) => s + w.totalInflow, 0);
+  const hasData = bills.length > 0 || income.length > 0;
 
   // AI narration for the first 2 "Low" weeks (cap calls — KV-cached for 7d).
   const lowWeeks = weeks.filter((w) => w.runningBalance < 0).slice(0, 2);
@@ -156,12 +191,16 @@ export default async function ForecastPage() {
       </div>
 
       {/* Summary strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm px-5 py-4">
           <p className="text-xs text-slate-500 dark:text-slate-400 mb-1">Current liquid balance</p>
           <p className={`text-xl font-bold ${liquidCents >= 0 ? "text-brand-black dark:text-white" : "text-rose-600"}`}>
             {fmt(liquidCents)}
           </p>
+        </div>
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm px-5 py-4">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mb-1">Projected income (12 wk)</p>
+          <p className="text-xl font-bold text-emerald-600">{fmt(totalProjectedIn)}</p>
         </div>
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm px-5 py-4">
           <p className="text-xs text-slate-500 dark:text-slate-400 mb-1">Projected bills (12 wk)</p>
@@ -177,7 +216,7 @@ export default async function ForecastPage() {
 
       {!hasData ? (
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-8 text-center">
-          <p className="text-slate-400 text-sm">No recurring bills detected yet — needs at least 3 months of transaction history.</p>
+          <p className="text-slate-400 text-sm">No recurring bills or income detected yet — needs at least 3 months of transaction history.</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -196,6 +235,9 @@ export default async function ForecastPage() {
                     <span className="text-sm font-medium text-brand-black dark:text-white">{week.weekLabel}</span>
                   </div>
                   <div className="flex items-center gap-4">
+                    {week.totalInflow > 0 && (
+                      <span className="text-sm text-emerald-600 font-semibold">+{fmt(week.totalInflow)}</span>
+                    )}
                     {week.totalOutflow > 0 && (
                       <span className="text-sm text-rose-600 font-semibold">−{fmt(week.totalOutflow)}</span>
                     )}
@@ -218,11 +260,23 @@ export default async function ForecastPage() {
                   </div>
                 )}
 
-                {/* Bills in this week */}
-                {week.bills.length > 0 ? (
+                {/* Income + bills in this week */}
+                {week.income.length > 0 || week.bills.length > 0 ? (
                   <div className="divide-y divide-stone-50 dark:divide-gray-800">
+                    {week.income.map((inc) => (
+                      <div key={`in-${inc.source}`} className="flex items-center gap-3 px-5 py-2.5">
+                        <div
+                          className="w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0"
+                          style={{ backgroundColor: `${inc.color}18` }}
+                        >
+                          {inc.icon}
+                        </div>
+                        <span className="text-sm text-brand-black dark:text-white flex-1 truncate">{inc.source}</span>
+                        <span className="text-sm font-semibold text-emerald-600 shrink-0">+{fmt(inc.cents)}</span>
+                      </div>
+                    ))}
                     {week.bills.map((bill) => (
-                      <div key={bill.merchant} className="flex items-center gap-3 px-5 py-2.5">
+                      <div key={`out-${bill.merchant}`} className="flex items-center gap-3 px-5 py-2.5">
                         <div
                           className="w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0"
                           style={{ backgroundColor: `${bill.color}18` }}
@@ -235,7 +289,7 @@ export default async function ForecastPage() {
                     ))}
                   </div>
                 ) : (
-                  <p className="px-5 py-2.5 text-xs text-slate-300 dark:text-slate-600 italic">No bills expected</p>
+                  <p className="px-5 py-2.5 text-xs text-slate-300 dark:text-slate-600 italic">No bills or income expected</p>
                 )}
               </div>
             );
@@ -244,7 +298,7 @@ export default async function ForecastPage() {
       )}
 
       <p className="text-xs text-slate-400 text-center">
-        Forecast is based on detected recurring merchants (3+ of last 6 months). Income projections coming soon.
+        Forecast is based on detected recurring bills and income (seen in 3+ of the last 6 months).
         Balance excludes investment and credit accounts.
       </p>
     </div>

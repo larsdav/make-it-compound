@@ -185,6 +185,7 @@ export async function detectReadRateBurst(opts: {
         userId: opts.userId,
         ip: opts.ip ?? null,
         userAgent: opts.userAgent ?? null,
+        resourceType: opts.resource,
         detail: {
           userId: opts.userId,
           resource: opts.resource,
