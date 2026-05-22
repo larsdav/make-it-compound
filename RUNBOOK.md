@@ -619,11 +619,6 @@ npx wrangler secret put NEXT_PUBLIC_SENTRY_DSN
 npx wrangler secret put NEXT_PUBLIC_SENTRY_DSN --config wrangler.consumer.jsonc
 Without this, error monitoring is a no-op.
 
-Session timeout secret set
-
-npx wrangler secret put SESSION_TIMEOUT_SECRET     # any 32+ char random
-Without this the 30-min idle timeout is bypassed (silent — won't error).
-
 [PLACEHOLDER] markers in marketing copy
 CLAUDE.md flags these. Run:
 
@@ -683,13 +678,15 @@ Just don't worry about it under $100k revenue thresholds in most states
 🟡 NICE-TO-HAVE
 Item	Why
 Phase 2 of dev env (Phase 1 just done)	Will save you many hours of "did I just break prod?" once you have users. Critical for sustainable iteration, not for launch.
-MFA enrollment prompt at onboarding (vs settings)	You said MFA is mandatory — verify the enforcement actually fires on sign-up, not just "available in settings."
-MFA recovery codes UI	First MFA user who loses their device = customer service ticket. Build this before user #1 enrolls.
+
 Lighthouse pass	Run Lighthouse against / and /app/dashboard. Target 90+ across all categories. Most likely culprits: largest contentful paint on the hero screenshot, layout shifts.
-Sitemap.xml + robots.txt	You probably have these. Verify /app/* is noindex and the rest is allowed.
+Sitemap.xml + robots.txt	You probably have these. Verify /app/* is noindex and the rest is allowed
+
 Test the 60-second account deletion flow	Last audit caught a critical cross-DB bug here. Don't ship without re-testing this once after all our recent changes.
+
 Live Sanity Studio access locked down	/studio returns 404 in production already. Confirm by trying to hit it.
 Pen test	Required for SOC2 Type 2, recommended for any fintech. ~$5k via Cobalt/HackerOne. Schedule for 30 days after launch when you have real flows in production.
+
 🔵 POST-LAUNCH (don't block on these)
 Mobile app (Phase 2 dev env first, then React Native build)
 SOC2 Type 1 audit

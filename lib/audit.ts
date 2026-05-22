@@ -33,6 +33,10 @@ export type AuditAction =
   | "auth.logout"
   | "auth.mfa_enrolled"
   | "auth.mfa_removed"
+  | "auth.mfa_recovery_codes_issued"
+  | "auth.mfa_recovery_codes_regenerated"
+  | "auth.mfa_recovery_code_used"
+  | "auth.mfa_recovery_code_failed"
   // Financial reads
   | "account.read"
   | "transaction.read"

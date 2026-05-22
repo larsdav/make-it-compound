@@ -107,6 +107,15 @@ export default function MfaVerifyForm({ next }: { next: string }) {
           "Verify →"
         )}
       </button>
+
+      <p className="text-xs text-center text-slate-500 pt-2">
+        <a
+          href={`/auth/mfa/recovery?next=${encodeURIComponent(next)}`}
+          className="hover:text-brand-black transition-colors underline"
+        >
+          Lost your device? Use a recovery code
+        </a>
+      </p>
     </form>
   );
 }

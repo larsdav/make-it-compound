@@ -3,6 +3,8 @@
 import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/auth/client";
+import RecoveryCodesDisplay from "@/components/auth/RecoveryCodesDisplay";
+import { issueRecoveryCodesAction } from "./actions";
 
 export default function MfaEnrollForm({ next }: { next: string }) {
   const router = useRouter();
@@ -14,6 +16,7 @@ export default function MfaEnrollForm({ next }: { next: string }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [enrolling, setEnrolling] = useState(true);
+  const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -85,8 +88,29 @@ export default function MfaEnrollForm({ next }: { next: string }) {
       return;
     }
 
-    // Enrollment verified — session is now AAL2
-    router.replace(next);
+    // Enrollment verified — session is now AAL2. Issue recovery codes
+    // before navigating away so the user MUST see + acknowledge them.
+    const issued = await issueRecoveryCodesAction();
+    if (!issued.ok) {
+      // Don't block the user from finishing enrollment if codes fail to
+      // issue — they can regenerate from settings. Log + continue.
+      console.error("[mfa-enroll] failed to issue recovery codes:", issued.error);
+      router.replace(next);
+      return;
+    }
+
+    setRecoveryCodes(issued.codes);
+    setLoading(false);
+  }
+
+  if (recoveryCodes) {
+    return (
+      <RecoveryCodesDisplay
+        codes={recoveryCodes}
+        onAcknowledge={() => router.replace(next)}
+        acknowledgeLabel="Continue →"
+      />
+    );
   }
 
   if (enrolling) {

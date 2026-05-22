@@ -599,3 +599,19 @@ CREATE INDEX IF NOT EXISTS idx_goal_contributions_user
 -- ALTER TABLE coach_profiles ADD COLUMN booking_url TEXT;
 -- ALTER TABLE coach_profiles ADD COLUMN avatar_r2_key TEXT;
 -- ALTER TABLE coach_profiles ADD COLUMN short_bio TEXT;
+
+-- ── mfa_recovery_codes ────────────────────────────────────────────────────
+-- Added in migration 0007. PBKDF2-hashed one-time-use codes for MFA fallback
+-- when a user loses their authenticator device.
+CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
+  id           TEXT PRIMARY KEY,
+  user_id      TEXT NOT NULL,
+  code_hash    TEXT NOT NULL,
+  consumed_at  TEXT,
+  created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_mfa_recovery_user_unused
+  ON mfa_recovery_codes(user_id)
+  WHERE consumed_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_mfa_recovery_user_created
+  ON mfa_recovery_codes(user_id, created_at DESC);
