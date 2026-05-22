@@ -1,8 +1,27 @@
 "use client";
 
-import { useState, useTransition, useEffect } from "react";
+import { useState, useTransition, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { revokeSessionAction, revokeAllOtherSessionsAction } from "./sessions-actions";
+
+/**
+ * Returns false during SSR + the first client render, true thereafter.
+ * Used to gate non-deterministic UI (relative timestamps that depend on
+ * Date.now()) so the first paint matches the server-rendered HTML and
+ * React doesn't bail with hydration error #418.
+ *
+ * useSyncExternalStore is the canonical pattern for "am I hydrated yet"
+ * because React guarantees serverSnapshot returns during SSR and the
+ * subscribe/getSnapshot path runs after hydration — no setState-in-effect
+ * lint rule violation.
+ */
+function useHydrated(): boolean {
+  return useSyncExternalStore(
+    () => () => {},   // no-op subscribe (we never need to re-render)
+    () => true,       // client snapshot
+    () => false,      // server snapshot
+  );
+}
 
 interface SessionRow {
   id:             string;
@@ -18,12 +37,10 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
-  // Mount-gated so relative timestamps (which depend on Date.now()) only
-  // render after hydration. Server-rendered HTML shows the absolute time;
-  // the client swaps in "5 min ago" on the next tick. Avoids React
-  // hydration error #418.
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => { setMounted(true); }, []);
+  // Hydration-gated so relative timestamps (which depend on Date.now())
+  // only render after hydration. Server-rendered HTML shows the absolute
+  // time; the client swaps in "5 min ago" on the next tick.
+  const mounted = useHydrated();
 
   function handleRevoke(sessionId: string) {
     setError(null);

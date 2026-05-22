@@ -264,9 +264,7 @@ export async function generateExport(userId: string, format: DataExportFormat): 
       }, null, 2))
     : new TextEncoder().encode(buildCsv(data));
 
-  const totalRows = Object.values(rowCounts)
-    .filter((_, i, _all) => true)  // keep all
-    .reduce((s, n) => s + n, 0);
+  const totalRows = Object.values(rowCounts).reduce((s, n) => s + n, 0);
   return { bytes, rowCounts, totalRows };
 }
 
