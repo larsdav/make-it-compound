@@ -39,6 +39,9 @@ env:
   NEXT_PUBLIC_SANITY_PROJECT_ID:  "gyw86hod"
   NEXT_PUBLIC_SANITY_DATASET:     "production"
   NEXT_PUBLIC_SANITY_API_VERSION: "2026-05-12"
+  NEXT_PUBLIC_SITE_URL:           "https://makeitcompound.com"
+  NEXT_PUBLIC_CALENDLY_URL:       "https://calendly.com/makeitcompound"
+  NEXT_PUBLIC_CONVERTKIT_FORM_ID: "9439571"
   # Turnstile site key — public by design, safe to commit. Required at
   # build time so Next.js embeds it in the client bundle; otherwise the
   # widget doesn't render and Supabase rejects captcha-gated auth calls.

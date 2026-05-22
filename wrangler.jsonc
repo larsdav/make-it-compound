@@ -165,6 +165,8 @@
 		"DB_AUDIT_ID": "6926b394-02c0-4299-90e0-b954e3028b55",
 		"DB_SESSIONS_ID": "0d0d491a-32d6-4357-841d-ef1d39067c6b",	
 		"NEXT_PUBLIC_SITE_URL": "https://makeitcompound.com",
+		"NEXT_PUBLIC_CALENDLY_URL": "https://calendly.com/makeitcompound",
+		"NEXT_PUBLIC_CONVERTKIT_FORM_ID": "9439571",
 		// Plaid 2026 unit costs (per Plaid dashboard). Drive the admin cost
 		// dashboard + monthly-cost alerts. Per CONNECTED ACCOUNT, not per Item —
 		// see CLAUDE.md "Plaid 2026 pricing" table. Legacy PLAID_COST_PER_ITEM
