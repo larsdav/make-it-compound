@@ -462,6 +462,17 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
 
     return stats;
   } catch (err) {
+    // PRODUCT_NOT_READY is the expected response when /transactions/get is
+    // called immediately after Plaid Link — Plaid hasn't pulled the
+    // transactions yet. Return empty stats and leave cursor=null so the
+    // next webhook (INITIAL_UPDATE / SYNC_UPDATES_AVAILABLE) re-triggers
+    // this same path. Throwing would mark the item failed and stop
+    // future syncs from being enqueued.
+    const e = err as { response?: { data?: { error_code?: string } } };
+    if (e?.response?.data?.error_code === "PRODUCT_NOT_READY") {
+      console.log(`[plaid/initialSync] ${plaidItemId} not ready yet — will retry on next webhook`);
+      return stats;
+    }
     const info = classifyPlaidError(err);
     await recordItemError(plaidItemId, info, envArg);
     throw err;

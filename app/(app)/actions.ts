@@ -584,6 +584,52 @@ export async function createAccount(input: AccountInput) {
   return {};
 }
 
+/**
+ * Rename ONLY — leaves balance/type/subtype untouched. Safe to call on
+ * Plaid-linked accounts because the Plaid sync only writes balances, not
+ * names. Use this when two Plaid accounts come back with the same default
+ * name ("Credit Card" / "Credit Card") and the user wants to disambiguate.
+ */
+export async function renameAccount(id: string, name: string) {
+  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  const trimmed = name.trim();
+  if (!trimmed) return { error: "Name is required" };
+  if (trimmed.length > 100) return { error: "Name must be 100 characters or fewer" };
+
+  const { user } = await getUser();
+  const { core } = await getDbs();
+
+  let updated;
+  try {
+    updated = await core
+      .prepare(
+        `UPDATE accounts SET
+           name       = ?,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ? AND user_id = ?`,
+      )
+      .bind(trimmed, id, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
+  if ((updated.meta?.changes ?? 0) === 0) {
+    void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "account" });
+    return { error: "Account not found" };
+  }
+  void auditAction({
+    userId:       user.id,
+    action:       "account.update",
+    resourceType: "account",
+    resourceId:   id,
+    success:      true,
+    metadata:     { renamed: true },
+  });
+  await invalidateAccountsForUser(user.id, await getEnvAsync());
+  revalidatePath("/app/accounts");
+  return {};
+}
+
 export async function updateAccount(id: string, input: AccountInput) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   if (!accountSchema.safeParse(input).success) return { error: "Invalid input" };

@@ -116,7 +116,8 @@
       "0 7 1 * *",
       "0 9 * * *",
       "*/30 * * * *",
-      "*/5 * * * *"
+      "*/5 * * * *",
+      "*/2 * * * *"
     ]
   },
   // Full observability — captures invocation traces + console logs at 100%
@@ -140,8 +141,7 @@
     "DB_LEDGER_ID": "9de7edc2-1172-496d-92ea-0cffe3f0071a",
     "DB_AUDIT_ID": "6926b394-02c0-4299-90e0-b954e3028b55",
     "DB_SESSIONS_ID": "0d0d491a-32d6-4357-841d-ef1d39067c6b",
-    // Plaid 2026 unit costs — same values + same fallback semantics as the
-    // main worker (see wrangler.jsonc). Daily cost monitor reads these.
+    "PLAID_ENV": "production",
     "PLAID_COST_PER_ACCOUNT":      "0.30",
     "PLAID_COST_REFRESH_PER_CALL": "0.12",
     "PLAID_COST_PER_ITEM":         "0.30",
@@ -223,7 +223,8 @@
           "0 7 1 * *",
           "0 9 * * *",
           "*/30 * * * *",
-          "*/5 * * * *"
+          "*/5 * * * *",
+          "*/2 * * * *"
         ]
       },
       "observability": {

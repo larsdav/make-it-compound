@@ -3,7 +3,7 @@
 import { startTransition, useOptimistic, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { createAccount, updateAccount, deleteAccount, type AccountInput } from "@/app/(app)/actions";
+import { createAccount, updateAccount, deleteAccount, renameAccount, type AccountInput } from "@/app/(app)/actions";
 import { validateRequired, validateAmount, validateMask, hasErrors } from "@/lib/validation";
 import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 
@@ -250,6 +250,32 @@ export default function AccountsManager({
   const [editId, setEditId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  // Inline rename — works for both Plaid and manual accounts. Full edit
+  // (balance/type/etc.) stays manual-only via the existing editId path.
+  const [renameId, setRenameId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [renaming, setRenaming] = useState(false);
+
+  async function handleRename(id: string) {
+    const trimmed = renameValue.trim();
+    if (!trimmed) {
+      toast.error("Name is required");
+      return;
+    }
+    setRenaming(true);
+    try {
+      const result = await renameAccount(id, trimmed);
+      if (result.error) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Account renamed");
+      setRenameId(null);
+      router.refresh();
+    } finally {
+      setRenaming(false);
+    }
+  }
   const [serverError, setServerError] = useState("");
   const [addFieldErrors, setAddFieldErrors] = useState<FieldErrors>({ name: null, mask: null, current_balance: null, available_balance: null });
   const [editFieldErrors, setEditFieldErrors] = useState<FieldErrors>({ name: null, mask: null, current_balance: null, available_balance: null });
@@ -421,8 +447,44 @@ export default function AccountsManager({
                     <div className="flex items-center gap-4 px-6 py-4 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors group">
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2">
-                          <p className="text-sm font-medium text-brand-black dark:text-white">{a.name}</p>
-                          {a.mask && <p className="text-xs text-slate-400 dark:text-slate-500">····{a.mask}</p>}
+                          {renameId === a.id ? (
+                            <form
+                              onSubmit={(e) => { e.preventDefault(); void handleRename(a.id); }}
+                              className="flex items-center gap-2 flex-1"
+                            >
+                              <input
+                                type="text"
+                                value={renameValue}
+                                onChange={(e) => setRenameValue(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Escape") { setRenameId(null); }
+                                }}
+                                maxLength={100}
+                                autoFocus
+                                disabled={renaming}
+                                className="text-sm font-medium px-2 py-1 border border-stone-200 dark:border-gray-600 rounded-md bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green flex-1 min-w-0"
+                                aria-label={`Rename ${a.name}`}
+                              />
+                              <button
+                                type="submit"
+                                disabled={renaming}
+                                className="text-xs font-semibold text-brand-green hover:text-brand-gold px-2 py-1 rounded disabled:opacity-50"
+                              >
+                                {renaming ? "…" : "Save"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setRenameId(null)}
+                                disabled={renaming}
+                                className="text-xs font-semibold text-slate-400 hover:text-slate-600 px-2 py-1 rounded disabled:opacity-50"
+                              >
+                                Cancel
+                              </button>
+                            </form>
+                          ) : (
+                            <p className="text-sm font-medium text-brand-black dark:text-white">{a.name}</p>
+                          )}
+                          {renameId !== a.id && a.mask && <p className="text-xs text-slate-400 dark:text-slate-500">····{a.mask}</p>}
                           {!a.is_manual && <span className="text-xs bg-blue-50 text-blue-600 font-medium px-1.5 py-0.5 rounded">Plaid</span>}
                           {a.user_id !== currentUserId && (
                             <span
@@ -445,12 +507,28 @@ export default function AccountsManager({
                           <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">{fmt(a.available_balance_cents)} available</p>
                         )}
                       </div>
-                      {/* Edit/Delete only on accounts owned by the current user.
-                          Household-shared rows are read-only; the server gates
-                          this too, but hiding the UI prevents the misleading
-                          optimistic-removal flash a member would otherwise see
-                          on someone else's row. */}
-                      {a.is_manual && a.user_id === currentUserId && (
+                      {/* Rename — works for BOTH Plaid + manual accounts.
+                          Plaid sync only writes balances, not names, so a
+                          custom name is preserved across syncs. Hidden when
+                          the rename form is already open on this row, and on
+                          household-shared rows owned by another member. */}
+                      {a.user_id === currentUserId && renameId !== a.id && (
+                        <div className="flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
+                          <button
+                            onClick={() => { setRenameId(a.id); setRenameValue(a.name); }}
+                            disabled={deletingId === a.id}
+                            className="p-2 text-slate-400 dark:text-slate-500 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
+                            aria-label={`Rename ${a.name}`}
+                            title="Rename"
+                          >
+                            <EditIcon />
+                          </button>
+                        </div>
+                      )}
+                      {/* Full Edit + Delete only on MANUAL accounts owned by
+                          the caller — editing balance/type/subtype on a Plaid
+                          row would just get overwritten by the next sync. */}
+                      {a.is_manual && a.user_id === currentUserId && renameId !== a.id && (
                         <div className="flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
                           <button
                             onClick={() => { setEditId(a.id); setEditFieldErrors({ name: null, mask: null, current_balance: null, available_balance: null }); }}

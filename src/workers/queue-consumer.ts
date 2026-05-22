@@ -234,6 +234,25 @@ const consumerWorker = {
           }
         })());
         return;
+      case "*/2 * * * *":
+        // Drain transactions_sync_queue (D1 table). Reconcile + initial-link
+        // exchanges write to this table — without a cron to call
+        // /api/jobs/process the jobs sit there forever. Plaid webhooks go
+        // through PLAID_QUEUE separately and are unaffected.
+        ctx.waitUntil((async () => {
+          if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
+            console.warn("[consumer/scheduled] process skipped — MAIN_APP binding or JOBS_TRIGGER_SECRET missing");
+            return;
+          }
+          const res = await env.MAIN_APP.fetch("https://make-it-compound/api/jobs/process?max=20", {
+            method:  "POST",
+            headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
+          });
+          if (!res.ok) {
+            console.error(`[consumer/scheduled] process failed ${res.status}: ${await res.text()}`);
+          }
+        })());
+        return;
       case "*/30 * * * *":
         // Self-healing for the webhook-driven Plaid pipeline — see
         // lib/queue/reconciliation.ts for the three failure modes covered.
@@ -342,10 +361,23 @@ async function runSyncForItem(
       removed: stats.removed,
     });
   } catch (err) {
+    // Plaid SDK errors are AxiosError instances whose `.response.data` carries
+    // the structured Plaid payload (error_code, error_message, error_type,
+    // request_id). Capturing just `err.message` lost everything past the
+    // HTTP status — auditing said "Request failed with status code 400" and
+    // we had no idea WHY. Pull the structured fields when available.
+    const e = err as { message?: string; response?: { status?: number; data?: Record<string, unknown> } };
+    const data = e?.response?.data ?? {};
     await writeAudit(env, userId, "plaid_sync_failed", {
-      itemId: plaidItemId,
-      trigger: triggerLabel,
-      error: err instanceof Error ? err.message : String(err),
+      itemId:        plaidItemId,
+      trigger:       triggerLabel,
+      error:         e?.message ?? String(err),
+      httpStatus:    e?.response?.status ?? null,
+      errorCode:     (data.error_code    as string | undefined) ?? null,
+      errorType:     (data.error_type    as string | undefined) ?? null,
+      errorMessage:  (data.error_message as string | undefined) ?? null,
+      displayMessage:(data.display_message as string | undefined) ?? null,
+      requestId:     (data.request_id    as string | undefined) ?? null,
     });
     throw err;
   }
@@ -654,14 +686,18 @@ async function writeAudit(
   action: string,
   metadata: Record<string, unknown>,
 ): Promise<void> {
+  // Use the shared hash-chain writer so consumer-emitted rows
+  // (plaid_sync_*, queue lifecycle) participate in the tamper-evident
+  // chain like every other audit row. The earlier raw INSERT left
+  // prev_hash + row_hash NULL, breaking the chain whenever a sync ran.
   try {
-    await env.DB_AUDIT
-      .prepare(
-        `INSERT INTO audit_log (id, user_id, action, metadata, success)
-         VALUES (?, ?, ?, ?, 1)`,
-      )
-      .bind(crypto.randomUUID(), userId, action, JSON.stringify(metadata))
-      .run();
+    const { insertAuditRowWithEnv } = await import("@/lib/audit-core");
+    await insertAuditRowWithEnv(env.DB_AUDIT, {
+      userId,
+      action,
+      success: !/(failed|error)/i.test(action),
+      metadata,
+    });
   } catch {
     /* never block on audit */
   }

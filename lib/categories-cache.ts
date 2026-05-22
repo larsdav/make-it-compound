@@ -97,5 +97,20 @@ export async function getCategoriesForScope(
   const lists = await Promise.all(
     userIds.map((uid) => getCategoriesForUser(uid, env)),
   );
-  return lists.flat();
+  const merged = lists.flat();
+
+  // Categories are per-user — each household member has their own
+  // default set seeded on signup. Without dedup, the household view
+  // would show "Groceries" twice (one row per member). Dedup by
+  // case-insensitive name; the first user's copy wins so category_id
+  // references stay stable for that user's own transactions.
+  const seen = new Set<string>();
+  const out: CategoryLite[] = [];
+  for (const c of merged) {
+    const key = c.name.trim().toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(c);
+  }
+  return out;
 }
