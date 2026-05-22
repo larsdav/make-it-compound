@@ -1,5 +1,19 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { cookies } from "next/headers";
+
+/**
+ * Map a Supabase exchange-failure reason to a stable user-facing error
+ * code. The page at /auth/sign-in renders a tailored message per code.
+ */
+function classifyExchangeFailure(message: string, sbCookies: string[]): string {
+  const hasVerifier = sbCookies.some((n) => n.includes("code-verifier"));
+  if (!hasVerifier) return "link_cross_browser";
+  const m = message.toLowerCase();
+  if (m.includes("expired"))      return "link_expired";
+  if (m.includes("already") || m.includes("used")) return "link_already_used";
+  if (m.includes("flow")  || m.includes("pkce"))   return "link_state_lost";
+  return "link_invalid";
+}
 import { createClient } from "@/lib/auth/server";
 import { writeAuditLog, auditAction } from "@/lib/audit";
 import { ensureSubscription } from "@/lib/subscription";
@@ -32,21 +46,25 @@ export async function GET(request: NextRequest) {
   if (error) {
     // Surface the underlying Supabase reason in Workers tail so recurring
     // "link_invalid" reports can be triaged. The user-facing message stays
-    // generic to avoid leaking auth internals.
+    // generic to avoid leaking auth internals — but we include a short
+    // correlation id so a user reporting "it doesn't work" can quote the
+    // id and support can grep tail logs for the matching entry.
     //
-    // We also log which Supabase SSR cookies were present on the request.
-    // The critical one for PKCE is `sb-<ref>-auth-token-code-verifier` —
-    // if it's missing here, the user clicked the link from a different
-    // browser/session than where they requested it, or an email scanner
-    // pre-clicked the link.
-    const cookieStore = await cookies();
-    const sbCookies = cookieStore.getAll()
+    // Read cookies off the NextRequest directly rather than next/headers
+    // `cookies()` — request.cookies works in both the live edge runtime
+    // and Jest unit tests without needing a request-store shim.
+    const sbCookies = request.cookies
+      .getAll()
       .filter((c) => c.name.startsWith("sb-"))
       .map((c) => c.name);
+    const errorId = crypto.randomUUID().slice(0, 8);
+    const supabaseErr = error as { status?: number; code?: string; name?: string; message?: string };
     console.error("[auth/callback] exchangeCodeForSession failed:", {
-      message: error.message,
-      status:  (error as { status?: number }).status ?? null,
-      name:    error.name,
+      errorId,
+      message: supabaseErr.message,
+      code:    supabaseErr.code ?? null,
+      status:  supabaseErr.status ?? null,
+      name:    supabaseErr.name,
       origin,
       // Don't log the code itself — it's a one-time secret. Hash a prefix
       // so support can correlate to a Supabase log entry without exposure.
@@ -55,7 +73,16 @@ export async function GET(request: NextRequest) {
       hasVerifier: sbCookies.some((n) => n.includes("code-verifier")),
       ua:          request.headers.get("user-agent")?.slice(0, 120) ?? null,
     });
-    return NextResponse.redirect(`${origin}/auth/sign-in?error=link_invalid`);
+
+    // Classify the failure so the user-facing page can show something
+    // actionable instead of the generic "expired or already used" message.
+    // The mapping is intentionally narrow — we don't want to leak provider
+    // internals, just give the user one concrete next step.
+    const cause = classifyExchangeFailure(supabaseErr.message ?? "", sbCookies);
+    const redirectUrl = new URL("/auth/sign-in", origin);
+    redirectUrl.searchParams.set("error", cause);
+    redirectUrl.searchParams.set("eid", errorId);
+    return NextResponse.redirect(redirectUrl);
   }
 
   const { data: { user } } = await supabase.auth.getUser();
