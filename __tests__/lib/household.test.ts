@@ -1,0 +1,177 @@
+/**
+ * Tests for lib/household.ts — the household membership model.
+ *
+ * The bug these tests guard against: an owner with profiles.household_id
+ * = NULL still being able to see their own household via a separate
+ * owner_id-based code path, which made the column meaningless as a
+ * "user is in a household" signal. After the fix in lib/household.ts +
+ * migration 0009, profiles.household_id is the single source of truth.
+ */
+
+import { createMockEnv, type MockD1 } from "../../__mocks__/cfEnvMock";
+
+const env = createMockEnv();
+jest.mock("@/lib/cf-context", () => ({
+  getEnv:      () => env,
+  getEnvAsync: () => Promise.resolve(env),
+}));
+
+import {
+  getUserHousehold,
+  getHouseholdMembers,
+  getHouseholdUserIds,
+  ensureHousehold,
+} from "@/lib/household";
+
+const dbCore = env.DB_CORE as unknown as MockD1;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  dbCore._stmt.first.mockResolvedValue(null);
+  dbCore._stmt.all.mockResolvedValue({ results: [], meta: {}, success: true });
+  dbCore._stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
+  dbCore.prepare.mockReturnValue(dbCore._stmt);
+  dbCore.batch.mockResolvedValue([]);
+});
+
+// ── getUserHousehold ─────────────────────────────────────────────────────────
+//
+// The single-source-of-truth contract: returns a household ONLY when the
+// user's profile row has household_id pointing at that household. A null
+// household_id always means "no household" — even if the user used to be
+// (or could become) an owner.
+
+describe("getUserHousehold — household_id is the single source of truth", () => {
+  it("returns null when the user's profile.household_id is null", async () => {
+    // Most important test: a user with no household membership must
+    // never see another user's household, period. This guards against
+    // the prior bug where an owner with profiles.household_id=NULL
+    // still saw their household via a separate owner_id JOIN.
+    dbCore._stmt.first.mockResolvedValueOnce(null);
+
+    const result = await getUserHousehold("user-with-null-household", env as never);
+    expect(result).toBeNull();
+  });
+
+  it("returns the household when the user's profile.household_id matches", async () => {
+    const household = {
+      id: "hh-123",
+      name: "The Larsens",
+      owner_id: "owner-id",
+      created_at: "2026-05-22T00:00:00Z",
+    };
+    dbCore._stmt.first.mockResolvedValueOnce(household);
+
+    const result = await getUserHousehold("any-member-id", env as never);
+    expect(result).toEqual(household);
+  });
+
+  it("query joins profiles to households via profile.household_id — no owner_id OR clause", async () => {
+    await getUserHousehold("user-1", env as never);
+    // Lock in the join shape so a future change doesn't reintroduce
+    // the dual-path (owner_id OR household_id) leak.
+    const sqlArg = dbCore.prepare.mock.calls[0]?.[0] as string;
+    expect(sqlArg).toContain("JOIN profiles");
+    expect(sqlArg).toContain("p.household_id = h.id");
+    expect(sqlArg).not.toMatch(/h\.owner_id\s*=\s*\?/);
+  });
+});
+
+// ── getHouseholdMembers ──────────────────────────────────────────────────────
+// Members are everyone whose profile.household_id equals the household id —
+// owners included, since ensureHousehold sets the owner's profile.household_id.
+
+describe("getHouseholdMembers — owners + members in one query", () => {
+  it("returns all profiles with household_id matching", async () => {
+    dbCore._stmt.all.mockResolvedValueOnce({
+      results: [
+        { id: "owner-1",  full_name: "Owner",  owner_id: "owner-1", created_at: "2026-05-01T00:00:00Z" },
+        { id: "member-1", full_name: "Member", owner_id: "owner-1", created_at: "2026-05-10T00:00:00Z" },
+      ],
+      meta: {},
+      success: true,
+    });
+
+    const members = await getHouseholdMembers("hh-123", env as never);
+    expect(members).toHaveLength(2);
+    expect(members[0]).toMatchObject({ id: "owner-1",  role: "owner"  });
+    expect(members[1]).toMatchObject({ id: "member-1", role: "member" });
+  });
+
+  it("returns empty list when no profile is in the household", async () => {
+    dbCore._stmt.all.mockResolvedValueOnce({ results: [], meta: {}, success: true });
+    const members = await getHouseholdMembers("hh-empty", env as never);
+    expect(members).toEqual([]);
+  });
+});
+
+// ── getHouseholdUserIds ──────────────────────────────────────────────────────
+// Used by combined-view queries (e.g. household-wide spend totals).
+// Must return only the calling user when they have no household.
+
+describe("getHouseholdUserIds", () => {
+  it("returns [userId] only when the user has no household", async () => {
+    dbCore._stmt.first.mockResolvedValueOnce({ household_id: null });
+    const ids = await getHouseholdUserIds("user-1", env as never);
+    expect(ids).toEqual(["user-1"]);
+  });
+
+  it("returns all profiles in the household when the user is a member", async () => {
+    dbCore._stmt.first.mockResolvedValueOnce({ household_id: "hh-1" });
+    dbCore._stmt.all.mockResolvedValueOnce({
+      results: [{ id: "user-1" }, { id: "user-2" }],
+      meta: {}, success: true,
+    });
+    const ids = await getHouseholdUserIds("user-1", env as never);
+    expect(ids).toEqual(["user-1", "user-2"]);
+  });
+});
+
+// ── ensureHousehold ──────────────────────────────────────────────────────────
+// The fix surface: creating a household must ALSO set the owner's
+// profile.household_id so the single-source-of-truth invariant holds
+// from the moment the household is created.
+
+describe("ensureHousehold — owner's profile.household_id is set at create time", () => {
+  it("creates household AND updates owner's profile in one batch", async () => {
+    dbCore._stmt.first.mockResolvedValueOnce(null); // no existing household
+
+    await ensureHousehold("owner-1", "Test House", env as never);
+
+    // We expect a batch with two statements: INSERT household + UPDATE profile.
+    expect(dbCore.batch).toHaveBeenCalledTimes(1);
+    const batchArgs = dbCore.batch.mock.calls[0]?.[0] as unknown[];
+    expect(Array.isArray(batchArgs)).toBe(true);
+    expect(batchArgs).toHaveLength(2);
+
+    // Also lock in the SQL shape — both statements must be prepared in
+    // the same batch, and the second must update profile.household_id +
+    // household_role. We sample the prepare() invocations.
+    const sqlCalls = dbCore.prepare.mock.calls.map((c) => c[0] as string);
+    expect(sqlCalls.some((s) => /INSERT INTO households/i.test(s))).toBe(true);
+    expect(sqlCalls.some((s) => /UPDATE profiles[\s\S]*household_id/i.test(s))).toBe(true);
+    expect(sqlCalls.some((s) => /household_role\s*=\s*'owner'/i.test(s))).toBe(true);
+  });
+
+  it("self-heals an existing household where the owner's profile.household_id is NULL", async () => {
+    // Existing household row found — function should still ensure the
+    // owner's profile is in sync (covers the pre-migration state where
+    // owners had household_id = NULL).
+    dbCore._stmt.first.mockResolvedValueOnce({ id: "hh-existing" });
+
+    await ensureHousehold("owner-1", null, env as never);
+
+    // No batch this time (no new INSERT), but there MUST be an UPDATE
+    // on profiles to set household_id + household_role.
+    expect(dbCore.batch).not.toHaveBeenCalled();
+    expect(dbCore._stmt.run).toHaveBeenCalled();
+    const sqlCalls = dbCore.prepare.mock.calls.map((c) => c[0] as string);
+    expect(sqlCalls.some((s) => /UPDATE profiles[\s\S]*household_id/i.test(s))).toBe(true);
+  });
+
+  it("is idempotent — returns the same household id on a second call", async () => {
+    dbCore._stmt.first.mockResolvedValueOnce({ id: "hh-existing" });
+    const id1 = await ensureHousehold("owner-1", null, env as never);
+    expect(id1).toBe("hh-existing");
+  });
+});

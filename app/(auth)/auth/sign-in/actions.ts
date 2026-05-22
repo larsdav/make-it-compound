@@ -57,11 +57,34 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
   });
 
   if (error) {
+    const status = (error as { status?: number }).status ?? null;
+    const code   = (error as { code?: string }).code ?? null;
+    const isRateLimit =
+      status === 429 ||
+      code === "over_email_send_rate_limit" ||
+      code === "over_request_rate_limit" ||
+      /for security purposes/i.test(error.message ?? "");
+
     console.error("[signup] signInWithOtp rejected:", {
       message: error.message,
-      status:  (error as { status?: number }).status ?? null,
-      code:    (error as { code?: string }).code ?? null,
+      status,
+      code,
+      isRateLimit,
     });
+
+    if (isRateLimit) {
+      const secMatch = error.message?.match(/(\d+)\s*seconds?/i);
+      const minMatch = error.message?.match(/(\d+)\s*minutes?/i);
+      const retryAfterSec =
+        secMatch ? parseInt(secMatch[1]!, 10)
+        : minMatch ? parseInt(minMatch[1]!, 10) * 60
+        : null;
+      return {
+        error: error.message ?? "Too many requests. Please try again in a moment.",
+        code:  "rate_limited",
+        retryAfterSec: retryAfterSec ?? undefined,
+      };
+    }
     return { error: "Something went wrong. Please try again." };
   }
   console.log("[signup] signInWithOtp accepted");
@@ -134,32 +157,57 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
     },
   });
 
-  // Don't leak Supabase-specific error messages to the client. Log the
-  // actual reason for tail-based debugging — invalid captcha, rate limit,
-  // missing user, and SMTP failures all surface here as a generic
-  // 'Something went wrong' to the user.
+  // Most Supabase errors get masked behind a generic message so we
+  // don't leak provider internals. Two exceptions:
+  //   1. "user not found" → preserve anti-enumeration by returning the
+  //      same success-shaped response as a real send.
+  //   2. Rate-limit errors → surface verbatim because they carry the
+  //      EXACT wait time, which is actionable info the user needs.
   if (error) {
-    // "user not found" / "invalid login credentials" → return the
-    // identical success-shaped response so an attacker can't probe
-    // which emails have accounts. Only LOG the distinction.
     const msg = (error.message ?? "").toLowerCase();
+    const code = (error as { code?: string }).code ?? null;
+    const status = (error as { status?: number }).status ?? null;
+
     const looksLikeMissingUser =
       msg.includes("not found") ||
       msg.includes("invalid login") ||
       msg.includes("user not registered") ||
       msg.includes("signups not allowed") ||
-      (error as { code?: string }).code === "otp_disabled";
+      code === "otp_disabled";
+
+    const isRateLimit =
+      status === 429 ||
+      code === "over_email_send_rate_limit" ||
+      code === "over_request_rate_limit" ||
+      /for security purposes/i.test(error.message ?? "");
 
     console.warn("[sign-in] signInWithOtp rejected:", {
       message:              error.message,
-      status:               (error as { status?: number }).status ?? null,
-      code:                 (error as { code?: string }).code ?? null,
+      status,
+      code,
       treatedAsMissingUser: looksLikeMissingUser,
+      isRateLimit,
     });
 
     if (looksLikeMissingUser) {
       // Identical to the success branch — anti-enumeration preserved.
       return {};
+    }
+    if (isRateLimit) {
+      // Pull "X seconds" / "X minutes" out of the Supabase message so
+      // the UI can show a precise countdown. Fall back to the raw text
+      // if we can't parse a number.
+      const secMatch  = error.message?.match(/(\d+)\s*seconds?/i);
+      const minMatch  = error.message?.match(/(\d+)\s*minutes?/i);
+      const retryAfterSec =
+        secMatch ? parseInt(secMatch[1]!, 10)
+        : minMatch ? parseInt(minMatch[1]!, 10) * 60
+        : null;
+      return {
+        error: error.message ?? "Too many requests. Please try again in a moment.",
+        code:  "rate_limited",
+        retryAfterSec: retryAfterSec ?? undefined,
+      };
     }
     return { error: "Something went wrong. Please try again." };
   }

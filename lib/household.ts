@@ -37,21 +37,36 @@ export interface HouseholdRow {
   created_at: string;
 }
 
-/** Retrieve the household the user belongs to (owner or member). */
+/**
+ * Retrieve the household the user belongs to.
+ *
+ * Single source of truth: `profiles.household_id`. Both owners and
+ * members have this column populated — owners since `ensureHousehold`
+ * sets it at creation time, members since `redeemHouseholdInvitation`
+ * sets it on acceptance. A null value means the user is NOT in any
+ * household, including not as an owner.
+ *
+ * Earlier versions queried via `households.owner_id = ?` OR
+ * `profiles.household_id = ?`, which let an owner whose profile row
+ * had `household_id=NULL` still see their household — confusing
+ * because "household_id IS NULL" no longer actually meant "in no
+ * household." Owners had implicitly been tracked separately from
+ * members. Migration 0009 backfills `profiles.household_id` for any
+ * existing owner whose row was missing it.
+ */
 export async function getUserHousehold(
   userId: string,
   env:    CompoundEnv,
 ): Promise<HouseholdRow | null> {
-  // The user is either the owner, or has household_id set via invitation redemption.
   const row = await env.DB_CORE
     .prepare(
       `SELECT h.id, h.name, h.owner_id, h.created_at
        FROM households h
-       WHERE h.owner_id = ?
-         OR h.id = (SELECT household_id FROM profiles WHERE id = ? AND household_id IS NOT NULL)
+       JOIN profiles p ON p.household_id = h.id
+       WHERE p.id = ?
        LIMIT 1`,
     )
-    .bind(userId, userId)
+    .bind(userId)
     .first<HouseholdRow>();
   return row ?? null;
 }
@@ -61,18 +76,17 @@ export async function getHouseholdMembers(
   householdId: string,
   env:         CompoundEnv,
 ): Promise<HouseholdMember[]> {
+  // Owners + members both have profiles.household_id set, so a single
+  // filter covers everyone.
   const rows = await env.DB_CORE
     .prepare(
-      `SELECT p.id, p.full_name,
-              h.owner_id,
-              p.created_at
+      `SELECT p.id, p.full_name, h.owner_id, p.created_at
        FROM profiles p
-       JOIN households h ON h.id = ?
-       WHERE p.id = h.owner_id
-          OR p.household_id = ?
+       JOIN households h ON h.id = p.household_id
+       WHERE p.household_id = ?
        ORDER BY p.created_at`,
     )
-    .bind(householdId, householdId)
+    .bind(householdId)
     .all<{ id: string; full_name: string | null; owner_id: string; created_at: string }>();
 
   return (rows.results ?? []).map((r) => ({
@@ -84,7 +98,15 @@ export async function getHouseholdMembers(
   }));
 }
 
-/** Create a new household owned by this user (idempotent — returns existing if owner). */
+/**
+ * Create a new household owned by this user (idempotent).
+ *
+ * Sets BOTH `households.owner_id` AND `profiles.household_id` +
+ * `profiles.household_role = 'owner'` so the owner's profile row is
+ * consistent with member rows (single source of truth — see
+ * getUserHousehold for the rationale). Owner-also-on-profiles makes
+ * "household_id IS NULL" reliably mean "not in any household."
+ */
 export async function ensureHousehold(
   userId:  string,
   name:    string | null,
@@ -94,13 +116,38 @@ export async function ensureHousehold(
     .prepare("SELECT id FROM households WHERE owner_id = ? LIMIT 1")
     .bind(userId)
     .first<{ id: string }>();
-  if (existing) return existing.id;
+  if (existing) {
+    // Self-heal: if the owner's profile.household_id is somehow still
+    // null (e.g. row created by an older version of this function),
+    // fix it now. Cheap and idempotent.
+    await env.DB_CORE
+      .prepare(
+        `UPDATE profiles
+            SET household_id   = ?,
+                household_role = 'owner',
+                updated_at     = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+          WHERE id = ?`,
+      )
+      .bind(existing.id, userId)
+      .run();
+    return existing.id;
+  }
 
   const id = crypto.randomUUID();
-  await env.DB_CORE
-    .prepare("INSERT INTO households (id, name, owner_id) VALUES (?, ?, ?)")
-    .bind(id, name ?? null, userId)
-    .run();
+  await env.DB_CORE.batch([
+    env.DB_CORE
+      .prepare("INSERT INTO households (id, name, owner_id) VALUES (?, ?, ?)")
+      .bind(id, name ?? null, userId),
+    env.DB_CORE
+      .prepare(
+        `UPDATE profiles
+            SET household_id   = ?,
+                household_role = 'owner',
+                updated_at     = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+          WHERE id = ?`,
+      )
+      .bind(id, userId),
+  ]);
   return id;
 }
 
@@ -256,22 +303,19 @@ export async function getHouseholdUserIds(
   userId: string,
   env:    CompoundEnv,
 ): Promise<string[]> {
-  // User might be the owner or a member.
   const profile = await env.DB_CORE
-    .prepare("SELECT household_id, household_role FROM profiles WHERE id = ? LIMIT 1")
+    .prepare("SELECT household_id FROM profiles WHERE id = ? LIMIT 1")
     .bind(userId)
-    .first<{ household_id: string | null; household_role: string }>();
+    .first<{ household_id: string | null }>();
 
+  // Not in any household → only the user themselves.
   if (!profile?.household_id) return [userId];
 
-  // Owner's ID is on the households row; members all share the same household_id.
+  // Owners + members both have profiles.household_id set, so one
+  // filter is sufficient.
   const members = await env.DB_CORE
-    .prepare(
-      `SELECT p.id FROM profiles p
-       WHERE p.id = (SELECT owner_id FROM households WHERE id = ?)
-          OR p.household_id = ?`,
-    )
-    .bind(profile.household_id, profile.household_id)
+    .prepare("SELECT id FROM profiles WHERE household_id = ?")
+    .bind(profile.household_id)
     .all<{ id: string }>();
 
   return (members.results ?? []).map((r) => r.id);
