@@ -198,6 +198,13 @@
 		"dev": {
 			"name": "make-it-compound-dev",
 			"workers_dev": true,
+			"routes": [
+				{
+					"pattern":       "dev.makeitcompound.com",
+					"zone_name":     "makeitcompound.com",
+					"custom_domain": true
+				}
+			],
 			"compatibility_date": "2026-05-15",
 			"compatibility_flags": ["nodejs_compat"],
 			"assets": {
@@ -295,7 +302,7 @@
 				// NEXT_PUBLIC_SITE_URL is set after first deploy when CF
 				// gives the workers.dev subdomain. Default keeps prod URL
 				// out of dev pages so auth callbacks can't redirect there.
-				"NEXT_PUBLIC_SITE_URL": "https://make-it-compound-dev.dlarsen-64a.workers.dev",
+				"NEXT_PUBLIC_SITE_URL": "https://dev.makeitcompound.com",
 				"NEXT_PUBLIC_CALENDLY_URL": "https://calendly.com/makeitcompound",
 				"NEXT_PUBLIC_CONVERTKIT_FORM_ID": "9439571",
 				"PLAID_COST_PER_ACCOUNT": "0.30",

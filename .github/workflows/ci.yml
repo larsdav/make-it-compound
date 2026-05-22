@@ -16,30 +16,25 @@ concurrency:
 permissions:
   contents: read
 
-# NEXT_PUBLIC_* values are inlined into the JS bundle at build time —
-# they MUST be the real production values here or the deployed worker
-# ships with placeholders baked in (the bug that caused every sign-in
-# to fail with "sb-example-auth-token-code-verifier" cookies and 530
-# errors from supabase.auth.signInWithOtp). All NEXT_PUBLIC_* are
-# public by design (Supabase anon key, Turnstile site key, Sanity
-# project id) so committing them here is intentional and safe.
+# NEXT_PUBLIC_* values are inlined into the JS bundle at build time.
+# Per-env values (Supabase URL/anon, NEXT_PUBLIC_SITE_URL) come from
+# `.env.build.{prod,dev}` swapped into `.env.production` by
+# `scripts/swap-build-env.mjs` in the build step below — NEVER set those
+# in this top-level `env:` block, because shell env vars override .env
+# files in Next.js and the swap would silently no-op.
 #
+# Shared NEXT_PUBLIC_* values (same in both Cloudflare envs) stay here.
 # Server-only secrets (SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY,
-# DATA_ENCRYPTION_KEY) only need to exist at build time as placeholder
-# values to satisfy the Zod env schema — they're not inlined into the
-# bundle, they're read from the worker's runtime env (set via
-# `wrangler secret put`). The placeholders below are intentionally
-# garbage so a leak doesn't grant anything.
+# DATA_ENCRYPTION_KEY) need to exist at build time as placeholders for
+# the Zod env schema; they're not bundled, they're read from worker
+# runtime via `wrangler secret put`. Placeholders are garbage by design.
 env:
-  NEXT_PUBLIC_SUPABASE_URL:       "https://vhtgxnhchlbucrkonogx.supabase.co"
-  NEXT_PUBLIC_SUPABASE_ANON_KEY:  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZodGd4bmhjaGxidWNya29ub2d4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg4NTU5NTYsImV4cCI6MjA5NDQzMTk1Nn0.q1jBG273pVngtDXjtbkRLy4T1mlST5x5QL3z4Qc0gGQ"
   SUPABASE_SERVICE_ROLE_KEY:      "ci_placeholder_service_role_key_xxxxxxxx"
   DATA_ENCRYPTION_KEY:            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
   RESEND_API_KEY:                 "re_ci_placeholder_xxxxxxxxxxxx"
   NEXT_PUBLIC_SANITY_PROJECT_ID:  "gyw86hod"
   NEXT_PUBLIC_SANITY_DATASET:     "production"
   NEXT_PUBLIC_SANITY_API_VERSION: "2026-05-12"
-  NEXT_PUBLIC_SITE_URL:           "https://makeitcompound.com"
   NEXT_PUBLIC_CALENDLY_URL:       "https://calendly.com/makeitcompound"
   NEXT_PUBLIC_CONVERTKIT_FORM_ID: "9439571"
   # Turnstile site key — public by design, safe to commit. Required at
@@ -163,6 +158,25 @@ jobs:
             next-cache-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
             next-cache-${{ runner.os }}-
 
+      # Pick the build target from the branch. main → prod, dev → dev,
+      # PRs default to prod (PR build doesn't deploy — just validates the
+      # bundle, so the env values are inert).
+      - name: Determine build target
+        id: target
+        shell: bash
+        run: |
+          if [ "${{ github.ref }}" = "refs/heads/dev" ]; then
+            echo "target=dev" >> $GITHUB_OUTPUT
+          else
+            echo "target=prod" >> $GITHUB_OUTPUT
+          fi
+
+      # Copy .env.build.<target> → .env.production so `next build` inlines
+      # the right NEXT_PUBLIC_SUPABASE_URL / _ANON_KEY / SITE_URL into the
+      # bundle for this target. Must run BEFORE next build / OpenNext build.
+      - name: Swap build env (${{ steps.target.outputs.target }})
+        run: node scripts/swap-build-env.mjs ${{ steps.target.outputs.target }}
+
       # Two distinct steps so the artifact upload below can rely on
       # .open-next existing whenever the push path runs.
       - name: Build (PR — next build only)
@@ -275,13 +289,13 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN:  ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler deploy --config wrangler.dev.jsonc --keep-vars
+        run: npx wrangler deploy --env dev --keep-vars
 
       - name: Deploy consumer worker (dev)
         env:
           CLOUDFLARE_API_TOKEN:  ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx wrangler deploy --config wrangler.consumer.dev.jsonc
+        run: npx wrangler deploy --config wrangler.consumer.jsonc --env dev
 
   # ── Deploy to PROD — runs on push to `main` branch ───────────────────────
   # AUTOMATIC for now. To switch to manual-only later:
