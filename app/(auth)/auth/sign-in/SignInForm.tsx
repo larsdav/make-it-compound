@@ -23,7 +23,11 @@ export default function SignInForm({
   nextPath?: string;
   initialError?: string;
 }) {
-  const [status, setStatus] = useState<Status>("idle");
+  // Start in the error state when the server passed us a redirect-time
+  // error (e.g. from /auth/callback). Without this the error block at
+  // the bottom of the form never renders — its guard requires status ===
+  // "error", which the page would otherwise never enter from a cold load.
+  const [status, setStatus] = useState<Status>(initialError ? "error" : "idle");
   const [errorMsg, setErrorMsg] = useState(initialError ?? "");
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
   const [captchaToken, setCaptchaToken] = useState<string | null>(() =>
