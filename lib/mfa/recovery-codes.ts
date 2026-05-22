@@ -64,7 +64,10 @@ async function pbkdf2(code: string, salt: Uint8Array, iterations: number): Promi
     ["deriveBits"],
   );
   const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", hash: "SHA-256", salt, iterations },
+    // Cast salt to BufferSource — TS strict mode flags the parameterized
+    // Uint8Array<ArrayBufferLike> as not compatible with WebCrypto's
+    // BufferSource at compile-time even though it's identical at runtime.
+    { name: "PBKDF2", hash: "SHA-256", salt: salt as BufferSource, iterations },
     key,
     HASH_BYTES * 8,
   );

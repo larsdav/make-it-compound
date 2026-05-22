@@ -12,7 +12,7 @@
 
 CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
   id           TEXT PRIMARY KEY,
-  user_id      TEXT NOT NULL,
+  user_id      TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   code_hash    TEXT NOT NULL,              -- PBKDF2-SHA256, "iterations.saltHex.hashHex"
   consumed_at  TEXT,                       -- ISO 8601 UTC, NULL = still valid
   created_at   TEXT NOT NULL DEFAULT (datetime('now'))

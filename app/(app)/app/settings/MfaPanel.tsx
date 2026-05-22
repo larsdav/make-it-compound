@@ -3,17 +3,23 @@
 import { useState, useTransition, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/auth/client";
+import RecoveryCodesDisplay from "@/components/auth/RecoveryCodesDisplay";
+import { regenerateRecoveryCodesAction } from "./recovery-codes-actions";
 
 interface Props {
-  enrolled: boolean;
-  factorId: string | null;
+  enrolled:           boolean;
+  factorId:           string | null;
+  unusedRecoveryCount?: number;
 }
 
-export default function MfaPanel({ enrolled, factorId }: Props) {
+export default function MfaPanel({ enrolled, factorId, unusedRecoveryCount = 0 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [confirmRegen, setConfirmRegen] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  const [newCodes, setNewCodes] = useState<string[] | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -52,6 +58,19 @@ export default function MfaPanel({ enrolled, factorId }: Props) {
         router.refresh();
       }
     });
+  }
+
+  async function handleRegenerate() {
+    setError(null);
+    setRegenerating(true);
+    const result = await regenerateRecoveryCodesAction();
+    setRegenerating(false);
+    setConfirmRegen(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setNewCodes(result.codes);
   }
 
   return (
@@ -96,6 +115,82 @@ export default function MfaPanel({ enrolled, factorId }: Props) {
         <p role="alert" className="mt-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
           {error}
         </p>
+      )}
+
+      {/* Recovery codes row — only shown when MFA is enrolled */}
+      {enrolled && !newCodes && (
+        <div className="mt-4 pt-4 border-t border-stone-100 dark:border-gray-800 flex items-start justify-between gap-4">
+          <div>
+            <p className="text-sm font-semibold text-brand-black dark:text-white">
+              Recovery codes
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {unusedRecoveryCount > 0
+                ? `${unusedRecoveryCount} unused code${unusedRecoveryCount === 1 ? "" : "s"} remaining.`
+                : "No recovery codes saved. Generate a set in case you lose your device."}
+            </p>
+            {unusedRecoveryCount > 0 && unusedRecoveryCount <= 2 && (
+              <p className="text-xs text-amber-700 mt-1">
+                Running low — regenerate to get a fresh set of 8.
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setConfirmRegen(true)}
+            className="flex-shrink-0 text-xs font-semibold text-brand-green hover:text-brand-gold transition-colors"
+          >
+            {unusedRecoveryCount > 0 ? "Regenerate" : "Generate"}
+          </button>
+        </div>
+      )}
+
+      {/* New codes display — shown one-time after regenerate */}
+      {newCodes && (
+        <div className="mt-4 pt-4 border-t border-stone-100 dark:border-gray-800">
+          <RecoveryCodesDisplay
+            codes={newCodes}
+            onAcknowledge={() => { setNewCodes(null); router.refresh(); }}
+            acknowledgeLabel="Done"
+          />
+        </div>
+      )}
+
+      {/* Regenerate confirmation */}
+      {confirmRegen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="regen-dialog-title"
+            className="bg-white dark:bg-gray-900 rounded-2xl p-6 max-w-sm w-full shadow-xl"
+          >
+            <h2 id="regen-dialog-title" className="text-lg font-bold text-brand-black dark:text-white mb-2">
+              Regenerate recovery codes?
+            </h2>
+            <p className="text-sm text-slate-500 mb-6">
+              Your existing unused codes will stop working immediately. You&apos;ll
+              get 8 new codes — save them somewhere safe.
+            </p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmRegen(false)}
+                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleRegenerate}
+                disabled={regenerating}
+                className="flex-1 px-4 py-2.5 rounded-xl bg-brand-green text-white text-sm font-semibold hover:bg-emerald-800 transition-colors disabled:opacity-50"
+              >
+                {regenerating ? "Generating…" : "Yes, regenerate"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Remove confirmation */}

@@ -240,9 +240,28 @@ function resolveInitialPrefs(raw: unknown): NotificationPrefs {
 
 async function MfaSection() {
   const supabase = await createClient();
-  const { data: factors } = await supabase.auth.mfa.listFactors();
+  const [{ data: factors }, user] = await Promise.all([
+    supabase.auth.mfa.listFactors(),
+    supabase.auth.getUser().then((r) => r.data.user),
+  ]);
   const totpFactor = factors?.totp?.find((f) => f.status === "verified") ?? null;
-  return <MfaPanel enrolled={!!totpFactor} factorId={totpFactor?.id ?? null} />;
+
+  // Count unused recovery codes so the panel can flag low-stock + show
+  // the regenerate CTA. Only meaningful when MFA is actually enrolled.
+  let unusedRecoveryCount = 0;
+  if (totpFactor && user) {
+    const env = await getEnvAsync();
+    const { unusedRecoveryCodeCount } = await import("@/lib/mfa/recovery-codes");
+    unusedRecoveryCount = await unusedRecoveryCodeCount(env.DB_CORE, user.id);
+  }
+
+  return (
+    <MfaPanel
+      enrolled={!!totpFactor}
+      factorId={totpFactor?.id ?? null}
+      unusedRecoveryCount={unusedRecoveryCount}
+    />
+  );
 }
 
 function MfaSkeleton() {

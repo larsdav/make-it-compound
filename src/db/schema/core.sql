@@ -605,7 +605,7 @@ CREATE INDEX IF NOT EXISTS idx_goal_contributions_user
 -- when a user loses their authenticator device.
 CREATE TABLE IF NOT EXISTS mfa_recovery_codes (
   id           TEXT PRIMARY KEY,
-  user_id      TEXT NOT NULL,
+  user_id      TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   code_hash    TEXT NOT NULL,
   consumed_at  TEXT,
   created_at   TEXT NOT NULL DEFAULT (datetime('now'))

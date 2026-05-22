@@ -72,10 +72,13 @@ export async function redeemRecoveryCodeAction(
   // recovery flow: the old factor is presumed compromised.
   try {
     const admin = createAdminClient();
-    const { data: factors } = await admin.auth.mfa.listFactors({ userId: user.id });
-    const allFactors = [...(factors?.totp ?? []), ...(factors?.phone ?? [])];
+    // `admin.auth.admin.mfa.*` is the service-role MFA management API —
+    // distinct from `admin.auth.mfa.*` which is the end-user-session one
+    // (and can't operate on arbitrary userIds).
+    const { data: factors } = await admin.auth.admin.mfa.listFactors({ userId: user.id });
+    const allFactors = factors?.factors ?? [];
     for (const f of allFactors) {
-      await admin.auth.mfa.deleteFactor({ userId: user.id, id: f.id });
+      await admin.auth.admin.mfa.deleteFactor({ userId: user.id, id: f.id });
     }
   } catch (err) {
     // If admin deletion fails the user could in theory be stuck — log it
