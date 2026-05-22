@@ -20,6 +20,12 @@ export interface ClientLimitState {
 export async function enforceClientLimit(coachId: string): Promise<ClientLimitState> {
   const env = await getEnvAsync();
 
+  // The authoritative client limit lives in `coach_subscriptions.client_limit`,
+  // written by the Stripe webhook when the plan is chosen. We deliberately
+  // do NOT read `coach_profiles.client_limit` anymore — it was a
+  // denormalized copy of the same value and a sync hazard. The column
+  // remains in the schema for now (deprecated; safe to drop in a future
+  // migration), but no enforcement path reads it.
   const [sub, profile, activeRow] = await Promise.all([
     env.DB_CORE
       .prepare(
@@ -28,11 +34,9 @@ export async function enforceClientLimit(coachId: string): Promise<ClientLimitSt
       .bind(coachId)
       .first<{ plan: string; status: string; client_limit: number }>(),
     env.DB_CORE
-      .prepare(
-        "SELECT client_limit, application_status FROM coach_profiles WHERE id = ? LIMIT 1",
-      )
+      .prepare("SELECT application_status FROM coach_profiles WHERE id = ? LIMIT 1")
       .bind(coachId)
-      .first<{ client_limit: number; application_status: string }>(),
+      .first<{ application_status: string }>(),
     env.DB_CORE
       .prepare(
         "SELECT COUNT(*) AS n FROM coach_connections WHERE coach_id = ? AND status = 'active'",
@@ -42,9 +46,11 @@ export async function enforceClientLimit(coachId: string): Promise<ClientLimitSt
   ]);
 
   const hasActiveSub = !!sub && (sub.status === "active" || sub.status === "trialing");
-  const limit = hasActiveSub ? sub.client_limit : (profile?.client_limit ?? 0);
+  // Pre-subscription display value: the Starter cap so the pending-plan
+  // banner can show "0/10" instead of "0/0".
+  const limit  = hasActiveSub ? sub.client_limit : clientLimitForPlan("starter");
   const active = activeRow?.n ?? 0;
-  const plan = sub?.plan ?? null;
+  const plan   = sub?.plan ?? null;
 
   if (profile?.application_status !== "approved") {
     return { ok: false, limit, active, plan, reason: "coach_application_not_approved" };

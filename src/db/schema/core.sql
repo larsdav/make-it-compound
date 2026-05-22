@@ -34,6 +34,15 @@ CREATE TABLE IF NOT EXISTS profiles (
   coach_connection_code   TEXT UNIQUE,
   unsubscribe_token       TEXT UNIQUE,
   notification_prefs      TEXT NOT NULL DEFAULT '{}',
+  -- Household membership (migration 0001). FK validated in app layer to
+  -- avoid an ON DELETE chain when a household is deleted but its members
+  -- should remain (their household_id just nulls out).
+  household_id            TEXT,
+  household_role          TEXT NOT NULL DEFAULT 'member'
+                            CHECK (household_role IN ('owner','member')),
+  -- Avatar (migration 0004). R2 object key under `avatars/`; the full
+  -- URL is derived at render time as `/api/r2/<key>`.
+  avatar_r2_key           TEXT,
   created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -42,6 +51,8 @@ CREATE INDEX IF NOT EXISTS idx_profiles_status       ON profiles(status);
 CREATE INDEX IF NOT EXISTS idx_profiles_invited_by   ON profiles(invited_by);
 CREATE INDEX IF NOT EXISTS idx_profiles_deletion     ON profiles(deletion_scheduled_at)
   WHERE deletion_scheduled_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_profiles_household    ON profiles(household_id)
+  WHERE household_id IS NOT NULL;
 
 -- ── invites ─────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS invites (
@@ -97,6 +108,11 @@ CREATE TABLE IF NOT EXISTS coach_profiles (
   rejected_at           TEXT,
   rejection_reason      TEXT,
   is_accepting_clients  INTEGER NOT NULL DEFAULT 1,
+  -- DEPRECATED: denormalized copy of coach_subscriptions.client_limit.
+  -- No enforcement code reads this column anymore (see lib/coach/limits.ts).
+  -- The Stripe webhook still writes it for back-compat. Safe to drop in a
+  -- future migration once any external readers (analytics dumps, exports)
+  -- are updated to read from coach_subscriptions instead.
   client_limit          INTEGER NOT NULL DEFAULT 10,
   created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
@@ -195,11 +211,24 @@ CREATE TABLE IF NOT EXISTS categories (
   is_income   INTEGER NOT NULL DEFAULT 0,
   is_archived INTEGER NOT NULL DEFAULT 0,
   sort_order  INTEGER NOT NULL DEFAULT 0,
+  -- Tax-line tagging (migration 0002). Drives the year-end deduction
+  -- report. Examples: 'mortgage_interest', 'charitable', 'medical',
+  -- 'state_taxes', 'business_expense', 'education', 'child_care'.
+  -- NULL = not deductible.
+  tax_line    TEXT,
+  -- Spend-classification (migration 0003). Used by analytics to exclude
+  -- transfers + isolate interest from regular spending. Valid values:
+  -- expense, income, transfer, interest (enforced in app layer).
+  kind        TEXT NOT NULL DEFAULT 'expense',
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_categories_user_id   ON categories(user_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_categories_parent_id ON categories(parent_id)
   WHERE parent_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_categories_tax_line
+  ON categories(user_id, tax_line) WHERE tax_line IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_categories_kind
+  ON categories(user_id, kind) WHERE kind != 'expense';
 
 -- ── budgets ─────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS budgets (
@@ -588,12 +617,6 @@ CREATE INDEX IF NOT EXISTS idx_goal_contributions_goal
   ON savings_goal_contributions(goal_id, contributed_at DESC);
 CREATE INDEX IF NOT EXISTS idx_goal_contributions_user
   ON savings_goal_contributions(user_id, contributed_at DESC);
-
--- ── categories: tax-line tagging ────────────────────────────────────────────
--- ALTER TABLE categories ADD COLUMN IF NOT EXISTS tax_line TEXT;
--- Examples: 'mortgage_interest','charitable','medical','state_taxes',
---           'business_expense','education','child_care' — null = not deductible.
--- Applied via migration 0002_tax_categories.sql
 
 -- ── coach_profiles: directory fields ──────────────────────────────────────
 -- ALTER TABLE coach_profiles ADD COLUMN booking_url TEXT;

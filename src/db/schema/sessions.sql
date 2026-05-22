@@ -12,7 +12,13 @@ CREATE TABLE IF NOT EXISTS session_notes (
   coach_id                  TEXT NOT NULL,
   client_id                 TEXT NOT NULL,
   note                      TEXT NOT NULL,  -- AES-256-GCM ciphertext
-  session_summary_encrypted TEXT,           -- Workers AI-generated summary, encrypted
+  -- UNUSED: scaffolded for a Workers AI session-summary feature that was
+  -- never wired up. No code reads or writes this column. Safe to drop in
+  -- a future migration. Kept in the schema for now because existing
+  -- production rows may have stored values (unlikely, but the column
+  -- exists in prod via the original create) and dropping a column in
+  -- SQLite requires a full-table copy.
+  session_summary_encrypted TEXT,
   session_date              TEXT NOT NULL,  -- YYYY-MM-DD
   created_at                TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at                TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))

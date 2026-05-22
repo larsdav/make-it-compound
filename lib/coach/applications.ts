@@ -51,17 +51,27 @@ export async function submitCoachApplication(
   }
 
   if (!userId) {
-    const { data: invite, error: inviteErr } = await admin.auth.admin.inviteUserByEmail(input.email, {
-      data: { full_name: input.fullName, application_source: "coach_apply" },
+    // Don't use `inviteUserByEmail` here — it sends Supabase's stock
+    // "you've been invited" email containing a magic-link that signs
+    // the recipient in immediately. Coach applicants should NOT have a
+    // session until they're approved, and the user-facing flow is the
+    // custom "application received" email (sendCoachApplicationReceivedEmail
+    // below). createUser with email_confirm=true creates the row without
+    // sending anything; the user will sign in via the magic link in the
+    // approval email when their application is accepted.
+    const { data: created, error: createErr } = await admin.auth.admin.createUser({
+      email:         input.email,
+      email_confirm: true,
+      user_metadata: { full_name: input.fullName, application_source: "coach_apply" },
     });
-    if (inviteErr) {
-      const msg = inviteErr.message.toLowerCase();
-      if (msg.includes("already") && msg.includes("registered")) {
+    if (createErr) {
+      const msg = createErr.message.toLowerCase();
+      if (msg.includes("already") && (msg.includes("registered") || msg.includes("exists"))) {
         return { ok: false, error: "An account already exists for that email. Sign in to reapply." };
       }
-      return { ok: false, error: `Invite failed: ${inviteErr.message}` };
+      return { ok: false, error: `Could not create account: ${createErr.message}` };
     }
-    userId = invite.user?.id ?? null;
+    userId = created.user?.id ?? null;
   }
   if (!userId) return { ok: false, error: "Could not resolve user id" };
 
@@ -209,7 +219,11 @@ async function ensureConnectionCode(userId: string): Promise<string> {
     .first<{ coach_connection_code: string | null }>();
   if (existing?.coach_connection_code) return existing.coach_connection_code;
 
-  for (let attempt = 0; attempt < 5; attempt++) {
+  // 30-bit code space (6 chars × 30-char alphabet) → ~10^9 combos. A
+  // collision needs to hit an existing row's UNIQUE constraint. We try
+  // up to 8 times, which is overkill for the actual collision rate but
+  // bounded so a code-space exhaustion failure mode is detectable.
+  for (let attempt = 0; attempt < 8; attempt++) {
     const candidate = generateCandidate();
     try {
       await env.DB_CORE
@@ -221,5 +235,12 @@ async function ensureConnectionCode(userId: string): Promise<string> {
       /* unique-constraint collision — retry */
     }
   }
-  return generateCandidate();
+  // Eight collisions in a row is so unlikely it almost certainly indicates
+  // exhaustion or a system bug. Throw rather than returning an unvalidated
+  // candidate that will trip the UNIQUE constraint in the caller's batch
+  // with a generic "approve failed" message.
+  throw new Error(
+    "Could not generate a unique coach connection code after 8 attempts. " +
+      "Investigate code-space exhaustion or DB connectivity.",
+  );
 }
