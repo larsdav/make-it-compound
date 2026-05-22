@@ -61,7 +61,7 @@ describe("gateForApp", () => {
     const now = new Date("2026-06-01T00:00:00Z");
     const r = gateForApp(
       { status: "trialing", trial_ends_at: "2026-05-15T00:00:00Z" },
-      now,
+      { now },
     );
     expect(r.allow).toBe(false);
     if (!r.allow) {
@@ -73,12 +73,66 @@ describe("gateForApp", () => {
   it("allows trialing users whose trial is still in the future", () => {
     const now = new Date("2026-06-01T00:00:00Z");
     expect(
-      gateForApp({ status: "trialing", trial_ends_at: "2026-06-10T00:00:00Z" }, now),
+      gateForApp({ status: "trialing", trial_ends_at: "2026-06-10T00:00:00Z" }, { now }),
     ).toEqual({ allow: true });
   });
 
   it("allows trialing users with no trial_ends_at (treat as open)", () => {
     expect(gateForApp({ status: "trialing", trial_ends_at: null })).toEqual({ allow: true });
+  });
+});
+
+describe("gateForApp — coach bundling", () => {
+  it("allows when consumer is cancelled but coach sub is active", () => {
+    const r = gateForApp(
+      { status: "cancelled" },
+      { coachSubscription: { status: "active" } },
+    );
+    expect(r).toEqual({ allow: true });
+  });
+
+  it("allows when consumer sub is missing but coach sub is trialing", () => {
+    const r = gateForApp(null, { coachSubscription: { status: "trialing" } });
+    expect(r).toEqual({ allow: true });
+  });
+
+  it("allows when consumer is past_due but coach sub is active (coach saves the day)", () => {
+    const r = gateForApp(
+      { status: "past_due" },
+      { coachSubscription: { status: "active" } },
+    );
+    expect(r).toEqual({ allow: true });
+  });
+
+  it("falls through to consumer gate when coach trial has expired", () => {
+    const now = new Date("2026-06-01T00:00:00Z");
+    const r = gateForApp(
+      { status: "active" },
+      {
+        coachSubscription: { status: "trialing", trial_ends_at: "2026-05-15T00:00:00Z" },
+        now,
+      },
+    );
+    // Consumer is active, so we still allow.
+    expect(r).toEqual({ allow: true });
+  });
+
+  it("blocks when coach is past_due AND consumer is cancelled", () => {
+    const r = gateForApp(
+      { status: "cancelled" },
+      { coachSubscription: { status: "past_due" } },
+    );
+    expect(r.allow).toBe(false);
+  });
+
+  it("blocks when coach is cancelled AND consumer trial has expired", () => {
+    const now = new Date("2026-06-01T00:00:00Z");
+    const r = gateForApp(
+      { status: "trialing", trial_ends_at: "2026-05-15T00:00:00Z" },
+      { coachSubscription: { status: "cancelled" }, now },
+    );
+    expect(r.allow).toBe(false);
+    if (!r.allow) expect(r.reason).toBe("trial_expired");
   });
 });
 

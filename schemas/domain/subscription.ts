@@ -69,20 +69,53 @@ export type GateDecision =
 /**
  * Map a subscription row to a routing decision.
  *
+ * Consumer subscription rules:
  *   trialing | active  → allow
  *   past_due           → redirect to /app/settings/billing
  *   cancelled | paused → redirect to /pricing
  *   no row             → redirect to /pricing (the auth callback bootstraps a
  *                        trial; missing rows are a system error not the
  *                        user's fault — same redirect is fine)
+ *
+ * Coach bundling:
+ *   An active or trialing coach_subscriptions row for the same user
+ *   grants app access regardless of the consumer subscription's state.
+ *   Coaches paying for the practice-management platform get Compound
+ *   itself included — they're the practitioner using the app to
+ *   coordinate with their clients. The coach sub's trial expiry is
+ *   honored the same way as the consumer trial.
  */
 export function gateForApp(
   subscription: {
     status:         z.infer<typeof subscriptionStatusSchema>;
     trial_ends_at?: string | null;
   } | null,
-  now: Date = new Date(),
+  options: {
+    coachSubscription?: {
+      status:         "trialing" | "active" | "past_due" | "cancelled" | "paused";
+      trial_ends_at?: string | null;
+    } | null;
+    now?: Date;
+  } = {},
 ): GateDecision {
+  const now = options.now ?? new Date();
+
+  // Coach bundling takes precedence — if the user is on a paid or
+  // trialing coach plan we never block their app access, even if the
+  // consumer billing row is missing/cancelled/past_due.
+  const coachSub = options.coachSubscription;
+  if (coachSub && (coachSub.status === "active" || coachSub.status === "trialing")) {
+    const coachTrialExpired =
+      coachSub.status === "trialing"
+      && coachSub.trial_ends_at
+      && new Date(coachSub.trial_ends_at).getTime() < now.getTime();
+    if (!coachTrialExpired) {
+      return { allow: true };
+    }
+    // Coach trial expired — fall through to consumer-sub evaluation so
+    // the user still gets app access if they're on a paid consumer plan.
+  }
+
   if (!subscription) {
     return { allow: false, redirectTo: "/pricing", reason: "no_subscription" };
   }

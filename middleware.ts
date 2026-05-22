@@ -368,12 +368,19 @@ export async function middleware(request: NextRequest) {
     // route handlers can render — they'll do their own auth/data checks.
     let profile:      { role: string | null; onboarding_completed_at: string | null; deletion_scheduled_at: string | null } | null = null;
     let subscription: { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null } | null = null;
+    // coach_subscriptions row for the same user. Used by gateForApp to
+    // grant /app/* access while a coach is paying for the practice
+    // platform (Compound is bundled into the coach plan). Only fetched
+    // on /app/* — /coach/* uses its own subscription check downstream.
+    let coachSubscription:
+      | { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }
+      | null = null;
     try {
       const { getCloudflareContext } = await import("@opennextjs/cloudflare");
       const ctx = await getCloudflareContext({ async: true });
       const env = ctx.env as unknown as { DB_CORE: D1Database };
 
-      [profile, subscription] = await Promise.all([
+      const reads: Promise<unknown>[] = [
         env.DB_CORE
           .prepare(
             "SELECT role, onboarding_completed_at, deletion_scheduled_at " +
@@ -389,7 +396,29 @@ export async function middleware(request: NextRequest) {
           .prepare("SELECT status, trial_ends_at FROM subscriptions WHERE user_id = ? LIMIT 1")
           .bind(user.id)
           .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }>(),
-      ]);
+      ];
+      if (isAppRoute) {
+        reads.push(
+          env.DB_CORE
+            .prepare("SELECT status, trial_ends_at FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
+            .bind(user.id)
+            .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }>(),
+        );
+      }
+      const results = await Promise.all(reads);
+      profile = results[0] as {
+        role: string | null;
+        onboarding_completed_at: string | null;
+        deletion_scheduled_at: string | null;
+      } | null;
+      subscription = results[1] as {
+        status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
+        trial_ends_at: string | null;
+      } | null;
+      coachSubscription = (results[2] as {
+        status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
+        trial_ends_at: string | null;
+      } | null | undefined) ?? null;
     } catch (err) {
       // Dev-only race: OpenNext bindings not ready yet. In production this
       // shouldn't happen; if it does we'd rather log and let the page render
@@ -430,7 +459,7 @@ export async function middleware(request: NextRequest) {
     // /pricing. Bypassed for paths that should remain reachable even on a
     // lapsed sub (settings/billing so they can pay; onboarding handled above).
     if (isAppRoute && !isOnboardingRoute) {
-      const decision = gateForApp(subscription);
+      const decision = gateForApp(subscription, { coachSubscription });
 
       if (!decision.allow && !isPathAlwaysAllowed(pathname)) {
         const redirectUrl = request.nextUrl.clone();

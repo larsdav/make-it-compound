@@ -361,12 +361,13 @@ Legacy `user` / `client` role values exist in the enum for back-compat; migratio
 
 ### Subscription gating
 
-- Every `/app/*` request reads the user's row from `subscriptions` and runs through `gateForApp()`.
+- Every `/app/*` request reads the user's row from `subscriptions` AND from `coach_subscriptions` (keyed by the same user id), then runs both through `gateForApp()`.
 - Active statuses: `trialing`, `active` → allow.
 - `past_due` → redirect to `/app/settings/billing` with a banner.
 - `cancelled` / `paused` → redirect to `/pricing`.
 - `/app/onboarding` and `/app/settings/billing` are always reachable so users can complete setup or fix payment.
 - Subscription writes come from one source only: the Stripe webhook handler at `/api/webhooks/stripe` using the service-role key. Never trust client-side status.
+- **Coach bundling:** Compound is included in every coach plan. If the caller has an `active` or `trialing` `coach_subscriptions` row, `gateForApp` grants `/app/*` access regardless of the consumer-subscription state. Coaches paying for the practice-management platform shouldn't ALSO pay $12/mo for the app they use to coordinate with their clients. Marketing should reflect this: "Includes your own Compound subscription." Implemented in [schemas/domain/subscription.ts](schemas/domain/subscription.ts) — the coach trial expiry is honored the same way as the consumer trial.
 
 ### Coach connections
 
