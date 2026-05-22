@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { cookies } from "next/headers";
 import { getEnvAsync } from "@/lib/cf-context";
 import SignupForm from "./SignupForm";
 
@@ -9,10 +8,11 @@ export const metadata: Metadata = {
   description: "Create your Make It Compound account — 14-day free trial, no credit card required.",
 };
 
-/** Cookie used to carry the coach-invite token across the magic-link round-trip. */
-const COACH_INVITE_COOKIE = "mic_invite_token";
-/** Cookie used to carry the household-invite token across the magic-link round-trip. */
-const HOUSEHOLD_INVITE_COOKIE = "mic_household_invite";
+// Cookies for the invite-token round-trip (mic_invite_token,
+// mic_household_invite) are written by middleware.ts when the request
+// hits `/signup?invite=...` or `/signup?household_invite=...`. Server
+// Components can't write cookies in Next.js 16; this page only reads
+// the invite token from searchParams to render the preview.
 
 interface InvitePreview {
   coachName:      string;
@@ -60,37 +60,16 @@ export default async function SignupPage({
 }: {
   searchParams: Promise<{ invite?: string; household_invite?: string }>;
 }) {
-  const { invite, household_invite } = await searchParams;
+  const { invite } = await searchParams;
+  // The household_invite path doesn't need a preview block — middleware
+  // already wrote the cookie; the rest of the redemption happens in
+  // /auth/callback after the user signs up.
   let invitePreview: InvitePreview | null = null;
 
-  // Household invitation — UUID token (32 hex chars without dashes)
-  if (household_invite && /^[a-f0-9]{32}$/i.test(household_invite)) {
-    const c = await cookies();
-    c.set(HOUSEHOLD_INVITE_COOKIE, household_invite, {
-      httpOnly: true,
-      secure:   process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      path:     "/",
-      maxAge:   60 * 60, // 1 hour — covers the magic-link round-trip
-    });
-  }
-
   if (invite && /^[a-f0-9]{64}$/i.test(invite)) {
+    // Cookie was set by middleware before we got here; this page just
+    // renders the preview so the user sees who invited them.
     invitePreview = await previewInvite(invite);
-
-    // Persist the token in a short-lived HttpOnly cookie so /auth/callback
-    // can redeem it once the user has authenticated. Token format already
-    // validated above so we won't store junk.
-    if (invitePreview && !invitePreview.invalid) {
-      const c = await cookies();
-      c.set(COACH_INVITE_COOKIE, invite, {
-        httpOnly: true,
-        secure:   process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        path:     "/",
-        maxAge:   60 * 60, // 1 hour — should cover the magic-link round-trip
-      });
-    }
   }
 
   return (

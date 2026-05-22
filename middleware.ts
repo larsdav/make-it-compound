@@ -56,6 +56,44 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // ── Signup invite cookies ────────────────────────────────────────────────
+  // /signup?invite=<token> and /signup?household_invite=<token> need to
+  // persist the token in an HttpOnly cookie so /auth/callback can redeem
+  // it after the magic-link round-trip. Server Components (which is what
+  // the /signup page is) can't write cookies in Next.js 16, so set them
+  // here on the outgoing response instead.
+  if (pathname === "/signup") {
+    const inviteToken    = request.nextUrl.searchParams.get("invite");
+    const householdToken = request.nextUrl.searchParams.get("household_invite");
+    if (
+      (inviteToken    && /^[a-f0-9]{64}$/i.test(inviteToken)) ||
+      (householdToken && /^[a-f0-9]{32}$/i.test(householdToken))
+    ) {
+      const res = NextResponse.next();
+      const opts = {
+        httpOnly: true,
+        secure:   true,
+        sameSite: "lax" as const,
+        path:     "/",
+        maxAge:   60 * 60, // 1h — covers the magic-link round-trip
+      };
+      if (inviteToken    && /^[a-f0-9]{64}$/i.test(inviteToken)) {
+        res.cookies.set("mic_invite_token", inviteToken, opts);
+      }
+      if (householdToken && /^[a-f0-9]{32}$/i.test(householdToken)) {
+        res.cookies.set("mic_household_invite", householdToken, opts);
+      }
+      // We intentionally do NOT return here — fall through to the rest of
+      // the middleware (CSP, rate limit) so /signup gets the same
+      // treatment as any other public page. The cookies have already been
+      // written to `res`, which the downstream code keeps mutating.
+      // But because the existing flow re-creates `response` on auth paths,
+      // we need to copy these cookies onto the final response. Simpler
+      // path: just return now since /signup has no auth requirements.
+      return applyNonceCsp(res, nonce);
+    }
+  }
+
   // ── Maintenance gate ─────────────────────────────────────────────────────
   // When KV key `app:maintenance:active` is set, EVERY request returns 503
   // except:

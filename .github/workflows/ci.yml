@@ -32,6 +32,14 @@ env:
   # build time so Next.js embeds it in the client bundle; otherwise the
   # widget doesn't render and Supabase rejects captcha-gated auth calls.
   NEXT_PUBLIC_TURNSTILE_SITE_KEY: "0x4AAAAAADP_eYkQBV_NnLWY"
+  # Stable Server Action ID derivation key — see
+  # next.config.ts `experimental.serverActions.encryptionKey`. MUST match
+  # the wrangler secret of the same name on the make-it-compound worker.
+  # Stored as a repository secret in GitHub Settings → Secrets and
+  # variables → Actions so CI builds bake in the same value used by the
+  # local dev machines. Without this, action IDs change every CI build
+  # and any open browser tab gets "Failed to find Server Action".
+  NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${{ secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY }}
   NEXT_TELEMETRY_DISABLED:        "1"
   NODE_OPTIONS:                   "--max-old-space-size=6144"
 

@@ -70,6 +70,17 @@ const nextConfig: NextConfig = {
     // Gracefully degrades to instant navigation when unsupported.
     viewTransition: true,
   },
+  // Stable Server Action IDs across deploys.
+  //
+  // Next.js reads `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` directly from the
+  // process env at build time — no config option, just set the env var.
+  // Without a stable value, each build generates a fresh key and the
+  // resulting action IDs change, so an open browser tab loaded against a
+  // previous deploy hits "Failed to find Server Action XXXX" on its next
+  // submit. The key must be a 32-byte hex string and MUST agree between
+  // the build environment (CI / local) and the worker runtime env var.
+  // Rotate only on a security incident — a routine rotation breaks open
+  // tabs the same way no key at all does.
   images: {
     remotePatterns: [
       {
