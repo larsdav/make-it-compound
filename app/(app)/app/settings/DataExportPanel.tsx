@@ -26,6 +26,12 @@ export default function DataExportPanel({ email, recentExports }: Props) {
     startTransition(async () => {
       const res = await requestExport({ format });
       if ("error" in res && res.error) {
+        // Step-up challenge — bounce through MFA verify, user lands back here.
+        const stepUpUrl = (res as { stepUpUrl?: string }).stepUpUrl;
+        if (stepUpUrl) {
+          window.location.href = stepUpUrl;
+          return;
+        }
         setMessage({ kind: "error", text: res.error });
         return;
       }

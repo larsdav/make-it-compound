@@ -11,6 +11,10 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { sendDataExportEmail } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
 import type { DataExport, DataExportFormat } from "@/lib/types/db";
+import type { R2Bucket } from "@cloudflare/workers-types";
+
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com";
+const DOWNLOAD_TTL_DAYS = 7;
 
 export const MAX_EXPORT_ATTEMPTS = 3;
 
@@ -21,45 +25,84 @@ interface TableSpec {
   db: "core" | "ledger";
   /** Column subset to pull. */
   columns: string;
-  /** Filter mode — "id_eq" for the profile row, "user_id_eq" for the rest. */
-  filter: "id_eq" | "user_id_eq";
+  /** Filter mode — the WHERE clause uses `<filterCol> = ?` with the user's id.
+   *  Most tables key off `user_id`; profiles uses `id`; coach_connections
+   *  uses `customer_id`. Add more as new tables come online. */
+  filter: "id_eq" | "user_id_eq" | "customer_id_eq";
   /** Display label in the export. */
   label: string;
 }
 
+function filterColumnFor(spec: TableSpec): string {
+  switch (spec.filter) {
+    case "id_eq":          return "id";
+    case "user_id_eq":     return "user_id";
+    case "customer_id_eq": return "customer_id";
+  }
+}
+
+// EXCLUDED — these tables intentionally do NOT appear in the export:
+//   - mfa_recovery_codes        (only PBKDF2 hashes; useless out of context + sensitive)
+//   - active_sessions            (security telemetry; revealing IPs/UAs of revoked
+//                                 sessions to a session-stealing attacker is bad)
+//   - feature_flags              (not user data)
+//   - email_events / audit_log   (live in compound-audit; separate concern)
+//   - profiles.coaching_notes    (encrypted-at-rest, omitted via column allow-list)
+//   - plaid_items.access_token_encrypted  (omitted via column allow-list)
+// If you add a new owned-data table, add it here too.
 const TABLES: TableSpec[] = [
-  { table: "profiles",            db: "core",   label: "profile",             filter: "id_eq",
+  { table: "profiles",                    db: "core",   label: "profile",                  filter: "id_eq",
     columns: "id, full_name, household_size, monthly_income_cents, last_active_at, onboarding_completed_at, created_at" },
-  { table: "accounts",            db: "core",   label: "accounts",            filter: "user_id_eq",
+  { table: "subscriptions",               db: "core",   label: "subscription",             filter: "user_id_eq",
+    columns: "id, plan, status, trial_ends_at, current_period_ends_at, cancelled_at, created_at" },
+  { table: "accounts",                    db: "core",   label: "accounts",                 filter: "user_id_eq",
     columns: "id, name, mask, type, subtype, institution_name, current_balance_cents, available_balance_cents, is_manual, created_at" },
-  { table: "categories",          db: "core",   label: "categories",          filter: "user_id_eq",
+  { table: "categories",                  db: "core",   label: "categories",               filter: "user_id_eq",
     columns: "id, name, parent_id, icon, color, is_income, is_archived, sort_order, created_at" },
-  { table: "transactions",        db: "ledger", label: "transactions",        filter: "user_id_eq",
+  { table: "transactions",                db: "ledger", label: "transactions",             filter: "user_id_eq",
     columns: "id, account_id, category_id, date, amount_cents, merchant_name, name, pending, notes, created_at" },
-  { table: "transaction_splits",  db: "core",   label: "transaction_splits",  filter: "user_id_eq",
+  { table: "transaction_splits",          db: "core",   label: "transaction_splits",       filter: "user_id_eq",
     columns: "id, transaction_id, category_id, amount_cents, note, created_at" },
-  { table: "budgets",             db: "core",   label: "budgets",             filter: "user_id_eq",
+  { table: "transaction_monthly_summary", db: "ledger", label: "transaction_summaries",    filter: "user_id_eq",
+    columns: "user_id, month, category_key, txn_count, total_cents" },
+  { table: "budgets",                     db: "core",   label: "budgets",                  filter: "user_id_eq",
     columns: "id, category_id, month, amount_cents, rollover, rollover_cents, created_at" },
-  { table: "goals",               db: "core",   label: "goals",               filter: "user_id_eq",
+  { table: "goals",                       db: "core",   label: "goals",                    filter: "user_id_eq",
     columns: "id, account_id, name, type, target_amount_cents, current_amount_cents, target_date, status, created_at" },
-  { table: "debts",               db: "core",   label: "debts",               filter: "user_id_eq",
+  { table: "savings_goal_contributions",  db: "core",   label: "goal_contributions",       filter: "user_id_eq",
+    columns: "id, goal_id, amount_cents, note, contributed_at" },
+  { table: "debts",                       db: "core",   label: "debts",                    filter: "user_id_eq",
     columns: "id, account_id, name, type, balance_cents, original_balance_cents, apr_basis_points, min_payment_cents, payoff_strategy, created_at" },
-  { table: "category_rules",      db: "core",   label: "category_rules",      filter: "user_id_eq",
+  { table: "category_rules",              db: "core",   label: "category_rules",           filter: "user_id_eq",
     columns: "id, pattern, match_type, category_id, created_at" },
-  { table: "net_worth_snapshots", db: "core",   label: "net_worth_snapshots", filter: "user_id_eq",
+  { table: "net_worth_snapshots",         db: "core",   label: "net_worth_snapshots",      filter: "user_id_eq",
     columns: "id, month, net_worth_cents, assets_cents, debts_cents, created_at" },
-  { table: "plaid_items",         db: "core",   label: "plaid_items",         filter: "user_id_eq",
-    // Note: access_token_encrypted intentionally omitted.
+  { table: "plaid_items",                 db: "core",   label: "plaid_items",              filter: "user_id_eq",
     columns: "id, item_id, institution_id, institution_name, status, last_synced_at, created_at" },
+  { table: "onboarding_answers",          db: "core",   label: "onboarding_answers",       filter: "user_id_eq",
+    columns: "user_id, monthly_take_home, biggest_stress" },
+  { table: "notifications",               db: "core",   label: "notifications",            filter: "user_id_eq",
+    columns: "id, type, title, body, action_url, created_at" },
+  { table: "household_share_links",       db: "core",   label: "household_share_links",    filter: "user_id_eq",
+    columns: "id, label, expires_at, revoked_at, last_viewed_at, created_at" },
+  { table: "coach_connections",           db: "core",   label: "coach_connections",        filter: "customer_id_eq",
+    columns: "id, coach_id, status, invited_at, accepted_at, removed_at" },
+  { table: "weekly_wins",                 db: "core",   label: "weekly_wins",              filter: "user_id_eq",
+    columns: "id, win_type, win_title, win_narrative, week_start, email_sent_at" },
 ];
 
 // â”€â”€ requestDataExport â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+const DAILY_EXPORT_CAP = 3;
 
 export async function requestDataExport(
   userId: string,
   email: string,
   format: DataExportFormat,
-): Promise<{ ok: true; exportId: string } | { ok: false; reason: "too_many_pending"; error: string }> {
+): Promise<
+  | { ok: true; exportId: string }
+  | { ok: false; reason: "too_many_pending" | "daily_cap"; error: string }
+> {
   const env = await getEnvAsync();
 
   const existing = await env.DB_CORE
@@ -76,6 +119,25 @@ export async function requestDataExport(
       ok: false,
       reason: "too_many_pending",
       error: "You already have a data export in progress. Check your email shortly.",
+    };
+  }
+
+  // Daily rate limit: count all export requests in the past 24h regardless
+  // of status. Caps at 3/day so a session that wandered off can't burn
+  // through the user's data via repeated requests.
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const recent = await env.DB_CORE
+    .prepare(
+      `SELECT COUNT(*) AS n FROM data_exports
+       WHERE user_id = ? AND requested_at > ?`,
+    )
+    .bind(userId, since)
+    .first<{ n: number }>();
+  if ((recent?.n ?? 0) >= DAILY_EXPORT_CAP) {
+    return {
+      ok: false,
+      reason: "daily_cap",
+      error: `You've reached the limit of ${DAILY_EXPORT_CAP} export requests per day. Try again tomorrow.`,
     };
   }
 
@@ -112,13 +174,50 @@ export interface GeneratedExport {
   totalRows: number;
 }
 
+/**
+ * Pull every NDJSON archive under `archives/transactions/<userId>/` from R2
+ * and return the merged rows. Used to extend the export beyond the 24-month
+ * hot window — without this, users with >2 years of history silently lose
+ * the older data on export.
+ */
+async function loadAllArchivedTransactions(
+  r2:     R2Bucket,
+  userId: string,
+): Promise<Record<string, unknown>[]> {
+  const prefix = `archives/transactions/${userId}/`;
+  const out: Record<string, unknown>[] = [];
+  let cursor: string | undefined = undefined;
+  // Paginate — R2 lists 1000 keys max per call. A user with 5 years of
+  // history has ~60 monthly objects, so one page is almost always enough.
+  do {
+    const listing: Awaited<ReturnType<R2Bucket["list"]>> = await r2.list({ prefix, cursor });
+    for (const obj of listing.objects) {
+      const fetched = await r2.get(obj.key);
+      if (!fetched) continue;
+      const text = await fetched.text();
+      for (const line of text.split("\n")) {
+        if (!line) continue;
+        try { out.push(JSON.parse(line) as Record<string, unknown>); }
+        catch { /* skip malformed line — never fail the whole export */ }
+      }
+    }
+    cursor = listing.truncated ? listing.cursor : undefined;
+  } while (cursor);
+  // Match D1 order: newest first.
+  out.sort((a, b) => {
+    const da = String(a.date ?? ""), db = String(b.date ?? "");
+    return da < db ? 1 : da > db ? -1 : 0;
+  });
+  return out;
+}
+
 export async function generateExport(userId: string, format: DataExportFormat): Promise<GeneratedExport> {
   const env = await getEnvAsync();
   const data: Record<string, Record<string, unknown>[]> = {};
   const rowCounts: Record<string, number> = {};
 
   for (const spec of TABLES) {
-    const filterCol = spec.filter === "id_eq" ? "id" : "user_id";
+    const filterCol = filterColumnFor(spec);
     const db = spec.db === "core" ? env.DB_CORE : env.DB_LEDGER;
     try {
       const { results } = await db
@@ -138,15 +237,36 @@ export async function generateExport(userId: string, format: DataExportFormat): 
     }
   }
 
+  // Append archived transactions (older than 24 months — lives in R2 only).
+  try {
+    const archived = await loadAllArchivedTransactions(env.R2 as unknown as R2Bucket, userId);
+    if (archived.length > 0) {
+      const existing = data["transactions"] ?? [];
+      data["transactions"] = [...existing, ...archived];
+      rowCounts["transactions"] = (rowCounts["transactions"] ?? 0) + archived.length;
+      rowCounts["transactions_from_archive"] = archived.length;
+    }
+  } catch (err) {
+    // Don't fail the export if the archive read errors — the user still
+    // gets the hot-window data, and we log so ops can investigate.
+    console.error(
+      "[data-export] archive read failed:",
+      err instanceof Error ? err.message : err,
+    );
+  }
+
   const bytes = format === "json"
     ? new TextEncoder().encode(JSON.stringify({
-        exported_at: new Date().toISOString(),
-        user_id: userId,
-        tables: data,
+        exported_at:    new Date().toISOString(),
+        user_id:        userId,
+        schema_version: 2,  // bumped when TABLES or storage format changes
+        tables:         data,
       }, null, 2))
     : new TextEncoder().encode(buildCsv(data));
 
-  const totalRows = Object.values(rowCounts).reduce((s, n) => s + n, 0);
+  const totalRows = Object.values(rowCounts)
+    .filter((_, i, _all) => true)  // keep all
+    .reduce((s, n) => s + n, 0);
   return { bytes, rowCounts, totalRows };
 }
 
@@ -257,10 +377,26 @@ async function processOneExport(job: DataExport): Promise<ExportOutcome> {
     if (!recipient) throw new Error("recipient_email missing on data_exports row");
 
     const generated = await generateExport(job.user_id, job.format);
+
+    // Write the file to R2 instead of attaching to the email. Resend's
+    // attachment ceiling (~40 MB hard, ~10 MB soft) silently dropped
+    // exports for power users. R2 storage + a tokenized download URL
+    // bypass the limit and let us also support resumable downloads.
+    const r2Key = `exports/${job.user_id}/${job.id}.${job.format}`;
+    await (env.R2 as unknown as R2Bucket).put(r2Key, generated.bytes, {
+      httpMetadata: {
+        contentType: job.format === "json" ? "application/json" : "text/csv",
+        contentDisposition: `attachment; filename="make-it-compound-export.${job.format}"`,
+      },
+    });
+    const downloadUrl = `${SITE_URL}/api/account/export/${job.id}/download`;
+    const expiresAt   = new Date(Date.now() + DOWNLOAD_TTL_DAYS * 24 * 60 * 60 * 1000);
+
     await sendDataExportEmail(recipient, {
-      format: job.format,
-      bytes: generated.bytes,
-      rowCounts: generated.rowCounts,
+      format:     job.format,
+      rowCounts:  generated.rowCounts,
+      downloadUrl,
+      expiresAt,
     });
 
     await env.DB_CORE
@@ -270,6 +406,7 @@ async function processOneExport(job: DataExport): Promise<ExportOutcome> {
            completed_at = ?,
            row_counts = ?,
            file_size_bytes = ?,
+           file_url = ?,
            last_error = NULL
          WHERE id = ?`,
       )
@@ -277,6 +414,7 @@ async function processOneExport(job: DataExport): Promise<ExportOutcome> {
         new Date().toISOString(),
         JSON.stringify(generated.rowCounts),
         generated.bytes.byteLength,
+        r2Key,
         job.id,
       )
       .run();

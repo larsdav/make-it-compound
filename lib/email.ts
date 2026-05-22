@@ -678,10 +678,17 @@ export function sendUnusualActivityEmail(input: {
  */
 export async function sendDataExportEmail(
   email: string,
-  payload: { format: "json" | "csv"; bytes: Uint8Array; rowCounts: Record<string, number> },
+  payload: {
+    format:       "json" | "csv";
+    rowCounts:    Record<string, number>;
+    downloadUrl:  string;
+    expiresAt:    Date;
+  },
 ): Promise<void> {
-  const filename   = payload.format === "json" ? "make-it-compound-export.json" : "make-it-compound-export.csv";
   const totalRows  = Object.values(payload.rowCounts).reduce((s, n) => s + n, 0);
+  const expiresLabel = payload.expiresAt.toLocaleDateString("en-US", {
+    year: "numeric", month: "long", day: "numeric",
+  });
 
   const rowSummary = Object.entries(payload.rowCounts)
     .filter(([, count]) => count > 0)
@@ -691,10 +698,6 @@ export async function sendDataExportEmail(
   await trackedSend({
     to:      email,
     subject: `Your ${SITE_NAME} data export`,
-    attachments: [{
-      filename,
-      content: Buffer.from(payload.bytes).toString("base64"),
-    }],
     html: `
 <!DOCTYPE html>
 <html>
@@ -707,13 +710,24 @@ export async function sendDataExportEmail(
     </div>
     <div style="padding:40px 32px">
       <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#1A1A18">Your data export is ready</h1>
-      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">
-        The ${payload.format.toUpperCase()} file attached to this email contains every
-        record we hold for your account — ${totalRows.toLocaleString()} rows in total.
+      <p style="margin:0 0 20px;font-size:15px;color:#475569;line-height:1.6">
+        We&rsquo;ve packaged every record we hold for your account &mdash;
+        ${totalRows.toLocaleString()} rows in total &mdash; into a ${payload.format.toUpperCase()} file.
       </p>
-      ${rowSummary ? `<ul style="margin:0 0 16px;padding-left:20px;font-size:13px;color:#475569">${rowSummary}</ul>` : ""}
+      <p style="margin:0 0 24px;text-align:center">
+        <a href="${payload.downloadUrl}"
+           style="display:inline-block;padding:12px 24px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600;font-size:14px">
+          Download your export
+        </a>
+      </p>
+      <p style="margin:0 0 16px;font-size:13px;color:#94a3b8;line-height:1.6">
+        The link expires on <strong>${expiresLabel}</strong>. You&rsquo;ll need
+        to be signed in to download. If the link expires, request a new export
+        from <a href="${SITE_URL}/app/settings/data" style="color:#085041">Settings &rarr; Data &amp; privacy</a>.
+      </p>
+      ${rowSummary ? `<details style="margin:0 0 16px"><summary style="font-size:13px;color:#475569;cursor:pointer">What&rsquo;s included</summary><ul style="margin:8px 0 0;padding-left:20px;font-size:13px;color:#475569">${rowSummary}</ul></details>` : ""}
       <p style="margin:0;font-size:13px;color:#94a3b8;line-height:1.6">
-        This file contains financial information — keep it somewhere safe.
+        This file contains financial information &mdash; keep it somewhere safe.
       </p>
     </div>
     <div style="background:#f8fafc;padding:20px 32px;text-align:center;border-top:1px solid #f1f5f9">

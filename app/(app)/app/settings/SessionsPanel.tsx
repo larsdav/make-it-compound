@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { revokeSessionAction, revokeAllOtherSessionsAction } from "./sessions-actions";
 
@@ -18,6 +18,12 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [confirmAll, setConfirmAll] = useState(false);
+  // Mount-gated so relative timestamps (which depend on Date.now()) only
+  // render after hydration. Server-rendered HTML shows the absolute time;
+  // the client swaps in "5 min ago" on the next tick. Avoids React
+  // hydration error #418.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
 
   function handleRevoke(sessionId: string) {
     setError(null);
@@ -93,7 +99,10 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
                   )}
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                  {s.ip ?? "Unknown IP"} · last active {formatRelative(s.last_active_at)}
+                  {s.ip ?? "Unknown IP"} · last active{" "}
+                  <time dateTime={s.last_active_at}>
+                    {mounted ? formatRelative(s.last_active_at) : formatAbsolute(s.last_active_at)}
+                  </time>
                 </p>
               </div>
               {!s.isCurrent && (
@@ -165,4 +174,11 @@ function formatRelative(iso: string): string {
   if (sec < 86400)      return `${Math.floor(sec / 3600)} hr ago`;
   if (sec < 86400 * 7)  return `${Math.floor(sec / 86400)} days ago`;
   return new Date(iso).toLocaleDateString();
+}
+
+/** Stable, locale-free formatting used during SSR so server + client agree
+ *  on the first paint. Once mounted we swap to the relative form. */
+function formatAbsolute(iso: string): string {
+  // ISO 8601 → "2026-05-22 13:24"
+  return iso.slice(0, 10) + " " + iso.slice(11, 16);
 }

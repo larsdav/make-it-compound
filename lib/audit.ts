@@ -92,6 +92,7 @@ export type AuditAction =
   | "data_export.requested"
   | "data_export.completed"
   | "data_export.failed"
+  | "data_export.downloaded"
   // Subscription / billing
   | "subscription.created"
   | "subscription.updated"
