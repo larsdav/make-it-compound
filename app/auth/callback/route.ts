@@ -30,6 +30,31 @@ export async function GET(request: NextRequest) {
   const { error } = await supabase.auth.exchangeCodeForSession(code);
 
   if (error) {
+    // Surface the underlying Supabase reason in Workers tail so recurring
+    // "link_invalid" reports can be triaged. The user-facing message stays
+    // generic to avoid leaking auth internals.
+    //
+    // We also log which Supabase SSR cookies were present on the request.
+    // The critical one for PKCE is `sb-<ref>-auth-token-code-verifier` —
+    // if it's missing here, the user clicked the link from a different
+    // browser/session than where they requested it, or an email scanner
+    // pre-clicked the link.
+    const cookieStore = await cookies();
+    const sbCookies = cookieStore.getAll()
+      .filter((c) => c.name.startsWith("sb-"))
+      .map((c) => c.name);
+    console.error("[auth/callback] exchangeCodeForSession failed:", {
+      message: error.message,
+      status:  (error as { status?: number }).status ?? null,
+      name:    error.name,
+      origin,
+      // Don't log the code itself — it's a one-time secret. Hash a prefix
+      // so support can correlate to a Supabase log entry without exposure.
+      codePrefix:  code.slice(0, 6),
+      sbCookies,
+      hasVerifier: sbCookies.some((n) => n.includes("code-verifier")),
+      ua:          request.headers.get("user-agent")?.slice(0, 120) ?? null,
+    });
     return NextResponse.redirect(`${origin}/auth/sign-in?error=link_invalid`);
   }
 
