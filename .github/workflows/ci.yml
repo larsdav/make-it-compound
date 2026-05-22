@@ -178,12 +178,23 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: open-next-bundle-${{ github.sha }}
-          # `upload-artifact@v4` skips hidden directories by default. The
-          # leading dot in `.open-next` triggers that filter, so a bare
-          # `path: .open-next` reports "no files found" even though the
-          # directory exists. Use a glob + include-hidden so the contents
-          # are picked up.
-          path: .open-next/**
+          # `upload-artifact@v4` excludes hidden files/dirs by default.
+          # `.open-next` itself is hidden (leading dot). Two specific
+          # subtleties this configuration handles:
+          #   1. `include-hidden-files: true` is required to pick up
+          #      `.open-next/*` at all.
+          #   2. The glob `.open-next/**` preserves the `.open-next/`
+          #      prefix on each entry so download-artifact extracts to
+          #      the right place.
+          #   3. We list `.open-next/.build/**` EXPLICITLY because the v4
+          #      glob expander has been observed to skip a `**` recursion
+          #      into a hidden subdir even with include-hidden-files=true.
+          #      `.build/` holds the compiled `open-next.config.mjs` the
+          #      deploy step requires; without it deploy fails with
+          #      "Could not find compiled Open Next config".
+          path: |
+            .open-next/**
+            .open-next/.build/**
           include-hidden-files: true
           retention-days: 1
           if-no-files-found: error
