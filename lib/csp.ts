@@ -67,6 +67,12 @@ export function buildCsp(nonce: string): string {
       "https://production.plaid.com",
       "https://development.plaid.com",
       "https://sandbox.plaid.com",
+      // Plaid Link SDK also pulls assets + telemetry from cdn.plaid.com
+      // and posts events to app.plaid.com — not having these in
+      // connect-src silently breaks the Link popup ("Connect a bank"
+      // click does nothing because the SDK can't bootstrap its UI).
+      "https://cdn.plaid.com",
+      "https://app.plaid.com",
       "https://gateway.ai.cloudflare.com",
       consumerHttp,
       consumerWss,
@@ -79,6 +85,8 @@ export function buildCsp(nonce: string): string {
       "https://hooks.stripe.com",
       "https://challenges.cloudflare.com",
       "https://cdn.plaid.com",
+      "https://link.plaid.com",
+      "https://hosted.plaid.com",
       "https://calendly.com",
     ],
     "frame-ancestors": ["'none'"],
