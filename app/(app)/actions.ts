@@ -100,19 +100,32 @@ export async function upsertBudgets(
   const { householdId } = await getHouseholdKey(user.id, env);
 
   try {
+    // Pre-compute the list of every household member id so we can find
+    // pre-migration "orphan" rows where household_id IS NULL but user_id
+    // belongs to another household member (the migration 0010 backfill
+    // should have caught these, but be defensive: fall back to a search
+    // across all household member ids).
+    let householdUserIds: string[] = [user.id];
+    if (householdId) {
+      const { getHouseholdUserIds } = await import("@/lib/household");
+      householdUserIds = await getHouseholdUserIds(user.id, env);
+    }
+
     for (const i of items) {
       if (householdId) {
-        // Look for an existing row covering this household + category + month
-        // (might have been created by any household member). Update if so,
-        // otherwise insert a new one with the caller as creator.
+        // Look for an existing row covering this household + category + month.
+        // Match either by household_id (post-migration rows) OR by any
+        // household member's user_id (legacy rows that pre-date the
+        // household). Update if so, otherwise insert with caller as creator.
+        const idsPh = householdUserIds.map(() => "?").join(",");
         const existing = await core
           .prepare(
             `SELECT id FROM budgets
              WHERE category_id = ? AND month = ?
-               AND (household_id = ? OR (household_id IS NULL AND user_id = ?))
-             LIMIT 1`,
+               AND (household_id = ? OR (household_id IS NULL AND user_id IN (${idsPh})))
+             ORDER BY household_id DESC LIMIT 1`,
           )
-          .bind(i.category_id, i.month, householdId, user.id)
+          .bind(i.category_id, i.month, householdId, ...householdUserIds)
           .first<{ id: string }>();
         if (existing) {
           await core
@@ -1306,14 +1319,15 @@ export async function unsplitTransaction(transactionId: string) {
 export type CsvRow = { date: string; name: string; amount: string; is_income: boolean; account_id: string; category_id?: string };
 
 export async function importTransactions(rows: CsvRow[]) {
-  if (!z.array(z.object({
+  const parsed = z.array(z.object({
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     name: z.string().min(1).max(200),
     amount: z.string().regex(/^\d*\.?\d{0,2}$/),
     is_income: z.boolean(),
     account_id: z.string().uuid(),
     category_id: z.string().uuid().optional(),
-  })).min(1).max(500).safeParse(rows).success === false) return { error: "Invalid import data" };
+  })).min(1).max(500).safeParse(rows);
+  if (!parsed.success) return { error: "Invalid import data" };
 
   const { user } = await getUser();
   const { core, ledger } = await getDbs();

@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { importTransactions, type CsvRow } from "@/app/(app)/actions";
 
 type Category = { id: string; name: string; icon: string | null };
-type AccountOption = { id: string; name: string };
+type AccountOption = { id: string; name: string; mask?: string | null };
 
 type ParsedRow = { date: string; name: string; amount: string; is_income: boolean; category_id: string };
 
@@ -184,7 +184,11 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
                 <select id="csv-account" value={selectedAccountId} onChange={e => setSelectedAccountId(e.target.value)}
                   className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green mb-4">
                   <option value="">Select account…</option>
-                  {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  {accounts.map(a => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}{a.mask ? ` ····${a.mask}` : ""}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>

@@ -215,7 +215,7 @@ export default async function TransactionsPage({
           <ActionsMenu
             month={activeMonth}
             categories={allCategories}
-            accounts={decryptedAccounts.map(a => ({ id: a.id, name: a.name }))}
+            accounts={decryptedAccounts.map(a => ({ id: a.id, name: a.name, mask: a.mask }))}
             transactions={txns}
             totalIncome={totalIncome}
             totalSpend={totalSpend}

@@ -4,7 +4,7 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import CsvImport from "./CsvImport";
 
 type Category = { id: string; name: string; icon: string | null };
-type AccountOption = { id: string; name: string };
+type AccountOption = { id: string; name: string; mask?: string | null };
 
 interface Transaction {
   date: string;
