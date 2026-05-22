@@ -13,6 +13,8 @@
 
 import type { D1Database, Ai } from "@cloudflare/workers-types";
 import { z } from "zod";
+import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
+import type { CompoundEnv } from "@/lib/db/env";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -83,19 +85,33 @@ export async function assembleMonthlyReport(
 ): Promise<MonthlyReport | null> {
   const { from, to, key, label } = priorMonthRange();
 
+  // The monthly report reflects the WHOLE household: spending and budgets
+  // are aggregated across every member, and income includes each member's
+  // declared monthly_income_cents. Members in a household receive the same
+  // report; we still write a per-user copy to R2 so individual delivery
+  // remains independent (one member unsubscribing doesn't kill the other's).
+  const scope = await getHouseholdReadScope(userId, env as unknown as CompoundEnv);
+  const txnSc = householdScopeSql(scope, "user_id");
+  const { householdId } = await getHouseholdKey(userId, env as unknown as CompoundEnv);
+  const budgetScope = sharedResourceWhere(householdId, userId);
+  const goalScope   = sharedResourceWhere(householdId, userId);
+
   // ── Totals ─────────────────────────────────────────────────────────────
-  const profile = await env.DB_CORE
-    .prepare("SELECT monthly_income_cents FROM profiles WHERE id = ? LIMIT 1")
-    .bind(userId).first<{ monthly_income_cents: number | null }>();
-  const totalIncomeCents = profile?.monthly_income_cents ?? 0;
+  // Household income = sum of every member's declared monthly_income_cents.
+  const idsPh = scope.userIds.map(() => "?").join(",");
+  const profiles = await env.DB_CORE
+    .prepare(`SELECT COALESCE(SUM(monthly_income_cents), 0) AS total
+              FROM profiles WHERE id IN (${idsPh})`)
+    .bind(...scope.userIds).first<{ total: number }>();
+  const totalIncomeCents = profiles?.total ?? 0;
 
   const spendRow = await env.DB_LEDGER
     .prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS total
        FROM transactions
-       WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0`,
+       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0`,
     )
-    .bind(userId, from, to).first<{ total: number }>();
+    .bind(...txnSc.binds, from, to).first<{ total: number }>();
   const totalSpentCents = spendRow?.total ?? 0;
   const totalSavedCents = Math.max(totalIncomeCents - totalSpentCents, 0);
 
@@ -104,10 +120,10 @@ export async function assembleMonthlyReport(
     .prepare(
       `SELECT category_id, SUM(amount_cents) AS spent
        FROM transactions
-       WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0
+       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0
        GROUP BY category_id ORDER BY spent DESC LIMIT 3`,
     )
-    .bind(userId, from, to).all<{ category_id: string | null; spent: number }>();
+    .bind(...txnSc.binds, from, to).all<{ category_id: string | null; spent: number }>();
   const catIds = (catSpend.results ?? []).map((r) => r.category_id).filter((x): x is string => !!x);
   const meta = new Map<string, { name: string; amount: number }>();
   if (catIds.length > 0) {
@@ -115,9 +131,14 @@ export async function assembleMonthlyReport(
     const cats = await env.DB_CORE
       .prepare(`SELECT id, name FROM categories WHERE id IN (${ph})`)
       .bind(...catIds).all<{ id: string; name: string }>();
+    // Budget rows are household-shared (migration 0010). Sum any rows that
+    // either belong to this household OR are legacy solo rows owned by the
+    // caller — handles the edge case where some rows haven't been backfilled.
     const budgets = await env.DB_CORE
-      .prepare(`SELECT category_id, amount_cents FROM budgets WHERE user_id = ? AND category_id IN (${ph})`)
-      .bind(userId, ...catIds).all<{ category_id: string; amount_cents: number }>();
+      .prepare(`SELECT category_id, SUM(amount_cents) AS amount_cents
+                FROM budgets WHERE ${budgetScope.sql} AND category_id IN (${ph})
+                GROUP BY category_id`)
+      .bind(...budgetScope.binds, ...catIds).all<{ category_id: string; amount_cents: number }>();
     const budgetByCat = new Map((budgets.results ?? []).map((b) => [b.category_id, b.amount_cents]));
     for (const c of cats.results ?? []) meta.set(c.id, { name: c.name, amount: budgetByCat.get(c.id) ?? 0 });
   }

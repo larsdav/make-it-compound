@@ -14,6 +14,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import type { ScoreComponents } from "@/lib/health-score";
+import { getHouseholdReadScope } from "@/lib/household";
 
 export async function GET() {
   const user = await getApiUser();
@@ -21,15 +22,21 @@ export async function GET() {
 
   const env = await getEnvAsync();
 
+  // Budget Health Score is computed weekly per user, but since budgets +
+  // spend are household-shared (migration 0010 + recurring/forecast changes),
+  // every household member sees the same dashboard data. Show the most
+  // recent score from any member as the household's representative score.
+  const scope = await getHouseholdReadScope(user.id, env);
+  const idsPh = scope.userIds.map(() => "?").join(",");
   const { results } = await env.DB_CORE
     .prepare(
       `SELECT score, score_date, components, narrative
        FROM budget_health_scores
-       WHERE user_id = ?
+       WHERE user_id IN (${idsPh})
        ORDER BY score_date DESC
        LIMIT 2`,
     )
-    .bind(user.id)
+    .bind(...scope.userIds)
     .all<{
       score:      number;
       score_date: string;

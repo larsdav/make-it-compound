@@ -19,6 +19,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { searchTransactions } from "@/lib/ai/transaction-search";
 import { decryptAccountMask } from "@/lib/encryption";
 import { rateLimit } from "@/lib/rate-limit";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 
 const BodySchema = z.object({
   query: z.string().min(1).max(200),
@@ -46,9 +47,13 @@ export async function POST(req: NextRequest) {
   const { query, limit } = body.data;
   const env = await getEnvAsync();
 
+  // Search across the whole household — Vectorize $in filter still
+  // enforces isolation at the index level (no other household's rows
+  // can match).
+  const scope = await getHouseholdReadScope(user.id, env);
   let hits;
   try {
-    hits = await searchTransactions(query, user.id, env, limit);
+    hits = await searchTransactions(query, scope.userIds, env, limit);
   } catch (err) {
     console.error("[transactions/search] vectorize failed:", err instanceof Error ? err.message : err);
     return NextResponse.json({ error: "search_failed" }, { status: 500 });
@@ -61,14 +66,15 @@ export async function POST(req: NextRequest) {
   // Hydrate from DB_LEDGER. Note: the Vectorize id is the transactions.id.
   const ids = hits.map((h) => h.transactionId);
   const placeholders = ids.map(() => "?").join(",");
+  const txnScope = householdScopeSql(scope, "user_id");
   const { results } = await env.DB_LEDGER
     .prepare(
       `SELECT id, date, name, merchant_name, amount_cents, pending, notes,
               category_id, account_id
        FROM transactions
-       WHERE id IN (${placeholders}) AND user_id = ?`,
+       WHERE id IN (${placeholders}) AND ${txnScope.whereClause}`,
     )
-    .bind(...ids, user.id)
+    .bind(...ids, ...txnScope.binds)
     .all<{
       id: string;
       date: string;

@@ -52,6 +52,20 @@ function monthKey(d = new Date()): string {
 }
 
 /**
+ * Build a cache key prefix scoped to the household when the user is in
+ * one, falling back to the user id for solo callers. Keeps two household
+ * members sharing the same cache slot (so a member's first visit doesn't
+ * recompute what the owner already computed) and is also what migrates
+ * old per-user keys off the hot path — the new prefix doesn't match them.
+ */
+async function scopeKey(prefix: string, userId: string, env: CompoundEnv): Promise<string> {
+  const { getHouseholdKey } = await import("@/lib/household");
+  const { householdId } = await getHouseholdKey(userId, env);
+  if (householdId) return `${prefix}:hh:${householdId}:${monthKey()}`;
+  return `${prefix}:${userId}:${monthKey()}`;
+}
+
+/**
  * Read-through cache. Returns the upcoming-recurring list for the user.
  * Safe to call from a server component on every render.
  */
@@ -59,7 +73,7 @@ export async function getRecurringForUser(
   userId: string,
   env:    CompoundEnv,
 ): Promise<RecurringMerchant[]> {
-  const key = `recurring:${userId}:${monthKey()}`;
+  const key = await scopeKey("recurring", userId, env);
   const cached = await env.KV_CACHE.get(key);
   if (cached) {
     try {
@@ -213,7 +227,7 @@ export async function getRecurringBillsForUser(
   userId: string,
   env:    CompoundEnv,
 ): Promise<RecurringBill[]> {
-  const key = `bills:${userId}:${monthKey()}`;
+  const key = await scopeKey("bills", userId, env);
   const cached = await env.KV_CACHE.get(key);
   if (cached) {
     try {
@@ -379,7 +393,7 @@ export async function getRecurringIncomeForUser(
   userId: string,
   env:    CompoundEnv,
 ): Promise<RecurringIncome[]> {
-  const key = `income:${userId}:${monthKey()}`;
+  const key = await scopeKey("income", userId, env);
   const cached = await env.KV_CACHE.get(key);
   if (cached) {
     try { return (JSON.parse(cached) as IncomePayload).income; } catch { /* fall through */ }

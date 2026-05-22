@@ -23,23 +23,35 @@ export interface TransactionSearchResult {
 }
 
 /**
- * Search this user's transactions. `userId` is REQUIRED — the metadata
- * filter is the only thing isolating users from each other in Vectorize.
+ * Search transactions for the given user IDs. Accepts a single id or an
+ * array — pass an array of household member ids to search across the
+ * whole household. At least one id is REQUIRED; the metadata filter is
+ * the only thing isolating users from each other in Vectorize.
  */
 export async function searchTransactions(
   query: string,
-  userId: string,
+  userIds: string | string[],
   env: CompoundEnv,
   limit = 20,
 ): Promise<TransactionSearchResult[]> {
-  if (!userId) throw new Error("userId is required for transaction search");
+  const ids = Array.isArray(userIds) ? userIds : [userIds];
+  if (ids.length === 0 || ids.some((id) => !id)) {
+    throw new Error("userIds is required for transaction search");
+  }
   if (!query.trim()) return [];
 
   const vec = await generateEmbedding(query, env);
 
+  // Single-id callers keep the cheaper $eq filter; household callers use
+  // $in. Both forms enforce isolation at the index level — a request can
+  // never match rows owned by a userId not in this filter.
+  const filter = ids.length === 1
+    ? { userId: { $eq: ids[0]! } }
+    : { userId: { $in: ids } };
+
   const results = await env.VECTORIZE.query(vec, {
     topK: limit,
-    filter: { userId: { $eq: userId } }, // MANDATORY user isolation
+    filter,
     returnMetadata: "all",
   });
 

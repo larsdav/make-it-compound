@@ -26,6 +26,7 @@ export interface HouseholdMember {
   id:         string;  // profiles.id
   email:      string;
   fullName:   string | null;
+  avatarKey:  string | null;  // profiles.avatar_r2_key
   role:       "owner" | "member";
   joinedAt:   string;  // ISO 8601
 }
@@ -80,21 +81,22 @@ export async function getHouseholdMembers(
   // filter covers everyone.
   const rows = await env.DB_CORE
     .prepare(
-      `SELECT p.id, p.full_name, h.owner_id, p.created_at
+      `SELECT p.id, p.full_name, p.avatar_r2_key, h.owner_id, p.created_at
        FROM profiles p
        JOIN households h ON h.id = p.household_id
        WHERE p.household_id = ?
        ORDER BY p.created_at`,
     )
     .bind(householdId)
-    .all<{ id: string; full_name: string | null; owner_id: string; created_at: string }>();
+    .all<{ id: string; full_name: string | null; avatar_r2_key: string | null; owner_id: string; created_at: string }>();
 
   return (rows.results ?? []).map((r) => ({
-    id:       r.id,
-    email:    "", // caller must join profiles.email from Supabase if needed
-    fullName: r.full_name,
-    role:     r.id === r.owner_id ? "owner" : "member",
-    joinedAt: r.created_at,
+    id:        r.id,
+    email:     "", // caller must join profiles.email from Supabase if needed
+    fullName:  r.full_name,
+    avatarKey: r.avatar_r2_key,
+    role:      r.id === r.owner_id ? "owner" : "member",
+    joinedAt:  r.created_at,
   }));
 }
 

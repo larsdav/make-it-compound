@@ -18,6 +18,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized } from "@/lib/api-error";
 import { generateInsight, fallbackInsight, type InsightType } from "@/lib/ai/insights";
 import type { BiggestStress } from "@/schemas/domain/lifecycle";
+import { getHouseholdReadScope, householdScopeSql, getHouseholdKey } from "@/lib/household";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -43,7 +44,13 @@ export async function GET() {
 
   const env = await getEnvAsync();
   const week = isoWeek();
-  const cacheKey     = `insight:${user.id}:${week}`;
+  // Cache slot is keyed by household when the user is in one, so all
+  // members share the same weekly insight and the AI cost is paid once
+  // per household per week. Dismissal stays per-user (one person hiding
+  // the card shouldn't hide it for everyone).
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const insightScope = householdId ? `hh:${householdId}` : user.id;
+  const cacheKey     = `insight:${insightScope}:${week}`;
   const dismissedKey = `insight_dismissed:${user.id}:${week}`;
 
   const [cachedRaw, dismissedRaw] = await Promise.all([
@@ -58,6 +65,8 @@ export async function GET() {
   }
 
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const scope = await getHouseholdReadScope(user.id, env);
+  const txnSc = householdScopeSql(scope, "user_id");
   const [answers, { results }] = await Promise.all([
     env.DB_CORE
       .prepare(
@@ -70,12 +79,12 @@ export async function GET() {
       .prepare(
         `SELECT category_id, SUM(amount_cents) AS total_cents
          FROM transactions
-         WHERE user_id = ? AND date >= ? AND amount_cents > 0
+         WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0
          GROUP BY category_id
          ORDER BY total_cents DESC
          LIMIT 5`,
       )
-      .bind(user.id, since)
+      .bind(...txnSc.binds, since)
       .all<{ category_id: string | null; total_cents: number }>(),
   ]);
 

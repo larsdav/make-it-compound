@@ -1521,8 +1521,16 @@ export async function clearRecurringOverride(merchantKey: string) {
 async function invalidateRecurringCache(userId: string, env: Awaited<ReturnType<typeof getEnvAsync>>) {
   const d = new Date();
   const mk = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  const { householdId } = await getHouseholdKey(userId, env);
+  const scopePart = householdId ? `hh:${householdId}` : userId;
   await Promise.all([
+    env.KV_CACHE.delete(`recurring:${scopePart}:${mk}`),
+    env.KV_CACHE.delete(`bills:${scopePart}:${mk}`),
+    env.KV_CACHE.delete(`income:${scopePart}:${mk}`),
+    // Also clear any pre-scope legacy keys for this user, so the rollout
+    // doesn't leave a stale slot behind.
     env.KV_CACHE.delete(`recurring:${userId}:${mk}`),
     env.KV_CACHE.delete(`bills:${userId}:${mk}`),
+    env.KV_CACHE.delete(`income:${userId}:${mk}`),
   ]);
 }

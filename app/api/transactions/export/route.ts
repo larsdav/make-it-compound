@@ -6,6 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { validateQuery } from "@/lib/validate";
 import { transactionExportQuerySchema } from "@/schemas/api";
 import type { R2Bucket } from "@cloudflare/workers-types";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 
 // Months at or before this cutoff have been moved to R2 by the nightly
 // archive job. Keep in sync with TRANSACTION_HOT_WINDOW_MONTHS in
@@ -79,25 +80,33 @@ export async function GET(req: NextRequest) {
 
   let txns: RawTxn[];
   try {
+    // Export includes every household member's transactions so the family
+    // sees one combined ledger. R2 archive fallback still reads per-user
+    // because archive files are stamped per user id at write time — we
+    // merge across all members in the household.
+    const scope = await getHouseholdReadScope(user.id, env);
+    const txnSc = householdScopeSql(scope, "user_id");
     const res = await env.DB_LEDGER
       .prepare(
         `SELECT id, date, name, merchant_name, amount_cents, pending, notes,
                 category_id, account_id
          FROM transactions
-         WHERE user_id = ? AND date >= ? AND date <= ?
+         WHERE ${txnSc.whereClause} AND date >= ? AND date <= ?
          ORDER BY date DESC, created_at DESC
          LIMIT 5000`,
       )
-      .bind(user.id, monthStart, monthEnd)
+      .bind(...txnSc.binds, monthStart, monthEnd)
       .all<RawTxn>();
     txns = res.results ?? [];
 
     // Fall back to R2 cold storage when D1 has no rows AND the requested
-    // month is older than the 24-month hot window. Reading from R2 costs
-    // one GET per export (cheap) and only fires for genuinely-archived
-    // months — so an empty-but-recent month still returns immediately.
+    // month is older than the 24-month hot window. Archive files are
+    // partitioned per user id, so iterate every household member.
     if (txns.length === 0 && isArchivedMonth(month)) {
-      txns = await loadFromArchive(env.R2, user.id, month);
+      const perUser = await Promise.all(
+        scope.userIds.map((uid) => loadFromArchive(env.R2, uid, month)),
+      );
+      txns = perUser.flat();
     }
   } catch {
     return NextResponse.json({ error: "Could not load transactions." }, { status: 500 });

@@ -12,6 +12,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import type { HouseholdMember } from "@/lib/household";
+import UserAvatar from "@/components/app/UserAvatar";
 
 interface Props {
   currentUserId: string;
@@ -74,11 +75,12 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
         <div className="space-y-2 mb-5">
           {memberList.map((m) => (
             <div key={m.id} className="flex items-center gap-3 p-3 bg-stone-50 dark:bg-gray-800 rounded-xl">
-              <div className="w-8 h-8 rounded-full bg-brand-green/10 flex items-center justify-center shrink-0">
-                <span className="text-brand-green text-xs font-bold">
-                  {(m.fullName ?? "?").slice(0, 2).toUpperCase()}
-                </span>
-              </div>
+              <UserAvatar
+                avatarKey={m.avatarKey}
+                email={m.email}
+                name={m.fullName}
+                size={36}
+              />
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-brand-black dark:text-white truncate">
                   {m.fullName ?? "Unnamed member"}
