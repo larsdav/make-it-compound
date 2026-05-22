@@ -16,16 +16,27 @@ concurrency:
 permissions:
   contents: read
 
-# Shared placeholders for every env var the Zod env schema's `required`
-# group enforces. Real secrets live as Worker secrets — these only
-# satisfy validation during the build step.
+# NEXT_PUBLIC_* values are inlined into the JS bundle at build time —
+# they MUST be the real production values here or the deployed worker
+# ships with placeholders baked in (the bug that caused every sign-in
+# to fail with "sb-example-auth-token-code-verifier" cookies and 530
+# errors from supabase.auth.signInWithOtp). All NEXT_PUBLIC_* are
+# public by design (Supabase anon key, Turnstile site key, Sanity
+# project id) so committing them here is intentional and safe.
+#
+# Server-only secrets (SUPABASE_SERVICE_ROLE_KEY, RESEND_API_KEY,
+# DATA_ENCRYPTION_KEY) only need to exist at build time as placeholder
+# values to satisfy the Zod env schema — they're not inlined into the
+# bundle, they're read from the worker's runtime env (set via
+# `wrangler secret put`). The placeholders below are intentionally
+# garbage so a leak doesn't grant anything.
 env:
-  NEXT_PUBLIC_SUPABASE_URL:       "https://example.supabase.co"
-  NEXT_PUBLIC_SUPABASE_ANON_KEY:  "ci_placeholder_anon_key_xxxxxxxxxxxxxxxxx"
+  NEXT_PUBLIC_SUPABASE_URL:       "https://vhtgxnhchlbucrkonogx.supabase.co"
+  NEXT_PUBLIC_SUPABASE_ANON_KEY:  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InZodGd4bmhjaGxidWNya29ub2d4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzg4NTU5NTYsImV4cCI6MjA5NDQzMTk1Nn0.q1jBG273pVngtDXjtbkRLy4T1mlST5x5QL3z4Qc0gGQ"
   SUPABASE_SERVICE_ROLE_KEY:      "ci_placeholder_service_role_key_xxxxxxxx"
   DATA_ENCRYPTION_KEY:            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
   RESEND_API_KEY:                 "re_ci_placeholder_xxxxxxxxxxxx"
-  NEXT_PUBLIC_SANITY_PROJECT_ID:  "placeholder"
+  NEXT_PUBLIC_SANITY_PROJECT_ID:  "gyw86hod"
   NEXT_PUBLIC_SANITY_DATASET:     "production"
   NEXT_PUBLIC_SANITY_API_VERSION: "2026-05-12"
   # Turnstile site key — public by design, safe to commit. Required at
