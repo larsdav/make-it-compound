@@ -15,6 +15,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { getRecurringOverridesForUser } from "@/lib/recurring-overrides";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 
 const TTL_SECONDS = 25 * 60 * 60;
 
@@ -106,16 +107,18 @@ export async function computeRecurring(
   const { getTransferCategoryIds, transferExclusionClause } = await import("@/lib/categories/system");
   const transferIds = await getTransferCategoryIds(userId, env);
   const excl = transferExclusionClause(transferIds);
+  const scope = await getHouseholdReadScope(userId, env);
+  const sc = householdScopeSql(scope, "user_id");
 
   const { results: txns } = await env.DB_LEDGER
     .prepare(
       // LIMIT defends against a runaway scan for power users.
       `SELECT date, name, merchant_name, amount_cents, category_id
        FROM transactions
-       WHERE user_id = ? AND date >= ? AND amount_cents > 0${excl.sql}
+       WHERE ${sc.whereClause} AND date >= ? AND amount_cents > 0${excl.sql}
        ORDER BY date DESC LIMIT 1500`,
     )
-    .bind(userId, earliestStart, ...excl.binds)
+    .bind(...sc.binds, earliestStart, ...excl.binds)
     .all<{
       date: string;
       name: string;
@@ -251,15 +254,17 @@ export async function computeAllRecurring(
   const { getTransferCategoryIds: getTransferIds2, transferExclusionClause: excl2 } = await import("@/lib/categories/system");
   const transferIds2 = await getTransferIds2(userId, env);
   const ex2 = excl2(transferIds2);
+  const scope = await getHouseholdReadScope(userId, env);
+  const sc = householdScopeSql(scope, "user_id");
 
   const { results: txns } = await env.DB_LEDGER
     .prepare(
       `SELECT date, name, merchant_name, amount_cents, category_id
        FROM transactions
-       WHERE user_id = ? AND date >= ? AND amount_cents > 0${ex2.sql}
+       WHERE ${sc.whereClause} AND date >= ? AND amount_cents > 0${ex2.sql}
        ORDER BY date DESC LIMIT 2000`,
     )
-    .bind(userId, earliestStart, ...ex2.binds)
+    .bind(...sc.binds, earliestStart, ...ex2.binds)
     .all<{
       date: string;
       name: string;
@@ -411,15 +416,17 @@ export async function computeRecurringIncome(
   const { getTransferCategoryIds, transferExclusionClause } = await import("@/lib/categories/system");
   const transferIds = await getTransferCategoryIds(userId, env);
   const excl = transferExclusionClause(transferIds);
+  const scope = await getHouseholdReadScope(userId, env);
+  const sc = householdScopeSql(scope, "user_id");
 
   const { results: txns } = await env.DB_LEDGER
     .prepare(
       `SELECT date, name, merchant_name, amount_cents, category_id
        FROM transactions
-       WHERE user_id = ? AND date >= ? AND amount_cents < 0${excl.sql}
+       WHERE ${sc.whereClause} AND date >= ? AND amount_cents < 0${excl.sql}
        ORDER BY date DESC LIMIT 2000`,
     )
-    .bind(userId, earliestStart, ...excl.binds)
+    .bind(...sc.binds, earliestStart, ...excl.binds)
     .all<{
       date: string;
       name: string;
