@@ -315,6 +315,18 @@ export async function middleware(request: NextRequest) {
   }
 
   if (!user) {
+    // CF Access auto-signin: when the request carries a verifiable
+    // Cf-Access-Jwt-Assertion, hop through /api/auth/cf-access-signin
+    // instead of the manual magic-link page. Skips one screen for
+    // anyone behind Access (dev only — CF_ACCESS_AUD is unset on prod
+    // so the verifier always returns null there).
+    const accessJwt = request.headers.get("cf-access-jwt-assertion");
+    if (accessJwt && process.env.CF_ACCESS_AUD) {
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = "/api/auth/cf-access-signin";
+      redirectUrl.searchParams.set("next", pathname);
+      return NextResponse.redirect(redirectUrl);
+    }
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = "/auth/sign-in";
     redirectUrl.searchParams.set("next", pathname);
