@@ -53,10 +53,17 @@ export async function GET(request: NextRequest) {
     // Read cookies off the NextRequest directly rather than next/headers
     // `cookies()` — request.cookies works in both the live edge runtime
     // and Jest unit tests without needing a request-store shim.
-    const sbCookies = request.cookies
+    const sbCookieEntries = request.cookies
       .getAll()
-      .filter((c) => c.name.startsWith("sb-"))
-      .map((c) => c.name);
+      .filter((c) => c.name.startsWith("sb-"));
+    const sbCookies = sbCookieEntries.map((c) => c.name);
+    // Capture value length (NOT value) so we can tell if the verifier cookie
+    // is being written empty vs full. A non-zero length here with a
+    // pkce_code_verifier_not_found error means the SDK's cookie storage
+    // adapter isn't reading our cookies back correctly.
+    const verifierEntry = sbCookieEntries.find((c) => c.name.includes("code-verifier"));
+    const verifierLen = verifierEntry?.value?.length ?? 0;
+    const verifierPrefix = verifierEntry?.value?.slice(0, 8) ?? "";
     const errorId = crypto.randomUUID().slice(0, 8);
     const supabaseErr = error as { status?: number; code?: string; name?: string; message?: string };
     console.error("[auth/callback] exchangeCodeForSession failed:", {
@@ -71,6 +78,11 @@ export async function GET(request: NextRequest) {
       codePrefix:  code.slice(0, 6),
       sbCookies,
       hasVerifier: sbCookies.some((n) => n.includes("code-verifier")),
+      verifierLen,
+      // First 8 chars of the verifier — a real verifier is 43 base64url
+      // chars; if this looks like JSON ('{"') or empty, the value is
+      // mangled by something between write and read.
+      verifierPrefix,
       ua:          request.headers.get("user-agent")?.slice(0, 120) ?? null,
     });
 
