@@ -15,6 +15,7 @@ import { narrateAnomaly } from "@/lib/ai/anomaly-narration";
 import { notify } from "@/lib/notifications";
 import { createAdminClient } from "@/lib/auth/admin";
 import { sendUnusualActivityEmail } from "@/lib/email";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 
 const THRESHOLD_PERCENT = 25;
 const MIN_CURRENT_CENTS = 5000;  // $50 — ignore noise on tiny categories
@@ -34,6 +35,12 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
     const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);
     const threeMonthsAgo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3, 1)).toISOString().slice(0, 10);
 
+    // Compare household-aggregate spending against the household's
+    // 3-month average. Notifications still fan out per household member
+    // below (the notification table's coalesce-by-(user,type) prevents
+    // duplicates if multiple member syncs fire the same anomaly).
+    const scope = await getHouseholdReadScope(userId, env);
+    const txnSc = householdScopeSql(scope, "t.user_id");
     const { results } = await env.DB_LEDGER
       .prepare(
         `SELECT
@@ -42,14 +49,14 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
            COALESCE(SUM(CASE WHEN t.date >= ? AND t.date < ? THEN t.amount_cents ELSE 0 END), 0) AS prev_3mo_cents
          FROM transactions t
          JOIN categories c ON c.id = t.category_id
-         WHERE t.user_id = ?
+         WHERE ${txnSc.whereClause}
            AND t.date >= ?
            AND t.amount_cents > 0
            AND c.is_income = 0
          GROUP BY c.name
          HAVING current_cents >= ? AND prev_3mo_cents >= ?`,
       )
-      .bind(monthStart, threeMonthsAgo, monthStart, userId, threeMonthsAgo, MIN_CURRENT_CENTS, MIN_AVERAGE_CENTS * 3)
+      .bind(monthStart, threeMonthsAgo, monthStart, ...txnSc.binds, threeMonthsAgo, MIN_CURRENT_CENTS, MIN_AVERAGE_CENTS * 3)
       .all<CategoryRow>();
 
     const triggered: { category: string; pct: number; narration: string }[] = [];
@@ -69,37 +76,38 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
         env,
       );
 
-      await notify({
-        userId,
-        type: "spending_anomaly",
-        title: `${row.category} spending is up this month`,
+      // Fan out the in-app notification to EVERY household member.
+      // notify() coalesces duplicates per-user by (user, type), so two
+      // syncs in quick succession won't pile up.
+      await Promise.all(scope.userIds.map((memberId) => notify({
+        userId: memberId,
+        type:   "spending_anomaly",
+        title:  `${row.category} spending is up this month`,
         body,
         actionUrl: "/app/transactions",
-        metadata: { category: row.category, percentAbove: pct, currentCents: row.current_cents },
-      });
+        metadata:  { category: row.category, percentAbove: pct, currentCents: row.current_cents },
+      })));
 
       triggered.push({ category: row.category, pct, narration: body });
     }
 
-    // One summary email per detection run — only when something actually
-    // fired. The in-app notification above is the primary channel; email
-    // is for users who don't open the app daily.
+    // Email every household member when something fired. Cheap (Resend
+    // batch) and the alert is a household-level signal — anyone in the
+    // family should be able to act on it.
     if (triggered.length > 0) {
       try {
         const admin = createAdminClient();
-        const { data } = await admin.auth.admin.getUserById(userId);
-        const email = data.user?.email;
-        if (email) {
-          const top = triggered[0]!;
-          const detail = triggered.length === 1
-            ? `${top.narration} (up ${top.pct}% from your 3-month average)`
-            : `${top.category} is up ${top.pct}% and ${triggered.length - 1} other categor${triggered.length - 1 === 1 ? "y is" : "ies are"} also trending high.`;
-          await sendUnusualActivityEmail({
-            email,
-            category: triggered.length === 1 ? top.category : "Spending up across categories",
-            detail,
-          });
-        }
+        const top = triggered[0]!;
+        const detail = triggered.length === 1
+          ? `${top.narration} (up ${top.pct}% from your 3-month average)`
+          : `${top.category} is up ${top.pct}% and ${triggered.length - 1} other categor${triggered.length - 1 === 1 ? "y is" : "ies are"} also trending high.`;
+        const category = triggered.length === 1 ? top.category : "Spending up across categories";
+        await Promise.all(scope.userIds.map(async (memberId) => {
+          const { data } = await admin.auth.admin.getUserById(memberId);
+          const email = data.user?.email;
+          if (!email) return;
+          await sendUnusualActivityEmail({ email, category, detail });
+        }));
       } catch (err) {
         console.error("[anomaly-spending] email send failed:", err instanceof Error ? err.message : err);
       }

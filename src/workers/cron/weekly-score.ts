@@ -18,6 +18,8 @@ import {
   narrativeBand,
   type ScoreInputs,
 } from "@/lib/health-score";
+import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import type { CompoundEnv } from "@/lib/db/env";
 
 interface WeeklyScoreEnv {
   DB_CORE:   D1Database;
@@ -62,11 +64,24 @@ async function scoreOneUser(
   scoreDate: string,
   env:       WeeklyScoreEnv,
 ): Promise<void> {
-  const profile = await env.DB_CORE
-    .prepare("SELECT monthly_income_cents FROM profiles WHERE id = ? LIMIT 1")
-    .bind(userId)
-    .first<{ monthly_income_cents: number | null }>();
-  const monthlyTakeHomeCents = profile?.monthly_income_cents ?? 0;
+  // Household-aware: spend + budgets reflect the WHOLE household.
+  // The score row is still keyed per-user (one row per member per week),
+  // but every member in a household ends up with the same score because
+  // they all see the same inputs.
+  const cfEnv = env as unknown as CompoundEnv;
+  const scope = await getHouseholdReadScope(userId, cfEnv);
+  const txnSc = householdScopeSql(scope, "user_id");
+  const { householdId } = await getHouseholdKey(userId, cfEnv);
+  const budgetScope = sharedResourceWhere(householdId, userId);
+
+  // Household income = sum of every member's declared monthly_income_cents.
+  const idsPh = scope.userIds.map(() => "?").join(",");
+  const incomeRow = await env.DB_CORE
+    .prepare(`SELECT COALESCE(SUM(monthly_income_cents), 0) AS total
+              FROM profiles WHERE id IN (${idsPh})`)
+    .bind(...scope.userIds)
+    .first<{ total: number }>();
+  const monthlyTakeHomeCents = incomeRow?.total ?? 0;
 
   // Spend in the prior 7-day window (UTC).
   const weekStart = new Date(scoreDate + "T00:00:00Z");
@@ -76,20 +91,21 @@ async function scoreOneUser(
     .prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
        FROM transactions
-       WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0`,
+       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0`,
     )
-    .bind(userId, weekStartIso, scoreDate)
+    .bind(...txnSc.binds, weekStartIso, scoreDate)
     .first<{ total_cents: number }>();
   const spentCents = spendRow?.total_cents ?? 0;
 
   // Weekly-pro-rated budget total + per-category top 3.
   const budgetsRes = await env.DB_CORE
     .prepare(
-      `SELECT b.category_id, b.amount_cents, c.name
+      `SELECT b.category_id, SUM(b.amount_cents) AS amount_cents, MAX(c.name) AS name
        FROM budgets b LEFT JOIN categories c ON c.id = b.category_id
-       WHERE b.user_id = ?`,
+       WHERE ${budgetScope.sql}
+       GROUP BY b.category_id`,
     )
-    .bind(userId)
+    .bind(...budgetScope.binds)
     .all<{ category_id: string; amount_cents: number; name: string | null }>();
   const monthlyBudgeted = (budgetsRes.results ?? []).reduce((s, r) => s + r.amount_cents, 0);
   const budgetedCents = Math.round(monthlyBudgeted / 4);
@@ -98,12 +114,12 @@ async function scoreOneUser(
     .prepare(
       `SELECT category_id, SUM(amount_cents) AS spent_cents
        FROM transactions
-       WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0
+       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0
        GROUP BY category_id
        ORDER BY spent_cents DESC
        LIMIT 3`,
     )
-    .bind(userId, weekStartIso, scoreDate)
+    .bind(...txnSc.binds, weekStartIso, scoreDate)
     .all<{ category_id: string | null; spent_cents: number }>();
 
   const budgetByCat = new Map<string, { amount: number; name: string | null }>();
@@ -120,14 +136,16 @@ async function scoreOneUser(
     };
   });
 
-  // Engagement signal — any audit_log row this week.
+  // Engagement signal — any household member with an audit_log row this
+  // week counts as engagement (the household, not the individual, is the
+  // unit being scored).
   const auditRow = await env.DB_AUDIT
     .prepare(
       `SELECT action FROM audit_log
-       WHERE user_id = ? AND created_at >= ?
+       WHERE user_id IN (${idsPh}) AND created_at >= ?
        LIMIT 1`,
     )
-    .bind(userId, new Date(weekStart.getTime() - 7 * 86_400_000).toISOString())
+    .bind(...scope.userIds, new Date(weekStart.getTime() - 7 * 86_400_000).toISOString())
     .first<{ action: string }>();
   const loggedIn = !!auditRow;
   const manualAction = !!auditRow && !auditRow.action.startsWith("auth.");

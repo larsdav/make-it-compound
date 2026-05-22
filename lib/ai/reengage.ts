@@ -13,6 +13,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -46,23 +47,32 @@ async function snapshot(userId: string, env: CompoundEnv): Promise<UserSnapshot>
   const monthEnd = new Date(now.getUTCFullYear(), now.getUTCMonth() + 1, 0).toISOString().slice(0, 10);
 
   try {
+    // Household-aware: reflect the whole family's spending in the
+    // re-engagement context so a member coming back sees the full picture.
+    const scope = await getHouseholdReadScope(userId, env);
+    const txnSc = householdScopeSql(scope, "user_id");
+    const { householdId } = await getHouseholdKey(userId, env);
+    const budgetSc = sharedResourceWhere(householdId, userId);
+
     // Top spending category this month.
     const topRow = await env.DB_LEDGER
       .prepare(
         `SELECT category, SUM(amount_cents) AS total_cents
          FROM transactions
-         WHERE user_id = ? AND date >= ? AND date <= ? AND amount_cents > 0
+         WHERE ${txnSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0
          GROUP BY category
          ORDER BY total_cents DESC
          LIMIT 1`,
       )
-      .bind(userId, monthStart, monthEnd)
+      .bind(...txnSc.binds, monthStart, monthEnd)
       .first<{ category: string | null; total_cents: number }>();
 
-    // How many budgets are over for the current month.
+    // How many household budgets are over for the current month.
     const budgets = await env.DB_CORE
-      .prepare("SELECT category_id, amount_cents FROM budgets WHERE user_id = ? AND month = ?")
-      .bind(userId, monthStart)
+      .prepare(`SELECT category_id, SUM(amount_cents) AS amount_cents
+                FROM budgets WHERE ${budgetSc.sql} AND month = ?
+                GROUP BY category_id`)
+      .bind(...budgetSc.binds, monthStart)
       .all<{ category_id: string; amount_cents: number }>();
     let overCount = 0;
     for (const b of budgets.results ?? []) {
@@ -70,10 +80,10 @@ async function snapshot(userId: string, env: CompoundEnv): Promise<UserSnapshot>
         .prepare(
           `SELECT COALESCE(SUM(amount_cents), 0) AS spent
            FROM transactions
-           WHERE user_id = ? AND category_id = ? AND date >= ? AND date <= ?
+           WHERE ${txnSc.whereClause} AND category_id = ? AND date >= ? AND date <= ?
              AND amount_cents > 0`,
         )
-        .bind(userId, b.category_id, monthStart, monthEnd)
+        .bind(...txnSc.binds, b.category_id, monthStart, monthEnd)
         .first<{ spent: number }>();
       if ((spent?.spent ?? 0) > b.amount_cents) overCount++;
     }

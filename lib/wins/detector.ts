@@ -16,6 +16,23 @@
  */
 
 import type { D1Database } from "@cloudflare/workers-types";
+import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
+import type { CompoundEnv } from "@/lib/db/env";
+
+/**
+ * Resolve a household scope once per detection pass so each detector
+ * sees consistent ids without re-querying the profile table seven times.
+ */
+async function resolveScope(userId: string, env: WinDetectorDeps) {
+  const cfEnv = env as unknown as CompoundEnv;
+  const readScope = await getHouseholdReadScope(userId, cfEnv);
+  const { householdId } = await getHouseholdKey(userId, cfEnv);
+  const txnSc    = householdScopeSql(readScope, "user_id");
+  const budgetSc = sharedResourceWhere(householdId, userId);
+  const contribSc = sharedResourceWhere(householdId, userId);
+  const idsPh = readScope.userIds.map(() => "?").join(",");
+  return { readScope, txnSc, budgetSc, contribSc, idsPh };
+}
 
 export type WinType =
   | "category" | "savings" | "streak" | "debt"
@@ -47,30 +64,31 @@ function mondayOfThisWeek(now = new Date()): string {
 // ── win 1: category ─────────────────────────────────────────────────────────
 async function categoryWin(userId: string, env: WinDetectorDeps): Promise<DetectedWin | null> {
   const weekStart = mondayOfThisWeek();
+  const { txnSc, budgetSc } = await resolveScope(userId, env);
 
-  // User's #1 spend category this week
+  // Household's #1 spend category this week
   const topRow = await env.DB_LEDGER
     .prepare(
       `SELECT category_id, SUM(amount_cents) AS spent
        FROM transactions
-       WHERE user_id = ? AND date >= ? AND amount_cents > 0
+       WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0
        GROUP BY category_id
        ORDER BY spent DESC LIMIT 1`,
     )
-    .bind(userId, weekStart)
+    .bind(...txnSc.binds, weekStart)
     .first<{ category_id: string | null; spent: number }>();
   if (!topRow?.category_id) return null;
 
-  // The budget for that category, weekly-pro-rated.
+  // The household-shared budget for that category, weekly-pro-rated.
   const budgetRow = await env.DB_CORE
     .prepare(
-      `SELECT b.amount_cents, c.name
+      `SELECT SUM(b.amount_cents) AS amount_cents, MAX(c.name) AS name
        FROM budgets b JOIN categories c ON c.id = b.category_id
-       WHERE b.user_id = ? AND b.category_id = ? LIMIT 1`,
+       WHERE ${budgetSc.sql} AND b.category_id = ?`,
     )
-    .bind(userId, topRow.category_id)
+    .bind(...budgetSc.binds, topRow.category_id)
     .first<{ amount_cents: number; name: string }>();
-  if (!budgetRow) return null;
+  if (!budgetRow || !budgetRow.amount_cents) return null;
 
   const weeklyBudget = Math.round(budgetRow.amount_cents / 4);
   if (weeklyBudget <= 0 || topRow.spent >= weeklyBudget) return null;
@@ -92,15 +110,16 @@ async function savingsWin(userId: string, env: WinDetectorDeps): Promise<Detecte
   const sameDayLastMonth = new Date(Date.UTC(lastMonth.getUTCFullYear(), lastMonth.getUTCMonth(), now.getUTCDate()))
     .toISOString().slice(0, 10);
 
+  const { txnSc } = await resolveScope(userId, env);
   const [thisMonth, lastSame] = await Promise.all([
     env.DB_LEDGER
       .prepare(`SELECT COALESCE(SUM(amount_cents),0) AS spent FROM transactions
-                WHERE user_id = ? AND date >= ? AND amount_cents > 0`)
-      .bind(userId, monthStart).first<{ spent: number }>(),
+                WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0`)
+      .bind(...txnSc.binds, monthStart).first<{ spent: number }>(),
     env.DB_LEDGER
       .prepare(`SELECT COALESCE(SUM(amount_cents),0) AS spent FROM transactions
-                WHERE user_id = ? AND date >= ? AND date <= ? AND amount_cents > 0`)
-      .bind(userId, lastMonthStart, sameDayLastMonth).first<{ spent: number }>(),
+                WHERE ${txnSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0`)
+      .bind(...txnSc.binds, lastMonthStart, sameDayLastMonth).first<{ spent: number }>(),
   ]);
 
   const thisSpent = thisMonth?.spent ?? 0;
@@ -118,13 +137,14 @@ async function savingsWin(userId: string, env: WinDetectorDeps): Promise<Detecte
 // ── win 3: streak ───────────────────────────────────────────────────────────
 async function streakWin(userId: string, env: WinDetectorDeps): Promise<DetectedWin | null> {
   const sevenDaysAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const { readScope, idsPh } = await resolveScope(userId, env);
   const row = await env.DB_AUDIT
     .prepare(
       `SELECT COUNT(DISTINCT substr(created_at, 1, 10)) AS days
        FROM audit_log
-       WHERE user_id = ? AND created_at >= ? AND action = 'auth.login'`,
+       WHERE user_id IN (${idsPh}) AND created_at >= ? AND action = 'auth.login'`,
     )
-    .bind(userId, sevenDaysAgo)
+    .bind(...readScope.userIds, sevenDaysAgo)
     .first<{ days: number }>();
   const days = row?.days ?? 0;
   if (days < 3) return null;
@@ -141,15 +161,17 @@ async function goalContributionWin(
   env:    WinDetectorDeps,
 ): Promise<DetectedWin | null> {
   const weekStart = mondayOfThisWeek();
+  const { contribSc } = await resolveScope(userId, env);
   const { results } = await env.DB_CORE
     .prepare(
       `SELECT c.amount_cents, c.note, g.name, g.type
        FROM savings_goal_contributions c
        JOIN goals g ON g.id = c.goal_id
-       WHERE c.user_id = ? AND c.contributed_at >= ?
+       WHERE (c.household_id = ? OR (c.household_id IS NULL AND c.user_id = ?))
+         AND c.contributed_at >= ?
        ORDER BY c.amount_cents DESC LIMIT 1`,
     )
-    .bind(userId, weekStart)
+    .bind(...contribSc.binds, weekStart)
     .all<{ amount_cents: number; note: string | null; name: string; type: string }>();
   const top = results?.[0];
   if (!top || top.amount_cents <= 0) return null;
@@ -174,13 +196,14 @@ async function goalContributionWin(
 // ── win 6: no-spend streak ──────────────────────────────────────────────────
 async function noSpendWin(userId: string, env: WinDetectorDeps): Promise<DetectedWin | null> {
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+  const { txnSc } = await resolveScope(userId, env);
   const { results } = await env.DB_LEDGER
     .prepare(
       `SELECT DISTINCT date FROM transactions
-       WHERE user_id = ? AND date >= ? AND amount_cents > 0
+       WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0
        ORDER BY date ASC`,
     )
-    .bind(userId, since)
+    .bind(...txnSc.binds, since)
     .all<{ date: string }>();
   const spendDays = new Set((results ?? []).map((r) => r.date));
 
@@ -203,14 +226,15 @@ async function noSpendWin(userId: string, env: WinDetectorDeps): Promise<Detecte
 // ── win 7: budget setup engagement ──────────────────────────────────────────
 async function budgetSetupWin(userId: string, env: WinDetectorDeps): Promise<DetectedWin | null> {
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const { readScope, idsPh } = await resolveScope(userId, env);
   const row = await env.DB_AUDIT
     .prepare(
       `SELECT 1 FROM audit_log
-       WHERE user_id = ? AND created_at >= ?
+       WHERE user_id IN (${idsPh}) AND created_at >= ?
          AND action IN ('budget.upsert','goal.create','goal.update','category.create','category.update')
        LIMIT 1`,
     )
-    .bind(userId, since)
+    .bind(...readScope.userIds, since)
     .first<{ "1": number }>();
   if (!row) return null;
   return {
