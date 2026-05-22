@@ -143,6 +143,7 @@
     // main worker (see wrangler.jsonc). Daily cost monitor reads these.
     "PLAID_COST_PER_ACCOUNT":      "0.30",
     "PLAID_COST_REFRESH_PER_CALL": "0.12",
-    "PLAID_COST_PER_ITEM":         "0.30"
+    "PLAID_COST_PER_ITEM":         "0.30",
+    "NEXT_PUBLIC_SITE_URL": "https://makeitcompound.com",
   }
 }
