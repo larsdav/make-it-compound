@@ -16,7 +16,7 @@
  */
 
 import { rateLimit } from "@/lib/rate-limit";
-import { getEnvAsync } from "@/lib/cf-context";
+import { writeAuditWithContext, type ResourceType } from "@/lib/audit";
 import { createResendClient } from "@/lib/email";
 import { SITE_NAME } from "@/lib/constants";
 
@@ -33,33 +33,37 @@ interface AnomalyContext {
   userId?: string | null;
   ip?: string | null;
   userAgent?: string | null;
+  /** When the anomaly is "thing-shaped" (a specific account, transaction,
+   *  Plaid item, etc.) pin it here so the audit row links back to it.
+   *  Particularly important for `unauthorized_access` which gets a target
+   *  resource id from the caller. */
+  resourceId?:   string | null;
+  resourceType?: string | null;
   detail: Record<string, unknown>;
 }
 
 // ── Internal helpers ─────────────────────────────────────────────────────────
 
 async function recordAndAlert(ctx: AnomalyContext): Promise<void> {
-  // Write to audit_log
-  try {
-    const env = await getEnvAsync();
-    await env.DB_AUDIT
-      .prepare(
-        `INSERT INTO audit_log
-           (id, user_id, action, resource_type, resource_id,
-            ip_address, user_agent, success, metadata)
-         VALUES (?, ?, 'ANOMALY_DETECTED', 'security', NULL, ?, ?, 0, ?)`,
-      )
-      .bind(
-        crypto.randomUUID(),
-        ctx.userId ?? null,
-        ctx.ip ?? null,
-        ctx.userAgent ?? null,
-        JSON.stringify({ kind: ctx.kind, ...ctx.detail }),
-      )
-      .run();
-  } catch {
-    // Never let audit failure propagate.
-  }
+  // Route through the standard audit writer so the entry picks up the
+  // tamper-evident hash chain (prev_hash + row_hash) and the full audit
+  // action vocabulary. Previously this path wrote raw SQL with a
+  // hardcoded 'ANOMALY_DETECTED' action and NULL chain columns, which
+  // left holes in the audit hash chain. The standard writer enforces
+  // both — and absorbs failures the same way (audit must never break a
+  // primary operation).
+  await writeAuditWithContext(
+    {
+      userId:       ctx.userId ?? null,
+      action:       "security.anomaly_detected",
+      resourceType: (ctx.resourceType as ResourceType | undefined) ?? "user",
+      resourceId:   ctx.resourceId ?? undefined,
+      success:      false,
+      metadata:     { kind: ctx.kind, ...ctx.detail },
+    },
+    ctx.ip ?? null,
+    ctx.userAgent ?? null,
+  );
 
   // Send alert email
   const adminEmail = process.env.ADMIN_ALERT_EMAIL;
@@ -270,6 +274,8 @@ export async function detectUnauthorizedAccess(opts: {
       userId: opts.requestingUserId,
       ip: opts.ip ?? null,
       userAgent: opts.userAgent ?? null,
+      resourceId: opts.targetResourceId,
+      resourceType: opts.resourceType,
       detail: {
         requestingUserId: opts.requestingUserId,
         targetResourceId: opts.targetResourceId,

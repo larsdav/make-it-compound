@@ -41,6 +41,7 @@ export type AuditAction =
   | "auth.sessions_revoked_all"
   | "auth.stepup_verified"
   | "auth.stepup_required"
+  | "security.anomaly_detected"
   // Financial reads
   | "account.read"
   | "transaction.read"
@@ -252,6 +253,24 @@ async function readLastHash(env: AuditEnv): Promise<string> {
     .bind()
     .first<{ row_hash: string }>();
   return row?.row_hash ?? GENESIS_HASH;
+}
+
+/**
+ * Direct entry point for callers that already have IP / UA in hand and
+ * can't (or shouldn't) use the request-store path. The anomaly detector
+ * uses this — it gets IP/UA from the failing caller as args. Same
+ * tamper-evident hash chain as the other writers.
+ */
+export async function writeAuditWithContext(
+  entry:     AuditEntry,
+  ip:        string | null,
+  userAgent: string | null,
+): Promise<void> {
+  try {
+    await insertAuditRow(entry, ip, userAgent);
+  } catch {
+    // Never let an audit failure break the primary operation.
+  }
 }
 
 /** Shared writer used by both writeAuditLog and auditAction. */
