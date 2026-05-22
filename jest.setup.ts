@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom";
 import fetchMock from "jest-fetch-mock";
 import { TextEncoder as NodeTextEncoder, TextDecoder as NodeTextDecoder } from "node:util";
+import { webcrypto as nodeWebcrypto } from "node:crypto";
 
 fetchMock.enableMocks();
 
@@ -20,6 +21,17 @@ if (typeof globalThis.TextEncoder === "undefined") {
 }
 if (typeof globalThis.TextDecoder === "undefined") {
   (globalThis as unknown as { TextDecoder: typeof NodeTextDecoder }).TextDecoder = NodeTextDecoder as unknown as typeof NodeTextDecoder;
+}
+
+// jsdom's window.crypto exposes randomUUID but not the full SubtleCrypto.
+// The audit log's tamper-evident hash chain calls crypto.subtle.digest at
+// runtime; without this polyfill those writes silently fail and tests that
+// assert audit_log inserts see 0 calls.
+if (!globalThis.crypto || !globalThis.crypto.subtle) {
+  Object.defineProperty(globalThis, "crypto", {
+    value:        nodeWebcrypto,
+    configurable: true,
+  });
 }
 
 // Polyfill Response.json static method (added in Node 18 / Fetch spec update)

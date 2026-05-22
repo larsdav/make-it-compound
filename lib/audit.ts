@@ -42,6 +42,8 @@ export type AuditAction =
   | "auth.stepup_verified"
   | "auth.stepup_required"
   | "security.anomaly_detected"
+  | "recurring.override_set"
+  | "recurring.override_cleared"
   // Financial reads
   | "account.read"
   | "transaction.read"
@@ -157,7 +159,8 @@ export type ResourceType =
   | "session_note"
   | "coach_subscription"
   | "share_link"
-  | "active_session";
+  | "active_session"
+  | "recurring_override";
 
 export interface AuditEntry {
   userId: string | null;

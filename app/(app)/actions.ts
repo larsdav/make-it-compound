@@ -13,6 +13,7 @@ import { toUserMessage } from "@/lib/errors";
 import { invalidateCategoriesForUser } from "@/lib/categories-cache";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { setRecurringOverride as setOverrideDb, clearRecurringOverride as clearOverrideDb } from "@/lib/recurring-overrides";
 
 async function getUser() {
   const supabase = await createClient();
@@ -1456,4 +1457,72 @@ export async function adminDeleteClient(clientId: string) {
   void auditAction({ userId: adminUser.id, action: "admin.delete_client", resourceType: "user", resourceId: clientId, success: true });
   revalidatePath("/admin");
   return {};
+}
+
+// ── Recurring overrides ──────────────────────────────────────────────────────
+
+const overrideKindSchema = z.enum(["exclude", "force_include"]);
+const merchantKeySchema  = z.string().min(1).max(200);
+
+/**
+ * Mark a merchant as either "not a subscription" (exclude) or "definitely
+ * a subscription" (force_include). Household-shared per migration 0011.
+ *
+ * Invalidates the bills-recurring KV cache afterward so the page picks
+ * up the change immediately instead of waiting for the 4h TTL.
+ */
+export async function setRecurringOverride(merchantKey: string, kind: "exclude" | "force_include") {
+  if (!merchantKeySchema.safeParse(merchantKey).success) return { error: "Invalid merchant" };
+  if (!overrideKindSchema.safeParse(kind).success) return { error: "Invalid kind" };
+  const { user } = await getUser();
+  const { env } = await getDbs();
+  try {
+    await setOverrideDb(user.id, merchantKey, kind, env);
+    await invalidateRecurringCache(user.id, env);
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
+  void auditAction({
+    userId:       user.id,
+    action:       "recurring.override_set",
+    resourceType: "recurring_override",
+    success:      true,
+    metadata:     { merchant: merchantKey, kind },
+  });
+  revalidatePath("/app/subscriptions");
+  revalidatePath("/app/forecast");
+  revalidatePath("/app");
+  return {};
+}
+
+export async function clearRecurringOverride(merchantKey: string) {
+  if (!merchantKeySchema.safeParse(merchantKey).success) return { error: "Invalid merchant" };
+  const { user } = await getUser();
+  const { env } = await getDbs();
+  try {
+    await clearOverrideDb(user.id, merchantKey, env);
+    await invalidateRecurringCache(user.id, env);
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
+  void auditAction({
+    userId:       user.id,
+    action:       "recurring.override_cleared",
+    resourceType: "recurring_override",
+    success:      true,
+    metadata:     { merchant: merchantKey },
+  });
+  revalidatePath("/app/subscriptions");
+  revalidatePath("/app/forecast");
+  revalidatePath("/app");
+  return {};
+}
+
+async function invalidateRecurringCache(userId: string, env: Awaited<ReturnType<typeof getEnvAsync>>) {
+  const d = new Date();
+  const mk = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  await Promise.all([
+    env.KV_CACHE.delete(`recurring:${userId}:${mk}`),
+    env.KV_CACHE.delete(`bills:${userId}:${mk}`),
+  ]);
 }

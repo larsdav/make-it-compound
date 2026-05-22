@@ -14,6 +14,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { getRecurringOverridesForUser } from "@/lib/recurring-overrides";
 
 const TTL_SECONDS = 25 * 60 * 60;
 
@@ -164,8 +165,25 @@ export async function computeRecurring(
       .filter((x): x is string => !!x),
   );
 
-  return Object.entries(merchantAgg)
+  // User-controlled overrides — exclude merchants the heuristic mis-fires
+  // on, include merchants the heuristic missed.
+  const overrides = await getRecurringOverridesForUser(userId, env);
+
+  const auto = Object.entries(merchantAgg)
     .filter(([merchant, data]) => data.months.size >= 2 && !seenThisMonth.has(merchant))
+    .filter(([merchant]) => !overrides.excludeSet.has(merchant));
+
+  // Force-include any merchant marked by the user, as long as we have at
+  // least one transaction for them in the lookback window AND it hasn't
+  // already posted this month (matches the auto detector's "upcoming"
+  // semantics for the dashboard).
+  const forceIncluded = Object.entries(merchantAgg)
+    .filter(([merchant, data]) => overrides.forceIncludeSet.has(merchant)
+      && data.count > 0
+      && !seenThisMonth.has(merchant))
+    .filter(([merchant]) => !auto.some(([m]) => m === merchant));
+
+  return [...auto, ...forceIncluded]
     .map(([merchant, data]) => ({
       merchant,
       icon:         data.icon  || "🔄",
@@ -301,8 +319,17 @@ export async function computeAllRecurring(
       .filter((x): x is string => !!x),
   );
 
-  return Object.entries(agg)
-    .filter(([, data]) => data.months.size >= 3)
+  // Apply user overrides — drop excluded merchants, add force-included.
+  const overrides = await getRecurringOverridesForUser(userId, env);
+
+  const passedHeuristic = Object.entries(agg)
+    .filter(([merchant, data]) => data.months.size >= 3 && !overrides.excludeSet.has(merchant));
+
+  const forced = Object.entries(agg)
+    .filter(([merchant, data]) => overrides.forceIncludeSet.has(merchant) && data.count > 0)
+    .filter(([merchant]) => !passedHeuristic.some(([m]) => m === merchant));
+
+  return [...passedHeuristic, ...forced]
     .map(([merchant, data]) => {
       // Mode of day-of-month across all historical charges.
       const dayCounts: Record<number, number> = {};

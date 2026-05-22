@@ -36,21 +36,20 @@ beforeEach(() => {
   process.env.RESEND_API_KEY = "test-key";
   process.env.RESEND_FROM_EMAIL = "noreply@test.com";
 
-  // Capture audit_log inserts via D1 mock. Bindings layout:
-  //   [id, userId, ip, userAgent, metadataJson]
+  // Capture audit_log inserts via D1 mock. After migration 0006 + the
+  // writeAuditWithContext refactor, INSERT bindings layout is:
+  //   [id, user_id, action, resource_type, resource_id, ip_address,
+  //    user_agent, success, metadata, created_at, prev_hash, row_hash]
+  // where metadata is at index 8.
   env.DB_AUDIT._stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
-  jest.useFakeTimers();
-});
-
-afterEach(() => {
-  jest.useRealTimers();
 });
 
 function lastAuditMeta(): { kind?: string; ip?: string; reason?: string; userId?: string; requestingUserId?: string; targetResourceId?: string; resourceType?: string; rowCount?: number } | null {
   const calls = env.DB_AUDIT._stmt.bind.mock.calls as unknown[][];
   for (let i = calls.length - 1; i >= 0; i--) {
     const args = calls[i]!;
-    const metaJson = args[4] as string | undefined;
+    // The INSERT call has 12 bind args; readLastHash calls .bind() with 0.
+    const metaJson = args[8] as string | undefined;
     if (typeof metaJson === "string") {
       try { return JSON.parse(metaJson); } catch { /* keep scanning */ }
     }
@@ -59,7 +58,8 @@ function lastAuditMeta(): { kind?: string; ip?: string; reason?: string; userId?
 }
 
 function auditInsertCount(): number {
-  // Every successful recordAndAlert calls .run() once on DB_AUDIT.
+  // Each successful recordAndAlert path calls .run() once for the actual
+  // INSERT into audit_log. readLastHash uses .first() only.
   return env.DB_AUDIT._stmt.run.mock.calls.length;
 }
 
