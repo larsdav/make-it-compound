@@ -1,19 +1,28 @@
 /**
- * GET /api/health — gated uptime probe
+ * GET /api/health — gated uptime probe (with full status body)
+ * HEAD /api/health — same auth + probe but no body (UptimeRobot-friendly)
  *
- * Auth: requires `x-health-token` header matching HEALTH_CHECK_SECRET.
- * Any other request — including no token, wrong token, or missing env
- * config — returns 404 with no body. We deliberately avoid 401/403 so
- * probes cannot confirm the endpoint exists or that the secret is the
- * blocking factor.
+ * Auth: requires EITHER
+ *   • `x-health-token: <HEALTH_CHECK_SECRET>` header, or
+ *   • `Authorization: Bearer <HEALTH_CHECK_SECRET>` header
+ *
+ * The Bearer form exists because UptimeRobot's free plan supports
+ * Bearer auth + HEAD method but NOT arbitrary custom headers + GET.
+ * Both header schemes are checked in constant time against the same
+ * secret. Any other request — including no token, wrong token, or
+ * missing env config — returns 404 with no body. We deliberately
+ * avoid 401/403 so probes cannot confirm the endpoint exists or that
+ * the secret is the blocking factor.
  *
  * Rate limit: 10 requests / minute / IP at the application layer, on top
  * of any Cloudflare rate limiting configured for the route. Excess
  * requests get 429.
  *
- * Success body:
+ * GET success body:
  *   { status: "ok",       timestamp: "2026-05-17T…Z" }   200
  *   { status: "degraded", timestamp: "2026-05-17T…Z" }   503
+ *
+ * HEAD: same status codes, no body.
  *
  * No environment-variable status, version, database name, or error
  * message is ever returned. Failures are logged server-side only.
@@ -59,6 +68,38 @@ function tokenMatches(headerValue: string | null): boolean {
   }
 }
 
+/** Resolve the presented token from either `x-health-token` (preferred)
+ *  or `Authorization: Bearer <token>` (UptimeRobot free-tier shape). */
+function extractToken(req: NextRequest): string | null {
+  const direct = req.headers.get("x-health-token");
+  if (direct) return direct;
+  const auth = req.headers.get("authorization");
+  if (auth && /^Bearer\s+/i.test(auth)) return auth.replace(/^Bearer\s+/i, "");
+  return null;
+}
+
+/**
+ * Run the storage probe shared by GET + HEAD. Returns the HTTP status
+ * code to emit. Logs reasons server-side; never throws to the caller.
+ */
+async function runProbe(): Promise<200 | 503> {
+  try {
+    const env = await getEnvAsync();
+    const cache = new CacheService(env.KV_CACHE);
+    await cache.set(CacheService.healthMetadataKey(), { ts: Date.now() }, 60);
+    const kvRead = await cache.get<{ ts: number }>(CacheService.healthMetadataKey());
+    const d1Row = await env.DB_CORE.prepare("SELECT 1 AS ok").first<{ ok: number }>();
+    if (!kvRead || d1Row?.ok !== 1) {
+      console.error("[health] storage probe degraded");
+      return 503;
+    }
+    return 200;
+  } catch (err) {
+    console.error("[health] probe threw:", err instanceof Error ? err.message : err);
+    return 503;
+  }
+}
+
 function getIp(req: NextRequest): string {
   return (
     req.headers.get("cf-connecting-ip") ??
@@ -67,10 +108,9 @@ function getIp(req: NextRequest): string {
   );
 }
 
-export async function GET(req: NextRequest) {
-  // ── Rate limit (defense in depth on top of Cloudflare) ─────────────────────
-  // Per-IP — the same rate-limit store used by auth endpoints. Run BEFORE
-  // token validation so a flood of invalid attempts can't burn CPU.
+/** Shared rate-limit + auth gate. Returns a NextResponse to short-circuit
+ *  with, or null when the request is authorised. */
+function gateRequest(req: NextRequest): NextResponse | null {
   const ip = getIp(req);
   const limit = rateLimit(`health:ip:${ip}`, HEALTH_RATE_LIMIT_MAX, HEALTH_RATE_LIMIT_WINDOW_MS);
   if (!limit.allowed) {
@@ -79,44 +119,24 @@ export async function GET(req: NextRequest) {
       headers: { "Retry-After": String(Math.ceil((limit.resetAt - Date.now()) / 1000)) },
     });
   }
+  if (!tokenMatches(extractToken(req))) return notFound();
+  return null;
+}
 
-  // ── Token gate ─────────────────────────────────────────────────────────────
-  // Missing or wrong → 404 with no body. We deliberately do not 401/403.
-  if (!tokenMatches(req.headers.get("x-health-token"))) {
-    return notFound();
-  }
+export async function GET(req: NextRequest) {
+  const gate = gateRequest(req);
+  if (gate) return gate;
+  const status = await runProbe();
+  return NextResponse.json(
+    { status: status === 200 ? "ok" : "degraded", timestamp: new Date().toISOString() },
+    { status },
+  );
+}
 
-  // ── Storage probe ──────────────────────────────────────────────────────────
-  // Touch both KV and D1 so the health signal covers the actual storage stack.
-  // Failures log server-side; the body stays bare.
-  try {
-    const env = await getEnvAsync();
-    const cache = new CacheService(env.KV_CACHE);
-
-    // KV write+read round-trip on a dedicated key (single op via existing get).
-    await cache.set(CacheService.healthMetadataKey(), { ts: Date.now() }, 60);
-    const kvRead = await cache.get<{ ts: number }>(CacheService.healthMetadataKey());
-
-    // D1 round-trip against the lightest table — no UUID lookup needed.
-    const d1Row = await env.DB_CORE.prepare("SELECT 1 AS ok").first<{ ok: number }>();
-
-    if (!kvRead || d1Row?.ok !== 1) {
-      console.error("[health] storage probe degraded");
-      return NextResponse.json(
-        { status: "degraded", timestamp: new Date().toISOString() },
-        { status: 503 },
-      );
-    }
-
-    return NextResponse.json(
-      { status: "ok", timestamp: new Date().toISOString() },
-      { status: 200 },
-    );
-  } catch (err) {
-    console.error("[health] probe threw:", err instanceof Error ? err.message : err);
-    return NextResponse.json(
-      { status: "degraded", timestamp: new Date().toISOString() },
-      { status: 503 },
-    );
-  }
+export async function HEAD(req: NextRequest) {
+  const gate = gateRequest(req);
+  if (gate) return gate;
+  const status = await runProbe();
+  // HEAD response must have no body. The status code carries the signal.
+  return new NextResponse(null, { status });
 }
