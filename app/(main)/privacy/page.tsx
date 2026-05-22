@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "How Make It Compound collects, uses, and protects your personal information — including financial data in the client portal.",
 };
 
-const LAST_UPDATED = "May 18, 2026";
+const LAST_UPDATED = "May 22, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Privacy() {
@@ -178,29 +178,78 @@ export default function Privacy() {
             {/* 4. How We Store and Protect Your Data */}
             <h2>4. How We Store and Protect Your Data</h2>
             <p>
-              All client portal data — including account information, transactions,
-              budgets, and goals — is stored in <strong>Supabase</strong>, a
-              managed database platform hosted on AWS infrastructure in the United
-              States. Supabase provides:
+              Your data is stored across two platforms, each chosen for a
+              specific purpose:
             </p>
             <ul>
-              <li>Encryption of data at rest (AES-256) and in transit (TLS 1.2+)</li>
-              <li>Row-level security policies that ensure each user can only access their own data</li>
-              <li>Regular automated backups</li>
-              <li>SOC 2 Type II compliance</li>
+              <li>
+                <strong>Cloudflare D1 + R2</strong> (U.S. region) holds all
+                financial data in the client portal — accounts, transactions,
+                budgets, goals, debts, household membership, and coach
+                connections. Cloudflare provides edge-level encryption in
+                transit (TLS 1.3) and at rest, ISO 27001 + SOC 2 Type II
+                compliance, and automated daily replication. Transaction
+                history older than 24 months is archived to Cloudflare R2
+                object storage and accessible on demand for the same user.
+              </li>
+              <li>
+                <strong>Supabase Auth</strong> (U.S. region) handles
+                authentication only — email-based sign-in, multi-factor
+                authentication state, and session management. No financial
+                data is stored in Supabase. Supabase Auth is SOC 2 Type II
+                compliant and uses TLS 1.2+ in transit.
+              </li>
             </ul>
             <p>
-              Bank account numbers are <strong>never stored in full</strong>. Where
-              account masking digits (last four) are stored, they are encrypted at the
-              application level before being written to the database.
+              <strong>Application-level protections:</strong>
             </p>
+            <ul>
+              <li>
+                Every database query is scoped to the authenticated user&apos;s
+                id, server-side, so one account cannot read another&apos;s data
+                even if a request is tampered with.
+              </li>
+              <li>
+                Sensitive values are encrypted at the application layer with
+                AES-256-GCM before storage — including Plaid access tokens,
+                coach-private session notes, and the last-four account
+                masking digits.
+              </li>
+              <li>
+                Multi-factor authentication is available to every user, with
+                step-up re-verification required for destructive actions
+                (account deletion, recovery-code regeneration, signing out
+                all devices).
+              </li>
+              <li>
+                Active sessions are visible to each user from settings and
+                can be revoked individually.
+              </li>
+              <li>
+                Bank account numbers are <strong>never stored in full</strong>.
+                Only the last four digits are retained, and they are
+                encrypted at the application level.
+              </li>
+            </ul>
             <p>
               Access to your financial data inside the portal is limited to:
             </p>
             <ul>
-              <li>You, when you are logged in</li>
-              <li>Your assigned coach, who has limited administrative access for coaching purposes only</li>
-              <li>Supabase infrastructure personnel, subject to their own strict access controls and privacy commitments</li>
+              <li>You, when you are signed in.</li>
+              <li>
+                Your connected coach, if any, with read-only access to your
+                budget data only — never to coach-private session notes about
+                you, and never to data of any other user&apos;s coach.
+              </li>
+              <li>
+                The platform administrator, for support and compliance
+                purposes. Every administrator access is logged in an
+                append-only audit log you can review from your settings.
+              </li>
+              <li>
+                Cloudflare and Supabase infrastructure personnel, subject to
+                their own strict access controls and privacy commitments.
+              </li>
             </ul>
 
             {/* 5. Plaid and Bank Connections */}
@@ -285,8 +334,17 @@ export default function Privacy() {
             </p>
             <ul>
               <li>
-                <strong>Supabase</strong> — Database, authentication, and storage for
-                the client portal.{" "}
+                <strong>Cloudflare</strong> — Hosting, content delivery, edge
+                compute (Workers), database (D1), object storage (R2), and
+                privacy-friendly analytics. The application code and all
+                financial data live on Cloudflare.{" "}
+                <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">
+                  Cloudflare Privacy Policy
+                </a>
+              </li>
+              <li>
+                <strong>Supabase</strong> — Authentication and session
+                management only. No financial data.{" "}
                 <a href="https://supabase.com/privacy" target="_blank" rel="noopener noreferrer">
                   Supabase Privacy Policy
                 </a>
@@ -299,16 +357,28 @@ export default function Privacy() {
                 </a>
               </li>
               <li>
-                <strong>Google Analytics</strong> — Site analytics and traffic
-                measurement (marketing site only).{" "}
-                <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">
-                  Google Privacy Policy
+                <strong>Stripe</strong> — Subscription billing for the Compound
+                app and Compound for Coaches platform. Stripe receives your
+                email, billing name, and payment details; it never receives
+                your financial data from the portal.{" "}
+                <a href="https://stripe.com/privacy" target="_blank" rel="noopener noreferrer">
+                  Stripe Privacy Policy
                 </a>
               </li>
               <li>
-                <strong>Cloudflare</strong> — Website hosting and privacy-friendly analytics.{" "}
-                <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener noreferrer">
-                  Cloudflare Privacy Policy
+                <strong>Resend</strong> — Transactional email delivery (sign-in
+                links, billing receipts, coach invitations, data export
+                notifications). Resend receives your email address and the
+                message contents.{" "}
+                <a href="https://resend.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer">
+                  Resend Privacy Policy
+                </a>
+              </li>
+              <li>
+                <strong>Google Analytics</strong> — Site analytics and traffic
+                measurement (marketing site only — never inside the portal).{" "}
+                <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">
+                  Google Privacy Policy
                 </a>
               </li>
               <li>
@@ -329,6 +399,14 @@ export default function Privacy() {
                   Teachable Privacy Policy
                 </a>
               </li>
+              <li>
+                <strong>Sanity</strong> — Content management for blog posts and
+                marketing content. Sanity receives only published marketing
+                content, never personal or financial data.{" "}
+                <a href="https://www.sanity.io/legal/privacy" target="_blank" rel="noopener noreferrer">
+                  Sanity Privacy Policy
+                </a>
+              </li>
             </ul>
 
             {/* 8. Data Retention */}
@@ -339,11 +417,29 @@ export default function Privacy() {
             </p>
             <ul>
               <li>
-                <strong>Client portal data</strong> — Your financial data (accounts,
-                transactions, budgets, goals) is retained for the duration of your
-                active coaching relationship. When your portal access is removed or
-                you request deletion, your data is deleted from our database. Supabase
-                backups are purged on a rolling schedule (typically 30 days).
+                <strong>Active client portal data</strong> — Accounts,
+                transactions, budgets, goals, and debts are retained for as
+                long as your subscription is active. Transaction history older
+                than 24 months is moved from our hot database to Cloudflare R2
+                object storage and remains accessible to you via the export
+                feature.
+              </li>
+              <li>
+                <strong>Account deletion</strong> — When you initiate
+                deletion from your settings, your account enters a 7-day
+                grace period during which you can cancel and restore access.
+                After the grace period, every owned record across our
+                databases is permanently erased, all Plaid bank connections
+                are revoked, and your authentication account is removed. No
+                manual support request is required.
+              </li>
+              <li>
+                <strong>Audit logs</strong> — Authentication events, coach
+                accesses, and administrative actions are retained for 90
+                days in our hot store and then archived to Cloudflare R2
+                for compliance recordkeeping. Email-delivery events (bounces
+                and complaints) are kept for one year as deliverability
+                evidence; all other email events for 90 days.
               </li>
               <li>
                 <strong>Email subscribers</strong> — We keep your email address and
@@ -373,12 +469,19 @@ export default function Privacy() {
               <li>Lodge a complaint with a data protection authority</li>
             </ul>
             <p>
-              <strong>To request deletion of your portal data:</strong> Email us at{" "}
-              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> with the subject
-              line &ldquo;Data Deletion Request&rdquo; and the email address associated
-              with your account. We will delete your account, financial data, and
-              revoke any Plaid connections within <strong>30 days</strong> and confirm
-              when complete.
+              <strong>To delete your account:</strong> Self-serve deletion is
+              available from <em>Settings &rarr; Data &amp; privacy</em> inside
+              the portal. Initiating deletion starts a 7-day grace period
+              (you can cancel from a banner in the app), after which your
+              account, financial data, Plaid connections, and authentication
+              record are all permanently erased automatically. No support
+              ticket required.
+            </p>
+            <p>
+              <strong>To export your data first:</strong> The same settings
+              page lets you request a JSON or CSV export of every record we
+              hold for your account, delivered via a secure download link
+              that expires in 7 days.
             </p>
             <p>
               To make any other privacy request, email us at{" "}

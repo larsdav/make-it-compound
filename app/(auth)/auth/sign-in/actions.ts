@@ -3,7 +3,6 @@
 import { z } from "zod";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/auth/server";
-import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { rateLimit } from "@/lib/rate-limit";
 import { detectFailedLoginBurst } from "@/lib/anomaly";
@@ -94,60 +93,74 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
     return { error: "Too many requests. Please wait a few minutes and try again." };
   }
 
-  // Existing-user check stays on Supabase auth (we still own that surface).
-  // Invite lookup moves to D1.
-  const admin = createAdminClient();
+  // Sign-in flow does NOT pre-check whether the user exists. The earlier
+  // implementation called `admin.auth.admin.listUsers({ perPage: 1000 })`
+  // and silently returned success when the email wasn't in the result, as
+  // an anti-enumeration measure. That broke spectacularly when listUsers
+  // returned an empty array (service-role permission glitch, Supabase
+  // admin API issue, network blip) — every sign-in silently dropped.
+  //
+  // Instead, just call signInWithOtp and let Supabase handle the
+  // missing-user case. The SDK errors when shouldCreateUser=false and
+  // the email isn't registered; we mask that error to the same generic
+  // response we use for every other error. Timing-wise this is also
+  // safer because we're not doing a full-user-list scan whose latency
+  // scales with the user count.
+  //
+  // We still consult D1 for outstanding invites (different surface).
   const env = await getEnvAsync();
-
-  const [{ data: authUsers }, invite] = await Promise.all([
-    admin.auth.admin.listUsers({ perPage: 1000 }),
-    env.DB_CORE
-      .prepare(
-        "SELECT id FROM invites " +
-        "WHERE email = ? AND redeemed_at IS NULL AND expires_at > ? LIMIT 1",
-      )
-      .bind(email.toLowerCase(), new Date().toISOString())
-      .first<{ id: string }>(),
-  ]);
-
-  const existingUser = authUsers?.users.some(
-    u => u.email?.toLowerCase() === email.toLowerCase()
-  );
-
-  // Return identical empty success response whether the email exists or not —
-  // prevents account enumeration via timing or response differences.
-  if (!existingUser && !invite) {
-    // Log so the silent no-op is visible in wrangler tail. This was the
-    // top "looks sent, nothing happens" diagnostic gap during testing —
-    // a fresh email returned success-shaped but never hit Supabase.
-    console.warn("[sign-in] silently dropped — email has no Supabase user", {
-      emailPrefix: email.slice(0, 3),  // don't log full PII
-      totalUsersScanned: authUsers?.users.length ?? 0,
-    });
-    return {};
-  }
+  const invite = await env.DB_CORE
+    .prepare(
+      "SELECT id FROM invites " +
+      "WHERE email = ? AND redeemed_at IS NULL AND expires_at > ? LIMIT 1",
+    )
+    .bind(email.toLowerCase(), new Date().toISOString())
+    .first<{ id: string }>();
 
   const supabase = await createClient();
-  console.log("[sign-in] calling signInWithOtp", { emailPrefix: email.slice(0, 3) });
+  console.log("[sign-in] calling signInWithOtp", {
+    emailPrefix: email.slice(0, 3),
+    hasInvite:   Boolean(invite),
+  });
   const { error } = await supabase.auth.signInWithOtp({
     email,
     options: {
       emailRedirectTo: redirectTo,
-      shouldCreateUser: false,
+      // Allow Supabase to create the user record when there's a valid
+      // invite waiting — keeps the existing invite-redemption flow
+      // unchanged. Otherwise hold to the existing-user constraint.
+      shouldCreateUser: Boolean(invite),
       ...(captchaToken ? { captchaToken } : {}),
     },
   });
 
   // Don't leak Supabase-specific error messages to the client. Log the
   // actual reason for tail-based debugging — invalid captcha, rate limit,
-  // and SMTP failures all surface here as a generic 'Something went
-  // wrong' to the user.
+  // missing user, and SMTP failures all surface here as a generic
+  // 'Something went wrong' to the user.
   if (error) {
-    console.error("[sign-in] signInWithOtp rejected:", {
-      message: error.message,
-      status:  (error as { status?: number }).status ?? null,
-      code:    (error as { code?: string }).code ?? null,
+    // "user not found" / "invalid login credentials" → return the
+    // identical success-shaped response so an attacker can't probe
+    // which emails have accounts. Only LOG the distinction.
+    const msg = (error.message ?? "").toLowerCase();
+    const looksLikeMissingUser =
+      msg.includes("not found") ||
+      msg.includes("invalid login") ||
+      msg.includes("user not registered") ||
+      msg.includes("signups not allowed") ||
+      (error as { code?: string }).code === "otp_disabled";
+
+    console.warn("[sign-in] signInWithOtp rejected:", {
+      message:              error.message,
+      status:               (error as { status?: number }).status ?? null,
+      code:                 (error as { code?: string }).code ?? null,
+      treatedAsMissingUser: looksLikeMissingUser,
     });
+
+    if (looksLikeMissingUser) {
+      // Identical to the success branch — anti-enumeration preserved.
+      return {};
+    }
     return { error: "Something went wrong. Please try again." };
   }
   console.log("[sign-in] signInWithOtp accepted");

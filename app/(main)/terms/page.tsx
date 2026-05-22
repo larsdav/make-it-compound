@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "Terms and conditions governing your use of Make It Compound — including the client portal, coaching services, and bank connection features.",
 };
 
-const LAST_UPDATED = "May 18, 2026";
+const LAST_UPDATED = "May 22, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Terms() {
@@ -260,22 +260,60 @@ export default function Terms() {
               Portal access may be terminated or suspended:
             </p>
             <ul>
-              <li>At the end of an active coaching engagement</li>
-              <li>At your request — email us at{" "}
-                <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> to close
-                your account
+              <li>
+                <strong>By you, from within the app.</strong> Go to{" "}
+                <em>Settings &rarr; Data &amp; privacy</em> and follow the
+                account-deletion prompt. Your account enters a 7-day grace
+                period during which you can cancel from a banner in the app;
+                after that, your account, financial data, and bank
+                connections are permanently erased automatically.
               </li>
+              <li>At the end of an active coaching engagement.</li>
               <li>
                 If you violate these Terms — including misuse of the portal, unauthorized
-                access attempts, or conduct that poses a security risk
+                access attempts, or conduct that poses a security risk.
               </li>
-              <li>If the portal service is discontinued</li>
+              <li>If the portal service is discontinued.</li>
             </ul>
             <p>
               Upon termination, your financial data will be deleted in accordance with
               Section 8 of our Privacy Policy. We will provide reasonable notice before
               terminating access except in cases of Terms violations or security incidents.
             </p>
+
+            {/* 10b. Compound app subscription (consumer billing) */}
+            <h2>10b. Compound App Subscription</h2>
+            <p>
+              The Compound budgeting app at <code>/app</code> is offered on a
+              paid subscription with a free trial. Current trial length and
+              pricing are displayed on the pricing page; you authorize all
+              charges through Stripe (our payment processor) at signup or
+              when you upgrade from trial. Subscription details:
+            </p>
+            <ul>
+              <li>
+                Plans renew automatically until cancelled. You can cancel
+                from <em>Settings &rarr; Billing</em> at any time;
+                cancellation takes effect at the end of the current paid
+                period, and you retain access through that date.
+              </li>
+              <li>
+                Subscription fees are non-refundable except where required
+                by law.
+              </li>
+              <li>
+                If a coach has paid for the Compound for Coaches platform
+                while you are connected to them, your Compound app
+                subscription is included for the duration of their
+                subscription — you do not pay separately while connected.
+              </li>
+              <li>
+                Failed payments enter a brief grace period during which
+                portal access continues; if not resolved, the subscription
+                is marked past-due and portal access is restricted to the
+                billing page until payment succeeds.
+              </li>
+            </ul>
 
             {/* 12. Limitation of Liability */}
             <h2>11. Limitation of Liability</h2>
