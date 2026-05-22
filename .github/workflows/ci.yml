@@ -173,34 +173,28 @@ jobs:
           echo ".open-next/worker.js size:"
           du -h .open-next/worker.js
 
+      # `actions/upload-artifact@v4` with glob patterns has trouble with
+      # hidden directories (`.open-next/.build/`) AND multi-pattern paths
+      # collapse to their common ancestor, dropping the `.open-next/`
+      # prefix. Both broke deploy with "Could not find compiled Open
+      # Next config". Tarring sidesteps every artifact-path subtlety:
+      # tar preserves the full tree including hidden files, and the
+      # artifact is just one .tar.gz that we extract in the deploy job.
+      - name: Tar OpenNext bundle
+        if: github.event_name == 'push'
+        run: tar --exclude='*.map' -czf open-next-bundle.tar.gz .open-next
+
       - name: Upload deploy artifact
         if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: open-next-bundle-${{ github.sha }}
-          # `upload-artifact@v4` excludes hidden files/dirs by default.
-          # `.open-next` itself is hidden (leading dot). Two specific
-          # subtleties this configuration handles:
-          #   1. `include-hidden-files: true` is required to pick up
-          #      `.open-next/*` at all.
-          #   2. The glob `.open-next/**` preserves the `.open-next/`
-          #      prefix on each entry so download-artifact extracts to
-          #      the right place.
-          #   3. We list `.open-next/.build/**` EXPLICITLY because the v4
-          #      glob expander has been observed to skip a `**` recursion
-          #      into a hidden subdir even with include-hidden-files=true.
-          #      `.build/` holds the compiled `open-next.config.mjs` the
-          #      deploy step requires; without it deploy fails with
-          #      "Could not find compiled Open Next config".
-          path: |
-            .open-next/**
-            .open-next/.build/**
-          include-hidden-files: true
+          path: open-next-bundle.tar.gz
           retention-days: 1
           if-no-files-found: error
-          # Default compression is 6; cap at 9 for max size reduction since
-          # this artifact contains a lot of JS that compresses well.
-          compression-level: 9
+          # tar -z already gzipped the contents; uploading uncompressed
+          # avoids double compression that just burns CPU for no gain.
+          compression-level: 0
 
   # ── SAST (Semgrep) — independent of setup ────────────────────────────────
   sast:
@@ -252,6 +246,9 @@ jobs:
         with:
           name: open-next-bundle-${{ github.sha }}
 
+      - name: Extract OpenNext bundle
+        run: tar -xzf open-next-bundle.tar.gz
+
       - name: Deploy main worker (dev)
         env:
           CLOUDFLARE_API_TOKEN:  ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -295,6 +292,9 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: open-next-bundle-${{ github.sha }}
+
+      - name: Extract OpenNext bundle
+        run: tar -xzf open-next-bundle.tar.gz
 
       - name: Deploy main worker (prod)
         env:
