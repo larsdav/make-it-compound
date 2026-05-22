@@ -36,6 +36,7 @@ export function buildCsp(nonce: string): string {
       "https://static.cloudflareinsights.com",
       "https://www.googletagmanager.com",
       "https://www.google-analytics.com",
+      "https://assets.calendly.com",
     ],
     "style-src": ["'self'", "'unsafe-inline'"],   // Tailwind + Next critical CSS
     "img-src": [
@@ -45,6 +46,7 @@ export function buildCsp(nonce: string): string {
       "https://cdn.sanity.io",
       "https://*.stripe.com",
       "https://www.google-analytics.com",
+      "https://assets.calendly.com",
     ],
     "font-src": ["'self'", "data:", "https://fonts.gstatic.com"],
     "connect-src": [
@@ -63,12 +65,14 @@ export function buildCsp(nonce: string): string {
       consumerWss,
       "https://cloudflareinsights.com",
       "https://www.google-analytics.com",
+      "https://calendly.com",
     ],
     "frame-src": [
       "https://js.stripe.com",
       "https://hooks.stripe.com",
       "https://challenges.cloudflare.com",
       "https://cdn.plaid.com",
+      "https://calendly.com",
     ],
     "frame-ancestors": ["'none'"],
     "form-action":  ["'self'"],
