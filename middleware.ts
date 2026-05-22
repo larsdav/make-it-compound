@@ -29,6 +29,30 @@ function applyNonceCsp(response: NextResponse, nonce: string): NextResponse {
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // ── Dev environment IP allowlist ────────────────────────────────────────
+  // When ENVIRONMENT=development AND DEV_IP_ALLOWLIST is set (comma-
+  // separated IPs), only requests from those IPs reach any route. Used
+  // to keep dev.makeitcompound.com from being a public sandbox before
+  // launch. Allowlist exemptions:
+  //   - Plaid/Stripe/Resend webhooks need to be reachable (their IPs
+  //     rotate, so we exempt the webhook paths entirely)
+  //   - Internal worker-to-worker via MAIN_APP service binding skips
+  //     the public DNS, so it never hits middleware
+  if (process.env.ENVIRONMENT === "development" && process.env.DEV_IP_ALLOWLIST) {
+    const ip = request.headers.get("cf-connecting-ip")
+      ?? request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+      ?? null;
+    const allowed = new Set(
+      process.env.DEV_IP_ALLOWLIST.split(",").map((s) => s.trim()).filter(Boolean),
+    );
+    // Webhook bypass — third-party services must always reach these.
+    const isWebhook = pathname.startsWith("/api/webhooks/")
+      || pathname === "/api/plaid/webhook";
+    if (!isWebhook && (!ip || !allowed.has(ip))) {
+      return new NextResponse("Forbidden", { status: 403 });
+    }
+  }
+
   // Generate a per-request nonce for the Content-Security-Policy.
   // Must be set on the request headers BEFORE any NextResponse.next({ request })
   // call so server components can read it via headers().get('x-nonce').

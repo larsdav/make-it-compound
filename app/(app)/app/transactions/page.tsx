@@ -130,12 +130,12 @@ export default async function TransactionsPage({
         // LIMIT 1000 to defend against blow-up on large users — the recurring
         // detector only needs distinct merchant×month tuples and a few
         // thousand rows is plenty even for a heavy spender.
-        `SELECT name, merchant_name, date FROM transactions
+        `SELECT name, merchant_name, amount_cents, date FROM transactions
          WHERE ${recurringScope.whereClause} AND date >= ? AND amount_cents > 0
          ORDER BY date DESC LIMIT 1000`,
       )
       .bind(...recurringScope.binds, threeMonthsAgo)
-      .all<{ name: string; merchant_name: string | null; date: string }>(),
+      .all<{ name: string; merchant_name: string | null; amount_cents: number; date: string }>(),
   ]);
 
   const allCategories = cachedCategories;
@@ -159,17 +159,31 @@ export default async function TransactionsPage({
   // Already decrypted by getAccountsLiteForUser.
   const decryptedAccounts = accountsLite;
 
-  // Detect recurring: merchant appears in 2+ different calendar months
-  const merchantMonths: Record<string, Set<string>> = {};
+  // Detect recurring: same merchant AND approximately same amount in 2+
+  // different calendar months. Merchant-alone was too permissive (3 trips
+  // to the same grocery store in different months flagged everything as
+  // recurring). The amount bucket is the dollar amount rounded down — a
+  // $9.99 sub that ticks to $10.00 once still groups together.
+  const buckets: Record<string, Set<string>> = {};
   for (const t of recurringData) {
-    const key = (t.merchant_name ?? t.name).toLowerCase().trim();
+    const merchant = (t.merchant_name ?? t.name).toLowerCase().trim();
+    if (!merchant) continue;
+    const dollars = Math.floor(t.amount_cents / 100);
+    const key = `${merchant}|${dollars}`;
     const mo  = t.date.slice(0, 7);
-    if (!merchantMonths[key]) merchantMonths[key] = new Set();
-    merchantMonths[key].add(mo);
+    if (!buckets[key]) buckets[key] = new Set();
+    buckets[key].add(mo);
   }
-  const recurringSet = Object.entries(merchantMonths)
-    .filter(([, months]) => months.size >= 2)
-    .map(([name]) => name);
+  // A merchant is recurring if ANY (merchant, amount) bucket of that
+  // merchant appears in 2+ months. We keep the merchant as the marker so
+  // the UI badge logic (matches by merchant lowercase) stays unchanged.
+  const recurringMerchants = new Set<string>();
+  for (const [key, months] of Object.entries(buckets)) {
+    if (months.size < 2) continue;
+    const merchant = key.split("|")[0]!;
+    recurringMerchants.add(merchant);
+  }
+  const recurringSet = Array.from(recurringMerchants);
 
   const months = Array.from({ length: 6 }, (_, i) => {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
