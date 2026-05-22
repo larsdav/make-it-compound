@@ -614,7 +614,6 @@ Verify a fresh sign-up actually delivers the code in < 5s
 Sentry DSN set on production
 Code is wired but the secret isn't set:
 
-
 npx wrangler secret put NEXT_PUBLIC_SENTRY_DSN
 npx wrangler secret put NEXT_PUBLIC_SENTRY_DSN --config wrangler.consumer.jsonc
 Without this, error monitoring is a no-op.
@@ -636,14 +635,6 @@ Pricing constants ↔ Stripe live prices match
 app/(main)/_home/pricing-constants.ts — make sure the dollar amounts displayed on /pricing actually match what the live Stripe prices charge. Easy to forget when flipping prices.
 
 🟠 SHOULD-DO before launch
-Uptime monitoring
-You have /api/health with token gating. Hook it to:
-
-UptimeRobot (free, 5-min checks) — easiest
-Cloudflare Workers Cron Health Check if you want zero external deps Configure the x-health-token header value as HEALTH_CHECK_SECRET. Alert to your email.
-Resend domain DKIM/SPF/DMARC fully verified
-Visit Resend Dashboard → Domains → makeitcompound.com → all three records green. Without DKIM/DMARC, Gmail and Outlook will mark your transactional emails as spam and OTP codes will land in junk folders.
-
 End-to-end smoke test with live keys
 Once Stripe + Plaid are live, run through the real flow once with your own card + bank:
 
@@ -675,6 +666,7 @@ US sales tax on coach subscriptions (B2B SaaS) is complex. Either:
 Enable Stripe Tax (auto-calculates, $0.50/transaction for tier 1) — recommended
 Manually exempt B2B coach customers via reverse-charge
 Just don't worry about it under $100k revenue thresholds in most states
+
 🟡 NICE-TO-HAVE
 Item	Why
 Phase 2 of dev env (Phase 1 just done)	Will save you many hours of "did I just break prod?" once you have users. Critical for sustainable iteration, not for launch.
