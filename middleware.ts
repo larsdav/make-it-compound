@@ -200,7 +200,16 @@ export async function middleware(request: NextRequest) {
     return supabase;
   }
 
-  if (!user) {
+  // CRITICAL: do NOT run the slow-path Supabase getUser() on the magic-link
+  // callback. The SDK's storage-consistency pass during that call writes
+  // empty values into our setAll for cookies the SDK considers "stale" —
+  // including the PKCE code-verifier the route handler is about to need.
+  // The verifier arrives intact, gets clobbered to "" by middleware, and
+  // exchangeCodeForSession then fails with pkce_code_verifier_not_found.
+  // The callback route creates its own session via exchangeCodeForSession;
+  // it doesn't need middleware to pre-verify anything.
+  const isCallbackRoute = pathname === "/auth/callback";
+  if (!user && !isCallbackRoute) {
     const sb = ensureSupabase();
     const { data } = await sb.auth.getUser();
     user = data.user;
