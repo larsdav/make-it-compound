@@ -62,7 +62,7 @@ export const ARTICLES: HelpArticle[] = [
             <Link href="/help/connect-bank">Connect a bank account</Link> through Plaid so your transactions start syncing.
           </li>
           <li>Open the Transactions page, scan the last few weeks, and confirm the auto-categorization looks right. Anything that landed in the wrong bucket can be fixed with a click.</li>
-          <li>Set up <strong>auto-categorization rules</strong> from Settings → Rules. One rule (e.g., "Trader Joe&apos;s" → Groceries) saves you minutes every month.</li>
+          <li>Set up <strong>auto-categorization rules</strong> from Settings → Rules. One rule (e.g., &ldquo;Trader Joe&apos;s&rdquo; → Groceries) saves you minutes every month.</li>
           <li>
             Build your first budget from the Budget tab. Most people start with last
             month&apos;s actual spending as the baseline, then tighten one or two categories.
@@ -154,7 +154,7 @@ export const ARTICLES: HelpArticle[] = [
         <ol>
           <li>
             <strong>Check your spam / promotions folder.</strong> Search for{" "}
-            <em>makeitcompound</em>. If you find one there, mark it "Not spam" or
+            <em>makeitcompound</em>. If you find one there, mark it &ldquo;Not spam&rdquo; or
             drag it to your inbox so the next one routes correctly.
           </li>
           <li>
@@ -170,7 +170,7 @@ export const ARTICLES: HelpArticle[] = [
           </li>
           <li>
             <strong>Did the link come from a different sender?</strong> Some users
-            search for "Compound" and only find their stock-trading platform emails.
+            search for &ldquo;Compound&rdquo; and only find their stock-trading platform emails.
             Search by sender address — links come from <code>noreply@makeitcompound.com</code>.
           </li>
         </ol>

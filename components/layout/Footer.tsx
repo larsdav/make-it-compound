@@ -146,6 +146,12 @@ export default function Footer() {
         <div className="border-t border-stone-200 mt-12 pt-6 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-slate-400">
           <p>© {new Date().getFullYear()} Make It Compound. All rights reserved.</p>
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+            <Link href="/help" className="hover:text-brand-green transition-colors">
+              Help
+            </Link>
+            <Link href="/contact" className="hover:text-brand-green transition-colors">
+              Contact
+            </Link>
             <Link href="/privacy" className="hover:text-brand-green transition-colors">
               Privacy Policy
             </Link>

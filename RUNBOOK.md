@@ -686,6 +686,29 @@ A/B testing pricing
 Customer support tool (help docs, support@ email setup, maybe Intercom)
 
 WebAuthn / passkeys — defer. Supabase Auth doesn't ship native passkey support, so this is ~1-2 days of work building registration + verify ceremonies on top of `@simplewebauthn/server`. Strong UX win for users who want it but adds a parallel auth path that every "lost device" / coach-platform corner case needs re-thinking against. Revisit when there's concrete user demand or compliance pressure. See lib/mfa/ for the MFA work that already covers the SOC2-required factor.
+
+UptimeRobot — depth monitoring beyond the single /api/health probe. The launch setup only wires the gated health endpoint. Enhance over time to catch failure modes a single probe can't see:
+
+  1. Functional page monitors (5 needed, all free-tier):
+     - Homepage `/` with keyword `Make It Compound` — catches blank renders, layout regressions
+     - `/pricing` with keyword `$12` (current price string) — catches pricing-constant wipe / Stripe drift
+     - `/login` with keyword `Welcome back` — proves auth pages render even if API issues elsewhere
+     - `/blog` with keyword set to the title of a recent post — exercises Sanity integration
+     - `https://consumer.makeitcompound.com` — separate worker, separate failure domain
+  2. SSL certificate expiry monitor (UptimeRobot has built-in option, separate from HTTPS check). 30-day warning. Cloudflare auto-renews but a DNS misconfig can silently break renewal.
+  3. Status page at `status.makeitcompound.com` (free on UptimeRobot). CNAME the subdomain; wire all monitors into one public board. Customers self-serve during incidents; you get a single pane of glass.
+  4. Alerting thresholds:
+     - Alert after 2 consecutive fails (not 1) — skips datacenter-side blips
+     - Recovery alerts ON so you know when the incident ended
+     - Maintenance windows around planned deploys so cron-deploy bounces don't page at 2am
+  5. /api/health/deep — a new gated endpoint that exercises EVERY external dependency in one shot (D1, KV, R2, Stripe, Plaid, Resend). Monitor at 30-min interval (not 5-min — external API rate budgets). Catches problems the basic health probe can't see: revoked Stripe key, Plaid SDK breaking change, Resend domain unverified, R2 bucket access broken. ~80 lines of new code; ship after launch when you've absorbed the operational tempo. Gating identical to /api/health (HEAD + Bearer OR x-health-token).
+  6. Alert routing:
+     - Primary: SMS to your phone
+     - Backup: email
+     - Future: Slack / Discord webhook when you have an ops channel
+     Each monitor attaches to all contacts at create time so a SEV-1 pages two channels.
+
+Cost: SSL + 5 functional monitors + /api/health = 7 monitors, all free tier (50/account included). Status page free. Depth-monitoring endpoint adds zero recurring cost once built.
 My honest recommended order for the next 2-3 weeks
 Week 1 — billing path is live
 
