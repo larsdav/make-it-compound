@@ -7,15 +7,37 @@ export async function createResendClient() {
   // Prefer the Cloudflare context env — secrets land there on the Workers
   // runtime. process.env is a fallback for jest + any non-Workers context.
   let apiKey: string | undefined = process.env.RESEND_API_KEY;
+  let source = "process.env";
+  let cfEnvAvailable = false;
+  let cfKeyPresent = false;
   if (!apiKey) {
     try {
       const env = await getEnvAsync();
-      apiKey = (env as unknown as { RESEND_API_KEY?: string }).RESEND_API_KEY;
-    } catch {
-      /* not in a Worker context */
+      cfEnvAvailable = !!env;
+      const cfKey = (env as unknown as { RESEND_API_KEY?: string }).RESEND_API_KEY;
+      cfKeyPresent = typeof cfKey === "string" && cfKey.length > 0;
+      apiKey = cfKey;
+      source = "cf-context";
+    } catch (err) {
+      console.error(
+        "[email] getEnvAsync threw while resolving RESEND_API_KEY:",
+        err instanceof Error ? err.message : err,
+      );
     }
   }
-  if (!apiKey) throw new Error("Missing RESEND_API_KEY env var");
+  if (!apiKey) {
+    // Diagnostic log so the next failure tells us exactly where the chain
+    // broke instead of just "Missing RESEND_API_KEY". Doesn't log the key
+    // itself — only whether it was found and via which source.
+    console.error("[email] RESEND_API_KEY lookup failed", {
+      hasProcessEnv:  typeof process.env.RESEND_API_KEY === "string",
+      processEnvLen:  process.env.RESEND_API_KEY?.length ?? 0,
+      cfEnvAvailable,
+      cfKeyPresent,
+      source,
+    });
+    throw new Error("Missing RESEND_API_KEY env var");
+  }
   return new Resend(apiKey);
 }
 
