@@ -104,10 +104,18 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
   // Return identical empty success response whether the email exists or not —
   // prevents account enumeration via timing or response differences.
   if (!existingUser && !invite) {
+    // Log so the silent no-op is visible in wrangler tail. This was the
+    // top "looks sent, nothing happens" diagnostic gap during testing —
+    // a fresh email returned success-shaped but never hit Supabase.
+    console.warn("[sign-in] silently dropped — email has no Supabase user", {
+      emailPrefix: email.slice(0, 3),  // don't log full PII
+      totalUsersScanned: authUsers?.users.length ?? 0,
+    });
     return {};
   }
 
   const supabase = await createClient();
+  console.log("[sign-in] calling signInWithOtp", { emailPrefix: email.slice(0, 3) });
   const { error } = await supabase.auth.signInWithOtp({
     email,
     options: {
@@ -117,8 +125,19 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
     },
   });
 
-  // Don't leak Supabase-specific error messages to the client
-  if (error) return { error: "Something went wrong. Please try again." };
+  // Don't leak Supabase-specific error messages to the client. Log the
+  // actual reason for tail-based debugging — invalid captcha, rate limit,
+  // and SMTP failures all surface here as a generic 'Something went
+  // wrong' to the user.
+  if (error) {
+    console.error("[sign-in] signInWithOtp rejected:", {
+      message: error.message,
+      status:  (error as { status?: number }).status ?? null,
+      code:    (error as { code?: string }).code ?? null,
+    });
+    return { error: "Something went wrong. Please try again." };
+  }
+  console.log("[sign-in] signInWithOtp accepted");
   return {};
 }
 
