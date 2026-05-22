@@ -5,7 +5,7 @@ import { createClient } from "@/lib/auth/server";
 import { listCoachInvitations } from "@/lib/coach/invitations";
 import { getClientLimitState } from "@/lib/coach/limits";
 import InviteForm from "./InviteForm";
-import { resendCoachInvite } from "./actions";
+import ResendButton from "./ResendButton";
 
 export const metadata: Metadata = {
   title: "Invite a client",
@@ -69,12 +69,7 @@ export default async function CoachInvitePage() {
                     <td className="px-6 py-4 text-slate-500">{formatDate(i.created_at)}</td>
                     <td className="px-6 py-4 text-slate-500">{formatDate(i.expires_at)}</td>
                     <td className="px-6 py-4 text-right">
-                      <form action={resendCoachInvite} className="inline">
-                        <input type="hidden" name="invitationId" value={i.id} />
-                        <button type="submit" className="text-xs font-semibold text-brand-green hover:underline">
-                          Resend
-                        </button>
-                      </form>
+                      <ResendButton invitationId={i.id} />
                     </td>
                   </tr>
                 ))}

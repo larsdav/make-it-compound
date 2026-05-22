@@ -61,34 +61,55 @@ export async function sendCoachInvite(formData: FormData): Promise<InviteResult>
   }
 
   const inviteUrl = `${SITE_URL}/signup?invite=${result.token}`;
-  void sendClientInvitationEmail({
-    toEmail:         parsed.data.email,
-    coachName:       coach.displayName,
-    inviteUrl,
-    personalMessage: parsed.data.personalMessage?.trim() || null,
-  }).catch((e) => console.error("[coach/invite] email failed:", e instanceof Error ? e.message : e));
+
+  // Await the send so a Resend error surfaces to the UI instead of being
+  // logged + lost (previously this was fire-and-forget, which made "sent"
+  // mean "queued the promise" rather than "Resend accepted the message").
+  let emailError: string | null = null;
+  try {
+    await sendClientInvitationEmail({
+      toEmail:         parsed.data.email,
+      coachName:       coach.displayName,
+      inviteUrl,
+      personalMessage: parsed.data.personalMessage?.trim() || null,
+    });
+  } catch (e) {
+    emailError = e instanceof Error ? e.message : String(e);
+    console.error("[coach/invite] email failed:", emailError);
+  }
 
   void auditAction({
     userId:       coach.userId,
     action:       "coach.invitation_sent",
     resourceType: "coach_invitation",
     resourceId:   result.invitationId,
-    success:      true,
-    metadata:     { invited_email: parsed.data.email },
+    success:      emailError === null,
+    metadata:     { invited_email: parsed.data.email, email_error: emailError ?? undefined },
   });
 
   revalidatePath("/coach/invite");
   revalidatePath("/coach");
+
+  // The invitation row is created either way — the recipient can still
+  // sign up via the link if someone shares it manually. But surface the
+  // email failure so the coach knows to send the URL themselves.
+  if (emailError) {
+    return { ok: false, error: `Invitation created but email failed: ${emailError}`, reason: "email_failed" };
+  }
   return { ok: true };
 }
 
-export async function resendCoachInvite(formData: FormData): Promise<void> {
-  const coach = await assertCoach();
+export async function resendCoachInvite(formData: FormData): Promise<InviteResult> {
+  const coach = await assertCoach().catch(() => null);
+  if (!coach) return { ok: false, error: "Unauthorized" };
+
   const invitationId = String(formData.get("invitationId") ?? "");
-  if (!invitationId) throw new Error("Missing invitationId");
+  if (!invitationId) return { ok: false, error: "Missing invitation id" };
 
   const refreshed = await resendInvitation(coach.userId, invitationId);
-  if (!refreshed.ok || !refreshed.token) throw new Error(refreshed.reason ?? "resend_failed");
+  if (!refreshed.ok || !refreshed.token) {
+    return { ok: false, error: refreshed.reason ?? "Could not refresh invitation token", reason: refreshed.reason };
+  }
 
   const env = await getEnvAsync();
   const invitation = await env.DB_SESSIONS
@@ -98,14 +119,22 @@ export async function resendCoachInvite(formData: FormData): Promise<void> {
     .bind(invitationId)
     .first<{ invited_email: string; personal_message: string | null }>();
 
+  if (!invitation?.invited_email) {
+    return { ok: false, error: "Invitation not found" };
+  }
+
   const inviteUrl = `${SITE_URL}/signup?invite=${refreshed.token}`;
-  if (invitation?.invited_email) {
-    void sendClientInvitationEmail({
+  let emailError: string | null = null;
+  try {
+    await sendClientInvitationEmail({
       toEmail:         invitation.invited_email,
       coachName:       coach.displayName,
       inviteUrl,
       personalMessage: invitation.personal_message ?? null,
-    }).catch((e) => console.error("[coach/invite] resend email failed:", e instanceof Error ? e.message : e));
+    });
+  } catch (e) {
+    emailError = e instanceof Error ? e.message : String(e);
+    console.error("[coach/invite] resend email failed:", emailError);
   }
 
   void auditAction({
@@ -113,8 +142,11 @@ export async function resendCoachInvite(formData: FormData): Promise<void> {
     action:       "coach.invitation_resent",
     resourceType: "coach_invitation",
     resourceId:   invitationId,
-    success:      true,
+    success:      emailError === null,
+    metadata:     { email_error: emailError ?? undefined },
   });
 
   revalidatePath("/coach/invite");
+  if (emailError) return { ok: false, error: `Resend failed: ${emailError}`, reason: "email_failed" };
+  return { ok: true };
 }
