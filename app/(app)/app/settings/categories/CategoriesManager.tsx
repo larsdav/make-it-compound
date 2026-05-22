@@ -157,9 +157,12 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
   );
 }
 
-export default function CategoriesManager({ categories: initial }: { categories: Category[] }) {
+export default function CategoriesManager({ categories }: { categories: Category[] }) {
+  // Derive directly from props (not useState) so router.refresh() after
+  // create/update/archive re-renders with the new list. The previous
+  // useState(initial) latched the initial snapshot and ignored updated
+  // props — the user had to hard-reload to see changes.
   const router = useRouter();
-  const [categories, setCategories] = useState(initial);
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(DEFAULT_FORM);

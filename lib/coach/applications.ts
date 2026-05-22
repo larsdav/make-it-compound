@@ -139,8 +139,22 @@ export async function submitCoachApplication(
 export async function approveCoachApplication(
   applicantId: string,
   approvedById: string,
-): Promise<{ ok: boolean; connectionCode?: string; error?: string }> {
+): Promise<{ ok: boolean; connectionCode?: string; alreadyApproved?: boolean; error?: string }> {
   const env = await getEnvAsync();
+
+  // Idempotency: if the row is already approved, return the existing
+  // connection code and skip the DB write + email + audit. Mirrors the
+  // rejectCoachApplication pattern. Prevents double-submit / refresh-
+  // resubmit from generating a fresh code + welcome email each time.
+  const existing = await env.DB_CORE
+    .prepare(
+      "SELECT application_status, connection_code FROM coach_profiles WHERE id = ? LIMIT 1",
+    )
+    .bind(applicantId)
+    .first<{ application_status: string; connection_code: string | null }>();
+  if (existing?.application_status === "approved" && existing.connection_code) {
+    return { ok: true, connectionCode: existing.connection_code, alreadyApproved: true };
+  }
 
   const code = await ensureConnectionCode(applicantId);
   const now = new Date().toISOString();
@@ -157,7 +171,7 @@ export async function approveCoachApplication(
              rejection_reason   = NULL,
              rejected_at        = NULL,
              updated_at         = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-           WHERE id = ?`,
+           WHERE id = ? AND application_status != 'approved'`,
         )
         .bind(now, approvedById, code, applicantId),
       env.DB_CORE
@@ -180,21 +194,28 @@ export async function approveCoachApplication(
 export async function rejectCoachApplication(
   applicantId: string,
   reason: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; alreadyRejected?: boolean }> {
   const env = await getEnvAsync();
   try {
-    await env.DB_CORE
+    // Conditional UPDATE — only flips the row when it isn't already
+    // rejected. The {changes} field on the result tells us whether the
+    // row transitioned. This makes the action idempotent: a double-
+    // submit (rapid clicks, browser resubmit-on-refresh, dev hot
+    // reload firing the action twice) produces one email + one audit
+    // entry, not two.
+    const update = await env.DB_CORE
       .prepare(
         `UPDATE coach_profiles SET
            application_status = 'rejected',
            rejected_at        = ?,
            rejection_reason   = ?,
            updated_at         = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ?`,
+         WHERE id = ? AND application_status != 'rejected'`,
       )
       .bind(new Date().toISOString(), reason, applicantId)
       .run();
-    return { ok: true };
+    const changes = (update.meta as { changes?: number } | undefined)?.changes ?? 0;
+    return changes > 0 ? { ok: true } : { ok: true, alreadyRejected: true };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "reject failed" };
   }

@@ -53,20 +53,24 @@ export async function approveApplication(formData: FormData): Promise<void> {
   const result = await approveCoachApplication(applicantId, actorId);
   if (!result.ok) throw new Error(result.error ?? "approve_failed");
 
-  const { email, name } = await getApplicantContext(applicantId);
-  if (email && result.connectionCode) {
-    void sendCoachApprovedEmail({ email, coachName: name, connectionCode: result.connectionCode })
-      .catch((e) => console.error("[admin/applications] approve email failed:", e instanceof Error ? e.message : e));
-  }
+  // Skip email + audit if the row was already approved (double-submit
+  // protection — see rejectApplication for the same pattern).
+  if (!result.alreadyApproved) {
+    const { email, name } = await getApplicantContext(applicantId);
+    if (email && result.connectionCode) {
+      void sendCoachApprovedEmail({ email, coachName: name, connectionCode: result.connectionCode })
+        .catch((e) => console.error("[admin/applications] approve email failed:", e instanceof Error ? e.message : e));
+    }
 
-  void auditAction({
-    userId:       actorId,
-    action:       "coach.application_approved",
-    resourceType: "coach_application",
-    resourceId:   applicantId,
-    success:      true,
-    metadata:     { connection_code: result.connectionCode },
-  });
+    void auditAction({
+      userId:       actorId,
+      action:       "coach.application_approved",
+      resourceType: "coach_application",
+      resourceId:   applicantId,
+      success:      true,
+      metadata:     { connection_code: result.connectionCode },
+    });
+  }
   revalidatePath("/admin/applications");
   revalidatePath("/admin");
 }
@@ -82,20 +86,26 @@ export async function rejectApplication(formData: FormData): Promise<void> {
   const result = await rejectCoachApplication(applicantId, reason);
   if (!result.ok) throw new Error(result.error ?? "reject_failed");
 
-  const { email, name } = await getApplicantContext(applicantId);
-  if (email) {
-    void sendCoachRejectedEmail({ email, coachName: name, reason })
-      .catch((e) => console.error("[admin/applications] reject email failed:", e instanceof Error ? e.message : e));
-  }
+  // Only send the rejection email + write the audit row when the DB
+  // actually transitioned. If the row was already rejected (e.g. the
+  // form was double-submitted), skip the side effects so we don't
+  // spam the applicant or write a duplicate audit entry.
+  if (!result.alreadyRejected) {
+    const { email, name } = await getApplicantContext(applicantId);
+    if (email) {
+      void sendCoachRejectedEmail({ email, coachName: name, reason })
+        .catch((e) => console.error("[admin/applications] reject email failed:", e instanceof Error ? e.message : e));
+    }
 
-  void auditAction({
-    userId:       actorId,
-    action:       "coach.application_rejected",
-    resourceType: "coach_application",
-    resourceId:   applicantId,
-    success:      true,
-    metadata:     { reason },
-  });
+    void auditAction({
+      userId:       actorId,
+      action:       "coach.application_rejected",
+      resourceType: "coach_application",
+      resourceId:   applicantId,
+      success:      true,
+      metadata:     { reason },
+    });
+  }
   revalidatePath("/admin/applications");
   revalidatePath("/admin");
 }

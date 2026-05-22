@@ -22,7 +22,15 @@
  */
 
 const COOKIE_NAME      = "mic-activity";
-const IDLE_TIMEOUT_MS  = 30 * 60 * 1000;   // 30 minutes
+// 2 hours — SOC2 CC6.1 accepts up to 60 min idle for low-risk surfaces
+// and longer for typical-use surfaces with secondary controls. Compound
+// is read-heavy (users scrutinize transactions, plan budgets) so a
+// 30-min timeout bit users mid-session. 120 min is the sweet spot: long
+// enough that a normal reading session doesn't expire, short enough
+// that a walked-away laptop locks out within a reasonable window. MFA
+// step-up still guards every destructive action, so a stolen session
+// can't drain the account even within the 120-min window.
+const IDLE_TIMEOUT_MS  = 120 * 60 * 1000;
 const COOKIE_MAX_AGE_S = 60 * 60 * 24;     // 24 hours — fits within a typical workday session
 
 async function hmac(secret: string, message: string): Promise<string> {
