@@ -18,16 +18,34 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
-import { writeAuditLog } from "@/lib/audit";
+import { writeAuditLog, auditAction } from "@/lib/audit";
 import { validateBody } from "@/lib/validate";
 import { accountDeleteRequestSchema } from "@/schemas/api";
 import { scheduleDeletion } from "@/lib/lifecycle/deletion";
+import { requireRecentMfa } from "@/lib/mfa/step-up";
 
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
 
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Step-up — account deletion is the most destructive action a user can
+  // take. Require a fresh MFA proof when an MFA factor is enrolled. Users
+  // without MFA still pass the type-to-confirm gate below.
+  const stepUp = await requireRecentMfa({ returnTo: "/app/settings" });
+  if (!stepUp.ok) {
+    void auditAction({
+      userId:  user.id,
+      action:  "auth.stepup_required",
+      success: true,
+      metadata: { for: "account_deletion" },
+    });
+    return NextResponse.json(
+      { error: "Confirm with your authenticator app to continue.", stepUpUrl: stepUp.redirectTo },
+      { status: 401 },
+    );
   }
 
   // Type-to-confirm prevents accidental deletion.

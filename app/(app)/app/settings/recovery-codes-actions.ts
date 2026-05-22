@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { issueRecoveryCodes, unusedRecoveryCodeCount } from "@/lib/mfa/recovery-codes";
+import { requireRecentMfa } from "@/lib/mfa/step-up";
 import { auditAction } from "@/lib/audit";
 
 /**
@@ -14,7 +15,7 @@ import { auditAction } from "@/lib/audit";
  */
 export async function regenerateRecoveryCodesAction(): Promise<
   | { ok: true; codes: string[] }
-  | { ok: false; error: string }
+  | { ok: false; error: string; stepUpUrl?: string }
 > {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -23,6 +24,17 @@ export async function regenerateRecoveryCodesAction(): Promise<
   const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   if (aalData?.currentLevel !== "aal2") {
     return { ok: false, error: "Verify with your authenticator app before regenerating." };
+  }
+
+  // Step-up — regenerating recovery codes is high-impact (invalidates the
+  // user's "lost device" fallback). Require a fresh MFA proof.
+  const stepUp = await requireRecentMfa({ returnTo: "/app/settings" });
+  if (!stepUp.ok) {
+    return {
+      ok: false,
+      error: "Confirm with your authenticator app to continue.",
+      stepUpUrl: stepUp.redirectTo,
+    };
   }
 
   const env = await getEnvAsync();

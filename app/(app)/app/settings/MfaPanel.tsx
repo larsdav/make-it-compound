@@ -67,6 +67,12 @@ export default function MfaPanel({ enrolled, factorId, unusedRecoveryCount = 0 }
     setRegenerating(false);
     setConfirmRegen(false);
     if (!result.ok) {
+      // Step-up required → push user through MFA verify, then they come
+      // back here and can retry the action.
+      if (result.stepUpUrl) {
+        window.location.href = result.stepUpUrl;
+        return;
+      }
       setError(result.error);
       return;
     }

@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { issueRecoveryCodes } from "@/lib/mfa/recovery-codes";
+import { stampStepUp } from "@/lib/mfa/step-up";
 import { auditAction } from "@/lib/audit";
 
 /**
@@ -33,6 +34,11 @@ export async function issueRecoveryCodesAction(): Promise<
 
   const env = await getEnvAsync();
   const codes = await issueRecoveryCodes(env.DB_CORE, user.id);
+
+  // Reaching this point means the user just enrolled + verified a TOTP
+  // factor — stamp the step-up cookie so they don't get re-challenged on
+  // the very next sensitive action.
+  await stampStepUp();
 
   void auditAction({
     userId: user.id,

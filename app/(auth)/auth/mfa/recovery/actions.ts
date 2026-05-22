@@ -6,6 +6,7 @@ import { createClient } from "@/lib/auth/server";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { consumeRecoveryCode, deleteAllRecoveryCodes } from "@/lib/mfa/recovery-codes";
+import { stampStepUp } from "@/lib/mfa/step-up";
 import { auditAction } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
@@ -90,6 +91,11 @@ export async function redeemRecoveryCodeAction(
 
   // Retire the remaining codes — a fresh batch is issued during re-enroll.
   await deleteAllRecoveryCodes(env.DB_CORE, user.id);
+
+  // Recovery-code consumption proves device ownership the same way TOTP
+  // does — stamp step-up so the user can hit sensitive actions during
+  // the re-enroll flow without an extra challenge.
+  await stampStepUp();
 
   void auditAction({
     userId: user.id,

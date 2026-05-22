@@ -29,8 +29,17 @@ export default function DeleteAccountPanel() {
       }
 
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setError((data as { error?: string }).error ?? "Deletion failed. Please try again or contact support.");
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          stepUpUrl?: string;
+        };
+        // Step-up challenge — bounce the user through MFA verify; they'll
+        // land back here and can retry.
+        if (data.stepUpUrl) {
+          window.location.href = data.stepUpUrl;
+          return;
+        }
+        setError(data.error ?? "Deletion failed. Please try again or contact support.");
       }
     } catch {
       setError("Something went wrong. Please try again.");

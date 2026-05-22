@@ -1,0 +1,168 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { revokeSessionAction, revokeAllOtherSessionsAction } from "./sessions-actions";
+
+interface SessionRow {
+  id:             string;
+  device_label:   string | null;
+  ip:             string | null;
+  last_active_at: string;
+  created_at:     string;
+  isCurrent:      boolean;
+}
+
+export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [confirmAll, setConfirmAll] = useState(false);
+
+  function handleRevoke(sessionId: string) {
+    setError(null);
+    startTransition(async () => {
+      const result = await revokeSessionAction(sessionId);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  function handleRevokeAllOthers() {
+    setError(null);
+    startTransition(async () => {
+      const result = await revokeAllOtherSessionsAction();
+      setConfirmAll(false);
+      if (!result.ok) {
+        if (result.stepUpUrl) {
+          window.location.href = result.stepUpUrl;
+          return;
+        }
+        setError(result.error);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  const otherCount = sessions.filter((s) => !s.isCurrent).length;
+
+  return (
+    <div>
+      <div className="flex items-start justify-between gap-4 mb-4">
+        <div>
+          <p className="text-sm font-semibold text-brand-black dark:text-white">
+            Active sessions
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Where you&apos;re currently signed in. Revoke anything you don&apos;t recognize.
+          </p>
+        </div>
+        {otherCount > 0 && (
+          <button
+            type="button"
+            onClick={() => setConfirmAll(true)}
+            className="flex-shrink-0 text-xs font-semibold text-rose-600 hover:text-rose-700 transition-colors"
+          >
+            Sign out everywhere else
+          </button>
+        )}
+      </div>
+
+      {sessions.length === 0 ? (
+        <p className="text-sm text-slate-500 italic">No active sessions found.</p>
+      ) : (
+        <ul className="space-y-2">
+          {sessions.map((s) => (
+            <li
+              key={s.id}
+              className="flex items-center justify-between gap-4 py-3 px-4 bg-stone-50 dark:bg-gray-800 rounded-xl"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-semibold text-brand-black dark:text-white truncate">
+                    {s.device_label ?? "Unknown device"}
+                  </p>
+                  {s.isCurrent && (
+                    <span className="flex-shrink-0 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-brand-green text-white">
+                      This device
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                  {s.ip ?? "Unknown IP"} · last active {formatRelative(s.last_active_at)}
+                </p>
+              </div>
+              {!s.isCurrent && (
+                <button
+                  type="button"
+                  onClick={() => handleRevoke(s.id)}
+                  disabled={isPending}
+                  className="flex-shrink-0 text-xs font-semibold text-rose-600 hover:text-rose-700 transition-colors disabled:opacity-50"
+                >
+                  Revoke
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3">
+          {error}
+        </p>
+      )}
+
+      {confirmAll && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="bg-white dark:bg-gray-900 rounded-2xl p-6 max-w-sm w-full shadow-xl"
+          >
+            <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
+              Sign out everywhere else?
+            </h2>
+            <p className="text-sm text-slate-500 mb-6">
+              Every other browser or device you&apos;ve signed in from will need
+              to sign back in. Your current session stays active.
+            </p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmAll(false)}
+                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleRevokeAllOthers}
+                disabled={isPending}
+                className="flex-1 px-4 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 transition-colors disabled:opacity-50"
+              >
+                {isPending ? "Signing out…" : "Sign out everywhere"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function formatRelative(iso: string): string {
+  const ts = new Date(iso).getTime();
+  if (!Number.isFinite(ts)) return "unknown";
+  const diff = Date.now() - ts;
+  const sec = Math.floor(diff / 1000);
+  if (sec < 60)         return "just now";
+  if (sec < 3600)       return `${Math.floor(sec / 60)} min ago`;
+  if (sec < 86400)      return `${Math.floor(sec / 3600)} hr ago`;
+  if (sec < 86400 * 7)  return `${Math.floor(sec / 86400)} days ago`;
+  return new Date(iso).toLocaleDateString();
+}

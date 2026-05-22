@@ -615,3 +615,28 @@ CREATE INDEX IF NOT EXISTS idx_mfa_recovery_user_unused
   WHERE consumed_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_mfa_recovery_user_created
   ON mfa_recovery_codes(user_id, created_at DESC);
+
+-- ── active_sessions ───────────────────────────────────────────────────────
+-- Added in migration 0008. One row per browser/device per user; populated
+-- at /auth/callback, refreshed by middleware (throttled), revoked from
+-- /app/settings. See migration 0008 for the rationale on each column.
+CREATE TABLE IF NOT EXISTS active_sessions (
+  id             TEXT PRIMARY KEY,
+  user_id        TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  supabase_sid   TEXT,
+  ip             TEXT,
+  user_agent     TEXT,
+  device_label   TEXT,
+  created_at     TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  last_active_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  revoked_at     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_active_sessions_user
+  ON active_sessions(user_id, last_active_at DESC)
+  WHERE revoked_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_active_sessions_stale
+  ON active_sessions(last_active_at)
+  WHERE revoked_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_active_sessions_sid
+  ON active_sessions(supabase_sid)
+  WHERE supabase_sid IS NOT NULL;

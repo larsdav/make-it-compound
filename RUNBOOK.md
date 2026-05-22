@@ -690,11 +690,10 @@ Pen test	Required for SOC2 Type 2, recommended for any fintech. ~$5k via Cobalt/
 🔵 POST-LAUNCH (don't block on these)
 Mobile app (Phase 2 dev env first, then React Native build)
 SOC2 Type 1 audit
-WebAuthn / passkeys
-"Active sessions" page in settings
-Step-up auth for sensitive actions
 A/B testing pricing
 Customer support tool (help docs, support@ email setup, maybe Intercom)
+
+WebAuthn / passkeys — defer. Supabase Auth doesn't ship native passkey support, so this is ~1-2 days of work building registration + verify ceremonies on top of `@simplewebauthn/server`. Strong UX win for users who want it but adds a parallel auth path that every "lost device" / coach-platform corner case needs re-thinking against. Revisit when there's concrete user demand or compliance pressure. See lib/mfa/ for the MFA work that already covers the SOC2-required factor.
 My honest recommended order for the next 2-3 weeks
 Week 1 — billing path is live
 

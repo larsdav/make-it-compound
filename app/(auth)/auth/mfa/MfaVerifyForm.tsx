@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/auth/client";
+import { markMfaVerifiedAction } from "./actions";
 
 export default function MfaVerifyForm({ next }: { next: string }) {
   const router = useRouter();
@@ -56,6 +57,10 @@ export default function MfaVerifyForm({ next }: { next: string }) {
       return;
     }
 
+    // Stamp the step-up cookie so sensitive actions can recognise that
+    // MFA was just done. Non-fatal if this fails — Supabase already
+    // promoted the session to AAL2 client-side.
+    await markMfaVerifiedAction();
     router.replace(next);
   }
 

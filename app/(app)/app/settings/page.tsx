@@ -7,6 +7,8 @@ import { getEnvAsync } from "@/lib/cf-context";
 import SettingsForm from "./SettingsForm";
 import AvatarUpload from "@/components/app/AvatarUpload";
 import MfaPanel from "./MfaPanel";
+import SessionsPanel from "./SessionsPanel";
+import { getActiveSessionsForCurrentUser } from "./sessions-actions";
 import DeleteAccountPanel from "./DeleteAccountPanel";
 import DataExportPanel from "./DataExportPanel";
 import NotificationPrefsPanel from "./NotificationPrefsPanel";
@@ -168,11 +170,16 @@ export default async function SettingsPage() {
       {/* Security — MFA factor lookup is a Supabase HTTP call. Stream it
           via Suspense so the rest of the page renders immediately and this
           section fills in 200-500ms later. */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-5">Security</h2>
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6 space-y-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white">Security</h2>
         <Suspense fallback={<MfaSkeleton />}>
           <MfaSection />
         </Suspense>
+        <div className="border-t border-stone-100 dark:border-gray-800 pt-6">
+          <Suspense fallback={<MfaSkeleton />}>
+            <SessionsSection />
+          </Suspense>
+        </div>
       </div>
 
       {/* Household members — invite partner for shared financial view */}
@@ -260,6 +267,22 @@ async function MfaSection() {
       enrolled={!!totpFactor}
       factorId={totpFactor?.id ?? null}
       unusedRecoveryCount={unusedRecoveryCount}
+    />
+  );
+}
+
+async function SessionsSection() {
+  const sessions = await getActiveSessionsForCurrentUser();
+  return (
+    <SessionsPanel
+      sessions={sessions.map((s) => ({
+        id:             s.id,
+        device_label:   s.device_label,
+        ip:             s.ip,
+        last_active_at: s.last_active_at,
+        created_at:     s.created_at,
+        isCurrent:      s.isCurrent,
+      }))}
     />
   );
 }

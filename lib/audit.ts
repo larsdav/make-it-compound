@@ -37,6 +37,10 @@ export type AuditAction =
   | "auth.mfa_recovery_codes_regenerated"
   | "auth.mfa_recovery_code_used"
   | "auth.mfa_recovery_code_failed"
+  | "auth.session_revoked"
+  | "auth.sessions_revoked_all"
+  | "auth.stepup_verified"
+  | "auth.stepup_required"
   // Financial reads
   | "account.read"
   | "transaction.read"
@@ -150,7 +154,8 @@ export type ResourceType =
   | "coach_invitation"
   | "session_note"
   | "coach_subscription"
-  | "share_link";
+  | "share_link"
+  | "active_session";
 
 export interface AuditEntry {
   userId: string | null;

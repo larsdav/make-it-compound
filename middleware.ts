@@ -223,6 +223,29 @@ export async function middleware(request: NextRequest) {
     request.headers.set("x-mic-user-id",    user.id);
     request.headers.set("x-mic-user-email", user.email ?? "");
     response = NextResponse.next({ request });
+
+    // Refresh active_sessions.last_active_at for this device. The helper
+    // in lib/sessions throttles writes to one per 60s per (user, sid)
+    // pair, so this is cheap on the hot path. Fire-and-forget — never
+    // block a request on session bookkeeping.
+    if (fast?.sid) {
+      const ip =
+        request.headers.get("cf-connecting-ip") ??
+        request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+        null;
+      void (async () => {
+        try {
+          const { getEnvAsync } = await import("@/lib/cf-context");
+          const env = await getEnvAsync();
+          const { refreshSessionActivity } = await import("@/lib/sessions");
+          await refreshSessionActivity(env.DB_CORE, {
+            userId:      user!.id,
+            supabaseSid: fast.sid,
+            ip,
+          });
+        } catch { /* never break a request on activity bookkeeping */ }
+      })();
+    }
   }
 
   if (!isAppRoute && !isAdminRoute && !isCoachRoute) {

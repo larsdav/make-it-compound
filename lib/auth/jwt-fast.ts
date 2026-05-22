@@ -28,16 +28,22 @@ import { jwtVerify } from "jose";
 import type { NextRequest } from "next/server";
 
 interface SupabaseAccessTokenClaims {
-  sub:    string;
-  email?: string;
-  aal?:   "aal1" | "aal2";
-  exp?:   number;
+  sub:         string;
+  email?:      string;
+  aal?:        "aal1" | "aal2";
+  exp?:        number;
+  // Refresh-token id. Supabase calls it `session_id` in the JWT payload
+  // but the underlying refresh-token row is keyed off this. We use it as
+  // the join key between Supabase's auth.sessions and our active_sessions
+  // mirror in D1.
+  session_id?: string;
 }
 
 export interface FastUser {
   id:    string;
   email: string;
   aal:   "aal1" | "aal2";
+  sid:   string | null;
 }
 
 const NEAR_EXPIRY_SECONDS = 30;
@@ -132,6 +138,7 @@ export async function verifyAccessTokenString(token: string): Promise<FastUser |
       id:    claims.sub,
       email: claims.email ?? "",
       aal:   claims.aal ?? "aal1",
+      sid:   claims.session_id ?? null,
     };
   } catch {
     return null;

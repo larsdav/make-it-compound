@@ -11,17 +11,21 @@ export const metadata: Metadata = {
 export default async function MfaPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; reason?: string }>;
 }) {
-  const { next } = await searchParams;
+  const { next, reason } = await searchParams;
   const supabase = await createClient();
 
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/auth/sign-in");
 
-  // If already at AAL2, nothing to do
+  const isStepUp = reason === "stepup";
+
+  // If already at AAL2 AND this isn't a step-up challenge, nothing to do.
+  // Step-up always asks for a fresh code even if currentLevel is aal2,
+  // because the "recent" window may have expired on the cookie side.
   const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (aalData?.currentLevel === "aal2") {
+  if (!isStepUp && aalData?.currentLevel === "aal2") {
     redirect(next ?? "/app");
   }
 
@@ -35,9 +39,13 @@ export default async function MfaPage({
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
           </svg>
         </div>
-        <h1 className="text-2xl font-bold text-brand-black text-center mb-2">Two-factor authentication</h1>
+        <h1 className="text-2xl font-bold text-brand-black text-center mb-2">
+          {isStepUp ? "Confirm it's you" : "Two-factor authentication"}
+        </h1>
         <p className="text-sm text-slate-600 text-center leading-relaxed mb-8">
-          Open your authenticator app and enter the 6-digit code for Make It Compound.
+          {isStepUp
+            ? "This action requires you to confirm with your authenticator app. Enter the current 6-digit code to continue."
+            : "Open your authenticator app and enter the 6-digit code for Make It Compound."}
         </p>
 
         <MfaVerifyForm next={nextPath} />

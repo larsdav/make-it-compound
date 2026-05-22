@@ -101,6 +101,45 @@ export async function GET(request: NextRequest) {
   if (user) {
     void writeAuditLog(request, { userId: user.id, action: "auth.login", success: true });
 
+    // Record this device + Supabase session in our active_sessions mirror
+    // so the user can see + revoke it from /app/settings. Pull the sid out
+    // of the access_token; if anything fails we still proceed — settings UI
+    // tolerates a missing row, it just means this device won't show up
+    // until the next sign-in.
+    try {
+      const env = await getEnvAsync();
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData?.session?.access_token;
+      let supabaseSid: string | null = null;
+      if (accessToken) {
+        const parts = accessToken.split(".");
+        if (parts.length >= 2) {
+          try {
+            const payload = JSON.parse(
+              atob(parts[1]!.replace(/-/g, "+").replace(/_/g, "/")),
+            ) as { session_id?: string };
+            supabaseSid = payload.session_id ?? null;
+          } catch { /* malformed JWT — fall through */ }
+        }
+      }
+      const ip =
+        request.headers.get("cf-connecting-ip") ??
+        request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+        null;
+      const { recordSignIn } = await import("@/lib/sessions");
+      await recordSignIn(env.DB_CORE, {
+        userId:       user.id,
+        supabaseSid,
+        ip,
+        userAgent:    request.headers.get("user-agent"),
+      });
+    } catch (err) {
+      console.error(
+        "[auth/callback] recordSignIn failed:",
+        err instanceof Error ? err.message : err,
+      );
+    }
+
     // Bootstrap a profiles row for first-time sign-ins. The old Supabase
     // setup had a Postgres trigger that did this on auth.users insert;
     // that doesn't exist in D1 so we do it explicitly here. Idempotent via
