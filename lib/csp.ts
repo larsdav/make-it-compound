@@ -22,6 +22,13 @@ export function buildCsp(nonce: string): string {
   const consumerHttp = (process.env.CONSUMER_WORKER_URL ?? "https://consumer.makeitcompound.com").replace(/\/$/, "");
   const consumerWss  = consumerHttp.replace(/^https:/, "wss:");
 
+  // Supabase URL is env-specific (prod = vhtgxnhchlbucrkonogx, dev =
+  // dkbkxcjoasijpditqrqw). Hardcoding either one breaks auth on the other
+  // environment with "Refused to connect" CSP violations. Read it from
+  // the same env value the auth client uses so both stay in sync.
+  const supabaseHttp = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://vhtgxnhchlbucrkonogx.supabase.co").replace(/\/$/, "");
+  const supabaseWss  = supabaseHttp.replace(/^https:/, "wss:");
+
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
     "script-src": [
@@ -51,8 +58,8 @@ export function buildCsp(nonce: string): string {
     "font-src": ["'self'", "data:", "https://fonts.gstatic.com"],
     "connect-src": [
       "'self'",
-      "https://vhtgxnhchlbucrkonogx.supabase.co",
-      "wss://vhtgxnhchlbucrkonogx.supabase.co",
+      supabaseHttp,
+      supabaseWss,
       "https://api.stripe.com",
       "https://m.stripe.network",
       "https://q.stripe.com",

@@ -51,6 +51,8 @@ next-env.d.ts
 
 !.env.example
 !.env.production.example
+!.env.build.prod
+!.env.build.dev
 
 # Sentry Config File
 .env.sentry-build-plugin
