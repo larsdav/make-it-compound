@@ -24,11 +24,18 @@ export type OverrideKind = "exclude" | "force_include";
 export interface RecurringOverrides {
   excludeSet:      Set<string>;
   forceIncludeSet: Set<string>;
+  /**
+   * Map<merchantKey, frequencyMonths>. Billing cadence override — when
+   * present, subscriptions/forecast code divides the average charge by
+   * this to get the true monthly cost (e.g. quarterly Costco = 3).
+   */
+  frequencyByMerchant: Map<string, number>;
 }
 
 interface OverrideRow {
-  merchant_key: string;
-  kind:         OverrideKind;
+  merchant_key:     string;
+  kind:             OverrideKind;
+  frequency_months: number | null;
 }
 
 /**
@@ -42,19 +49,23 @@ export async function getRecurringOverridesForUser(
   const { householdId } = await getHouseholdKey(userId, env);
   const rows = await env.DB_CORE
     .prepare(
-      `SELECT merchant_key, kind FROM recurring_overrides
+      `SELECT merchant_key, kind, frequency_months FROM recurring_overrides
        WHERE (household_id = ? OR (household_id IS NULL AND user_id = ?))`,
     )
     .bind(householdId, userId)
     .all<OverrideRow>();
 
-  const excludeSet      = new Set<string>();
-  const forceIncludeSet = new Set<string>();
+  const excludeSet         = new Set<string>();
+  const forceIncludeSet    = new Set<string>();
+  const frequencyByMerchant = new Map<string, number>();
   for (const r of rows.results ?? []) {
     if (r.kind === "exclude")       excludeSet.add(r.merchant_key);
     if (r.kind === "force_include") forceIncludeSet.add(r.merchant_key);
+    if (typeof r.frequency_months === "number" && r.frequency_months >= 1) {
+      frequencyByMerchant.set(r.merchant_key, r.frequency_months);
+    }
   }
-  return { excludeSet, forceIncludeSet };
+  return { excludeSet, forceIncludeSet, frequencyByMerchant };
 }
 
 /**
@@ -113,6 +124,53 @@ export async function clearRecurringOverride(
          AND (household_id = ? OR (household_id IS NULL AND user_id = ?))`,
     )
     .bind(merchantKey, householdId, userId)
+    .run();
+}
+
+/**
+ * Set or clear the billing-frequency override for a merchant. Frequency
+ * is months between charges (1 = monthly, 3 = quarterly, 12 = annual).
+ * Passing null clears the override.
+ *
+ * The override is stored on the same row as the exclude/force_include
+ * flag. If no override row exists yet, this creates a "neutral" row
+ * (kind defaults to 'force_include' since the user is implicitly
+ * confirming the merchant is recurring by setting a frequency).
+ */
+export async function setRecurringFrequency(
+  userId:          string,
+  merchantKey:     string,
+  frequencyMonths: number | null,
+  env:             CompoundEnv,
+): Promise<void> {
+  if (frequencyMonths !== null && (!Number.isInteger(frequencyMonths) || frequencyMonths < 1 || frequencyMonths > 24)) {
+    throw new Error("frequency_months must be an integer between 1 and 24");
+  }
+  const { householdId } = await getHouseholdKey(userId, env);
+  const existing = await env.DB_CORE
+    .prepare(
+      `SELECT id FROM recurring_overrides
+       WHERE merchant_key = ?
+         AND (household_id = ? OR (household_id IS NULL AND user_id = ?))
+       LIMIT 1`,
+    )
+    .bind(merchantKey, householdId, userId)
+    .first<{ id: string }>();
+
+  if (existing) {
+    await env.DB_CORE
+      .prepare(`UPDATE recurring_overrides SET frequency_months = ? WHERE id = ?`)
+      .bind(frequencyMonths, existing.id)
+      .run();
+    return;
+  }
+
+  await env.DB_CORE
+    .prepare(
+      `INSERT INTO recurring_overrides (id, user_id, household_id, merchant_key, kind, frequency_months)
+       VALUES (?, ?, ?, ?, 'force_include', ?)`,
+    )
+    .bind(crypto.randomUUID(), userId, householdId, merchantKey, frequencyMonths)
     .run();
 }
 

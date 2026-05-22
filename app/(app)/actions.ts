@@ -13,7 +13,7 @@ import { toUserMessage } from "@/lib/errors";
 import { invalidateCategoriesForUser } from "@/lib/categories-cache";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
-import { setRecurringOverride as setOverrideDb, clearRecurringOverride as clearOverrideDb } from "@/lib/recurring-overrides";
+import { setRecurringOverride as setOverrideDb, clearRecurringOverride as clearOverrideDb, setRecurringFrequency as setFrequencyDb } from "@/lib/recurring-overrides";
 
 async function getUser() {
   const supabase = await createClient();
@@ -457,9 +457,18 @@ export async function updateTransactionCategory(id: string, category_id: string 
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   if (category_id !== null && !z.string().uuid().safeParse(category_id).success) return { error: "Invalid category" };
   const { user } = await getUser();
-  const { ledger } = await getDbs();
+  const { ledger, core } = await getDbs();
 
+  let merchantKey: string | null = null;
   try {
+    // Fetch the merchant key BEFORE the update so we can also stamp a rule
+    // covering every future + past transaction from the same merchant.
+    const txn = await ledger
+      .prepare(`SELECT merchant_name, name FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`)
+      .bind(id, user.id)
+      .first<{ merchant_name: string | null; name: string }>();
+    merchantKey = ((txn?.merchant_name ?? txn?.name) ?? "").trim().toUpperCase();
+
     await ledger
       .prepare(
         `UPDATE transactions SET category_id = ?,
@@ -471,6 +480,48 @@ export async function updateTransactionCategory(id: string, category_id: string 
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+
+  // Auto-learn: when the user moves a transaction to a real category (not
+  // null), create/replace a category_rule for that merchant and back-apply
+  // it to every other transaction of theirs with the same merchant. Skip
+  // very short keys (would over-match on common substrings like "ATM").
+  if (category_id && merchantKey && merchantKey.length >= 4 && merchantKey.length <= 100) {
+    try {
+      const existing = await core
+        .prepare(`SELECT id FROM category_rules
+                  WHERE user_id = ? AND UPPER(pattern) = ? LIMIT 1`)
+        .bind(user.id, merchantKey)
+        .first<{ id: string }>();
+      if (existing) {
+        await core
+          .prepare(`UPDATE category_rules SET category_id = ?, match_type = 'contains' WHERE id = ?`)
+          .bind(category_id, existing.id)
+          .run();
+      } else {
+        await core
+          .prepare(
+            `INSERT INTO category_rules (id, user_id, pattern, match_type, category_id)
+             VALUES (?, ?, ?, 'contains', ?)`,
+          )
+          .bind(crypto.randomUUID(), user.id, merchantKey, category_id)
+          .run();
+      }
+      // Back-apply to every other matching transaction of this user.
+      await ledger
+        .prepare(
+          `UPDATE transactions SET category_id = ?,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE user_id = ? AND id != ?
+             AND (UPPER(merchant_name) LIKE ? OR UPPER(name) LIKE ?)`,
+        )
+        .bind(category_id, user.id, id, `%${merchantKey}%`, `%${merchantKey}%`)
+        .run();
+    } catch {
+      // Rule creation is best-effort — don't fail the user's category
+      // change just because the rule write hit a hiccup.
+    }
+  }
+
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
@@ -1548,6 +1599,39 @@ export async function setRecurringOverride(merchantKey: string, kind: "exclude" 
     resourceType: "recurring_override",
     success:      true,
     metadata:     { merchant: merchantKey, kind },
+  });
+  revalidatePath("/app/subscriptions");
+  revalidatePath("/app/forecast");
+  revalidatePath("/app");
+  return {};
+}
+
+/**
+ * Set/clear the billing-frequency override for a merchant (months between
+ * charges; null = use detected default). Used on /app/subscriptions to
+ * mark quarterly / annual subs so their per-month total is divided.
+ */
+export async function setRecurringFrequency(merchantKey: string, frequencyMonths: number | null) {
+  if (!merchantKeySchema.safeParse(merchantKey).success) return { error: "Invalid merchant" };
+  if (frequencyMonths !== null) {
+    if (!Number.isInteger(frequencyMonths) || frequencyMonths < 1 || frequencyMonths > 24) {
+      return { error: "Frequency must be 1-24 months" };
+    }
+  }
+  const { user } = await getUser();
+  const { env } = await getDbs();
+  try {
+    await setFrequencyDb(user.id, merchantKey, frequencyMonths, env);
+    await invalidateRecurringCache(user.id, env);
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
+  void auditAction({
+    userId:       user.id,
+    action:       "recurring.override_set",
+    resourceType: "recurring_override",
+    success:      true,
+    metadata:     { merchant: merchantKey, frequencyMonths },
   });
   revalidatePath("/app/subscriptions");
   revalidatePath("/app/forecast");

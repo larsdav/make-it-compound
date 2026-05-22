@@ -92,6 +92,10 @@ export default async function SubscriptionsPage() {
     merchant: string; icon: string; color: string; category: string;
     avgCents: number; monthlyFrequency: number; lastDate: string;
     seenThisMonth: boolean;
+    /** Charge cadence in months. 1 = monthly (default). Higher = the
+     *  per-charge total spans multiple months — display total/freq for
+     *  the "monthly" equivalent. */
+    frequencyMonths: number;
   };
 
   const overrides = await getRecurringOverridesForUser(user.id, env);
@@ -101,9 +105,11 @@ export default async function SubscriptionsPage() {
     const avgCents = Math.round(allAmounts.reduce((s, a) => s + a, 0) / allAmounts.length);
     const seenMonths = priorMonthKeys.filter(m => data.monthAmounts[m]).length;
     const seenThisMonth = !!(data.monthAmounts[currentMonthStart.slice(0, 7)]);
+    const frequencyMonths = overrides.frequencyByMerchant.get(merchant) ?? 1;
     return {
       merchant, icon: data.icon, color: data.color, category: data.category,
       avgCents, monthlyFrequency: seenMonths / 6, lastDate: data.lastDate, seenThisMonth,
+      frequencyMonths,
     };
   }
 
@@ -125,7 +131,12 @@ export default async function SubscriptionsPage() {
   const subscriptions: Subscription[] = [...autoDetected, ...forceIncluded]
     .sort((a, b) => b.avgCents - a.avgCents);
 
-  const totalMonthly = subscriptions.reduce((s, sub) => s + sub.avgCents, 0);
+  // Monthly-equivalent total: avgCents/frequencyMonths so a quarterly
+  // $90 sub adds $30/mo, not $90/mo, to the household subscription bill.
+  const totalMonthly = subscriptions.reduce(
+    (s, sub) => s + Math.round(sub.avgCents / sub.frequencyMonths),
+    0,
+  );
 
   // Candidates the user might want to mark as subscriptions: any merchant
   // they've spent on at least once that isn't already on the list.

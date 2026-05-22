@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { setRecurringOverride, clearRecurringOverride } from "@/app/(app)/actions";
+import { setRecurringOverride, clearRecurringOverride, setRecurringFrequency } from "@/app/(app)/actions";
 
 interface Subscription {
   merchant:         string;
@@ -15,7 +15,15 @@ interface Subscription {
   monthlyFrequency: number;
   lastDate:         string;
   seenThisMonth:    boolean;
+  frequencyMonths:  number;
 }
+
+const FREQUENCY_OPTIONS: { value: number; label: string }[] = [
+  { value: 1,  label: "Monthly" },
+  { value: 3,  label: "Quarterly" },
+  { value: 6,  label: "Every 6 months" },
+  { value: 12, label: "Annual" },
+];
 
 interface Candidate {
   merchant:  string;
@@ -75,6 +83,13 @@ export default function SubscriptionsClient({
   }
   function clearOverride(merchant: string) {
     runOverride(merchant, () => clearRecurringOverride(merchant), `${merchant} restored to auto detection`);
+  }
+  function changeFrequency(merchant: string, months: number) {
+    runOverride(
+      merchant,
+      () => setRecurringFrequency(merchant, months === 1 ? null : months),
+      months === 1 ? `${merchant} set to monthly` : `${merchant} billed every ${months} month${months === 1 ? "" : "s"}`,
+    );
   }
 
   if (subscriptions.length === 0 && excludedMerchants.length === 0 && candidates.length === 0) {
@@ -136,9 +151,31 @@ export default function SubscriptionsClient({
                     </p>
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="text-sm font-bold text-brand-black dark:text-white">{fmt(sub.avgCents)}<span className="text-xs font-normal text-slate-400">/mo</span></p>
-                    <p className="text-xs text-slate-400">{fmt(sub.avgCents * 12)}/yr</p>
+                    {/* Show the per-month equivalent (charge / frequency)
+                        + the actual per-charge total below when the user
+                        has overridden frequency. */}
+                    <p className="text-sm font-bold text-brand-black dark:text-white">
+                      {fmt(Math.round(sub.avgCents / sub.frequencyMonths))}
+                      <span className="text-xs font-normal text-slate-400">/mo</span>
+                    </p>
+                    <p className="text-xs text-slate-400">
+                      {sub.frequencyMonths > 1
+                        ? `${fmt(sub.avgCents)} every ${sub.frequencyMonths} mo`
+                        : `${fmt(sub.avgCents * 12)}/yr`}
+                    </p>
                   </div>
+                  <select
+                    value={sub.frequencyMonths}
+                    onChange={(e) => changeFrequency(sub.merchant, parseInt(e.target.value, 10))}
+                    disabled={isBusy}
+                    className="shrink-0 text-xs px-2 py-1 border border-stone-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-30"
+                    aria-label={`Billing frequency for ${sub.merchant}`}
+                    title="Billing frequency"
+                  >
+                    {FREQUENCY_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    ))}
+                  </select>
                   <button
                     onClick={() => isManual ? clearOverride(sub.merchant) : exclude(sub.merchant)}
                     disabled={isBusy}
