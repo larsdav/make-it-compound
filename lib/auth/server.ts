@@ -21,12 +21,31 @@ export async function createClient() {
         },
         setAll(cookiesToSet) {
           try {
-            cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            );
-          } catch {
+            cookiesToSet.forEach(({ name, value, options }) => {
+              cookieStore.set(name, value, options);
+              // Diagnostic — track verifier cookie writes so we can tell
+              // whether the SDK actually persisted it when signInWithOtp
+              // ran. Logs only the name + presence flag, never the value.
+              if (name.includes("code-verifier")) {
+                console.log("[auth/server] setAll: wrote verifier cookie", {
+                  name,
+                  hasValue: Boolean(value),
+                  maxAge: (options as { maxAge?: number } | undefined)?.maxAge,
+                  sameSite: (options as { sameSite?: string } | undefined)?.sameSite,
+                  secure: (options as { secure?: boolean } | undefined)?.secure,
+                  domain: (options as { domain?: string } | undefined)?.domain,
+                });
+              }
+            });
+          } catch (err) {
             // setAll may run from a Server Component where cookies are
-            // read-only. Middleware refreshes sessions, so swallow.
+            // read-only. Middleware refreshes sessions, so swallow — but
+            // log so we can see if it's failing in a Server Action
+            // context (which would silently break PKCE).
+            console.error("[auth/server] setAll threw:", {
+              message: err instanceof Error ? err.message : String(err),
+              cookieNames: cookiesToSet.map((c) => c.name),
+            });
           }
         },
       },
