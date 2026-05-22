@@ -43,6 +43,11 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
   }
 
   const supabase = await createClient();
+  console.log("[signup] calling signInWithOtp", {
+    emailPrefix:   email.slice(0, 3),
+    hasCaptcha:    Boolean(captchaToken),
+    redirectHost:  (() => { try { return new URL(redirectTo).host; } catch { return "invalid"; } })(),
+  });
   const { error } = await supabase.auth.signInWithOtp({
     email,
     options: {
@@ -52,7 +57,15 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
     },
   });
 
-  if (error) return { error: "Something went wrong. Please try again." };
+  if (error) {
+    console.error("[signup] signInWithOtp rejected:", {
+      message: error.message,
+      status:  (error as { status?: number }).status ?? null,
+      code:    (error as { code?: string }).code ?? null,
+    });
+    return { error: "Something went wrong. Please try again." };
+  }
+  console.log("[signup] signInWithOtp accepted");
   return {};
 }
 
