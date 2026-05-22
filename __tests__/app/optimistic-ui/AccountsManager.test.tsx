@@ -54,9 +54,11 @@ beforeEach(() => {
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 type Account = Parameters<typeof AccountsManager>[0]["accounts"][number];
+const TEST_USER_ID = "test-user-id";
 function makeAccount(over: Partial<Account> = {}): Account {
   return {
     id:                    over.id ?? "acc-1",
+    user_id:               over.user_id ?? TEST_USER_ID,
     name:                  over.name ?? "Checking",
     mask:                  over.mask ?? "1234",
     type:                  over.type ?? "depository",
@@ -71,13 +73,13 @@ function makeAccount(over: Partial<Account> = {}): Account {
 // ── Tests ────────────────────────────────────────────────────────────────────
 describe("AccountsManager — no-refresh + optimistic UI", () => {
   it("renders the initial accounts list from props", () => {
-    render(<AccountsManager accounts={[makeAccount({ id: "a", name: "Checking" }), makeAccount({ id: "b", name: "Savings" })]} />);
+    render(<AccountsManager accounts={[makeAccount({ id: "a", name: "Checking" }), makeAccount({ id: "b", name: "Savings" })]} currentUserId={TEST_USER_ID} />);
     expect(screen.getByText("Checking")).toBeInTheDocument();
     expect(screen.getByText("Savings")).toBeInTheDocument();
   });
 
   it("reflects new accounts when the prop changes (the 'no-refresh-needed' guarantee)", () => {
-    const { rerender } = render(<AccountsManager accounts={[makeAccount({ id: "a", name: "Original" })]} />);
+    const { rerender } = render(<AccountsManager accounts={[makeAccount({ id: "a", name: "Original" })]} currentUserId={TEST_USER_ID} />);
     expect(screen.getByText("Original")).toBeInTheDocument();
 
     // Simulate router.refresh() + Realtime: the parent server component
@@ -86,6 +88,7 @@ describe("AccountsManager — no-refresh + optimistic UI", () => {
     rerender(
       <AccountsManager
         accounts={[makeAccount({ id: "a", name: "Original" }), makeAccount({ id: "b", name: "Newly added" })]}
+        currentUserId={TEST_USER_ID}
       />,
     );
     expect(screen.getByText("Original")).toBeInTheDocument();
@@ -115,7 +118,7 @@ describe("AccountsManager — no-refresh + optimistic UI", () => {
     let resolveDelete: (v: { error?: string }) => void = () => {};
     mockDelete.mockReturnValueOnce(new Promise((r) => { resolveDelete = r; }));
 
-    render(<AccountsManager accounts={[makeAccount({ id: "a", name: "Checking" }), makeAccount({ id: "b", name: "Savings" })]} />);
+    render(<AccountsManager accounts={[makeAccount({ id: "a", name: "Checking" }), makeAccount({ id: "b", name: "Savings" })]} currentUserId={TEST_USER_ID} />);
 
     fireEvent.click(screen.getByLabelText("Delete Checking"));
 
@@ -132,14 +135,14 @@ describe("AccountsManager — no-refresh + optimistic UI", () => {
   it("keeps a row gone after a successful delete + parent re-render", async () => {
     mockDelete.mockResolvedValueOnce({});
     const initial = [makeAccount({ id: "a", name: "Checking" }), makeAccount({ id: "b", name: "Savings" })];
-    const { rerender } = render(<AccountsManager accounts={initial} />);
+    const { rerender } = render(<AccountsManager accounts={initial} currentUserId={TEST_USER_ID} />);
 
     fireEvent.click(screen.getByLabelText("Delete Checking"));
 
     // The action completed and the page would have called router.refresh().
     // Simulate the parent re-rendering with the new server-side array.
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
-    rerender(<AccountsManager accounts={[initial[1]!]} />);
+    rerender(<AccountsManager accounts={[initial[1]!]} currentUserId={TEST_USER_ID} />);
 
     expect(screen.queryByText("Checking")).not.toBeInTheDocument();
     expect(screen.getByText("Savings")).toBeInTheDocument();
@@ -147,7 +150,7 @@ describe("AccountsManager — no-refresh + optimistic UI", () => {
 
   it("snaps a row back if the server rejects the delete", async () => {
     mockDelete.mockResolvedValueOnce({ error: "Permission denied" });
-    render(<AccountsManager accounts={[makeAccount({ id: "a", name: "Checking" })]} />);
+    render(<AccountsManager accounts={[makeAccount({ id: "a", name: "Checking" })]} currentUserId={TEST_USER_ID} />);
 
     fireEvent.click(screen.getByLabelText("Delete Checking"));
 

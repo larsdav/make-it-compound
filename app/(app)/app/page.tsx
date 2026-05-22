@@ -3,7 +3,8 @@ import Link from "next/link";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getRecurringForUser } from "@/lib/recurring";
-import { getCategoriesForUser } from "@/lib/categories-cache";
+import { getCategoriesForScope } from "@/lib/categories-cache";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
 import DashboardCharts from "./DashboardChartsLazy";
 import FinancialHealthScore from "@/components/portal/FinancialHealthScore";
@@ -44,6 +45,24 @@ export default async function AppDashboard() {
   }
   const env = await getEnvAsync();
 
+  // Household read scope — see lib/household.getHouseholdReadScope.
+  // The dashboard combines every household member's accounts,
+  // transactions, budgets, goals, snapshots, recurring detections, and
+  // anomaly aggregations. Mutations are still scoped to the caller via
+  // server actions, but the dashboard view is fully merged. For a user
+  // with no household, scope.userIds = [userId] — identical to the
+  // pre-household behaviour.
+  const scope    = await getHouseholdReadScope(userId, env);
+  const acctSc   = householdScopeSql(scope, "user_id");
+  const piSc     = householdScopeSql(scope, "user_id");
+  const txnSc    = householdScopeSql(scope, "user_id");
+  const budgetSc = householdScopeSql(scope, "user_id");
+  const goalSc   = householdScopeSql(scope, "user_id");
+  const nwSc     = householdScopeSql(scope, "user_id");
+  const cashSc   = householdScopeSql(scope, "user_id");
+  const recentSc = householdScopeSql(scope, "user_id");
+  const prevSc   = householdScopeSql(scope, "user_id");
+
   type CatRow = { id: string; name: string; icon: string; color: string };
 
   // 12 parallel fetches: 9 D1/KV queries + categories KV + recurring KV +
@@ -58,56 +77,61 @@ export default async function AppDashboard() {
       // Hide accounts whose Plaid Item was disconnected — net-worth math
       // shouldn't include stale balances from removed banks.
       `SELECT type, current_balance_cents FROM accounts
-       WHERE user_id = ?
+       WHERE ${acctSc.whereClause}
          AND (plaid_item_id IS NULL
               OR plaid_item_id NOT IN (
-                SELECT id FROM plaid_items WHERE user_id = ? AND status = 'disconnected'
+                SELECT id FROM plaid_items WHERE ${piSc.whereClause} AND status = 'disconnected'
               ))`,
-    ).bind(userId, userId).all<{ type: string; current_balance_cents: number }>(),
+    ).bind(...acctSc.binds, ...piSc.binds).all<{ type: string; current_balance_cents: number }>(),
     env.DB_LEDGER.prepare(
       `SELECT amount_cents, category_id FROM transactions
-       WHERE user_id = ? AND date >= ? AND date <= ?`,
-    ).bind(userId, monthStart, monthEnd).all<{ amount_cents: number; category_id: string | null }>(),
+       WHERE ${txnSc.whereClause} AND date >= ? AND date <= ?`,
+    ).bind(...txnSc.binds, monthStart, monthEnd).all<{ amount_cents: number; category_id: string | null }>(),
     env.DB_CORE.prepare(
-      "SELECT amount_cents, category_id FROM budgets WHERE user_id = ? AND month = ?",
-    ).bind(userId, monthStart).all<{ amount_cents: number; category_id: string }>(),
+      `SELECT amount_cents, category_id FROM budgets WHERE ${budgetSc.whereClause} AND month = ?`,
+    ).bind(...budgetSc.binds, monthStart).all<{ amount_cents: number; category_id: string }>(),
     env.DB_CORE.prepare(
       `SELECT name, type, target_amount_cents, current_amount_cents
-       FROM goals WHERE user_id = ? AND status = 'active'`,
-    ).bind(userId).all<{ name: string; type: string; target_amount_cents: number; current_amount_cents: number }>(),
+       FROM goals WHERE ${goalSc.whereClause} AND status = 'active'`,
+    ).bind(...goalSc.binds).all<{ name: string; type: string; target_amount_cents: number; current_amount_cents: number }>(),
     env.DB_LEDGER.prepare(
       `SELECT id, date, name, merchant_name, amount_cents, category_id
-       FROM transactions WHERE user_id = ?
+       FROM transactions WHERE ${recentSc.whereClause}
        ORDER BY date DESC, created_at DESC LIMIT 5`,
-    ).bind(userId).all<{ id: string; date: string; name: string; merchant_name: string | null; amount_cents: number; category_id: string | null }>(),
+    ).bind(...recentSc.binds).all<{ id: string; date: string; name: string; merchant_name: string | null; amount_cents: number; category_id: string | null }>(),
     // Cash flow chart in 6 GROUP BY rows instead of 2000 raw txns.
     env.DB_LEDGER.prepare(
       `SELECT substr(date,1,7) AS month,
               COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
               COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END), 0) AS expense
        FROM transactions
-       WHERE user_id = ? AND date >= ?
+       WHERE ${cashSc.whereClause} AND date >= ?
        GROUP BY substr(date,1,7)`,
-    ).bind(userId, sixMonthsAgo).all<{ month: string; income: number; expense: number }>(),
+    ).bind(...cashSc.binds, sixMonthsAgo).all<{ month: string; income: number; expense: number }>(),
     env.DB_CORE.prepare(
       `SELECT month, net_worth_cents, assets_cents, debts_cents
-       FROM net_worth_snapshots WHERE user_id = ?
+       FROM net_worth_snapshots WHERE ${nwSc.whereClause}
        ORDER BY month DESC LIMIT 6`,
-    ).bind(userId).all<{ month: string; net_worth_cents: number; assets_cents: number; debts_cents: number }>(),
+    ).bind(...nwSc.binds).all<{ month: string; net_worth_cents: number; assets_cents: number; debts_cents: number }>(),
     env.DB_CORE.prepare(
+      // Coach connections stay strictly per-user — household members
+      // don't inherit each other's coach. Each member can connect their
+      // own coach independently.
       "SELECT id FROM coach_connections WHERE customer_id = ? AND status = 'active' LIMIT 1",
     ).bind(userId).first<{ id: string }>().catch(() => null),
     env.KV_CACHE.get(`coach_nudge_dismissed:${userId}`).catch(() => null),
-    getCategoriesForUser(userId, env),
+    getCategoriesForScope(scope.userIds, env),
+    // Recurring detection still per-user — it's a behavioural signal
+    // about the caller's own spending pattern, not the household's.
     getRecurringForUser(userId, env),
     env.DB_LEDGER.prepare(
       `SELECT category_id,
               substr(date,1,7) AS month,
               SUM(amount_cents) AS spent
        FROM transactions
-       WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0
+       WHERE ${prevSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0
        GROUP BY category_id, substr(date,1,7)`,
-    ).bind(userId, threeMonthsBackStart, monthStart).all<{ category_id: string | null; month: string; spent: number }>(),
+    ).bind(...prevSc.binds, threeMonthsBackStart, monthStart).all<{ category_id: string | null; month: string; spent: number }>(),
   ]);
   const hasConnectedCoach = !!coachConnectionRow;
   const coachNudgeInitiallyDismissed = coachNudgeDismissed === "1";

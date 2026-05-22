@@ -4,6 +4,7 @@ import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
 import { projectGoal } from "@/lib/goals";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import GoalsDebtsManager from "./GoalsDebtsManager";
 import VisualGoals from "./VisualGoals";
 
@@ -49,48 +50,55 @@ export default async function GoalsPage() {
   // eslint-disable-next-line react-hooks/purity
   const sixtyDaysAgoIso = new Date(Date.now() - 60 * 86_400_000).toISOString();
 
+  const scope    = await getHouseholdReadScope(user.id, env);
+  const gSc      = householdScopeSql(scope, "user_id");
+  const dSc      = householdScopeSql(scope, "user_id");
+  const aSc      = householdScopeSql(scope, "user_id");
+  const piSc     = householdScopeSql(scope, "user_id");
+  const cSc      = householdScopeSql(scope, "user_id");
+
   const [goalsRes, debtsRes, accountsRes, paceRes] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT id, name, type, emoji, color, is_family_visible,
                 target_amount_cents, current_amount_cents,
                 target_date, status, account_id
-         FROM goals WHERE user_id = ? AND status = 'active' AND archived_at IS NULL
+         FROM goals WHERE ${gSc.whereClause} AND status = 'active' AND archived_at IS NULL
          ORDER BY created_at`,
       )
-      .bind(user.id)
+      .bind(...gSc.binds)
       .all<GoalRow>(),
     env.DB_CORE
       .prepare(
         `SELECT id, name, type, balance_cents, original_balance_cents,
                 apr_basis_points, min_payment_cents, payoff_strategy
-         FROM debts WHERE user_id = ?
+         FROM debts WHERE ${dSc.whereClause}
          ORDER BY apr_basis_points DESC`,
       )
-      .bind(user.id)
+      .bind(...dSc.binds)
       .all<DebtRow>(),
     env.DB_CORE
       .prepare(
         // Only offer live accounts in the "link to account" dropdown —
         // a disconnected bank shouldn't be a valid goal target.
         `SELECT id, name, mask FROM accounts
-         WHERE user_id = ?
+         WHERE ${aSc.whereClause}
            AND (plaid_item_id IS NULL
                 OR plaid_item_id NOT IN (
-                  SELECT id FROM plaid_items WHERE user_id = ? AND status = 'disconnected'
+                  SELECT id FROM plaid_items WHERE ${piSc.whereClause} AND status = 'disconnected'
                 ))
          ORDER BY name`,
       )
-      .bind(user.id, user.id)
+      .bind(...aSc.binds, ...piSc.binds)
       .all<AccountRow>(),
     env.DB_CORE
       .prepare(
         `SELECT goal_id, SUM(amount_cents) AS recent
          FROM savings_goal_contributions
-         WHERE user_id = ? AND contributed_at >= ?
+         WHERE ${cSc.whereClause} AND contributed_at >= ?
          GROUP BY goal_id`,
       )
-      .bind(user.id, sixtyDaysAgoIso)
+      .bind(...cSc.binds, sixtyDaysAgoIso)
       .all<{ goal_id: string; recent: number }>(),
   ]);
 

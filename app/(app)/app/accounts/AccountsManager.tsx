@@ -9,6 +9,7 @@ import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 
 type Account = {
   id: string;
+  user_id: string;       // ownership — used to hide mutation buttons on shared household rows
   name: string;
   mask: string | null;
   type: string;
@@ -217,6 +218,7 @@ function AccountForm({
 
 interface PlaidItem {
   id:               string;
+  user_id:          string;       // ownership gate for the Disconnect button
   institution_name: string | null;
   status:           string;
   last_synced_at:   string | null;
@@ -225,9 +227,15 @@ interface PlaidItem {
 export default function AccountsManager({
   accounts: initialAccounts,
   plaidItems = [],
+  currentUserId,
+  memberNames = {},
 }: {
-  accounts:   Account[];
-  plaidItems?: PlaidItem[];
+  accounts:      Account[];
+  plaidItems?:   PlaidItem[];
+  currentUserId: string;
+  /** Map of user_id → display name for household members. The caller's
+   *  own id can be omitted; missing entries fall back to "Family member". */
+  memberNames?: Record<string, string>;
 }) {
   const router = useRouter();
   // Read accounts straight from props so router.refresh() + Realtime updates
@@ -367,7 +375,7 @@ export default function AccountsManager({
       )}
 
       {plaidItems.length > 0 && !showAdd && !editId && (
-        <ConnectedBanksPanel items={plaidItems} />
+        <ConnectedBanksPanel items={plaidItems} currentUserId={currentUserId} memberNames={memberNames} />
       )}
 
       {/* Plaid explainer — shown when Plaid-linked accounts are present */}
@@ -416,6 +424,14 @@ export default function AccountsManager({
                           <p className="text-sm font-medium text-brand-black dark:text-white">{a.name}</p>
                           {a.mask && <p className="text-xs text-slate-400 dark:text-slate-500">····{a.mask}</p>}
                           {!a.is_manual && <span className="text-xs bg-blue-50 text-blue-600 font-medium px-1.5 py-0.5 rounded">Plaid</span>}
+                          {a.user_id !== currentUserId && (
+                            <span
+                              className="text-xs bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300 font-medium px-1.5 py-0.5 rounded"
+                              title="Shared from another household member — read-only for you"
+                            >
+                              {memberNames[a.user_id] ?? "Family member"}
+                            </span>
+                          )}
                         </div>
                         <span className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full mt-1 capitalize ${SUBTYPE_COLOR[a.subtype] ?? "bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300"}`}>
                           {a.subtype}
@@ -429,7 +445,12 @@ export default function AccountsManager({
                           <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">{fmt(a.available_balance_cents)} available</p>
                         )}
                       </div>
-                      {a.is_manual && (
+                      {/* Edit/Delete only on accounts owned by the current user.
+                          Household-shared rows are read-only; the server gates
+                          this too, but hiding the UI prevents the misleading
+                          optimistic-removal flash a member would otherwise see
+                          on someone else's row. */}
+                      {a.is_manual && a.user_id === currentUserId && (
                         <div className="flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
                           <button
                             onClick={() => { setEditId(a.id); setEditFieldErrors({ name: null, mask: null, current_balance: null, available_balance: null }); }}
@@ -545,7 +566,15 @@ function TrashIcon() {
   );
 }
 
-function ConnectedBanksPanel({ items }: { items: PlaidItem[] }) {
+function ConnectedBanksPanel({
+  items,
+  currentUserId,
+  memberNames,
+}: {
+  items:        PlaidItem[];
+  currentUserId: string;
+  memberNames:   Record<string, string>;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -575,9 +604,19 @@ function ConnectedBanksPanel({ items }: { items: PlaidItem[] }) {
         {items.map((it) => (
           <li key={it.id} className="flex items-center justify-between py-3 gap-3">
             <div className="min-w-0">
-              <p className="text-sm font-medium text-brand-black dark:text-white truncate">
-                {it.institution_name ?? "Unknown bank"}
-              </p>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-medium text-brand-black dark:text-white truncate">
+                  {it.institution_name ?? "Unknown bank"}
+                </p>
+                {it.user_id !== currentUserId && (
+                  <span
+                    className="text-xs bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300 font-medium px-1.5 py-0.5 rounded"
+                    title="Connected by another household member — read-only for you"
+                  >
+                    {memberNames[it.user_id] ?? "Family member"}
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {it.status === "needs_reauth" ? (
                   <span className="text-amber-600">Needs re-auth</span>
@@ -594,13 +633,20 @@ function ConnectedBanksPanel({ items }: { items: PlaidItem[] }) {
                 )}
               </p>
             </div>
-            <button
-              onClick={() => disconnect(it.id, it.institution_name ?? "this bank")}
-              disabled={busy === it.id}
-              className="shrink-0 px-3 py-1.5 text-xs font-semibold text-rose-600 border border-rose-200 rounded-lg hover:bg-rose-50 disabled:opacity-50 transition-colors"
-            >
-              {busy === it.id ? "Disconnecting…" : "Disconnect"}
-            </button>
+            {/* Disconnect button only renders on items the current user
+                owns. Server gates this too (the route 404s on a
+                non-owner) but hiding the button removes the misleading
+                "Could not disconnect" toast a member would otherwise see
+                when clicking on the owner's bank. */}
+            {it.user_id === currentUserId && (
+              <button
+                onClick={() => disconnect(it.id, it.institution_name ?? "this bank")}
+                disabled={busy === it.id}
+                className="shrink-0 px-3 py-1.5 text-xs font-semibold text-rose-600 border border-rose-200 rounded-lg hover:bg-rose-50 disabled:opacity-50 transition-colors"
+              >
+                {busy === it.id ? "Disconnecting…" : "Disconnect"}
+              </button>
+            )}
           </li>
         ))}
       </ul>

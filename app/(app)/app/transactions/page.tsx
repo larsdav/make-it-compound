@@ -4,8 +4,9 @@ import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
-import { getAccountsLiteForUser } from "@/lib/accounts-cache";
-import { getCategoriesForUser } from "@/lib/categories-cache";
+import { getAccountsLiteForScope } from "@/lib/accounts-cache";
+import { getCategoriesForScope } from "@/lib/categories-cache";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import TransactionFilters from "./TransactionFilters";
 import TransactionList from "./TransactionList";
 import ActionsMenu from "./ActionsMenu";
@@ -28,6 +29,12 @@ export default async function TransactionsPage({
   const userId = user.id;
   const env = await getEnvAsync();
 
+  // Household-aware read scope. When the caller is in a household we
+  // expand reads to the union of all household members' data; mutations
+  // remain per-user (server actions in lib/transactions still key off
+  // the caller's id). Single-user (no household) just gets [userId].
+  const scope = await getHouseholdReadScope(userId, env);
+
   const now = new Date();
   const activeMonth = month ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const [year, mon] = activeMonth.split("-").map(Number) as [number, number];
@@ -46,6 +53,7 @@ export default async function TransactionsPage({
   type RawCategory = { id: string; name: string; icon: string; color: string };
   type RawTxn = {
     id: string;
+    user_id: string;
     date: string;
     name: string;
     merchant_name: string | null;
@@ -57,9 +65,12 @@ export default async function TransactionsPage({
     is_manual: number;
   };
 
-  // Build the dynamic transaction query for compound-ledger.
-  const filters: string[] = ["user_id = ?"];
-  const params: unknown[] = [userId];
+  // Build the dynamic transaction query for compound-ledger. Reads
+  // expand to the household scope; the FTS subquery uses the same
+  // scope so search results match the main filter.
+  const txnScope = householdScopeSql(scope, "user_id");
+  const filters: string[] = [txnScope.whereClause];
+  const params: unknown[] = [...txnScope.binds];
   if (dateFrom) { filters.push("date >= ?"); params.push(dateFrom); }
   if (dateTo)   { filters.push("date <= ?"); params.push(dateTo); }
   if (account)  { filters.push("account_id = ?"); params.push(account); }
@@ -73,22 +84,40 @@ export default async function TransactionsPage({
       .filter((t) => t.length > 0)
       .map((t) => `${t}*`);
     if (tokens.length > 0) {
+      const ftsScope = householdScopeSql(scope, "user_id");
       filters.push(
-        "id IN (SELECT transaction_id FROM transactions_fts WHERE transactions_fts MATCH ? AND user_id = ?)",
+        `id IN (SELECT transaction_id FROM transactions_fts WHERE transactions_fts MATCH ? AND ${ftsScope.whereClause})`,
       );
-      params.push(tokens.join(" "), userId);
+      params.push(tokens.join(" "), ...ftsScope.binds);
     }
   }
   const whereSql = filters.join(" AND ");
 
   // Accounts + categories come from KV-cached helpers (10min and 1hr TTLs).
   // Two round-trips replaced by KV reads on the hot path.
+  const recurringScope = householdScopeSql(scope, "user_id");
+  // Display-name lookup for household-shared transaction rows. Members
+  // other than the caller get a "Shared from X" badge in the UI.
+  const memberNames: Record<string, string> = {};
+  if (scope.isShared) {
+    const otherIds = scope.userIds.filter((id) => id !== userId);
+    if (otherIds.length > 0) {
+      const placeholders = otherIds.map(() => "?").join(",");
+      const { results: profiles } = await env.DB_CORE
+        .prepare(`SELECT id, full_name FROM profiles WHERE id IN (${placeholders})`)
+        .bind(...otherIds)
+        .all<{ id: string; full_name: string | null }>();
+      for (const p of profiles ?? []) {
+        if (p.full_name) memberNames[p.id] = p.full_name;
+      }
+    }
+  }
   const [accountsLite, cachedCategories, txnsRes, recurringRes] = await Promise.all([
-    getAccountsLiteForUser(userId, env),
-    getCategoriesForUser(userId, env),
+    getAccountsLiteForScope(scope.userIds, env),
+    getCategoriesForScope(scope.userIds, env),
     env.DB_LEDGER
       .prepare(
-        `SELECT id, date, name, merchant_name, amount_cents, pending, notes,
+        `SELECT id, user_id, date, name, merchant_name, amount_cents, pending, notes,
                 category_id, account_id, is_manual
          FROM transactions WHERE ${whereSql}
          ORDER BY date DESC, created_at DESC
@@ -102,10 +131,10 @@ export default async function TransactionsPage({
         // detector only needs distinct merchant×month tuples and a few
         // thousand rows is plenty even for a heavy spender.
         `SELECT name, merchant_name, date FROM transactions
-         WHERE user_id = ? AND date >= ? AND amount_cents > 0
+         WHERE ${recurringScope.whereClause} AND date >= ? AND amount_cents > 0
          ORDER BY date DESC LIMIT 1000`,
       )
-      .bind(userId, threeMonthsAgo)
+      .bind(...recurringScope.binds, threeMonthsAgo)
       .all<{ name: string; merchant_name: string | null; date: string }>(),
   ]);
 
@@ -217,6 +246,8 @@ export default async function TransactionsPage({
             accounts={decryptedAccounts}
             activeMonth={activeMonth}
             duplicateIds={new Set()}
+            currentUserId={userId}
+            memberNames={memberNames}
           />
           <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-10 text-center mt-4">
             <div className="w-12 h-12 rounded-2xl bg-stone-100 dark:bg-gray-800 flex items-center justify-center mx-auto mb-3 text-2xl">📋</div>
@@ -245,6 +276,8 @@ export default async function TransactionsPage({
             accounts={decryptedAccounts}
             activeMonth={activeMonth}
             duplicateIds={duplicateIds}
+            currentUserId={userId}
+            memberNames={memberNames}
           />
 
           {/* Pagination */}

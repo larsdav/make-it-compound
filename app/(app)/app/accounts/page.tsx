@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import AccountsManager from "./AccountsManager";
 
 export const metadata: Metadata = {
@@ -16,6 +17,7 @@ function fmt(cents: number) {
 
 interface AccountRow {
   id: string;
+  user_id: string;
   name: string;
   mask: string | null;
   type: string;
@@ -29,6 +31,7 @@ interface AccountRow {
 
 interface PlaidItemRow {
   id: string;
+  user_id: string;
   institution_name: string | null;
   status: string;
   last_synced_at: string | null;
@@ -39,6 +42,15 @@ export default async function AccountsPage() {
   if (!user) redirect("/auth/sign-in");
 
   const env = await getEnvAsync();
+  // Household-aware read scope: when the caller is a member, fetch the
+  // union of every household member's accounts so a member who hasn't
+  // connected their own bank still sees the household's accounts. The
+  // mutation paths (delete account, edit mask, etc.) live in
+  // AccountsManager and keep their own per-user gating so a member
+  // can't change the owner's records.
+  const scope = await getHouseholdReadScope(user.id, env);
+  const accountsScope    = householdScopeSql(scope, "user_id");
+  const plaidItemsScope  = householdScopeSql(scope, "user_id");
   const [{ results: accounts }, { results: plaidItems }] = await Promise.all([
     env.DB_CORE
       .prepare(
@@ -46,31 +58,50 @@ export default async function AccountsPage() {
         // removes a bank we keep the rows for historical transactions but
         // they shouldn't surface on the live accounts page (or net-worth
         // math). Manual accounts (plaid_item_id IS NULL) are always shown.
-        `SELECT id, name, mask, type, subtype, institution_name,
+        `SELECT id, user_id, name, mask, type, subtype, institution_name,
                 current_balance_cents, available_balance_cents, is_manual,
                 plaid_item_id
          FROM accounts
-         WHERE user_id = ?
+         WHERE ${accountsScope.whereClause}
            AND (
              plaid_item_id IS NULL
              OR plaid_item_id NOT IN (
                SELECT id FROM plaid_items
-               WHERE user_id = ? AND status = 'disconnected'
+               WHERE ${plaidItemsScope.whereClause} AND status = 'disconnected'
              )
            )
          ORDER BY institution_name, type, name`,
       )
-      .bind(user.id, user.id)
+      .bind(...accountsScope.binds, ...plaidItemsScope.binds)
       .all<AccountRow>(),
     env.DB_CORE
       .prepare(
-        `SELECT id, institution_name, status, last_synced_at
-         FROM plaid_items WHERE user_id = ? AND status != 'disconnected'
+        `SELECT id, user_id, institution_name, status, last_synced_at
+         FROM plaid_items WHERE ${plaidItemsScope.whereClause} AND status != 'disconnected'
          ORDER BY created_at DESC`,
       )
-      .bind(user.id)
+      .bind(...plaidItemsScope.binds)
       .all<PlaidItemRow>(),
   ]);
+
+  // Build a name lookup for the household so we can label shared rows
+  // with the owning user's display name. The current user is omitted
+  // (their own rows don't need a label). A missing entry falls back to
+  // "Family member" in the UI.
+  const memberNames: Record<string, string> = {};
+  if (scope.isShared) {
+    const otherIds = scope.userIds.filter((id) => id !== user.id);
+    if (otherIds.length > 0) {
+      const placeholders = otherIds.map(() => "?").join(",");
+      const { results: profiles } = await env.DB_CORE
+        .prepare(`SELECT id, full_name FROM profiles WHERE id IN (${placeholders})`)
+        .bind(...otherIds)
+        .all<{ id: string; full_name: string | null }>();
+      for (const p of profiles ?? []) {
+        if (p.full_name) memberNames[p.id] = p.full_name;
+      }
+    }
+  }
 
   const list = accounts.map((a) => ({
     ...a,
@@ -101,7 +132,12 @@ export default async function AccountsPage() {
         ))}
       </div>
 
-      <AccountsManager accounts={list} plaidItems={plaidItems ?? []} />
+      <AccountsManager
+        accounts={list}
+        plaidItems={plaidItems ?? []}
+        currentUserId={user.id}
+        memberNames={memberNames}
+      />
     </div>
   );
 }

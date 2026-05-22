@@ -21,6 +21,8 @@ import {
   getHouseholdMembers,
   getHouseholdUserIds,
   ensureHousehold,
+  getHouseholdReadScope,
+  householdScopeSql,
 } from "@/lib/household";
 
 const dbCore = env.DB_CORE as unknown as MockD1;
@@ -173,5 +175,93 @@ describe("ensureHousehold — owner's profile.household_id is set at create time
     dbCore._stmt.first.mockResolvedValueOnce({ id: "hh-existing" });
     const id1 = await ensureHousehold("owner-1", null, env as never);
     expect(id1).toBe("hh-existing");
+  });
+});
+
+// ── getHouseholdReadScope ────────────────────────────────────────────────────
+// The single source for "which user_ids should this read see?" — drives
+// the household-combined dashboard, transactions, accounts, etc. The
+// invariants below are load-bearing.
+
+describe("getHouseholdReadScope", () => {
+  it("returns just [userId] for a user not in any household", async () => {
+    dbCore._stmt.first.mockResolvedValueOnce({ household_id: null, owner_id: null });
+
+    const scope = await getHouseholdReadScope("solo-user", env as never);
+
+    expect(scope).toEqual({
+      userIds:  ["solo-user"],
+      isShared: false,
+      ownerId:  null,
+    });
+  });
+
+  it("returns all household members + isShared=true when the user IS in a household", async () => {
+    dbCore._stmt.first.mockResolvedValueOnce({
+      household_id: "hh-1",
+      owner_id:     "owner-1",
+    });
+    dbCore._stmt.all.mockResolvedValueOnce({
+      results: [{ id: "owner-1" }, { id: "member-1" }, { id: "member-2" }],
+      meta:    {},
+      success: true,
+    });
+
+    const scope = await getHouseholdReadScope("member-1", env as never);
+
+    expect(scope.isShared).toBe(true);
+    expect(scope.ownerId).toBe("owner-1");
+    expect(scope.userIds.sort()).toEqual(["member-1", "member-2", "owner-1"]);
+  });
+
+  it("defensively includes the caller even if the household member list omits them", async () => {
+    // Stale view — caller's profile.household_id is set but somehow
+    // not returned by the membership query. The scope MUST still
+    // include the caller so they don't lose access to their own data.
+    dbCore._stmt.first.mockResolvedValueOnce({
+      household_id: "hh-1",
+      owner_id:     "owner-1",
+    });
+    dbCore._stmt.all.mockResolvedValueOnce({
+      results: [{ id: "owner-1" }],  // <- caller missing
+      meta:    {},
+      success: true,
+    });
+
+    const scope = await getHouseholdReadScope("caller-id", env as never);
+    expect(scope.userIds).toContain("caller-id");
+    expect(scope.userIds).toContain("owner-1");
+  });
+});
+
+// ── householdScopeSql ────────────────────────────────────────────────────────
+// Builds the dynamic `WHERE col IN (?, ?, ?)` clause from a scope.
+// Lock in the contract so consumers can rely on the shape.
+
+describe("householdScopeSql", () => {
+  it("emits one placeholder per user id in the scope", () => {
+    const { whereClause, binds } = householdScopeSql(
+      { userIds: ["a", "b", "c"], isShared: true, ownerId: "a" },
+      "user_id",
+    );
+    expect(whereClause).toBe("user_id IN (?,?,?)");
+    expect(binds).toEqual(["a", "b", "c"]);
+  });
+
+  it("works for a single-user scope (degenerate case)", () => {
+    const { whereClause, binds } = householdScopeSql(
+      { userIds: ["solo"], isShared: false, ownerId: null },
+      "user_id",
+    );
+    expect(whereClause).toBe("user_id IN (?)");
+    expect(binds).toEqual(["solo"]);
+  });
+
+  it("respects the column name argument (so non-user_id schemas can use it too)", () => {
+    const { whereClause } = householdScopeSql(
+      { userIds: ["x"], isShared: false, ownerId: null },
+      "customer_id",
+    );
+    expect(whereClause).toBe("customer_id IN (?)");
   });
 });

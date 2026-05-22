@@ -28,6 +28,7 @@ interface Account {
 
 interface Transaction {
   id: string;
+  user_id: string;          // ownership for household-shared rows
   date: string;
   name: string;
   merchant_name: string | null;
@@ -48,6 +49,13 @@ interface Props {
   accounts: Account[];
   activeMonth: string;
   duplicateIds?: Set<string>;
+  /** Id of the user viewing this page. Mutation controls (delete,
+   *  inline-edit) only render on transactions owned by this id; the
+   *  server gates with the same check. */
+  currentUserId: string;
+  /** Display names for other household members. Missing entries fall
+   *  back to "Family member" in the row label. */
+  memberNames?: Record<string, string>;
 }
 
 function fmt(cents: number) {
@@ -65,7 +73,7 @@ function formatDateHeader(iso: string) {
 
 const today = new Date().toISOString().split("T")[0]!;
 
-export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds }: Props) {
+export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds, currentUserId, memberNames = {} }: Props) {
   const router = useRouter();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectMode, setSelectMode] = useState(false);
@@ -451,7 +459,22 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                       isRecurring={recurringMerchants.has((t.merchant_name ?? t.name).toLowerCase().trim())}
                       isManual={t.is_manual ?? false}
                       isDuplicate={duplicateIds?.has(t.id) ?? false}
-                      onDelete={t.is_manual ? handleDeleteTransaction : undefined}
+                      // onDelete only on rows the current user owns.
+                      // Server gates this too — household-shared rows
+                      // can't be mutated by anyone but their owner —
+                      // but hiding the button removes the misleading
+                      // toast a member would otherwise see clicking
+                      // delete on a sibling's transaction.
+                      onDelete={
+                        t.is_manual && t.user_id === currentUserId
+                          ? handleDeleteTransaction
+                          : undefined
+                      }
+                      ownerLabel={
+                        t.user_id !== currentUserId
+                          ? (memberNames[t.user_id] ?? "Family member")
+                          : undefined
+                      }
                     />
                   </div>
                 </div>

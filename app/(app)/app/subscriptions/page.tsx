@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 
 export const metadata: Metadata = { title: "Subscriptions", robots: { index: false, follow: false } };
 
@@ -29,14 +30,16 @@ export default async function SubscriptionsPage() {
     category_id: string | null;
   };
 
+  const scope = await getHouseholdReadScope(user.id, env);
+  const txnSc = householdScopeSql(scope, "user_id");
   const txnsRes = await env.DB_LEDGER
     .prepare(
       `SELECT id, date, amount_cents, merchant_name, name, category_id
        FROM transactions
-       WHERE user_id = ? AND date >= ? AND amount_cents > 0
+       WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0
        ORDER BY date DESC`,
     )
-    .bind(user.id, sixMonthsAgo)
+    .bind(...txnSc.binds, sixMonthsAgo)
     .all<RawTxn>();
   const txnRows = txnsRes.results ?? [];
 

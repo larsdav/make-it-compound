@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { getCategoriesForUser } from "@/lib/categories-cache";
+import { getCategoriesForScope } from "@/lib/categories-cache";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import BudgetMonthPicker from "./BudgetMonthPicker";
 import BudgetEditor from "./BudgetEditor";
 
@@ -41,29 +42,37 @@ export default async function BudgetPage({
   type RawBudget = { id: string; amount_cents: number; category_id: string; rollover: number };
   type SpendRow = { category_id: string | null; amount_cents: number };
 
+  // Household-aware: combined budgets + spend so the member sees the
+  // owner's budget tracking too. Edits remain per-user via the
+  // BudgetEditor server actions.
+  const scope    = await getHouseholdReadScope(user.id, env);
+  const bSc      = householdScopeSql(scope, "user_id");
+  const tSc      = householdScopeSql(scope, "user_id");
+  const pSc      = householdScopeSql(scope, "user_id");
+
   // Categories from KV cache. Budgets + spend stay in D1 (per-month data).
   const [rawBudgetsRes, spendRowsRes, allCategories, prevSpendRowsRes] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT id, amount_cents, category_id, rollover
-         FROM budgets WHERE user_id = ? AND month = ?`,
+         FROM budgets WHERE ${bSc.whereClause} AND month = ?`,
       )
-      .bind(user.id, monthStart)
+      .bind(...bSc.binds, monthStart)
       .all<RawBudget>(),
     env.DB_LEDGER
       .prepare(
         `SELECT category_id, amount_cents FROM transactions
-         WHERE user_id = ? AND date >= ? AND date <= ?`,
+         WHERE ${tSc.whereClause} AND date >= ? AND date <= ?`,
       )
-      .bind(user.id, monthStart, monthEnd)
+      .bind(...tSc.binds, monthStart, monthEnd)
       .all<SpendRow>(),
-    getCategoriesForUser(user.id, env),
+    getCategoriesForScope(scope.userIds, env),
     env.DB_LEDGER
       .prepare(
         `SELECT category_id, amount_cents FROM transactions
-         WHERE user_id = ? AND date >= ? AND date <= ? AND amount_cents > 0`,
+         WHERE ${pSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0`,
       )
-      .bind(user.id, prevMonthStart, prevMonthEnd)
+      .bind(...pSc.binds, prevMonthStart, prevMonthEnd)
       .all<SpendRow>(),
   ]);
 

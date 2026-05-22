@@ -4,6 +4,7 @@ import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getRecurringBillsForUser } from "@/lib/recurring";
 import { narrateForecastWeek } from "@/lib/ai/forecast-narrative";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 
 export const metadata: Metadata = {
   title: "Cash-Flow Forecast",
@@ -32,21 +33,27 @@ export default async function ForecastPage() {
   if (!user) redirect("/auth/sign-in");
 
   const env = await getEnvAsync();
+  const scope = await getHouseholdReadScope(user.id, env);
+  const acctSc = householdScopeSql(scope, "user_id");
+  const piSc   = householdScopeSql(scope, "user_id");
 
-  // Parallel: liquid balance + recurring bills are independent of each other.
+  // Parallel: liquid balance + recurring bills are independent of each
+  // other. Recurring-bills stays per-user (it's a behavioural signal
+  // about the caller's own spending pattern); liquid balance aggregates
+  // across the whole household for the projection.
   const [balancesRes, bills] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT SUM(current_balance_cents) AS total
          FROM accounts
-         WHERE user_id = ?
+         WHERE ${acctSc.whereClause}
            AND subtype IN ('checking','savings','money market','cd')
            AND (plaid_item_id IS NULL
                 OR plaid_item_id NOT IN (
-                  SELECT id FROM plaid_items WHERE user_id = ? AND status = 'disconnected'
+                  SELECT id FROM plaid_items WHERE ${piSc.whereClause} AND status = 'disconnected'
                 ))`,
       )
-      .bind(user.id, user.id)
+      .bind(...acctSc.binds, ...piSc.binds)
       .first<{ total: number | null }>(),
     getRecurringBillsForUser(user.id, env),
   ]);

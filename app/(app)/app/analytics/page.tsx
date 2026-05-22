@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { getCategoriesForUser } from "@/lib/categories-cache";
+import { getCategoriesForScope } from "@/lib/categories-cache";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import SpendingCharts from "./SpendingChartsLazy";
 import MonthlyReportButton from "./MonthlyReportButton";
 
@@ -57,6 +58,14 @@ export default async function AnalyticsPage() {
   type TrendRaw = { date: string; amount_cents: number; category_id: string | null };
   type RawCategory = { id: string; name: string; icon: string; color: string; is_income: number };
 
+  const scope = await getHouseholdReadScope(userId, env);
+  const sc1 = householdScopeSql(scope, "user_id");
+  const sc2 = householdScopeSql(scope, "user_id");
+  const sc3 = householdScopeSql(scope, "user_id");
+  const sc4 = householdScopeSql(scope, "user_id");
+  const sc5 = householdScopeSql(scope, "user_id");
+  const sc5b = householdScopeSql(scope, "user_id");
+
   const [cashFlowAgg, yoyCashFlowAgg, catSpendRes, trendRes, accountsRes, cachedCategories] = await Promise.all([
     env.DB_LEDGER
       .prepare(
@@ -64,10 +73,10 @@ export default async function AnalyticsPage() {
                 COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
                 COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END), 0) AS expense
          FROM transactions
-         WHERE user_id = ? AND date >= ? AND date <= ?
+         WHERE ${sc1.whereClause} AND date >= ? AND date <= ?
          GROUP BY substr(date,1,7)`,
       )
-      .bind(userId, sixMonthsAgo, months[months.length - 1]!.end)
+      .bind(...sc1.binds, sixMonthsAgo, months[months.length - 1]!.end)
       .all<CashFlowRow>(),
     env.DB_LEDGER
       .prepare(
@@ -75,40 +84,40 @@ export default async function AnalyticsPage() {
                 COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
                 COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END), 0) AS expense
          FROM transactions
-         WHERE user_id = ? AND date >= ? AND date <= ?
+         WHERE ${sc2.whereClause} AND date >= ? AND date <= ?
          GROUP BY substr(date,1,7)`,
       )
-      .bind(userId, yoySixMonthsAgo, yoySixMonthsEnd)
+      .bind(...sc2.binds, yoySixMonthsAgo, yoySixMonthsEnd)
       .all<CashFlowRow>(),
     env.DB_LEDGER
       .prepare(
         `SELECT amount_cents, category_id FROM transactions
-         WHERE user_id = ? AND date >= ? AND date <= ? AND amount_cents > 0`,
+         WHERE ${sc3.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0`,
       )
-      .bind(userId, currentMonthStart, currentMonthEnd)
+      .bind(...sc3.binds, currentMonthStart, currentMonthEnd)
       .all<CatSpendRaw>(),
     env.DB_LEDGER
       .prepare(
         `SELECT date, amount_cents, category_id FROM transactions
-         WHERE user_id = ? AND date >= ? AND amount_cents > 0
+         WHERE ${sc4.whereClause} AND date >= ? AND amount_cents > 0
          LIMIT 2000`,
       )
-      .bind(userId, sixMonthsAgo)
+      .bind(...sc4.binds, sixMonthsAgo)
       .all<TrendRaw>(),
     env.DB_CORE
       .prepare(
         // Exclude accounts whose Plaid Item is disconnected so trend
         // lines don't carry a removed bank's last-known balance forward.
         `SELECT type, current_balance_cents FROM accounts
-         WHERE user_id = ?
+         WHERE ${sc5.whereClause}
            AND (plaid_item_id IS NULL
                 OR plaid_item_id NOT IN (
-                  SELECT id FROM plaid_items WHERE user_id = ? AND status = 'disconnected'
+                  SELECT id FROM plaid_items WHERE ${sc5b.whereClause} AND status = 'disconnected'
                 ))`,
       )
-      .bind(userId, userId)
+      .bind(...sc5.binds, ...sc5b.binds)
       .all<{ type: string; current_balance_cents: number }>(),
-    getCategoriesForUser(userId, env),
+    getCategoriesForScope(scope.userIds, env),
   ]);
 
   const cashFlowRows = cashFlowAgg.results ?? [];

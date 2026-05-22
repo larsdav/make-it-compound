@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { ensureSystemCategories } from "@/lib/categories/system";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 
 export const metadata: Metadata = {
   title: "Interest paid",
@@ -38,31 +39,37 @@ export default async function InterestPage() {
   const lastYearStart = `${lastYear}-01-01`;
   const lastYearEnd   = `${lastYear}-12-31`;
 
+  const scope = await getHouseholdReadScope(user.id, env);
+  const sc1 = householdScopeSql(scope, "user_id");
+  const sc2 = householdScopeSql(scope, "user_id");
+  const sc3 = householdScopeSql(scope, "user_id");
+  const sc4 = householdScopeSql(scope, "user_id");
+
   const [ytdRow, lastYearRow, monthlyRes, txnsRes] = await Promise.all([
     env.DB_LEDGER.prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS total
        FROM transactions
-       WHERE user_id = ? AND category_id = ? AND date >= ? AND date <= ?`,
-    ).bind(user.id, interestId, yearStart, yearEnd).first<{ total: number }>(),
+       WHERE ${sc1.whereClause} AND category_id = ? AND date >= ? AND date <= ?`,
+    ).bind(...sc1.binds, interestId, yearStart, yearEnd).first<{ total: number }>(),
     env.DB_LEDGER.prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS total
        FROM transactions
-       WHERE user_id = ? AND category_id = ? AND date >= ? AND date <= ?`,
-    ).bind(user.id, interestId, lastYearStart, lastYearEnd).first<{ total: number }>(),
+       WHERE ${sc2.whereClause} AND category_id = ? AND date >= ? AND date <= ?`,
+    ).bind(...sc2.binds, interestId, lastYearStart, lastYearEnd).first<{ total: number }>(),
     env.DB_LEDGER.prepare(
       `SELECT substr(date, 1, 7) AS ym, SUM(amount_cents) AS total
        FROM transactions
-       WHERE user_id = ? AND category_id = ? AND date >= ?
+       WHERE ${sc3.whereClause} AND category_id = ? AND date >= ?
        GROUP BY ym ORDER BY ym ASC`,
-    ).bind(user.id, interestId, trailingStart).all<{ ym: string; total: number }>(),
+    ).bind(...sc3.binds, interestId, trailingStart).all<{ ym: string; total: number }>(),
     // account_id lives in DB_LEDGER but the account name/institution is in DB_CORE —
     // D1 can't JOIN across databases, so fetch raw tx rows first, then enrich below.
     env.DB_LEDGER.prepare(
       `SELECT date, merchant_name, name, amount_cents, account_id
        FROM transactions
-       WHERE user_id = ? AND category_id = ?
+       WHERE ${sc4.whereClause} AND category_id = ?
        ORDER BY date DESC LIMIT 50`,
-    ).bind(user.id, interestId).all<{
+    ).bind(...sc4.binds, interestId).all<{
       date: string; merchant_name: string | null; name: string;
       amount_cents: number; account_id: string | null;
     }>(),
@@ -78,9 +85,10 @@ export default async function InterestPage() {
   const accountMap: Map<string, { name: string; institution_name: string | null }> = new Map();
   if (accountIds.length > 0) {
     const placeholders = accountIds.map(() => "?").join(", ");
+    const acctSc = householdScopeSql(scope, "user_id");
     const { results: acctRows } = await env.DB_CORE
-      .prepare(`SELECT id, name, institution_name FROM accounts WHERE id IN (${placeholders}) AND user_id = ?`)
-      .bind(...accountIds, user.id)
+      .prepare(`SELECT id, name, institution_name FROM accounts WHERE id IN (${placeholders}) AND ${acctSc.whereClause}`)
+      .bind(...accountIds, ...acctSc.binds)
       .all<{ id: string; name: string; institution_name: string | null }>();
     for (const a of acctRows ?? []) accountMap.set(a.id, { name: a.name, institution_name: a.institution_name });
   }

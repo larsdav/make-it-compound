@@ -37,6 +37,11 @@ interface Props {
   isManual?: boolean;
   isDuplicate?: boolean;
   onDelete?: (id: string) => void;
+  /** When present, this row belongs to another household member —
+   *  show a "shared from X" badge AND disable inline edits. The
+   *  caller (TransactionList) already gates onDelete; this prop
+   *  also gates the category dropdown and notes input. */
+  ownerLabel?: string;
 }
 
 function fmt(cents: number) {
@@ -51,7 +56,9 @@ function makeSplitRows(amountCents: number): SplitInput[] {
   ];
 }
 
-export default function TransactionRow({ transaction: t, allCategories, isRecurring, isManual, isDuplicate, onDelete }: Props) {
+export default function TransactionRow({ transaction: t, allCategories, isRecurring, isManual, isDuplicate, onDelete, ownerLabel }: Props) {
+  // Read-only mode for rows shared from another household member.
+  const readOnly = ownerLabel != null;
   const router = useRouter();
   const [expanded, setExpanded] = useState(false);
   const [categoryId, setCategoryId] = useState(t.category_id ?? "");
@@ -166,6 +173,14 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             {t.pending && <span className="text-xs text-amber-600 font-medium">Pending</span>}
             {isRecurring && <span className="text-xs text-blue-500 font-medium">↻ Recurring</span>}
             {isManual && <span className="text-xs text-slate-400 dark:text-slate-500 font-medium">Manual</span>}
+            {ownerLabel && (
+              <span
+                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300"
+                title="Shared from another household member — read-only for you"
+              >
+                {ownerLabel}
+              </span>
+            )}
             {isDuplicate && <span className="text-xs text-orange-500 font-semibold bg-orange-50 dark:bg-orange-950/30 px-1.5 py-0.5 rounded-md">⚠ Possible duplicate</span>}
             {t.notes && <span className="text-xs text-slate-400 dark:text-slate-500 italic truncate max-w-32">{t.notes}</span>}
           </div>
@@ -197,7 +212,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 id={`txn-${t.id}-category`}
                 value={categoryId}
                 onChange={e => handleCategoryChange(e.target.value)}
-                disabled={saving}
+                disabled={saving || readOnly}
                 className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
               >
                 <option value="">Uncategorized</option>
@@ -220,8 +235,8 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 onChange={e => setNotes(e.target.value)}
                 onBlur={handleNotesSave}
                 onKeyDown={e => { if (e.key === "Enter") { e.currentTarget.blur(); } }}
-                disabled={saving}
-                placeholder="Add a note…"
+                disabled={saving || readOnly}
+                placeholder={readOnly ? "Read-only — owned by another household member" : "Add a note…"}
                 className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
               />
             </div>

@@ -298,6 +298,72 @@ export async function removeHouseholdMember(
     .run();
 }
 
+/**
+ * The set of user ids a household-aware READ query should fetch from.
+ *
+ *   - `userIds`  : all members' profile ids, including the caller. The
+ *                  caller is always included even if they have no
+ *                  household (returns just `[userId]`).
+ *   - `isShared` : true when the caller is in a household with >1 member.
+ *   - `ownerId`  : the household owner's id, or null when not in a
+ *                  household. Useful for labelling "Larsen Family" type
+ *                  scopes in the UI.
+ *
+ * Use for READ queries that should show combined household data
+ * (dashboard balances, transaction feed, accounts list, categories the
+ * member can match transactions against). MUTATIONS must continue to
+ * key off the caller's own id — members must not be able to edit the
+ * owner's records, and the audit log must blame the actual actor.
+ */
+export interface HouseholdReadScope {
+  userIds:  string[];
+  isShared: boolean;
+  ownerId:  string | null;
+}
+
+export async function getHouseholdReadScope(
+  userId: string,
+  env:    CompoundEnv,
+): Promise<HouseholdReadScope> {
+  const profile = await env.DB_CORE
+    .prepare(
+      `SELECT p.household_id, h.owner_id
+         FROM profiles p
+         LEFT JOIN households h ON h.id = p.household_id
+        WHERE p.id = ?
+        LIMIT 1`,
+    )
+    .bind(userId)
+    .first<{ household_id: string | null; owner_id: string | null }>();
+
+  if (!profile?.household_id) {
+    return { userIds: [userId], isShared: false, ownerId: null };
+  }
+
+  const members = await env.DB_CORE
+    .prepare("SELECT id FROM profiles WHERE household_id = ?")
+    .bind(profile.household_id)
+    .all<{ id: string }>();
+  const ids = (members.results ?? []).map((r) => r.id);
+  // Defensive — always include the caller even if a stale view leaves
+  // them out of the membership list. Avoids a "you can't see your own
+  // data" failure mode if anything else is wrong.
+  if (!ids.includes(userId)) ids.push(userId);
+  return { userIds: ids, isShared: ids.length > 1, ownerId: profile.owner_id };
+}
+
+/** Build a `WHERE … IN (?, ?, ?)` clause + bind list from a scope. */
+export function householdScopeSql(
+  scope:  HouseholdReadScope,
+  column: string,
+): { whereClause: string; binds: string[] } {
+  const placeholders = scope.userIds.map(() => "?").join(",");
+  return {
+    whereClause: `${column} IN (${placeholders})`,
+    binds:       scope.userIds,
+  };
+}
+
 /** All members of the user's household including themselves (for combined queries). */
 export async function getHouseholdUserIds(
   userId: string,

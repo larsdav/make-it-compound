@@ -82,3 +82,20 @@ export async function invalidateCategoriesForUser(
 ): Promise<void> {
   await env.KV_CACHE.delete(key(userId));
 }
+
+/**
+ * Household-aware variant: returns the merged categories list across
+ * every user id in the given scope. Each member keeps their own
+ * category list — the combined household view just unions them so a
+ * member's dashboard can render the owner's category icons against
+ * the owner's transactions. Reuses per-user KV caches.
+ */
+export async function getCategoriesForScope(
+  userIds: string[],
+  env:     CompoundEnv,
+): Promise<CategoryLite[]> {
+  const lists = await Promise.all(
+    userIds.map((uid) => getCategoriesForUser(uid, env)),
+  );
+  return lists.flat();
+}

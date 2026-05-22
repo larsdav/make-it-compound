@@ -4,6 +4,7 @@ import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import TaxCategoryEditor from "./TaxCategoryEditor";
 import { suggestTaxLines } from "@/lib/ai/tax-suggest";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 
 export const metadata: Metadata = {
   title: "Tax Summary",
@@ -42,23 +43,27 @@ export default async function TaxesPage() {
     tax_line: string | null;
   };
 
+  const scope  = await getHouseholdReadScope(user.id, env);
+  const catSc  = householdScopeSql(scope, "user_id");
+  const txnSc  = householdScopeSql(scope, "user_id");
+
   const [categoriesRes, spendRes] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT id, name, icon, color, tax_line
-         FROM categories WHERE user_id = ? AND is_archived = 0
+         FROM categories WHERE ${catSc.whereClause} AND is_archived = 0
          ORDER BY name`,
       )
-      .bind(user.id)
+      .bind(...catSc.binds)
       .all<CatRow>(),
     env.DB_LEDGER
       .prepare(
         `SELECT category_id, SUM(amount_cents) AS total
          FROM transactions
-         WHERE user_id = ? AND date >= ? AND date <= ? AND amount_cents > 0
+         WHERE ${txnSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0
          GROUP BY category_id`,
       )
-      .bind(user.id, yearStart, yearEnd)
+      .bind(...txnSc.binds, yearStart, yearEnd)
       .all<{ category_id: string | null; total: number }>(),
   ]);
 

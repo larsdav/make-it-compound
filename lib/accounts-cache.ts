@@ -52,3 +52,21 @@ export async function invalidateAccountsForUser(
 ): Promise<void> {
   await env.KV_CACHE.delete(key(userId));
 }
+
+/**
+ * Household-aware variant: returns the merged accounts list across every
+ * user id in the given scope. Reuses the per-user KV cache so a
+ * single-user scope is a single cache read, and a multi-user household
+ * is parallel reads + a concat. No new cache entry is created — the
+ * underlying per-user caches stay the source of truth and existing
+ * invalidation paths still work.
+ */
+export async function getAccountsLiteForScope(
+  userIds: string[],
+  env:     CompoundEnv,
+): Promise<AccountLite[]> {
+  const lists = await Promise.all(
+    userIds.map((uid) => getAccountsLiteForUser(uid, env)),
+  );
+  return lists.flat();
+}
