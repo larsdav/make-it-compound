@@ -1,0 +1,185 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { coverFromCategory } from "@/app/(app)/actions";
+
+interface BudgetRow {
+  id:           string;
+  category_id:  string;
+  amount_cents: number;
+  categories:   { id: string; name: string; icon: string | null; color: string | null; is_income: boolean } | null;
+}
+
+interface Props {
+  open:           boolean;
+  onClose:        () => void;
+  toRow:          BudgetRow;
+  /** Same-month budgets for every OTHER expense category — the source
+   *  candidates the user can pull from. Filtered by the caller. */
+  fromCandidates: BudgetRow[];
+  /** Amount the user is short by (default suggested amount). */
+  defaultShortCents: number;
+  month:          string; // YYYY-MM-01
+}
+
+function fmt(cents: number) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+}
+
+export default function CoverFromCategoryModal({
+  open, onClose, toRow, fromCandidates, defaultShortCents, month,
+}: Props) {
+  const router = useRouter();
+  const [fromId, setFromId]   = useState<string>(fromCandidates[0]?.category_id ?? "");
+  const [amount, setAmount]   = useState<string>(((defaultShortCents > 0 ? defaultShortCents : 0) / 100).toFixed(2));
+  const [saving, setSaving]   = useState(false);
+  const [note, setNote]       = useState("");
+
+  if (!open) return null;
+
+  const fromRow = fromCandidates.find((r) => r.category_id === fromId);
+  const amountCents = Math.round(parseFloat(amount || "0") * 100);
+  const overshoot = fromRow ? amountCents > fromRow.amount_cents : false;
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!fromRow) return;
+    if (amountCents <= 0) {
+      toast.error("Enter an amount greater than $0.");
+      return;
+    }
+    if (overshoot) {
+      toast.error("Source category doesn't have that much budgeted.");
+      return;
+    }
+    setSaving(true);
+    const res = await coverFromCategory({
+      month,
+      from_category_id: fromRow.category_id,
+      to_category_id:   toRow.category_id,
+      amount_cents:     amountCents,
+      note:             note.trim() || undefined,
+    });
+    setSaving(false);
+    if (res?.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success(`Moved ${fmt(amountCents)} → ${toRow.categories?.name ?? "category"}`);
+    onClose();
+    router.refresh();
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cover-modal-title"
+    >
+      <div
+        className="bg-white dark:bg-gray-900 w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl shadow-xl p-6"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between mb-4">
+          <div>
+            <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Cover from</p>
+            <h2 id="cover-modal-title" className="text-lg font-bold text-brand-black dark:text-white">
+              {toRow.categories?.icon} {toRow.categories?.name ?? "Category"}
+            </h2>
+          </div>
+          <button
+            onClick={onClose}
+            aria-label="Close"
+            className="p-1 text-slate-400 hover:text-brand-black dark:hover:text-white"
+          >
+            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        {fromCandidates.length === 0 ? (
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            No other budgeted categories this month to move money from. Try
+            adding more categories to your budget first.
+          </p>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label htmlFor="cover-from-cat" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                Take from
+              </label>
+              <select
+                id="cover-from-cat"
+                value={fromId}
+                onChange={(e) => setFromId(e.target.value)}
+                className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+              >
+                {fromCandidates.map((c) => (
+                  <option key={c.category_id} value={c.category_id}>
+                    {c.categories?.icon} {c.categories?.name} — {fmt(c.amount_cents)} budgeted
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="cover-amount" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                Amount
+              </label>
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">$</span>
+                <input
+                  id="cover-amount"
+                  type="number" min="0.01" step="0.01"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  className={`w-full pl-7 pr-3 py-2 border rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green ${overshoot ? "border-rose-400" : "border-stone-200 dark:border-gray-600"}`}
+                />
+              </div>
+              {overshoot && fromRow && (
+                <p className="mt-1 text-xs text-rose-500">Source only has {fmt(fromRow.amount_cents)} budgeted.</p>
+              )}
+            </div>
+
+            <div>
+              <label htmlFor="cover-note" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+                Note (optional)
+              </label>
+              <input
+                id="cover-note"
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                maxLength={200}
+                placeholder="e.g. unexpected vet bill"
+                className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+              />
+            </div>
+
+            <div className="flex gap-2 pt-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex-1 px-4 py-2.5 border border-stone-200 dark:border-gray-600 rounded-xl text-sm font-medium text-brand-black dark:text-white hover:bg-stone-50 dark:hover:bg-gray-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving || overshoot || amountCents <= 0}
+                className="flex-1 px-4 py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 disabled:opacity-50"
+              >
+                {saving ? "Moving…" : `Move ${fmt(amountCents || 0)}`}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}

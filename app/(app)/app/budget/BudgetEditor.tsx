@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { upsertBudgets, deleteBudget, copyLastMonthBudget, toggleBudgetRollover } from "@/app/(app)/actions";
 import Tooltip, { InfoIcon } from "@/components/portal/Tooltip";
 import { validateAmount } from "@/lib/validation";
+import CoverFromCategoryModal from "./CoverFromCategoryModal";
 
 type BudgetRow = {
   id: string;
@@ -67,6 +68,9 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
   const [error, setError] = useState("");
   const [addCatId, setAddCatId] = useState("");
   const [addAmount, setAddAmount] = useState("");
+  // Cover-from-category modal state — open when the user taps "Cover" on
+  // an overspent row. Holds the destination row + suggested shortage.
+  const [coverTarget, setCoverTarget] = useState<{ row: BudgetRow; shortCents: number } | null>(null);
 
   const budgetedCatIds = new Set(budgets.map(b => b.category_id));
   const incomeBudgetedCatIds = new Set(incomeBudgets.map(b => b.category_id));
@@ -417,9 +421,14 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
               {group.rows.map((b) => {
                 const cat   = b.categories!;
                 const spent = spendByCat[b.category_id] ?? 0;
-                const budgetAmt = editMode
+                // Carryover from last month is treated as part of the
+                // budget envelope this month — increases the headroom
+                // before "over" triggers. In edit mode we DON'T factor
+                // it in so the user sees the raw value they're editing.
+                const baseBudget = editMode
                   ? Math.round(parseFloat(amounts[b.category_id] || "0") * 100)
                   : b.amount_cents;
+                const budgetAmt = editMode ? baseBudget : baseBudget + (b.rollover_cents ?? 0);
                 const left      = budgetAmt - spent;
                 const over      = spent > budgetAmt;
                 const pct       = budgetAmt > 0 ? Math.min((spent / budgetAmt) * 100, 100) : 0;
@@ -427,12 +436,19 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                 const delta     = prevSpent !== undefined ? spent - prevSpent : null;
                 return (
                   <div key={b.id} className="px-6 py-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="flex items-center gap-2.5">
-                        <span className="text-lg w-6 text-center">{cat.icon}</span>
-                        <span className="text-sm font-medium text-brand-black dark:text-white">{cat.name}</span>
+                    <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
+                      <div className="flex items-center gap-2 flex-wrap min-w-0">
+                        <span className="text-lg w-6 text-center shrink-0">{cat.icon}</span>
+                        <span className="text-sm font-medium text-brand-black dark:text-white truncate">{cat.name}</span>
                         {!editMode && b.rollover && (
-                          <span className="text-xs font-medium text-brand-green bg-brand-green/10 px-1.5 py-0.5 rounded-md">↻</span>
+                          <span
+                            className="text-xs font-medium text-brand-green bg-brand-green/10 px-1.5 py-0.5 rounded-md"
+                            title={(b.rollover_cents ?? 0) > 0
+                              ? `+${fmt(b.rollover_cents ?? 0)} carried from last month`
+                              : "Unspent budget rolls forward each month"}
+                          >
+                            ↻{(b.rollover_cents ?? 0) > 0 ? ` +${fmt(b.rollover_cents ?? 0)}` : ""}
+                          </span>
                         )}
                       </div>
                       <div className="flex items-center gap-2">
@@ -483,9 +499,20 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                           <div className={`h-1.5 rounded-full transition-all ${over ? "bg-rose-500" : "bg-brand-green"}`} style={{ width: `${pct}%` }} />
                         </div>
                         <div className="flex items-center justify-between mt-1.5">
-                          <p className={`text-xs ${over ? "text-rose-500 font-medium" : "text-slate-400 dark:text-slate-500"}`}>
-                            {over ? `${fmt(Math.abs(left))} over` : `${fmt(left)} left`}
-                          </p>
+                          <div className="flex items-center gap-2">
+                            <p className={`text-xs ${over ? "text-rose-500 font-medium" : "text-slate-400 dark:text-slate-500"}`}>
+                              {over ? `${fmt(Math.abs(left))} over` : `${fmt(left)} left`}
+                            </p>
+                            {over && (
+                              <button
+                                type="button"
+                                onClick={() => setCoverTarget({ row: b, shortCents: Math.abs(left) })}
+                                className="text-xs font-semibold text-brand-green hover:text-emerald-800 underline-offset-2 hover:underline transition-colors"
+                              >
+                                Cover →
+                              </button>
+                            )}
+                          </div>
                           {delta !== null && (
                             <p className={`text-xs ${delta === 0 ? "text-slate-400 dark:text-slate-500" : delta > 0 ? "text-rose-400" : "text-emerald-500"}`}>
                               {delta === 0
@@ -504,6 +531,22 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
         );
       })}
 
+      {coverTarget && (
+        <CoverFromCategoryModal
+          open
+          onClose={() => setCoverTarget(null)}
+          toRow={coverTarget.row}
+          // Candidates: every other expense budget row this month with > 0
+          // budgeted. Exclude the destination itself + income rows.
+          fromCandidates={budgets.filter(
+            (b) => b.category_id !== coverTarget.row.category_id
+              && b.amount_cents > 0
+              && !b.categories?.is_income,
+          )}
+          defaultShortCents={coverTarget.shortCents}
+          month={monthStart}
+        />
+      )}
     </div>
   );
 }

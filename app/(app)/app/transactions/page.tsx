@@ -74,6 +74,7 @@ export default async function TransactionsPage({
     account_id: string;
     is_manual: number;
     ai_confidence: "high" | "medium" | "low" | null;
+    merchant_logo_url: string | null;
   };
 
   // Build the dynamic transaction query for compound-ledger. Reads
@@ -136,7 +137,7 @@ export default async function TransactionsPage({
     env.DB_LEDGER
       .prepare(
         `SELECT id, user_id, date, name, merchant_name, amount_cents, pending, notes,
-                category_id, account_id, is_manual, ai_confidence
+                category_id, account_id, is_manual, ai_confidence, merchant_logo_url
          FROM transactions WHERE ${whereSql}
          ORDER BY date DESC, id DESC
          LIMIT ?`,

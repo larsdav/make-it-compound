@@ -192,6 +192,115 @@ export async function copyLastMonthBudget(currentMonthStart: string) {
   })));
 }
 
+/**
+ * "Cover from another category" — pull budget dollars from one category to
+ * another within the same month. Atomic: both budget rows update together,
+ * and a `budget_reallocations` audit row is written for history.
+ *
+ * Requires both categories to have a budget row in the given month. The
+ * source must have enough remaining (amount_cents - 0); we don't try to
+ * validate "remaining" against actual spend because that's the user's
+ * judgement call — they may want to move money even from a category that
+ * looks spent.
+ *
+ * Household-scoped: a member can cover an overspent household category
+ * from another household category. Member writes attribute to themselves
+ * via `user_id` for the audit row.
+ */
+const coverInputSchema = z.object({
+  month:               z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  from_category_id:    z.string().uuid(),
+  to_category_id:      z.string().uuid(),
+  amount_cents:        z.number().int().min(1).max(100_000_00),
+  note:                z.string().max(200).optional(),
+});
+
+export async function coverFromCategory(input: {
+  month: string;
+  from_category_id: string;
+  to_category_id: string;
+  amount_cents: number;
+  note?: string;
+}) {
+  if (!coverInputSchema.safeParse(input).success) return { error: "Invalid input" };
+  if (input.from_category_id === input.to_category_id) {
+    return { error: "Source and destination must differ." };
+  }
+  const { user } = await getUser();
+  const { core, env } = await getDbs();
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
+
+  // Look up both rows in scope. Either may be missing for "this month"
+  // if the user hasn't budgeted that category yet.
+  const [fromRow, toRow] = await Promise.all([
+    core
+      .prepare(`SELECT id, amount_cents FROM budgets
+                WHERE ${scope.sql} AND category_id = ? AND month = ?
+                LIMIT 1`)
+      .bind(...scope.binds, input.from_category_id, input.month)
+      .first<{ id: string; amount_cents: number }>(),
+    core
+      .prepare(`SELECT id, amount_cents FROM budgets
+                WHERE ${scope.sql} AND category_id = ? AND month = ?
+                LIMIT 1`)
+      .bind(...scope.binds, input.to_category_id, input.month)
+      .first<{ id: string; amount_cents: number }>(),
+  ]);
+
+  if (!fromRow) return { error: "Source category has no budget this month." };
+  if (!toRow)   return { error: "Destination category has no budget this month." };
+  if (fromRow.amount_cents < input.amount_cents) {
+    return { error: "Source category doesn't have enough budgeted." };
+  }
+
+  try {
+    // Atomic two-row update + audit row in a single batch.
+    await core.batch([
+      core
+        .prepare(`UPDATE budgets SET amount_cents = amount_cents - ?,
+                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                  WHERE id = ?`)
+        .bind(input.amount_cents, fromRow.id),
+      core
+        .prepare(`UPDATE budgets SET amount_cents = amount_cents + ?,
+                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                  WHERE id = ?`)
+        .bind(input.amount_cents, toRow.id),
+      core
+        .prepare(
+          `INSERT INTO budget_reallocations
+             (id, user_id, household_id, month, from_category_id, to_category_id, amount_cents, note)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          crypto.randomUUID(), user.id, householdId, input.month,
+          input.from_category_id, input.to_category_id, input.amount_cents,
+          input.note ?? null,
+        ),
+    ]);
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
+
+  void auditAction({
+    userId:       user.id,
+    action:       "budget.cover",
+    resourceType: "budget",
+    success:      true,
+    metadata:     {
+      month:             input.month,
+      from_category_id:  input.from_category_id,
+      to_category_id:    input.to_category_id,
+      amount_cents:      input.amount_cents,
+    },
+  });
+
+  revalidatePath("/app/budget");
+  revalidatePath("/app");
+  return {};
+}
+
 export async function deleteBudget(id: string) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   const { user } = await getUser();

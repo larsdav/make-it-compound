@@ -58,6 +58,7 @@ export type AuditAction =
   | "transaction.delete"
   | "transaction.bulk_update"
   | "budget.upsert"
+  | "budget.cover"
   | "goal.create"
   | "goal.update"
   | "goal.delete"

@@ -263,6 +263,28 @@ CREATE TABLE IF NOT EXISTS goals (
 );
 CREATE INDEX IF NOT EXISTS idx_goals_user_status ON goals(user_id, status);
 
+-- ── budget_reallocations ────────────────────────────────────────────────────
+-- Audit log of inter-category fund moves ("cover from another category").
+-- See migration 0014. The actual budgets table reflects the post-move
+-- amounts; this table records the move itself for history + auditability.
+CREATE TABLE IF NOT EXISTS budget_reallocations (
+  id                TEXT PRIMARY KEY,
+  user_id           TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  household_id      TEXT,
+  month             TEXT NOT NULL,
+  from_category_id  TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+  to_category_id    TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+  amount_cents      INTEGER NOT NULL CHECK (amount_cents > 0),
+  note              TEXT,
+  created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_budget_reallocations_scope_month
+  ON budget_reallocations(COALESCE(household_id, user_id), month);
+CREATE INDEX IF NOT EXISTS idx_budget_reallocations_to_category
+  ON budget_reallocations(to_category_id, month);
+CREATE INDEX IF NOT EXISTS idx_budget_reallocations_from_category
+  ON budget_reallocations(from_category_id, month);
+
 -- ── debts ───────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS debts (
   id                     TEXT PRIMARY KEY,

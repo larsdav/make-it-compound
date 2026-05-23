@@ -23,6 +23,7 @@ import { decryptPlaidAccessToken } from "@/lib/encryption";
 import { categorizePlaidTransactions } from "@/lib/ai/categorize";
 import { getHouseholdKey } from "@/lib/household";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
+import { resolveMerchantLogoUrl } from "@/lib/merchants/logo";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import { detectSystemCategory, buildAccountTypeLookup } from "@/lib/categories/detect";
 import { upsertTransactionEmbedding, deleteTransactionEmbeddings } from "@/lib/ai/embeddings";
@@ -40,6 +41,9 @@ interface PlaidTx {
   category_id?: string | null;
   /** Plaid's own classification — passed to Workers AI as a hint. */
   personal_finance_category?: { primary?: string | null; detailed?: string | null } | null;
+  /** Plaid's merchant logo URL when available. We persist it so the UI
+   *  doesn't need a per-render network call. */
+  logo_url?: string | null;
 }
 
 interface PlaidItemRow {
@@ -350,13 +354,14 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
       const systemCategoryId = systemHits.get(t.transaction_id) ?? null;
       const categoryId = systemCategoryId
         ?? (cat?.category ? (categoryIdByName.get(cat.category) ?? null) : null);
+      const logoUrl = resolveMerchantLogoUrl(t.logo_url, t.merchant_name ?? t.name);
       return env.DB_LEDGER
         .prepare(
           `INSERT INTO transactions
              (id, user_id, account_id, amount_cents, date, name, merchant_name,
               merchant_name_normalized, category, category_id, ai_confidence,
-              pending, plaid_transaction_id, is_manual)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+              merchant_logo_url, pending, plaid_transaction_id, is_manual)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
            ON CONFLICT(plaid_transaction_id) DO UPDATE SET
              account_id               = excluded.account_id,
              amount_cents             = excluded.amount_cents,
@@ -367,6 +372,7 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
              category                 = excluded.category,
              category_id              = COALESCE(excluded.category_id, transactions.category_id),
              ai_confidence            = excluded.ai_confidence,
+             merchant_logo_url        = COALESCE(excluded.merchant_logo_url, transactions.merchant_logo_url),
              pending                  = excluded.pending,
              updated_at               = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
         )
@@ -382,6 +388,7 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
           cat?.category ?? null,
           categoryId,
           cat?.confidence ?? "low",
+          logoUrl,
           t.pending ? 1 : 0,
           t.transaction_id,
         );

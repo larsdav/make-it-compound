@@ -10,6 +10,7 @@ import {
   unsplitTransaction,
 } from "@/app/(app)/actions";
 import type { SplitInput } from "@/app/(app)/actions";
+import MerchantAvatar from "@/components/app/MerchantAvatar";
 
 interface Category {
   id: string;
@@ -29,6 +30,7 @@ interface Transaction {
   accounts: { name: string; mask: string | null } | null;
   category_id: string | null;
   ai_confidence?: "high" | "medium" | "low" | null;
+  merchant_logo_url?: string | null;
 }
 
 interface Props {
@@ -157,12 +159,11 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
         onClick={() => setExpanded(v => !v)}
         className="w-full flex items-center gap-4 px-5 py-3.5 text-left"
       >
-        <div
-          className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0"
-          style={{ backgroundColor: cat?.color ? `${cat.color}18` : "#f5f5f4" }}
-        >
-          {cat?.icon ?? "💳"}
-        </div>
+        <MerchantAvatar
+          logoUrl={t.merchant_logo_url ?? null}
+          icon={cat?.icon ?? "💳"}
+          color={cat?.color ?? null}
+        />
 
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-brand-black dark:text-white truncate">

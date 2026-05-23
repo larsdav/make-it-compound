@@ -6,6 +6,13 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { setRecurringOverride, clearRecurringOverride, setRecurringFrequency } from "@/app/(app)/actions";
 
+interface PriceChange {
+  prevCents:   number;
+  newCents:    number;
+  deltaCents:  number;
+  pctUp:       number;
+}
+
 interface Subscription {
   merchant:         string;
   icon:             string;
@@ -17,6 +24,7 @@ interface Subscription {
   seenThisMonth:    boolean;
   frequencyMonths:  number;
   stale:            boolean;
+  priceChange:      PriceChange | null;
 }
 
 const FREQUENCY_OPTIONS: { value: number; label: string }[] = [
@@ -104,6 +112,19 @@ export default function SubscriptionsClient({
     );
   }
 
+  // Roll up actionable items so the page leads with money-saving moments
+  // before the full list. Stale = likely cancelled, priceChange = went up.
+  const staleSubs       = subscriptions.filter((s) => s.stale);
+  const priceUpSubs     = subscriptions.filter((s) => s.priceChange && !s.stale);
+  const staleMonthlyOpp = staleSubs.reduce(
+    (s, sub) => s + Math.round(sub.avgCents / sub.frequencyMonths),
+    0,
+  );
+  const priceUpDelta = priceUpSubs.reduce(
+    (s, sub) => s + (sub.priceChange?.deltaCents ?? 0),
+    0,
+  );
+
   return (
     <>
       {/* Summary */}
@@ -119,6 +140,36 @@ export default function SubscriptionsClient({
               <p className="text-xl font-bold text-brand-black dark:text-white">{value}</p>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Action items: price hikes + likely-cancelled subs the user can
+          confirm. Surfaces "found money" moments at the top so reviewing
+          subs always pays off. */}
+      {(priceUpSubs.length > 0 || staleSubs.length > 0) && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {priceUpSubs.length > 0 && (
+            <div className="bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/40 rounded-2xl p-4">
+              <p className="text-xs font-bold uppercase tracking-widest text-rose-600 dark:text-rose-400 mb-1">▲ Price hikes detected</p>
+              <p className="text-sm font-semibold text-brand-black dark:text-white">
+                {priceUpSubs.length} subscription{priceUpSubs.length === 1 ? "" : "s"} went up — {fmt(priceUpDelta)}/mo more
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Scroll down to review and decide what to keep.
+              </p>
+            </div>
+          )}
+          {staleSubs.length > 0 && (
+            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-2xl p-4">
+              <p className="text-xs font-bold uppercase tracking-widest text-amber-700 dark:text-amber-400 mb-1">💸 Possibly cancelled</p>
+              <p className="text-sm font-semibold text-brand-black dark:text-white">
+                {staleSubs.length} subscription{staleSubs.length === 1 ? "" : "s"} haven&apos;t charged recently — {fmt(staleMonthlyOpp)}/mo
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                If you actually cancelled these, remove them to clean up the list.
+              </p>
+            </div>
+          )}
         </div>
       )}
 
@@ -152,6 +203,14 @@ export default function SubscriptionsClient({
                       {sub.frequencyMonths > 1 && (
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full">
                           {sub.frequencyMonths === 3 ? "Quarterly" : sub.frequencyMonths === 6 ? "Every 6mo" : sub.frequencyMonths === 12 ? "Annual" : `Every ${sub.frequencyMonths}mo`}
+                        </span>
+                      )}
+                      {sub.priceChange && !sub.stale && (
+                        <span
+                          className="text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 px-2 py-0.5 rounded-full"
+                          title={`Was ${fmt(sub.priceChange.prevCents)} → now ${fmt(sub.priceChange.newCents)} (+${Math.round(sub.priceChange.pctUp * 100)}%)`}
+                        >
+                          ▲ Price up {fmt(sub.priceChange.deltaCents)}
                         </span>
                       )}
                     </div>

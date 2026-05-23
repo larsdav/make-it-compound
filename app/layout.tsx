@@ -18,7 +18,6 @@ export const metadata: Metadata = {
   },
   description:
     "Turning everyday dollars into lasting wealth. Financial coaching and free tools for middle-income families ready to take control of their money.",
-  manifest: "/manifest.json",
   appleWebApp: { capable: true, statusBarStyle: "default", title: "Make It Compound" },
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com"
@@ -79,6 +78,13 @@ export default async function RootLayout({
         <link rel="dns-prefetch" href="https://production.plaid.com" />
         <link rel="dns-prefetch" href="https://api.stripe.com" />
         <link rel="dns-prefetch" href="https://gateway.ai.cloudflare.com" />
+
+        {/* PWA manifest. `use-credentials` is required so the browser sends the
+            Cloudflare Access session cookie when fetching /manifest.json from
+            protected /app/* routes — otherwise Access redirects the credential-less
+            fetch to its login host, which has no CORS headers and triggers a
+            console error on every page load. */}
+        <link rel="manifest" href="/manifest.json" crossOrigin="use-credentials" />
 
         {/* Pre-paint theme switch — runs before first paint to avoid a flash.
             The nonce prop is required so our CSP (no 'unsafe-inline') allows it. */}

@@ -93,6 +93,13 @@ export function buildCsp(nonce: string): string {
     "form-action":  ["'self'"],
     "base-uri":     ["'self'"],
     "object-src":   ["'none'"],
+    // PWA manifest. Without this it falls back to default-src 'self',
+    // which blocks the CF Access redirect that fronts dev.
+    // makeitcompound.com — the browser hits /manifest.json, Access
+    // redirects to *.cloudflareaccess.com to log in, and the cross-
+    // origin redirect violates default-src. Allow Access auth host so
+    // the manifest can resolve through the redirect on dev.
+    "manifest-src": ["'self'", "https://makeitcompound.cloudflareaccess.com"],
     "upgrade-insecure-requests": [],
   };
 

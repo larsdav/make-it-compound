@@ -256,6 +256,10 @@ export default function AccountsManager({
     (current: Account[], idToRemove: string) => current.filter((a) => a.id !== idToRemove),
   );
   const [showAdd, setShowAdd] = useState(false);
+  // Optional pre-fill for the add form — set by the "Add investment"
+  // quick-add tiles so users don't have to manually pick type=investment
+  // every time they add a 401k / IRA / brokerage.
+  const [addInitial, setAddInitial] = useState<Partial<Account> | undefined>(undefined);
   const [editId, setEditId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -515,15 +519,29 @@ export default function AccountsManager({
                         // For credit/loan, higher balance owed = worse, so flip the color.
                         const isLiability = a.type === "credit" || a.type === "loan";
                         const positiveTrend = isLiability ? !trendUp : trendUp;
+                        const deltaCents = last - first;
+                        const direction  = trendUp ? "up" : "down";
+                        const directionLabel = isLiability
+                          ? (trendUp ? "balance owed up" : "balance owed down")
+                          : (trendUp ? "balance up" : "balance down");
+                        // Native title gives a quick "what is this?" hover
+                        // explanation without a click. Spelled out in plain
+                        // English so a first-time user immediately gets it.
+                        const tooltip = `30-day balance trend — ${directionLabel} ${fmt(Math.abs(deltaCents))} over the last 30 days. Reconstructed from this account's transactions.`;
                         return (
-                          <div className="hidden sm:block shrink-0 text-slate-400" aria-hidden="true">
+                          <div
+                            className="hidden sm:block shrink-0 text-slate-400 cursor-help"
+                            role="img"
+                            aria-label={`30-day balance trend for ${a.name}: ${directionLabel} ${fmt(Math.abs(deltaCents))}`}
+                            title={tooltip}
+                          >
                             <Sparkline
                               values={a.sparkline}
                               width={72}
                               height={22}
                               stroke={positiveTrend ? "#0a7b5a" : "#e11d48"}
                               fill={positiveTrend ? "#0a7b5a" : "#e11d48"}
-                              ariaLabel={`30-day balance trend for ${a.name}`}
+                              ariaLabel={`30-day balance trend — ${direction} ${fmt(Math.abs(deltaCents))}`}
                             />
                           </div>
                         );
@@ -598,23 +616,67 @@ export default function AccountsManager({
       {/* Add account */}
       {showAdd ? (
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-4">
-          <p className="text-sm font-semibold text-brand-black dark:text-white mb-3">Add manual account</p>
+          <p className="text-sm font-semibold text-brand-black dark:text-white mb-3">
+            {addInitial?.type === "investment" ? "Add investment account" : "Add manual account"}
+          </p>
           <form id="add-acct-form" onSubmit={handleCreate} noValidate aria-label="Add new account" />
           <AccountForm
             id="add-acct-form"
-            onCancel={() => { setShowAdd(false); setAddFieldErrors({ name: null, mask: null, current_balance: null, available_balance: null }); }}
+            initial={addInitial}
+            onCancel={() => {
+              setShowAdd(false);
+              setAddInitial(undefined);
+              setAddFieldErrors({ name: null, mask: null, current_balance: null, available_balance: null });
+            }}
             saving={saving}
             fieldErrors={addFieldErrors}
             onChange={field => setAddFieldErrors(f => ({ ...f, [field]: null }))}
           />
         </div>
       ) : (
-        <button
-          onClick={() => setShowAdd(true)}
-          className="flex items-center gap-2 text-sm font-semibold text-brand-green hover:text-brand-gold transition-colors px-2 py-1"
-        >
-          <span className="text-lg leading-none" aria-hidden="true">+</span> Add account
-        </button>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => { setAddInitial(undefined); setShowAdd(true); }}
+              className="flex items-center gap-2 text-sm font-semibold text-brand-green hover:text-brand-gold transition-colors px-2 py-1"
+            >
+              <span className="text-lg leading-none" aria-hidden="true">+</span> Add account
+            </button>
+          </div>
+          {/* Investment quick-add — drives net-worth completeness without
+              paying Plaid's per-account Investments fee. Each tile pre-fills
+              the manual account form with type=investment + a sensible name
+              prefix; user just enters the current value. */}
+          {!accounts.some(a => a.type === "investment") && (
+            <div className="bg-stone-50 dark:bg-gray-800/60 rounded-2xl p-4">
+              <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Net worth</p>
+              <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">Add an investment account</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+                Track your 401k, IRA, brokerage, or HSA so your net worth chart shows the full picture. Update the value when you check your statement.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { label: "401(k)",    name: "401(k)" },
+                  { label: "IRA",       name: "IRA" },
+                  { label: "Roth IRA",  name: "Roth IRA" },
+                  { label: "Brokerage", name: "Brokerage" },
+                  { label: "HSA",       name: "HSA" },
+                ].map((tile) => (
+                  <button
+                    key={tile.label}
+                    onClick={() => {
+                      setAddInitial({ type: "investment", subtype: "other", name: tile.name } as Partial<Account>);
+                      setShowAdd(true);
+                    }}
+                    className="px-3 py-1.5 text-xs font-medium bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-brand-black dark:text-white hover:border-brand-green hover:text-brand-green transition-colors"
+                  >
+                    + {tile.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

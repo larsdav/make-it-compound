@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   merchant_name_normalized TEXT, -- Workers AI categorization output
   category                 TEXT, -- Workers AI category (separate from category_id)
   ai_confidence            TEXT CHECK (ai_confidence IN ('high','medium','low')),
+  merchant_logo_url        TEXT,                         -- Plaid logo_url or Clearbit-style fallback
   name                     TEXT NOT NULL,
   pending                  INTEGER NOT NULL DEFAULT 0,
   notes                    TEXT,

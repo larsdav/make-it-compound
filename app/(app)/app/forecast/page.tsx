@@ -261,8 +261,16 @@ export default async function ForecastPage() {
             const balColor   = isNegative ? "text-rose-600"
                               : isLow     ? "text-amber-600"
                               :              "text-slate-600 dark:text-slate-300";
-            const badge      = isNegative ? { text: "Negative", cls: "text-rose-600 bg-rose-50 dark:bg-rose-950/30" }
-                              : isLow     ? { text: "Low",      cls: "text-amber-700 bg-amber-50 dark:bg-amber-950/30" }
+            const badge      = isNegative ? {
+                                  text: "Negative",
+                                  cls:  "text-rose-600 bg-rose-50 dark:bg-rose-950/30",
+                                  tip:  `Projected balance is below $0 this week — bills + transfers will overdraw your liquid accounts unless income lands first or you cut spending.`,
+                                }
+                              : isLow     ? {
+                                  text: "Low",
+                                  cls:  "text-amber-700 bg-amber-50 dark:bg-amber-950/30",
+                                  tip:  `Heads up: projected balance dips below ${fmt(lowBalanceCents)} this week — roughly one average week of bills. You're still positive but the buffer is thin.`,
+                                }
                               :              null;
             return (
               <div
@@ -286,7 +294,12 @@ export default async function ForecastPage() {
                       {fmt(week.runningBalance)}
                     </span>
                     {badge && (
-                      <span className={`text-xs font-bold ${badge.cls} px-2 py-0.5 rounded-full`}>{badge.text}</span>
+                      <span
+                        className={`text-xs font-bold ${badge.cls} px-2 py-0.5 rounded-full cursor-help`}
+                        title={badge.tip}
+                      >
+                        {badge.text}
+                      </span>
                     )}
                   </div>
                 </div>

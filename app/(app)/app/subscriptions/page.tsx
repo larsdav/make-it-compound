@@ -4,6 +4,7 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getRecurringOverridesForUser } from "@/lib/recurring-overrides";
+import { normalizeMerchant } from "@/lib/merchants/normalize";
 import SubscriptionsClient from "./SubscriptionsClient";
 
 export const metadata: Metadata = { title: "Subscriptions", robots: { index: false, follow: false } };
@@ -65,8 +66,14 @@ export default async function SubscriptionsPage() {
 
   const merchants: Record<string, MerchantData> = {};
 
+  // Group by NORMALIZED merchant so overrides (which are stored
+  // normalized) match against the displayed rows. Without this, the
+  // raw txn name "Spotify Usa" stores an override as "SPOTIFY USA"
+  // but the page filter looks up "Spotify Usa" — and the exclude /
+  // restore buttons appear to do nothing.
   for (const t of txns) {
-    const key = t.merchant_name || t.name || "";
+    const raw = t.merchant_name || t.name || "";
+    const key = normalizeMerchant(raw);
     if (!key) continue;
     const cat = t.categories;
     const monthKey = t.date.slice(0, 7);
@@ -100,6 +107,11 @@ export default async function SubscriptionsPage() {
      *  cancelled or paused. UI shows a "Possibly cancelled" badge so
      *  user can confirm or restore. */
     stale: boolean;
+    /** Price-hike detection. When the most recent month's average charge
+     *  is >= 10% AND >= $1 above the median of the prior 5 months, surface
+     *  the delta so the user can decide to cancel/downgrade. Null when
+     *  not enough history (need at least 3 months) or no change. */
+    priceChange: { prevCents: number; newCents: number; deltaCents: number; pctUp: number } | null;
   };
 
   const overrides = await getRecurringOverridesForUser(user.id, env);
@@ -117,10 +129,46 @@ export default async function SubscriptionsPage() {
       ? Math.floor((now.getTime() - new Date(data.lastDate + "T00:00:00Z").getTime()) / 86_400_000)
       : Number.POSITIVE_INFINITY;
     const stale = daysSinceLast > frequencyMonths * 45;
+
+    // Price-hike detection: compare the most-recent observed month's
+    // average to the median of the prior 5 months. We use median (not
+    // mean) for the baseline so a single weird-month charge doesn't
+    // inflate the baseline and hide a real hike.
+    const sortedMonthKeys = Object.keys(data.monthAmounts).sort();   // ascending YYYY-MM
+    let priceChange: Subscription["priceChange"] = null;
+    if (sortedMonthKeys.length >= 3) {
+      const latestKey = sortedMonthKeys[sortedMonthKeys.length - 1]!;
+      const latestAmts = data.monthAmounts[latestKey] ?? [];
+      const latestAvg = latestAmts.length > 0
+        ? Math.round(latestAmts.reduce((s, a) => s + a, 0) / latestAmts.length)
+        : 0;
+      const priorAvgs = sortedMonthKeys
+        .slice(0, -1)
+        .slice(-5)
+        .map((k) => {
+          const amts = data.monthAmounts[k] ?? [];
+          if (amts.length === 0) return null;
+          return Math.round(amts.reduce((s, a) => s + a, 0) / amts.length);
+        })
+        .filter((x): x is number => x !== null)
+        .sort((a, b) => a - b);
+      if (priorAvgs.length >= 2 && latestAvg > 0) {
+        const median = priorAvgs.length % 2 === 1
+          ? priorAvgs[Math.floor(priorAvgs.length / 2)]!
+          : Math.round((priorAvgs[priorAvgs.length / 2 - 1]! + priorAvgs[priorAvgs.length / 2]!) / 2);
+        const deltaCents = latestAvg - median;
+        const pctUp = median > 0 ? deltaCents / median : 0;
+        // Threshold: 10% AND $1 — keeps tiny rounding bumps from firing.
+        if (deltaCents >= 100 && pctUp >= 0.1) {
+          priceChange = { prevCents: median, newCents: latestAvg, deltaCents, pctUp };
+        }
+      }
+    }
+
     return {
       merchant, icon: data.icon, color: data.color, category: data.category,
       avgCents, monthlyFrequency: seenMonths / 6, lastDate: data.lastDate, seenThisMonth,
-      frequencyMonths, stale,
+      frequencyMonths, stale, priceChange,
     };
   }
 
