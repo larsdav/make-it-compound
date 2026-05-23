@@ -105,8 +105,18 @@ export default async function AccountsPage() {
   // forward-walked txns. amount_cents > 0 = spend (reduces balance);
   // amount_cents < 0 = income (raises balance). So balance at end of
   // day D = current_balance + Σ(amount_cents where date > D).
-  const thirtyDaysAgoIso = new Date(Date.now() - 29 * 86400000).toISOString().split("T")[0]!;
-  const todayIso = new Date().toISOString().split("T")[0]!;
+  //
+  // Date.now() is intentional here — server components on Cloudflare
+  // workers are not cached; each invocation IS a fresh render and time
+  // is part of the request input. The react-hooks/purity rule exists
+  // to prevent client-side render-loop flicker; it doesn't apply on
+  // the server. Capture once at the top to keep the rest pure.
+  // eslint-disable-next-line react-hooks/purity -- server component, see above
+  const nowMs = Date.now();
+  // eslint-disable-next-line react-hooks/purity -- server component, see above
+  const thirtyDaysAgoIso = new Date(nowMs - 29 * 86400000).toISOString().split("T")[0]!;
+  // eslint-disable-next-line react-hooks/purity -- server component, see above
+  const todayIso = new Date(nowMs).toISOString().split("T")[0]!;
   const txnScope = householdScopeSql(scope, "user_id");
   const { results: txnRows } = await env.DB_LEDGER
     .prepare(
@@ -121,7 +131,7 @@ export default async function AccountsPage() {
   // dateSeries: ordered list of YYYY-MM-DD across the 30-day window.
   const dateSeries: string[] = [];
   for (let i = 29; i >= 0; i--) {
-    dateSeries.push(new Date(Date.now() - i * 86400000).toISOString().split("T")[0]!);
+    dateSeries.push(new Date(nowMs - i * 86400000).toISOString().split("T")[0]!);
   }
   const txnsByAccount: Map<string, Map<string, number>> = new Map();
   for (const r of txnRows ?? []) {
