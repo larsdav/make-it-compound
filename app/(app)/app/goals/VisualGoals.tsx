@@ -147,8 +147,8 @@ export default function VisualGoals({ initialGoals }: { initialGoals: Goal[] }) 
 
 function EmptyState({ onAdd }: { onAdd: () => void }) {
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-12 text-center">
-      <div className="text-5xl mb-4" aria-hidden="true">🎯</div>
+    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-8 sm:p-12 text-center">
+      <div className="text-4xl sm:text-5xl mb-4" aria-hidden="true">🎯</div>
       <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
         What are you saving for?
       </h2>
@@ -617,7 +617,7 @@ function AddGoalDialog({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="g-target" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5 uppercase tracking-wider">Target</label>
               <div className="relative">

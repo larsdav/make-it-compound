@@ -144,11 +144,11 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
 
       <section className="mb-10">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Accounts</h2>
-        <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
           {accounts.length === 0 ? (
             <p className="px-6 py-8 text-sm text-slate-500 text-center">No accounts connected yet.</p>
           ) : (
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[480px] text-sm">
               <thead className="bg-stone-50 dark:bg-gray-800 text-xs text-slate-500 uppercase tracking-wider">
                 <tr><th className="text-left px-6 py-3">Name</th><th className="text-left px-6 py-3">Type</th><th className="text-right px-6 py-3">Balance</th></tr>
               </thead>
@@ -168,11 +168,11 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
 
       <section>
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Recent transactions</h2>
-        <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
           {recentTx.length === 0 ? (
             <p className="px-6 py-8 text-sm text-slate-500 text-center">No transactions yet.</p>
           ) : (
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[480px] text-sm">
               <thead className="bg-stone-50 dark:bg-gray-800 text-xs text-slate-500 uppercase tracking-wider">
                 <tr><th className="text-left px-6 py-3">Date</th><th className="text-left px-6 py-3">Merchant</th><th className="text-left px-6 py-3">Category</th><th className="text-right px-6 py-3">Amount</th></tr>
               </thead>
