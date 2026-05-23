@@ -288,7 +288,8 @@
 				// override here.
 				"NEXT_PUBLIC_SUPABASE_URL": "https://dkbkxcjoasijpditqrqw.supabase.co",
 				"NEXT_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImRrYmt4Y2pvYXNpanBkaXRxcnF3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzk0NjY0NTMsImV4cCI6MjA5NTA0MjQ1M30.8VeZdM4mmcGJXbbWjjSEr3P9JiHgYtiSJ6TC6U8R9mE",
-				"NEXT_PUBLIC_TURNSTILE_SITE_KEY": "0x4AAAAAADP_eYkQBV_NnLWY",
+				// Turnstile intentionally disabled in dev — the auth forms self-skip
+				// the captcha widget when NEXT_PUBLIC_TURNSTILE_SITE_KEY is unset.
 				"NEXT_PUBLIC_SANITY_PROJECT_ID": "gyw86hod",
 				"NEXT_PUBLIC_SANITY_DATASET": "production",
 				"NEXT_PUBLIC_SANITY_API_VERSION": "2026-05-12",

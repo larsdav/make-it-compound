@@ -296,6 +296,12 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  // Dev env: MFA enforcement disabled so test accounts can iterate without
+  // setting up TOTP. Production keeps the full enroll/challenge gate below.
+  if (process.env.ENVIRONMENT === "development") {
+    return NextResponse.redirect(`${origin}${next}`);
+  }
+
   // Check current assurance level and enrolled factors
   const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   const currentLevel = aalData?.currentLevel;

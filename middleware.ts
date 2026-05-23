@@ -371,8 +371,10 @@ export async function middleware(request: NextRequest) {
   // MFA gate: if the user has enrolled a TOTP factor but hasn't completed the
   // MFA challenge this session, redirect to the verify page.
   // Skip MFA pages themselves to avoid a redirect loop.
+  // Dev env: MFA enforcement disabled so test accounts can iterate fast.
   const isMfaRoute = pathname.startsWith("/auth/mfa");
-  if (!isMfaRoute) {
+  const mfaDisabledInDev = process.env.ENVIRONMENT === "development";
+  if (!isMfaRoute && !mfaDisabledInDev) {
     // Fast path: the JWT carries an `aal` claim. When it says aal2, the
     // user already completed MFA — no Supabase round-trip needed. When it
     // says aal1, we still need the slow path to know whether they have
