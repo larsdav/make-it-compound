@@ -129,7 +129,7 @@ export default function SubscriptionsClient({
               const isManual = forceIncludedSet.has(sub.merchant);
               const isBusy = busyMerchant === sub.merchant && pending;
               return (
-                <div key={sub.merchant} className="flex items-center gap-4 px-6 py-4">
+                <div key={sub.merchant} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 sm:px-6 py-4">
                   <div
                     className="w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0"
                     style={{ backgroundColor: `${sub.color}18` }}
@@ -151,9 +151,6 @@ export default function SubscriptionsClient({
                     </p>
                   </div>
                   <div className="text-right shrink-0">
-                    {/* Show the per-month equivalent (charge / frequency)
-                        + the actual per-charge total below when the user
-                        has overridden frequency. */}
                     <p className="text-sm font-bold text-brand-black dark:text-white">
                       {fmt(Math.round(sub.avgCents / sub.frequencyMonths))}
                       <span className="text-xs font-normal text-slate-400">/mo</span>
@@ -164,26 +161,28 @@ export default function SubscriptionsClient({
                         : `${fmt(sub.avgCents * 12)}/yr`}
                     </p>
                   </div>
-                  <select
-                    value={sub.frequencyMonths}
-                    onChange={(e) => changeFrequency(sub.merchant, parseInt(e.target.value, 10))}
-                    disabled={isBusy}
-                    className="shrink-0 text-xs px-2 py-1 border border-stone-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-30"
-                    aria-label={`Billing frequency for ${sub.merchant}`}
-                    title="Billing frequency"
-                  >
-                    {FREQUENCY_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>{opt.label}</option>
-                    ))}
-                  </select>
-                  <button
-                    onClick={() => isManual ? clearOverride(sub.merchant) : exclude(sub.merchant)}
-                    disabled={isBusy}
-                    className="shrink-0 text-xs font-medium text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 px-2 py-1 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30"
-                    title={isManual ? "Undo — let auto detection handle this merchant" : "Hide — this is not a subscription"}
-                  >
-                    {isBusy ? "…" : isManual ? "Undo" : "Not a sub"}
-                  </button>
+                  <div className="flex items-center gap-2 w-full sm:w-auto justify-end shrink-0">
+                    <select
+                      value={sub.frequencyMonths}
+                      onChange={(e) => changeFrequency(sub.merchant, parseInt(e.target.value, 10))}
+                      disabled={isBusy}
+                      className="text-xs px-2 py-1 border border-stone-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-30"
+                      aria-label={`Billing frequency for ${sub.merchant}`}
+                      title="Billing frequency"
+                    >
+                      {FREQUENCY_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
+                    </select>
+                    <button
+                      onClick={() => isManual ? clearOverride(sub.merchant) : exclude(sub.merchant)}
+                      disabled={isBusy}
+                      className="text-xs font-medium text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 px-2 py-1 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30"
+                      title={isManual ? "Undo — let auto detection handle this merchant" : "Hide — this is not a subscription"}
+                    >
+                      {isBusy ? "…" : isManual ? "Undo" : "Not a sub"}
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -193,7 +192,7 @@ export default function SubscriptionsClient({
 
       {/* Mark merchant as subscription */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
-        <div className="px-6 py-4 border-b border-stone-100 dark:border-gray-800 flex items-center justify-between gap-3">
+        <div className="px-4 sm:px-6 py-4 border-b border-stone-100 dark:border-gray-800 flex items-center justify-between gap-3">
           <div>
             <p className="text-sm font-semibold text-brand-black dark:text-white">Missing a subscription?</p>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Add a merchant we didn&apos;t catch. Future charges will be tracked automatically.</p>
@@ -249,7 +248,7 @@ export default function SubscriptionsClient({
       {/* Excluded list */}
       {excludedMerchants.length > 0 && (
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
-          <div className="px-6 py-3 border-b border-stone-100 dark:border-gray-800">
+          <div className="px-4 sm:px-6 py-3 border-b border-stone-100 dark:border-gray-800">
             <p className="text-sm font-semibold text-brand-black dark:text-white">Hidden from this list</p>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Merchants you&apos;ve marked as &ldquo;not a subscription.&rdquo;</p>
           </div>
@@ -257,7 +256,7 @@ export default function SubscriptionsClient({
             {excludedMerchants.map((m) => {
               const isBusy = busyMerchant === m && pending;
               return (
-                <li key={m} className="flex items-center justify-between px-6 py-3">
+                <li key={m} className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3">
                   <span className="text-sm text-slate-600 dark:text-slate-300 truncate">{m}</span>
                   <button
                     onClick={() => clearOverride(m)}
