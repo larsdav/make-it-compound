@@ -155,11 +155,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: ${{ fromJSON(
-          (github.event_name == 'push' && github.ref == 'refs/heads/main') && '["dev","prod"]'
-          || (github.event_name == 'workflow_dispatch') && format('["{0}"]', github.event.inputs.deploy_target)
-          || '["prod"]'
-        ) }}
+        target: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/main' && '["dev","prod"]' || github.event_name == 'workflow_dispatch' && format('["{0}"]', github.event.inputs.deploy_target) || '["prod"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
