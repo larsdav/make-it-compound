@@ -33,10 +33,13 @@ jest.mock("@/lib/email", () => ({
 let profileRow: { role: string } | null = { role: "admin" };
 let insertShouldFail = false;
 
+const ORIGINAL_ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+
 beforeEach(() => {
   jest.clearAllMocks();
   profileRow = { role: "admin" };
   insertShouldFail = false;
+  process.env.ADMIN_EMAIL = "admin@test.com";
   mockGetUser.mockResolvedValue({ data: { user: { id: "admin-uuid", email: "admin@test.com" } } });
 
   const stmt = env.DB_CORE._stmt;
@@ -59,6 +62,11 @@ beforeEach(() => {
   env.DB_AUDIT.prepare.mockReturnValue(auditStmt);
   auditStmt.bind.mockReturnValue(auditStmt);
   auditStmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
+});
+
+afterEach(() => {
+  if (ORIGINAL_ADMIN_EMAIL === undefined) delete process.env.ADMIN_EMAIL;
+  else process.env.ADMIN_EMAIL = ORIGINAL_ADMIN_EMAIL;
 });
 
 function buildRequest(body: unknown) {
