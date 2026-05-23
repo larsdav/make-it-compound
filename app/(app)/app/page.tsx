@@ -9,6 +9,7 @@ import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
 import DashboardCharts from "./DashboardChartsLazy";
 import FinancialHealthScore from "@/components/portal/FinancialHealthScore";
 import { WinOfWeekBanner } from "@/components/app/WinOfWeekBanner";
+import { mondayOfThisWeek } from "@/lib/wins/detector";
 import { BudgetHealthScore } from "@/components/app/BudgetHealthScore";
 import { SpendingInsightCard } from "@/components/app/SpendingInsightCard";
 import { FindACoachNudge } from "@/components/app/FindACoachNudge";
@@ -44,6 +45,10 @@ export default async function AppDashboard() {
   const threeMonthsBackStart = new Date(now.getFullYear(), now.getMonth() - 3, 1).toISOString().split("T")[0]!;
   // 7-day window for the round-up "save what you would have rounded up" card.
   const sevenDaysAgoIso = new Date(now.getTime() - 7 * 86_400_000).toISOString().split("T")[0]!;
+  // Win-of-the-week banner only shows Fri/Sat; everywhere else we skip
+  // the D1 + KV read entirely so the dashboard stays cheap.
+  const isWinDay = now.getUTCDay() === 5 || now.getUTCDay() === 6;
+  const winWeekStart = isWinDay ? mondayOfThisWeek(now) : null;
 
   if (!userId) {
     return null;
@@ -77,6 +82,7 @@ export default async function AppDashboard() {
     accountsRes, currentMonthTxns, budgetsRaw, goalsRes,
     recentTxnsRaw, cashFlowAgg, snapshotsRes, coachConnectionRow, coachNudgeDismissed,
     cachedCategories, upcomingRecurring, prevAggRaw, roundupWindowTxns,
+    winRow, winDismissedRaw,
   ] = await Promise.all([
     env.DB_CORE.prepare(
       // Hide accounts whose Plaid Item was disconnected — net-worth math
@@ -143,6 +149,20 @@ export default async function AppDashboard() {
       `SELECT amount_cents, date FROM transactions
        WHERE ${recentSc.whereClause} AND date >= ? AND amount_cents > 0`,
     ).bind(...recentSc.binds, sevenDaysAgoIso).all<{ amount_cents: number; date: string }>(),
+    // Win-of-the-week banner data — server-rendered so the dashboard
+    // never shifts when (or if) the banner appears. Returns null on
+    // non-Fri/Sat without hitting D1.
+    winWeekStart
+      ? env.DB_CORE.prepare(
+          `SELECT win_type, win_title, win_narrative, week_start
+           FROM weekly_wins
+           WHERE user_id IN (${recentSc.binds.map(() => "?").join(",")}) AND week_start = ?
+           ORDER BY created_at DESC LIMIT 1`,
+        ).bind(...recentSc.binds, winWeekStart).first<{ win_type: string; win_title: string; win_narrative: string; week_start: string }>().catch(() => null)
+      : Promise.resolve(null),
+    winWeekStart
+      ? env.KV_CACHE.get(`win_dismissed:${userId}:${winWeekStart}`).catch(() => null)
+      : Promise.resolve(null),
   ]);
   const hasConnectedCoach = !!coachConnectionRow;
   const coachNudgeInitiallyDismissed = coachNudgeDismissed === "1";
@@ -367,7 +387,15 @@ export default async function AppDashboard() {
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
 
       {/* ── Win of the Week (Fri/Sat only, auto-hides otherwise) ── */}
-      <WinOfWeekBanner />
+      <WinOfWeekBanner
+        initialWin={winRow ? {
+          winType:      winRow.win_type,
+          winTitle:     winRow.win_title,
+          winNarrative: winRow.win_narrative,
+          weekStart:    winRow.week_start,
+        } : null}
+        initialDismissed={winDismissedRaw === "1"}
+      />
 
       {/* ── Budget health score + this-week insight ──
           Two-column on lg+, stacked on mobile. items-stretch + h-full
