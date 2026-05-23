@@ -149,6 +149,17 @@ jobs:
     # because OpenNext re-bundles Sanity + Next + React + Recharts + Plaid
     # SDKs from scratch. Warm-cache builds finish in 2-3 min.
     timeout-minutes: 20
+    # On push to main we ship to BOTH dev and prod, and each env needs its
+    # own bundle because NEXT_PUBLIC_* values are baked in at build time.
+    # PRs build once (target inert). workflow_dispatch builds the picked target.
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') && '["dev","prod"]'
+          || (github.event_name == 'workflow_dispatch') && format('["{0}"]', github.event.inputs.deploy_target)
+          || '["prod"]'
+        ) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -167,31 +178,14 @@ jobs:
             next-cache-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
             next-cache-${{ runner.os }}-
 
-      # Pick the build target from the branch. main → prod, dev → dev,
-      # PRs default to prod (PR build doesn't deploy — just validates the
-      # bundle, so the env values are inert).
-      # Build target precedence:
-      #   1. workflow_dispatch input (manual deploy) wins
-      #   2. push to refs/heads/dev → dev
-      #   3. everything else (PRs, push to main) → prod
-      - name: Determine build target
-        id: target
-        shell: bash
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "target=${{ github.event.inputs.deploy_target }}" >> $GITHUB_OUTPUT
-          elif [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
-            # Push to main auto-deploys to dev. Prod is manual only.
-            echo "target=dev" >> $GITHUB_OUTPUT
-          else
-            echo "target=prod" >> $GITHUB_OUTPUT
-          fi
+      # Build target comes from the matrix above. On push to main this
+      # job runs twice (dev + prod), producing one artifact per target.
 
       # Copy .env.build.<target> → .env.production so `next build` inlines
       # the right NEXT_PUBLIC_SUPABASE_URL / _ANON_KEY / SITE_URL into the
       # bundle for this target. Must run BEFORE next build / OpenNext build.
-      - name: Swap build env (${{ steps.target.outputs.target }})
-        run: node scripts/swap-build-env.mjs ${{ steps.target.outputs.target }}
+      - name: Swap build env (${{ matrix.target }})
+        run: node scripts/swap-build-env.mjs ${{ matrix.target }}
 
       # Two distinct steps so the artifact upload below can rely on
       # .open-next existing whenever the push path runs.
@@ -240,7 +234,7 @@ jobs:
         if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: open-next-bundle-${{ github.sha }}
+          name: open-next-bundle-${{ matrix.target }}-${{ github.sha }}
           path: open-next-bundle.tar.gz
           retention-days: 1
           if-no-files-found: error
@@ -300,7 +294,7 @@ jobs:
       - name: Download deploy artifact
         uses: actions/download-artifact@v4
         with:
-          name: open-next-bundle-${{ github.sha }}
+          name: open-next-bundle-dev-${{ github.sha }}
 
       - name: Extract OpenNext bundle
         run: tar -xzf open-next-bundle.tar.gz
@@ -317,13 +311,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler deploy --config wrangler.consumer.jsonc --env dev
 
-  # ── Deploy to PROD — MANUAL only ────────────────────────────────────────
-  # Push to `main` auto-deploys to dev (see deploy-dev). Prod deploys never
-  # run automatically — they require an explicit manual trigger. To ship
-  # to production:
-  #   1. Open the Actions tab → "CI" workflow → "Run workflow"
-  #   2. Select branch = main, deploy_target = prod, then click "Run workflow"
-  # This run rebuilds from the chosen ref and deploys on success.
+  # ── Deploy to PROD — auto on push to main; also reachable manually ──────
+  # Triggers:
+  #   • push to refs/heads/main (auto) — every merge to main ships to prod
+  #   • workflow_dispatch with deploy_target=prod (manual button in Actions tab)
   #
   # For an extra layer of gating, configure a GitHub Environment named
   # "production" with Required Reviewers in repo settings and uncomment the
@@ -331,7 +322,9 @@ jobs:
   deploy-prod:
     name: deploy → makeitcompound.com
     needs: [typecheck, lint, test, audit, build]
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_target == 'prod'
+    if: |
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      || (github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_target == 'prod')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # To enable deploy history + reviewer gating later:
@@ -353,7 +346,7 @@ jobs:
       - name: Download deploy artifact
         uses: actions/download-artifact@v4
         with:
-          name: open-next-bundle-${{ github.sha }}
+          name: open-next-bundle-prod-${{ github.sha }}
 
       - name: Extract OpenNext bundle
         run: tar -xzf open-next-bundle.tar.gz
