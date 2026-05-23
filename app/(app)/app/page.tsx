@@ -329,9 +329,9 @@ export default async function AppDashboard() {
       </div>
 
       {/* ── Net worth hero ── */}
-      <div className="bg-brand-green rounded-2xl px-8 py-8 text-white">
+      <div className="bg-brand-green rounded-2xl px-5 py-6 sm:px-8 sm:py-8 text-white">
         <p className="text-sm text-white/60 uppercase tracking-widest font-bold mb-1">Net Worth</p>
-        <p className="text-5xl font-bold mb-4">{fmt(netWorth)}</p>
+        <p className="text-4xl sm:text-5xl font-bold mb-4 break-words">{fmt(netWorth)}</p>
         <div className="flex flex-wrap gap-x-6 gap-y-3 text-sm">
           <div>
             <p className="text-white/60 mb-0.5">Assets</p>

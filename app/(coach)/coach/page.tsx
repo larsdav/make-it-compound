@@ -149,7 +149,7 @@ export default async function CoachDashboardPage() {
       </header>
 
       {/* Summary cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-8">
         <Stat label="Total clients" value={`${totalClients}${sub.clientLimit ? ` / ${sub.clientLimit}` : ""}`} sub={sub.plan ? `${sub.plan} plan` : "no plan"} />
         <Stat label="Active this week"   value={String(activeThisWeek)} />
         <Stat label="Need attention"      value={String(needAttention)}    tone={needAttention > 0 ? "warn" : undefined} />
@@ -173,8 +173,8 @@ export default async function CoachDashboardPage() {
           </p>
         </div>
       ) : (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
-          <table className="w-full">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
+          <table className="w-full min-w-[640px]">
             <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="text-left px-6 py-3">Client</th>

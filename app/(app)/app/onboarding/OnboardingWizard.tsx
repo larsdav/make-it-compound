@@ -123,7 +123,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
         </div>
       </div>
 
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-8">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-5 sm:p-8">
         {/* Step 0: Welcome + ToS */}
         {step === 0 && (
           <div className="space-y-5">

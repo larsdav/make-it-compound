@@ -133,8 +133,8 @@ function GoalFormCard({
 }) {
   return (
     <div className="bg-stone-50 dark:bg-gray-800 border border-stone-200 dark:border-gray-700 rounded-2xl p-5 space-y-4">
-      <div className="grid grid-cols-2 gap-4">
-        <div className="col-span-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="sm:col-span-2">
           <label htmlFor={`${formId}-name`} className={labelCls}>
             Goal name <span className="text-rose-500" aria-hidden="true">*</span>
           </label>
@@ -261,8 +261,8 @@ function DebtFormCard({
 }) {
   return (
     <div className="bg-stone-50 dark:bg-gray-800 border border-stone-200 dark:border-gray-700 rounded-2xl p-5 space-y-4">
-      <div className="grid grid-cols-2 gap-4">
-        <div className="col-span-2">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="sm:col-span-2">
           <label htmlFor={`${formId}-name`} className={labelCls}>
             Debt name <span className="text-rose-500" aria-hidden="true">*</span>
           </label>

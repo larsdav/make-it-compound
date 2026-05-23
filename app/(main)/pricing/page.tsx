@@ -63,7 +63,7 @@ export default function PricingPage() {
       <section className="px-6 pb-16">
         <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Annual first — anchor on the better-value plan. */}
-          <div className="bg-white rounded-2xl p-8 shadow-sm border-2 border-brand-green relative">
+          <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-sm border-2 border-brand-green relative">
             <span className="absolute -top-3 left-6 bg-brand-green text-white text-xs font-bold px-3 py-1 rounded-full">
               Most popular
             </span>
@@ -91,7 +91,7 @@ export default function PricingPage() {
             <p className="text-xs text-slate-400 mt-3 text-center">14 days free</p>
           </div>
 
-          <div className="bg-white rounded-2xl p-8 shadow-sm border border-stone-100">
+          <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-sm border border-stone-100">
             <h2 className="text-xl font-bold text-brand-black mb-1">Monthly</h2>
             <p className="text-sm text-slate-500 mb-6">Most flexible</p>
             <p className="mb-8">

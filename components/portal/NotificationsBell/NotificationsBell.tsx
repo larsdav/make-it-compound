@@ -162,7 +162,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
           //                      of the page, never too narrow on a small
           //                      laptop, never too wide on an ultrawide.
           // top-full + mt-2 drops the panel just below the bell button.
-          className="absolute right-0 top-full mt-2 z-50 w-[380px] sm:w-[420px] lg:w-[clamp(360px,25vw,520px)] max-w-[92vw] bg-white dark:bg-gray-900 rounded-2xl shadow-lg border border-stone-100 dark:border-gray-800 overflow-hidden"
+          className="absolute right-0 top-full mt-2 z-50 w-[min(92vw,380px)] sm:w-[min(92vw,420px)] lg:w-[clamp(360px,25vw,520px)] bg-white dark:bg-gray-900 rounded-2xl shadow-lg border border-stone-100 dark:border-gray-800 overflow-hidden"
         >
           <header className="flex items-center justify-between px-4 py-3 border-b border-stone-100 dark:border-gray-800">
             <h2 className="text-sm font-bold text-brand-black dark:text-white">Notifications</h2>
