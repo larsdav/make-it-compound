@@ -6,6 +6,15 @@ on:
   push:
     branches: [main, dev]
   workflow_dispatch:
+    inputs:
+      deploy_target:
+        description: "Manual deploy target"
+        required: true
+        default: "prod"
+        type: choice
+        options:
+          - prod
+          - dev
 
 # Cancel in-flight runs for the same PR / branch when a new commit arrives —
 # avoids two builds racing on a quick second push.
@@ -161,11 +170,17 @@ jobs:
       # Pick the build target from the branch. main → prod, dev → dev,
       # PRs default to prod (PR build doesn't deploy — just validates the
       # bundle, so the env values are inert).
+      # Build target precedence:
+      #   1. workflow_dispatch input (manual deploy) wins
+      #   2. push to refs/heads/dev → dev
+      #   3. everything else (PRs, push to main) → prod
       - name: Determine build target
         id: target
         shell: bash
         run: |
-          if [ "${{ github.ref }}" = "refs/heads/dev" ]; then
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "target=${{ github.event.inputs.deploy_target }}" >> $GITHUB_OUTPUT
+          elif [ "${{ github.ref }}" = "refs/heads/dev" ]; then
             echo "target=dev" >> $GITHUB_OUTPUT
           else
             echo "target=prod" >> $GITHUB_OUTPUT
@@ -184,11 +199,11 @@ jobs:
         run: npx next build --webpack
 
       - name: Build (push — full OpenNext bundle)
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: npx opennextjs-cloudflare build
 
       - name: Verify artifact paths exist
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: |
           set -e
           echo "Working dir: $(pwd)"
@@ -217,11 +232,11 @@ jobs:
       # tar preserves the full tree including hidden files, and the
       # artifact is just one .tar.gz that we extract in the deploy job.
       - name: Tar OpenNext bundle
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         run: tar --exclude='*.map' -czf open-next-bundle.tar.gz .open-next
 
       - name: Upload deploy artifact
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: open-next-bundle-${{ github.sha }}
@@ -253,13 +268,16 @@ jobs:
         with:
           sarif_file: semgrep.sarif
 
-  # ── Deploy to DEV — runs on push to `dev` branch ─────────────────────────
-  # Currently automatic. Switch to `workflow_dispatch`-only once you want
-  # manual gating.
+  # ── Deploy to DEV — automatic on push to `dev`; also reachable manually ──
+  # Triggers:
+  #   • push to refs/heads/dev (auto)
+  #   • workflow_dispatch with deploy_target=dev (manual button in Actions tab)
   deploy-dev:
     name: deploy → dev.makeitcompound.com
     needs: [typecheck, lint, test, audit, build]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    if: |
+      (github.event_name == 'push' && github.ref == 'refs/heads/dev')
+      || (github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_target == 'dev')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # To enable deploy history + reviewer gating later:
@@ -297,15 +315,20 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler deploy --config wrangler.consumer.jsonc --env dev
 
-  # ── Deploy to PROD — runs on push to `main` branch ───────────────────────
-  # AUTOMATIC for now. To switch to manual-only later:
-  #   1. Change the `if:` to `github.event_name == 'workflow_dispatch'`
-  #   2. (Optional) require a GitHub Environment "production" with a
-  #      required-reviewer approval rule in repo settings
+  # ── Deploy to PROD — MANUAL only ────────────────────────────────────────
+  # Push to `main` builds + tests the artifact but does NOT deploy. To ship
+  # to production:
+  #   1. Open the Actions tab → "CI" workflow → "Run workflow"
+  #   2. Select branch = main, deploy_target = prod, then click "Run workflow"
+  # This run rebuilds from the chosen ref and deploys on success.
+  #
+  # For an extra layer of gating, configure a GitHub Environment named
+  # "production" with Required Reviewers in repo settings and uncomment the
+  # `environment:` block below — that adds a separate per-run approval click.
   deploy-prod:
     name: deploy → makeitcompound.com
     needs: [typecheck, lint, test, audit, build]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_target == 'prod'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     # To enable deploy history + reviewer gating later:
