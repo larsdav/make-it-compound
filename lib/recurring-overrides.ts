@@ -78,6 +78,35 @@ export async function getRecurringOverridesForUser(
 }
 
 /**
+ * Find every row in the user's scope whose stored merchant_key normalizes
+ * to the requested key. Handles legacy rows that were stored in their raw
+ * form (e.g. "Spotify Usa") *and* the noisy variants that collapse to the
+ * same normalized key ("AMZN MKTP US*1A2B3" + "AMZN MKTP US*9X8Y7" both
+ * → "AMZN MKTP US"). All write paths operate by id from here so they
+ * touch every matching row, not just the one whose raw value happens to
+ * equal the normalized form.
+ */
+async function findOverrideRowIds(
+  userId:      string,
+  merchantKey: string,
+  env:         CompoundEnv,
+): Promise<string[]> {
+  const target = normalizeMerchant(merchantKey);
+  if (!target) return [];
+  const { householdId } = await getHouseholdKey(userId, env);
+  const rows = await env.DB_CORE
+    .prepare(
+      `SELECT id, merchant_key FROM recurring_overrides
+       WHERE (household_id = ? OR (household_id IS NULL AND user_id = ?))`,
+    )
+    .bind(householdId, userId)
+    .all<{ id: string; merchant_key: string }>();
+  return (rows.results ?? [])
+    .filter((r) => normalizeMerchant(r.merchant_key) === target)
+    .map((r) => r.id);
+}
+
+/**
  * Upsert an override. Flips kind cleanly: marking a merchant as
  * exclude after previously force_include just updates the kind.
  */
@@ -94,24 +123,12 @@ export async function setRecurringOverride(
   if (!merchantKey) return;
   const { householdId } = await getHouseholdKey(userId, env);
 
-  // Find any existing override row in this scope first; UPDATE if so,
-  // INSERT otherwise. The UNIQUE INDEX on COALESCE(household_id, user_id)
-  // + merchant_key prevents duplicates but doesn't support a clean
-  // ON CONFLICT clause across the COALESCE expression.
-  const existing = await env.DB_CORE
-    .prepare(
-      `SELECT id FROM recurring_overrides
-       WHERE merchant_key = ?
-         AND (household_id = ? OR (household_id IS NULL AND user_id = ?))
-       LIMIT 1`,
-    )
-    .bind(merchantKey, householdId, userId)
-    .first<{ id: string }>();
-
-  if (existing) {
+  const existingIds = await findOverrideRowIds(userId, merchantKey, env);
+  if (existingIds.length > 0) {
+    const ph = existingIds.map(() => "?").join(",");
     await env.DB_CORE
-      .prepare(`UPDATE recurring_overrides SET kind = ? WHERE id = ?`)
-      .bind(kind, existing.id)
+      .prepare(`UPDATE recurring_overrides SET kind = ?, merchant_key = ? WHERE id IN (${ph})`)
+      .bind(kind, merchantKey, ...existingIds)
       .run();
     return;
   }
@@ -130,18 +147,12 @@ export async function clearRecurringOverride(
   merchantKey: string,
   env:         CompoundEnv,
 ): Promise<void> {
-  // Delete BOTH the normalized form (new rows) AND any raw form (legacy
-  // rows). Cheap — at most two index hits — and means the settings UI's
-  // "remove" button works regardless of when the row was written.
-  const normalized = normalizeMerchant(merchantKey);
-  const { householdId } = await getHouseholdKey(userId, env);
+  const ids = await findOverrideRowIds(userId, merchantKey, env);
+  if (ids.length === 0) return;
+  const ph = ids.map(() => "?").join(",");
   await env.DB_CORE
-    .prepare(
-      `DELETE FROM recurring_overrides
-       WHERE merchant_key IN (?, ?)
-         AND (household_id = ? OR (household_id IS NULL AND user_id = ?))`,
-    )
-    .bind(merchantKey, normalized, householdId, userId)
+    .prepare(`DELETE FROM recurring_overrides WHERE id IN (${ph})`)
+    .bind(...ids)
     .run();
 }
 
@@ -167,20 +178,13 @@ export async function setRecurringFrequency(
   merchantKey = normalizeMerchant(merchantKey);
   if (!merchantKey) return;
   const { householdId } = await getHouseholdKey(userId, env);
-  const existing = await env.DB_CORE
-    .prepare(
-      `SELECT id FROM recurring_overrides
-       WHERE merchant_key = ?
-         AND (household_id = ? OR (household_id IS NULL AND user_id = ?))
-       LIMIT 1`,
-    )
-    .bind(merchantKey, householdId, userId)
-    .first<{ id: string }>();
 
-  if (existing) {
+  const existingIds = await findOverrideRowIds(userId, merchantKey, env);
+  if (existingIds.length > 0) {
+    const ph = existingIds.map(() => "?").join(",");
     await env.DB_CORE
-      .prepare(`UPDATE recurring_overrides SET frequency_months = ? WHERE id = ?`)
-      .bind(frequencyMonths, existing.id)
+      .prepare(`UPDATE recurring_overrides SET frequency_months = ?, merchant_key = ? WHERE id IN (${ph})`)
+      .bind(frequencyMonths, merchantKey, ...existingIds)
       .run();
     return;
   }
