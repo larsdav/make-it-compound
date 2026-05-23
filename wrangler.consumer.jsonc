@@ -106,18 +106,17 @@
     "cpu_ms": 10000
   },
 
+  // Cron triggers — kept lean by funnelling all weekday/month-day-
+  // specific work through a single 09:00 UTC dispatcher (see the
+  // scheduled handler in src/workers/queue-consumer.ts). New per-day
+  // jobs should be added to that dispatcher, NOT as new entries here.
   "triggers": {
     "crons": [
-      "0 2 * * *",
-      "0 3 * * 1",
-      "0 6 * * 1",
-      "0 10 * * 3",
-      "0 15 * * 5",
-      "0 7 1 * *",
-      "0 9 * * *",
-      "*/30 * * * *",
-      "*/5 * * * *",
-      "*/2 * * * *"
+      "0 2 * * *",         // daily archive + cost monitoring (runDailyCron)
+      "0 9 * * *",         // 09:00 dispatcher (trial emails always, plus weekday-keyed work)
+      "*/30 * * * *",      // reconcile (self-heal Plaid pipeline)
+      "*/5 * * * *",       // drain data_exports queue
+      "*/2 * * * *"        // drain transactions_sync_queue
     ]
   },
   // Full observability — captures invocation traces + console logs at 100%
@@ -216,11 +215,6 @@
       "triggers": {
         "crons": [
           "0 2 * * *",
-          "0 3 * * 1",
-          "0 6 * * 1",
-          "0 10 * * 3",
-          "0 15 * * 5",
-          "0 7 1 * *",
           "0 9 * * *",
           "*/30 * * * *",
           "*/5 * * * *",

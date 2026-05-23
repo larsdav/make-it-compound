@@ -197,24 +197,45 @@ const consumerWorker = {
       case "0 2 * * *":
         ctx.waitUntil(runDailyCron(env));
         return;
-      case "0 3 * * 1":
-        ctx.waitUntil(runStaleItemDetector(env));
+      case "0 9 * * *": {
+        // Daily 09:00 UTC dispatcher — fans out to per-weekday + per-
+        // month-day jobs that used to have their own cron triggers.
+        // Collapsed because every new feature was adding a cron entry;
+        // funnelling them through one slot keeps wrangler.consumer
+        // honest. Trade-off: every weekly job now fires at 09:00 UTC
+        // instead of its own custom hour. None of those hours were
+        // load-bearing — detectors + emails are fine at the same slot.
+        //
+        // Adding new daily/weekly/monthly work? Extend the switch below.
+        // Do NOT add a new cron entry to wrangler.consumer.jsonc.
+        //
+        // ScheduledController.scheduledTime is the trigger time in ms;
+        // we read day-of-week + day-of-month from that, not from
+        // new Date(), so a slightly-late firing still maps to the
+        // intended calendar day.
+        const fireDate   = new Date(controller.scheduledTime);
+        const dayOfWeek  = fireDate.getUTCDay();
+        const dayOfMonth = fireDate.getUTCDate();
+
+        const jobs: Promise<unknown>[] = [
+          runTrialEmailSequence(env),                  // every day
+        ];
+        if (dayOfMonth === 1) {
+          jobs.push(runMonthlyReportCron(env));
+        }
+        if (dayOfWeek === 1) {                         // Monday
+          jobs.push(runStaleItemDetector(env));
+          jobs.push(runWeeklyScoreCron(env));
+        } else if (dayOfWeek === 3) {                  // Wednesday
+          jobs.push(runNudgeCron(env));
+        } else if (dayOfWeek === 5) {                  // Friday
+          jobs.push(runWinsCron(env));
+        }
+        // Promise.allSettled so one failing job doesn't abort the rest.
+        // ctx.waitUntil keeps the worker alive until everything resolves.
+        ctx.waitUntil(Promise.allSettled(jobs));
         return;
-      case "0 6 * * 1":
-        ctx.waitUntil(runWeeklyScoreCron(env));
-        return;
-      case "0 10 * * 3":
-        ctx.waitUntil(runNudgeCron(env));
-        return;
-      case "0 15 * * 5":
-        ctx.waitUntil(runWinsCron(env));
-        return;
-      case "0 7 1 * *":
-        ctx.waitUntil(runMonthlyReportCron(env));
-        return;
-      case "0 9 * * *":
-        ctx.waitUntil(runTrialEmailSequence(env));
-        return;
+      }
       case "*/5 * * * *":
         // Drain the data_exports queue. processNextExport depends on
         // OpenNext's getEnvAsync (Next.js context) so we call the main
