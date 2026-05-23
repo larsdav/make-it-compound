@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main, dev]
+    branches: [main]
   push:
-    branches: [main, dev]
+    branches: [main]
   workflow_dispatch:
     inputs:
       deploy_target:
@@ -180,7 +180,8 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             echo "target=${{ github.event.inputs.deploy_target }}" >> $GITHUB_OUTPUT
-          elif [ "${{ github.ref }}" = "refs/heads/dev" ]; then
+          elif [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            # Push to main auto-deploys to dev. Prod is manual only.
             echo "target=dev" >> $GITHUB_OUTPUT
           else
             echo "target=prod" >> $GITHUB_OUTPUT
@@ -268,15 +269,16 @@ jobs:
         with:
           sarif_file: semgrep.sarif
 
-  # ── Deploy to DEV — automatic on push to `dev`; also reachable manually ──
+  # ── Deploy to DEV — automatic on push to `main`; also reachable manually ──
   # Triggers:
-  #   • push to refs/heads/dev (auto)
+  #   • push to refs/heads/main (auto) — every merge to main ships to dev
   #   • workflow_dispatch with deploy_target=dev (manual button in Actions tab)
+  # Production is intentionally manual-only; see deploy-prod below.
   deploy-dev:
     name: deploy → dev.makeitcompound.com
     needs: [typecheck, lint, test, audit, build]
     if: |
-      (github.event_name == 'push' && github.ref == 'refs/heads/dev')
+      (github.event_name == 'push' && github.ref == 'refs/heads/main')
       || (github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_target == 'dev')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -316,7 +318,8 @@ jobs:
         run: npx wrangler deploy --config wrangler.consumer.jsonc --env dev
 
   # ── Deploy to PROD — MANUAL only ────────────────────────────────────────
-  # Push to `main` builds + tests the artifact but does NOT deploy. To ship
+  # Push to `main` auto-deploys to dev (see deploy-dev). Prod deploys never
+  # run automatically — they require an explicit manual trigger. To ship
   # to production:
   #   1. Open the Actions tab → "CI" workflow → "Run workflow"
   #   2. Select branch = main, deploy_target = prod, then click "Run workflow"
