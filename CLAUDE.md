@@ -499,6 +499,8 @@ Alerts sent to admin email via environment variable.
   ```bash
   npx wrangler d1 execute <db-name> --remote --file=src/db/migrations/<file>.sql
   ```
+- **No ad-hoc DDL.** Every schema change — `ALTER TABLE`, `CREATE TABLE`, `CREATE INDEX`, etc. — MUST land as a new numbered file under `src/db/migrations/`, then be applied to **every environment** (prod + dev, plus any future staging). Running raw DDL via `wrangler d1 execute "ALTER TABLE ..."` or via the MCP D1 query tool against only one env causes silent schema drift; we hit `D1_ERROR: no such column: emoji` on dev in 2026-05-23 because seven columns had been hand-ALTERed onto prod without a migration file. After applying a migration, audit the other envs with `SELECT sql FROM sqlite_master WHERE type='table' AND name=...` to confirm parity.
+- **Numbering.** Use the next free `NNNN_` prefix (zero-padded, four digits). Never reuse a number — duplicate `0014_*` files broke lexical ordering once and forced a rename to `0016_*`. If two PRs racing for the same number land at once, the second one to merge must bump.
 
 ---
 

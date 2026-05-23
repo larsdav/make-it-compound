@@ -633,8 +633,8 @@ CREATE INDEX IF NOT EXISTS idx_weekly_wins_user_week
   ON weekly_wins(user_id, week_start DESC);
 
 -- ── goals: extend with visual + family-share fields ───────────────────────
--- (The base `goals` table is defined above. These ALTERs are listed here
--- for documentation; real migration applied via wrangler.)
+-- These columns are applied via src/db/migrations/0017_goals_visual_family_coach_extras.sql.
+-- Listed here so the file describes the live schema for reference.
 -- ALTER TABLE goals ADD COLUMN emoji TEXT;
 -- ALTER TABLE goals ADD COLUMN color TEXT NOT NULL DEFAULT '#10B981';
 -- ALTER TABLE goals ADD COLUMN is_family_visible INTEGER NOT NULL DEFAULT 0;
@@ -657,6 +657,7 @@ CREATE INDEX IF NOT EXISTS idx_goal_contributions_user
   ON savings_goal_contributions(user_id, contributed_at DESC);
 
 -- ── coach_profiles: directory fields ──────────────────────────────────────
+-- Applied via src/db/migrations/0017_goals_visual_family_coach_extras.sql.
 -- ALTER TABLE coach_profiles ADD COLUMN booking_url TEXT;
 -- ALTER TABLE coach_profiles ADD COLUMN avatar_r2_key TEXT;
 -- ALTER TABLE coach_profiles ADD COLUMN short_bio TEXT;
