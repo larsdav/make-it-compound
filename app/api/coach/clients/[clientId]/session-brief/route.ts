@@ -14,7 +14,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { unauthorized, notFound } from "@/lib/api-error";
+import { unauthorized, notFound, rateLimited } from "@/lib/api-error";
+import { rateLimit } from "@/lib/rate-limit";
 import { assertCoachAccess, logCoachAccess } from "@/lib/coach/access";
 import type { Ai } from "@cloudflare/workers-types";
 
@@ -191,6 +192,12 @@ export async function GET(
 
   const access = await assertCoachAccess(user.id, clientId);
   if (!access.ok) return notFound();
+
+  // Per-(coach, client) limit. The 4h KV cache means cold-loads dominate,
+  // but `?refresh=1` bypasses it and runs a fresh Workers AI call. Cap
+  // refresh spam at 10/min per coach-client pair.
+  const rl = rateLimit(`session-brief:${user.id}:${clientId}`, 10, 60_000);
+  if (!rl.allowed) return rateLimited(Math.ceil((rl.resetAt - Date.now()) / 1000));
 
   const env = await getEnvAsync();
   const date = new Date().toISOString().slice(0, 10);

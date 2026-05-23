@@ -81,14 +81,7 @@ export default async function RootLayout({
         <link rel="dns-prefetch" href="https://api.stripe.com" />
         <link rel="dns-prefetch" href="https://gateway.ai.cloudflare.com" />
 
-        {/* PWA manifest. `use-credentials` is required so the browser sends the
-            Cloudflare Access session cookie when fetching /manifest.json from
-            protected /app/* routes — otherwise Access redirects the credential-less
-            fetch to its login host, which has no CORS headers and triggers a
-            console error on every page load. */}
-        <link rel="manifest" href="/manifest.json" crossOrigin="use-credentials" />
-
-        {/* Pre-paint theme switch — runs before first paint to avoid a flash.
+{/* Pre-paint theme switch — runs before first paint to avoid a flash.
             The nonce prop is required so our CSP (no 'unsafe-inline') allows it. */}
         <Script id="mic-theme-bootstrap" strategy="beforeInteractive" nonce={nonce}>
           {`(function(){try{var t=localStorage.getItem('mic-theme');var d=t||(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');if(d==='dark')document.documentElement.classList.add('dark');}catch(e){}})();`}

@@ -22,8 +22,11 @@ export async function POST(request: NextRequest) {
     .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
     .bind(user.id)
     .first<{ role: string }>();
-  if (profile?.role !== "admin")
+  const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
+  const userEmail  = user.email?.toLowerCase();
+  if (profile?.role !== "admin" || !adminEmail || userEmail !== adminEmail) {
     return NextResponse.json({ error: "Not authorized" }, { status: 403 });
+  }
 
   const parsed = await validateBody(request, adminInviteResendRequestSchema);
   if (!parsed.ok) return parsed.response;

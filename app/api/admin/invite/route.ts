@@ -6,6 +6,7 @@ import { SITE_URL, INVITE_TTL_DAYS } from "@/lib/constants";
 import { sendInviteEmail } from "@/lib/email";
 import { validateBody } from "@/lib/validate";
 import { adminInviteRequestSchema } from "@/schemas/api";
+import { rateLimit } from "@/lib/rate-limit";
 
 /**
  * POST /api/admin/invite
@@ -27,8 +28,23 @@ export async function POST(request: NextRequest) {
     .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
     .bind(user.id)
     .first<{ role: string }>();
-  if (profile?.role !== "admin") {
+  // Defense-in-depth: require BOTH role='admin' AND the configured
+  // ADMIN_EMAIL. Matches /admin/* page-level gating and requireAdmin()
+  // in app/(app)/actions.ts.
+  const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
+  const userEmail  = user.email?.toLowerCase();
+  if (profile?.role !== "admin" || !adminEmail || userEmail !== adminEmail) {
     return NextResponse.json({ error: "Not authorized" }, { status: 403 });
+  }
+
+  // Cap invite throughput. Combined with the email-binding check above,
+  // this caps the blast radius even if the admin's session is hijacked.
+  const rl = rateLimit(`admin-invite:${user.id}`, 20, 60 * 60 * 1000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many invitations. Try again later." },
+      { status: 429, headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) } },
+    );
   }
 
   // 2. Validate body via shared schema

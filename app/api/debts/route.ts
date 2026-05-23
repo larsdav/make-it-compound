@@ -89,8 +89,21 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
   const d = parsed.data;
 
-  const id = crypto.randomUUID();
   const env = await getEnvAsync();
+
+  // Prevent attaching this debt to another user's account. The FK only
+  // enforces existence; without this check a user could claim an
+  // arbitrary accounts.id by guessing a UUID. Scope check matches what
+  // the rest of the app does: caller must own the account directly.
+  if (d.accountId) {
+    const owns = await env.DB_CORE
+      .prepare("SELECT 1 AS ok FROM accounts WHERE id = ? AND user_id = ? LIMIT 1")
+      .bind(d.accountId, user.id)
+      .first<{ ok: number }>();
+    if (!owns) return badRequest("Account not found");
+  }
+
+  const id = crypto.randomUUID();
   try {
     await env.DB_CORE
       .prepare(

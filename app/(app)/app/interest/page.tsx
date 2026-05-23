@@ -5,6 +5,8 @@ import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { getTaxInputs } from "@/lib/tax/inputs";
+import { Inline1098Form, ManualAprForm, PayoffSlider } from "./InterestClient";
 
 export const metadata: Metadata = {
   title: "Interest paid",
@@ -39,13 +41,31 @@ function classifySubtype(type: string | null, subtype: string | null): InterestK
   return "other";
 }
 
-const KIND_META: Record<InterestKind, { label: string; tone: string; deductible: string | null }> = {
-  mortgage:    { label: "Mortgage",       tone: "text-indigo-700 dark:text-indigo-300", deductible: "Deductible on Schedule A (1098 Box 1)" },
-  student:     { label: "Student loans",  tone: "text-sky-700 dark:text-sky-300",       deductible: "Above-the-line, up to $2,500/yr (1098-E)" },
-  credit_card: { label: "Credit cards",   tone: "text-rose-700 dark:text-rose-300",     deductible: null },
-  auto:        { label: "Auto loans",     tone: "text-amber-700 dark:text-amber-300",   deductible: null },
-  other:       { label: "Other interest", tone: "text-slate-700 dark:text-slate-300",   deductible: null },
+// debts.type uses different vocabulary than account.subtype — translate so
+// the inline "Set APR" form creates a debt row of the right kind.
+function kindToDebtType(k: InterestKind): string {
+  switch (k) {
+    case "mortgage":    return "mortgage";
+    case "student":     return "student_loan";
+    case "credit_card": return "credit_card";
+    case "auto":        return "auto";
+    default:            return "other";
+  }
+}
+
+const KIND_META: Record<InterestKind, { label: string; tone: string; barColor: string; deductible: string | null }> = {
+  mortgage:    { label: "Mortgage",       tone: "text-indigo-700 dark:text-indigo-300", barColor: "bg-indigo-400", deductible: "Deductible on Schedule A (1098 Box 1)" },
+  student:     { label: "Student loans",  tone: "text-sky-700 dark:text-sky-300",       barColor: "bg-sky-400",     deductible: "Above-the-line, up to $2,500/yr (1098-E)" },
+  credit_card: { label: "Credit cards",   tone: "text-rose-700 dark:text-rose-300",     barColor: "bg-rose-400",    deductible: null },
+  auto:        { label: "Auto loans",     tone: "text-amber-700 dark:text-amber-300",   barColor: "bg-amber-400",   deductible: null },
+  other:       { label: "Other interest", tone: "text-slate-700 dark:text-slate-300",   barColor: "bg-slate-400",   deductible: null },
 };
+
+// Static thresholds (no live rate feed). Refi only pays for itself well above
+// the prevailing mortgage rate; balance-transfer cards top out around 22% on
+// the back end so anything above that wants a 0% intro card.
+const REFI_THRESHOLD_BPS = 700;   // 7.00% mortgage
+const BT_THRESHOLD_BPS   = 2200;  // 22.00% credit card
 
 export default async function InterestPage() {
   const user = await getRequestUser();
@@ -63,6 +83,9 @@ export default async function InterestPage() {
   const lastYear = thisYear - 1;
   const lastYearStart = `${lastYear}-01-01`;
   const lastYearEnd   = `${lastYear}-12-31`;
+  const thisMonth = `${thisYear}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+  const lastMonthDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const lastMonth = `${lastMonthDate.getUTCFullYear()}-${String(lastMonthDate.getUTCMonth() + 1).padStart(2, "0")}`;
 
   const scope = await getHouseholdReadScope(user.id, env);
   const sc1 = householdScopeSql(scope, "user_id");
@@ -70,8 +93,10 @@ export default async function InterestPage() {
   const sc3 = householdScopeSql(scope, "user_id");
   const sc4 = householdScopeSql(scope, "user_id");
   const sc5 = householdScopeSql(scope, "user_id");
+  const sc6 = householdScopeSql(scope, "user_id");
+  const sc7 = householdScopeSql(scope, "user_id");
 
-  const [ytdRow, lastYearRow, monthlyRes, txnsRes, perAccountRes] = await Promise.all([
+  const [ytdRow, lastYearRow, monthlyRes, txnsRes, perAccountRes, lifetimeRow, perKindMonthlyRes] = await Promise.all([
     env.DB_LEDGER.prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS total
        FROM transactions
@@ -104,33 +129,55 @@ export default async function InterestPage() {
        WHERE ${sc5.whereClause} AND category_id = ? AND date >= ? AND date <= ?
        GROUP BY account_id`,
     ).bind(...sc5.binds, interestId, yearStart, yearEnd).all<{ account_id: string | null; total: number }>(),
+    // Lifetime — every interest charge ever recorded. Combined with profile
+    // created_at this becomes the "since you joined Compound" number.
+    env.DB_LEDGER.prepare(
+      `SELECT COALESCE(SUM(amount_cents), 0) AS total
+       FROM transactions
+       WHERE ${sc6.whereClause} AND category_id = ?`,
+    ).bind(...sc6.binds, interestId).first<{ total: number }>(),
+    // Per-(kind, month) totals — drives the stacked monthly bars. We compute
+    // kind in app code (cross-DB) so the SQL just groups by month + account.
+    env.DB_LEDGER.prepare(
+      `SELECT substr(date, 1, 7) AS ym, account_id, SUM(amount_cents) AS total
+       FROM transactions
+       WHERE ${sc7.whereClause} AND category_id = ? AND date >= ?
+       GROUP BY ym, account_id`,
+    ).bind(...sc7.binds, interestId, trailingStart).all<{ ym: string; account_id: string | null; total: number }>(),
   ]);
 
-  const ytdCents      = ytdRow?.total ?? 0;
-  const lastYearCents = lastYearRow?.total ?? 0;
-  const monthly       = monthlyRes.results ?? [];
-  const rawTxns       = txnsRes.results ?? [];
-  const perAccount    = perAccountRes.results ?? [];
+  const ytdCents       = ytdRow?.total ?? 0;
+  const lastYearCents  = lastYearRow?.total ?? 0;
+  const monthly        = monthlyRes.results ?? [];
+  const rawTxns        = txnsRes.results ?? [];
+  const perAccount     = perAccountRes.results ?? [];
+  const lifetimeCents  = lifetimeRow?.total ?? 0;
+  const perKindMonthly = perKindMonthlyRes.results ?? [];
 
   const accountIds = Array.from(new Set([
     ...rawTxns.map(t => t.account_id),
     ...perAccount.map(p => p.account_id),
+    ...perKindMonthly.map(p => p.account_id),
   ].filter(Boolean) as string[]));
 
   // Account metadata (cross-DB; can't JOIN) — name, institution, type, subtype.
-  // Pull APR from `debts` for any account linked to a tracked debt.
+  // Pull APR + the existing debts.id for any account linked to a tracked debt.
+  // current_balance_cents drives the effective-APR back-calc + the payoff
+  // slider. We also fetch profile.created_at for the "since you joined" line.
   const accountMap = new Map<string, {
     name: string; institution_name: string | null;
     type: string | null; subtype: string | null;
+    balance_cents: number;
     apr_basis_points: number | null;
+    debt_id: string | null;
   }>();
   if (accountIds.length > 0) {
     const placeholders = accountIds.map(() => "?").join(", ");
     const acctSc = householdScopeSql(scope, "a.user_id");
     const { results: acctRows } = await env.DB_CORE
       .prepare(
-        `SELECT a.id, a.name, a.institution_name, a.type, a.subtype,
-                d.apr_basis_points
+        `SELECT a.id, a.name, a.institution_name, a.type, a.subtype, a.current_balance_cents,
+                d.id AS debt_id, d.apr_basis_points
            FROM accounts a
            LEFT JOIN debts d ON d.account_id = a.id
           WHERE a.id IN (${placeholders}) AND ${acctSc.whereClause}`,
@@ -139,16 +186,37 @@ export default async function InterestPage() {
       .all<{
         id: string; name: string; institution_name: string | null;
         type: string | null; subtype: string | null;
+        current_balance_cents: number;
+        debt_id: string | null;
         apr_basis_points: number | null;
       }>();
     for (const a of acctRows ?? []) {
       accountMap.set(a.id, {
         name: a.name, institution_name: a.institution_name,
         type: a.type, subtype: a.subtype,
-        apr_basis_points: a.apr_basis_points,
+        balance_cents: a.current_balance_cents,
+        // apr_basis_points has DEFAULT 0 — treat 0 as "not set".
+        apr_basis_points: a.apr_basis_points && a.apr_basis_points > 0 ? a.apr_basis_points : null,
+        debt_id: a.debt_id ?? null,
       });
     }
   }
+
+  // Household income (monthly) + earliest profile creation — both come from
+  // profiles. One round trip serves both numbers.
+  const idsPh = scope.userIds.map(() => "?").join(",");
+  const profileAgg = await env.DB_CORE
+    .prepare(
+      `SELECT COALESCE(SUM(monthly_income_cents), 0) AS income,
+              MIN(created_at) AS joined
+       FROM profiles WHERE id IN (${idsPh})`,
+    )
+    .bind(...scope.userIds)
+    .first<{ income: number; joined: string | null }>();
+  const householdMonthlyIncomeCents = profileAgg?.income ?? 0;
+  const joinedAt = profileAgg?.joined ?? null;
+
+  const taxInputs = await getTaxInputs(user.id, thisYear, env);
 
   const txns = rawTxns.map(t => {
     const meta = t.account_id ? accountMap.get(t.account_id) : undefined;
@@ -159,20 +227,44 @@ export default async function InterestPage() {
     };
   });
 
-  // Per-account totals enriched with metadata + kind, sorted by spend.
+  // Per-account totals enriched with metadata + kind. We compute effective
+  // APR if the user hasn't set one explicitly: (annualized_interest /
+  // current_balance). Imperfect because balance moves through the year — we
+  // flag it as "est." in the UI so users know it's a back-calc.
   const perAccountEnriched = perAccount
     .map((p) => {
       const meta = p.account_id ? accountMap.get(p.account_id) : undefined;
+      const kind = classifySubtype(meta?.type ?? null, meta?.subtype ?? null);
+      const monthsElapsedLocal = now.getUTCMonth() + 1;
+      const annualizedCents = monthsElapsedLocal > 0
+        ? (p.total / monthsElapsedLocal) * 12 : p.total;
+      const balance = Math.abs(meta?.balance_cents ?? 0);
+      const explicitBps = meta?.apr_basis_points ?? null;
+      const effectiveBps = !explicitBps && balance > 0
+        ? Math.round((annualizedCents / balance) * 10000)
+        : null;
       return {
         accountId:  p.account_id,
         name:       meta?.name ?? "Unlinked",
         institution: meta?.institution_name ?? null,
-        kind:       classifySubtype(meta?.type ?? null, meta?.subtype ?? null),
+        kind,
         cents:      p.total,
-        aprBps:     meta?.apr_basis_points ?? null,
+        annualizedCents,
+        balanceCents: balance,
+        aprBps:     explicitBps,
+        effectiveAprBps: effectiveBps,
+        debtId:     meta?.debt_id ?? null,
       };
-    })
-    .sort((a, b) => b.cents - a.cents);
+    });
+
+  // ── Rank #1: by dollars (where the actual interest is going)
+  const perAccountByDollars = [...perAccountEnriched].sort((a, b) => b.cents - a.cents);
+  // ── Rank #2: by APR (avalanche-method recommendation). We rank by the
+  // explicit-or-effective rate so accounts with no tracked APR but high
+  // back-calced burn still surface.
+  const perAccountByApr = [...perAccountEnriched]
+    .filter((p) => (p.aprBps ?? p.effectiveAprBps ?? 0) > 0 && p.balanceCents > 0)
+    .sort((a, b) => (b.aprBps ?? b.effectiveAprBps ?? 0) - (a.aprBps ?? a.effectiveAprBps ?? 0));
 
   // Per-kind rollup for the deductibility callout.
   const byKind: Record<InterestKind, number> = {
@@ -180,10 +272,36 @@ export default async function InterestPage() {
   };
   for (const p of perAccountEnriched) byKind[p.kind] += p.cents;
 
-  const topAccount = perAccountEnriched[0];
+  // Per-(month, kind) grid for the stacked monthly bars. We re-walk
+  // perKindMonthly and use accountMap to classify each row.
+  const stackedByMonth = new Map<string, Record<InterestKind, number>>();
+  for (const m of monthly) {
+    stackedByMonth.set(m.ym, { mortgage: 0, student: 0, credit_card: 0, auto: 0, other: 0 });
+  }
+  for (const row of perKindMonthly) {
+    const bucket = stackedByMonth.get(row.ym);
+    if (!bucket) continue;
+    const meta = row.account_id ? accountMap.get(row.account_id) : undefined;
+    const kind = classifySubtype(meta?.type ?? null, meta?.subtype ?? null);
+    bucket[kind] += row.total;
+  }
 
+  const topAccount = perAccountByDollars[0];
   const monthsElapsed = now.getUTCMonth() + 1;
   const projectedYearCents = monthsElapsed > 0 ? Math.round((ytdCents / monthsElapsed) * 12) : ytdCents;
+
+  // MoM delta — current month vs prior month from the trailing series.
+  const thisMonthCents = monthly.find((m) => m.ym === thisMonth)?.total ?? 0;
+  const lastMonthCents = monthly.find((m) => m.ym === lastMonth)?.total ?? 0;
+  const momDelta       = thisMonthCents - lastMonthCents;
+  const momPct         = lastMonthCents > 0 ? (momDelta / lastMonthCents) * 100 : 0;
+
+  // Interest as a share of take-home — projected annual interest over annual
+  // household income. Reads from profiles.monthly_income_cents (declared
+  // figure, not Plaid-derived). Shown only when an income is on file.
+  const annualIncomeCents = householdMonthlyIncomeCents * 12;
+  const interestIncomePct = annualIncomeCents > 0
+    ? (projectedYearCents / annualIncomeCents) * 100 : 0;
 
   const yearsCompounded = 10;
   const annualReturn    = 0.07;
@@ -191,6 +309,27 @@ export default async function InterestPage() {
 
   const maxMonth = Math.max(1, ...monthly.map((m) => m.total));
   const hasData = ytdCents > 0 || monthly.length > 0;
+
+  // Refi / balance-transfer surfaces — high-rate accounts the user is paying
+  // real interest on. We use APR (explicit OR effective) so users without
+  // tracked debts still get prompted.
+  const refiCandidates = perAccountEnriched.filter((p) => {
+    if (p.cents === 0) return false;
+    const bps = p.aprBps ?? p.effectiveAprBps ?? 0;
+    return p.kind === "mortgage" && bps >= REFI_THRESHOLD_BPS;
+  });
+  const balanceTransferCandidates = perAccountEnriched.filter((p) => {
+    if (p.cents === 0) return false;
+    const bps = p.aprBps ?? p.effectiveAprBps ?? 0;
+    return p.kind === "credit_card" && bps >= BT_THRESHOLD_BPS;
+  });
+
+  // Joined-date phrase for the lifetime line.
+  let joinedPhrase = "since you joined Compound";
+  if (joinedAt) {
+    const d = new Date(joinedAt);
+    joinedPhrase = `since ${d.toLocaleDateString("en-US", { month: "short", year: "numeric" })}`;
+  }
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -216,7 +355,13 @@ export default async function InterestPage() {
             <div className="bg-rose-50 dark:bg-rose-950/30 rounded-2xl p-5">
               <p className="text-xs font-bold text-rose-600 uppercase tracking-wider mb-1">{thisYear} year-to-date</p>
               <p className="text-2xl font-bold text-rose-700 dark:text-rose-300">{fmt(ytdCents)}</p>
-              {lastYearCents > 0 && (
+              {lastMonthCents > 0 && (
+                <p className={`text-xs mt-1 ${momDelta > 0 ? "text-rose-600" : "text-emerald-600"}`}>
+                  {momDelta > 0 ? "↑" : "↓"} {fmt(Math.abs(momDelta))} vs last month
+                  {Math.abs(momPct) >= 1 && <> ({momPct > 0 ? "+" : ""}{momPct.toFixed(0)}%)</>}
+                </p>
+              )}
+              {lastYearCents > 0 && !lastMonthCents && (
                 <p className="text-xs text-rose-600/70 mt-1">vs {fmt(lastYearCents)} in {lastYear}</p>
               )}
             </div>
@@ -232,29 +377,85 @@ export default async function InterestPage() {
             </div>
           </div>
 
-          {/* Biggest culprit callout */}
-          {topAccount && perAccountEnriched.length > 1 && (
+          {/* Lifetime + income-share line */}
+          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5 flex flex-wrap gap-x-8 gap-y-2 items-baseline">
+            <div>
+              <span className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider mr-2">Lifetime</span>
+              <span className="text-lg font-bold text-brand-black dark:text-white">{fmt(lifetimeCents)}</span>
+              <span className="text-xs text-slate-400 ml-2">{joinedPhrase}</span>
+            </div>
+            {annualIncomeCents > 0 && (
+              <div>
+                <span className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider mr-2">% of take-home</span>
+                <span className="text-lg font-bold text-rose-700 dark:text-rose-300">{interestIncomePct.toFixed(1)}%</span>
+                <span className="text-xs text-slate-400 ml-2">going to interest</span>
+              </div>
+            )}
+          </div>
+
+          {/* Biggest culprit callout + inline payoff slider */}
+          {topAccount && perAccountByDollars.length > 1 && (
             <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 rounded-2xl p-5">
               <p className="text-xs font-bold text-amber-700 dark:text-amber-300 uppercase tracking-wider mb-1">Biggest interest source</p>
               <p className="text-sm text-brand-black dark:text-white">
                 <span className="font-semibold">{topAccount.name}</span>
                 {topAccount.institution ? <span className="text-slate-500 dark:text-slate-400"> · {topAccount.institution}</span> : null}
                 {" "}is generating <span className="font-bold">{fmt(topAccount.cents)}</span> of your {thisYear} interest
-                {topAccount.aprBps ? ` at ${(topAccount.aprBps / 100).toFixed(2)}% APR` : ""}.
+                {topAccount.aprBps
+                  ? <> at <b>{(topAccount.aprBps / 100).toFixed(2)}% APR</b></>
+                  : topAccount.effectiveAprBps
+                    ? <> at ~<b>{(topAccount.effectiveAprBps / 100).toFixed(1)}% APR</b> (est.)</>
+                    : null}
+                .
               </p>
+              {topAccount.balanceCents > 0 && (topAccount.aprBps || topAccount.effectiveAprBps) && (
+                <PayoffSlider
+                  balanceCents={topAccount.balanceCents}
+                  aprBps={topAccount.aprBps ?? topAccount.effectiveAprBps ?? 0}
+                  baselineMonthlyCents={Math.max(
+                    // 2% of balance — typical CC issuer minimum.
+                    Math.round(topAccount.balanceCents * 0.02),
+                    // …or the user's current monthly interest accrual + a token
+                    // principal so the slider always starts paying things down.
+                    Math.round(topAccount.annualizedCents / 12) + 5000,
+                  )}
+                />
+              )}
             </div>
           )}
 
-          {/* Per-account breakdown */}
-          {perAccountEnriched.length > 0 && (
+          {/* Refi / balance-transfer prompts — high-APR accounts with real burn */}
+          {(refiCandidates.length > 0 || balanceTransferCandidates.length > 0) && (
+            <div className="bg-violet-50 dark:bg-violet-950/20 border border-violet-200 dark:border-violet-900 rounded-2xl p-5 space-y-2">
+              <h3 className="text-sm font-bold text-violet-900 dark:text-violet-200">Worth shopping the rate</h3>
+              {balanceTransferCandidates.map((p) => (
+                <p key={`bt-${p.accountId}`} className="text-xs text-violet-900 dark:text-violet-200">
+                  <b>{p.name}</b> at {((p.aprBps ?? p.effectiveAprBps ?? 0) / 100).toFixed(1)}%
+                  {p.aprBps ? "" : " (est.)"} is high enough that a <b>0% intro balance-transfer card</b>
+                  {" "}(typical 18-21 month promo) could redirect most of this {fmt(p.cents)} to principal.
+                </p>
+              ))}
+              {refiCandidates.map((p) => (
+                <p key={`refi-${p.accountId}`} className="text-xs text-violet-900 dark:text-violet-200">
+                  <b>{p.name}</b> at {((p.aprBps ?? p.effectiveAprBps ?? 0) / 100).toFixed(2)}%
+                  {p.aprBps ? "" : " (est.)"} is above the current 30-yr mortgage benchmark — a refinance quote
+                  is worth pulling, especially if you plan to stay 5+ more years.
+                </p>
+              ))}
+            </div>
+          )}
+
+          {/* Per-account breakdown (by dollars) */}
+          {perAccountByDollars.length > 0 && (
             <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
               <h2 className="text-sm font-bold text-brand-black dark:text-white px-5 py-4 border-b border-stone-100 dark:border-gray-800">
                 By account ({thisYear})
               </h2>
               <div className="divide-y divide-stone-50 dark:divide-gray-800">
-                {perAccountEnriched.map((p) => {
+                {perAccountByDollars.map((p) => {
                   const meta = KIND_META[p.kind];
                   const pctOfTotal = ytdCents > 0 ? (p.cents / ytdCents) * 100 : 0;
+                  const showApr   = p.aprBps ?? p.effectiveAprBps;
                   return (
                     <div key={p.accountId ?? p.name} className="px-5 py-3">
                       <div className="flex items-center gap-3 mb-1.5">
@@ -263,10 +464,25 @@ export default async function InterestPage() {
                             {p.name}
                             {p.institution ? <span className="text-slate-500 dark:text-slate-400 font-normal"> · {p.institution}</span> : null}
                           </p>
-                          <p className={`text-xs font-medium ${meta.tone}`}>
-                            {meta.label}
-                            {p.aprBps ? ` · ${(p.aprBps / 100).toFixed(2)}% APR` : ""}
-                          </p>
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className={`text-xs font-medium ${meta.tone}`}>
+                              {meta.label}
+                              {p.aprBps
+                                ? ` · ${(p.aprBps / 100).toFixed(2)}% APR`
+                                : p.effectiveAprBps
+                                  ? ` · ~${(p.effectiveAprBps / 100).toFixed(1)}% APR (est.)`
+                                  : ""}
+                            </p>
+                            {!showApr && p.accountId && (
+                              <ManualAprForm
+                                accountId={p.accountId}
+                                accountName={p.name}
+                                balanceCents={p.balanceCents}
+                                debtId={p.debtId}
+                                debtType={kindToDebtType(p.kind)}
+                              />
+                            )}
+                          </div>
                         </div>
                         <div className="text-right shrink-0">
                           <p className="text-sm font-semibold text-rose-600">{fmt(p.cents)}</p>
@@ -283,13 +499,43 @@ export default async function InterestPage() {
             </div>
           )}
 
+          {/* APR-weighted ranking — avalanche-method recommendation */}
+          {perAccountByApr.length > 0 && (
+            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+              <h2 className="text-sm font-bold text-brand-black dark:text-white px-5 py-4 border-b border-stone-100 dark:border-gray-800">
+                Pay off in this order (highest APR first)
+              </h2>
+              <div className="divide-y divide-stone-50 dark:divide-gray-800">
+                {perAccountByApr.slice(0, 5).map((p, idx) => {
+                  const bps = p.aprBps ?? p.effectiveAprBps ?? 0;
+                  // Marginal payoff value: each $1 of principal you knock off
+                  // saves bps/10000 of interest per year, forever (until paid).
+                  // Multiplied by $100/month for a relatable framing.
+                  const annualSavedPer100 = Math.round(100 * 100 * (bps / 10000));
+                  return (
+                    <div key={`apr-${p.accountId}`} className="px-5 py-3 flex items-center gap-3">
+                      <span className="text-lg font-bold text-slate-300 dark:text-slate-600 w-6 shrink-0">{idx + 1}</span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-brand-black dark:text-white truncate">{p.name}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {(bps / 100).toFixed(2)}% APR{p.aprBps ? "" : " (est.)"} · every extra $100/mo saves ~{fmt(annualSavedPer100)}/yr in interest
+                        </p>
+                      </div>
+                      <span className="text-xs font-semibold text-rose-600 shrink-0">{fmt(p.cents)}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Deductibility callout — feeds users back into /app/taxes */}
           {(byKind.mortgage > 0 || byKind.student > 0) && (
             <div className="bg-brand-cream/50 dark:bg-gray-900/50 border border-stone-200 dark:border-gray-800 rounded-2xl p-5">
               <h3 className="text-sm font-bold text-brand-black dark:text-white mb-2">
                 Some of this is tax-deductible
               </h3>
-              <ul className="text-xs text-slate-600 dark:text-slate-400 space-y-1.5 mb-3">
+              <ul className="text-xs text-slate-600 dark:text-slate-400 space-y-1.5 mb-2">
                 {byKind.mortgage > 0 && (
                   <li>
                     <span className="font-semibold text-brand-black dark:text-white">{fmt(byKind.mortgage)}</span> mortgage interest —
@@ -304,28 +550,57 @@ export default async function InterestPage() {
                   </li>
                 )}
               </ul>
-              <Link href="/app/taxes" className="text-xs font-semibold text-brand-green hover:underline">
-                Enter your 1098 amounts on Tax Summary →
+              <Inline1098Form
+                taxYear={thisYear}
+                mortgageEstCents={byKind.mortgage}
+                studentEstCents={byKind.student}
+                mortgage1098Cents={taxInputs.mortgageInterest1098Cents}
+                student1098Cents={taxInputs.studentLoanInterest1098ECents}
+              />
+              <Link href="/app/taxes" className="block mt-3 text-xs font-semibold text-brand-green hover:underline">
+                Or open the full Tax Summary →
               </Link>
             </div>
           )}
 
-          {/* Monthly bar chart */}
+          {/* Stacked monthly bar chart by kind */}
           <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5">
-            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Last 13 months</h2>
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-sm font-bold text-brand-black dark:text-white">Last 13 months</h2>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">
+                {(["credit_card","mortgage","student","auto","other"] as InterestKind[]).map((k) => (
+                  byKind[k] > 0 && (
+                    <span key={k} className="flex items-center gap-1 text-slate-500 dark:text-slate-400">
+                      <span className={`w-2 h-2 rounded-sm ${KIND_META[k].barColor}`} />
+                      {KIND_META[k].label}
+                    </span>
+                  )
+                ))}
+              </div>
+            </div>
             <div className="flex items-end gap-1.5 h-32">
               {monthly.length === 0 ? (
                 <p className="text-xs text-slate-400 italic">No data yet for this window.</p>
-              ) : monthly.map((m) => (
-                <div key={m.ym} className="flex-1 flex flex-col items-center gap-1.5 min-w-0">
-                  <div
-                    className="w-full bg-rose-400/80 rounded-t-sm hover:bg-rose-500 transition-colors"
-                    style={{ height: `${Math.max(2, (m.total / maxMonth) * 100)}%` }}
-                    title={`${monthLabel(m.ym)}: ${fmt(m.total)}`}
-                  />
-                  <span className="text-[10px] text-slate-400 truncate w-full text-center">{m.ym.slice(5)}</span>
-                </div>
-              ))}
+              ) : monthly.map((m) => {
+                const stack = stackedByMonth.get(m.ym);
+                const order: InterestKind[] = ["credit_card", "mortgage", "student", "auto", "other"];
+                return (
+                  <div key={m.ym} className="flex-1 flex flex-col items-center gap-1.5 min-w-0">
+                    <div
+                      className="w-full flex flex-col-reverse rounded-t-sm overflow-hidden"
+                      style={{ height: `${Math.max(2, (m.total / maxMonth) * 100)}%` }}
+                      title={`${monthLabel(m.ym)}: ${fmt(m.total)}`}
+                    >
+                      {stack && order.map((k) => {
+                        const h = m.total > 0 ? (stack[k] / m.total) * 100 : 0;
+                        if (h === 0) return null;
+                        return <div key={k} className={KIND_META[k].barColor} style={{ height: `${h}%` }} />;
+                      })}
+                    </div>
+                    <span className="text-[10px] text-slate-400 truncate w-full text-center">{m.ym.slice(5)}</span>
+                  </div>
+                );
+              })}
             </div>
           </div>
 

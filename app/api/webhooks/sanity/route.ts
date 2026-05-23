@@ -16,6 +16,22 @@ import { z } from "zod";
 import { getEnvAsync } from "@/lib/cf-context";
 import { indexSanityContent, deleteSanityContent } from "@/lib/ai/embeddings";
 
+/**
+ * Constant-time string compare. Avoids early-exit on the first mismatched
+ * byte so an attacker can't use response-time differences to discover the
+ * secret. Works on equal-length and different-length inputs alike.
+ */
+function timingSafeEqual(a: string, b: string): boolean {
+  const ab = new TextEncoder().encode(a);
+  const bb = new TextEncoder().encode(b);
+  let diff = ab.length ^ bb.length;
+  const len = Math.max(ab.length, bb.length);
+  for (let i = 0; i < len; i++) {
+    diff |= (ab[i] ?? 0) ^ (bb[i] ?? 0);
+  }
+  return diff === 0;
+}
+
 const portableTextBlockSchema = z.object({
   _type:    z.string(),
   children: z.array(z.object({ text: z.string().optional() })).optional(),
@@ -42,8 +58,9 @@ type PortableTextBlock = z.infer<typeof portableTextBlockSchema>;
 const ALLOWED_TYPES = new Set(["blog_post", "resource", "course"]);
 
 export async function POST(req: NextRequest) {
-  const secret = req.headers.get("x-sanity-webhook-secret");
-  if (!secret || secret !== process.env.SANITY_WEBHOOK_SECRET) {
+  const secret   = req.headers.get("x-sanity-webhook-secret");
+  const expected = process.env.SANITY_WEBHOOK_SECRET;
+  if (!secret || !expected || !timingSafeEqual(secret, expected)) {
     return new NextResponse(null, { status: 404 });
   }
 

@@ -762,7 +762,15 @@ export async function updateTransactionNote(id: string, notes: string) {
 
 // ── Net Worth Snapshots ───────────────────────────────────────────────────────
 
+const netWorthSnapshotSchema = z.object({
+  net_worth_cents: z.number().int().min(-1_000_000_000_00).max(1_000_000_000_00),
+  assets_cents:    z.number().int().min(0).max(1_000_000_000_00),
+  debts_cents:     z.number().int().min(0).max(1_000_000_000_00),
+});
+
 export async function upsertNetWorthSnapshot(net_worth_cents: number, assets_cents: number, debts_cents: number) {
+  const parsed = netWorthSnapshotSchema.safeParse({ net_worth_cents, assets_cents, debts_cents });
+  if (!parsed.success) return { error: "Invalid snapshot values" };
   const { user } = await getUser();
   const { core } = await getDbs();
 
@@ -1751,7 +1759,15 @@ async function requireAdmin() {
     .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
     .bind(user.id)
     .first<{ role: string }>();
-  if (profile?.role !== "admin") throw new Error("Forbidden");
+  // Defense-in-depth: role='admin' alone is not enough — the email must
+  // also match the single configured ADMIN_EMAIL. Mirrors the page-level
+  // gating in /admin/* layouts so the API surface can't be reached by any
+  // future or accidental "admin" role assignment.
+  const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
+  const userEmail  = user.email?.toLowerCase();
+  if (profile?.role !== "admin" || !adminEmail || userEmail !== adminEmail) {
+    throw new Error("Forbidden");
+  }
   return { user };
 }
 

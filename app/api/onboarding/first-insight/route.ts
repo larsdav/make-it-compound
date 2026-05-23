@@ -10,13 +10,21 @@
 import { NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { unauthorized } from "@/lib/api-error";
+import { unauthorized, rateLimited } from "@/lib/api-error";
+import { rateLimit } from "@/lib/rate-limit";
 import { generateInsight, fallbackInsight } from "@/lib/ai/insights";
 import type { BiggestStress } from "@/schemas/domain/lifecycle";
 
 export async function POST() {
   const user = await getApiUser();
   if (!user) return unauthorized();
+
+  // Per-user limit on the AI inference call. This endpoint isn't cached
+  // (every onboarding completion is a fresh generation), so the budget
+  // ceiling is purely the rate limit. 5/min is plenty — onboarding fires
+  // this exactly once on the success step.
+  const rl = rateLimit(`onboarding-first-insight:${user.id}`, 5, 60_000);
+  if (!rl.allowed) return rateLimited(Math.ceil((rl.resetAt - Date.now()) / 1000));
 
   const env = await getEnvAsync();
 

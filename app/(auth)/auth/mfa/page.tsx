@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
+import { safeNextPath } from "@/lib/auth/safe-next";
 import MfaVerifyForm from "./MfaVerifyForm";
 
 export const metadata: Metadata = {
@@ -13,7 +14,8 @@ export default async function MfaPage({
 }: {
   searchParams: Promise<{ next?: string; reason?: string }>;
 }) {
-  const { next, reason } = await searchParams;
+  const { next: rawNext, reason } = await searchParams;
+  const next = safeNextPath(rawNext);
   const supabase = await createClient();
 
   const { data: { user } } = await supabase.auth.getUser();
@@ -26,10 +28,10 @@ export default async function MfaPage({
   // because the "recent" window may have expired on the cookie side.
   const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   if (!isStepUp && aalData?.currentLevel === "aal2") {
-    redirect(next ?? "/app");
+    redirect(next);
   }
 
-  const nextPath = next ?? "/app";
+  const nextPath = next;
 
   return (
     <div className="w-full max-w-md">

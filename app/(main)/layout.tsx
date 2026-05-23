@@ -1,6 +1,11 @@
+import type { Metadata } from "next";
 import Header from "@/components/layout/Header";
 import Footer from "@/components/layout/Footer";
 import CookieBanner from "@/components/layout/CookieBanner";
+
+export const metadata: Metadata = {
+  manifest: "/manifest.json",
+};
 
 export default function MainLayout({
   children,

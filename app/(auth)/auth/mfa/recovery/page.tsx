@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
+import { safeNextPath } from "@/lib/auth/safe-next";
 import RecoveryForm from "./RecoveryForm";
 
 export const metadata: Metadata = {
@@ -13,7 +14,8 @@ export default async function RecoveryPage({
 }: {
   searchParams: Promise<{ next?: string }>;
 }) {
-  const { next } = await searchParams;
+  const { next: rawNext } = await searchParams;
+  const next = safeNextPath(rawNext);
   const supabase = await createClient();
 
   const { data: { user } } = await supabase.auth.getUser();
@@ -22,16 +24,16 @@ export default async function RecoveryPage({
   // Already at AAL2 — there's nothing to recover.
   const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
   if (aalData?.currentLevel === "aal2") {
-    redirect(next ?? "/app");
+    redirect(next);
   }
 
   // If the user has no enrolled factor we don't need recovery either —
   // they go straight to enrollment.
   if (aalData?.nextLevel !== "aal2") {
-    redirect(`/auth/mfa/enroll${next ? `?next=${encodeURIComponent(next)}` : ""}`);
+    redirect(`/auth/mfa/enroll?next=${encodeURIComponent(next)}`);
   }
 
-  const nextPath = next ?? "/app";
+  const nextPath = next;
 
   return (
     <div className="w-full max-w-md">

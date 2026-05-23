@@ -15,6 +15,7 @@ function classifyExchangeFailure(message: string, sbCookies: string[]): string {
   return "link_invalid";
 }
 import { createClient } from "@/lib/auth/server";
+import { safeNextPath } from "@/lib/auth/safe-next";
 import { writeAuditLog, auditAction } from "@/lib/audit";
 import { ensureSubscription } from "@/lib/subscription";
 import { redeemInvitation } from "@/lib/coach/invitations";
@@ -34,7 +35,7 @@ const HOUSEHOLD_INVITE_COOKIE = "mic_household_invite";
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
-  const next = searchParams.get("next") ?? "/app";
+  const next = safeNextPath(searchParams.get("next"));
 
   if (!code) {
     return NextResponse.redirect(`${origin}/auth/sign-in?error=missing_code`);

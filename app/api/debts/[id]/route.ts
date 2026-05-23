@@ -58,6 +58,17 @@ export async function PATCH(
   const entries = Object.entries(parsed.data).filter(([, v]) => v !== undefined);
   if (entries.length === 0) return badRequest("At least one field is required");
 
+  // Same ownership check as POST — accountId can be re-pointed via PATCH
+  // and we won't allow a debt to be re-bound to another user's account.
+  if (parsed.data.accountId) {
+    const env0 = await getEnvAsync();
+    const owns = await env0.DB_CORE
+      .prepare("SELECT 1 AS ok FROM accounts WHERE id = ? AND user_id = ? LIMIT 1")
+      .bind(parsed.data.accountId, user.id)
+      .first<{ ok: number }>();
+    if (!owns) return badRequest("Account not found");
+  }
+
   const sets: string[] = [];
   const args: unknown[] = [];
   for (const [k, v] of entries) {
