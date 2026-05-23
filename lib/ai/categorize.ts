@@ -34,7 +34,19 @@ export interface CategorizationResult {
   confidence:   AiConfidence;
 }
 
+/**
+ * Few-shot example. Anchors the model on this specific user's preferred
+ * merchant→category mappings — derived from their own past corrections
+ * (category_rules). Five examples is the sweet spot for a 3B model:
+ * enough to shape behaviour without dominating the prompt budget.
+ */
+export interface CategorizationExample {
+  merchant: string;
+  category: string;
+}
+
 const BATCH_SIZE = 20;
+const MAX_EXAMPLES = 5;
 const MODEL = "@cf/meta/llama-3.2-3b-instruct";
 
 function chunk<T>(arr: T[], size: number): T[][] {
@@ -43,7 +55,11 @@ function chunk<T>(arr: T[], size: number): T[][] {
   return out;
 }
 
-function buildPrompt(batch: CategorizationInput[], validCategories: string[]): string {
+function buildPrompt(
+  batch:           CategorizationInput[],
+  validCategories: string[],
+  examples:        CategorizationExample[],
+): string {
   const cats = validCategories.join(", ");
   const lines = batch.map((t) => {
     const hint = t.plaid_category_hint ? ` [plaid:${t.plaid_category_hint}]` : "";
@@ -51,10 +67,19 @@ function buildPrompt(batch: CategorizationInput[], validCategories: string[]): s
     return `${t.plaid_transaction_id}|${t.merchant_name}|${amt}${hint}`;
   }).join("\n");
 
+  // Few-shot block — only included when the user has past corrections.
+  // Kept small (≤5 examples) so the prompt budget stays compact on a 3B
+  // model. Each line follows the same schema the model is asked to emit.
+  const examplesBlock = examples.length === 0 ? "" : `
+Examples from this user's previous corrections (mimic these mappings):
+${examples.slice(0, MAX_EXAMPLES).map((e) => `${e.merchant} → ${e.category}`).join("\n")}
+
+`;
+
   // Mistral 7B is unreliable at long JSON. Keep the prompt compact and ask
   // for one object per line in JSON-array form. Forbid prose explicitly.
   return `Categorize each transaction below. Use ONLY these category names: ${cats}.
-
+${examplesBlock}
 For each transaction, output one JSON object on one line of the form:
 {"id":"<id>","category":"<exact name from the list>","merchant":"<short merchant name>","confidence":"high|medium|low"}
 
@@ -123,18 +148,23 @@ export async function categorizePlaidTransactions(
   transactions:    CategorizationInput[],
   validCategories: string[],
   env:             CompoundEnv,
+  examples:        CategorizationExample[] = [],
 ): Promise<Map<string, CategorizationResult>> {
   const results = new Map<string, CategorizationResult>();
   if (transactions.length === 0 || validCategories.length === 0) return results;
 
   const validSet = new Set(validCategories);
+  // Drop any few-shot example whose category is no longer in the user's
+  // category list — happens if they renamed/archived a category after
+  // creating the rule.
+  const safeExamples = examples.filter((e) => validSet.has(e.category));
   const batches = chunk(transactions, BATCH_SIZE);
 
   for (const batch of batches) {
     let rawResponse: ModelResponse["response"] = "";
     try {
       const out = (await env.AI.run(MODEL, {
-        messages:   [{ role: "user", content: buildPrompt(batch, validCategories) }],
+        messages:   [{ role: "user", content: buildPrompt(batch, validCategories, safeExamples) }],
         max_tokens: 600,
       })) as ModelResponse;
       rawResponse = out.response ?? "";

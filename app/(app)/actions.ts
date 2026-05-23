@@ -12,8 +12,10 @@ import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { toUserMessage } from "@/lib/errors";
 import { invalidateCategoriesForUser } from "@/lib/categories-cache";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
-import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { getHouseholdKey, sharedResourceWhere, getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { setRecurringOverride as setOverrideDb, clearRecurringOverride as clearOverrideDb, setRecurringFrequency as setFrequencyDb } from "@/lib/recurring-overrides";
+import { invalidateRecurringCaches } from "@/lib/recurring";
+import { normalizeMerchant, isUsableRuleKey } from "@/lib/merchants/normalize";
 
 async function getUser() {
   const supabase = await createClient();
@@ -457,41 +459,55 @@ export async function updateTransactionCategory(id: string, category_id: string 
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   if (category_id !== null && !z.string().uuid().safeParse(category_id).success) return { error: "Invalid category" };
   const { user } = await getUser();
-  const { ledger, core } = await getDbs();
+  const { ledger, core, env } = await getDbs();
 
-  let merchantKey: string | null = null;
+  let rawMerchant = "";
   try {
-    // Fetch the merchant key BEFORE the update so we can also stamp a rule
-    // covering every future + past transaction from the same merchant.
     const txn = await ledger
       .prepare(`SELECT merchant_name, name FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`)
       .bind(id, user.id)
       .first<{ merchant_name: string | null; name: string }>();
-    merchantKey = ((txn?.merchant_name ?? txn?.name) ?? "").trim().toUpperCase();
+    rawMerchant = (txn?.merchant_name ?? txn?.name) ?? "";
 
+    // User just confirmed the category — bump confidence to 'high' on
+    // this row too, so the low-confidence UI affordance disappears.
     await ledger
       .prepare(
         `UPDATE transactions SET category_id = ?,
+           ai_confidence = CASE WHEN ? IS NOT NULL THEN 'high' ELSE ai_confidence END,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ? AND user_id = ?`,
       )
-      .bind(category_id, id, user.id)
+      .bind(category_id, category_id, id, user.id)
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };
   }
 
   // Auto-learn: when the user moves a transaction to a real category (not
-  // null), create/replace a category_rule for that merchant and back-apply
-  // it to every other transaction of theirs with the same merchant. Skip
-  // very short keys (would over-match on common substrings like "ATM").
-  if (category_id && merchantKey && merchantKey.length >= 4 && merchantKey.length <= 100) {
+  // null), create/replace a household-scoped category_rule for that merchant
+  // and back-apply it across the household. Skip very short normalized keys
+  // (would over-match on common substrings like "ATM").
+  const normalizedKey = normalizeMerchant(rawMerchant);
+  if (category_id && isUsableRuleKey(normalizedKey)) {
     try {
-      const existing = await core
-        .prepare(`SELECT id FROM category_rules
-                  WHERE user_id = ? AND UPPER(pattern) = ? LIMIT 1`)
-        .bind(user.id, merchantKey)
-        .first<{ id: string }>();
+      const { householdId } = await getHouseholdKey(user.id, env);
+
+      // Lookup by scope (household if present, else user) + normalized
+      // pattern — matches the partial unique index from migration 0013.
+      const existing = householdId
+        ? await core
+            .prepare(`SELECT id FROM category_rules
+                      WHERE household_id = ? AND pattern_normalized = ? LIMIT 1`)
+            .bind(householdId, normalizedKey)
+            .first<{ id: string }>()
+        : await core
+            .prepare(`SELECT id FROM category_rules
+                      WHERE user_id = ? AND (household_id IS NULL)
+                        AND pattern_normalized = ? LIMIT 1`)
+            .bind(user.id, normalizedKey)
+            .first<{ id: string }>();
+
       if (existing) {
         await core
           .prepare(`UPDATE category_rules SET category_id = ?, match_type = 'contains' WHERE id = ?`)
@@ -500,27 +516,40 @@ export async function updateTransactionCategory(id: string, category_id: string 
       } else {
         await core
           .prepare(
-            `INSERT INTO category_rules (id, user_id, pattern, match_type, category_id)
-             VALUES (?, ?, ?, 'contains', ?)`,
+            `INSERT INTO category_rules
+               (id, user_id, household_id, pattern, pattern_normalized, match_type, category_id)
+             VALUES (?, ?, ?, ?, ?, 'contains', ?)`,
           )
-          .bind(crypto.randomUUID(), user.id, merchantKey, category_id)
+          .bind(crypto.randomUUID(), user.id, householdId, rawMerchant.trim(), normalizedKey, category_id)
           .run();
       }
-      // Back-apply to every other matching transaction of this user.
+
+      // Back-apply to every other matching transaction in the scope.
+      // The LIKE substring uses the normalized key — it's intentionally
+      // mixed-case-insensitive via UPPER() on the column.
+      const scope = await getHouseholdReadScope(user.id, env);
+      const sc = householdScopeSql(scope, "user_id");
+      const likePattern = `%${normalizedKey}%`;
       await ledger
         .prepare(
           `UPDATE transactions SET category_id = ?,
+             ai_confidence = 'high',
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-           WHERE user_id = ? AND id != ?
+           WHERE ${sc.whereClause} AND id != ?
              AND (UPPER(merchant_name) LIKE ? OR UPPER(name) LIKE ?)`,
         )
-        .bind(category_id, user.id, id, `%${merchantKey}%`, `%${merchantKey}%`)
+        .bind(category_id, ...sc.binds, id, likePattern, likePattern)
         .run();
     } catch {
       // Rule creation is best-effort — don't fail the user's category
       // change just because the rule write hit a hiccup.
     }
   }
+
+  // Recurring caches read merchant×month groupings; a recategorization
+  // can change the icon/color shown alongside a recurring entry. Cheap
+  // to bust here so the dashboard reflects the change on next render.
+  await invalidateRecurringCaches(user.id, env);
 
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
@@ -945,21 +974,27 @@ export async function bulkUpdateTransactionCategory(ids: string[], category_id: 
   if (!z.array(z.string().uuid()).min(1).safeParse(ids).success) return { error: "Invalid ids" };
   if (category_id !== null && !z.string().uuid().safeParse(category_id).success) return { error: "Invalid category" };
   const { user } = await getUser();
-  const { ledger } = await getDbs();
+  const { ledger, env } = await getDbs();
 
+  // Bulk often spans many distinct merchants, so we don't auto-write a
+  // rule here — that's intentional. But we DO bump ai_confidence='high'
+  // on these rows when assigning a real category (the user confirmed
+  // by selecting), so the low-confidence affordance disappears.
   const placeholders = ids.map(() => "?").join(",");
   try {
     await ledger
       .prepare(
-        `UPDATE transactions SET category_id = ?
+        `UPDATE transactions SET category_id = ?,
+           ai_confidence = CASE WHEN ? IS NOT NULL THEN 'high' ELSE ai_confidence END
          WHERE id IN (${placeholders}) AND user_id = ?`,
       )
-      .bind(category_id, ...ids, user.id)
+      .bind(category_id, category_id, ...ids, user.id)
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };
   }
   void auditAction({ userId: user.id, action: "transaction.bulk_update", resourceType: "transaction", success: true, metadata: { count: ids.length } });
+  await invalidateRecurringCaches(user.id, env);
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
@@ -1212,15 +1247,29 @@ const ruleSchema = z.object({
 export async function createCategoryRule(input: RuleInput) {
   if (!ruleSchema.safeParse(input).success) return { error: "Invalid input" };
   const { user } = await getUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
+
+  const normalized = normalizeMerchant(input.pattern);
+  if (!isUsableRuleKey(normalized)) {
+    return { error: "Pattern is too short or too long after normalization." };
+  }
 
   try {
+    const { householdId } = await getHouseholdKey(user.id, env);
     await core
       .prepare(
-        `INSERT INTO category_rules (id, user_id, pattern, match_type, category_id)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO category_rules
+           (id, user_id, household_id, pattern, pattern_normalized, match_type, category_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (COALESCE(household_id, user_id), pattern_normalized) DO UPDATE SET
+           pattern     = excluded.pattern,
+           match_type  = excluded.match_type,
+           category_id = excluded.category_id`,
       )
-      .bind(crypto.randomUUID(), user.id, input.pattern, input.match_type, input.category_id)
+      .bind(
+        crypto.randomUUID(), user.id, householdId,
+        input.pattern, normalized, input.match_type, input.category_id,
+      )
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };
@@ -1232,12 +1281,26 @@ export async function createCategoryRule(input: RuleInput) {
 export async function deleteCategoryRule(id: string) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   const { user } = await getUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
   try {
-    await core
-      .prepare("DELETE FROM category_rules WHERE id = ? AND user_id = ?")
-      .bind(id, user.id)
-      .run();
+    // Members can delete rules belonging to their household OR rules
+    // they themselves wrote pre-household. The composite scope mirrors
+    // sharedResourceWhere().
+    const { householdId } = await getHouseholdKey(user.id, env);
+    if (householdId) {
+      await core
+        .prepare(
+          `DELETE FROM category_rules
+           WHERE id = ? AND (household_id = ? OR (household_id IS NULL AND user_id = ?))`,
+        )
+        .bind(id, householdId, user.id)
+        .run();
+    } else {
+      await core
+        .prepare("DELETE FROM category_rules WHERE id = ? AND user_id = ? AND household_id IS NULL")
+        .bind(id, user.id)
+        .run();
+    }
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -1247,18 +1310,35 @@ export async function deleteCategoryRule(id: string) {
 
 export async function applyCategorizationRules() {
   const { user } = await getUser();
-  const { core, ledger } = await getDbs();
+  const { core, ledger, env } = await getDbs();
 
-  const [rulesRes, uncatRes] = await Promise.all([
-    core
-      .prepare("SELECT id, pattern, match_type, category_id FROM category_rules WHERE user_id = ?")
-      .bind(user.id)
-      .all<{ id: string; pattern: string; match_type: string; category_id: string }>(),
-    ledger
-      .prepare("SELECT id, name, merchant_name FROM transactions WHERE user_id = ? AND category_id IS NULL")
-      .bind(user.id)
-      .all<{ id: string; name: string; merchant_name: string | null }>(),
-  ]);
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = await getHouseholdReadScope(user.id, env);
+  const sc = householdScopeSql(scope, "user_id");
+
+  // Read every rule visible to this scope — household rules if in one,
+  // plus the caller's own solo (household_id IS NULL) rules.
+  const rulesRes = householdId
+    ? await core
+        .prepare(
+          `SELECT id, pattern, match_type, category_id FROM category_rules
+           WHERE household_id = ? OR (household_id IS NULL AND user_id = ?)`,
+        )
+        .bind(householdId, user.id)
+        .all<{ id: string; pattern: string; match_type: string; category_id: string }>()
+    : await core
+        .prepare("SELECT id, pattern, match_type, category_id FROM category_rules WHERE user_id = ?")
+        .bind(user.id)
+        .all<{ id: string; pattern: string; match_type: string; category_id: string }>();
+
+  const uncatRes = await ledger
+    .prepare(
+      `SELECT id, name, merchant_name FROM transactions
+       WHERE ${sc.whereClause} AND category_id IS NULL`,
+    )
+    .bind(...sc.binds)
+    .all<{ id: string; name: string; merchant_name: string | null }>();
+
   const rules = rulesRes.results ?? [];
   const uncategorized = uncatRes.results ?? [];
 
@@ -1280,7 +1360,8 @@ export async function applyCategorizationRules() {
     }
   }
 
-  // Batch updates: one UPDATE per distinct category.
+  // Batch updates: one UPDATE per distinct category, scoped to the
+  // household so a member's "apply rules" run can update shared rows.
   const byCat = new Map<string, string[]>();
   for (const u of updates) {
     const ids = byCat.get(u.category_id) ?? [];
@@ -1292,10 +1373,10 @@ export async function applyCategorizationRules() {
       const ph = ids.map(() => "?").join(",");
       await ledger
         .prepare(
-          `UPDATE transactions SET category_id = ?
-           WHERE id IN (${ph}) AND user_id = ?`,
+          `UPDATE transactions SET category_id = ?, ai_confidence = 'high'
+           WHERE id IN (${ph}) AND ${sc.whereClause}`,
         )
-        .bind(category_id, ...ids, user.id)
+        .bind(category_id, ...ids, ...sc.binds)
         .run();
     }
   } catch (err) {
@@ -1303,6 +1384,7 @@ export async function applyCategorizationRules() {
   }
 
   if (updates.length > 0) {
+    await invalidateRecurringCaches(user.id, env);
     revalidatePath("/app/transactions");
     revalidatePath("/app/budget");
     revalidatePath("/app");

@@ -28,6 +28,7 @@ interface Transaction {
   categories: { name: string; icon: string | null; color: string | null } | null;
   accounts: { name: string; mask: string | null } | null;
   category_id: string | null;
+  ai_confidence?: "high" | "medium" | "low" | null;
 }
 
 interface Props {
@@ -73,6 +74,17 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
 
   const cat = allCategories.find(c => c.id === categoryId) ?? (t.categories as Category | null);
   const acct = t.accounts as { name: string; mask: string | null } | null;
+
+  // Low-confidence affordance: AI was unsure about this row's category.
+  // Surface a subtle prompt so the user can confirm or fix in one tap.
+  // Suppressed for read-only rows (household member's transaction) and
+  // for rows the user has already touched (saving === true means they
+  // just confirmed, and ai_confidence is bumped to 'high' server-side
+  // on any manual update so this re-evaluates correctly on refresh).
+  const showLowConfidence = !readOnly
+    && t.ai_confidence === "low"
+    && categoryId !== ""
+    && !saving;
 
   async function handleCategoryChange(newCatId: string) {
     // Optimistic update — reflect change immediately, revert on error
@@ -182,6 +194,14 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
               </span>
             )}
             {isDuplicate && <span className="text-xs text-orange-500 font-semibold bg-orange-50 dark:bg-orange-950/30 px-1.5 py-0.5 rounded-md">⚠ Possible duplicate</span>}
+            {showLowConfidence && (
+              <span
+                className="text-xs text-amber-700 dark:text-amber-400 font-medium bg-amber-50 dark:bg-amber-950/30 px-1.5 py-0.5 rounded-md"
+                title="AI was unsure — tap to confirm or pick a different category"
+              >
+                ✨ Check category
+              </span>
+            )}
             {t.notes && <span className="text-xs text-slate-400 dark:text-slate-500 italic truncate max-w-32">{t.notes}</span>}
           </div>
         </div>

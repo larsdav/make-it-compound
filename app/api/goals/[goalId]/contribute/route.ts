@@ -44,7 +44,15 @@ export async function POST(
   if (!goal || goal.archived_at) return notFound();
 
   const { amount, note } = body.data;
-  const newTotal = Math.max(goal.current_amount_cents + amount, 0);
+  // Clamp the running total to [0, target_amount_cents]. Overcontributing
+  // past the target left the UI stuck at 100% while the dollar number
+  // kept ticking up. Negative amounts can still withdraw — floor stays 0.
+  // The clamp applies to the FINAL running total, not the contribution
+  // row itself, so the user's intended contribution amount is preserved
+  // in the ledger (helpful for "I meant to put in $100 but only $40 was
+  // needed to finish" audit cases).
+  const rawTotal  = goal.current_amount_cents + amount;
+  const newTotal  = Math.min(Math.max(rawTotal, 0), goal.target_amount_cents);
   const completed = newTotal >= goal.target_amount_cents;
 
   const contribId = crypto.randomUUID();

@@ -21,6 +21,8 @@ import {
 } from "@/lib/plaid";
 import { decryptPlaidAccessToken } from "@/lib/encryption";
 import { categorizePlaidTransactions } from "@/lib/ai/categorize";
+import { getHouseholdKey } from "@/lib/household";
+import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import { detectSystemCategory, buildAccountTypeLookup } from "@/lib/categories/detect";
 import { upsertTransactionEmbedding, deleteTransactionEmbeddings } from "@/lib/ai/embeddings";
@@ -37,7 +39,7 @@ interface PlaidTx {
   pending: boolean;
   category_id?: string | null;
   /** Plaid's own classification — passed to Workers AI as a hint. */
-  personal_finance_category?: { primary?: string | null } | null;
+  personal_finance_category?: { primary?: string | null; detailed?: string | null } | null;
 }
 
 interface PlaidItemRow {
@@ -180,6 +182,7 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
         merchant_name:        t.merchant_name ?? t.name,
         raw_name:             t.name,
         plaid_pfc_primary:    t.personal_finance_category?.primary ?? null,
+        plaid_pfc_detailed:   t.personal_finance_category?.detailed ?? null,
       },
       accountTypeMap.get(t.account_id),
       systemIds,
@@ -192,26 +195,44 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   }
 
   // ── Rule-based pre-categorization ──────────────────────────────────────────
-  // User category_rules are a fast Map lookup that short-circuits the AI call.
-  const { results: ruleRows } = await env.DB_CORE
-    .prepare(
-      `SELECT cr.pattern, cr.match_type, c.name AS category_name
-       FROM category_rules cr
-       JOIN categories c ON c.id = cr.category_id
-       WHERE cr.user_id = ?`,
-    )
-    .bind(userId)
-    .all<{ pattern: string; match_type: string; category_name: string }>();
+  // category_rules are a fast lookup that short-circuits the AI call. Reads
+  // every rule visible to this user's scope: household rules (if any) +
+  // legacy/solo rows belonging to the user. Matches against the normalized
+  // merchant key so jitter ("AMZN MKTP US*1A2B3" vs "*9X8Y7") doesn't miss.
+  const { householdId } = await getHouseholdKey(userId, env);
+  const { results: ruleRows } = householdId
+    ? await env.DB_CORE
+        .prepare(
+          `SELECT cr.pattern, cr.pattern_normalized, cr.match_type, c.name AS category_name
+           FROM category_rules cr
+           JOIN categories c ON c.id = cr.category_id
+           WHERE cr.household_id = ? OR (cr.household_id IS NULL AND cr.user_id = ?)`,
+        )
+        .bind(householdId, userId)
+        .all<{ pattern: string; pattern_normalized: string | null; match_type: string; category_name: string }>()
+    : await env.DB_CORE
+        .prepare(
+          `SELECT cr.pattern, cr.pattern_normalized, cr.match_type, c.name AS category_name
+           FROM category_rules cr
+           JOIN categories c ON c.id = cr.category_id
+           WHERE cr.user_id = ?`,
+        )
+        .bind(userId)
+        .all<{ pattern: string; pattern_normalized: string | null; match_type: string; category_name: string }>();
   const rules = (ruleRows ?? []).map((r) => ({
-    pattern: r.pattern.toUpperCase(),
+    // Prefer the persisted normalized key; fall back to live normalization
+    // for any row that pre-dates migration 0013's backfill.
+    pattern: r.pattern_normalized ?? normalizeMerchant(r.pattern),
     matchType: r.match_type,
     category: r.category_name,
   }));
 
   function matchRule(merchant: string): string | null {
     if (!merchant) return null;
-    const m = merchant.toUpperCase();
+    const m = normalizeMerchant(merchant);
+    if (!m) return null;
     for (const r of rules) {
+      if (!r.pattern) continue;
       if (r.matchType === "exact"       && m === r.pattern)       return r.category;
       if (r.matchType === "starts_with" && m.startsWith(r.pattern)) return r.category;
       if (r.matchType === "contains"    && m.includes(r.pattern))   return r.category;
@@ -226,6 +247,8 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     const merchant = t.merchant_name ?? t.name;
     const hit = matchRule(merchant);
     if (hit) {
+      // Rule hit = user has previously confirmed this merchant→category
+      // pairing. Mark high-confidence so the UI doesn't ask again.
       ruleHits.set(t.transaction_id, {
         category:     hit,
         merchantName: t.merchant_name ?? t.name,
@@ -237,6 +260,16 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   }
 
   // ── AI categorization (Workers AI) for the unmatched remainder ─────────────
+  // Few-shot: pass the top 5 rules by `pattern` length (longer = more
+  // specific) as examples. They anchor the model on this user's
+  // preferred mappings without bloating the prompt.
+  const fewShotExamples = rules
+    .filter((r) => r.pattern.length >= 4)
+    .slice()
+    .sort((a, b) => b.pattern.length - a.pattern.length)
+    .slice(0, 5)
+    .map((r) => ({ merchant: r.pattern, category: r.category }));
+
   // Fail-soft: rows the model can't categorize keep category=null and we
   // leave category_id NULL on the INSERT (uncategorized in the UI) — better
   // than dumping everything into a phantom "Other" bucket.
@@ -251,6 +284,7 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
         })),
         validCategoryNames,
         env,
+        fewShotExamples,
       ).catch(() => new Map<string, Categorization>());
 
   // Unified lookup — rules first (always win), AI fills the rest.

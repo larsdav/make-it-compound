@@ -4,8 +4,12 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError } from "@/lib/api-error";
 
+// Note: `mortgage_interest` and `student_loan_interest` are NOT in this list.
+// Those values are derived from the 1098/1098-E manual inputs on /app/taxes
+// because banks don't reliably split principal vs interest on the feed, and
+// a category sum would over-count by 5-10x.
 const VALID_TAX_LINES = [
-  "mortgage_interest", "charitable", "medical", "state_taxes",
+  "charitable", "medical", "state_taxes",
   "business_expense", "education", "child_care",
 ] as const;
 

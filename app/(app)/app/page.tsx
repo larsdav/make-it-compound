@@ -13,6 +13,7 @@ import { BudgetHealthScore } from "@/components/app/BudgetHealthScore";
 import { SpendingInsightCard } from "@/components/app/SpendingInsightCard";
 import { FindACoachNudge } from "@/components/app/FindACoachNudge";
 import RealtimeMount from "@/components/portal/RealtimeMount";
+import { fmtDelta, fmtPct } from "@/lib/format";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -242,8 +243,31 @@ export default async function AppDashboard() {
   // Projected month-end spend
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const daysElapsed = now.getDate();
+  const daysLeft    = Math.max(1, daysInMonth - daysElapsed + 1);
   const dailyAvg = daysElapsed > 0 ? totalSpent / daysElapsed : 0;
   const projectedMonthEnd = Math.round(dailyAvg * daysInMonth);
+
+  // ── Safe-to-Spend ──
+  // Cash you can still spend this month without breaking your plan:
+  //   income MTD − spent MTD − upcoming recurring bills not yet paid.
+  // Negative = you're already over; the UI surfaces this as a warning.
+  const upcomingBillsTotal = (upcomingRecurring ?? []).reduce(
+    (s, r) => s + (r.typicalCents ?? 0),
+    0,
+  );
+  const safeToSpend = totalIncome - totalSpent - upcomingBillsTotal;
+  const safePerDay  = Math.round(safeToSpend / daysLeft);
+
+  // ── Net-worth month-over-month delta ──
+  // snapshots is ORDER BY month DESC. If the latest snapshot is the
+  // current month, compare it to the one before; otherwise compare the
+  // live netWorth to the most recent snapshot.
+  const latestSnap = snapshots[0] ?? null;
+  const prevSnap   = latestSnap?.month === monthStart ? (snapshots[1] ?? null) : latestSnap;
+  const netWorthMoMDelta = prevSnap ? netWorth - prevSnap.net_worth_cents : null;
+  const netWorthMoMPct   = prevSnap && prevSnap.net_worth_cents !== 0
+    ? (netWorthMoMDelta! / Math.abs(prevSnap.net_worth_cents)) * 100
+    : null;
 
   // Top 3 goals for dashboard display
   const displayGoals = (goals ?? []).filter(g => g.type !== "emergency_fund").slice(0, 3);
@@ -331,22 +355,80 @@ export default async function AppDashboard() {
       {/* ── Net worth hero ── */}
       <div className="bg-brand-green rounded-2xl px-5 py-6 sm:px-8 sm:py-8 text-white">
         <p className="text-sm text-white/60 uppercase tracking-widest font-bold mb-1">Net Worth</p>
-        <p className="text-4xl sm:text-5xl font-bold mb-4 break-words">{fmt(netWorth)}</p>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-4">
+          <p className="text-4xl sm:text-5xl font-bold break-words tabular-nums">{fmt(netWorth)}</p>
+          {netWorthMoMDelta !== null && netWorthMoMDelta !== 0 && (
+            <span
+              className={`inline-flex items-center gap-1 text-sm font-semibold px-2 py-0.5 rounded-full tabular-nums ${
+                netWorthMoMDelta > 0
+                  ? "bg-emerald-400/20 text-emerald-100"
+                  : "bg-rose-400/20 text-rose-100"
+              }`}
+              title={`vs. last month`}
+            >
+              {netWorthMoMDelta > 0 ? "▲" : "▼"} {fmtDelta(netWorthMoMDelta)}
+              {netWorthMoMPct !== null && Number.isFinite(netWorthMoMPct) && (
+                <span className="text-white/70">({fmtPct(netWorthMoMPct)})</span>
+              )}
+            </span>
+          )}
+        </div>
         <div className="flex flex-wrap gap-x-6 gap-y-3 text-sm">
           <div>
             <p className="text-white/60 mb-0.5">Assets</p>
-            <p className="font-semibold">{fmt(totalAssets)}</p>
+            <p className="font-semibold tabular-nums">{fmt(totalAssets)}</p>
           </div>
           <div>
             <p className="text-white/60 mb-0.5">Debt</p>
-            <p className="font-semibold">{fmt(totalDebt)}</p>
+            <p className="font-semibold tabular-nums">{fmt(totalDebt)}</p>
           </div>
           <div>
             <p className="text-white/60 mb-0.5">Income · {monthLabel}</p>
-            <p className="font-semibold">{fmt(totalIncome)}</p>
+            <p className="font-semibold tabular-nums">{fmt(totalIncome)}</p>
           </div>
         </div>
       </div>
+
+      {/* ── Safe to Spend tile ──
+          Total income MTD minus money already spent minus recurring bills
+          not yet paid this month, then split per remaining day. The "per
+          day" figure is the most actionable framing — copying Copilot. */}
+      {totalIncome > 0 && (
+        <div className={`rounded-2xl px-5 py-5 sm:px-6 sm:py-6 border ${
+          safeToSpend > 0
+            ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/40"
+            : "bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/40"
+        }`}>
+          <div className="flex flex-wrap items-baseline justify-between gap-3">
+            <div>
+              <p className={`text-xs font-bold uppercase tracking-widest mb-1 ${
+                safeToSpend > 0
+                  ? "text-emerald-700 dark:text-emerald-400"
+                  : "text-rose-700 dark:text-rose-400"
+              }`}>
+                {safeToSpend > 0 ? "Safe to spend" : "Over your plan"}
+              </p>
+              <p className={`text-3xl sm:text-4xl font-bold tabular-nums ${
+                safeToSpend > 0 ? "text-brand-black dark:text-white" : "text-rose-700 dark:text-rose-300"
+              }`}>
+                {fmt(Math.abs(safeToSpend))}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                {safeToSpend > 0
+                  ? <>≈ <span className="font-semibold tabular-nums">{fmt(Math.max(0, safePerDay))}</span>/day for the next {daysLeft} day{daysLeft === 1 ? "" : "s"}</>
+                  : <>You&apos;ve already committed more than {monthLabel}&apos;s income.</>}
+              </p>
+            </div>
+            <div className="text-right text-xs text-slate-500 dark:text-slate-400 space-y-0.5 tabular-nums">
+              <p>Income <span className="font-semibold text-brand-black dark:text-white ml-2">{fmt(totalIncome)}</span></p>
+              <p>− Spent <span className="font-semibold text-brand-black dark:text-white ml-2">{fmt(totalSpent)}</span></p>
+              {upcomingBillsTotal > 0 && (
+                <p>− Bills due <span className="font-semibold text-brand-black dark:text-white ml-2">{fmt(upcomingBillsTotal)}</span></p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Budget alerts ── */}
       {overBudgetCategories.length > 0 && (

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
@@ -76,66 +77,71 @@ export default async function ForecastPage() {
   const weeks: WeekProjection[] = [];
   let runningBalance = liquidCents;
 
+  // True if the given YYYY-MM is a charge month for an item with the
+  // given anchor + frequency (months between charges). Examples:
+  //   anchor=2026-04, frequency=3 → charges in 2026-04, 2026-07, 2026-10…
+  //   anchor=2026-02, frequency=12 → only 2027-02 in the 12-week window
+  // O(1) — single modulo on month-deltas, no loops.
+  function isChargeMonth(anchor: string, frequencyMonths: number, ym: string): boolean {
+    if (!anchor || frequencyMonths <= 1) return true;
+    const [ay, am] = anchor.split("-").map(Number) as [number, number];
+    const [ty, tm] = ym.split("-").map(Number) as [number, number];
+    const delta = (ty - ay) * 12 + (tm - am);
+    if (delta < 0) return false;
+    return delta % frequencyMonths === 0;
+  }
+
+  const currentYM = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+
   for (let w = 0; w < 12; w++) {
     const wStart = new Date(weekStart);
     wStart.setUTCDate(weekStart.getUTCDate() + w * 7);
     const wEnd = new Date(wStart);
     wEnd.setUTCDate(wStart.getUTCDate() + 6);
 
-    // Find bills whose typical day falls within this week's date range
-    const weekBills: WeekProjection["bills"] = [];
-    for (const bill of bills) {
-      // Check each month that overlaps this week
-      const monthsToCheck = new Set<string>();
+    // The week spans at most 2 calendar months; iterate at most 7 days.
+    const monthsToCheck = new Set<string>();
+    {
       const d = new Date(wStart);
       while (d <= wEnd) {
         monthsToCheck.add(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`);
         d.setUTCDate(d.getUTCDate() + 1);
-      }
-
-      for (const ym of monthsToCheck) {
-        const [yr, mo] = ym.split("-").map(Number) as [number, number];
-        // Clamp day to last day of that month
-        const lastDay = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
-        const day = Math.min(bill.typicalDay, lastDay);
-        const billDate = new Date(Date.UTC(yr, mo - 1, day));
-        if (billDate >= wStart && billDate <= wEnd) {
-          // Don't double-count a bill that's already been paid in the current month
-          // (only skip if this is the current week AND the bill is already seen)
-          const isCurrentMonth = ym === `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
-          if (isCurrentMonth && bill.seenThisMonth) continue;
-          weekBills.push({ merchant: bill.merchant, icon: bill.icon, color: bill.color, cents: bill.typicalCents });
-        }
       }
     }
 
-    // Deduplicate (a bill could appear in two months that overlap the same week edge — rare)
-    const seen = new Set<string>();
+    const weekBills: WeekProjection["bills"] = [];
+    for (const bill of bills) {
+      for (const ym of monthsToCheck) {
+        if (!isChargeMonth(bill.anchorMonth, bill.frequencyMonths, ym)) continue;
+        const [yr, mo] = ym.split("-").map(Number) as [number, number];
+        const lastDay = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
+        const day = Math.min(bill.typicalDay, lastDay);
+        const billDate = new Date(Date.UTC(yr, mo - 1, day));
+        if (billDate < wStart || billDate > wEnd) continue;
+        if (ym === currentYM && bill.seenThisMonth) continue;
+        weekBills.push({ merchant: bill.merchant, icon: bill.icon, color: bill.color, cents: bill.typicalCents });
+      }
+    }
+
+    // Dedup (a bill could appear in two months overlapping the same week edge).
+    const seenBills = new Set<string>();
     const dedupedBills = weekBills.filter((b) => {
-      if (seen.has(b.merchant)) return false;
-      seen.add(b.merchant);
+      if (seenBills.has(b.merchant)) return false;
+      seenBills.add(b.merchant);
       return true;
     });
 
-    // Same placement logic for income inflows.
     const weekIncome: WeekProjection["income"] = [];
     for (const inc of income) {
-      const monthsToCheck = new Set<string>();
-      const d = new Date(wStart);
-      while (d <= wEnd) {
-        monthsToCheck.add(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`);
-        d.setUTCDate(d.getUTCDate() + 1);
-      }
       for (const ym of monthsToCheck) {
+        if (!isChargeMonth(inc.anchorMonth, inc.frequencyMonths, ym)) continue;
         const [yr, mo] = ym.split("-").map(Number) as [number, number];
         const lastDay = new Date(Date.UTC(yr, mo, 0)).getUTCDate();
         const day = Math.min(inc.typicalDay, lastDay);
         const incDate = new Date(Date.UTC(yr, mo - 1, day));
-        if (incDate >= wStart && incDate <= wEnd) {
-          const isCurrentMonth = ym === `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
-          if (isCurrentMonth && inc.seenThisMonth) continue;
-          weekIncome.push({ source: inc.source, icon: inc.icon, color: inc.color, cents: inc.typicalCents });
-        }
+        if (incDate < wStart || incDate > wEnd) continue;
+        if (ym === currentYM && inc.seenThisMonth) continue;
+        weekIncome.push({ source: inc.source, icon: inc.icon, color: inc.color, cents: inc.typicalCents });
       }
     }
     const seenInc = new Set<string>();
@@ -165,8 +171,17 @@ export default async function ForecastPage() {
   const totalProjectedIn  = weeks.reduce((s, w) => s + w.totalInflow, 0);
   const hasData = bills.length > 0 || income.length > 0;
 
+  // Low-balance threshold: warn when projected balance drops below 1
+  // "average week's outflow" so users see trouble coming BEFORE they
+  // go negative. Average outflow includes household subscriptions +
+  // recurring bills only — actual discretionary spend isn't in the
+  // forecast yet. Floor at $200 so brand-new accounts with no bills
+  // still get a warning when balance approaches zero.
+  const avgWeeklyOutflow = totalProjectedOut > 0 ? Math.round(totalProjectedOut / 12) : 0;
+  const lowBalanceCents  = Math.max(avgWeeklyOutflow, 20_000); // $200 floor
   // AI narration for the first 2 "Low" weeks (cap calls — KV-cached for 7d).
-  const lowWeeks = weeks.filter((w) => w.runningBalance < 0).slice(0, 2);
+  // "Low" = projected balance below the warning threshold OR negative.
+  const lowWeeks = weeks.filter((w) => w.runningBalance < lowBalanceCents).slice(0, 2);
   const narratives = new Map<string, string>();
   await Promise.all(
     lowWeeks.map(async (w) => {
@@ -215,43 +230,69 @@ export default async function ForecastPage() {
       </div>
 
       {!hasData ? (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-8 text-center">
-          <p className="text-slate-400 text-sm">No recurring bills or income detected yet — needs at least 3 months of transaction history.</p>
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-8 sm:p-12 text-center">
+          <div className="text-4xl sm:text-5xl mb-4" aria-hidden="true">🔮</div>
+          <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
+            Your forecast is just getting started
+          </h2>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mb-6 max-w-md mx-auto">
+            We project bills and income based on patterns in your last 6 months of transactions.
+            Once you have a few months of history, this page will show you exactly where your
+            balance is headed.
+          </p>
+          <div className="flex flex-wrap gap-2 justify-center">
+            <Link href="/app/accounts" className="px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors">
+              Connect a bank
+            </Link>
+            <Link href="/app/subscriptions" className="px-4 py-2 border border-stone-200 dark:border-gray-700 text-slate-600 dark:text-slate-300 rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors">
+              Add a subscription manually
+            </Link>
+          </div>
         </div>
       ) : (
         <div className="space-y-3">
           {weeks.map((week, i) => {
-            const isPast = week.endDate < now.toISOString().slice(0, 10);
-            const isLow = week.runningBalance < 0;
+            const isPast     = week.endDate < now.toISOString().slice(0, 10);
+            const isNegative = week.runningBalance < 0;
+            // Three states: comfortable (>= threshold), warning (below
+            // threshold but positive), negative (below zero). Different
+            // colors so the user spots a wall coming weeks ahead.
+            const isLow      = !isNegative && week.runningBalance < lowBalanceCents;
+            const balColor   = isNegative ? "text-rose-600"
+                              : isLow     ? "text-amber-600"
+                              :              "text-slate-600 dark:text-slate-300";
+            const badge      = isNegative ? { text: "Negative", cls: "text-rose-600 bg-rose-50 dark:bg-rose-950/30" }
+                              : isLow     ? { text: "Low",      cls: "text-amber-700 bg-amber-50 dark:bg-amber-950/30" }
+                              :              null;
             return (
               <div
                 key={week.startDate}
                 className={`bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden ${isPast ? "opacity-50" : ""}`}
               >
                 {/* Week header */}
-                <div className="flex items-center justify-between px-5 py-3 border-b border-stone-100 dark:border-gray-800">
-                  <div className="flex items-center gap-3">
-                    <span className="text-xs font-bold text-slate-400 dark:text-slate-500 w-14">Wk {i + 1}</span>
-                    <span className="text-sm font-medium text-brand-black dark:text-white">{week.weekLabel}</span>
+                <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-stone-100 dark:border-gray-800 flex-wrap gap-2">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="text-xs font-bold text-slate-400 dark:text-slate-500 w-10 sm:w-14 shrink-0">Wk {i + 1}</span>
+                    <span className="text-sm font-medium text-brand-black dark:text-white truncate">{week.weekLabel}</span>
                   </div>
-                  <div className="flex items-center gap-4">
+                  <div className="flex items-center gap-2 sm:gap-4 flex-wrap">
                     {week.totalInflow > 0 && (
                       <span className="text-sm text-emerald-600 font-semibold">+{fmt(week.totalInflow)}</span>
                     )}
                     {week.totalOutflow > 0 && (
                       <span className="text-sm text-rose-600 font-semibold">−{fmt(week.totalOutflow)}</span>
                     )}
-                    <span className={`text-sm font-bold ${isLow ? "text-rose-600" : "text-slate-600 dark:text-slate-300"}`}>
+                    <span className={`text-sm font-bold ${balColor}`}>
                       {fmt(week.runningBalance)}
                     </span>
-                    {isLow && (
-                      <span className="text-xs font-bold text-rose-600 bg-rose-50 dark:bg-rose-950/30 px-2 py-0.5 rounded-full">Low</span>
+                    {badge && (
+                      <span className={`text-xs font-bold ${badge.cls} px-2 py-0.5 rounded-full`}>{badge.text}</span>
                     )}
                   </div>
                 </div>
 
-                {/* AI narrative for Low weeks */}
-                {isLow && narratives.has(week.startDate) && (
+                {/* AI narrative for Low/Negative weeks */}
+                {(isLow || isNegative) && narratives.has(week.startDate) && (
                   <div className="px-5 py-3 bg-rose-50/50 dark:bg-rose-950/20 border-b border-rose-100 dark:border-rose-900/30">
                     <div className="flex items-start gap-2">
                       <p className="text-xs text-rose-900 dark:text-rose-200 leading-relaxed flex-1">{narratives.get(week.startDate)}</p>

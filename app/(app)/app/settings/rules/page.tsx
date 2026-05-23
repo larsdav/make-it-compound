@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
+import { getHouseholdKey, getHouseholdReadScope } from "@/lib/household";
 import RulesManager from "./RulesManager";
 
 type Rule = {
@@ -23,22 +24,39 @@ export default async function RulesPage() {
   type RawRule = { id: string; pattern: string; match_type: string; category_id: string };
   type RawCategory = { id: string; name: string; icon: string; color: string; is_income: number };
 
+  // Rules are household-scoped: a member sees household rules + their own
+  // pre-household (solo) rules. Categories follow the same household read
+  // scope used by /app/transactions so the dropdown shows the same options.
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = await getHouseholdReadScope(user.id, env);
+  const memberIdsPh = scope.userIds.map(() => "?").join(",");
+
   const [rulesRes, categoriesRes] = await Promise.all([
-    env.DB_CORE
-      .prepare(
-        `SELECT id, pattern, match_type, category_id
-         FROM category_rules WHERE user_id = ?
-         ORDER BY created_at`,
-      )
-      .bind(user.id)
-      .all<RawRule>(),
+    householdId
+      ? env.DB_CORE
+          .prepare(
+            `SELECT id, pattern, match_type, category_id
+             FROM category_rules
+             WHERE household_id = ? OR (household_id IS NULL AND user_id = ?)
+             ORDER BY created_at`,
+          )
+          .bind(householdId, user.id)
+          .all<RawRule>()
+      : env.DB_CORE
+          .prepare(
+            `SELECT id, pattern, match_type, category_id
+             FROM category_rules WHERE user_id = ?
+             ORDER BY created_at`,
+          )
+          .bind(user.id)
+          .all<RawRule>(),
     env.DB_CORE
       .prepare(
         `SELECT id, name, icon, color, is_income FROM categories
-         WHERE user_id = ? AND is_archived = 0
+         WHERE user_id IN (${memberIdsPh}) AND is_archived = 0
          ORDER BY sort_order`,
       )
-      .bind(user.id)
+      .bind(...scope.userIds)
       .all<RawCategory>(),
   ]);
 

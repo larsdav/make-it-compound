@@ -298,16 +298,32 @@ CREATE TABLE IF NOT EXISTS net_worth_snapshots (
 CREATE INDEX IF NOT EXISTS idx_net_worth_user_month ON net_worth_snapshots(user_id, month DESC);
 
 -- ── category_rules ──────────────────────────────────────────────────────────
+-- household_id NULL = solo user (user_id is the scope). Set =
+-- households.id when the rule was written by a household member —
+-- every member sees and matches against the shared rule. See
+-- migration 0013 for the rationale and backfill.
+--
+-- pattern_normalized is the deterministic key derived from `pattern`
+-- via lib/merchants/normalize.normalizeMerchant() — strips trailing
+-- order IDs / digit runs so the rule still matches when Plaid jitters
+-- the merchant name. `pattern` is kept verbatim for the UI to display
+-- back to the user.
 CREATE TABLE IF NOT EXISTS category_rules (
-  id          TEXT PRIMARY KEY,
-  user_id     TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-  pattern     TEXT NOT NULL,
-  match_type  TEXT NOT NULL DEFAULT 'contains'
-                CHECK (match_type IN ('contains','startsWith','exact')),
-  category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
-  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  id                 TEXT PRIMARY KEY,
+  user_id            TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  household_id       TEXT,
+  pattern            TEXT NOT NULL,
+  pattern_normalized TEXT,
+  match_type         TEXT NOT NULL DEFAULT 'contains'
+                       CHECK (match_type IN ('contains','startsWith','exact')),
+  category_id        TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_category_rules_user_id ON category_rules(user_id);
+CREATE INDEX IF NOT EXISTS idx_category_rules_household
+  ON category_rules(household_id) WHERE household_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_category_rules_scope_pattern
+  ON category_rules (COALESCE(household_id, user_id), pattern_normalized);
 
 -- ── transaction_splits ──────────────────────────────────────────────────────
 -- Note: transaction_id references transactions in compound-ledger (cross-DB).

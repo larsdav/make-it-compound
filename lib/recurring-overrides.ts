@@ -18,6 +18,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { getHouseholdKey } from "@/lib/household";
+import { normalizeMerchant } from "@/lib/merchants/normalize";
 
 export type OverrideKind = "exclude" | "force_include";
 
@@ -55,14 +56,22 @@ export async function getRecurringOverridesForUser(
     .bind(householdId, userId)
     .all<OverrideRow>();
 
+  // Sets contain the NORMALIZED form so they match the recurring
+  // detector's normalized agg keys. Rows pre-dating the normalize
+  // migration get normalized on the fly here — idempotent, so clean
+  // keys ("Spotify") stay equivalent ("SPOTIFY") while noisy ones
+  // ("AMZN MKTP US*1A2B3" → "AMZN MKTP US") collapse to match the
+  // jitter-resistant agg key.
   const excludeSet         = new Set<string>();
   const forceIncludeSet    = new Set<string>();
   const frequencyByMerchant = new Map<string, number>();
   for (const r of rows.results ?? []) {
-    if (r.kind === "exclude")       excludeSet.add(r.merchant_key);
-    if (r.kind === "force_include") forceIncludeSet.add(r.merchant_key);
+    const key = normalizeMerchant(r.merchant_key);
+    if (!key) continue;
+    if (r.kind === "exclude")       excludeSet.add(key);
+    if (r.kind === "force_include") forceIncludeSet.add(key);
     if (typeof r.frequency_months === "number" && r.frequency_months >= 1) {
-      frequencyByMerchant.set(r.merchant_key, r.frequency_months);
+      frequencyByMerchant.set(key, r.frequency_months);
     }
   }
   return { excludeSet, forceIncludeSet, frequencyByMerchant };
@@ -78,6 +87,11 @@ export async function setRecurringOverride(
   kind:        OverrideKind,
   env:         CompoundEnv,
 ): Promise<void> {
+  // Persist the normalized form so override rows match the detector's
+  // normalized agg keys without per-read normalization. Read path also
+  // normalizes for back-compat with old rows.
+  merchantKey = normalizeMerchant(merchantKey);
+  if (!merchantKey) return;
   const { householdId } = await getHouseholdKey(userId, env);
 
   // Find any existing override row in this scope first; UPDATE if so,
@@ -116,14 +130,18 @@ export async function clearRecurringOverride(
   merchantKey: string,
   env:         CompoundEnv,
 ): Promise<void> {
+  // Delete BOTH the normalized form (new rows) AND any raw form (legacy
+  // rows). Cheap — at most two index hits — and means the settings UI's
+  // "remove" button works regardless of when the row was written.
+  const normalized = normalizeMerchant(merchantKey);
   const { householdId } = await getHouseholdKey(userId, env);
   await env.DB_CORE
     .prepare(
       `DELETE FROM recurring_overrides
-       WHERE merchant_key = ?
+       WHERE merchant_key IN (?, ?)
          AND (household_id = ? OR (household_id IS NULL AND user_id = ?))`,
     )
-    .bind(merchantKey, householdId, userId)
+    .bind(merchantKey, normalized, householdId, userId)
     .run();
 }
 
@@ -146,6 +164,8 @@ export async function setRecurringFrequency(
   if (frequencyMonths !== null && (!Number.isInteger(frequencyMonths) || frequencyMonths < 1 || frequencyMonths > 24)) {
     throw new Error("frequency_months must be an integer between 1 and 24");
   }
+  merchantKey = normalizeMerchant(merchantKey);
+  if (!merchantKey) return;
   const { householdId } = await getHouseholdKey(userId, env);
   const existing = await env.DB_CORE
     .prepare(

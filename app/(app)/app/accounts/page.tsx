@@ -5,15 +5,12 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import AccountsManager from "./AccountsManager";
+import { fmtCentsShort } from "@/lib/format";
 
 export const metadata: Metadata = {
   title: "Accounts",
   robots: { index: false, follow: false },
 };
-
-function fmt(cents: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
-}
 
 interface AccountRow {
   id: string;
@@ -103,10 +100,61 @@ export default async function AccountsPage() {
     }
   }
 
+  // ── 30-day per-account balance series for sparklines ──
+  // Reconstruct daily ending balance from current balance + cumulative
+  // forward-walked txns. amount_cents > 0 = spend (reduces balance);
+  // amount_cents < 0 = income (raises balance). So balance at end of
+  // day D = current_balance + Σ(amount_cents where date > D).
+  const thirtyDaysAgoIso = new Date(Date.now() - 29 * 86400000).toISOString().split("T")[0]!;
+  const todayIso = new Date().toISOString().split("T")[0]!;
+  const txnScope = householdScopeSql(scope, "user_id");
+  const { results: txnRows } = await env.DB_LEDGER
+    .prepare(
+      `SELECT account_id, date, SUM(amount_cents) AS amt
+       FROM transactions
+       WHERE ${txnScope.whereClause} AND date >= ? AND date <= ?
+       GROUP BY account_id, date`,
+    )
+    .bind(...txnScope.binds, thirtyDaysAgoIso, todayIso)
+    .all<{ account_id: string; date: string; amt: number }>();
+
+  // dateSeries: ordered list of YYYY-MM-DD across the 30-day window.
+  const dateSeries: string[] = [];
+  for (let i = 29; i >= 0; i--) {
+    dateSeries.push(new Date(Date.now() - i * 86400000).toISOString().split("T")[0]!);
+  }
+  const txnsByAccount: Map<string, Map<string, number>> = new Map();
+  for (const r of txnRows ?? []) {
+    let m = txnsByAccount.get(r.account_id);
+    if (!m) { m = new Map(); txnsByAccount.set(r.account_id, m); }
+    m.set(r.date, r.amt);
+  }
+  function balanceSeries(accountId: string, currentBalance: number): number[] {
+    const byDate = txnsByAccount.get(accountId) ?? new Map<string, number>();
+    // Walk backwards from today's balance, adding back each day's net txn
+    // amount to recover the prior day's ending balance.
+    const series = new Array<number>(dateSeries.length);
+    let bal = currentBalance;
+    for (let i = dateSeries.length - 1; i >= 0; i--) {
+      series[i] = bal;
+      const todaysNet = byDate.get(dateSeries[i]!) ?? 0;
+      bal = bal + todaysNet;
+    }
+    return series;
+  }
+
+  // Last-synced lookup per Plaid item, used to stamp account rows.
+  const plaidItemMap = new Map<string, { last_synced_at: string | null; status: string }>();
+  for (const it of plaidItems ?? []) {
+    plaidItemMap.set(it.id, { last_synced_at: it.last_synced_at, status: it.status });
+  }
+
   const list = accounts.map((a) => ({
     ...a,
     is_manual: a.is_manual === 1,
     mask: a.mask ? decryptAccountMask(a.mask) : null,
+    sparkline: balanceSeries(a.id, a.current_balance_cents),
+    last_synced_at: a.plaid_item_id ? plaidItemMap.get(a.plaid_item_id)?.last_synced_at ?? null : null,
   }));
   const totalAssets = list.filter(a => a.type === "depository" || a.type === "investment").reduce((s, a) => s + a.current_balance_cents, 0);
   const totalDebt   = list.filter(a => a.type === "credit" || a.type === "loan").reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
@@ -119,15 +167,15 @@ export default async function AccountsPage() {
         <h1 className="text-2xl font-bold text-brand-black dark:text-white">Your accounts</h1>
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
         {[
           { label: "Net Worth",    value: netWorth,    color: "text-brand-green" },
           { label: "Total Assets", value: totalAssets, color: "text-brand-black dark:text-white" },
           { label: "Total Debt",   value: totalDebt,   color: "text-rose-600"   },
         ].map(({ label, value, color }) => (
-          <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-3 py-3 sm:px-5 sm:py-4">
+          <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-3 py-3 sm:px-5 sm:py-4 min-w-0">
             <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 mb-0.5 sm:mb-1">{label}</p>
-            <p className={`text-base sm:text-xl font-bold truncate ${color}`}>{fmt(value)}</p>
+            <p className={`text-sm sm:text-xl font-bold truncate tabular-nums ${color}`}>{fmtCentsShort(value)}<span className="hidden sm:inline">{/* full value visible on sm+ via title */}</span></p>
           </div>
         ))}
       </div>

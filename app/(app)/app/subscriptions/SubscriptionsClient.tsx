@@ -16,6 +16,7 @@ interface Subscription {
   lastDate:         string;
   seenThisMonth:    boolean;
   frequencyMonths:  number;
+  stale:            boolean;
 }
 
 const FREQUENCY_OPTIONS: { value: number; label: string }[] = [
@@ -138,12 +139,20 @@ export default function SubscriptionsClient({
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <p className="text-sm font-semibold text-brand-black dark:text-white">{sub.merchant}</p>
-                      {!sub.seenThisMonth && (
+                      <p className={`text-sm font-semibold ${sub.stale ? "text-slate-400 dark:text-slate-500 line-through decoration-1" : "text-brand-black dark:text-white"}`}>{sub.merchant}</p>
+                      {sub.stale && (
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 rounded-full" title={`No charge in over ${Math.round(sub.frequencyMonths * 1.5)} months — likely cancelled`}>Possibly cancelled</span>
+                      )}
+                      {!sub.stale && !sub.seenThisMonth && sub.frequencyMonths === 1 && (
                         <span className="text-xs font-medium text-amber-600 bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 rounded-full">Due this month</span>
                       )}
                       {isManual && (
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full">Added by you</span>
+                      )}
+                      {sub.frequencyMonths > 1 && (
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full">
+                          {sub.frequencyMonths === 3 ? "Quarterly" : sub.frequencyMonths === 6 ? "Every 6mo" : sub.frequencyMonths === 12 ? "Annual" : `Every ${sub.frequencyMonths}mo`}
+                        </span>
                       )}
                     </div>
                     <p className="text-xs text-slate-400 mt-0.5">
@@ -151,15 +160,22 @@ export default function SubscriptionsClient({
                     </p>
                   </div>
                   <div className="text-right shrink-0">
-                    <p className="text-sm font-bold text-brand-black dark:text-white">
+                    <p className={`text-sm font-bold ${sub.stale ? "text-slate-400 dark:text-slate-500" : "text-brand-black dark:text-white"}`}>
                       {fmt(Math.round(sub.avgCents / sub.frequencyMonths))}
                       <span className="text-xs font-normal text-slate-400">/mo</span>
                     </p>
-                    <p className="text-xs text-slate-400">
-                      {sub.frequencyMonths > 1
-                        ? `${fmt(sub.avgCents)} every ${sub.frequencyMonths} mo`
-                        : `${fmt(sub.avgCents * 12)}/yr`}
-                    </p>
+                    {/* For non-monthly cadences show BOTH the per-charge
+                        amount and the annualized total so the user can
+                        compare apples-to-apples with monthly subs. */}
+                    {sub.frequencyMonths > 1 ? (
+                      <p className="text-xs text-slate-400">
+                        {fmt(sub.avgCents)} every {sub.frequencyMonths}mo
+                        <span className="mx-1">·</span>
+                        {fmt(Math.round(sub.avgCents * (12 / sub.frequencyMonths)))}/yr
+                      </p>
+                    ) : (
+                      <p className="text-xs text-slate-400">{fmt(sub.avgCents * 12)}/yr</p>
+                    )}
                   </div>
                   <div className="flex items-center gap-2 w-full sm:w-auto justify-end shrink-0">
                     <select

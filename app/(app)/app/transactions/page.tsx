@@ -3,7 +3,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { decryptAccountMask } from "@/lib/encryption";
 import { getAccountsLiteForScope } from "@/lib/accounts-cache";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
@@ -21,9 +20,9 @@ const PAGE_SIZE = 50;
 export default async function TransactionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string; account?: string; q?: string; all?: string; page?: string; from?: string; to?: string }>;
+  searchParams: Promise<{ month?: string; account?: string; q?: string; all?: string; cursor?: string; from?: string; to?: string }>;
 }) {
-  const { month, account, q, all, page: pageParam, from, to } = await searchParams;
+  const { month, account, q, all, cursor, from, to } = await searchParams;
   const user = await getRequestUser();
   if (!user) redirect("/auth/sign-in");
   const userId = user.id;
@@ -44,13 +43,24 @@ export default async function TransactionsPage({
   // Custom date range overrides month picker when both from+to are set
   const dateFrom = from ?? (crossMonth ? undefined : monthStart);
   const dateTo   = to   ?? (crossMonth ? undefined : monthEnd);
-  const currentPage = Math.max(1, parseInt(pageParam ?? "1", 10));
-  const offset      = (currentPage - 1) * PAGE_SIZE;
+  // Cursor pagination: opaque base64 cursor encodes (date, id) of the
+  // last row from the previous page. We page on `(date, id) < (cd, cid)`
+  // ordered by `date DESC, id DESC` so the composite index on
+  // (user_id, date) does the heavy lifting and we never pay OFFSET scan.
+  let cursorDate: string | null = null;
+  let cursorId: string | null = null;
+  if (cursor) {
+    try {
+      const decoded = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as { d?: string; i?: string };
+      if (typeof decoded.d === "string" && typeof decoded.i === "string") {
+        cursorDate = decoded.d;
+        cursorId = decoded.i;
+      }
+    } catch { /* invalid cursor → start from the top */ }
+  }
 
   const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 2, 1).toISOString().split("T")[0]!;
 
-  type RawAccount = { id: string; name: string; mask: string | null };
-  type RawCategory = { id: string; name: string; icon: string; color: string };
   type RawTxn = {
     id: string;
     user_id: string;
@@ -63,6 +73,7 @@ export default async function TransactionsPage({
     category_id: string | null;
     account_id: string;
     is_manual: number;
+    ai_confidence: "high" | "medium" | "low" | null;
   };
 
   // Build the dynamic transaction query for compound-ledger. Reads
@@ -74,6 +85,13 @@ export default async function TransactionsPage({
   if (dateFrom) { filters.push("date >= ?"); params.push(dateFrom); }
   if (dateTo)   { filters.push("date <= ?"); params.push(dateTo); }
   if (account)  { filters.push("account_id = ?"); params.push(account); }
+  if (cursorDate && cursorId) {
+    // Composite cursor: paginate on (date, id) < (cursorDate, cursorId)
+    // matching the ORDER BY date DESC, id DESC below. id breaks ties for
+    // same-day rows so we never skip or repeat one.
+    filters.push("(date < ? OR (date = ? AND id < ?))");
+    params.push(cursorDate, cursorDate, cursorId);
+  }
   if (q) {
     // FTS5 search against transactions_fts. Strip non-word chars (FTS5
     // operator characters), split on whitespace, wrap each token in `*`
@@ -118,12 +136,12 @@ export default async function TransactionsPage({
     env.DB_LEDGER
       .prepare(
         `SELECT id, user_id, date, name, merchant_name, amount_cents, pending, notes,
-                category_id, account_id, is_manual
+                category_id, account_id, is_manual, ai_confidence
          FROM transactions WHERE ${whereSql}
-         ORDER BY date DESC, created_at DESC
-         LIMIT ? OFFSET ?`,
+         ORDER BY date DESC, id DESC
+         LIMIT ?`,
       )
-      .bind(...params, PAGE_SIZE, offset)
+      .bind(...params, PAGE_SIZE)
       .all<RawTxn>(),
     env.DB_LEDGER
       .prepare(
@@ -294,36 +312,41 @@ export default async function TransactionsPage({
             memberNames={memberNames}
           />
 
-          {/* Pagination */}
-          {(txns.length === PAGE_SIZE || currentPage > 1) && (
+          {/* Cursor pagination: forward-only by design (D1 has no native
+              backward seek without an inverse cursor). Showing "Start" +
+              "Next" is the common pattern in keyset-paginated UIs; the
+              user uses the month picker for jumping around. */}
+          {(txns.length === PAGE_SIZE || cursor) && (
             <div className="flex items-center justify-center gap-2 mt-6">
-              {currentPage > 1 && (
+              {cursor && (
                 <Link
                   href={`/app/transactions?${new URLSearchParams({
                     ...(crossMonth ? { all: "1" } : { month: activeMonth }),
                     ...(q ? { q } : {}),
                     ...(account ? { account } : {}),
-                    page: String(currentPage - 1),
                   }).toString()}`}
                   className="flex items-center gap-1.5 px-4 py-2 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:border-brand-green hover:text-brand-green transition-colors"
                 >
-                  ← Prev
+                  ← Start
                 </Link>
               )}
-              <span className="text-sm text-slate-400 dark:text-slate-500 px-2">Page {currentPage}</span>
-              {txns.length === PAGE_SIZE && (
-                <Link
-                  href={`/app/transactions?${new URLSearchParams({
-                    ...(crossMonth ? { all: "1" } : { month: activeMonth }),
-                    ...(q ? { q } : {}),
-                    ...(account ? { account } : {}),
-                    page: String(currentPage + 1),
-                  }).toString()}`}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:border-brand-green hover:text-brand-green transition-colors"
-                >
-                  Next →
-                </Link>
-              )}
+              {txns.length === PAGE_SIZE && (() => {
+                const last = txns[txns.length - 1]!;
+                const nextCursor = Buffer.from(JSON.stringify({ d: last.date, i: last.id }), "utf8").toString("base64url");
+                return (
+                  <Link
+                    href={`/app/transactions?${new URLSearchParams({
+                      ...(crossMonth ? { all: "1" } : { month: activeMonth }),
+                      ...(q ? { q } : {}),
+                      ...(account ? { account } : {}),
+                      cursor: nextCursor,
+                    }).toString()}`}
+                    className="flex items-center gap-1.5 px-4 py-2 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:border-brand-green hover:text-brand-green transition-colors"
+                  >
+                    Next →
+                  </Link>
+                );
+              })()}
             </div>
           )}
         </>

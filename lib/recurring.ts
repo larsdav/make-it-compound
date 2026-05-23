@@ -16,6 +16,7 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { getRecurringOverridesForUser } from "@/lib/recurring-overrides";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { normalizeMerchant } from "@/lib/merchants/normalize";
 
 const TTL_SECONDS = 25 * 60 * 60;
 
@@ -40,6 +41,14 @@ export interface RecurringBill {
   typicalDay:       number;        // 1-31, most common day-of-month
   seenThisMonth:    boolean;       // already charged in current calendar month
   monthlyFrequency: number;        // fraction of last 6 months it appeared (0-1)
+  /** Billing cadence in months. 1 = monthly (default), 3 = quarterly,
+   *  12 = annual. Comes from the user's recurring_overrides table; null
+   *  means "use detected default". Forecast uses this to skip months. */
+  frequencyMonths:  number;
+  /** YYYY-MM of the most recent observed charge — used as the anchor to
+   *  decide which future months will see a charge given frequencyMonths.
+   *  Without this, a quarterly bill might land on the wrong months. */
+  anchorMonth:      string;
 }
 
 interface RecurringPayload {
@@ -63,6 +72,24 @@ async function scopeKey(prefix: string, userId: string, env: CompoundEnv): Promi
   const { householdId } = await getHouseholdKey(userId, env);
   if (householdId) return `${prefix}:hh:${householdId}:${monthKey()}`;
   return `${prefix}:${userId}:${monthKey()}`;
+}
+
+/**
+ * Bust every recurring-style cache for this user (and their household,
+ * if any). Call after any mutation that could change which merchants
+ * count as recurring — e.g. a manual re-categorization. Cheap; KV
+ * deletes are fire-and-forget.
+ *
+ * Covers the current month only — the cache keys are month-scoped so
+ * older months age out on their own at the 25h/4h TTL.
+ */
+export async function invalidateRecurringCaches(userId: string, env: CompoundEnv): Promise<void> {
+  const keys = await Promise.all([
+    scopeKey("recurring", userId, env),
+    scopeKey("bills",     userId, env),
+    scopeKey("income",    userId, env),
+  ]);
+  await Promise.all(keys.map((k) => env.KV_CACHE.delete(k)));
 }
 
 /**
@@ -153,16 +180,22 @@ export async function computeRecurring(
     for (const c of cats.results ?? []) catMeta.set(c.id, { icon: c.icon, color: c.color });
   }
 
-  // Group by merchant — count months seen + accumulate amount.
-  interface Agg { months: Set<string>; totalCents: number; count: number; icon: string; color: string }
+  // Group by NORMALIZED merchant key so jittered variants
+  // ("AMZN MKTP US*1A2B3" vs "*9X8Y7") collapse to one entry.
+  // `display` preserves the prettiest raw name seen — txns are
+  // ORDER BY date DESC so the first one we encounter is the most
+  // recent label the user has seen on their bank feed.
+  interface Agg { display: string; months: Set<string>; totalCents: number; count: number; icon: string; color: string }
   const merchantAgg: Record<string, Agg> = {};
   for (const t of txns ?? []) {
-    const key = t.merchant_name || t.name;
+    const raw = t.merchant_name || t.name;
+    if (!raw) continue;
+    const key = normalizeMerchant(raw);
     if (!key) continue;
     const inPrior = priorMonths.some((m) => t.date >= m.start && t.date <= m.end);
     if (!inPrior) continue;
     const monthKey = t.date.slice(0, 7);
-    if (!merchantAgg[key]) merchantAgg[key] = { months: new Set(), totalCents: 0, count: 0, icon: "", color: "" };
+    if (!merchantAgg[key]) merchantAgg[key] = { display: raw, months: new Set(), totalCents: 0, count: 0, icon: "", color: "" };
     const a = merchantAgg[key]!;
     a.months.add(monthKey);
     a.totalCents += t.amount_cents;
@@ -175,34 +208,36 @@ export async function computeRecurring(
   }
 
   // Merchants already seen this month — those aren't "upcoming".
-  const seenThisMonth = new Set(
-    (txns ?? [])
-      .filter((t) => t.date >= monthStart && t.date <= monthEnd)
-      .map((t) => t.merchant_name || t.name)
-      .filter((x): x is string => !!x),
-  );
+  // Keyed on the normalized form to match merchantAgg.
+  const seenThisMonth = new Set<string>();
+  for (const t of txns ?? []) {
+    if (t.date < monthStart || t.date > monthEnd) continue;
+    const k = normalizeMerchant(t.merchant_name || t.name);
+    if (k) seenThisMonth.add(k);
+  }
 
   // User-controlled overrides — exclude merchants the heuristic mis-fires
-  // on, include merchants the heuristic missed.
+  // on, include merchants the heuristic missed. Override sets are
+  // pre-normalized by getRecurringOverridesForUser.
   const overrides = await getRecurringOverridesForUser(userId, env);
 
   const auto = Object.entries(merchantAgg)
-    .filter(([merchant, data]) => data.months.size >= 2 && !seenThisMonth.has(merchant))
-    .filter(([merchant]) => !overrides.excludeSet.has(merchant));
+    .filter(([key, data]) => data.months.size >= 2 && !seenThisMonth.has(key))
+    .filter(([key]) => !overrides.excludeSet.has(key));
 
   // Force-include any merchant marked by the user, as long as we have at
   // least one transaction for them in the lookback window AND it hasn't
   // already posted this month (matches the auto detector's "upcoming"
   // semantics for the dashboard).
   const forceIncluded = Object.entries(merchantAgg)
-    .filter(([merchant, data]) => overrides.forceIncludeSet.has(merchant)
+    .filter(([key, data]) => overrides.forceIncludeSet.has(key)
       && data.count > 0
-      && !seenThisMonth.has(merchant))
-    .filter(([merchant]) => !auto.some(([m]) => m === merchant));
+      && !seenThisMonth.has(key))
+    .filter(([key]) => !auto.some(([k]) => k === key));
 
   return [...auto, ...forceIncluded]
-    .map(([merchant, data]) => ({
-      merchant,
+    .map(([, data]) => ({
+      merchant:     data.display,
       icon:         data.icon  || "🔄",
       color:        data.color || "#94a3b8",
       typicalCents: Math.round(data.totalCents / data.count),
@@ -298,7 +333,11 @@ export async function computeAllRecurring(
     for (const c of cats.results ?? []) catMeta.set(c.id, { name: c.name, icon: c.icon, color: c.color });
   }
 
+  // Group by normalized merchant key; preserve a display string from
+  // the most recent (first-encountered, since ORDER BY date DESC) raw
+  // name so the bill calendar shows "Amazon" not "AMZN MKTP US".
   interface BillAgg {
+    display:    string;
     months:     Set<string>;
     days:       number[];
     totalCents: number;
@@ -310,14 +349,16 @@ export async function computeAllRecurring(
   const agg: Record<string, BillAgg> = {};
 
   for (const t of txns ?? []) {
-    const key = t.merchant_name || t.name;
+    const raw = t.merchant_name || t.name;
+    if (!raw) continue;
+    const key = normalizeMerchant(raw);
     if (!key) continue;
     const inPrior = priorMonths.some((m) => t.date >= m.start && t.date <= m.end);
     if (!inPrior) continue;
     const mk = t.date.slice(0, 7);
     const day = parseInt(t.date.slice(8, 10), 10);
 
-    if (!agg[key]) agg[key] = { months: new Set(), days: [], totalCents: 0, count: 0, icon: "", color: "", category: "Other" };
+    if (!agg[key]) agg[key] = { display: raw, months: new Set(), days: [], totalCents: 0, count: 0, icon: "", color: "", category: "Other" };
     const a = agg[key]!;
     a.months.add(mk);
     a.days.push(day);
@@ -331,25 +372,37 @@ export async function computeAllRecurring(
     }
   }
 
-  const seenThisMonthSet = new Set(
-    (txns ?? [])
-      .filter((t) => t.date >= monthStart && t.date <= monthEnd)
-      .map((t) => t.merchant_name || t.name)
-      .filter((x): x is string => !!x),
-  );
+  const seenThisMonthSet = new Set<string>();
+  for (const t of txns ?? []) {
+    if (t.date < monthStart || t.date > monthEnd) continue;
+    const k = normalizeMerchant(t.merchant_name || t.name);
+    if (k) seenThisMonthSet.add(k);
+  }
 
   // Apply user overrides — drop excluded merchants, add force-included.
+  // For non-monthly cadences (quarterly+), lower the months-seen
+  // threshold because a true quarterly bill only appears 1-2x in any
+  // rolling 6-month window — same goes for annual. Override keys are
+  // pre-normalized by getRecurringOverridesForUser.
   const overrides = await getRecurringOverridesForUser(userId, env);
+  function thresholdFor(key: string): number {
+    const f = overrides.frequencyByMerchant.get(key);
+    if (!f || f === 1) return 3;                  // monthly default
+    if (f <= 3)  return 2;                        // quarterly
+    return 1;                                     // semi-annual / annual
+  }
 
   const passedHeuristic = Object.entries(agg)
-    .filter(([merchant, data]) => data.months.size >= 3 && !overrides.excludeSet.has(merchant));
+    .filter(([key, data]) =>
+      data.months.size >= thresholdFor(key)
+      && !overrides.excludeSet.has(key));
 
   const forced = Object.entries(agg)
-    .filter(([merchant, data]) => overrides.forceIncludeSet.has(merchant) && data.count > 0)
-    .filter(([merchant]) => !passedHeuristic.some(([m]) => m === merchant));
+    .filter(([key, data]) => overrides.forceIncludeSet.has(key) && data.count > 0)
+    .filter(([key]) => !passedHeuristic.some(([k]) => k === key));
 
   return [...passedHeuristic, ...forced]
-    .map(([merchant, data]) => {
+    .map(([key, data]) => {
       // Mode of day-of-month across all historical charges.
       const dayCounts: Record<number, number> = {};
       for (const d of data.days) dayCounts[d] = (dayCounts[d] ?? 0) + 1;
@@ -357,15 +410,23 @@ export async function computeAllRecurring(
         Object.entries(dayCounts).sort(([, a], [, b]) => b - a)[0]?.[0] ?? "1",
         10,
       );
+      const frequencyMonths = overrides.frequencyByMerchant.get(key) ?? 1;
+      // Anchor = most recent observed month. Forecast uses this so a
+      // quarterly bill last seen in July hits Oct/Jan/Apr next, not
+      // every month in between.
+      const sortedMonths = Array.from(data.months).sort();
+      const anchorMonth  = sortedMonths[sortedMonths.length - 1] ?? "";
       return {
-        merchant,
+        merchant:         data.display,
         icon:             data.icon     || "🔄",
         color:            data.color    || "#94a3b8",
         category:         data.category || "Other",
         typicalCents:     Math.round(data.totalCents / data.count),
         typicalDay,
-        seenThisMonth:    seenThisMonthSet.has(merchant),
+        seenThisMonth:    seenThisMonthSet.has(key),
         monthlyFrequency: data.months.size / 6,
+        frequencyMonths,
+        anchorMonth,
       } satisfies RecurringBill;
     })
     .sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);
@@ -383,6 +444,11 @@ export interface RecurringIncome {
   typicalDay:    number;          // 1-31
   seenThisMonth: boolean;
   monthlyFrequency: number;
+  /** Pay cadence in months. Most W-2 salaries are monthly (1) or
+   *  semi-monthly which still aggregates to monthly. Quarterly bonus
+   *  / annual income lands when the user sets it via override. */
+  frequencyMonths: number;
+  anchorMonth:     string;
 }
 
 interface IncomePayload { income: RecurringIncome[]; computedAt: string }
@@ -460,16 +526,18 @@ export async function computeRecurringIncome(
     for (const c of cats.results ?? []) catMeta.set(c.id, { icon: c.icon, color: c.color });
   }
 
-  interface Agg { months: Set<string>; days: number[]; totalAbs: number; count: number; icon: string; color: string }
+  interface Agg { display: string; months: Set<string>; days: number[]; totalAbs: number; count: number; icon: string; color: string }
   const agg: Record<string, Agg> = {};
   for (const t of txns ?? []) {
-    const key = t.merchant_name || t.name;
+    const raw = t.merchant_name || t.name;
+    if (!raw) continue;
+    const key = normalizeMerchant(raw);
     if (!key) continue;
     const inPrior = priorMonths.some((m) => t.date >= m.start && t.date <= m.end);
     if (!inPrior) continue;
     const mk = t.date.slice(0, 7);
     const day = parseInt(t.date.slice(8, 10), 10);
-    if (!agg[key]) agg[key] = { months: new Set(), days: [], totalAbs: 0, count: 0, icon: "", color: "" };
+    if (!agg[key]) agg[key] = { display: raw, months: new Set(), days: [], totalAbs: 0, count: 0, icon: "", color: "" };
     const a = agg[key]!;
     a.months.add(mk);
     a.days.push(day);
@@ -482,30 +550,48 @@ export async function computeRecurringIncome(
     }
   }
 
-  const seenThisMonthSet = new Set(
-    (txns ?? [])
-      .filter((t) => t.date >= monthStart && t.date <= monthEnd)
-      .map((t) => t.merchant_name || t.name)
-      .filter((x): x is string => !!x),
-  );
+  const seenThisMonthSet = new Set<string>();
+  for (const t of txns ?? []) {
+    if (t.date < monthStart || t.date > monthEnd) continue;
+    const k = normalizeMerchant(t.merchant_name || t.name);
+    if (k) seenThisMonthSet.add(k);
+  }
+
+  // Income overrides — same shape as bills (excludeSet rarely used here
+  // but supported for parity; frequencyByMerchant covers quarterly bonus
+  // or annual payouts). Override keys are pre-normalized.
+  const overrides = await getRecurringOverridesForUser(userId, env);
+  function incomeThreshold(key: string): number {
+    const f = overrides.frequencyByMerchant.get(key);
+    if (!f || f === 1) return 3;
+    if (f <= 3)  return 2;
+    return 1;
+  }
 
   return Object.entries(agg)
-    .filter(([, data]) => data.months.size >= 3)
-    .map(([source, data]) => {
+    .filter(([key, data]) =>
+      data.months.size >= incomeThreshold(key)
+      && !overrides.excludeSet.has(key))
+    .map(([key, data]) => {
       const dayCounts: Record<number, number> = {};
       for (const d of data.days) dayCounts[d] = (dayCounts[d] ?? 0) + 1;
       const typicalDay = parseInt(
         Object.entries(dayCounts).sort(([, a], [, b]) => b - a)[0]?.[0] ?? "1",
         10,
       );
+      const frequencyMonths = overrides.frequencyByMerchant.get(key) ?? 1;
+      const sortedMonths    = Array.from(data.months).sort();
+      const anchorMonth     = sortedMonths[sortedMonths.length - 1] ?? "";
       return {
-        source,
+        source:           data.display,
         icon:             data.icon  || "💰",
         color:            data.color || "#10b981",
         typicalCents:     Math.round(data.totalAbs / data.count),
         typicalDay,
-        seenThisMonth:    seenThisMonthSet.has(source),
+        seenThisMonth:    seenThisMonthSet.has(key),
         monthlyFrequency: data.months.size / 6,
+        frequencyMonths,
+        anchorMonth,
       } satisfies RecurringIncome;
     })
     .sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);

@@ -39,6 +39,9 @@ interface Transaction {
   accounts: { name: string; mask: string | null } | null;
   category_id: string | null;
   is_manual?: boolean;
+  /** AI categorization confidence. 'low' surfaces a "tap to confirm"
+   *  affordance so the user can correct the guess in one click. */
+  ai_confidence?: "high" | "medium" | "low" | null;
 }
 
 interface Props {

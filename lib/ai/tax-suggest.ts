@@ -16,7 +16,6 @@ import type { CompoundEnv } from "@/lib/db/env";
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
 export const TAX_LINES = [
-  "mortgage_interest",
   "charitable",
   "medical",
   "state_taxes",

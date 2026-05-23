@@ -13,7 +13,13 @@ import type { SystemCategoryIds } from "./system";
 
 // Matches "INTEREST CHARGE PURCHASES", "FINANCE CHG", "INT CHG", etc.
 // Case-insensitive; merchant_name OR raw name are both checked by the caller.
-const INTEREST_REGEX = /\b(interest\s+charge|finance\s+charge|int\s+chg|interest\s+chg|fin\s+chg|interest\s+payment|periodic\s+interest)\b/i;
+// Variants observed in the wild across Chase, Amex, Capital One, Discover,
+// student-loan servicers (Nelnet, Mohela), and major mortgage servicers:
+//   "INTEREST CHARGE PURCHASES", "FINANCE CHG", "INT CHG",
+//   "PERIODIC INTEREST", "DAILY PERIODIC RATE", "INTEREST ADJUSTMENT",
+//   "CASH ADVANCE INTEREST", "ACCRUED INTEREST", "MORTGAGE INTEREST",
+//   "STUDENT LOAN INTEREST"
+const INTEREST_REGEX = /\b(interest\s+(?:charge|payment|adjustment|accrual|accrued)|finance\s+(?:charge|chg)|(?:int|fin)\s+chg|periodic\s+interest|daily\s+periodic\s+rate|cash\s+advance\s+interest|accrued\s+interest|mortgage\s+interest|student\s+loan\s+interest)\b/i;
 
 // Plaid PFC categories that almost always represent intra-account transfers.
 // Source: https://plaid.com/docs/api/products/transactions/#categories
@@ -21,6 +27,13 @@ const PFC_TRANSFER_PRIMARIES = new Set([
   "TRANSFER_IN",
   "TRANSFER_OUT",
   "LOAN_PAYMENTS",   // catches credit-card payments + auto/student/mortgage
+]);
+
+// Plaid PFC *detailed* categories that mean "this is an interest charge."
+// Used as a fallback when the regex misses (lenders use surprising wording).
+// Source: https://plaid.com/docs/api/products/transactions/#categories
+const PFC_INTEREST_DETAILED = new Set([
+  "BANK_FEES_INTEREST_CHARGE",
 ]);
 
 // Account type → "this is a credit/loan account" for transfer pairing.
@@ -32,6 +45,7 @@ export interface DetectInput {
   merchant_name:        string;
   raw_name:             string;
   plaid_pfc_primary?:   string | null;
+  plaid_pfc_detailed?:  string | null;
 }
 
 export interface AccountTypeLookup {
@@ -47,6 +61,11 @@ export function detectSystemCategory(
   // 1) Interest charges — only meaningful on credit/loan accounts.
   if (accountType && LIABILITY_TYPES.has(accountType)) {
     if (INTEREST_REGEX.test(tx.merchant_name) || INTEREST_REGEX.test(tx.raw_name)) {
+      return systemIds.interestId;
+    }
+    // Fallback: Plaid's own PFC tagging catches lender-specific wording the
+    // regex misses (e.g. "Adjusted Daily Balance Charge" on some servicers).
+    if (tx.plaid_pfc_detailed && PFC_INTEREST_DETAILED.has(tx.plaid_pfc_detailed)) {
       return systemIds.interestId;
     }
   }

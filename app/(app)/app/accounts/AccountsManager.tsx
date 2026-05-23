@@ -6,6 +6,8 @@ import { toast } from "sonner";
 import { createAccount, updateAccount, deleteAccount, renameAccount, type AccountInput } from "@/app/(app)/actions";
 import { validateRequired, validateAmount, validateMask, hasErrors } from "@/lib/validation";
 import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
+import { Sparkline } from "@/components/app/Sparkline";
+import { fmtRelativeTime } from "@/lib/format";
 
 type Account = {
   id: string;
@@ -18,6 +20,13 @@ type Account = {
   current_balance_cents: number;
   available_balance_cents: number | null;
   is_manual: boolean;
+  /** 30-day reconstructed daily ending balance (oldest → newest). Server-
+   *  computed in app/(app)/app/accounts/page.tsx. May be omitted for
+   *  brand-new accounts with no txn history. */
+  sparkline?: number[];
+  /** ISO timestamp of the most recent Plaid sync for this account's item,
+   *  or null for manual accounts. */
+  last_synced_at?: string | null;
 };
 
 type FieldErrors = {
@@ -499,12 +508,39 @@ export default function AccountsManager({
                           {a.subtype}
                         </span>
                       </div>
+                      {a.sparkline && a.sparkline.length > 1 && (() => {
+                        const first = a.sparkline[0] ?? 0;
+                        const last  = a.sparkline[a.sparkline.length - 1] ?? 0;
+                        const trendUp = last >= first;
+                        // For credit/loan, higher balance owed = worse, so flip the color.
+                        const isLiability = a.type === "credit" || a.type === "loan";
+                        const positiveTrend = isLiability ? !trendUp : trendUp;
+                        return (
+                          <div className="hidden sm:block shrink-0 text-slate-400" aria-hidden="true">
+                            <Sparkline
+                              values={a.sparkline}
+                              width={72}
+                              height={22}
+                              stroke={positiveTrend ? "#0a7b5a" : "#e11d48"}
+                              fill={positiveTrend ? "#0a7b5a" : "#e11d48"}
+                              ariaLabel={`30-day balance trend for ${a.name}`}
+                            />
+                          </div>
+                        );
+                      })()}
                       <div className="text-right shrink-0">
-                        <p className={`text-sm font-semibold ${a.current_balance_cents < 0 ? "text-rose-600" : "text-brand-black dark:text-white"}`}>
+                        <p className={`text-sm font-semibold tabular-nums ${a.current_balance_cents < 0 ? "text-rose-600" : "text-brand-black dark:text-white"}`}>
                           {a.current_balance_cents < 0 ? "-" : ""}{fmt(Math.abs(a.current_balance_cents))}
                         </p>
-                        {a.type === "credit" && a.available_balance_cents != null && (
-                          <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">{fmt(a.available_balance_cents)} available</p>
+                        {a.available_balance_cents != null && a.available_balance_cents !== a.current_balance_cents && (
+                          <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5 tabular-nums">
+                            {fmt(a.available_balance_cents)} available
+                          </p>
+                        )}
+                        {a.last_synced_at && (
+                          <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5" title={new Date(a.last_synced_at).toLocaleString()}>
+                            Synced {fmtRelativeTime(a.last_synced_at)}
+                          </p>
                         )}
                       </div>
                       {/* Rename — works for BOTH Plaid + manual accounts.

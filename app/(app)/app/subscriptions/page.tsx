@@ -96,6 +96,10 @@ export default async function SubscriptionsPage() {
      *  per-charge total spans multiple months — display total/freq for
      *  the "monthly" equivalent. */
     frequencyMonths: number;
+    /** No charge observed within (frequencyMonths × 1.5) — likely
+     *  cancelled or paused. UI shows a "Possibly cancelled" badge so
+     *  user can confirm or restore. */
+    stale: boolean;
   };
 
   const overrides = await getRecurringOverridesForUser(user.id, env);
@@ -106,20 +110,79 @@ export default async function SubscriptionsPage() {
     const seenMonths = priorMonthKeys.filter(m => data.monthAmounts[m]).length;
     const seenThisMonth = !!(data.monthAmounts[currentMonthStart.slice(0, 7)]);
     const frequencyMonths = overrides.frequencyByMerchant.get(merchant) ?? 1;
+    // Stale if no charge within ~1.5x the expected cadence — generous
+    // enough to absorb a slipped bill date but tight enough to flag a
+    // cancellation.
+    const daysSinceLast = data.lastDate
+      ? Math.floor((now.getTime() - new Date(data.lastDate + "T00:00:00Z").getTime()) / 86_400_000)
+      : Number.POSITIVE_INFINITY;
+    const stale = daysSinceLast > frequencyMonths * 45;
     return {
       merchant, icon: data.icon, color: data.color, category: data.category,
       avgCents, monthlyFrequency: seenMonths / 6, lastDate: data.lastDate, seenThisMonth,
-      frequencyMonths,
+      frequencyMonths, stale,
     };
   }
 
-  // Auto-detected (3+ of 6 months) minus user-excluded.
+  // Auto-detection happens in two passes:
+  //   (1) Monthly: same merchant in 3+ of the last 6 months. Amount can
+  //       drift (Netflix bumping $14.99 → $15.49 still counts).
+  //   (2) Quarterly: same merchant, same dollar amount, in exactly two
+  //       months that are 2-4 months apart. This catches Costco / domain
+  //       renewals / quarterly insurance that the 3-of-6 rule misses.
+  //
+  // The quarterly pass also stamps an inferred frequencyMonths=3 onto
+  // the row when the user hasn't set an override — so /app/forecast
+  // correctly skips intermediate months.
+  function looksQuarterly(monthAmounts: Record<string, number[]>): boolean {
+    // Group amounts by dollar bucket per month.
+    const monthsForAmount: Record<number, string[]> = {};
+    for (const [mk, amts] of Object.entries(monthAmounts)) {
+      for (const cents of amts) {
+        const dollars = Math.floor(cents / 100);
+        if (!monthsForAmount[dollars]) monthsForAmount[dollars] = [];
+        monthsForAmount[dollars].push(mk);
+      }
+    }
+    for (const months of Object.values(monthsForAmount)) {
+      const unique = Array.from(new Set(months)).sort();
+      if (unique.length < 2) continue;
+      // Check that at least one PAIR of months is 2-4 months apart.
+      for (let i = 0; i < unique.length - 1; i++) {
+        for (let j = i + 1; j < unique.length; j++) {
+          const a = unique[i]!, b = unique[j]!;
+          const [ay, am] = a.split("-").map(Number) as [number, number];
+          const [by, bm] = b.split("-").map(Number) as [number, number];
+          const delta = Math.abs((by - ay) * 12 + (bm - am));
+          if (delta >= 2 && delta <= 4) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   const autoDetected: Subscription[] = Object.entries(merchants)
     .filter(([merchant, data]) => {
-      const seenMonths = priorMonthKeys.filter(m => data.monthAmounts[m]);
-      return seenMonths.length >= 3 && !overrides.excludeSet.has(merchant);
+      if (overrides.excludeSet.has(merchant)) return false;
+      const seenMonths = priorMonthKeys.filter(m => data.monthAmounts[m]).length;
+      if (seenMonths >= 3) return true;
+      // Quarterly fallback — requires same-amount + 2-4 month gap.
+      return looksQuarterly(data.monthAmounts);
     })
-    .map(toSub);
+    .map((entry) => {
+      const sub = toSub(entry);
+      // If the user hasn't set a frequency override but the merchant
+      // smells quarterly, default the row to frequencyMonths=3 so the
+      // /mo display + forecast both treat it correctly.
+      if (
+        !overrides.frequencyByMerchant.has(sub.merchant)
+        && priorMonthKeys.filter(m => entry[1].monthAmounts[m]).length < 3
+        && looksQuarterly(entry[1].monthAmounts)
+      ) {
+        sub.frequencyMonths = 3;
+      }
+      return sub;
+    });
 
   // User-marked-as-subscription, even if heuristic missed them. Require
   // at least one transaction to map them to a row.
@@ -133,10 +196,12 @@ export default async function SubscriptionsPage() {
 
   // Monthly-equivalent total: avgCents/frequencyMonths so a quarterly
   // $90 sub adds $30/mo, not $90/mo, to the household subscription bill.
-  const totalMonthly = subscriptions.reduce(
-    (s, sub) => s + Math.round(sub.avgCents / sub.frequencyMonths),
-    0,
-  );
+  // Stale subs (likely cancelled) are excluded from the rollup — they
+  // still appear in the list with a "Possibly cancelled" badge so the
+  // user can confirm.
+  const totalMonthly = subscriptions
+    .filter((sub) => !sub.stale)
+    .reduce((s, sub) => s + Math.round(sub.avgCents / sub.frequencyMonths), 0);
 
   // Candidates the user might want to mark as subscriptions: any merchant
   // they've spent on at least once that isn't already on the list.

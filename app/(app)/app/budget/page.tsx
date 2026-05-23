@@ -51,8 +51,13 @@ export default async function BudgetPage({
   const { householdId } = await getHouseholdKey(user.id, env);
   const budgetScope = sharedResourceWhere(householdId, user.id);
 
+  // Previous-month budget rows (needed to compute rollover credits for
+  // any current-month rows with rollover=1). Same scope helper so a
+  // household's previous-month budget is visible to all members.
+  const prevBudgetScope = sharedResourceWhere(householdId, user.id);
+
   // Categories from KV cache. Budgets + spend stay in D1 (per-month data).
-  const [rawBudgetsRes, spendRowsRes, allCategories, prevSpendRowsRes] = await Promise.all([
+  const [rawBudgetsRes, spendRowsRes, allCategories, prevSpendRowsRes, prevBudgetsRes] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT id, user_id, amount_cents, category_id, rollover
@@ -75,9 +80,34 @@ export default async function BudgetPage({
       )
       .bind(...pSc.binds, prevMonthStart, prevMonthEnd)
       .all<SpendRow>(),
+    env.DB_CORE
+      .prepare(
+        `SELECT category_id, amount_cents, rollover
+         FROM budgets WHERE ${prevBudgetScope.sql} AND month = ?`,
+      )
+      .bind(...prevBudgetScope.binds, prevMonthStart)
+      .all<{ category_id: string; amount_cents: number; rollover: number }>(),
   ]);
 
   const catById = new Map(allCategories.map((c) => [c.id, c]));
+
+  // Rollover credit: for each category where the user had a budget last
+  // month AND that budget had rollover=1, carry forward the leftover
+  // (budget - actual spend, floored at 0). Overspending NEVER carries
+  // forward as a debt — that punishes the user for a one-off splurge.
+  const prevSpendByCatLocal: Record<string, number> = {};
+  for (const row of prevSpendRowsRes.results ?? []) {
+    if (row.category_id) {
+      prevSpendByCatLocal[row.category_id] = (prevSpendByCatLocal[row.category_id] ?? 0) + row.amount_cents;
+    }
+  }
+  const rolloverCredit: Record<string, number> = {};
+  for (const pb of prevBudgetsRes.results ?? []) {
+    if (pb.rollover !== 1) continue;
+    const spent = prevSpendByCatLocal[pb.category_id] ?? 0;
+    const leftover = pb.amount_cents - spent;
+    if (leftover > 0) rolloverCredit[pb.category_id] = leftover;
+  }
 
   // Budgets are household-shared: every member sees + edits the same
   // rows. (Pre-migration solo users keep their own rows by virtue of
@@ -87,6 +117,7 @@ export default async function BudgetPage({
     amount_cents: b.amount_cents,
     category_id: b.category_id,
     rollover: b.rollover === 1,
+    rollover_cents: rolloverCredit[b.category_id] ?? 0,
     categories: catById.get(b.category_id) ?? null,
   }));
   const spendRows = spendRowsRes.results ?? [];
@@ -119,9 +150,13 @@ export default async function BudgetPage({
     }
   }
 
-  // totalBudgeted = sum of budgeted expense categories
-  // totalSpent = sum of actual spend in those same budgeted categories
-  const totalBudgeted = expenseBudgets.reduce((s, b) => s + b.amount_cents, 0);
+  // totalBudgeted includes carried-over credit so the user sees their
+  // actual available envelope. totalSpent unchanged. remaining accounts
+  // for both — a $500 budget + $40 rolled over + $200 spent = $340 left.
+  const totalBudgeted = expenseBudgets.reduce(
+    (s, b) => s + b.amount_cents + b.rollover_cents,
+    0,
+  );
   const totalSpent    = expenseBudgets.reduce((s, b) => s + (spendByCat[b.category_id] ?? 0), 0);
   const remaining     = totalBudgeted - totalSpent;
   const totalIncome   = Object.values(incomeByCat).reduce((s, v) => s + v, 0);

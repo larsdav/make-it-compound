@@ -12,6 +12,10 @@ type BudgetRow = {
   amount_cents: number;
   category_id: string;
   rollover: boolean;
+  /** Carried over from prior month's unspent balance (rollover=true). 0
+   *  for fresh budgets or new categories. Displayed as a "+$X carried"
+   *  badge on the row. */
+  rollover_cents: number;
   categories: { id: string; name: string; icon: string | null; color: string | null; is_income: boolean } | null;
 };
 
