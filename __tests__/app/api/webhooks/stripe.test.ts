@@ -1,0 +1,285 @@
+/**
+ * Integration tests for POST /api/webhooks/stripe.
+ *
+ * Covers the critical behaviours documented in CLAUDE.md:
+ *   • signature verification failure → 400
+ *   • idempotent dedupe via webhook_events (Stripe event.id)
+ *   • dispatch on event type
+ *   • consumer vs coach price-id routing into the right table
+ *   • customer.subscription.deleted triggers Plaid revocation
+ */
+
+import { NextRequest } from "next/server";
+import { createMockEnv } from "../../../../__mocks__/cfEnvMock";
+
+const env = createMockEnv();
+
+jest.mock("@/lib/cf-context", () => ({
+  getEnv:      () => env,
+  getEnvAsync: () => Promise.resolve(env),
+}));
+
+// Signature verification is unit-tested in __tests__/lib/stripe.test.ts.
+// Here we mock the wrapper so we can drive event payloads + verify the
+// rotation/failure branches at the route level.
+const verifyStripeSignature = jest.fn();
+jest.mock("@/lib/stripe", () => ({
+  verifyStripeSignature,
+  planForPriceId: (id: string | null) => {
+    if (id === "price_consumer_m") return "monthly";
+    if (id === "price_consumer_a") return "annual";
+    return null;
+  },
+  subscriptionKindForPriceId: (id: string | null) => {
+    if (id === "price_consumer_m" || id === "price_consumer_a") return "consumer";
+    if (id === "price_coach_starter") return "coach";
+    return "unknown";
+  },
+}));
+
+jest.mock("@/lib/coach/billing", () => ({
+  coachPlanForPriceId: (id: string | null) => (id === "price_coach_starter" ? "starter" : null),
+  // `lib/coach/billing` re-exports clientLimitForPlan from lib/coach/limits;
+  // the route imports it from billing, so the mock has to provide it too.
+  clientLimitForPlan: () => 10,
+}));
+jest.mock("@/lib/coach/limits", () => ({
+  clientLimitForPlan: () => 10,
+}));
+
+// createAdminClient is only used to look up emails for transactional
+// notifications. Return a stub so the route doesn't try to hit Supabase.
+jest.mock("@/lib/auth/admin", () => ({
+  createAdminClient: () => ({
+    auth: {
+      admin: {
+        getUserById: jest.fn().mockResolvedValue({
+          data: { user: { id: "u-1", email: "user@example.com" } },
+        }),
+      },
+    },
+  }),
+}));
+
+// Email sends + audit log are fire-and-forget side effects. Stub them so
+// the test surface stays focused on DB state transitions.
+const sendSubscriptionCancelledEmail = jest.fn().mockResolvedValue(undefined);
+const sendSubscriptionRenewedEmail   = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/lib/email", () => ({
+  sendTrialEndingEmail:           jest.fn().mockResolvedValue(undefined),
+  sendPaymentFailedEmail:         jest.fn().mockResolvedValue(undefined),
+  sendSubscriptionCancelledEmail: (...a: unknown[]) => sendSubscriptionCancelledEmail(...a),
+  sendSubscriptionRenewedEmail:   (...a: unknown[]) => sendSubscriptionRenewedEmail(...a),
+}));
+
+jest.mock("@/lib/audit", () => ({
+  writeAuditLog: jest.fn().mockResolvedValue(undefined),
+}));
+
+const revokeAllUserPlaidItems = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/lib/plaid/revoke", () => ({
+  revokeAllUserPlaidItems: (...a: unknown[]) => revokeAllUserPlaidItems(...a),
+}));
+
+// ── helpers ──────────────────────────────────────────────────────────────
+
+function buildRequest(body: unknown, headers: Record<string, string> = {}) {
+  return new NextRequest("http://localhost/api/webhooks/stripe", {
+    method: "POST",
+    body: typeof body === "string" ? body : JSON.stringify(body),
+    headers: { "Content-Type": "application/json", "stripe-signature": "t=1,v1=sig", ...headers },
+  });
+}
+
+interface SqlLog { sql: string; binds: unknown[] }
+
+function instrumentCore(): SqlLog[] {
+  const log: SqlLog[] = [];
+  const stmt = env.DB_CORE._stmt;
+  let lastSql = "";
+  let lastBinds: unknown[] = [];
+  env.DB_CORE.prepare.mockImplementation((sql: string) => { lastSql = sql; return stmt; });
+  stmt.bind.mockImplementation((...binds: unknown[]) => { lastBinds = binds; return stmt; });
+  stmt.first.mockImplementation(async () => {
+    if (lastSql.includes("FROM subscriptions") && lastSql.includes("stripe_customer_id")) {
+      return { user_id: "u-1" };
+    }
+    if (lastSql.includes("FROM subscriptions") && lastSql.includes("stripe_subscription_id")) {
+      return { user_id: "u-1" };
+    }
+    if (lastSql.includes("FROM coach_subscriptions")) {
+      return null; // no existing row — drive the metadata path
+    }
+    return null;
+  });
+  stmt.run.mockImplementation(async () => {
+    log.push({ sql: lastSql, binds: [...lastBinds] });
+    return { success: true, meta: { changes: 1 } };
+  });
+  return log;
+}
+
+function instrumentAudit(opts: { alreadySeen?: boolean } = {}): void {
+  const stmt = env.DB_AUDIT._stmt;
+  env.DB_AUDIT.prepare.mockImplementation(() => stmt);
+  stmt.bind.mockReturnValue(stmt);
+  stmt.first.mockResolvedValue(opts.alreadySeen ? { id: "existing" } : null);
+  stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
+}
+
+// ── tests ────────────────────────────────────────────────────────────────
+
+describe("POST /api/webhooks/stripe", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    verifyStripeSignature.mockReset();
+  });
+
+  it("returns 400 when the signature is invalid", async () => {
+    instrumentCore();
+    instrumentAudit();
+    verifyStripeSignature.mockImplementation(() => {
+      throw new Error("bad signature");
+    });
+    const { POST } = await import("@/app/api/webhooks/stripe/route");
+    const res = await POST(buildRequest({}));
+    expect(res.status).toBe(400);
+    // Must not reach DB writes when sig fails.
+    expect(env.DB_CORE.prepare).not.toHaveBeenCalled();
+  });
+
+  it("short-circuits a duplicate event without re-dispatching", async () => {
+    const coreLog = instrumentCore();
+    instrumentAudit({ alreadySeen: true });
+    verifyStripeSignature.mockReturnValue({
+      id: "evt_dup",
+      type: "customer.subscription.created",
+      data: { object: { id: "sub_x", customer: "cus_x", status: "active", items: { data: [] } } },
+    });
+
+    const { POST } = await import("@/app/api/webhooks/stripe/route");
+    const res = await POST(buildRequest({}));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ received: true, duplicate: true });
+    // Confirms the handler never wrote to subscriptions (i.e. the
+    // SubscriptionUpsert path didn't run).
+    expect(coreLog.find((r) => r.sql.includes("INSERT INTO subscriptions"))).toBeUndefined();
+  });
+
+  it("upserts a consumer subscription on customer.subscription.created", async () => {
+    const coreLog = instrumentCore();
+    instrumentAudit();
+    verifyStripeSignature.mockReturnValue({
+      id: "evt_consumer",
+      type: "customer.subscription.created",
+      data: {
+        object: {
+          id: "sub_consumer",
+          customer: "cus_consumer",
+          status: "trialing",
+          trial_end: 1_700_000_000,
+          canceled_at: null,
+          items: {
+            data: [{
+              price: { id: "price_consumer_m" },
+              current_period_end: 1_705_000_000,
+            }],
+          },
+        },
+      },
+    });
+
+    const { POST } = await import("@/app/api/webhooks/stripe/route");
+    const res = await POST(buildRequest({}));
+
+    expect(res.status).toBe(200);
+    const upsert = coreLog.find((r) => r.sql.includes("INSERT INTO subscriptions"));
+    expect(upsert).toBeDefined();
+    // Bind order from route: id, user_id, stripe_customer_id, sub_id, plan, status, trial, period, cancelled
+    expect(upsert!.binds[2]).toBe("cus_consumer");
+    expect(upsert!.binds[3]).toBe("sub_consumer");
+    expect(upsert!.binds[4]).toBe("monthly");
+    expect(upsert!.binds[5]).toBe("trialing");
+    // MUST NOT have written to coach_subscriptions.
+    expect(coreLog.find((r) => r.sql.includes("INSERT INTO coach_subscriptions"))).toBeUndefined();
+  });
+
+  it("routes a coach price id to coach_subscriptions, never subscriptions", async () => {
+    const coreLog = instrumentCore();
+    instrumentAudit();
+    verifyStripeSignature.mockReturnValue({
+      id: "evt_coach",
+      type: "customer.subscription.created",
+      data: {
+        object: {
+          id: "sub_coach",
+          customer: "cus_coach",
+          status: "active",
+          trial_end: null,
+          canceled_at: null,
+          metadata: { coach_id: "coach-uuid" },
+          items: {
+            data: [{
+              price: { id: "price_coach_starter" },
+              current_period_end: 1_705_000_000,
+            }],
+          },
+        },
+      },
+    });
+
+    const { POST } = await import("@/app/api/webhooks/stripe/route");
+    const res = await POST(buildRequest({}));
+
+    expect(res.status).toBe(200);
+    expect(coreLog.find((r) => r.sql.includes("INSERT INTO coach_subscriptions"))).toBeDefined();
+    expect(coreLog.find((r) => r.sql.includes("INSERT INTO subscriptions\n"))).toBeUndefined();
+  });
+
+  it("revokes Plaid items and emails the user on customer.subscription.deleted", async () => {
+    instrumentCore();
+    instrumentAudit();
+    verifyStripeSignature.mockReturnValue({
+      id: "evt_cancel",
+      type: "customer.subscription.deleted",
+      data: {
+        object: {
+          id: "sub_gone",
+          customer: "cus_gone",
+          status: "canceled",
+          canceled_at: 1_700_000_000,
+          items: { data: [{ price: { id: "price_consumer_m" } }] },
+        },
+      },
+    });
+
+    const { POST } = await import("@/app/api/webhooks/stripe/route");
+    const res = await POST(buildRequest({}));
+
+    expect(res.status).toBe(200);
+    expect(revokeAllUserPlaidItems).toHaveBeenCalledWith("u-1", "subscription_cancelled");
+    // Email send is fire-and-forget; let the microtask queue drain.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sendSubscriptionCancelledEmail).toHaveBeenCalledWith("user@example.com");
+  });
+
+  it("ignores unknown event types but still records them as processed", async () => {
+    const coreLog = instrumentCore();
+    const auditStmt = env.DB_AUDIT._stmt;
+    instrumentAudit();
+    verifyStripeSignature.mockReturnValue({
+      id: "evt_unknown",
+      type: "charge.captured", // not in the switch
+      data: { object: {} },
+    });
+
+    const { POST } = await import("@/app/api/webhooks/stripe/route");
+    const res = await POST(buildRequest({}));
+    expect(res.status).toBe(200);
+    // No subscription writes from an unknown type.
+    expect(coreLog.find((r) => r.sql.includes("INSERT INTO subscriptions"))).toBeUndefined();
+    // But it WAS recorded so a Stripe retry no-ops.
+    expect(auditStmt.run).toHaveBeenCalled();
+  });
+});
