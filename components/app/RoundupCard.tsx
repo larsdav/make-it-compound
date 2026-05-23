@@ -1,0 +1,116 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { applyRoundupToGoal } from "@/app/(app)/actions";
+
+interface GoalOption {
+  id:   string;
+  name: string;
+  type: string;
+  emoji?: string | null;
+  /** When >= target, surface but don't suggest it. */
+  current_amount_cents: number;
+  target_amount_cents:  number;
+}
+
+interface Props {
+  /** Total round-up amount across the last 7 days (cents). 0 = hide card. */
+  weeklyRoundupCents: number;
+  txnCount:           number;
+  windowStartIso:     string | null;
+  goals:              GoalOption[];
+}
+
+function fmt(cents: number) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+}
+
+/**
+ * "If you'd rounded up every purchase this week, you'd have saved $X →
+ * apply to a goal." Lightweight gamified-saving moment that doesn't
+ * move bank money — just records a goal contribution.
+ */
+export default function RoundupCard({ weeklyRoundupCents, txnCount, windowStartIso, goals }: Props) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  const [applied, setApplied] = useState(false);
+
+  // Pick a sensible default goal: first non-completed savings/sinking
+  // fund the user has. Falls back to the first active goal.
+  const eligible = goals.filter((g) => g.current_amount_cents < g.target_amount_cents);
+  const defaultGoal = eligible.find((g) => g.type === "savings" || g.type === "sinking_fund")
+    ?? eligible[0]
+    ?? null;
+  const [goalId, setGoalId] = useState<string>(defaultGoal?.id ?? "");
+
+  if (weeklyRoundupCents <= 0 || applied || eligible.length === 0) return null;
+
+  const windowLabel = windowStartIso
+    ? new Date(windowStartIso + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })
+    : null;
+
+  function handleApply() {
+    if (!goalId) {
+      toast.error("Pick a goal to apply to.");
+      return;
+    }
+    startTransition(async () => {
+      const res = await applyRoundupToGoal({ goal_id: goalId, amount_cents: weeklyRoundupCents });
+      if (res?.error) {
+        toast.error(res.error);
+        return;
+      }
+      setApplied(true);
+      const goalName = goals.find((g) => g.id === goalId)?.name ?? "your goal";
+      toast.success(
+        res.completed
+          ? `🎉 ${goalName} is complete!`
+          : `Added ${fmt(weeklyRoundupCents)} to ${goalName}`,
+      );
+      router.refresh();
+    });
+  }
+
+  return (
+    <div className="bg-gradient-to-br from-brand-green/10 to-brand-gold/10 dark:from-brand-green/20 dark:to-brand-gold/15 rounded-2xl p-5">
+      <div className="flex items-start justify-between gap-3 mb-3">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">
+            ✨ Round-up this week
+          </p>
+          <p className="text-2xl font-bold text-brand-black dark:text-white tabular-nums">
+            {fmt(weeklyRoundupCents)}
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            If you&apos;d rounded {txnCount} purchase{txnCount === 1 ? "" : "s"} up to the next dollar
+            {windowLabel && <> since {windowLabel}</>}.
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-col sm:flex-row gap-2">
+        <select
+          value={goalId}
+          onChange={(e) => setGoalId(e.target.value)}
+          aria-label="Apply round-up to goal"
+          className="flex-1 min-w-0 px-3 py-2 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-sm text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+        >
+          {eligible.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.emoji ?? "🎯"} {g.name}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          onClick={handleApply}
+          disabled={pending || !goalId}
+          className="px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 disabled:opacity-50 shrink-0"
+        >
+          {pending ? "Adding…" : "Apply →"}
+        </button>
+      </div>
+    </div>
+  );
+}

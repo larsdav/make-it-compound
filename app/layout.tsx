@@ -68,13 +68,15 @@ export default async function RootLayout({
   return (
     <html lang="en" className={`${inter.variable} h-full`} suppressHydrationWarning>
       <head>
-        {/* Keep preconnects to ≤4 — Lighthouse warns above 4.
-            Priority: Supabase (auth data) → Plaid CDN → Stripe JS → Sanity images.
-            Everything else gets dns-prefetch only (DNS warming, no TLS). */}
-        <link rel="preconnect" href="https://vhtgxnhchlbucrkonogx.supabase.co" crossOrigin="anonymous" />
-        <link rel="preconnect" href="https://cdn.plaid.com" crossOrigin="anonymous" />
-        <link rel="preconnect" href="https://js.stripe.com" crossOrigin="anonymous" />
-        <link rel="preconnect" href="https://cdn.sanity.io" crossOrigin="anonymous" />
+        {/* These origins aren't used on every route — the dashboard hits none
+            of them on first paint. Use dns-prefetch globally (cheap DNS warm,
+            no wasted TLS) and let the specific routes that need a TLS handshake
+            ready (Plaid Link on /app/accounts, Sanity images on /blog) add
+            their own preconnect via next/head. */}
+        <link rel="dns-prefetch" href="https://vhtgxnhchlbucrkonogx.supabase.co" />
+        <link rel="dns-prefetch" href="https://cdn.plaid.com" />
+        <link rel="dns-prefetch" href="https://js.stripe.com" />
+        <link rel="dns-prefetch" href="https://cdn.sanity.io" />
         <link rel="dns-prefetch" href="https://production.plaid.com" />
         <link rel="dns-prefetch" href="https://api.stripe.com" />
         <link rel="dns-prefetch" href="https://gateway.ai.cloudflare.com" />

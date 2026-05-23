@@ -6,6 +6,7 @@ import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import SpendingCharts from "./SpendingChartsLazy";
 import MonthlyReportButton from "./MonthlyReportButton";
+import MerchantAvatar from "@/components/app/MerchantAvatar";
 
 export const metadata: Metadata = {
   title: "Analytics",
@@ -66,7 +67,7 @@ export default async function AnalyticsPage() {
   const sc5 = householdScopeSql(scope, "user_id");
   const sc5b = householdScopeSql(scope, "user_id");
 
-  const [cashFlowAgg, yoyCashFlowAgg, catSpendRes, trendRes, accountsRes, cachedCategories] = await Promise.all([
+  const [cashFlowAgg, yoyCashFlowAgg, catSpendRes, trendRes, accountsRes, cachedCategories, merchantRowsRes] = await Promise.all([
     env.DB_LEDGER
       .prepare(
         `SELECT substr(date,1,7) AS month,
@@ -118,6 +119,17 @@ export default async function AnalyticsPage() {
       .bind(...sc5.binds, ...sc5b.binds)
       .all<{ type: string; current_balance_cents: number }>(),
     getCategoriesForScope(scope.userIds, env),
+    // Last 30 days of spend rows for top-merchant aggregation. Pulled
+    // raw so we can group by normalized merchant name on the server.
+    env.DB_LEDGER
+      .prepare(
+        `SELECT name, merchant_name, amount_cents, merchant_logo_url
+         FROM transactions
+         WHERE ${sc1.whereClause} AND date >= ? AND amount_cents > 0
+         LIMIT 5000`,
+      )
+      .bind(...sc1.binds, currentMonthStart)
+      .all<{ name: string; merchant_name: string | null; amount_cents: number; merchant_logo_url: string | null }>(),
   ]);
 
   const cashFlowRows = cashFlowAgg.results ?? [];
@@ -199,6 +211,28 @@ export default async function AnalyticsPage() {
     rate: m.income > 0 ? Math.round(((m.income - m.expense) / m.income) * 100) : null,
   }));
 
+  // ── Top merchants this month (normalized merchant key) ──────────
+  // Groups jittered merchant names together via lib/merchants/normalize.
+  // Picks the best logo + display name from the most recent occurrence.
+  const { normalizeMerchant } = await import("@/lib/merchants/normalize");
+  type MerchantAgg = { display: string; cents: number; count: number; logoUrl: string | null };
+  const merchantBucket: Record<string, MerchantAgg> = {};
+  for (const r of merchantRowsRes.results ?? []) {
+    const raw = r.merchant_name || r.name;
+    const key = normalizeMerchant(raw);
+    if (!key) continue;
+    if (!merchantBucket[key]) merchantBucket[key] = { display: raw, cents: 0, count: 0, logoUrl: r.merchant_logo_url ?? null };
+    merchantBucket[key]!.cents += r.amount_cents;
+    merchantBucket[key]!.count += 1;
+    if (!merchantBucket[key]!.logoUrl && r.merchant_logo_url) {
+      merchantBucket[key]!.logoUrl = r.merchant_logo_url;
+    }
+  }
+  const topMerchants = Object.values(merchantBucket)
+    .sort((a, b) => b.cents - a.cents)
+    .slice(0, 10);
+  const topMerchantsTotal = topMerchants.reduce((s, m) => s + m.cents, 0);
+
   // ── Net worth for PDF report ──────────────────────────────────
   const totalAssets = (accounts ?? []).filter(a => a.type === "depository" || a.type === "investment").reduce((s, a) => s + a.current_balance_cents, 0);
   const totalDebt   = (accounts ?? []).filter(a => a.type === "credit" || a.type === "loan").reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
@@ -237,6 +271,50 @@ export default async function AnalyticsPage() {
         avgCategories={avgCategories}
         savingsRate={savingsRate}
       />
+
+      {/* ── Top merchants this month ──
+          Aggregated by normalized merchant key so "AMZN MKTP US*1A2B3"
+          and "*9X8Y7" collapse into one Amazon row. Shows the logo when
+          we have one (Plaid or Clearbit fallback). */}
+      {topMerchants.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-5 sm:p-6">
+          <div className="flex items-baseline justify-between mb-4">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">Top merchants</p>
+              <h2 className="text-base font-bold text-brand-black dark:text-white">This month</h2>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {(new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })).format(topMerchantsTotal / 100)} total
+            </p>
+          </div>
+          <ul className="space-y-2">
+            {topMerchants.map((m) => {
+              const pct = topMerchantsTotal > 0 ? (m.cents / topMerchantsTotal) * 100 : 0;
+              return (
+                <li key={m.display} className="flex items-center gap-3">
+                  <MerchantAvatar logoUrl={m.logoUrl} icon="🏷️" color={null} size="sm" />
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-baseline justify-between gap-2 mb-1">
+                      <p className="text-sm font-medium text-brand-black dark:text-white truncate">{m.display}</p>
+                      <p className="text-sm font-semibold text-brand-black dark:text-white tabular-nums shrink-0">
+                        {(new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })).format(m.cents / 100)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 h-1 rounded-full bg-stone-100 dark:bg-gray-800">
+                        <div className="h-1 rounded-full bg-brand-green" style={{ width: `${Math.min(pct, 100)}%` }} />
+                      </div>
+                      <span className="text-xs text-slate-400 dark:text-slate-500 tabular-nums w-16 text-right">
+                        {m.count} {m.count === 1 ? "txn" : "txns"}
+                      </span>
+                    </div>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

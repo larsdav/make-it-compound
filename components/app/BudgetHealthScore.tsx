@@ -59,8 +59,13 @@ export function BudgetHealthScore() {
 
   if (loading) {
     return (
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 animate-pulse">
-        <div className="h-32 w-32 rounded-full bg-stone-200 dark:bg-gray-700 mx-auto" />
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5 sm:p-6 h-full min-h-[200px] animate-pulse flex items-center gap-4 sm:gap-5">
+        <div className="h-24 w-24 sm:h-28 sm:w-28 rounded-full bg-stone-200 dark:bg-gray-700 shrink-0" />
+        <div className="flex-1 min-w-0 space-y-2">
+          <div className="h-3 w-24 bg-stone-200 dark:bg-gray-700 rounded" />
+          <div className="h-3 w-full bg-stone-200 dark:bg-gray-700 rounded" />
+          <div className="h-3 w-4/5 bg-stone-200 dark:bg-gray-700 rounded" />
+        </div>
       </div>
     );
   }
@@ -68,7 +73,7 @@ export function BudgetHealthScore() {
   // First-time user — gentle empty state, not a "0".
   if (!data || data.score === null) {
     return (
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 text-center">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5 sm:p-6 h-full min-h-[200px] flex flex-col items-center justify-center text-center">
         <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider mb-1">Budget health score</h2>
         <p className="text-sm text-slate-500 dark:text-slate-400">
           Your first score lands next Monday morning.

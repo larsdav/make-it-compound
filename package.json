@@ -76,5 +76,13 @@
     "ts-node": "^10.9.2",
     "typescript": "^5",
     "wrangler": "^4.92.0"
-  }
+  },
+  "browserslist": [
+    "Chrome >= 93",
+    "Edge >= 93",
+    "Firefox >= 92",
+    "Safari >= 15.4",
+    "iOS >= 15.4",
+    "not dead"
+  ]
 }

@@ -51,7 +51,17 @@ export function WinOfWeekBanner() {
     await fetch("/api/wins/latest", { method: "DELETE" }).catch(() => undefined);
   }
 
-  if (hidden || !data?.win || data.dismissed) return null;
+  if (hidden || data?.dismissed) return null;
+
+  // While the Fri/Sat fetch is in flight, reserve the banner's final
+  // height so the dashboard doesn't shift when the data arrives. Once
+  // we know there's no win, return null and the space collapses on the
+  // next render — but by then the rest of the page is fully painted.
+  if (!data) {
+    return <div aria-hidden="true" className="h-[108px] rounded-2xl" />;
+  }
+  if (!data.win) return null;
+
   const w = data.win;
 
   return (

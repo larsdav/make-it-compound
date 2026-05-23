@@ -10,7 +10,7 @@ import { revalidatePath } from "next/cache";
  * Flow:
  *   1. Auth (session cookie via Supabase)
  *   2. Read multipart form, validate type + size
- *   3. Resize to 256x256 WebP via env.IMAGES
+ *   3. Resize to 128x128 WebP via env.IMAGES
  *   4. Write to R2 as `avatars/<userId>-<ts>.webp`
  *   5. Update profiles.avatar_r2_key
  *   6. Delete the previous R2 object (best-effort)
@@ -21,7 +21,7 @@ import { revalidatePath } from "next/cache";
 
 const MAX_BYTES   = 8 * 1024 * 1024; // 8 MB before transform
 const ALLOWED     = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
-const TARGET_SIZE = 256;
+const TARGET_SIZE = 128;
 const QUALITY     = 80;
 
 function badRequest(message: string) {

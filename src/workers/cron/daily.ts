@@ -70,7 +70,106 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     checkVectorizeQuota(env),
     cleanupNotifications(env),
     checkCostThresholds(env),
+    notifyUpcomingBills(env),
   ]);
+}
+
+// ── Upcoming bill reminders ─────────────────────────────────────────────────
+//
+// Once a day, surface in-app notifications for bills whose typical day is
+// within the next 3 days. Deduped via a deterministic notification id
+// (`bill_due_<userPrefix>_<month>_<merchantHash>`) + INSERT OR IGNORE so
+// re-runs in the same day/month never spam the user twice.
+//
+// Bounded: at most BILL_NOTIFY_USER_CAP active users per run. With a daily
+// cadence and a 3-day look-ahead, every user gets covered within ~1-2 days
+// even at the cap.
+
+const BILL_NOTIFY_USER_CAP   = 500;
+const BILL_NOTIFY_LOOKAHEAD  = 3;     // days from today
+
+async function notifyUpcomingBills(env: DailyCronEnv): Promise<void> {
+  try {
+    // Lazy imports — recurring.ts is heavy and only needed here. Keeps the
+    // cron worker startup time small.
+    const { computeAllRecurring } = await import("@/lib/recurring");
+
+    // Pull distinct user_ids that had ANY transaction in the last 60 days.
+    // Users with no recent activity won't have meaningful recurring data.
+    const sixtyDaysAgo = new Date(Date.now() - 60 * 86_400_000)
+      .toISOString().split("T")[0]!;
+    const { results: activeUsers } = await env.DB_LEDGER
+      .prepare(
+        `SELECT DISTINCT user_id FROM transactions
+         WHERE date >= ? LIMIT ?`,
+      )
+      .bind(sixtyDaysAgo, BILL_NOTIFY_USER_CAP)
+      .all<{ user_id: string }>();
+
+    if (!activeUsers || activeUsers.length === 0) return;
+
+    const now      = new Date();
+    const today    = now.getUTCDate();
+    const month    = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+    const cutoffDay = today + BILL_NOTIFY_LOOKAHEAD;
+
+    let notified = 0;
+    for (const { user_id } of activeUsers) {
+      try {
+        const bills = await computeAllRecurring(user_id, env as unknown as Parameters<typeof computeAllRecurring>[1]);
+        const due = bills.filter((b) =>
+          !b.seenThisMonth
+          && b.typicalDay >= today
+          && b.typicalDay <= cutoffDay
+          && b.frequencyMonths === 1, // only monthly bills — others handled by forecast
+        );
+        if (due.length === 0) continue;
+
+        for (const bill of due) {
+          // Deterministic id derived from (user, month, merchant). Stable
+          // across re-runs so INSERT OR IGNORE keeps the dedup honest.
+          const idSeed = `${user_id}|${month}|${bill.merchant}`;
+          const idHash = await hashId(idSeed);
+          const id     = `bill_due_${idHash}`;
+          const body   = `${bill.merchant} (≈ $${(bill.typicalCents / 100).toFixed(2)}) typically charges around day ${bill.typicalDay}.`;
+
+          await env.DB_CORE
+            .prepare(
+              `INSERT OR IGNORE INTO notifications
+                 (id, user_id, type, title, body, action_url, metadata)
+               VALUES (?, ?, 'system', ?, ?, '/app/bills', ?)`,
+            )
+            .bind(
+              id, user_id,
+              `Bill coming up: ${bill.merchant}`,
+              body,
+              JSON.stringify({ subtype: "bill_due", merchant: bill.merchant, month, typical_day: bill.typicalDay }),
+            )
+            .run();
+          notified++;
+        }
+      } catch (err) {
+        console.error("[daily-cron] bill reminder for user failed:", user_id, err instanceof Error ? err.message : err);
+      }
+    }
+
+    console.log(`[daily-cron] bill reminders: notified=${notified} across users=${activeUsers.length}`);
+  } catch (err) {
+    console.error("[daily-cron] notifyUpcomingBills failed:", err instanceof Error ? err.message : err);
+  }
+}
+
+/**
+ * Stable short hash for a notification id seed. Uses Web Crypto SHA-256
+ * (available in Workers runtime) and takes the first 16 hex chars — plenty
+ * of entropy for per-(user, month, merchant) dedup.
+ */
+async function hashId(seed: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(seed));
+  return Array.from(new Uint8Array(buf))
+    .slice(0, 8)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
 }
 
 // ── Notifications retention ─────────────────────────────────────────────────

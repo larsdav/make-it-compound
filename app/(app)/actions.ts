@@ -320,6 +320,78 @@ export async function deleteBudget(id: string) {
   return {};
 }
 
+/**
+ * Apply a round-up amount to a savings goal as a one-shot contribution.
+ *
+ * This does NOT move bank money — we have no banking ops. It just writes
+ * a savings_goal_contributions row so the user sees their goal progress
+ * advance. The framing on the dashboard is "if you'd rounded up everything
+ * this week, you'd have saved $X — apply to a goal?" which is the
+ * gamified-saving UX users love about Acorns without the banking complexity.
+ */
+const roundupSchema = z.object({
+  goal_id:      z.string().uuid(),
+  amount_cents: z.number().int().min(1).max(100_00),  // cap at $100/week sanity
+});
+
+export async function applyRoundupToGoal(input: { goal_id: string; amount_cents: number }) {
+  if (!roundupSchema.safeParse(input).success) return { error: "Invalid input" };
+  const { user } = await getUser();
+  const { core, env } = await getDbs();
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
+
+  const goal = await core
+    .prepare(
+      `SELECT id, household_id, target_amount_cents, current_amount_cents, archived_at
+       FROM goals WHERE id = ? AND ${scope.sql} LIMIT 1`,
+    )
+    .bind(input.goal_id, ...scope.binds)
+    .first<{ id: string; household_id: string | null; target_amount_cents: number; current_amount_cents: number; archived_at: string | null }>();
+  if (!goal || goal.archived_at) return { error: "Goal not found." };
+
+  const rawTotal  = goal.current_amount_cents + input.amount_cents;
+  const newTotal  = Math.min(Math.max(rawTotal, 0), goal.target_amount_cents);
+  const completed = newTotal >= goal.target_amount_cents;
+
+  try {
+    await core.batch([
+      core
+        .prepare(
+          `INSERT INTO savings_goal_contributions
+             (id, goal_id, user_id, household_id, amount_cents, note)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          crypto.randomUUID(), input.goal_id, user.id, goal.household_id,
+          input.amount_cents, "Round-up savings (weekly)",
+        ),
+      core
+        .prepare(
+          `UPDATE goals SET current_amount_cents = ?,
+             status = ?,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE id = ?`,
+        )
+        .bind(newTotal, completed ? "completed" : "active", input.goal_id),
+    ]);
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
+
+  void auditAction({
+    userId:       user.id,
+    action:       "goal.update",
+    resourceType: "goal",
+    resourceId:   input.goal_id,
+    success:      true,
+    metadata:     { source: "roundup", amount_cents: input.amount_cents, completed },
+  });
+  revalidatePath("/app/goals");
+  revalidatePath("/app");
+  return { completed, newTotal };
+}
+
 // ── Goals ────────────────────────────────────────────────────────────────────
 
 export type GoalInput = {

@@ -14,6 +14,8 @@ import { SpendingInsightCard } from "@/components/app/SpendingInsightCard";
 import { FindACoachNudge } from "@/components/app/FindACoachNudge";
 import RealtimeMount from "@/components/portal/RealtimeMount";
 import { fmtDelta, fmtPct } from "@/lib/format";
+import { computeWeeklyRoundup } from "@/lib/roundup";
+import RoundupCard from "@/components/app/RoundupCard";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -40,6 +42,8 @@ export default async function AppDashboard() {
   const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1).toISOString().split("T")[0]!;
   // 3 months back for anomaly detection — defined here so it joins the main Promise.all
   const threeMonthsBackStart = new Date(now.getFullYear(), now.getMonth() - 3, 1).toISOString().split("T")[0]!;
+  // 7-day window for the round-up "save what you would have rounded up" card.
+  const sevenDaysAgoIso = new Date(now.getTime() - 7 * 86_400_000).toISOString().split("T")[0]!;
 
   if (!userId) {
     return null;
@@ -72,7 +76,7 @@ export default async function AppDashboard() {
   const [
     accountsRes, currentMonthTxns, budgetsRaw, goalsRes,
     recentTxnsRaw, cashFlowAgg, snapshotsRes, coachConnectionRow, coachNudgeDismissed,
-    cachedCategories, upcomingRecurring, prevAggRaw,
+    cachedCategories, upcomingRecurring, prevAggRaw, roundupWindowTxns,
   ] = await Promise.all([
     env.DB_CORE.prepare(
       // Hide accounts whose Plaid Item was disconnected — net-worth math
@@ -92,9 +96,9 @@ export default async function AppDashboard() {
       `SELECT amount_cents, category_id FROM budgets WHERE ${budgetSc.whereClause} AND month = ?`,
     ).bind(...budgetSc.binds, monthStart).all<{ amount_cents: number; category_id: string }>(),
     env.DB_CORE.prepare(
-      `SELECT name, type, target_amount_cents, current_amount_cents
+      `SELECT id, name, type, emoji, target_amount_cents, current_amount_cents
        FROM goals WHERE ${goalSc.whereClause} AND status = 'active'`,
-    ).bind(...goalSc.binds).all<{ name: string; type: string; target_amount_cents: number; current_amount_cents: number }>(),
+    ).bind(...goalSc.binds).all<{ id: string; name: string; type: string; emoji: string | null; target_amount_cents: number; current_amount_cents: number }>(),
     env.DB_LEDGER.prepare(
       `SELECT id, date, name, merchant_name, amount_cents, category_id
        FROM transactions WHERE ${recentSc.whereClause}
@@ -133,6 +137,12 @@ export default async function AppDashboard() {
        WHERE ${prevSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0
        GROUP BY category_id, substr(date,1,7)`,
     ).bind(...prevSc.binds, threeMonthsBackStart, monthStart).all<{ category_id: string | null; month: string; spent: number }>(),
+    // Last 7 days of spending — used to compute the round-up "what you'd
+    // have saved this week" card. Cheap query: bounded by date + scope.
+    env.DB_LEDGER.prepare(
+      `SELECT amount_cents, date FROM transactions
+       WHERE ${recentSc.whereClause} AND date >= ? AND amount_cents > 0`,
+    ).bind(...recentSc.binds, sevenDaysAgoIso).all<{ amount_cents: number; date: string }>(),
   ]);
   const hasConnectedCoach = !!coachConnectionRow;
   const coachNudgeInitiallyDismissed = coachNudgeDismissed === "1";
@@ -272,6 +282,22 @@ export default async function AppDashboard() {
   // Top 3 goals for dashboard display
   const displayGoals = (goals ?? []).filter(g => g.type !== "emergency_fund").slice(0, 3);
 
+  // Round-up "weekly win" — what the user would have saved if every
+  // purchase this week had been rounded up to the next dollar. Card
+  // only renders when there's something to apply AND the user has at
+  // least one active, non-completed goal to apply it to.
+  const roundup = computeWeeklyRoundup(roundupWindowTxns.results ?? []);
+  const roundupEligibleGoals = (goals ?? [])
+    .filter((g) => g.current_amount_cents < g.target_amount_cents)
+    .map((g) => ({
+      id:                   g.id,
+      name:                 g.name,
+      type:                 g.type,
+      emoji:                g.emoji,
+      current_amount_cents: g.current_amount_cents,
+      target_amount_cents:  g.target_amount_cents,
+    }));
+
   // Spending anomalies — prevAggRaw fetched in the main Promise.all above.
   const prevCatMonthly: Record<string, Record<string, number>> = {};
   for (const r of prevAggRaw.results ?? []) {
@@ -351,6 +377,16 @@ export default async function AppDashboard() {
         <BudgetHealthScore />
         <SpendingInsightCard />
       </div>
+
+      {/* ── Round-up "weekly win" — auto-hides when there's nothing to
+          apply or no eligible goals. Renders between budget/insight row
+          and the net-worth hero so it sits at the eye-line of the page. */}
+      <RoundupCard
+        weeklyRoundupCents={roundup.totalCents}
+        txnCount={roundup.txnCount}
+        windowStartIso={roundup.windowStart}
+        goals={roundupEligibleGoals}
+      />
 
       {/* ── Net worth hero ── */}
       <div className="bg-brand-green rounded-2xl px-5 py-6 sm:px-8 sm:py-8 text-white">

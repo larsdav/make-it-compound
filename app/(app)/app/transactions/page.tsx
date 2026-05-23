@@ -185,7 +185,11 @@ export default async function TransactionsPage({
   // $9.99 sub that ticks to $10.00 once still groups together.
   const buckets: Record<string, Set<string>> = {};
   for (const t of recurringData) {
-    const merchant = (t.merchant_name ?? t.name).toLowerCase().trim();
+    // Defensive: legacy or partially-synced rows can have both
+    // merchant_name AND name as null. Calling .toLowerCase() on null
+    // throws and takes down the whole server-component render
+    // (digest 1649254011). Skip those rows.
+    const merchant = (t.merchant_name ?? t.name ?? "").toLowerCase().trim();
     if (!merchant) continue;
     const dollars = Math.floor(t.amount_cents / 100);
     const key = `${merchant}|${dollars}`;
@@ -228,8 +232,9 @@ export default async function TransactionsPage({
       const a = txns[i]!, b = txns[j]!;
       const dayDiff = Math.abs(new Date(a.date).getTime() - new Date(b.date).getTime()) / 86400000;
       if (dayDiff > 3) break;
-      const aKey = (a.merchant_name ?? a.name).toLowerCase().trim();
-      const bKey = (b.merchant_name ?? b.name).toLowerCase().trim();
+      const aKey = (a.merchant_name ?? a.name ?? "").toLowerCase().trim();
+      const bKey = (b.merchant_name ?? b.name ?? "").toLowerCase().trim();
+      if (!aKey || !bKey) continue;
       if (aKey === bKey && a.amount_cents === b.amount_cents && a.amount_cents > 0) {
         duplicateIds.add(a.id);
         duplicateIds.add(b.id);

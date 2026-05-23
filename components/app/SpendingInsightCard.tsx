@@ -79,7 +79,7 @@ export function SpendingInsightCard() {
 
   if (loading) {
     return (
-      <div className="rounded-2xl border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5 sm:p-6 animate-pulse h-full min-h-[140px]" aria-busy="true" aria-label="Loading insight">
+      <div className="rounded-2xl border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-5 sm:p-6 animate-pulse h-full min-h-[200px]" aria-busy="true" aria-label="Loading insight">
         <div className="h-4 w-24 bg-stone-200 dark:bg-gray-700 rounded mb-3" />
         <div className="h-3 w-full bg-stone-200 dark:bg-gray-700 rounded mb-2" />
         <div className="h-3 w-4/5 bg-stone-200 dark:bg-gray-700 rounded" />
@@ -89,7 +89,7 @@ export function SpendingInsightCard() {
 
   if (error || !data) {
     return (
-      <div className="rounded-2xl border border-dashed border-stone-300 dark:border-gray-700 bg-transparent p-5 sm:p-6 h-full flex items-center justify-center text-center">
+      <div className="rounded-2xl border border-dashed border-stone-300 dark:border-gray-700 bg-transparent p-5 sm:p-6 h-full min-h-[200px] flex items-center justify-center text-center">
         <p className="text-xs text-slate-500 dark:text-slate-400">Your first insight lands once your transactions sync.</p>
       </div>
     );
@@ -97,7 +97,7 @@ export function SpendingInsightCard() {
 
   if (data.dismissed) {
     return (
-      <div className="rounded-2xl border border-dashed border-stone-300 dark:border-gray-700 bg-transparent p-5 sm:p-6 h-full flex items-center justify-center text-center">
+      <div className="rounded-2xl border border-dashed border-stone-300 dark:border-gray-700 bg-transparent p-5 sm:p-6 h-full min-h-[200px] flex items-center justify-center text-center">
         <p className="text-xs text-slate-500 dark:text-slate-400">See your next insight Friday.</p>
       </div>
     );
