@@ -86,7 +86,10 @@ export function validateDate(
   const trimmed = raw.trim();
   if (!trimmed) return required ? `${label} is required` : null;
 
-  const d = new Date(trimmed + "T12:00:00"); // noon to avoid DST edge cases
+  // Parse as local midnight so the comparison against `today` (also local
+  // midnight) treats "today" as neither past nor future. Using noon here
+  // caused noFuture to incorrectly reject the current day.
+  const d = new Date(trimmed + "T00:00:00");
   if (isNaN(d.getTime())) return `${label} is not a valid date`;
 
   const today = new Date();
