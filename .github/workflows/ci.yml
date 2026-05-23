@@ -311,20 +311,10 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler deploy --config wrangler.consumer.jsonc --env dev
 
-<<<<<<< HEAD
   # ── Deploy to PROD — auto on push to main; also reachable manually ──────
   # Triggers:
   #   • push to refs/heads/main (auto) — every merge to main ships to prod
   #   • workflow_dispatch with deploy_target=prod (manual button in Actions tab)
-=======
-  # ── Deploy to PROD — MANUAL only ────────────────────────────────────────
-  # Push to `main` auto-deploys to dev (see deploy-dev). Prod deploys never
-  # run automatically — they require an explicit manual trigger. To ship
-  # to production:
-  #   1. Open the Actions tab → "CI" workflow → "Run workflow"
-  #   2. Select branch = main, deploy_target = prod, then click "Run workflow"
-  # This run rebuilds from the chosen ref and deploys on success.
->>>>>>> 8d2c4b7 (Auto-deploy to dev on push to main; prod stays manual)
   #
   # For an extra layer of gating, configure a GitHub Environment named
   # "production" with Required Reviewers in repo settings and uncomment the
