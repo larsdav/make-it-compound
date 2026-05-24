@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.makeitcompound.app",
+      "sha256_cert_fingerprints": [
+        "[PLACEHOLDER: SHA-256 of the upload key from Play Console → App integrity → App signing]"
+      ]
+    }
+  }
+]
