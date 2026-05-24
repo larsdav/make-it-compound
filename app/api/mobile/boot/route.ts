@@ -1,0 +1,155 @@
+/**
+ * GET /api/mobile/boot
+ *
+ * Single endpoint mobile calls on app launch / foreground to fetch
+ * everything needed to render the first screen — saves a 4-5 round-trip
+ * cold start and lets the client cache a coherent snapshot.
+ *
+ * Returns:
+ *   {
+ *     user:       { id, email },
+ *     profile:    { fullName, avatarUrl, onboardingCompletedAt, ... } | null,
+ *     subscription: {
+ *       plan:    "free_trial" | "monthly" | "annual" | "legacy_free",
+ *       status:  "trialing" | "active" | "past_due" | "cancelled" | "paused",
+ *       trialEndsAt:           string | null,
+ *       currentPeriodEndsAt:   string | null,
+ *     } | null,
+ *     gate:       "allow" | "redirect" | "block",   // result of gateForApp
+ *     gateReason: string | null,                    // if redirect/block
+ *     features:   { mobile_push_enabled, family_share_enabled, ... },
+ *     unreadCount: number,
+ *     server: {
+ *       time:     "2026-05-24T...",                 // for clock-drift detection
+ *     },
+ *   }
+ *
+ * Subscription gate is computed server-side using the same `gateForApp`
+ * the middleware runs for the web. Mobile gets the same answer without
+ * round-tripping through subscription tables itself.
+ *
+ * Feature flags listed are the union of flags the mobile UI actually
+ * consults — keep this small so the boot payload stays light. Add new
+ * keys to MOBILE_FLAGS as the UI starts depending on them.
+ */
+
+import { NextResponse } from "next/server";
+import { getApiUser } from "@/lib/auth/api-user";
+import { getEnvAsync } from "@/lib/cf-context";
+import { getSubscription } from "@/lib/subscription";
+import { gateForApp } from "@/schemas/domain/subscription";
+import { isFeatureEnabledFor } from "@/lib/features";
+import { countUnread } from "@/lib/notifications";
+import { unauthorized, serverError } from "@/lib/api-error";
+
+interface CoachSubLite {
+  status:         "trialing" | "active" | "past_due" | "cancelled" | "paused";
+  trial_ends_at:  string | null;
+}
+
+// Flags the mobile UI actually branches on. Adding a key here adds it
+// to every boot response — keep the list small.
+const MOBILE_FLAGS = [
+  "mobile_push_enabled",
+  "family_share_enabled",
+  "ai_insights_enabled",
+] as const;
+
+interface ProfileRow {
+  full_name:                string | null;
+  avatar_r2_key:            string | null;
+  onboarding_completed_at:  string | null;
+  household_size:           number | null;
+  monthly_income_cents:     number | null;
+}
+
+export async function GET() {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  const env = await getEnvAsync();
+
+  // Parallelise everything that doesn't depend on something else.
+  let profile:      ProfileRow | null;
+  let subscription: Awaited<ReturnType<typeof getSubscription>> | null;
+  let coachSub:     CoachSubLite | null;
+  let unread:       number;
+  let flagResults:  boolean[];
+
+  try {
+    [profile, subscription, coachSub, unread, flagResults] = await Promise.all([
+      env.DB_CORE
+        .prepare(
+          `SELECT full_name, avatar_r2_key, onboarding_completed_at,
+                  household_size, monthly_income_cents
+           FROM profiles WHERE id = ? LIMIT 1`,
+        )
+        .bind(user.id)
+        .first<ProfileRow>(),
+      getSubscription(user.id),
+      env.DB_CORE
+        .prepare(
+          `SELECT status, trial_ends_at, current_period_ends_at
+           FROM coach_subscriptions WHERE user_id = ? LIMIT 1`,
+        )
+        .bind(user.id)
+        .first<{ status: string; trial_ends_at: string | null; current_period_ends_at: string | null }>()
+        .then((row) => row ? ({
+          status:        row.status as CoachSubLite["status"],
+          trial_ends_at: row.trial_ends_at,
+        }) : null),
+      countUnread(user.id),
+      Promise.all(MOBILE_FLAGS.map((k) => isFeatureEnabledFor(k, user.id))),
+    ]);
+  } catch (err) {
+    console.error("[api/mobile/boot] fan-out failed:", err instanceof Error ? err.message : err);
+    return serverError();
+  }
+
+  const subForGate = subscription ? {
+    status:        subscription.status,
+    trial_ends_at: subscription.trial_ends_at,
+  } : null;
+
+  const gate = gateForApp(subForGate, { coachSubscription: coachSub });
+  const gateKind: "allow" | "redirect" =
+    gate.allow ? "allow" : "redirect";
+
+  const features: Record<string, boolean> = {};
+  MOBILE_FLAGS.forEach((k, i) => { features[k] = flagResults[i]!; });
+
+  return NextResponse.json({
+    user: {
+      id:    user.id,
+      email: user.email,
+    },
+    profile: profile ? {
+      fullName:              profile.full_name,
+      avatarUrl:             profile.avatar_r2_key ? `/api/r2/${profile.avatar_r2_key}` : null,
+      onboardingCompletedAt: profile.onboarding_completed_at,
+      householdSize:         profile.household_size,
+      monthlyIncomeCents:    profile.monthly_income_cents,
+    } : null,
+    subscription: subscription ? {
+      plan:                subscription.plan,
+      status:              subscription.status,
+      trialEndsAt:         subscription.trial_ends_at,
+      currentPeriodEndsAt: subscription.current_period_ends_at,
+    } : null,
+    gate:         gateKind,
+    gateReason:   gate.allow ? null : gate.reason,
+    gateRedirect: gate.allow ? null : gate.redirectTo,
+    features,
+    unreadCount: unread,
+    server: {
+      time: new Date().toISOString(),
+    },
+  }, {
+    headers: {
+      // Even though `Cache-Control: private` would be technically OK,
+      // this contains identity + subscription state — never let an
+      // intermediary cache it.
+      "Cache-Control": "no-store",
+    },
+  });
+}
