@@ -1,12 +1,13 @@
 /**
- * Root layout. Wraps the entire app in:
- *   - SafeAreaProvider for notch/dynamic-island handling
- *   - AuthProvider so any screen can call useAuth()
- *   - A status-aware redirector that bounces between (auth) and (app)
- *     based on session presence
+ * Root layout. Wraps the app in:
+ *   - SafeAreaProvider
+ *   - QueryClientProvider (React Query)
+ *   - AuthProvider (Supabase session)
+ *   - RealtimeProvider (NotificationHub WebSocket)
+ *   - ToastHost (global toast)
  *
- * Splash-screen handling: hide once auth resolves so we never flash an
- * empty screen during the initial getSession() round-trip.
+ * Plus Sentry init + RouteGuard that bounces between (auth) and (app)
+ * based on auth status.
  */
 
 import { Stack, useRouter, useSegments } from "expo-router";
@@ -15,9 +16,15 @@ import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, useAuth } from "@/auth/AuthContext";
+import { RealtimeProvider } from "@/realtime/RealtimeProvider";
+import { ToastHost } from "@/components/Toast";
+import { queryClient } from "@/api/queryClient";
+import { initSentry } from "@/observability/sentry";
 import { colors } from "@/theme/colors";
 
+initSentry();
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 function RouteGuard() {
@@ -49,11 +56,16 @@ function RouteGuard() {
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <AuthProvider>
-        <RouteGuard />
-        <Stack screenOptions={{ headerShown: false }} />
-        <StatusBar style="dark" />
-      </AuthProvider>
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <RealtimeProvider>
+            <RouteGuard />
+            <Stack screenOptions={{ headerShown: false }} />
+            <ToastHost />
+            <StatusBar style="dark" />
+          </RealtimeProvider>
+        </AuthProvider>
+      </QueryClientProvider>
     </SafeAreaProvider>
   );
 }

@@ -1,6 +1,6 @@
 /**
  * Thin typed wrappers around the api() client. One function per logical
- * endpoint — keeps the call sites short and the JSON shape consistent.
+ * REST endpoint. The query-key catalog in queryClient.ts pairs with this.
  */
 
 import { api } from "./client";
@@ -8,8 +8,20 @@ import type {
   AccountsResponse,
   BootResponse,
   Category,
+  Goal,
+  GoalsResponse,
+  Debt,
+  DebtsResponse,
+  BudgetsResponse,
+  RecurringResponse,
+  NotificationsResponse,
+  NotificationPreferences,
+  HouseholdResponse,
+  ProfileResponse,
   Transaction,
   TransactionsResponse,
+  TransactionFilters,
+  PlaidLinkTokenResponse,
   VersionResponse,
 } from "./types";
 
@@ -34,20 +46,34 @@ export const registerDevice = (body: {
 export const unregisterDevice = (token: string): Promise<{ ok: true }> =>
   api("/api/devices/unregister", { method: "POST", body: { token } });
 
-// ── Core data ───────────────────────────────────────────────────────────────
+// ── Accounts ────────────────────────────────────────────────────────────────
 
 export const listAccounts = (): Promise<AccountsResponse> =>
   api<AccountsResponse>("/api/accounts");
 
-export const listTransactions = (params: {
-  limit?:      number;
-  cursor?:     string;
-  from?:       string;
-  to?:         string;
-  accountId?:  string;
-  categoryId?: string;
-  q?:          string;
-} = {}): Promise<TransactionsResponse> => {
+export const createAccount = (input: {
+  name:              string;
+  institutionName?:  string;
+  mask?:             string;
+  type:              string;
+  subtype:           string;
+  currentBalance:    string;
+  availableBalance?: string;
+}): Promise<{ id: string }> =>
+  api("/api/accounts", { method: "POST", body: input });
+
+export const updateAccount = (id: string, input: Parameters<typeof createAccount>[0]) =>
+  api(`/api/accounts/${id}`, { method: "PATCH", body: input });
+
+export const renameAccount = (id: string, name: string) =>
+  api(`/api/accounts/${id}`, { method: "PATCH", body: { name } });
+
+export const deleteAccount = (id: string) =>
+  api(`/api/accounts/${id}`, { method: "DELETE" });
+
+// ── Transactions ───────────────────────────────────────────────────────────
+
+export const listTransactions = (params: TransactionFilters = {}): Promise<TransactionsResponse> => {
   const qs = new URLSearchParams();
   if (params.limit)      qs.set("limit",       String(params.limit));
   if (params.cursor)     qs.set("cursor",      params.cursor);
@@ -60,8 +86,179 @@ export const listTransactions = (params: {
   return api<TransactionsResponse>(`/api/transactions${tail ? "?" + tail : ""}`);
 };
 
+export const getTransaction = (id: string): Promise<Transaction> =>
+  api(`/api/transactions/${id}`);
+
 export const updateTransactionCategory = (id: string, categoryId: string | null) =>
   api<Transaction>(`/api/transactions/${id}`, { method: "PATCH", body: { categoryId } });
 
-export const listCategories = (): Promise<{ categories: Category[] }> =>
-  api("/api/categories");
+export const updateTransactionNote = (id: string, notes: string) =>
+  api<Transaction>(`/api/transactions/${id}`, { method: "PATCH", body: { notes } });
+
+export const createTransaction = (input: {
+  date: string; name: string; amount: string; accountId: string;
+  categoryId?: string | null; notes?: string; isIncome?: boolean;
+}): Promise<{ id: string }> =>
+  api("/api/transactions", { method: "POST", body: input });
+
+export const deleteTransaction = (id: string) =>
+  api(`/api/transactions/${id}`, { method: "DELETE" });
+
+export const bulkCategorize = (ids: string[], categoryId: string | null) =>
+  api("/api/transactions/bulk", { method: "POST", body: { op: "categorize", ids, categoryId } });
+
+export const bulkDelete = (ids: string[]) =>
+  api("/api/transactions/bulk", { method: "POST", body: { op: "delete", ids } });
+
+// ── Categories ─────────────────────────────────────────────────────────────
+
+export const listCategories = (includeArchived = false): Promise<{ categories: Category[] }> => {
+  const tail = includeArchived ? "?includeArchived=1" : "";
+  return api(`/api/categories${tail}`);
+};
+
+export const createCategory = (input: { name: string; icon?: string; isIncome?: boolean }) =>
+  api<{ id: string }>("/api/categories", { method: "POST", body: input });
+
+export const updateCategory = (
+  id: string,
+  input: { name?: string; icon?: string | null; color?: string | null; isIncome?: boolean; archived?: boolean },
+) =>
+  api(`/api/categories/${id}`, { method: "PATCH", body: input });
+
+// ── Budgets ────────────────────────────────────────────────────────────────
+
+export const getBudgets = (month: string): Promise<BudgetsResponse> =>
+  api(`/api/budget?month=${month}`);
+
+export const upsertBudgets = (items: Array<{ categoryId: string; month: string; amountCents: number }>) =>
+  api("/api/budget", { method: "PUT", body: { items } });
+
+export const coverFromCategory = (input: {
+  month:          string;
+  fromCategoryId: string;
+  toCategoryId:   string;
+  amountCents:    number;
+  note?:          string;
+}) =>
+  api<{ id: string }>("/api/budget/cover", { method: "POST", body: input });
+
+export const copyLastMonthBudget = (month: string) =>
+  api<{ sourceMonth: string; destMonth: string; copied: number }>(
+    "/api/budget/copy-last-month",
+    { method: "POST", body: { month } },
+  );
+
+export const deleteBudget = (id: string) =>
+  api(`/api/budget/${id}`, { method: "DELETE" });
+
+// ── Goals ──────────────────────────────────────────────────────────────────
+
+export const listGoals = (): Promise<GoalsResponse> =>
+  api("/api/goals");
+
+export const getGoal = (id: string): Promise<Goal> =>
+  api(`/api/goals/${id}`);
+
+export const createGoal = (input: Partial<Goal>) =>
+  api<{ id: string }>("/api/goals", { method: "POST", body: input });
+
+export const updateGoal = (id: string, input: Partial<Goal>) =>
+  api(`/api/goals/${id}`, { method: "PUT", body: input });
+
+export const deleteGoal = (id: string) =>
+  api(`/api/goals/${id}`, { method: "DELETE" });
+
+export const contributeToGoal = (id: string, amountCents: number, note?: string) =>
+  api(`/api/goals/${id}/contribute`, { method: "POST", body: { amountCents, note } });
+
+export const applyRoundupToGoal = (id: string, amountCents: number) =>
+  api<{ completed: boolean; newTotal: number }>(`/api/goals/${id}/roundup`, {
+    method: "POST", body: { amountCents },
+  });
+
+// ── Debts ──────────────────────────────────────────────────────────────────
+
+export const listDebts = (): Promise<DebtsResponse> =>
+  api("/api/debts");
+
+export const createDebt = (input: Partial<Debt>) =>
+  api<{ id: string }>("/api/debts", { method: "POST", body: input });
+
+export const updateDebt = (id: string, input: Partial<Debt>) =>
+  api(`/api/debts/${id}`, { method: "PUT", body: input });
+
+export const deleteDebt = (id: string) =>
+  api(`/api/debts/${id}`, { method: "DELETE" });
+
+// ── Recurring / Subscriptions ──────────────────────────────────────────────
+
+export const listRecurring = (): Promise<RecurringResponse> =>
+  api("/api/insights/recurring");
+
+// ── Notifications ──────────────────────────────────────────────────────────
+
+export const listNotifications = (): Promise<NotificationsResponse> =>
+  api("/api/notifications");
+
+export const markNotificationRead = (id?: string) =>
+  api("/api/notifications", { method: "PATCH", body: id ? { id } : {} });
+
+export const dismissNotification = (id: string) =>
+  api(`/api/notifications/${id}`, { method: "DELETE" });
+
+export const getNotificationToken = (): Promise<{ token: string; wsUrl: string; expiresInSeconds: number }> =>
+  api("/api/notifications/token");
+
+export const getNotificationPreferences = (): Promise<NotificationPreferences> =>
+  api("/api/notifications/preferences");
+
+export const updateNotificationPreferences = (input: Partial<NotificationPreferences>) =>
+  api<NotificationPreferences>("/api/notifications/preferences", { method: "PATCH", body: input });
+
+// ── Profile / Household ────────────────────────────────────────────────────
+
+export const getProfile = (): Promise<ProfileResponse> =>
+  api("/api/profile");
+
+export const updateProfile = (input: { fullName?: string; householdSize?: number; monthlyIncomeCents?: number }) =>
+  api("/api/profile", { method: "PATCH", body: input });
+
+export const getHousehold = (): Promise<HouseholdResponse> =>
+  api("/api/household");
+
+export const inviteToHousehold = (email: string) =>
+  api("/api/household/invite", { method: "POST", body: { email } });
+
+export const removeHouseholdMember = (userId: string) =>
+  api(`/api/household/members/${userId}`, { method: "DELETE" });
+
+// ── Plaid ──────────────────────────────────────────────────────────────────
+
+export const createPlaidLinkToken = (): Promise<PlaidLinkTokenResponse> =>
+  api("/api/plaid/link-token/create", { method: "POST", body: {} });
+
+export const exchangePlaidPublicToken = (publicToken: string, metadata: unknown) =>
+  api("/api/plaid/exchange", { method: "POST", body: { publicToken, metadata } });
+
+export const refreshPlaidBalance = (itemId: string) =>
+  api("/api/plaid/refresh-balance", { method: "POST", body: { itemId } });
+
+// ── Stripe ─────────────────────────────────────────────────────────────────
+
+export const createStripeCheckout = (
+  plan: "monthly" | "annual",
+): Promise<{ url: string }> =>
+  api("/api/stripe/checkout", { method: "POST", body: { plan } });
+
+export const createStripePortal = (): Promise<{ url: string }> =>
+  api("/api/stripe/portal", { method: "POST" });
+
+// ── Net worth ──────────────────────────────────────────────────────────────
+
+export const upsertNetWorthSnapshot = (input: {
+  netWorthCents: number;
+  assetsCents:   number;
+  debtsCents:    number;
+}) =>
+  api<{ month: string }>("/api/net-worth/snapshot", { method: "POST", body: input });

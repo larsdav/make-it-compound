@@ -1,0 +1,195 @@
+/**
+ * Goal detail. Progress, contribute via sheet, edit, delete, mark
+ * complete. Calls /api/goals/[id] for fetch, /contribute for adds.
+ */
+
+import { useState } from "react";
+import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ScreenContainer } from "@/components/ScreenContainer";
+import { Card } from "@/components/Card";
+import { Button } from "@/components/Button";
+import { ProgressBar } from "@/components/ProgressBar";
+import { ErrorView } from "@/components/ErrorView";
+import { Sheet } from "@/components/Sheet";
+import { SkeletonCard, SkeletonBlock } from "@/components/Skeleton";
+import { toast } from "@/components/Toast";
+import { colors } from "@/theme/colors";
+import { typography } from "@/theme/typography";
+import {
+  getGoal, contributeToGoal, deleteGoal,
+} from "@/api/endpoints";
+import { qk } from "@/api/queryClient";
+import { formatCurrency, formatDate } from "@/util/format";
+import { successHaptic } from "@/util/haptics";
+
+export default function GoalDetailScreen() {
+  const { id }  = useLocalSearchParams<{ id: string }>();
+  const router  = useRouter();
+  const qc      = useQueryClient();
+
+  const query = useQuery({
+    queryKey: qk.goal(id ?? ""),
+    queryFn:  () => getGoal(id!),
+    enabled:  !!id,
+  });
+
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [amount,    setAmount]    = useState("");
+  const [note,      setNote]      = useState("");
+
+  const contributeMut = useMutation({
+    mutationFn: () => contributeToGoal(id!, Math.round(parseFloat(amount || "0") * 100), note || undefined),
+    onSuccess: () => {
+      successHaptic();
+      toast.success("Contribution added");
+      qc.invalidateQueries({ queryKey: qk.goal(id!) });
+      qc.invalidateQueries({ queryKey: qk.goals });
+      setSheetOpen(false);
+      setAmount(""); setNote("");
+    },
+    onError: (e: Error) => toast.error(e.message ?? "Couldn't add contribution"),
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: () => deleteGoal(id!),
+    onSuccess: () => {
+      toast.success("Goal deleted");
+      qc.invalidateQueries({ queryKey: qk.goals });
+      router.back();
+    },
+    onError: (e: Error) => toast.error(e.message ?? "Couldn't delete"),
+  });
+
+  if (query.isError) {
+    return (
+      <ScreenContainer>
+        <Stack.Screen options={{ headerShown: true, title: "Goal" }} />
+        <View style={styles.errorWrap}>
+          <ErrorView message={query.error?.message ?? "Couldn't load goal"} onRetry={() => query.refetch()} />
+        </View>
+      </ScreenContainer>
+    );
+  }
+
+  if (query.isLoading || !query.data) {
+    return (
+      <ScreenContainer>
+        <Stack.Screen options={{ headerShown: true, title: "Goal" }} />
+        <View style={styles.content}>
+          <SkeletonBlock width="60%" height={26} />
+          <View style={{ height: 8 }} />
+          <SkeletonBlock width="40%" height={36} />
+          <View style={{ height: 16 }} />
+          <SkeletonCard lines={3} />
+        </View>
+      </ScreenContainer>
+    );
+  }
+
+  const g = query.data;
+  const pct = g.targetAmountCents > 0 ? g.currentAmountCents / g.targetAmountCents : 0;
+  const remain = Math.max(0, g.targetAmountCents - g.currentAmountCents);
+  const done = g.status === "completed";
+
+  return (
+    <ScreenContainer>
+      <Stack.Screen options={{ headerShown: true, title: g.name }} />
+      <ScrollView contentContainerStyle={styles.content}>
+        <View>
+          <Text style={{ fontSize: 48, textAlign: "center" }}>{g.emoji ?? "🎯"}</Text>
+          <Text style={[typography.h1, { color: colors.brand.green, textAlign: "center", marginTop: 8 }]}>
+            {g.name}
+          </Text>
+          <Text style={[typography.display, styles.amount, { color: g.color || colors.brand.green }]}>
+            {formatCurrency(g.currentAmountCents)}
+          </Text>
+          <Text style={[typography.caption, { color: colors.text.muted, textAlign: "center", marginTop: 4 }]}>
+            of {formatCurrency(g.targetAmountCents)}
+          </Text>
+
+          <View style={{ marginTop: 16 }}>
+            <ProgressBar value={pct} color={done ? colors.state.success : g.color || colors.brand.green} height={12} />
+          </View>
+        </View>
+
+        <Card>
+          <Row label="Status"        value={done ? "Completed 🎉" : "Active"} />
+          <Row label="To go"         value={formatCurrency(remain)} divider />
+          {g.targetDate ? <Row label="Target date" value={formatDate(g.targetDate)} divider /> : null}
+          <Row label="Shared with household" value={g.isFamilyVisible ? "Yes" : "No"} divider />
+        </Card>
+
+        {!done ? (
+          <Button label="Add a contribution" onPress={() => setSheetOpen(true)} testID="goal-contribute" />
+        ) : null}
+        <Button
+          label="Delete goal"
+          variant="ghost"
+          loading={deleteMut.isPending}
+          onPress={() => Alert.alert("Delete this goal?", "Contributions are kept in your history but the goal disappears.", [
+            { text: "Cancel", style: "cancel" },
+            { text: "Delete", style: "destructive", onPress: () => deleteMut.mutate() },
+          ])}
+          testID="goal-delete"
+        />
+      </ScrollView>
+
+      <Sheet visible={sheetOpen} onClose={() => setSheetOpen(false)}>
+        <Text style={[typography.h2, { color: colors.brand.green, marginBottom: 16 }]}>Add contribution</Text>
+        <Text style={[typography.caption, styles.label]}>Amount</Text>
+        <TextInput
+          testID="goal-contribute-amount"
+          style={styles.input}
+          keyboardType="decimal-pad"
+          value={amount}
+          onChangeText={(s) => setAmount(s.replace(/[^\d.]/g, ""))}
+          placeholder="50.00"
+          placeholderTextColor={colors.text.muted}
+        />
+        <View style={{ height: 12 }} />
+        <Text style={[typography.caption, styles.label]}>Note (optional)</Text>
+        <TextInput
+          style={styles.input}
+          value={note}
+          onChangeText={setNote}
+          placeholder="Bonus from work"
+          placeholderTextColor={colors.text.muted}
+          maxLength={120}
+        />
+        <View style={{ height: 16 }} />
+        <Button
+          label="Save"
+          loading={contributeMut.isPending}
+          disabled={!/^\d+(\.\d{1,2})?$/.test(amount) || parseFloat(amount) <= 0}
+          onPress={() => contributeMut.mutate()}
+          testID="goal-contribute-save"
+        />
+      </Sheet>
+    </ScreenContainer>
+  );
+}
+
+function Row({ label, value, divider }: { label: string; value: string; divider?: boolean }) {
+  return (
+    <View style={[styles.row, divider && styles.rowDivider]}>
+      <Text style={[typography.body, { color: colors.text.secondary }]}>{label}</Text>
+      <Text style={[typography.bodyEmphasised, { color: colors.text.primary }]}>{value}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  content:    { padding: 16, gap: 16 },
+  amount:     { color: colors.brand.green, textAlign: "center", marginTop: 8, fontVariant: ["tabular-nums"] },
+  row:        { padding: 14, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  rowDivider: { borderTopWidth: 1, borderTopColor: colors.surface.divider },
+  label:      { color: colors.text.muted, marginBottom: 6 },
+  input: {
+    height: 48, paddingHorizontal: 14, borderRadius: 10,
+    backgroundColor: colors.surface.background, color: colors.text.primary,
+    fontSize: 16,
+  },
+  errorWrap:  { flex: 1, justifyContent: "center" },
+});

@@ -1,11 +1,16 @@
 /**
  * Tab navigation for the authenticated app surface.
  *
- * On first mount in this group:
- *   - Boots the app via /api/mobile/boot (subscription gate, profile)
- *   - Checks the version gate (/api/mobile/version) and bounces to the
- *     forced-upgrade screen if blocked
- *   - Registers a push token (no-op when permission denied or sim)
+ * Bottom tabs (5):
+ *   1. Home     (dashboard)
+ *   2. Activity (transactions)
+ *   3. Budget
+ *   4. Goals
+ *   5. More     (settings, accounts, debts, subscriptions, taxes, insights)
+ *
+ * On first mount: boots via /api/mobile/boot + checks version gate +
+ * registers push token. Tabs with detail screens are wrapped in folders
+ * so file-based routing finds the index.
  */
 
 import { Tabs, useRouter } from "expo-router";
@@ -17,6 +22,7 @@ import { typography } from "@/theme/typography";
 import { boot, checkVersion } from "@/api/endpoints";
 import { compareVersion } from "@/util/compareVersion";
 import { registerForPushNotifications } from "@/push/registration";
+import { captureException } from "@/observability/sentry";
 
 export default function AppLayout() {
   const router = useRouter();
@@ -28,13 +34,12 @@ export default function AppLayout() {
 
     (async () => {
       try {
-        const [bootRes, versionRes] = await Promise.all([
+        const [, versionRes] = await Promise.all([
           boot().catch(() => null),
           checkVersion(platform, appVersion).catch(() => null),
         ]);
         if (cancelled) return;
 
-        // Version gate first — if blocked, the boot response is irrelevant.
         if (versionRes?.blocked && compareVersion(appVersion, versionRes.minimum) < 0) {
           router.replace({
             pathname: "/update-required",
@@ -43,17 +48,9 @@ export default function AppLayout() {
           return;
         }
 
-        // Subscription gate.
-        if (bootRes && bootRes.gate === "redirect" && bootRes.gateRedirect) {
-          // We don't have a billing settings screen yet; until then,
-          // surface in the next sprint. Logging for now.
-          console.warn("[boot] gate redirect:", bootRes.gateRedirect, bootRes.gateReason);
-        }
-
-        // Push registration (no-op on sim / permission denied).
         await registerForPushNotifications({ appVersion });
       } catch (err) {
-        console.error("[boot] failed:", err);
+        captureException(err, { area: "boot" });
       }
     })();
 
@@ -77,10 +74,22 @@ export default function AppLayout() {
         headerShadowVisible: false,
       }}
     >
-      <Tabs.Screen name="index"        options={{ title: "Dashboard",    headerTitle: "Compound" }} />
-      <Tabs.Screen name="accounts"     options={{ title: "Accounts" }} />
-      <Tabs.Screen name="transactions" options={{ title: "Activity" }} />
-      <Tabs.Screen name="settings"     options={{ title: "Settings" }} />
+      <Tabs.Screen name="index"        options={{ title: "Home",     headerTitle: "Compound" }} />
+      <Tabs.Screen name="transactions" options={{ title: "Activity", headerShown: false }} />
+      <Tabs.Screen name="budget"       options={{ title: "Budget" }} />
+      <Tabs.Screen name="goals"        options={{ title: "Goals",    headerShown: false }} />
+      <Tabs.Screen name="more"         options={{ title: "More",     headerShown: false }} />
+
+      {/* Detail / hidden routes (still under (app) so RouteGuard treats
+          them as authenticated, but not surfaced in the tab bar). */}
+      <Tabs.Screen name="accounts"  options={{ href: null, headerShown: false }} />
+      <Tabs.Screen name="debts"     options={{ href: null, headerShown: false }} />
+      <Tabs.Screen name="recurring" options={{ href: null }} />
+      <Tabs.Screen name="taxes"     options={{ href: null }} />
+      <Tabs.Screen name="insights"  options={{ href: null }} />
+      <Tabs.Screen name="settings"  options={{ href: null, headerShown: false }} />
+      <Tabs.Screen name="notifications" options={{ href: null }} />
+      <Tabs.Screen name="tx"        options={{ href: null, headerShown: false }} />
     </Tabs>
   );
 }
