@@ -30,6 +30,9 @@ const config: Config = {
     },
   },
   testMatch: ["**/__tests__/**/*.{ts,tsx}", "**/*.test.{ts,tsx}"],
+  // apps/mobile is a separate Expo/React-Native package with its own
+  // jest-expo preset. Its tests are run via `cd apps/mobile && npm test`.
+  testPathIgnorePatterns: ["/node_modules/", "/apps/mobile/"],
   transform: {},
 };
 

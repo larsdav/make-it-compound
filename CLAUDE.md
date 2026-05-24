@@ -1281,6 +1281,28 @@ up in the anomaly log.
 - `next.config.ts` pins both files to `Content-Type: application/json` +
   1-hour cache. Apple silently drops the association if the MIME is wrong.
 
+### Native client (apps/mobile)
+
+The Expo / React Native client lives in `apps/mobile/` as its own
+package. It's excluded from the web's tsconfig + jest scopes — run
+its tests from inside the directory:
+
+```bash
+cd apps/mobile
+npm install
+npm test          # jest-expo, ~5 component + util suites
+npx expo start    # boots the dev client
+```
+
+Stack: Expo SDK 52 + React Native 0.76 + `expo-router` + Supabase JS SDK
++ `expo-notifications` + `expo-secure-store` (refresh-token storage). EAS
+Build / Update / Submit is preconfigured in `apps/mobile/eas.json`.
+
+The mobile app talks to this same Workers backend over the bearer-auth
+path — every `/api/*` route works exactly as the web does, just with
+`Authorization: Bearer <supabase-jwt>` instead of cookies. See
+`apps/mobile/README.md` for what's implemented and what's deferred.
+
 ### Pre-launch checklist for mobile
 
 - [ ] Apply migrations 0018 + 0019 to all four D1 envs

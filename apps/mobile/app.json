@@ -1,0 +1,66 @@
+{
+  "expo": {
+    "name": "Compound",
+    "slug": "compound",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "compound",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#085041"
+    },
+    "ios": {
+      "bundleIdentifier": "com.makeitcompound.app",
+      "supportsTablet": false,
+      "associatedDomains": [
+        "applinks:makeitcompound.com",
+        "applinks:www.makeitcompound.com"
+      ],
+      "infoPlist": {
+        "NSCameraUsageDescription": "Compound uses the camera only for scanning bank statements you choose to upload.",
+        "NSFaceIDUsageDescription": "Compound uses Face ID to lock the app after inactivity."
+      }
+    },
+    "android": {
+      "package": "com.makeitcompound.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#085041"
+      },
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            { "scheme": "https", "host": "makeitcompound.com" },
+            { "scheme": "https", "host": "www.makeitcompound.com" }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#085041"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "apiBaseUrl":            "https://makeitcompound.com",
+      "supabaseUrl":           "https://YOUR-PROJECT.supabase.co",
+      "supabaseAnonKey":       "REPLACE_ME"
+    }
+  }
+}
