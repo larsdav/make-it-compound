@@ -15,6 +15,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
+import { detectUnauthorizedAccess } from "@/lib/anomaly";
 
 const idSchema = z.string().uuid();
 
@@ -144,4 +145,44 @@ export async function PATCH(
 
   if (!fresh) return notFound("Transaction not found");
   return NextResponse.json(serialize(fresh));
+}
+
+// DELETE — manual-only. Mirrors the `deleteTransaction` Server Action;
+// Plaid-synced rows (is_manual=0) are immutable from the user-facing API
+// so a sync can never resurrect a deleted manual entry.
+export async function DELETE(
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  const { id } = await params;
+  if (!idSchema.safeParse(id).success) return badRequest("Invalid id");
+
+  const env = await getEnvAsync();
+  let res;
+  try {
+    res = await env.DB_LEDGER
+      .prepare(
+        "DELETE FROM transactions WHERE id = ? AND user_id = ? AND is_manual = 1",
+      )
+      .bind(id, user.id)
+      .run();
+  } catch (err) {
+    console.error("[api/transactions/:id:DELETE] failed:", err instanceof Error ? err.message : err);
+    return serverError();
+  }
+  if ((res.meta?.changes ?? 0) === 0) {
+    void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "transaction" });
+    return notFound("Transaction not found");
+  }
+  void auditAction({
+    userId:       user.id,
+    action:       "transaction.delete",
+    resourceType: "transaction",
+    resourceId:   id,
+    success:      true,
+  });
+  return NextResponse.json({ ok: true });
 }

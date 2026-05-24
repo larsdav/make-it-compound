@@ -1,0 +1,100 @@
+/**
+ * POST /api/transactions/bulk
+ *
+ * Mobile parity for `bulkUpdateTransactionCategory` and
+ * `bulkDeleteTransactions` Server Actions in `app/(app)/actions.ts`.
+ *
+ * Body is a discriminated union:
+ *
+ *   { op: "categorize", ids: string[], categoryId: string | null }
+ *     → UPDATE transactions SET category_id = ?, ai_confidence bumped to 'high'
+ *       when assigning a real (non-null) category. Same ai_confidence rule
+ *       as the Server Action — the user confirmed by selecting.
+ *
+ *   { op: "delete", ids: string[] }
+ *     → DELETE FROM transactions WHERE id IN (...) AND user_id = ? AND is_manual = 1
+ *       Plaid-synced rows are protected via the is_manual = 1 filter.
+ *
+ * Cap of 500 ids per request — chosen to stay well under D1's 100-bind-
+ * parameter limit per statement isn't relevant here since we generate
+ * placeholders dynamically, but 500 keeps payload size + audit metadata
+ * reasonable.
+ */
+
+import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
+import { getApiUser } from "@/lib/auth/api-user";
+import { getEnvAsync } from "@/lib/cf-context";
+import { invalidateRecurringCaches } from "@/lib/recurring";
+import { auditAction } from "@/lib/audit";
+import { unauthorized, badRequest, serverError } from "@/lib/api-error";
+
+const MAX_IDS = 500;
+
+const bodySchema = z.discriminatedUnion("op", [
+  z.object({
+    op:         z.literal("categorize"),
+    ids:        z.array(z.string().uuid()).min(1).max(MAX_IDS),
+    categoryId: z.union([z.string().uuid(), z.null()]),
+  }),
+  z.object({
+    op:  z.literal("delete"),
+    ids: z.array(z.string().uuid()).min(1).max(MAX_IDS),
+  }),
+]);
+
+export async function POST(req: NextRequest) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  let body: unknown;
+  try { body = await req.json(); } catch { return badRequest("Invalid JSON"); }
+
+  const parsed = bodySchema.safeParse(body);
+  if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
+  const data = parsed.data;
+
+  const env = await getEnvAsync();
+  const placeholders = data.ids.map(() => "?").join(",");
+
+  try {
+    if (data.op === "categorize") {
+      await env.DB_LEDGER
+        .prepare(
+          `UPDATE transactions SET category_id = ?,
+             ai_confidence = CASE WHEN ? IS NOT NULL THEN 'high' ELSE ai_confidence END
+           WHERE id IN (${placeholders}) AND user_id = ?`,
+        )
+        .bind(data.categoryId, data.categoryId, ...data.ids, user.id)
+        .run();
+      void auditAction({
+        userId:       user.id,
+        action:       "transaction.bulk_update",
+        resourceType: "transaction",
+        success:      true,
+        metadata:     { count: data.ids.length, categoryId: data.categoryId },
+      });
+      await invalidateRecurringCaches(user.id, env);
+    } else {
+      await env.DB_LEDGER
+        .prepare(
+          `DELETE FROM transactions
+           WHERE id IN (${placeholders}) AND user_id = ? AND is_manual = 1`,
+        )
+        .bind(...data.ids, user.id)
+        .run();
+      void auditAction({
+        userId:       user.id,
+        action:       "transaction.delete",
+        resourceType: "transaction",
+        success:      true,
+        metadata:     { count: data.ids.length, bulk: true },
+      });
+    }
+  } catch (err) {
+    console.error("[api/transactions/bulk] failed:", err instanceof Error ? err.message : err);
+    return serverError();
+  }
+
+  return NextResponse.json({ ok: true });
+}
