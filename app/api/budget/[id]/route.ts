@@ -1,0 +1,51 @@
+/**
+ * DELETE /api/budget/[id]
+ *
+ * Mobile parity for `deleteBudget` in app/(app)/actions.ts.
+ * Removes a single budget row in household scope.
+ *
+ * Note: PUT /api/budget upserts by (user_id, category_id, month) so this
+ * endpoint is rarely needed — setting amount_cents to 0 via PUT is
+ * usually preferable to a hard delete. Provided for parity.
+ */
+
+import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
+import { getApiUser } from "@/lib/auth/api-user";
+import { getEnvAsync } from "@/lib/cf-context";
+import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { detectUnauthorizedAccess } from "@/lib/anomaly";
+import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
+
+const idSchema = z.string().uuid();
+
+export async function DELETE(
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  const { id } = await params;
+  if (!idSchema.safeParse(id).success) return badRequest("Invalid id");
+
+  const env = await getEnvAsync();
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
+
+  let res;
+  try {
+    res = await env.DB_CORE
+      .prepare(`DELETE FROM budgets WHERE id = ? AND ${scope.sql}`)
+      .bind(id, ...scope.binds)
+      .run();
+  } catch (err) {
+    console.error("[api/budget/:id:DELETE] failed:", err instanceof Error ? err.message : err);
+    return serverError();
+  }
+  if ((res.meta?.changes ?? 0) === 0) {
+    void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "budget" });
+    return notFound("Budget not found");
+  }
+  return NextResponse.json({ ok: true });
+}

@@ -15,6 +15,8 @@
 
 import { getEnvAsync } from "@/lib/cf-context";
 import type { Json, Notification, NotificationType } from "@/lib/types/db";
+import { isFeatureEnabled } from "@/lib/features";
+import { dispatchPushIfTokens } from "@/lib/notifications/push";
 
 const RECENT_LIMIT = 50;
 
@@ -84,6 +86,33 @@ export async function notify(input: NotifyInput): Promise<string | null> {
     }).catch((err) =>
       console.error("[notifications] push failed:", err instanceof Error ? err.message : err),
     );
+
+    // Native push fan-out (FCM HTTP v1) — same fire-and-forget contract
+    // as the WebSocket path. Gated by the `mobile_push_enabled` feature
+    // flag so we can dark-launch infra (FCM credentials, device-token
+    // registration) before flipping delivery on. No-ops when no device
+    // tokens are registered (web-only users), so this is safe to call
+    // for every notification once the flag is on.
+    void (async () => {
+      try {
+        if (!(await isFeatureEnabled("mobile_push_enabled"))) return;
+        await dispatchPushIfTokens(
+          input.userId,
+          {
+            title: input.title,
+            body:  input.body ?? "",
+            url:   input.actionUrl ?? undefined,
+            // Coalesce duplicates on-device by notification type so a
+            // user with a phone offline for an hour doesn't see five
+            // "Bill due" pushes when they reconnect.
+            collapseKey: input.type,
+          },
+          env,
+        );
+      } catch (err) {
+        console.error("[notifications] native push failed:", err instanceof Error ? err.message : err);
+      }
+    })();
     return id;
   } catch (err) {
     console.error("[notifications] threw:", err instanceof Error ? err.message : err);

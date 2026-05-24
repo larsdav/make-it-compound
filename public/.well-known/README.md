@@ -14,26 +14,13 @@ These two files let iOS and Android route taps on `https://makeitcompound.com/..
 
 If the iOS bundle ID isn't `com.makeitcompound.app`, update both files to match.
 
-## Required Next.js config change (not yet applied)
+## Next.js config (already applied)
 
-Next.js serves `public/` files but doesn't override Content-Type for extensionless files. Add this to `next.config.ts`'s `headers()` array when you're ready to wire mobile up:
-
-```ts
-{
-  source: "/.well-known/apple-app-site-association",
-  headers: [
-    { key: "Content-Type",  value: "application/json" },
-    { key: "Cache-Control", value: "public, max-age=3600" },
-  ],
-},
-{
-  source: "/.well-known/assetlinks.json",
-  headers: [
-    { key: "Content-Type",  value: "application/json" },
-    { key: "Cache-Control", value: "public, max-age=3600" },
-  ],
-},
-```
+`next.config.ts` is configured to serve both files as `application/json`
+with a 1-hour cache (see the `headers()` block). Apple is strict about the
+MIME type on the extensionless `apple-app-site-association` file — the OS
+silently drops the association if the Content-Type is wrong, so don't
+remove those header rules.
 
 ## Verifying after deploy
 
