@@ -5,6 +5,7 @@
 import { fireEvent, render } from "@testing-library/react-native";
 import { Text } from "react-native";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import * as sentryModule from "@/observability/sentry";
 
 jest.mock("@/observability/sentry", () => ({ captureException: jest.fn() }));
 
@@ -47,7 +48,7 @@ describe("<ErrorBoundary />", () => {
   });
 
   it("forwards thrown errors to captureException", () => {
-    const { captureException } = require("@/observability/sentry") as { captureException: jest.Mock };
+    const captureException = sentryModule.captureException as jest.Mock;
     const spy = jest.spyOn(console, "error").mockImplementation(() => {});
     render(<ErrorBoundary><Bomb explode /></ErrorBoundary>);
     expect(captureException).toHaveBeenCalled();

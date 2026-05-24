@@ -27,7 +27,8 @@ interface Active {
 
 export function ToastHost() {
   const [active, setActive] = useState<Active | null>(null);
-  const opacity = useRef(new Animated.Value(0)).current;
+  // Lazy init — Animated.Value must only be constructed once per mount.
+  const [opacity] = useState(() => new Animated.Value(0));
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {

@@ -101,20 +101,20 @@ describe("POST /api/devices/register", () => {
     expect(await res.json()).toEqual({ ok: true });
 
     expect(calls).toHaveLength(1);
-    expect(calls[0].sql).toMatch(/INSERT INTO device_tokens/);
-    expect(calls[0].sql).toMatch(/ON CONFLICT\(user_id, platform, token\)/);
-    expect(calls[0].sql).toMatch(/last_seen_at = strftime/);
+    expect(calls[0]!.sql).toMatch(/INSERT INTO device_tokens/);
+    expect(calls[0]!.sql).toMatch(/ON CONFLICT\(user_id, platform, token\)/);
+    expect(calls[0]!.sql).toMatch(/last_seen_at = strftime/);
     // bindings: (id, user_id, platform, token, app_version)
-    expect(calls[0].bindings[1]).toBe(USER_A);
-    expect(calls[0].bindings[2]).toBe("android");
-    expect(calls[0].bindings[4]).toBe("1.0.0");
+    expect(calls[0]!.bindings[1]).toBe(USER_A);
+    expect(calls[0]!.bindings[2]).toBe("android");
+    expect(calls[0]!.bindings[4]).toBe("1.0.0");
   });
 
   it("accepts a null appVersion when omitted", async () => {
     const { POST } = await import("@/app/api/devices/register/route");
     const res = await POST(makeReq({ platform: "ios", token: "t".repeat(64) }));
     expect(res.status).toBe(200);
-    expect(calls[0].bindings[4]).toBeNull();
+    expect(calls[0]!.bindings[4]).toBeNull();
   });
 
   it("binds the authenticated user_id, ignoring any user_id in the body", async () => {
@@ -125,8 +125,8 @@ describe("POST /api/devices/register", () => {
       token:    "t".repeat(64),
       user_id:  USER_B, // attempt to forge — must be ignored
     }));
-    expect(calls[0].bindings[1]).toBe(USER_A);
-    expect(calls[0].bindings).not.toContain(USER_B);
+    expect(calls[0]!.bindings[1]).toBe(USER_A);
+    expect(calls[0]!.bindings).not.toContain(USER_B);
   });
 });
 
@@ -151,10 +151,10 @@ describe("POST /api/devices/unregister", () => {
     expect(res.status).toBe(200);
 
     expect(calls).toHaveLength(1);
-    expect(calls[0].sql).toMatch(/DELETE FROM device_tokens/);
-    expect(calls[0].sql).toMatch(/WHERE user_id = \? AND token = \?/);
-    expect(calls[0].bindings[0]).toBe(USER_A);
-    expect(calls[0].bindings[1]).toBe("t".repeat(64));
+    expect(calls[0]!.sql).toMatch(/DELETE FROM device_tokens/);
+    expect(calls[0]!.sql).toMatch(/WHERE user_id = \? AND token = \?/);
+    expect(calls[0]!.bindings[0]).toBe(USER_A);
+    expect(calls[0]!.bindings[1]).toBe("t".repeat(64));
   });
 
   it("is idempotent — returns ok when no row matched", async () => {

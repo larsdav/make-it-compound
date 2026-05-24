@@ -119,11 +119,11 @@ describe("PATCH /api/categories/[categoryId]", () => {
       { params: Promise.resolve({ categoryId: CAT }) },
     );
     expect(res.status).toBe(200);
-    expect(calls[0].sql).toMatch(/UPDATE categories SET name = \?/);
-    expect(calls[0].sql).not.toMatch(/is_archived/);
-    expect(calls[0].sql).not.toMatch(/color/);
+    expect(calls[0]!.sql).toMatch(/UPDATE categories SET name = \?/);
+    expect(calls[0]!.sql).not.toMatch(/is_archived/);
+    expect(calls[0]!.sql).not.toMatch(/color/);
     // bindings: name, id, user_id
-    expect(calls[0].bindings).toEqual(["Groceries v2", CAT, USER_A]);
+    expect(calls[0]!.bindings).toEqual(["Groceries v2", CAT, USER_A]);
   });
 
   it("archived:true sets is_archived=1 and audits as op:archive", async () => {
@@ -133,8 +133,8 @@ describe("PATCH /api/categories/[categoryId]", () => {
       { params: Promise.resolve({ categoryId: CAT }) },
     );
     expect(res.status).toBe(200);
-    expect(calls[0].sql).toMatch(/is_archived = \?/);
-    expect(calls[0].bindings[0]).toBe(1);
+    expect(calls[0]!.sql).toMatch(/is_archived = \?/);
+    expect(calls[0]!.bindings[0]).toBe(1);
     expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
       metadata: expect.objectContaining({ op: "archive" }),
     }));
@@ -146,7 +146,7 @@ describe("PATCH /api/categories/[categoryId]", () => {
       patchReq({ archived: false }),
       { params: Promise.resolve({ categoryId: CAT }) },
     );
-    expect(calls[0].bindings[0]).toBe(0);
+    expect(calls[0]!.bindings[0]).toBe(0);
     expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
       metadata: expect.objectContaining({ op: "unarchive" }),
     }));
@@ -158,13 +158,13 @@ describe("PATCH /api/categories/[categoryId]", () => {
       patchReq({ name: "Food", color: "#10B981", isIncome: false }),
       { params: Promise.resolve({ categoryId: CAT }) },
     );
-    expect(calls[0].sql).toMatch(/name = \?/);
-    expect(calls[0].sql).toMatch(/color = \?/);
-    expect(calls[0].sql).toMatch(/is_income = \?/);
-    expect(calls[0].sql).not.toMatch(/is_archived/);
-    expect(calls[0].sql).not.toMatch(/icon/);
+    expect(calls[0]!.sql).toMatch(/name = \?/);
+    expect(calls[0]!.sql).toMatch(/color = \?/);
+    expect(calls[0]!.sql).toMatch(/is_income = \?/);
+    expect(calls[0]!.sql).not.toMatch(/is_archived/);
+    expect(calls[0]!.sql).not.toMatch(/icon/);
     // Last two bindings: (id, user_id)
-    const b = calls[0].bindings;
+    const b = calls[0]!.bindings;
     expect(b[b.length - 2]).toBe(CAT);
     expect(b[b.length - 1]).toBe(USER_A);
   });

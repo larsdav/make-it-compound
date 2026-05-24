@@ -3,7 +3,7 @@
  * /api/profile, PATCHes the same.
  */
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Stack } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,20 +19,48 @@ import { getProfile, updateProfile } from "@/api/endpoints";
 import { qk } from "@/api/queryClient";
 import { successHaptic } from "@/util/haptics";
 
+type ProfileData = Awaited<ReturnType<typeof getProfile>>;
+
 export default function ProfileScreen() {
-  const qc    = useQueryClient();
   const query = useQuery({ queryKey: qk.profile, queryFn: getProfile });
 
-  const [fullName,   setFullName]   = useState("");
-  const [household,  setHousehold]  = useState("");
-  const [income,     setIncome]     = useState("");
+  if (query.isError) {
+    return (
+      <ScreenContainer>
+        <Stack.Screen options={{ headerShown: true, title: "Profile" }} />
+        <View style={{ padding: 16 }}>
+          <ErrorView message={query.error?.message ?? "Couldn't load"} onRetry={() => query.refetch()} />
+        </View>
+      </ScreenContainer>
+    );
+  }
 
-  useEffect(() => {
-    if (!query.data) return;
-    setFullName(query.data.fullName ?? "");
-    setHousehold(query.data.householdSize ? String(query.data.householdSize) : "");
-    setIncome(query.data.monthlyIncomeCents ? (query.data.monthlyIncomeCents / 100).toFixed(0) : "");
-  }, [query.data]);
+  if (query.isLoading || !query.data) {
+    return (
+      <ScreenContainer>
+        <Stack.Screen options={{ headerShown: true, title: "Profile" }} />
+        <View style={{ padding: 16 }}><SkeletonCard lines={4} /></View>
+      </ScreenContainer>
+    );
+  }
+
+  // ProfileForm owns its own input state, seeded from server data via
+  // useState initialisers. Keying on the server values means a refetch
+  // (e.g. after save) remounts the form with fresh initial values — no
+  // setState-in-effect needed to sync.
+  return (
+    <ProfileForm
+      key={`${query.data.fullName ?? ""}|${query.data.householdSize ?? ""}|${query.data.monthlyIncomeCents ?? ""}`}
+      data={query.data}
+    />
+  );
+}
+
+function ProfileForm({ data }: { data: ProfileData }) {
+  const qc = useQueryClient();
+  const [fullName,  setFullName]  = useState(data.fullName ?? "");
+  const [household, setHousehold] = useState(data.householdSize ? String(data.householdSize) : "");
+  const [income,    setIncome]    = useState(data.monthlyIncomeCents ? (data.monthlyIncomeCents / 100).toFixed(0) : "");
 
   const mut = useMutation({
     mutationFn: () => updateProfile({
@@ -48,26 +76,6 @@ export default function ProfileScreen() {
     },
     onError: (e: Error) => toast.error(e.message ?? "Couldn't save"),
   });
-
-  if (query.isError) {
-    return (
-      <ScreenContainer>
-        <Stack.Screen options={{ headerShown: true, title: "Profile" }} />
-        <View style={{ padding: 16 }}>
-          <ErrorView message={query.error?.message ?? "Couldn't load"} onRetry={() => query.refetch()} />
-        </View>
-      </ScreenContainer>
-    );
-  }
-
-  if (query.isLoading) {
-    return (
-      <ScreenContainer>
-        <Stack.Screen options={{ headerShown: true, title: "Profile" }} />
-        <View style={{ padding: 16 }}><SkeletonCard lines={4} /></View>
-      </ScreenContainer>
-    );
-  }
 
   return (
     <ScreenContainer>

@@ -118,13 +118,13 @@ describe("POST /api/transactions", () => {
     const body = await res.json();
     expect(typeof body.id).toBe("string");
 
-    expect(calls[0].sql).toMatch(/INSERT INTO transactions/);
-    expect(calls[0].sql).toMatch(/is_manual\)/);
+    expect(calls[0]!.sql).toMatch(/INSERT INTO transactions/);
+    expect(calls[0]!.sql).toMatch(/is_manual\)/);
     // amount_cents bound at index 5 (id, user_id, date, name, merchant, amount, ...)
-    expect(calls[0].bindings[1]).toBe(USER_A);
-    expect(calls[0].bindings[5]).toBe(450);
-    expect(calls[0].bindings[6]).toBe(CAT);
-    expect(calls[0].bindings[7]).toBe(ACCT);
+    expect(calls[0]!.bindings[1]).toBe(USER_A);
+    expect(calls[0]!.bindings[5]).toBe(450);
+    expect(calls[0]!.bindings[6]).toBe(CAT);
+    expect(calls[0]!.bindings[7]).toBe(ACCT);
   });
 
   it("income is stored as a NEGATIVE amount_cents (sign convention matches Server Action)", async () => {
@@ -133,7 +133,7 @@ describe("POST /api/transactions", () => {
       ...validBody, amount: "100.00", isIncome: true,
     }));
     expect(res.status).toBe(201);
-    expect(calls[0].bindings[5]).toBe(-10000);
+    expect(calls[0]!.bindings[5]).toBe(-10000);
   });
 
   it("nullable categoryId defaults to null on insert", async () => {
@@ -142,7 +142,7 @@ describe("POST /api/transactions", () => {
       date: "2026-05-20", name: "X", amount: "1.00", accountId: ACCT,
     }));
     expect(res.status).toBe(201);
-    expect(calls[0].bindings[6]).toBeNull();
+    expect(calls[0]!.bindings[6]).toBeNull();
   });
 });
 
@@ -175,8 +175,8 @@ describe("DELETE /api/transactions/[id]", () => {
       { params: Promise.resolve({ id: TX }) },
     );
     expect(res.status).toBe(200);
-    expect(calls[0].sql).toMatch(/DELETE FROM transactions WHERE id = \? AND user_id = \? AND is_manual = 1/);
-    expect(calls[0].bindings).toEqual([TX, USER_A]);
+    expect(calls[0]!.sql).toMatch(/DELETE FROM transactions WHERE id = \? AND user_id = \? AND is_manual = 1/);
+    expect(calls[0]!.bindings).toEqual([TX, USER_A]);
   });
 
   it("404 + anomaly on no-match (likely Plaid row or wrong user)", async () => {
@@ -239,10 +239,10 @@ describe("POST /api/transactions/bulk", () => {
       op: "categorize", ids: [TX], categoryId: CAT,
     }));
     expect(res.status).toBe(200);
-    expect(calls[0].sql).toMatch(/UPDATE transactions SET category_id/);
-    expect(calls[0].sql).toMatch(/ai_confidence = CASE WHEN \? IS NOT NULL THEN 'high'/);
+    expect(calls[0]!.sql).toMatch(/UPDATE transactions SET category_id/);
+    expect(calls[0]!.sql).toMatch(/ai_confidence = CASE WHEN \? IS NOT NULL THEN 'high'/);
     // bindings: (categoryId, categoryId, ...ids, user_id)
-    expect(calls[0].bindings).toEqual([CAT, CAT, TX, USER_A]);
+    expect(calls[0]!.bindings).toEqual([CAT, CAT, TX, USER_A]);
     expect(invalidateRecurringMock).toHaveBeenCalledWith(USER_A, env);
   });
 
@@ -252,8 +252,8 @@ describe("POST /api/transactions/bulk", () => {
       op: "categorize", ids: [TX], categoryId: null,
     }));
     expect(res.status).toBe(200);
-    expect(calls[0].bindings[0]).toBeNull();
-    expect(calls[0].bindings[1]).toBeNull();
+    expect(calls[0]!.bindings[0]).toBeNull();
+    expect(calls[0]!.bindings[1]).toBeNull();
   });
 
   it("delete uses is_manual=1 in the WHERE clause", async () => {
@@ -262,8 +262,8 @@ describe("POST /api/transactions/bulk", () => {
       op: "delete", ids: [TX],
     }));
     expect(res.status).toBe(200);
-    expect(calls[0].sql).toMatch(/DELETE FROM transactions/);
-    expect(calls[0].sql).toMatch(/is_manual = 1/);
-    expect(calls[0].bindings).toEqual([TX, USER_A]);
+    expect(calls[0]!.sql).toMatch(/DELETE FROM transactions/);
+    expect(calls[0]!.sql).toMatch(/is_manual = 1/);
+    expect(calls[0]!.bindings).toEqual([TX, USER_A]);
   });
 });

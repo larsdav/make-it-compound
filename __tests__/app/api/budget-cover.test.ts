@@ -156,7 +156,7 @@ describe("POST /api/budget/cover", () => {
     const { POST } = await import("@/app/api/budget/cover/route");
     await POST(makeReq(validBody));
     // First two lookups bind household_id, category, month
-    expect(calls[0].bindings).toEqual(["hh-1", FROM, "2026-05-01"]);
-    expect(calls[1].bindings).toEqual(["hh-1", TO,   "2026-05-01"]);
+    expect(calls[0]!.bindings).toEqual(["hh-1", FROM, "2026-05-01"]);
+    expect(calls[1]!.bindings).toEqual(["hh-1", TO,   "2026-05-01"]);
   });
 });

@@ -38,11 +38,11 @@ export function PlaidLinkLauncher({ label = "Connect a bank", testID, onConnecte
     setBusy(true);
     try {
       // Lazy-load the SDK. If the native module isn't installed (Expo Go),
-      // throw a friendly error.
+      // throw a friendly error. Dynamic import keeps this out of the
+      // initial bundle and works with the ESM-only lint rules.
       let Plaid: typeof import("react-native-plaid-link-sdk");
       try {
-        // eslint-disable-next-line @typescript-eslint/no-var-requires
-        Plaid = require("react-native-plaid-link-sdk") as typeof import("react-native-plaid-link-sdk");
+        Plaid = await import("react-native-plaid-link-sdk");
       } catch {
         toast.error("Plaid is only available in a development build, not Expo Go.");
         return;

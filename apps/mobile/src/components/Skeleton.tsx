@@ -8,12 +8,13 @@
  *   <SkeletonList rows={6} />
  */
 
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
 import { Animated, Easing, StyleSheet, View, type DimensionValue, type ViewStyle } from "react-native";
 import { colors } from "@/theme/colors";
 
 function usePulse() {
-  const opacity = useRef(new Animated.Value(0.5)).current;
+  // Lazy init — Animated.Value must only be constructed once per mount.
+  const [opacity] = useState(() => new Animated.Value(0.5));
   useEffect(() => {
     const loop = Animated.loop(
       Animated.sequence([

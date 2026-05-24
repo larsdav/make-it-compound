@@ -7,7 +7,7 @@
  * not the rich connection-type info NetInfo provides.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Animated, AppState, StyleSheet, Text } from "react-native";
 import * as Network from "expo-network";
 import { colors } from "@/theme/colors";
@@ -17,7 +17,10 @@ const POLL_MS = 5_000;
 
 export function OfflineBanner() {
   const [offline, setOffline] = useState(false);
-  const translateY = useRef(new Animated.Value(-64)).current;
+  // Lazy init — `new Animated.Value(...)` must only run once. useRef + .current
+  // at render is a stale-closure footgun (and is now a React lint error);
+  // useState's lazy initializer is the idiomatic replacement.
+  const [translateY] = useState(() => new Animated.Value(-64));
 
   useEffect(() => {
     let cancelled = false;

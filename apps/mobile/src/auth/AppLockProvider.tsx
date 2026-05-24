@@ -39,13 +39,18 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
     setLockState(ok ? "unlocked" : "locked");
   }, [lockState]);
 
-  // Initial gate on mount + whenever auth flips to signed-in.
+  // Signed-out users aren't locked — the sign-in screen has its own gate.
+  // Derived in render (not via setState in an effect) so we don't double-render
+  // every time `status` flips.
+  const effectiveLockState: LockState = status !== "signed-in" ? "unlocked" : lockState;
+
+  // Initial gate on mount + whenever auth flips to signed-in. `prompt`
+  // intentionally mutates lockState via an awaited biometric prompt — every
+  // setState inside `prompt` happens after an await, so the React Compiler's
+  // "setState synchronously in effect" rule is a false positive here.
   useEffect(() => {
-    if (status !== "signed-in") {
-      // Signed-out users aren't locked; the sign-in screen has its own gate.
-      setLockState("unlocked");
-      return;
-    }
+    if (status !== "signed-in") return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void prompt(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
@@ -70,7 +75,7 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
   }, [prompt]);
 
   // While we don't know yet OR are locked, hide the underlying UI.
-  if (status === "signed-in" && lockState !== "unlocked") {
+  if (status === "signed-in" && effectiveLockState !== "unlocked") {
     return (
       <View style={styles.lockScreen} testID="app-lock-screen">
         <Text style={[typography.display, styles.title]}>Compound is locked</Text>

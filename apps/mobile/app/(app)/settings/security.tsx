@@ -88,7 +88,7 @@ export default function SecurityScreen() {
           </Text>
           <Text style={[typography.body, { color: colors.text.secondary, paddingHorizontal: 16, paddingBottom: 16 }]}>
             Compound auto-signs-out after 30 minutes of inactivity. To force sign out everywhere, use
-            "Sign out" from the Settings hub.
+            &ldquo;Sign out&rdquo; from the Settings hub.
           </Text>
         </Card>
       </ScrollView>

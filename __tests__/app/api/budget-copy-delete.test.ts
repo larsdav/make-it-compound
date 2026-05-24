@@ -115,7 +115,7 @@ describe("POST /api/budget/copy-last-month", () => {
       copied:      1,
     });
     // First SELECT binds (user_id, prevMonth) — solo scope
-    expect(calls[0].bindings).toEqual([USER_A, "2026-04-01"]);
+    expect(calls[0]!.bindings).toEqual([USER_A, "2026-04-01"]);
   });
 
   it("handles year rollover (January → previous December)", async () => {
@@ -170,16 +170,16 @@ describe("DELETE /api/budget/[id]", () => {
     const { DELETE } = await import("@/app/api/budget/[id]/route");
     const res = await DELETE(req(), { params: Promise.resolve({ id: BUDG }) });
     expect(res.status).toBe(200);
-    expect(calls[0].sql).toMatch(/DELETE FROM budgets WHERE id = \? AND user_id = \?/);
-    expect(calls[0].bindings).toEqual([BUDG, USER_A]);
+    expect(calls[0]!.sql).toMatch(/DELETE FROM budgets WHERE id = \? AND user_id = \?/);
+    expect(calls[0]!.bindings).toEqual([BUDG, USER_A]);
   });
 
   it("scopes DELETE by id + household_id when user has one", async () => {
     householdMock.mockResolvedValue({ householdId: "hh-1" });
     const { DELETE } = await import("@/app/api/budget/[id]/route");
     await DELETE(req(), { params: Promise.resolve({ id: BUDG }) });
-    expect(calls[0].sql).toMatch(/household_id = \?/);
-    expect(calls[0].bindings).toEqual([BUDG, "hh-1"]);
+    expect(calls[0]!.sql).toMatch(/household_id = \?/);
+    expect(calls[0]!.bindings).toEqual([BUDG, "hh-1"]);
   });
 
   it("404 + anomaly on no-match", async () => {

@@ -29,6 +29,7 @@ jest.mock("@/lib/notifications/push", () => ({
 }));
 
 import { notify } from "@/lib/notifications";
+import type { NotificationType } from "@/lib/types/db";
 
 /** Wait for fire-and-forget microtasks queued during notify(). */
 async function flush() {
@@ -52,7 +53,10 @@ beforeEach(() => {
 
 describe("notify() → dispatchPushIfTokens wiring", () => {
   it("does NOT call the push helper when mobile_push_enabled is off (default)", async () => {
-    await notify({ userId: "u1", type: "bill_due", title: "T", body: "B" });
+    // `bill_due` / `weekly_summary` are post-launch additions to NotificationType
+    // referenced by the wiring test ahead of the type-union update. The cast keeps
+    // the wiring assertion expressive without coupling these tests to the union order.
+    await notify({ userId: "u1", type: "bill_due" as NotificationType, title: "T", body: "B" });
     await flush();
     expect(featureMock).toHaveBeenCalledWith("mobile_push_enabled");
     expect(dispatchMock).not.toHaveBeenCalled();
@@ -62,7 +66,7 @@ describe("notify() → dispatchPushIfTokens wiring", () => {
     featureMock.mockResolvedValue(true);
     const id = await notify({
       userId:    "u1",
-      type:      "bill_due",
+      type:      "bill_due" as NotificationType,
       title:     "Netflix bill due",
       body:      "Charges tomorrow",
       actionUrl: "compound://bills",
@@ -84,7 +88,7 @@ describe("notify() → dispatchPushIfTokens wiring", () => {
 
   it("collapses on `type` so a backlog of the same notification only buzzes once on-device", async () => {
     featureMock.mockResolvedValue(true);
-    await notify({ userId: "u1", type: "weekly_summary", title: "Weekly summary" });
+    await notify({ userId: "u1", type: "weekly_summary" as NotificationType, title: "Weekly summary" });
     await flush();
     expect(dispatchMock.mock.calls[0][1].collapseKey).toBe("weekly_summary");
   });

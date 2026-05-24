@@ -84,12 +84,12 @@ describe("POST /api/net-worth/snapshot", () => {
     const json = await res.json();
     expect(json.month).toMatch(/^\d{4}-\d{2}-01$/);
 
-    expect(calls[0].sql).toMatch(/INSERT INTO net_worth_snapshots/);
-    expect(calls[0].sql).toMatch(/ON CONFLICT\(user_id, month\) DO UPDATE SET/);
+    expect(calls[0]!.sql).toMatch(/INSERT INTO net_worth_snapshots/);
+    expect(calls[0]!.sql).toMatch(/ON CONFLICT\(user_id, month\) DO UPDATE SET/);
     // bindings: (id, user_id, month, net, assets, debts)
-    expect(calls[0].bindings[1]).toBe(USER_A);
-    expect(calls[0].bindings[3]).toBe(12345);
-    expect(calls[0].bindings[4]).toBe(50000);
-    expect(calls[0].bindings[5]).toBe(37655);
+    expect(calls[0]!.bindings[1]).toBe(USER_A);
+    expect(calls[0]!.bindings[3]).toBe(12345);
+    expect(calls[0]!.bindings[4]).toBe(50000);
+    expect(calls[0]!.bindings[5]).toBe(37655);
   });
 });

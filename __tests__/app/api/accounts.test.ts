@@ -128,14 +128,14 @@ describe("POST /api/accounts", () => {
     expect(body.id).toMatch(/^[0-9a-f-]{36}$/);
 
     expect(calls).toHaveLength(1);
-    expect(calls[0].sql).toMatch(/INSERT INTO accounts/);
+    expect(calls[0]!.sql).toMatch(/INSERT INTO accounts/);
     // (id, user_id, name, institution, mask, type, subtype, cur, avail)
-    expect(calls[0].bindings[1]).toBe(USER_A);
-    expect(calls[0].bindings[2]).toBe("My Checking");
-    expect(calls[0].bindings[3]).toBe("Chase");
-    expect(calls[0].bindings[4]).toBe(ENCRYPT_PREFIX + "1234");
-    expect(calls[0].bindings[7]).toBe(123456);
-    expect(calls[0].bindings[8]).toBe(123456);
+    expect(calls[0]!.bindings[1]).toBe(USER_A);
+    expect(calls[0]!.bindings[2]).toBe("My Checking");
+    expect(calls[0]!.bindings[3]).toBe("Chase");
+    expect(calls[0]!.bindings[4]).toBe(ENCRYPT_PREFIX + "1234");
+    expect(calls[0]!.bindings[7]).toBe(123456);
+    expect(calls[0]!.bindings[8]).toBe(123456);
 
     expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
       userId: USER_A, action: "account.create", success: true,
@@ -147,7 +147,7 @@ describe("POST /api/accounts", () => {
     const { POST } = await import("@/app/api/accounts/route");
     const res = await POST(jsonReq("POST", { ...validInput, mask: "" }));
     expect(res.status).toBe(201);
-    expect(calls[0].bindings[4]).toBeNull();
+    expect(calls[0]!.bindings[4]).toBeNull();
   });
 });
 
@@ -181,9 +181,9 @@ describe("PATCH /api/accounts/[id]", () => {
     );
     expect(res.status).toBe(200);
     expect(calls).toHaveLength(1);
-    expect(calls[0].sql).toMatch(/UPDATE accounts SET\s*\n?\s*name\s*=/);
-    expect(calls[0].sql).not.toMatch(/current_balance_cents/);
-    expect(calls[0].bindings).toEqual(["Renamed", ACCT, USER_A]);
+    expect(calls[0]!.sql).toMatch(/UPDATE accounts SET\s*\n?\s*name\s*=/);
+    expect(calls[0]!.sql).not.toMatch(/current_balance_cents/);
+    expect(calls[0]!.bindings).toEqual(["Renamed", ACCT, USER_A]);
     expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
       action: "account.update", metadata: { renamed: true },
     }));
@@ -196,9 +196,9 @@ describe("PATCH /api/accounts/[id]", () => {
       { params: Promise.resolve({ id: ACCT }) },
     );
     expect(res.status).toBe(200);
-    expect(calls[0].sql).toMatch(/current_balance_cents\s*=/);
+    expect(calls[0]!.sql).toMatch(/current_balance_cents\s*=/);
     // Last two bindings must be (id, user_id) — never (user_id, id).
-    const b = calls[0].bindings;
+    const b = calls[0]!.bindings;
     expect(b[b.length - 2]).toBe(ACCT);
     expect(b[b.length - 1]).toBe(USER_A);
   });
@@ -248,8 +248,8 @@ describe("DELETE /api/accounts/[id]", () => {
       { params: Promise.resolve({ id: ACCT }) },
     );
     expect(res.status).toBe(200);
-    expect(calls[0].sql).toMatch(/DELETE FROM accounts WHERE id = \? AND user_id = \?/);
-    expect(calls[0].bindings).toEqual([ACCT, USER_A]);
+    expect(calls[0]!.sql).toMatch(/DELETE FROM accounts WHERE id = \? AND user_id = \?/);
+    expect(calls[0]!.bindings).toEqual([ACCT, USER_A]);
     expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
       action: "account.delete", success: true,
     }));
