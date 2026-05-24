@@ -17,7 +17,7 @@ import {
   ActivityIndicator, FlatList, Keyboard, Pressable, RefreshControl,
   StyleSheet, Text, TextInput, View,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ScreenContainer } from "@/components/ScreenContainer";
 import { Card } from "@/components/Card";
@@ -129,6 +129,22 @@ export default function TransactionsScreen() {
 
   return (
     <ScreenContainer>
+      <Stack.Screen
+        options={{
+          headerShown: true,
+          title: "Activity",
+          headerRight: () => (
+            <Pressable
+              hitSlop={12}
+              onPress={() => router.push("/(app)/tx/new")}
+              accessibilityLabel="Add transaction"
+              testID="tx-add"
+            >
+              <Text style={{ fontSize: 28, color: colors.brand.green, paddingHorizontal: 12 }}>+</Text>
+            </Pressable>
+          ),
+        }}
+      />
       {/* Search + filter chip row */}
       <View style={styles.topBar}>
         <TextInput
@@ -248,12 +264,19 @@ function TxRow({ tx, selected, bulkMode, onPress, onLongPress }: {
   const isIncome = tx.amountCents < 0;
   const display  = -tx.amountCents > 0 ? -tx.amountCents : tx.amountCents;
   const merchant = tx.merchantName ?? tx.name;
+  // Single coherent label so VoiceOver reads "Coffee, $4.50, May 20"
+  // instead of focusing each Text node separately.
+  const a11yLabel = `${merchant}, ${isIncome ? "received " : ""}${formatCurrency(display)}, ${formatDate(tx.date)}${tx.pending ? ", pending" : ""}`;
   return (
     <Pressable
       onPress={onPress}
       onLongPress={onLongPress}
       delayLongPress={350}
       testID={`tx-row-${tx.id}`}
+      accessibilityRole="button"
+      accessibilityLabel={a11yLabel}
+      accessibilityHint={bulkMode ? (selected ? "Tap to deselect" : "Tap to select") : "Tap to view details, long-press to select multiple"}
+      accessibilityState={{ selected }}
     >
       <Card style={[styles.txCard, selected && styles.txCardSelected]}>
         <View style={styles.txHead}>

@@ -22,10 +22,12 @@ import { typography } from "@/theme/typography";
 import { boot, checkVersion } from "@/api/endpoints";
 import { compareVersion } from "@/util/compareVersion";
 import { registerForPushNotifications } from "@/push/registration";
+import { useNotificationTapHandler } from "@/push/tapHandler";
 import { captureException } from "@/observability/sentry";
 
 export default function AppLayout() {
   const router = useRouter();
+  useNotificationTapHandler();
 
   useEffect(() => {
     let cancelled = false;
@@ -83,7 +85,7 @@ export default function AppLayout() {
       }}
     >
       <Tabs.Screen name="index"        options={{ title: "Home",     headerTitle: "Compound" }} />
-      <Tabs.Screen name="transactions" options={{ title: "Activity", headerShown: false }} />
+      <Tabs.Screen name="transactions" options={{ title: "Activity" }} />
       <Tabs.Screen name="budget"       options={{ title: "Budget" }} />
       <Tabs.Screen name="goals"        options={{ title: "Goals",    headerShown: false }} />
       <Tabs.Screen name="more"         options={{ title: "More",     headerShown: false }} />

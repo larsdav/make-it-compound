@@ -125,6 +125,12 @@ export default function GoalDetailScreen() {
           <Button label="Add a contribution" onPress={() => setSheetOpen(true)} testID="goal-contribute" />
         ) : null}
         <Button
+          label="Edit goal"
+          variant="secondary"
+          onPress={() => router.push({ pathname: "/(app)/goals/[id]/edit", params: { id: g.id } })}
+          testID="goal-edit"
+        />
+        <Button
           label="Delete goal"
           variant="ghost"
           loading={deleteMut.isPending}

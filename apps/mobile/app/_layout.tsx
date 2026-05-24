@@ -18,7 +18,10 @@ import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, useAuth } from "@/auth/AuthContext";
+import { AppLockProvider } from "@/auth/AppLockProvider";
 import { RealtimeProvider } from "@/realtime/RealtimeProvider";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { OfflineBanner } from "@/components/OfflineBanner";
 import { ToastHost } from "@/components/Toast";
 import { queryClient } from "@/api/queryClient";
 import { initSentry } from "@/observability/sentry";
@@ -58,12 +61,17 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <RealtimeProvider>
-            <RouteGuard />
-            <Stack screenOptions={{ headerShown: false }} />
-            <ToastHost />
-            <StatusBar style="dark" />
-          </RealtimeProvider>
+          <ErrorBoundary>
+            <AppLockProvider>
+              <RealtimeProvider>
+                <RouteGuard />
+                <Stack screenOptions={{ headerShown: false }} />
+                <OfflineBanner />
+                <ToastHost />
+                <StatusBar style="dark" />
+              </RealtimeProvider>
+            </AppLockProvider>
+          </ErrorBoundary>
         </AuthProvider>
       </QueryClientProvider>
     </SafeAreaProvider>

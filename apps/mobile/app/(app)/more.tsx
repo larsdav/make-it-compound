@@ -4,20 +4,39 @@
  * actions live in tabs, secondary lives here.
  */
 
+import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Stack, useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { ScreenContainer } from "@/components/ScreenContainer";
 import { Card } from "@/components/Card";
 import { ListRow } from "@/components/ListRow";
+import { toast } from "@/components/Toast";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
-import { boot } from "@/api/endpoints";
+import { boot, exportTransactionsCsv } from "@/api/endpoints";
 import { qk } from "@/api/queryClient";
+import { shareTextAsFile } from "@/util/exportShare";
 
 export default function MoreScreen() {
   const router = useRouter();
   const query  = useQuery({ queryKey: qk.boot, queryFn: boot });
+  const [exporting, setExporting] = useState(false);
+
+  async function exportCsv() {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const now = new Date();
+      const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+      const csv = await exportTransactionsCsv({ month });
+      await shareTextAsFile(csv, `compound-${month}.csv`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn't export");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const unread = query.data?.unreadCount ?? 0;
 
@@ -75,6 +94,16 @@ export default function MoreScreen() {
             divider
             testID="more-notifications"
             right={unread > 0 ? <View style={styles.badge}><Text style={styles.badgeText}>{unread}</Text></View> : undefined}
+          />
+        </Card>
+
+        <Card style={styles.card}>
+          <ListRow
+            title="Export transactions (this month)"
+            subtitle={exporting ? "Preparing CSV…" : "Share or save a CSV"}
+            onPress={exportCsv}
+            chevron
+            testID="more-export"
           />
         </Card>
 

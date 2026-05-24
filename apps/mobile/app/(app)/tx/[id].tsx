@@ -46,15 +46,27 @@ export default function TransactionDetailScreen() {
   const [catSheetOpen, setCatSheetOpen] = useState(false);
   const [noteDraft,    setNoteDraft]    = useState<string | null>(null);
 
+  // Optimistic update: flip the category in cache immediately so the
+  // row + sheet snap. Roll back to the previous value on error.
   const setCategoryMut = useMutation({
     mutationFn: (categoryId: string | null) => updateTransactionCategory(id!, categoryId),
-    onSuccess: () => {
-      successHaptic();
-      toast.success("Category updated");
+    onMutate: async (categoryId) => {
+      await qc.cancelQueries({ queryKey: qk.transactions.detail(id!) });
+      const previous = qc.getQueryData<typeof txQuery.data>(qk.transactions.detail(id!));
+      if (previous) {
+        qc.setQueryData(qk.transactions.detail(id!), { ...previous, categoryId });
+      }
+      return { previous };
+    },
+    onError: (e: Error, _v, ctx) => {
+      if (ctx?.previous) qc.setQueryData(qk.transactions.detail(id!), ctx.previous);
+      toast.error(e.message ?? "Couldn't update category");
+    },
+    onSuccess: () => { successHaptic(); toast.success("Category updated"); },
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: qk.transactions.detail(id!) });
       qc.invalidateQueries({ queryKey: ["transactions"] });
     },
-    onError: (e: Error) => toast.error(e.message ?? "Couldn't update category"),
   });
 
   const setNoteMut = useMutation({

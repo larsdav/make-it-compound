@@ -14,6 +14,8 @@
 
 import { supabase, apiBaseUrl } from "@/auth/supabase";
 
+// Module-scope helper hoisted above api() so apiText() can use it too.
+
 export class ApiError extends Error {
   status: number;
   code?:  string;
@@ -39,6 +41,31 @@ interface FetchOptions {
 async function getAccessToken(): Promise<string | null> {
   const { data } = await supabase.auth.getSession();
   return data.session?.access_token ?? null;
+}
+
+/**
+ * Variant of api() that returns the raw response body instead of parsing
+ * as JSON. Used by endpoints that return CSV / PDF / text streams.
+ */
+export async function apiText(path: string, opts: FetchOptions = {}): Promise<{ rawText: string }> {
+  const headers: Record<string, string> = { Accept: "text/csv, text/plain, */*" };
+  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  if (!opts.unauthed) {
+    const token = await getAccessToken();
+    if (!token) throw new ApiError(401, "Not signed in", { code: "no_session" });
+    headers.Authorization = `Bearer ${token}`;
+  }
+  const url = path.startsWith("http") ? path : apiBaseUrl.replace(/\/$/, "") + path;
+  const res = await fetch(url, {
+    method:  opts.method ?? "GET",
+    headers,
+    body:    opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    signal:  opts.signal,
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, `Export failed (${res.status})`);
+  }
+  return { rawText: await res.text() };
 }
 
 export async function api<T>(path: string, opts: FetchOptions = {}): Promise<T> {

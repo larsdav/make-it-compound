@@ -3,7 +3,7 @@
  * REST endpoint. The query-key catalog in queryClient.ts pairs with this.
  */
 
-import { api } from "./client";
+import { api, apiText } from "./client";
 import type {
   AccountsResponse,
   BootResponse,
@@ -109,6 +109,21 @@ export const bulkCategorize = (ids: string[], categoryId: string | null) =>
 
 export const bulkDelete = (ids: string[]) =>
   api("/api/transactions/bulk", { method: "POST", body: { op: "delete", ids } });
+
+/** Fetch the CSV export as a string. The wrapper handles bearer auth. */
+export const exportTransactionsCsv = async (params: {
+  from?: string; to?: string; month?: string;
+} = {}): Promise<string> => {
+  const qs = new URLSearchParams();
+  if (params.from)  qs.set("from",  params.from);
+  if (params.to)    qs.set("to",    params.to);
+  if (params.month) qs.set("month", params.month);
+  // The api() client returns parsed JSON for text-bodies — we want the
+  // raw CSV, so call api() with the "Accept: text/csv" header and
+  // bypass JSON.parse by tagging the result type as string.
+  const { rawText } = await apiText(`/api/transactions/export${qs.toString() ? "?" + qs.toString() : ""}`);
+  return rawText;
+};
 
 // ── Categories ─────────────────────────────────────────────────────────────
 

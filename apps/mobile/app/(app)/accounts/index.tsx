@@ -113,6 +113,9 @@ export default function AccountsScreen() {
                     testID={`account-row-${a.id}`}
                     onPress={() => router.push({ pathname: "/(app)/accounts/[id]", params: { id: a.id } })}
                     style={({ pressed }) => [styles.row, idx > 0 && styles.rowDivider, pressed && styles.rowPressed]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${a.name}, ${formatCurrency(a.currentBalanceCents)}${a.mask ? `, ending in ${a.mask}` : ""}`}
+                    accessibilityHint="Tap to view account details"
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={[typography.body, styles.rowName]}>{a.name}</Text>
