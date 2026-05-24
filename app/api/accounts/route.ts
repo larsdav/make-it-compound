@@ -1,21 +1,28 @@
 /**
- * GET /api/accounts
+ * GET  /api/accounts — list the caller's accounts (D1 cache only).
+ * POST /api/accounts — create a manual account (mobile parity for the
+ *                      `createAccount` Server Action in app/(app)/actions.ts).
  *
- * Returns the authenticated user's connected accounts with current
- * balances. Reads from D1 only — never calls Plaid synchronously.
- * Refresh is a separate explicit action via /api/plaid/refresh-balance.
+ * Reads from D1 only — never calls Plaid synchronously. Refresh is a
+ * separate explicit action via /api/plaid/refresh-balance.
  *
- * Response:
- *   {
- *     accounts: Account[]
- *   }
+ * The POST handler duplicates the SQL + zod shape from
+ * `app/(app)/actions.ts:createAccount` so that the mobile client can hit
+ * a REST endpoint while the web app keeps using the Server Action. The
+ * two paths converge on `lib/accounts-cache.invalidateAccountsForUser`
+ * for cache invalidation. If you change one, change the other — there's
+ * a TODO to extract a shared helper in the actions file once the mobile
+ * surface stabilises.
  */
 
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { decryptAccountMask } from "@/lib/encryption";
-import { unauthorized, serverError } from "@/lib/api-error";
+import { decryptAccountMask, encryptAccountMask } from "@/lib/encryption";
+import { invalidateAccountsForUser } from "@/lib/accounts-cache";
+import { auditAction } from "@/lib/audit";
+import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 
 interface AccountRow {
   id:                  string;
@@ -75,4 +82,63 @@ export async function GET() {
       createdAt:             a.created_at,
     })),
   });
+}
+
+// Same shape as the Server Action's accountSchema. Keep in sync.
+const createSchema = z.object({
+  name:              z.string().min(1).max(100),
+  institutionName:   z.string().max(100).optional().default(""),
+  mask:              z.string().max(10).optional().default(""),
+  type:              z.string().max(50),
+  subtype:           z.string().max(50),
+  currentBalance:    z.string().regex(/^-?\d*\.?\d{0,2}$/),
+  availableBalance:  z.string().regex(/^-?\d*\.?\d{0,2}$/).optional().default(""),
+});
+
+export async function POST(req: NextRequest) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  const parsed = createSchema.safeParse(await req.json().catch(() => ({})));
+  if (!parsed.success) return badRequest("Invalid input", parsed.error.issues);
+
+  const env = await getEnvAsync();
+  const input = parsed.data;
+  const id    = crypto.randomUUID();
+
+  try {
+    await env.DB_CORE
+      .prepare(
+        `INSERT INTO accounts
+           (id, user_id, name, institution_name, mask, type, subtype,
+            current_balance_cents, available_balance_cents, is_manual)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+      )
+      .bind(
+        id,
+        user.id,
+        input.name,
+        input.institutionName || null,
+        input.mask ? encryptAccountMask(input.mask) : null,
+        input.type,
+        input.subtype,
+        Math.round(parseFloat(input.currentBalance || "0") * 100),
+        input.availableBalance ? Math.round(parseFloat(input.availableBalance) * 100) : null,
+      )
+      .run();
+  } catch (err) {
+    console.error("[api/accounts:POST] insert failed:", err instanceof Error ? err.message : err);
+    return serverError();
+  }
+
+  void auditAction({
+    userId:       user.id,
+    action:       "account.create",
+    resourceType: "account",
+    resourceId:   id,
+    success:      true,
+  });
+  await invalidateAccountsForUser(user.id, env);
+
+  return NextResponse.json({ id }, { status: 201 });
 }

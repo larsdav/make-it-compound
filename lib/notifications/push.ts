@@ -27,7 +27,9 @@
  */
 
 import type { D1Database } from "@cloudflare/workers-types";
-import { SignJWT, importPKCS8 } from "jose";
+// NOTE: jose imports are deferred to inside mintAccessToken to avoid
+// pulling the ESM jose bundle into Jest's module graph for every test
+// that imports this file. Same pattern as lib/auth/api-user.ts.
 
 /**
  * Minimal env shape this dispatcher needs. Using a structural subset
@@ -207,6 +209,7 @@ function parseServiceAccount(raw: string): ServiceAccount {
  * `jose` already ships in this codebase.
  */
 async function mintAccessToken(sa: ServiceAccount): Promise<string> {
+  const { SignJWT, importPKCS8 } = await import("jose");
   const now = Math.floor(Date.now() / 1000);
   const jwt = await new SignJWT({
     scope: "https://www.googleapis.com/auth/firebase.messaging",
