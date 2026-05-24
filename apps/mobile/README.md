@@ -1,109 +1,115 @@
 # Compound — Mobile App (iOS + Android)
 
-Expo / React Native client that talks to the same Cloudflare Workers API
-the web app uses. Authentication is Supabase magic-link OTP; every
-`/api/*` request rides the existing bearer-token path
-(`lib/auth/api-user.ts`).
+Production-ready Expo / React Native client that talks to the same
+Cloudflare Workers API the web app uses. Auth is Supabase magic-link
+OTP; every `/api/*` request rides the existing bearer path
+(`lib/auth/api-user.ts` on the server).
 
-## What's here
+## Screens included
 
-```
-apps/mobile/
-├── app/                       expo-router file-based routes
-│   ├── _layout.tsx            root + AuthProvider + RouteGuard
-│   ├── index.tsx              "/" → bounces to (auth) or (app)
-│   ├── (auth)/                magic-link OTP sign-in stack
-│   │   ├── sign-in.tsx
-│   │   └── verify.tsx
-│   ├── (app)/                 authenticated tab navigation
-│   │   ├── _layout.tsx        boot + version gate + push registration
-│   │   ├── index.tsx          dashboard (uses /api/mobile/boot)
-│   │   ├── accounts.tsx       reads /api/accounts
-│   │   ├── transactions.tsx   reads /api/transactions (cursor paginated)
-│   │   └── settings.tsx       identity + sign-out + web links
-│   └── update-required.tsx    forced-upgrade landing
-├── src/
-│   ├── api/
-│   │   ├── client.ts          fetch wrapper that injects the bearer
-│   │   ├── endpoints.ts       typed wrappers per route
-│   │   └── types.ts           response shapes
-│   ├── auth/
-│   │   ├── supabase.ts        SDK + SecureStore refresh-token adapter
-│   │   └── AuthContext.tsx    useAuth() hook
-│   ├── push/
-│   │   └── registration.ts    FCM/APNs token → /api/devices/register
-│   ├── theme/
-│   │   ├── colors.ts          brand palette (mirrors web tailwind)
-│   │   └── typography.ts
-│   ├── components/            Button, Card, ScreenContainer, ErrorView
-│   └── util/                  formatCurrency, compareVersion
-└── __tests__/                 jest-expo + @testing-library/react-native
-```
+| Tab | Screens |
+|---|---|
+| **Home** | Dashboard (greeting, net worth, top goal, recent activity, plan) |
+| **Activity** | Transactions list (search + filter sheet + bulk select + infinite scroll) → tx detail (categorize sheet, notes, delete) |
+| **Budget** | Per-category month view, inline-edit sheet, copy-last-month |
+| **Goals** | List → goal detail (contribute sheet, progress, delete) → new-goal form |
+| **More** | Accounts (list/detail/new/edit), Debts (list/detail/new), Subscriptions (recurring with price-hike/unused flags), Insights (AI weekly + top merchants + month-over-month shifts), Taxes (deductibles by tax line + estimated savings), Notifications (list with mark-read/dismiss), Settings hub |
+
+**Settings sub-screens:** Profile · Notification preferences · Security & lock (biometric) · Household (invite/remove) · Categories editor (create / archive)
+
+**System / utility screens:** Sign-in (email) · Verify OTP · Update required · Onboarding (3-step welcome → profile → connect-a-bank) · Connect a bank (Plaid Link) · Billing (Stripe Checkout via web-browser; Customer Portal for paid users) · Notifications screen
+
+## What's wired
+
+- **Auth:** Supabase JS SDK with `expo-secure-store` for the refresh token + `AsyncStorage` for the access token. Magic-link OTP flow (no passwords).
+- **Data:** React Query end-to-end. Every screen uses `useQuery` / `useMutation` from `@tanstack/react-query`. Mutations invalidate the right query-key slice automatically.
+- **Realtime:** WebSocket to `consumer.makeitcompound.com`'s `NotificationHub`. Server-side `pushInvalidate` events fan into React Query cache invalidations.
+- **Push:** `expo-notifications` registers FCM/APNs tokens via `/api/devices/register` on cold start; the server's `lib/notifications.ts` fans them out via FCM HTTP v1 (gated by `mobile_push_enabled` feature flag).
+- **Plaid Link:** `react-native-plaid-link-sdk` (dev-client only — not Expo Go). `/api/plaid/link-token/create` + `/api/plaid/exchange` already exist.
+- **Stripe Checkout:** `expo-web-browser` `openAuthSessionAsync`. Customer Portal for paid users. Designed for the App Store "Reader app" exemption: no in-app pricing.
+- **Biometric lock:** `expo-local-authentication` (Face ID / Touch ID / fingerprint / passcode fallback). Toggle in Settings → Security.
+- **Error tracking:** `@sentry/react-native` (no-op in dev builds without DSN).
+- **Toasts + haptics:** Global `toast.success/error/info`; subtle haptics on mutations.
+- **Skeleton loaders + empty states** on every list — mobile-best-practice loading affordance.
 
 ## First run
 
 ```bash
 cd apps/mobile
-npm install                    # or pnpm install
-# Fill in supabaseUrl + supabaseAnonKey under "extra" in app.json,
-# OR rename to app.config.ts and read from process.env.
-npx expo start
+npm install                              # use --legacy-peer-deps if needed
+# Edit app.json `extra` to set supabaseUrl + supabaseAnonKey
+npx expo start                           # press `i` (iOS sim) or `a` (Android)
 ```
 
-Then press `i` for the iOS simulator (Xcode required) or `a` for an
-Android emulator. Or scan the QR with Expo Go on a real device for the
-quickest smoke test.
+> Plaid Link + push notifications need a **development build**, not Expo Go.
+> `npx expo prebuild && npx expo run:ios` (or `run:android`) builds one.
 
-> **Expo Go limitation:** real push notifications won't fire in Expo
-> Go — you'll need a development build (`npx expo prebuild && npx
-> expo run:ios`) once you start testing the FCM pipeline end-to-end.
-
-## Build for the stores
-
-EAS Build is preconfigured in `eas.json`:
+## Tests
 
 ```bash
-npx eas login
+cd apps/mobile
+npm test
+```
+
+Covers pure utils (currency / date / version compare), API client (bearer
+injection, error normalisation), endpoint helpers, push registration
+flow, AppLock, and key components (Button, ListRow, ProgressBar,
+EmptyState, Skeleton, Toast, CategorySheet).
+
+E2E + visual regression lives separately via Maestro — see `maestro/README.md`.
+
+## Real screenshots (CI)
+
+Every PR that touches `apps/mobile/` runs the Maestro suite on a real
+iOS simulator and uploads the resulting PNGs as workflow artifacts. See
+`.github/workflows/mobile-screenshots.yml`.
+
+Required GitHub Actions secrets:
+- `EXPO_TOKEN` — for EAS Build (local profile)
+- `SUPABASE_URL` + `SUPABASE_ANON_KEY` — non-prod demo project
+- `MAESTRO_BEARER` — long-lived Supabase JWT for the demo user
+
+To run locally:
+```bash
+cd apps/mobile/maestro
+maestro test flows/
+# screenshots → apps/mobile/maestro/screenshots/
+```
+
+## Production build + submit
+
+```bash
 npx eas build --profile production --platform ios
 npx eas build --profile production --platform android
 npx eas submit --profile production --platform ios
 npx eas submit --profile production --platform android
 ```
 
-OTA bundle updates: `npx eas update --branch production`.
+OTA JS-only updates: `npx eas update --branch production`.
 
-## Tests
+## Pre-launch checklist
 
-```bash
-npm test
-```
-
-Tests use `jest-expo` + `@testing-library/react-native`. We focus on
-pure-function tests (formatters, version compare) and component-level
-behavior tests; full E2E lives separately via Detox / EAS-driven device
-testing.
-
-## What's NOT here yet (intentionally)
-
-- Plaid Link bank-connection screen (needs `react-native-plaid-link-sdk`
-  + iOS Universal Links wired to Plaid's redirect)
-- Stripe Checkout in-app browser flow (existing web checkout opens via
-  `expo-web-browser` until we add the iOS Reader-app exemption form to
-  App Store Connect)
-- Categorise-a-transaction modal (waiting on category-picker design)
-- Goals, budgets, debts, recurring detection screens
-- Coach app surface (`/coach/*` — deferred per the audit plan)
-- Biometric app lock (`expo-local-authentication`)
-- Widgets, Apple Watch glance, Siri Shortcuts (v3 polish)
-
-## Pre-launch checklist (server-side)
-
-These all live in the main repo, not here, but they need to be done
-before the app can be released to the stores:
-
-- [ ] Apply migrations `0018_device_tokens.sql` + `0019_mobile_push_feature_flag.sql`
+**Server-side (main repo):**
+- [ ] Migrations `0018_device_tokens.sql` + `0019_mobile_push_feature_flag.sql` applied to prod + dev D1s
 - [ ] `wrangler secret put FCM_SERVICE_ACCOUNT_JSON` on the main worker
-- [ ] Replace `[PLACEHOLDER:TEAMID]` in `public/.well-known/apple-app-site-association`
-- [ ] Replace `[PLACEHOLDER: SHA-256 ...]` in `public/.well-known/assetlinks.json`
-- [ ] Set KV `mobile:version:ios` + `mobile:version:android` with real values
-- [ ] Flip the `mobile_push_enabled` feature flag once an FCM test push works
+- [ ] Bundle ID filled in `public/.well-known/apple-app-site-association` (Apple Team ID)
+- [ ] SHA-256 filled in `public/.well-known/assetlinks.json` (Play upload key fingerprint)
+- [ ] KV `mobile:version:ios` + `mobile:version:android` populated
+- [ ] `mobile_push_enabled` flag flipped on once a test push lands on a real device
+
+**Mobile-side (here):**
+- [ ] `supabaseUrl` + `supabaseAnonKey` set in `app.json` `extra` (or via app.config.ts + env)
+- [ ] Apple Developer Program enrolled, App Store Connect record created
+- [ ] Play Console app published to internal testing
+- [ ] Privacy nutrition labels (App Store) + Data Safety form (Play) filled in
+- [ ] Plaid iOS bundle ID + Android package added to Plaid Dashboard's allow-list
+- [ ] Stripe webhook redirect URLs include `compound://` for deep-link return
+
+## What's still NOT in v1 (deferred)
+
+- Coach surface (`/coach/*`) — separate workstream
+- AI insight chat (read-only weekly headline + stats only for v1)
+- Widgets / Apple Watch glance / Siri Shortcuts
+- PDF export (server-side route TBD; client uses email-export for now)
+- Offline read cache (React Query persists in memory only)
+- In-app screenshot / share for budget snapshots

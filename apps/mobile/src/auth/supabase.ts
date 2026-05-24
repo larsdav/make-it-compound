@@ -77,3 +77,19 @@ const options: SupabaseClientOptions<"public"> = {
 export const supabase = createClient(extra.supabaseUrl, extra.supabaseAnonKey, options);
 
 export const apiBaseUrl = extra.apiBaseUrl;
+
+/**
+ * Maestro screenshot mode: if `extra.maestroBearer` is set (CI plumbs
+ * this via app.json injection), pre-seed the session so the auth gate
+ * passes immediately. NEVER ship a production build with this set —
+ * the screenshot demo user JWT must be scoped to a non-prod Supabase
+ * project so a leaked artifact can't reach real data.
+ */
+if ((extra as { maestroBearer?: string }).maestroBearer) {
+  void supabase.auth.setSession({
+    access_token:  (extra as { maestroBearer: string }).maestroBearer,
+    // We don't have a refresh token under the demo flow; the access
+    // token expiry is set wide for the demo user.
+    refresh_token: "maestro-no-refresh",
+  }).catch(() => { /* invalid token — RouteGuard will bounce to sign-in */ });
+}

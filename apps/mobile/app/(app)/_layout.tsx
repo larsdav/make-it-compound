@@ -34,7 +34,7 @@ export default function AppLayout() {
 
     (async () => {
       try {
-        const [, versionRes] = await Promise.all([
+        const [bootRes, versionRes] = await Promise.all([
           boot().catch(() => null),
           checkVersion(platform, appVersion).catch(() => null),
         ]);
@@ -45,6 +45,14 @@ export default function AppLayout() {
             pathname: "/update-required",
             params:   { storeUrl: versionRes.storeUrl, minimum: versionRes.minimum },
           });
+          return;
+        }
+
+        // First-run onboarding gate. Once the user completes the flow,
+        // /api/onboarding/complete sets onboardingCompletedAt; boot
+        // returns it so we bypass this on subsequent launches.
+        if (bootRes?.profile && bootRes.profile.onboardingCompletedAt == null) {
+          router.replace("/(app)/onboarding");
           return;
         }
 
@@ -90,6 +98,9 @@ export default function AppLayout() {
       <Tabs.Screen name="settings"  options={{ href: null, headerShown: false }} />
       <Tabs.Screen name="notifications" options={{ href: null }} />
       <Tabs.Screen name="tx"        options={{ href: null, headerShown: false }} />
+      <Tabs.Screen name="connect"   options={{ href: null }} />
+      <Tabs.Screen name="billing"   options={{ href: null }} />
+      <Tabs.Screen name="onboarding" options={{ href: null, headerShown: false }} />
     </Tabs>
   );
 }

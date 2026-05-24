@@ -1,0 +1,229 @@
+/**
+ * Cover the additional endpoint helpers added beyond the v1 set —
+ * accounts CRUD, goals/debts CRUD, budgets, household, plaid, stripe.
+ */
+
+jest.mock("expo-constants", () => ({
+  __esModule: true,
+  default: { expoConfig: { extra: {
+    apiBaseUrl: "https://test", supabaseUrl: "https://x.supabase.co", supabaseAnonKey: "k",
+  } } },
+}));
+jest.mock("react-native-url-polyfill/auto", () => ({}));
+jest.mock("@react-native-async-storage/async-storage", () => ({
+  __esModule: true, default: { getItem: jest.fn(), setItem: jest.fn(), removeItem: jest.fn() },
+}));
+jest.mock("expo-secure-store", () => ({
+  getItemAsync: jest.fn(), setItemAsync: jest.fn(), deleteItemAsync: jest.fn(),
+}));
+jest.mock("@supabase/supabase-js", () => ({
+  createClient: () => ({ auth: { getSession: jest.fn(), setSession: jest.fn() } }),
+}));
+
+const apiMock = jest.fn();
+jest.mock("@/api/client", () => ({
+  api: (...args: unknown[]) => apiMock(...args),
+  ApiError: class extends Error {},
+}));
+
+import {
+  createAccount, updateAccount, renameAccount, deleteAccount,
+  createGoal, updateGoal, deleteGoal, contributeToGoal, applyRoundupToGoal,
+  createDebt, updateDebt, deleteDebt,
+  getBudgets, upsertBudgets, coverFromCategory, copyLastMonthBudget, deleteBudget,
+  listCategories, createCategory, updateCategory,
+  listRecurring,
+  listNotifications, markNotificationRead, dismissNotification, getNotificationToken,
+  getNotificationPreferences, updateNotificationPreferences,
+  getProfile, updateProfile, getHousehold, inviteToHousehold, removeHouseholdMember,
+  createPlaidLinkToken, exchangePlaidPublicToken, refreshPlaidBalance,
+  createStripeCheckout, createStripePortal,
+  upsertNetWorthSnapshot,
+} from "@/api/endpoints";
+
+beforeEach(() => { apiMock.mockReset(); apiMock.mockResolvedValue(undefined); });
+
+describe("accounts endpoints", () => {
+  it("createAccount POSTs to /api/accounts", async () => {
+    await createAccount({ name: "A", type: "depository", subtype: "checking", currentBalance: "100.00" });
+    expect(apiMock).toHaveBeenCalledWith("/api/accounts", expect.objectContaining({ method: "POST" }));
+  });
+  it("renameAccount PATCHes only the name field", async () => {
+    await renameAccount("a1", "Hi");
+    expect(apiMock).toHaveBeenCalledWith("/api/accounts/a1", { method: "PATCH", body: { name: "Hi" } });
+  });
+  it("updateAccount PATCHes the full body", async () => {
+    await updateAccount("a1", { name: "A", type: "depository", subtype: "checking", currentBalance: "1.00" });
+    expect(apiMock.mock.calls[0]![0]).toBe("/api/accounts/a1");
+    expect((apiMock.mock.calls[0]![1] as { method: string }).method).toBe("PATCH");
+  });
+  it("deleteAccount DELETEs", async () => {
+    await deleteAccount("a1");
+    expect(apiMock).toHaveBeenCalledWith("/api/accounts/a1", { method: "DELETE" });
+  });
+});
+
+describe("goals endpoints", () => {
+  it("createGoal POSTs the body", async () => {
+    await createGoal({ name: "X", targetAmountCents: 1000 });
+    expect(apiMock.mock.calls[0]![0]).toBe("/api/goals");
+  });
+  it("updateGoal PUTs to /api/goals/[id]", async () => {
+    await updateGoal("g1", { currentAmountCents: 50 });
+    expect(apiMock).toHaveBeenCalledWith("/api/goals/g1", { method: "PUT", body: { currentAmountCents: 50 } });
+  });
+  it("deleteGoal DELETEs", async () => {
+    await deleteGoal("g1");
+    expect(apiMock).toHaveBeenCalledWith("/api/goals/g1", { method: "DELETE" });
+  });
+  it("contributeToGoal POSTs to /contribute", async () => {
+    await contributeToGoal("g1", 500, "bonus");
+    expect(apiMock).toHaveBeenCalledWith("/api/goals/g1/contribute", { method: "POST", body: { amountCents: 500, note: "bonus" } });
+  });
+  it("applyRoundupToGoal POSTs to /roundup", async () => {
+    await applyRoundupToGoal("g1", 250);
+    expect(apiMock).toHaveBeenCalledWith("/api/goals/g1/roundup", { method: "POST", body: { amountCents: 250 } });
+  });
+});
+
+describe("debts endpoints", () => {
+  it("createDebt POSTs", async () => {
+    await createDebt({ name: "CC" });
+    expect(apiMock.mock.calls[0]![0]).toBe("/api/debts");
+  });
+  it("updateDebt PUTs", async () => {
+    await updateDebt("d1", { balanceCents: 0 });
+    expect(apiMock).toHaveBeenCalledWith("/api/debts/d1", { method: "PUT", body: { balanceCents: 0 } });
+  });
+  it("deleteDebt DELETEs", async () => {
+    await deleteDebt("d1");
+    expect(apiMock).toHaveBeenCalledWith("/api/debts/d1", { method: "DELETE" });
+  });
+});
+
+describe("budgets endpoints", () => {
+  it("getBudgets GETs with month", async () => {
+    await getBudgets("2026-05-01");
+    expect(apiMock).toHaveBeenCalledWith("/api/budget?month=2026-05-01");
+  });
+  it("upsertBudgets PUTs an items wrapper", async () => {
+    await upsertBudgets([{ categoryId: "c1", month: "2026-05-01", amountCents: 500 }]);
+    expect(apiMock).toHaveBeenCalledWith("/api/budget", { method: "PUT", body: { items: [{ categoryId: "c1", month: "2026-05-01", amountCents: 500 }] } });
+  });
+  it("coverFromCategory POSTs", async () => {
+    await coverFromCategory({ month: "2026-05-01", fromCategoryId: "a", toCategoryId: "b", amountCents: 100 });
+    expect(apiMock.mock.calls[0]![0]).toBe("/api/budget/cover");
+  });
+  it("copyLastMonthBudget POSTs the destination month", async () => {
+    await copyLastMonthBudget("2026-05-01");
+    expect(apiMock).toHaveBeenCalledWith("/api/budget/copy-last-month", { method: "POST", body: { month: "2026-05-01" } });
+  });
+  it("deleteBudget DELETEs", async () => {
+    await deleteBudget("b1");
+    expect(apiMock).toHaveBeenCalledWith("/api/budget/b1", { method: "DELETE" });
+  });
+});
+
+describe("categories endpoints", () => {
+  it("listCategories with includeArchived=true appends ?includeArchived=1", async () => {
+    await listCategories(true);
+    expect(apiMock).toHaveBeenCalledWith("/api/categories?includeArchived=1");
+  });
+  it("listCategories default omits the param", async () => {
+    await listCategories();
+    expect(apiMock).toHaveBeenCalledWith("/api/categories");
+  });
+  it("createCategory POSTs", async () => {
+    await createCategory({ name: "Food" });
+    expect(apiMock.mock.calls[0]![0]).toBe("/api/categories");
+  });
+  it("updateCategory PATCHes by id", async () => {
+    await updateCategory("c1", { archived: true });
+    expect(apiMock).toHaveBeenCalledWith("/api/categories/c1", { method: "PATCH", body: { archived: true } });
+  });
+});
+
+describe("notifications endpoints", () => {
+  it("listNotifications GETs the index", async () => {
+    await listNotifications();
+    expect(apiMock).toHaveBeenCalledWith("/api/notifications");
+  });
+  it("markNotificationRead(id) PATCHes with body { id }", async () => {
+    await markNotificationRead("n1");
+    expect(apiMock).toHaveBeenCalledWith("/api/notifications", { method: "PATCH", body: { id: "n1" } });
+  });
+  it("markNotificationRead() no-arg PATCHes with empty body (mark-all)", async () => {
+    await markNotificationRead();
+    expect(apiMock).toHaveBeenCalledWith("/api/notifications", { method: "PATCH", body: {} });
+  });
+  it("dismissNotification DELETEs the resource", async () => {
+    await dismissNotification("n1");
+    expect(apiMock).toHaveBeenCalledWith("/api/notifications/n1", { method: "DELETE" });
+  });
+  it("getNotificationToken GETs", async () => {
+    await getNotificationToken();
+    expect(apiMock).toHaveBeenCalledWith("/api/notifications/token");
+  });
+  it("getNotificationPreferences GETs", async () => {
+    await getNotificationPreferences();
+    expect(apiMock).toHaveBeenCalledWith("/api/notifications/preferences");
+  });
+  it("updateNotificationPreferences PATCHes", async () => {
+    await updateNotificationPreferences({ nudgesEnabled: false });
+    expect(apiMock).toHaveBeenCalledWith("/api/notifications/preferences", { method: "PATCH", body: { nudgesEnabled: false } });
+  });
+});
+
+describe("profile / household endpoints", () => {
+  it("getProfile GETs", async () => { await getProfile(); expect(apiMock).toHaveBeenCalledWith("/api/profile"); });
+  it("updateProfile PATCHes", async () => {
+    await updateProfile({ fullName: "X" });
+    expect(apiMock).toHaveBeenCalledWith("/api/profile", { method: "PATCH", body: { fullName: "X" } });
+  });
+  it("getHousehold GETs", async () => { await getHousehold(); expect(apiMock).toHaveBeenCalledWith("/api/household"); });
+  it("inviteToHousehold POSTs the email", async () => {
+    await inviteToHousehold("p@example.com");
+    expect(apiMock).toHaveBeenCalledWith("/api/household/invite", { method: "POST", body: { email: "p@example.com" } });
+  });
+  it("removeHouseholdMember DELETEs", async () => {
+    await removeHouseholdMember("u1");
+    expect(apiMock).toHaveBeenCalledWith("/api/household/members/u1", { method: "DELETE" });
+  });
+});
+
+describe("plaid + stripe endpoints", () => {
+  it("createPlaidLinkToken POSTs with empty body", async () => {
+    await createPlaidLinkToken();
+    expect(apiMock).toHaveBeenCalledWith("/api/plaid/link-token/create", { method: "POST", body: {} });
+  });
+  it("exchangePlaidPublicToken POSTs publicToken + metadata", async () => {
+    await exchangePlaidPublicToken("public-sandbox-...", { institution: { name: "Chase" } });
+    expect(apiMock).toHaveBeenCalledWith(
+      "/api/plaid/exchange",
+      { method: "POST", body: { publicToken: "public-sandbox-...", metadata: { institution: { name: "Chase" } } } },
+    );
+  });
+  it("refreshPlaidBalance POSTs", async () => {
+    await refreshPlaidBalance("item-1");
+    expect(apiMock).toHaveBeenCalledWith("/api/plaid/refresh-balance", { method: "POST", body: { itemId: "item-1" } });
+  });
+  it("createStripeCheckout POSTs the plan", async () => {
+    await createStripeCheckout("monthly");
+    expect(apiMock).toHaveBeenCalledWith("/api/stripe/checkout", { method: "POST", body: { plan: "monthly" } });
+  });
+  it("createStripePortal POSTs no body", async () => {
+    await createStripePortal();
+    expect(apiMock).toHaveBeenCalledWith("/api/stripe/portal", { method: "POST" });
+  });
+});
+
+describe("misc", () => {
+  it("listRecurring GETs", async () => {
+    await listRecurring();
+    expect(apiMock).toHaveBeenCalledWith("/api/insights/recurring");
+  });
+  it("upsertNetWorthSnapshot POSTs", async () => {
+    await upsertNetWorthSnapshot({ netWorthCents: 1000, assetsCents: 1500, debtsCents: 500 });
+    expect(apiMock.mock.calls[0]![0]).toBe("/api/net-worth/snapshot");
+  });
+});
