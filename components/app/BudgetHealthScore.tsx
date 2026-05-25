@@ -70,16 +70,12 @@ export function BudgetHealthScore() {
     );
   }
 
-  // First-time user — gentle empty state, not a "0".
+  // First-time user — gentle empty state with an on-demand compute. The
+  // weekly cron runs Mondays at 09:00 UTC; this button lets users who
+  // signed up after Monday morning (or whose first eligible week landed
+  // mid-week) get a score without waiting until next Monday.
   if (!data || data.score === null) {
-    return (
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5 sm:p-6 h-full min-h-[200px] flex flex-col items-center justify-center text-center">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider mb-1">Budget health score</h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          Your first score lands next Monday morning.
-        </p>
-      </div>
-    );
+    return <EmptyStateWithCompute onComputed={() => window.location.reload()} />;
   }
 
   const { score, delta, narrative, components } = data;
@@ -147,6 +143,56 @@ export function BudgetHealthScore() {
             </div>
           ))}
         </dl>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Empty-state card with a "Calculate now" button. Hits
+ * POST /api/health-score/compute, then reloads to pull the new score
+ * through the same `/api/health-score/latest` fetch the main component
+ * uses on mount. Rate-limited server-side to 5/user/hour.
+ */
+function EmptyStateWithCompute({ onComputed }: { onComputed: () => void }) {
+  const [busy, setBusy]   = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function compute() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/health-score/compute", { method: "POST" });
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}));
+        setError(j.error ?? "Could not compute score");
+        return;
+      }
+      onComputed();
+    } catch {
+      setError("Network error — try again");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5 sm:p-6 h-full min-h-[200px] flex flex-col items-center justify-center text-center">
+      <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider mb-1">Budget health score</h2>
+      <p className="text-sm text-slate-500 dark:text-slate-400 mb-4 max-w-xs">
+        Your weekly score lands every Monday morning. Want it now? Calculate the current week on demand.
+      </p>
+      <button
+        type="button"
+        onClick={compute}
+        disabled={busy}
+        aria-busy={busy}
+        className="px-4 py-2 rounded-xl bg-brand-green text-white text-sm font-semibold hover:bg-emerald-800 transition-colors disabled:opacity-50 min-h-[44px]"
+      >
+        {busy ? "Calculating…" : "Calculate now"}
+      </button>
+      {error && (
+        <p className="text-xs text-rose-600 dark:text-rose-400 mt-3" role="alert">{error}</p>
       )}
     </div>
   );

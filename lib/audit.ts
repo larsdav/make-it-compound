@@ -137,6 +137,7 @@ export type AuditAction =
   | "coach.avatar.delete"
   | "coach.nudge_sent"
   | "coach.activation_reminder_sent"
+  | "health_score.computed"
   | "ADMIN_coach.suspend"
   | "ADMIN_coach.client_limit_overridden";
 

@@ -47,11 +47,11 @@ export async function POST() {
 
   void auditAction({
     userId:       user.id,
-    action:       "recurring.override_set",  // reusing closest existing audit action; safe noop label
+    action:       "health_score.computed",
     resourceType: "profile",
     resourceId:   user.id,
     success:      true,
-    metadata:     { kind: "health_score_compute", scoreDate },
+    metadata:     { scoreDate, on_demand: true },
   });
 
   return NextResponse.json({ ok: true, scoreDate });
