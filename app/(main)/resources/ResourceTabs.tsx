@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useSyncExternalStore } from "react";
 
 /**
  * Tab toggle for /resources — "For Coaches" vs "For Anyone".
@@ -10,6 +10,13 @@ import { useState, useEffect } from "react";
  * toggle + URL hash sync (#for-coaches / #for-anyone) for deep linking.
  *
  * Keyboard: Tab + arrow keys navigate the role="tablist", per WAI-ARIA APG.
+ *
+ * State model uses `useSyncExternalStore` instead of `useEffect → setState`
+ * because (a) the React 19 ESLint rule `react-hooks/set-state-in-effect`
+ * rejects the latter, and (b) USES is the idiomatic way to bind React to
+ * an external source like `location.hash`. `history.replaceState` does NOT
+ * fire `hashchange`, so tab clicks dispatch a custom event to nudge the
+ * store — same pattern used in components/coach/WelcomeCard.tsx.
  */
 
 type TabId = "coaches" | "anyone";
@@ -19,9 +26,35 @@ const HASH_TO_TAB: Record<string, TabId> = {
   "#for-anyone":  "anyone",
 };
 
-function defaultTab(): TabId {
-  if (typeof window === "undefined") return "coaches";
+const TAB_EVENT = "mic:resource-tab-change";
+
+function subscribeToHash(callback: () => void): () => void {
+  window.addEventListener("hashchange", callback);
+  window.addEventListener(TAB_EVENT,    callback);
+  return () => {
+    window.removeEventListener("hashchange", callback);
+    window.removeEventListener(TAB_EVENT,    callback);
+  };
+}
+
+function getClientTab(): TabId {
   return HASH_TO_TAB[window.location.hash] ?? "coaches";
+}
+
+// SSR snapshot — "coaches" is the primary audience under the coach-first pivot,
+// so it doubles as the SEO default for crawlers landing at /resources with no hash.
+function getServerTab(): TabId {
+  return "coaches";
+}
+
+// Sentinel hook that flips to true once we're on the client. Lets us keep both
+// panels visible on SSR (SEO + no-JS) and hide the inactive one after mount.
+function useHydrated(): boolean {
+  return useSyncExternalStore(
+    () => () => {},  // no source to subscribe to — we only need the snapshot delta
+    () => true,
+    () => false,
+  );
 }
 
 interface Props {
@@ -30,24 +63,16 @@ interface Props {
 }
 
 export default function ResourceTabs({ coachesContent, anyoneContent }: Props) {
-  // Default to "coaches" — the primary audience under coach-first positioning.
-  const [active, setActive] = useState<TabId>("coaches");
-  const [hydrated, setHydrated] = useState(false);
-
-  useEffect(() => {
-    setActive(defaultTab());
-    setHydrated(true);
-    const onHashChange = () => setActive(defaultTab());
-    window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
-  }, []);
+  const active   = useSyncExternalStore(subscribeToHash, getClientTab, getServerTab);
+  const hydrated = useHydrated();
 
   function selectTab(id: TabId) {
-    setActive(id);
     const hash = id === "coaches" ? "#for-coaches" : "#for-anyone";
     if (window.location.hash !== hash) {
       history.replaceState(null, "", hash);
     }
+    // replaceState doesn't emit hashchange — nudge the store ourselves.
+    window.dispatchEvent(new Event(TAB_EVENT));
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
