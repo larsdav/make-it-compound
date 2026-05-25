@@ -6,9 +6,9 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-const listCategoriesMock = jest.fn();
+const mockListCategories = jest.fn();
 jest.mock("@/api/endpoints", () => ({
-  listCategories: (...args: unknown[]) => listCategoriesMock(...args),
+  listCategories: (...args: unknown[]) => mockListCategories(...args),
 }));
 
 import { CategorySheet } from "@/components/CategorySheet";
@@ -23,7 +23,7 @@ function wrapWithQuery() {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  listCategoriesMock.mockResolvedValue({
+  mockListCategories.mockResolvedValue({
     categories: [
       { id: "c1", name: "Groceries", icon: "🛒", isIncome: false, kind: "expense", taxLine: null, archivedAt: null, createdAt: "" },
       { id: "c2", name: "Salary",    icon: "💼", isIncome: true,  kind: "income",  taxLine: null, archivedAt: null, createdAt: "" },

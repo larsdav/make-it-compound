@@ -78,6 +78,9 @@ export function DebtForm({ initial, submitting, submitLabel = "Save", onSubmit }
                 onPress={() => setV((p) => ({ ...p, type: t.key }))}
                 style={[styles.typeRow, idx > 0 && styles.divider]}
                 testID={`debt-type-${t.key}`}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: v.type === t.key }}
+                accessibilityLabel={t.label}
               >
                 <Text style={[typography.body, { color: colors.text.primary, flex: 1 }]}>{t.label}</Text>
                 {v.type === t.key ? <Text style={styles.check}>✓</Text> : null}

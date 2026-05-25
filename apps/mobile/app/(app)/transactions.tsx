@@ -21,6 +21,7 @@ import { Stack, useRouter } from "expo-router";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ScreenContainer } from "@/components/ScreenContainer";
 import { Card } from "@/components/Card";
+import { MerchantAvatar } from "@/components/MerchantAvatar";
 import { Button } from "@/components/Button";
 import { ErrorView } from "@/components/ErrorView";
 import { Sheet } from "@/components/Sheet";
@@ -186,6 +187,15 @@ export default function TransactionsScreen() {
           data={rows}
           keyExtractor={(t) => t.id}
           contentContainerStyle={styles.list}
+          // Perf: every TxRow is the same approximate height. getItemLayout
+          // skips per-row measurement so scrolling 5k+ rows stays smooth.
+          // 80 = txCard 14 padding * 2 + two text rows + gap (~52) + 8 gap
+          // between cards from contentContainerStyle.list.gap.
+          getItemLayout={(_, index) => ({ length: 80, offset: 80 * index, index })}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={7}
+          removeClippedSubviews
           refreshControl={
             <RefreshControl
               refreshing={query.isRefetching && !query.isFetchingNextPage}
@@ -284,7 +294,9 @@ function TxRow({ tx, selected, bulkMode, onPress, onLongPress }: {
             <View style={[styles.checkbox, selected && styles.checkboxOn]}>
               {selected ? <Text style={styles.checkmark}>✓</Text> : null}
             </View>
-          ) : null}
+          ) : (
+            <MerchantAvatar logoUrl={tx.logoUrl} name={merchant} size={36} style={styles.txAvatar} />
+          )}
           <Text style={[typography.bodyEmphasised, styles.txMerchant]} numberOfLines={1}>{merchant}</Text>
           <Text style={[typography.bodyEmphasised, styles.txAmount, isIncome && { color: colors.state.success }]}>
             {isIncome ? "+" : ""}{formatCurrency(display)}
@@ -375,6 +387,7 @@ const styles = StyleSheet.create({
   txCard:      { padding: 14 },
   txCardSelected: { borderColor: colors.brand.green, borderWidth: 1.5 },
   txHead:      { flexDirection: "row", alignItems: "center", gap: 10 },
+  txAvatar:    { marginRight: 2 },
   txMerchant:  { flex: 1, color: colors.text.primary },
   txAmount:    { color: colors.text.primary, fontVariant: ["tabular-nums"] },
   txMeta:      { color: colors.text.muted, marginTop: 4, paddingLeft: 0 },

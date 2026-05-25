@@ -117,6 +117,8 @@ export default function DashboardScreen() {
               onPress={() => router.push("/(app)/notifications")}
               style={({ pressed }) => [styles.unreadHint, pressed && { opacity: 0.7 }]}
               testID="dashboard-unread"
+              accessibilityRole="button"
+              accessibilityLabel={`${unread} new ${unread === 1 ? "notification" : "notifications"}. Tap to view.`}
             >
               <Text style={[typography.caption, { color: colors.brand.green, fontWeight: "600" }]}>
                 {unread} {unread === 1 ? "new notification" : "new notifications"} →
@@ -133,6 +135,8 @@ export default function DashboardScreen() {
             onPress={() => router.push("/(app)/accounts")}
             style={({ pressed }) => pressed && { opacity: 0.85 }}
             testID="dashboard-networth"
+            accessibilityRole="button"
+            accessibilityLabel={`Net worth ${formatCurrency(netCents ?? 0)} across ${accountsQ.data?.length ?? 0} ${accountsQ.data?.length === 1 ? "account" : "accounts"}. Tap to view accounts.`}
           >
             <Card style={styles.statCard}>
               <Text style={[typography.caption, styles.statLabel]}>Net worth</Text>
@@ -163,6 +167,8 @@ export default function DashboardScreen() {
             onPress={() => router.push({ pathname: "/(app)/goals/[id]", params: { id: topGoal.id } })}
             style={({ pressed }) => pressed && { opacity: 0.85 }}
             testID="dashboard-top-goal"
+            accessibilityRole="button"
+            accessibilityLabel={`Goal: ${topGoal.name}. ${formatCurrency(topGoal.currentAmountCents)} of ${formatCurrency(topGoal.targetAmountCents)}. Tap to view.`}
           >
             <Card style={styles.statCard}>
               <View style={styles.goalHead}>
@@ -195,7 +201,11 @@ export default function DashboardScreen() {
           <View>
             <View style={styles.sectionHead}>
               <Text style={[typography.caption, styles.sectionLabel]}>Recent activity</Text>
-              <Pressable onPress={() => router.push("/(app)/transactions")}>
+              <Pressable
+                onPress={() => router.push("/(app)/transactions")}
+                accessibilityRole="link"
+                accessibilityLabel="See all transactions"
+              >
                 <Text style={[typography.caption, { color: colors.brand.green, fontWeight: "600" }]}>See all</Text>
               </Pressable>
             </View>
@@ -209,6 +219,8 @@ export default function DashboardScreen() {
                     testID={`dashboard-tx-${t.id}`}
                     onPress={() => router.push({ pathname: "/(app)/tx/[id]", params: { id: t.id } })}
                     style={[styles.txRow, idx > 0 && styles.txDivider]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${t.merchantName ?? t.name}, ${isIncome ? "received " : ""}${formatCurrency(display)} on ${formatDate(t.date)}. Tap for details.`}
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={[typography.body, { color: colors.text.primary }]} numberOfLines={1}>

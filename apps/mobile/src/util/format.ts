@@ -14,11 +14,13 @@ export function formatCurrency(cents: number, currency = "USD"): string {
 
 export function formatCurrencyShort(cents: number): string {
   const abs = Math.abs(cents);
-  if (abs >= 100_000_00) {
-    return `${cents < 0 ? "-" : ""}$${(abs / 100_000_00).toFixed(1)}M`;
+  // Thresholds in cents: $1M = 100_000_000 cents, $1k = 100_000 cents.
+  // Underscore separators every 3 digits for readability.
+  if (abs >= 100_000_000) {
+    return `${cents < 0 ? "-" : ""}$${(abs / 100_000_000).toFixed(1)}M`;
   }
-  if (abs >= 1_000_00) {
-    return `${cents < 0 ? "-" : ""}$${(abs / 1_000_00).toFixed(1)}k`;
+  if (abs >= 100_000) {
+    return `${cents < 0 ? "-" : ""}$${(abs / 100_000).toFixed(1)}k`;
   }
   return formatCurrency(cents);
 }

@@ -7,16 +7,19 @@ import { useEffect, useRef, useState } from "react";
 import { Animated, StyleSheet, Text } from "react-native";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { errorHaptic, successHaptic, warningHaptic } from "@/util/haptics";
 
 type Kind = "success" | "error" | "info";
 type Listener = (msg: string, kind: Kind) => void;
 
 const listeners = new Set<Listener>();
 
+// Toasts pair with the matching haptic feedback type so the user feels
+// the same signal they see (HIG-recommended pairing).
 export const toast = {
-  success: (m: string) => listeners.forEach((l) => l(m, "success")),
-  error:   (m: string) => listeners.forEach((l) => l(m, "error")),
-  info:    (m: string) => listeners.forEach((l) => l(m, "info")),
+  success: (m: string) => { successHaptic(); listeners.forEach((l) => l(m, "success")); },
+  error:   (m: string) => { errorHaptic();   listeners.forEach((l) => l(m, "error"));   },
+  info:    (m: string) => { warningHaptic(); listeners.forEach((l) => l(m, "info"));    },
 };
 
 interface Active {

@@ -99,6 +99,9 @@ export function GoalForm({ initial, submitting, submitLabel = "Save", onSubmit }
                   onPress={() => setV((p) => ({ ...p, emoji: e }))}
                   style={[styles.emojiSwatch, v.emoji === e && styles.emojiSwatchSelected]}
                   testID={`goal-emoji-${e}`}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: v.emoji === e }}
+                  accessibilityLabel={`Emoji ${e}`}
                 >
                   <Text style={{ fontSize: 22 }}>{e}</Text>
                 </Pressable>

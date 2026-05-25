@@ -87,6 +87,8 @@ function GoalCard({ goal }: { goal: Goal }) {
     <Pressable
       onPress={() => router.push({ pathname: "/(app)/goals/[id]", params: { id: goal.id } })}
       testID={`goal-${goal.id}`}
+      accessibilityRole="button"
+      accessibilityLabel={`${goal.name}, ${formatCurrency(goal.currentAmountCents)} of ${formatCurrency(goal.targetAmountCents)}${done ? ", done" : ""}. Tap for details.`}
     >
       <Card style={styles.goalCard}>
         <View style={styles.goalHead}>

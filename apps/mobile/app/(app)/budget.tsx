@@ -143,6 +143,8 @@ export default function BudgetScreen() {
                     setEditAmount(cents > 0 ? (cents / 100).toFixed(2) : "");
                   }}
                   style={[styles.row, idx > 0 && styles.rowDivider]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${c.name} budget. Tap to edit.`}
                 >
                   <Text style={styles.rowIcon}>{c.icon ?? "•"}</Text>
                   <Text style={[typography.body, { color: colors.text.primary, flex: 1 }]} numberOfLines={1}>

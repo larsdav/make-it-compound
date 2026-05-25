@@ -39,6 +39,7 @@ export function SkeletonBlock({ width = "100%", height = 14, style, radius = 6 }
   const opacity = usePulse();
   return (
     <Animated.View
+      testID="skeleton-block"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={[

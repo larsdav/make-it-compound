@@ -7,14 +7,22 @@
  * the background, so the only thing we do here is read the current
  * value before each request.
  *
+ * Hardening over a bare fetch:
+ *   - 30s default timeout via AbortSignal.timeout merged with any
+ *     caller-supplied signal — flaky cell networks don't leave promises
+ *     hanging forever.
+ *   - On 401 with a known session, force a session refresh and retry
+ *     once. Closes the race where the access token expired between
+ *     the SDK's background refresh and our request.
+ *   - `Idempotency-Key` auto-stamped on mutations (POST/PATCH/PUT) so
+ *     a network retry can't double-apply (transfer, cover, roundup, etc).
+ *
  * Errors are normalised to `ApiError` (status + message + optional
  * code/issues from the server's `apiError()` shape) so screens can
  * branch on a stable contract.
  */
 
 import { supabase, apiBaseUrl } from "@/auth/supabase";
-
-// Module-scope helper hoisted above api() so apiText() can use it too.
 
 export class ApiError extends Error {
   status: number;
@@ -36,42 +44,62 @@ interface FetchOptions {
   /** Skip Authorization header (for the version-gate endpoint, etc). */
   unauthed?: boolean;
   signal?:  AbortSignal;
+  /** Override the default 30s timeout. Pass `0` to disable. */
+  timeoutMs?: number;
+  /**
+   * Explicit idempotency key. If omitted, mutations auto-generate one.
+   * Callers SHOULD pass a stable key when the same logical action might
+   * be retried by the user (e.g. retry button) — that way the second
+   * attempt collapses to the first server-side.
+   */
+  idempotencyKey?: string;
 }
+
+const DEFAULT_TIMEOUT_MS = 30_000;
 
 async function getAccessToken(): Promise<string | null> {
   const { data } = await supabase.auth.getSession();
   return data.session?.access_token ?? null;
 }
 
-/**
- * Variant of api() that returns the raw response body instead of parsing
- * as JSON. Used by endpoints that return CSV / PDF / text streams.
- */
-export async function apiText(path: string, opts: FetchOptions = {}): Promise<{ rawText: string }> {
-  const headers: Record<string, string> = { Accept: "text/csv, text/plain, */*" };
-  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
-  if (!opts.unauthed) {
-    const token = await getAccessToken();
-    if (!token) throw new ApiError(401, "Not signed in", { code: "no_session" });
-    headers.Authorization = `Bearer ${token}`;
-  }
-  const url = path.startsWith("http") ? path : apiBaseUrl.replace(/\/$/, "") + path;
-  const res = await fetch(url, {
-    method:  opts.method ?? "GET",
-    headers,
-    body:    opts.body === undefined ? undefined : JSON.stringify(opts.body),
-    signal:  opts.signal,
-  });
-  if (!res.ok) {
-    throw new ApiError(res.status, `Export failed (${res.status})`);
-  }
-  return { rawText: await res.text() };
+function isMutation(method: string): boolean {
+  return method === "POST" || method === "PATCH" || method === "PUT";
 }
 
-export async function api<T>(path: string, opts: FetchOptions = {}): Promise<T> {
-  const headers: Record<string, string> = {
-    "Accept": "application/json",
-  };
+function newIdempotencyKey(): string {
+  // 16 bytes hex via Math.random — adequate for server-side dedup.
+  // Crypto.randomUUID is available in newer Hermes but we don't want to
+  // depend on it from a shared client helper.
+  let out = "";
+  for (let i = 0; i < 32; i++) out += ((Math.random() * 16) | 0).toString(16);
+  return out;
+}
+
+function mergeSignals(
+  signals: Array<AbortSignal | undefined>,
+): AbortSignal {
+  const real = signals.filter((s): s is AbortSignal => !!s);
+  if (real.length === 1) return real[0]!;
+  // Node + RN both expose AbortSignal.any in recent runtimes.
+  if (typeof AbortSignal.any === "function") {
+    return AbortSignal.any(real);
+  }
+  // Polyfill: forward abort from any source.
+  const ctl = new AbortController();
+  for (const s of real) {
+    if (s.aborted) { ctl.abort(s.reason); break; }
+    s.addEventListener("abort", () => ctl.abort(s.reason), { once: true });
+  }
+  return ctl.signal;
+}
+
+async function doFetch(
+  path: string,
+  opts: FetchOptions,
+  retryOn401: boolean,
+): Promise<Response> {
+  const method = opts.method ?? "GET";
+  const headers: Record<string, string> = { "Accept": "application/json" };
   if (opts.body !== undefined) {
     headers["Content-Type"] = "application/json";
   }
@@ -82,14 +110,60 @@ export async function api<T>(path: string, opts: FetchOptions = {}): Promise<T> 
     }
     headers["Authorization"] = `Bearer ${token}`;
   }
+  if (isMutation(method)) {
+    headers["Idempotency-Key"] = opts.idempotencyKey ?? newIdempotencyKey();
+  }
 
   const url = path.startsWith("http") ? path : apiBaseUrl.replace(/\/$/, "") + path;
-  const res = await fetch(url, {
-    method:  opts.method ?? "GET",
-    headers,
-    body:    opts.body === undefined ? undefined : JSON.stringify(opts.body),
-    signal:  opts.signal,
-  });
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const signal = timeoutMs > 0
+    ? mergeSignals([opts.signal, AbortSignal.timeout(timeoutMs)])
+    : opts.signal;
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      headers,
+      body:    opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      signal,
+    });
+  } catch (err) {
+    // AbortError on timeout → surface as a friendly ApiError so callers
+    // can branch on `error.code === 'timeout'`.
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new ApiError(0, "Request timed out", { code: "timeout" });
+    }
+    throw err;
+  }
+
+  if (res.status === 401 && retryOn401 && !opts.unauthed) {
+    // Stale access token mid-flight. Refresh + retry once.
+    const { data, error } = await supabase.auth.refreshSession();
+    if (error || !data.session) {
+      // Refresh failed — surface 401 so the app bounces to sign-in.
+      return res;
+    }
+    return doFetch(path, opts, false);
+  }
+
+  return res;
+}
+
+/**
+ * Variant of api() that returns the raw response body instead of parsing
+ * as JSON. Used by endpoints that return CSV / PDF / text streams.
+ */
+export async function apiText(path: string, opts: FetchOptions = {}): Promise<{ rawText: string }> {
+  const res = await doFetch(path, opts, true);
+  if (!res.ok) {
+    throw new ApiError(res.status, `Export failed (${res.status})`);
+  }
+  return { rawText: await res.text() };
+}
+
+export async function api<T>(path: string, opts: FetchOptions = {}): Promise<T> {
+  const res = await doFetch(path, opts, true);
 
   if (!res.ok) {
     let parsed: { error?: string; code?: string; issues?: unknown } = {};

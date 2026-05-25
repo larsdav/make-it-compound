@@ -82,6 +82,8 @@ export default function DebtsScreen() {
               key={d.id}
               onPress={() => router.push({ pathname: "/(app)/debts/[id]", params: { id: d.id } })}
               testID={`debt-${d.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${d.name}, balance ${formatCurrency(d.balanceCents)}, APR ${(d.aprBp / 100).toFixed(2)} percent. Tap for details.`}
             >
               <Card style={styles.row}>
                 <View style={{ flex: 1 }}>

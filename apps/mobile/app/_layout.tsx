@@ -1,30 +1,35 @@
 /**
  * Root layout. Wraps the app in:
+ *   - GestureHandlerRootView (REQUIRED at the outermost layer for RN
+ *     Gesture Handler v2 — without it, gestures fail silently on Android)
  *   - SafeAreaProvider
- *   - QueryClientProvider (React Query)
+ *   - PersistQueryClientProvider (React Query with AsyncStorage cache)
  *   - AuthProvider (Supabase session)
  *   - RealtimeProvider (NotificationHub WebSocket)
  *   - ToastHost (global toast)
  *
  * Plus Sentry init + RouteGuard that bounces between (auth) and (app)
- * based on auth status.
+ * based on auth status. The default export is wrapped with Sentry's
+ * boundary so unhandled JS exceptions are captured with navigation
+ * breadcrumbs.
  */
 
 import { Stack, useRouter, useSegments } from "expo-router";
 import { useEffect } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { AuthProvider, useAuth } from "@/auth/AuthContext";
 import { AppLockProvider } from "@/auth/AppLockProvider";
 import { RealtimeProvider } from "@/realtime/RealtimeProvider";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { ToastHost } from "@/components/Toast";
-import { queryClient } from "@/api/queryClient";
-import { initSentry } from "@/observability/sentry";
+import { queryClient, persister } from "@/api/queryClient";
+import { initSentry, wrapWithSentry } from "@/observability/sentry";
 import { colors } from "@/theme/colors";
 
 initSentry();
@@ -56,27 +61,41 @@ function RouteGuard() {
   return null;
 }
 
-export default function RootLayout() {
+function RootLayout() {
   return (
-    <SafeAreaProvider>
-      <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <ErrorBoundary>
-            <AppLockProvider>
-              <RealtimeProvider>
-                <RouteGuard />
-                <Stack screenOptions={{ headerShown: false }} />
-                <OfflineBanner />
-                <ToastHost />
-                <StatusBar style="dark" />
-              </RealtimeProvider>
-            </AppLockProvider>
-          </ErrorBoundary>
-        </AuthProvider>
-      </QueryClientProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <PersistQueryClientProvider
+          client={queryClient}
+          persistOptions={{
+            persister,
+            // 24h max staleness — anything older is treated as fresh fetch.
+            maxAge: 24 * 60 * 60_000,
+          }}
+        >
+          <AuthProvider>
+            <ErrorBoundary>
+              <AppLockProvider>
+                <RealtimeProvider>
+                  <RouteGuard />
+                  <Stack screenOptions={{ headerShown: false }} />
+                  <OfflineBanner />
+                  <ToastHost />
+                  {/* "auto" follows the system color scheme — light mode gets dark text, dark mode gets light. */}
+                  <StatusBar style="auto" />
+                </RealtimeProvider>
+              </AppLockProvider>
+            </ErrorBoundary>
+          </AuthProvider>
+        </PersistQueryClientProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
+
+// Wrap with Sentry so unhandled errors are captured + navigation
+// breadcrumbs are auto-recorded (see src/observability/sentry.ts).
+export default wrapWithSentry(RootLayout);
 
 const styles = StyleSheet.create({
   loadingScreen: {

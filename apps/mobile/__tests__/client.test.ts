@@ -30,10 +30,17 @@ jest.mock("expo-secure-store", () => ({
   deleteItemAsync: jest.fn(),
 }));
 
-const getSessionMock = jest.fn();
+const mockGetSession = jest.fn();
+const mockRefreshSession = jest.fn();
+// Wrap each method in an arrow so the const lookup is deferred until the
+// API methods are actually called from a test (vs at module-load time,
+// when the consts are still in TDZ because jest.mock is hoisted above).
 jest.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
-    auth: { getSession: getSessionMock },
+    auth: {
+      getSession:     (...args: unknown[]) => mockGetSession(...args),
+      refreshSession: (...args: unknown[]) => mockRefreshSession(...args),
+    },
   }),
 }));
 
@@ -43,7 +50,7 @@ let fetchMock: jest.Mock;
 beforeEach(() => {
   fetchMock = jest.fn();
   global.fetch = fetchMock as unknown as typeof fetch;
-  getSessionMock.mockResolvedValue({ data: { session: { access_token: "user-jwt" } } });
+  mockGetSession.mockResolvedValue({ data: { session: { access_token: "user-jwt" } } });
 });
 
 afterAll(() => { global.fetch = ORIGINAL_FETCH; });
@@ -58,7 +65,7 @@ describe("api()", () => {
   });
 
   it("throws ApiError with status 401 when no session is available", async () => {
-    getSessionMock.mockResolvedValue({ data: { session: null } });
+    mockGetSession.mockResolvedValue({ data: { session: null } });
     await expect(api("/api/accounts")).rejects.toThrow(ApiError);
     await expect(api("/api/accounts")).rejects.toMatchObject({ status: 401, code: "no_session" });
     expect(fetchMock).not.toHaveBeenCalled();

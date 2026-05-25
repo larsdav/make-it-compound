@@ -23,42 +23,62 @@ interface ExpoExtra {
   supabaseUrl:     string;
   supabaseAnonKey: string;
   apiBaseUrl:      string;
+  sentryDsn?:      string;
+  maestroBearer?:  string;
 }
 const extra = (Constants.expoConfig?.extra ?? {}) as ExpoExtra;
 
 if (!extra.supabaseUrl || !extra.supabaseAnonKey) {
   // Surface the misconfiguration at module-eval time — better than a
-  // mysterious 401 later.
+  // mysterious 401 later. Build-time check in app.config.ts already throws
+  // if the env vars are missing; this is the runtime safety net.
   throw new Error(
-    "[mobile/supabase] supabaseUrl + supabaseAnonKey must be set in app.json `extra`",
+    "[mobile/supabase] supabaseUrl + supabaseAnonKey must be set in expo-constants extra",
   );
 }
 
 /**
- * Storage adapter: refresh tokens to SecureStore, everything else to
- * AsyncStorage. The Supabase SDK calls a single store for everything, so
- * we route by key prefix.
+ * Storage adapter: refresh tokens to SecureStore (Keychain on iOS,
+ * EncryptedSharedPreferences on Android), everything else to AsyncStorage.
+ * The Supabase SDK calls a single store for everything, so we route by
+ * key prefix.
+ *
+ * Key sanitization: SecureStore requires keys matching [A-Za-z0-9._-].
+ * We hash any key that contains unsafe chars instead of replacing them
+ * with `_`, because replacement risks collisions across two distinct
+ * Supabase keys that differ only in their non-alphanumeric characters.
+ * Hashing is overkill for today's Supabase key shape (`sb-<ref>-auth-token`)
+ * but makes the adapter robust to upstream key-format changes.
  */
 const REFRESH_KEY_SUFFIX = "auth-token";
+const SAFE_KEY_RE        = /^[A-Za-z0-9._-]+$/;
+
+async function secureKey(key: string): Promise<string> {
+  if (SAFE_KEY_RE.test(key)) return key;
+  // Async djb2 — deterministic, no crypto import needed.
+  let h = 5381;
+  for (let i = 0; i < key.length; i++) h = ((h * 33) ^ key.charCodeAt(i)) | 0;
+  return `_h${(h >>> 0).toString(36)}`;
+}
 
 const storage = {
   async getItem(key: string): Promise<string | null> {
     if (key.endsWith(REFRESH_KEY_SUFFIX)) {
-      try { return await SecureStore.getItemAsync(key.replace(/[^A-Za-z0-9._-]/g, "_")); }
+      try { return await SecureStore.getItemAsync(await secureKey(key)); }
       catch { return null; }
     }
     return AsyncStorage.getItem(key);
   },
   async setItem(key: string, value: string): Promise<void> {
     if (key.endsWith(REFRESH_KEY_SUFFIX)) {
-      await SecureStore.setItemAsync(key.replace(/[^A-Za-z0-9._-]/g, "_"), value);
+      await SecureStore.setItemAsync(await secureKey(key), value);
       return;
     }
     await AsyncStorage.setItem(key, value);
   },
   async removeItem(key: string): Promise<void> {
     if (key.endsWith(REFRESH_KEY_SUFFIX)) {
-      await SecureStore.deleteItemAsync(key.replace(/[^A-Za-z0-9._-]/g, "_"));
+      await SecureStore.deleteItemAsync(await secureKey(key));
       return;
     }
     await AsyncStorage.removeItem(key);
@@ -79,17 +99,18 @@ export const supabase = createClient(extra.supabaseUrl, extra.supabaseAnonKey, o
 export const apiBaseUrl = extra.apiBaseUrl;
 
 /**
- * Maestro screenshot mode: if `extra.maestroBearer` is set (CI plumbs
- * this via app.json injection), pre-seed the session so the auth gate
- * passes immediately. NEVER ship a production build with this set —
- * the screenshot demo user JWT must be scoped to a non-prod Supabase
- * project so a leaked artifact can't reach real data.
+ * Maestro screenshot mode. Belt-and-suspenders gating:
+ *
+ *   1. `app.config.ts` only forwards `maestroBearer` into `extra` when
+ *      `NODE_ENV !== "production"` — so a prod build never even carries the value.
+ *   2. Here we re-check `__DEV__` at runtime so any leaked prod build that
+ *      somehow has the value can't auto-sign-in.
+ *   3. The screenshot demo user JWT must be scoped to a non-prod Supabase
+ *      project so a leaked artifact can't reach real customer data.
  */
-if ((extra as { maestroBearer?: string }).maestroBearer) {
+if (__DEV__ && extra.maestroBearer) {
   void supabase.auth.setSession({
-    access_token:  (extra as { maestroBearer: string }).maestroBearer,
-    // We don't have a refresh token under the demo flow; the access
-    // token expiry is set wide for the demo user.
+    access_token:  extra.maestroBearer,
     refresh_token: "maestro-no-refresh",
   }).catch(() => { /* invalid token — RouteGuard will bounce to sign-in */ });
 }

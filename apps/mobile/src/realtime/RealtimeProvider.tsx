@@ -63,15 +63,42 @@ function invalidateForTables(qc: ReturnType<typeof useQueryClient>, tables: stri
   }
 }
 
+// Heartbeat tunables. Cell carriers + NATs silently drop idle TCP
+// connections; sending a ping every 25s keeps the socket alive AND
+// detects half-closed sockets via missing pong within the timeout.
+const HEARTBEAT_INTERVAL_MS = 25_000;
+const HEARTBEAT_TIMEOUT_MS  = 8_000;
+
 export function RealtimeProvider({ children }: { children: React.ReactNode }) {
   const { status } = useAuth();
   const qc = useQueryClient();
-  const wsRef    = useRef<WebSocket | null>(null);
-  const attemptRef = useRef(0);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wsRef        = useRef<WebSocket | null>(null);
+  const attemptRef   = useRef(0);
+  const timerRef     = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const heartbeatRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pongTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+
+    function clearHeartbeat() {
+      if (heartbeatRef.current) { clearInterval(heartbeatRef.current); heartbeatRef.current = null; }
+      if (pongTimerRef.current) { clearTimeout(pongTimerRef.current); pongTimerRef.current = null; }
+    }
+
+    function startHeartbeat(ws: WebSocket) {
+      clearHeartbeat();
+      heartbeatRef.current = setInterval(() => {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        try { ws.send(JSON.stringify({ type: "ping", ts: Date.now() })); } catch { /* noop */ }
+        // If we don't hear back within timeout, treat as zombie and force-close.
+        // The onclose handler will schedule a reconnect.
+        if (pongTimerRef.current) clearTimeout(pongTimerRef.current);
+        pongTimerRef.current = setTimeout(() => {
+          try { ws.close(4000, "heartbeat-timeout"); } catch { /* noop */ }
+        }, HEARTBEAT_TIMEOUT_MS);
+      }, HEARTBEAT_INTERVAL_MS);
+    }
 
     async function connect() {
       if (cancelled) return;
@@ -81,16 +108,26 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
         const ws = new WebSocket(`${wsUrl}?token=${encodeURIComponent(token)}`);
         wsRef.current = ws;
 
-        ws.onopen = () => { attemptRef.current = 0; };
+        ws.onopen = () => {
+          attemptRef.current = 0;
+          startHeartbeat(ws);
+        };
         ws.onmessage = (ev) => {
           try {
-            const data = JSON.parse(ev.data as string) as InvalidatePayload;
+            const raw = ev.data as string;
+            // Server pong → clear the pong-timeout.
+            if (raw === "pong" || (raw.startsWith("{") && JSON.parse(raw)?.type === "pong")) {
+              if (pongTimerRef.current) { clearTimeout(pongTimerRef.current); pongTimerRef.current = null; }
+              return;
+            }
+            const data = JSON.parse(raw) as InvalidatePayload;
             if (data?.type === "mic:invalidate" && Array.isArray(data.tables)) {
               invalidateForTables(qc, data.tables);
             }
           } catch { /* malformed — ignore */ }
         };
         ws.onclose = () => {
+          clearHeartbeat();
           wsRef.current = null;
           if (cancelled) return;
           // Exponential backoff, capped.
@@ -107,6 +144,7 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
 
     function disconnect() {
       cancelled = true;
+      clearHeartbeat();
       if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
       if (wsRef.current) {
         try { wsRef.current.close(); } catch { /* no-op */ }

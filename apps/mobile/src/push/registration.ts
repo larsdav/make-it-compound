@@ -28,13 +28,21 @@ import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
 import { registerDevice } from "@/api/endpoints";
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge:  true,
-  }),
-});
+/**
+ * Set the foreground-presentation behaviour. Called once from the (app)
+ * layout BEFORE we ever try to register for push tokens; not at module
+ * load (which would otherwise force every consumer — including jest test
+ * environments — to install the native module).
+ */
+export function configureNotificationPresentation(): void {
+  Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowAlert: true,
+      shouldPlaySound: true,
+      shouldSetBadge:  true,
+    }),
+  });
+}
 
 export async function registerForPushNotifications(opts: {
   appVersion: string;

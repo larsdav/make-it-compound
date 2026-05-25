@@ -68,6 +68,7 @@ export interface Transaction {
   accountId:    string;
   notes:        string | null;
   pending:      boolean;
+  logoUrl:      string | null;
   createdAt:    string;
 }
 export interface TransactionsResponse {

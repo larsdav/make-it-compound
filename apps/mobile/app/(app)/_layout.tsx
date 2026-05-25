@@ -21,7 +21,7 @@ import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
 import { boot, checkVersion } from "@/api/endpoints";
 import { compareVersion } from "@/util/compareVersion";
-import { registerForPushNotifications } from "@/push/registration";
+import { registerForPushNotifications, configureNotificationPresentation } from "@/push/registration";
 import { useNotificationTapHandler } from "@/push/tapHandler";
 import { captureException } from "@/observability/sentry";
 
@@ -58,6 +58,7 @@ export default function AppLayout() {
           return;
         }
 
+        configureNotificationPresentation();
         await registerForPushNotifications({ appVersion });
       } catch (err) {
         captureException(err, { area: "boot" });

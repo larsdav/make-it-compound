@@ -6,6 +6,10 @@
  *   3. Android: creates the default notification channel.
  *   4. Happy path: POSTs the token to /api/devices/register with platform.
  *   5. Network failure is swallowed (idempotent on next launch).
+ *
+ * Variable-naming: every shared spy/mutable state used inside a
+ * jest.mock factory carries a `mock` prefix to escape jest's
+ * out-of-scope guard during factory hoisting.
  */
 
 jest.mock("expo-constants", () => ({
@@ -25,90 +29,89 @@ jest.mock("@supabase/supabase-js", () => ({
   createClient: () => ({ auth: { getSession: jest.fn().mockResolvedValue({ data: { session: { access_token: "t" } } }) } }),
 }));
 
-let isDevice                  = true;
-const getPermissionsAsync     = jest.fn();
-const requestPermissionsAsync = jest.fn();
-const getDevicePushTokenAsync = jest.fn();
-const setNotificationChannelAsync = jest.fn();
-const setNotificationHandler  = jest.fn();
+let mockIsDevice = true;
+const mockGetPermissionsAsync         = jest.fn();
+const mockRequestPermissionsAsync     = jest.fn();
+const mockGetDevicePushTokenAsync     = jest.fn();
+const mockSetNotificationChannelAsync = jest.fn();
+const mockSetNotificationHandler      = jest.fn();
 
-jest.mock("expo-device", () => ({ get isDevice() { return isDevice; } }));
+jest.mock("expo-device", () => ({ get isDevice() { return mockIsDevice; } }));
 jest.mock("expo-notifications", () => ({
-  setNotificationHandler:   (...args: unknown[]) => setNotificationHandler(...args),
-  getPermissionsAsync,
-  requestPermissionsAsync,
-  getDevicePushTokenAsync,
-  setNotificationChannelAsync,
+  setNotificationHandler:      (...args: unknown[]) => mockSetNotificationHandler(...args),
+  getPermissionsAsync:         (...args: unknown[]) => mockGetPermissionsAsync(...args),
+  requestPermissionsAsync:     (...args: unknown[]) => mockRequestPermissionsAsync(...args),
+  getDevicePushTokenAsync:     (...args: unknown[]) => mockGetDevicePushTokenAsync(...args),
+  setNotificationChannelAsync: (...args: unknown[]) => mockSetNotificationChannelAsync(...args),
   AndroidImportance: { DEFAULT: 3 },
 }));
 
-let platform: "ios" | "android" = "ios";
+let mockPlatform: "ios" | "android" = "ios";
 jest.mock("react-native", () => ({
-  Platform: { get OS() { return platform; } },
+  Platform: { get OS() { return mockPlatform; } },
 }));
 
-// Mock the endpoints layer so we can observe what was POSTed.
-const registerDeviceMock = jest.fn();
+const mockRegisterDevice = jest.fn();
 jest.mock("@/api/endpoints", () => ({
-  registerDevice: (...args: unknown[]) => registerDeviceMock(...args),
+  registerDevice: (...args: unknown[]) => mockRegisterDevice(...args),
 }));
 
 import { registerForPushNotifications } from "@/push/registration";
 
 beforeEach(() => {
   jest.clearAllMocks();
-  isDevice = true;
-  platform = "ios";
-  getPermissionsAsync.mockResolvedValue({ status: "granted" });
-  requestPermissionsAsync.mockResolvedValue({ status: "granted" });
-  getDevicePushTokenAsync.mockResolvedValue({ data: "fcm-token-abc" });
-  registerDeviceMock.mockResolvedValue({ ok: true });
+  mockIsDevice = true;
+  mockPlatform = "ios";
+  mockGetPermissionsAsync.mockResolvedValue({ status: "granted" });
+  mockRequestPermissionsAsync.mockResolvedValue({ status: "granted" });
+  mockGetDevicePushTokenAsync.mockResolvedValue({ data: "fcm-token-abc" });
+  mockRegisterDevice.mockResolvedValue({ ok: true });
 });
 
 describe("registerForPushNotifications", () => {
   it("returns null on simulators (Device.isDevice === false)", async () => {
-    isDevice = false;
+    mockIsDevice = false;
     const out = await registerForPushNotifications({ appVersion: "1.0.0" });
     expect(out).toBeNull();
-    expect(getPermissionsAsync).not.toHaveBeenCalled();
-    expect(registerDeviceMock).not.toHaveBeenCalled();
+    expect(mockGetPermissionsAsync).not.toHaveBeenCalled();
+    expect(mockRegisterDevice).not.toHaveBeenCalled();
   });
 
   it("requests permission when current status is undetermined", async () => {
-    getPermissionsAsync.mockResolvedValue({ status: "undetermined" });
+    mockGetPermissionsAsync.mockResolvedValue({ status: "undetermined" });
     await registerForPushNotifications({ appVersion: "1.0.0" });
-    expect(requestPermissionsAsync).toHaveBeenCalled();
+    expect(mockRequestPermissionsAsync).toHaveBeenCalled();
   });
 
   it("bails with null when permission is denied", async () => {
-    getPermissionsAsync.mockResolvedValue({ status: "denied" });
-    requestPermissionsAsync.mockResolvedValue({ status: "denied" });
+    mockGetPermissionsAsync.mockResolvedValue({ status: "denied" });
+    mockRequestPermissionsAsync.mockResolvedValue({ status: "denied" });
     const out = await registerForPushNotifications({ appVersion: "1.0.0" });
     expect(out).toBeNull();
-    expect(getDevicePushTokenAsync).not.toHaveBeenCalled();
-    expect(registerDeviceMock).not.toHaveBeenCalled();
+    expect(mockGetDevicePushTokenAsync).not.toHaveBeenCalled();
+    expect(mockRegisterDevice).not.toHaveBeenCalled();
   });
 
   it("creates the Android default notification channel", async () => {
-    platform = "android";
+    mockPlatform = "android";
     await registerForPushNotifications({ appVersion: "1.0.0" });
-    expect(setNotificationChannelAsync).toHaveBeenCalledWith(
+    expect(mockSetNotificationChannelAsync).toHaveBeenCalledWith(
       "default",
       expect.objectContaining({ name: "Default", importance: 3, lightColor: "#085041" }),
     );
   });
 
   it("does NOT touch notification channels on iOS", async () => {
-    platform = "ios";
+    mockPlatform = "ios";
     await registerForPushNotifications({ appVersion: "1.0.0" });
-    expect(setNotificationChannelAsync).not.toHaveBeenCalled();
+    expect(mockSetNotificationChannelAsync).not.toHaveBeenCalled();
   });
 
   it("POSTs the FCM token to /api/devices/register with platform + version", async () => {
-    platform = "android";
+    mockPlatform = "android";
     const out = await registerForPushNotifications({ appVersion: "1.2.3" });
     expect(out).toEqual({ token: "fcm-token-abc", platform: "android" });
-    expect(registerDeviceMock).toHaveBeenCalledWith({
+    expect(mockRegisterDevice).toHaveBeenCalledWith({
       platform:   "android",
       token:      "fcm-token-abc",
       appVersion: "1.2.3",
@@ -116,15 +119,15 @@ describe("registerForPushNotifications", () => {
   });
 
   it("returns the token even when the server registration fails (idempotent retry)", async () => {
-    registerDeviceMock.mockRejectedValue(new Error("network down"));
+    mockRegisterDevice.mockRejectedValue(new Error("network down"));
     const out = await registerForPushNotifications({ appVersion: "1.0.0" });
     expect(out).toEqual({ token: "fcm-token-abc", platform: "ios" });
   });
 
   it("returns null when getDevicePushTokenAsync throws (no token = no registration)", async () => {
-    getDevicePushTokenAsync.mockRejectedValue(new Error("no permission registered with APNs"));
+    mockGetDevicePushTokenAsync.mockRejectedValue(new Error("no permission registered with APNs"));
     const out = await registerForPushNotifications({ appVersion: "1.0.0" });
     expect(out).toBeNull();
-    expect(registerDeviceMock).not.toHaveBeenCalled();
+    expect(mockRegisterDevice).not.toHaveBeenCalled();
   });
 });
