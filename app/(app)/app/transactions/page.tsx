@@ -20,9 +20,9 @@ const PAGE_SIZE = 50;
 export default async function TransactionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string; account?: string; q?: string; all?: string; cursor?: string; from?: string; to?: string }>;
+  searchParams: Promise<{ month?: string; account?: string; q?: string; all?: string; cursor?: string; from?: string; to?: string; category?: string }>;
 }) {
-  const { month, account, q, all, cursor, from, to } = await searchParams;
+  const { month, account, q, all, cursor, from, to, category } = await searchParams;
   const user = await getRequestUser();
   if (!user) redirect("/auth/sign-in");
   const userId = user.id;
@@ -86,6 +86,14 @@ export default async function TransactionsPage({
   if (dateFrom) { filters.push("date >= ?"); params.push(dateFrom); }
   if (dateTo)   { filters.push("date <= ?"); params.push(dateTo); }
   if (account)  { filters.push("account_id = ?"); params.push(account); }
+  // category=uncategorized → rows with no category. Any other non-empty
+  // value is treated as a category id.
+  if (category === "uncategorized") {
+    filters.push("category_id IS NULL");
+  } else if (category) {
+    filters.push("category_id = ?");
+    params.push(category);
+  }
   if (cursorDate && cursorId) {
     // Composite cursor: paginate on (date, id) < (cursorDate, cursorId)
     // matching the ORDER BY date DESC, id DESC below. id breaks ties for
@@ -264,8 +272,10 @@ export default async function TransactionsPage({
       <TransactionFilters
         months={months}
         accounts={decryptedAccounts}
+        categories={allCategories.map((c) => ({ id: c.id, name: c.name, icon: c.icon }))}
         activeMonth={activeMonth}
         activeAccount={account ?? ""}
+        activeCategory={category ?? ""}
         activeSearch={q ?? ""}
         totalIncome={totalIncome}
         totalSpend={totalSpend}

@@ -9,11 +9,19 @@ interface Account {
   mask: string | null;
 }
 
+interface Category {
+  id:   string;
+  name: string;
+  icon: string;
+}
+
 interface Props {
   months: { value: string; label: string }[];
   accounts: Account[];
+  categories: Category[];
   activeMonth: string;
   activeAccount: string;
+  activeCategory: string;
   activeSearch: string;
   totalIncome: number;
   totalSpend: number;
@@ -27,7 +35,7 @@ function fmt(cents: number) {
 }
 
 export default function TransactionFilters({
-  months, accounts, activeMonth, activeAccount, activeSearch, totalIncome, totalSpend, crossMonth, activeFrom, activeTo,
+  months, accounts, categories, activeMonth, activeAccount, activeCategory, activeSearch, totalIncome, totalSpend, crossMonth, activeFrom, activeTo,
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -43,16 +51,17 @@ export default function TransactionFilters({
   }, []);
 
   function buildUrl(overrides: {
-    month?: string; account?: string; q?: string; all?: string;
+    month?: string; account?: string; category?: string; q?: string; all?: string;
     from?: string; to?: string;
   }) {
     const params = new URLSearchParams();
-    const isAll    = overrides.all     ?? (crossMonth ? "1" : "");
-    const month    = overrides.month   ?? activeMonth;
-    const account  = overrides.account ?? activeAccount;
-    const q        = "q"    in overrides ? overrides.q    : search;
-    const from     = "from" in overrides ? overrides.from : dateFrom;
-    const to       = "to"   in overrides ? overrides.to   : dateTo;
+    const isAll    = overrides.all      ?? (crossMonth ? "1" : "");
+    const month    = overrides.month    ?? activeMonth;
+    const account  = overrides.account  ?? activeAccount;
+    const cat      = "category" in overrides ? overrides.category : activeCategory;
+    const q        = "q"        in overrides ? overrides.q        : search;
+    const from     = "from"     in overrides ? overrides.from     : dateFrom;
+    const to       = "to"       in overrides ? overrides.to       : dateTo;
 
     if (from && to) {
       params.set("from", from);
@@ -63,11 +72,12 @@ export default function TransactionFilters({
       params.set("month", month);
     }
     if (account) params.set("account", account);
-    if (q) params.set("q", q);
+    if (cat)     params.set("category", cat);
+    if (q)       params.set("q", q);
     return `/app/transactions?${params.toString()}`;
   }
 
-  function navigate(overrides: { month?: string; account?: string; q?: string; all?: string; from?: string; to?: string }) {
+  function navigate(overrides: { month?: string; account?: string; category?: string; q?: string; all?: string; from?: string; to?: string }) {
     startTransition(() => router.push(buildUrl(overrides)));
   }
 
@@ -211,11 +221,29 @@ export default function TransactionFilters({
           <select
             value={activeAccount}
             onChange={(e) => navigate({ account: e.target.value })}
+            aria-label="Filter by account"
             className="text-sm border border-stone-200 dark:border-gray-600 rounded-lg px-3 py-1.5 bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
           >
             <option value="">All accounts</option>
             {accounts.map(a => (
               <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ····${a.mask}` : ""}</option>
+            ))}
+          </select>
+        )}
+
+        {/* Category picker — populated from the user's categories +
+            a sentinel "Uncategorized" for rows where category_id IS NULL. */}
+        {categories.length > 0 && (
+          <select
+            value={activeCategory}
+            onChange={(e) => navigate({ category: e.target.value })}
+            aria-label="Filter by category"
+            className="text-sm border border-stone-200 dark:border-gray-600 rounded-lg px-3 py-1.5 bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+          >
+            <option value="">All categories</option>
+            <option value="uncategorized">Uncategorized</option>
+            {categories.map(c => (
+              <option key={c.id} value={c.id}>{c.icon ? `${c.icon} ` : ""}{c.name}</option>
             ))}
           </select>
         )}

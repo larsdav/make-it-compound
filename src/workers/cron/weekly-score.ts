@@ -59,7 +59,12 @@ async function generateNarrative(
   }
 }
 
-async function scoreOneUser(
+/**
+ * Score a single user for a given Monday. Exported so `/api/health-score/compute`
+ * can let the user kick off their own score on demand when the weekly cron
+ * hasn't fired (or skipped them, e.g. they signed up after Monday 09:00 UTC).
+ */
+export async function scoreOneUser(
   userId:    string,
   scoreDate: string,
   env:       WeeklyScoreEnv,

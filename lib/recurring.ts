@@ -17,6 +17,7 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { getRecurringOverridesForUser } from "@/lib/recurring-overrides";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
+import { isKnownVariableSpend, hasUnstableAmounts } from "@/lib/merchants/variable-spend";
 
 const TTL_SECONDS = 25 * 60 * 60;
 
@@ -192,7 +193,7 @@ export async function computeRecurring(
   // `display` preserves the prettiest raw name seen — txns are
   // ORDER BY date DESC so the first one we encounter is the most
   // recent label the user has seen on their bank feed.
-  interface Agg { display: string; months: Set<string>; totalCents: number; count: number; icon: string; color: string }
+  interface Agg { display: string; months: Set<string>; totalCents: number; count: number; icon: string; color: string; amounts: number[] }
   const merchantAgg: Record<string, Agg> = {};
   for (const t of txns ?? []) {
     const raw = t.merchant_name || t.name;
@@ -202,9 +203,10 @@ export async function computeRecurring(
     const inPrior = priorMonths.some((m) => t.date >= m.start && t.date <= m.end);
     if (!inPrior) continue;
     const monthKey = t.date.slice(0, 7);
-    if (!merchantAgg[key]) merchantAgg[key] = { display: raw, months: new Set(), totalCents: 0, count: 0, icon: "", color: "" };
+    if (!merchantAgg[key]) merchantAgg[key] = { display: raw, months: new Set(), totalCents: 0, count: 0, icon: "", color: "", amounts: [] };
     const a = merchantAgg[key]!;
     a.months.add(monthKey);
+    a.amounts.push(t.amount_cents);
     a.totalCents += t.amount_cents;
     a.count++;
     const meta = t.category_id ? catMeta.get(t.category_id) : undefined;
@@ -228,9 +230,19 @@ export async function computeRecurring(
   // pre-normalized by getRecurringOverridesForUser.
   const overrides = await getRecurringOverridesForUser(userId, env);
 
+  // Variable-spend gate — see lib/merchants/variable-spend.ts. Skips
+  // known retailers and merchants with wildly varying amounts (max/min >4).
+  // Force-included merchants bypass the gate so a user who explicitly
+  // marks "Amazon Prime" as a subscription still sees it.
+  function isVariableSpend(key: string, data: Agg): boolean {
+    if (overrides.forceIncludeSet.has(key)) return false;
+    return isKnownVariableSpend(key) || hasUnstableAmounts(data.amounts);
+  }
+
   const auto = Object.entries(merchantAgg)
     .filter(([key, data]) => data.months.size >= 2 && !seenThisMonth.has(key))
-    .filter(([key]) => !overrides.excludeSet.has(key));
+    .filter(([key]) => !overrides.excludeSet.has(key))
+    .filter(([key, data]) => !isVariableSpend(key, data));
 
   // Force-include any merchant marked by the user, as long as we have at
   // least one transaction for them in the lookback window AND it hasn't
@@ -343,10 +355,13 @@ export async function computeAllRecurring(
   // Group by normalized merchant key; preserve a display string from
   // the most recent (first-encountered, since ORDER BY date DESC) raw
   // name so the bill calendar shows "Amazon" not "AMZN MKTP US".
+  // amounts[] is kept so the variable-spend gate (hasUnstableAmounts)
+  // can compare max/min spread per merchant.
   interface BillAgg {
     display:    string;
     months:     Set<string>;
     days:       number[];
+    amounts:    number[];
     totalCents: number;
     count:      number;
     icon:       string;
@@ -365,10 +380,11 @@ export async function computeAllRecurring(
     const mk = t.date.slice(0, 7);
     const day = parseInt(t.date.slice(8, 10), 10);
 
-    if (!agg[key]) agg[key] = { display: raw, months: new Set(), days: [], totalCents: 0, count: 0, icon: "", color: "", category: "Other" };
+    if (!agg[key]) agg[key] = { display: raw, months: new Set(), days: [], amounts: [], totalCents: 0, count: 0, icon: "", color: "", category: "Other" };
     const a = agg[key]!;
     a.months.add(mk);
     a.days.push(day);
+    a.amounts.push(t.amount_cents);
     a.totalCents += t.amount_cents;
     a.count++;
     const meta = t.category_id ? catMeta.get(t.category_id) : undefined;
@@ -399,10 +415,21 @@ export async function computeAllRecurring(
     return 1;                                     // semi-annual / annual
   }
 
+  // Variable-spend gate: skip retailers (Amazon, Walmart, Target, etc) and
+  // any merchant whose per-charge amounts span >4x. These are shopping
+  // patterns, not subscriptions — counting them inflates the forecast and
+  // pollutes the bill calendar. The user can still mark them as
+  // subscriptions explicitly via /app/subscriptions (force_include).
+  function isVariableSpend(key: string, data: BillAgg): boolean {
+    if (overrides.forceIncludeSet.has(key)) return false; // user opted in
+    return isKnownVariableSpend(key) || hasUnstableAmounts(data.amounts);
+  }
+
   const passedHeuristic = Object.entries(agg)
     .filter(([key, data]) =>
       data.months.size >= thresholdFor(key)
-      && !overrides.excludeSet.has(key));
+      && !overrides.excludeSet.has(key)
+      && !isVariableSpend(key, data));
 
   const forced = Object.entries(agg)
     .filter(([key, data]) => overrides.forceIncludeSet.has(key) && data.count > 0)

@@ -54,6 +54,13 @@ export function buildCsp(nonce: string): string {
       "https://*.stripe.com",
       "https://www.google-analytics.com",
       "https://assets.calendly.com",
+      // Merchant logos — written to transactions.merchant_logo_url during
+      // Plaid sync. Plaid's own CDN is preferred; Clearbit is the fallback
+      // when Plaid doesn't return a logo. Without these, MerchantAvatar
+      // falls back to category emojis silently and CSP-violation noise
+      // floods the console on /app/transactions.
+      "https://plaid-merchant-logos.plaid.com",
+      "https://logo.clearbit.com",
     ],
     "font-src": ["'self'", "data:", "https://fonts.gstatic.com"],
     "connect-src": [
