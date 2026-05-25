@@ -11,7 +11,7 @@ import { getEnvAsync } from "@/lib/cf-context";
  */
 
 // Allow-listed prefixes. Everything else returns 404.
-const ALLOWED_PREFIXES = ["avatars/"];
+const ALLOWED_PREFIXES = ["avatars/", "coach-avatars/"];
 
 export async function GET(
   request: NextRequest,

@@ -71,7 +71,71 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     cleanupNotifications(env),
     checkCostThresholds(env),
     notifyUpcomingBills(env),
+    notifyCoachesWithoutSubscription(env),
   ]);
+}
+
+// ── Coach activation reminder ───────────────────────────────────────────────
+//
+// Coaches sign up self-serve at /coaches/apply and are auto-approved. If they
+// never pick a plan at /coach/onboarding their dashboard stays gated. Once
+// they've been approved 7+ days with no active coach_subscriptions row, send
+// a single email reminding them to pick a plan. Dedup via KV — one reminder
+// per coach, ever, no follow-ups.
+
+async function notifyCoachesWithoutSubscription(env: DailyCronEnv): Promise<void> {
+  try {
+    const cutoff = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    const { results } = await env.DB_CORE
+      .prepare(
+        `SELECT cp.id AS coach_id, cp.display_name, cp.approved_at, p.full_name
+           FROM coach_profiles cp
+           LEFT JOIN profiles p ON p.id = cp.id
+          WHERE cp.application_status = 'approved'
+            AND cp.approved_at IS NOT NULL
+            AND cp.approved_at <= ?
+            AND NOT EXISTS (
+              SELECT 1 FROM coach_subscriptions cs
+               WHERE cs.user_id = cp.id
+                 AND cs.status IN ('active','trialing','past_due')
+            )
+          LIMIT 200`,
+      )
+      .bind(cutoff)
+      .all<{ coach_id: string; display_name: string; approved_at: string; full_name: string | null }>();
+
+    if (!results?.length) return;
+
+    // Admin client for email lookups — auth.users isn't in D1.
+    const { createAdminClient } = await import("@/lib/auth/admin");
+    const { sendCoachActivationReminderEmail } = await import("@/lib/email");
+    const admin = createAdminClient();
+
+    for (const row of results) {
+      const dedupKey = `coach:activation_reminder:${row.coach_id}`;
+      const already  = await env.KV_CACHE.get(dedupKey);
+      if (already) continue;
+
+      const userRes = await admin.auth.admin.getUserById(row.coach_id).catch(() => null);
+      const email   = userRes?.data?.user?.email;
+      if (!email) continue;
+
+      const daysApproved = Math.floor((Date.now() - new Date(row.approved_at).getTime()) / 86_400_000);
+      try {
+        await sendCoachActivationReminderEmail({
+          email,
+          coachName:    row.full_name ?? row.display_name,
+          daysApproved,
+        });
+        // 1-year TTL keeps the dedup record around long enough to never re-send.
+        await env.KV_CACHE.put(dedupKey, new Date().toISOString(), { expirationTtl: 365 * 86_400 });
+      } catch (err) {
+        console.error("[cron.coach-activation] send failed for", row.coach_id, err instanceof Error ? err.message : err);
+      }
+    }
+  } catch (err) {
+    console.error("[cron.coach-activation] task failed:", err instanceof Error ? err.message : err);
+  }
 }
 
 // ── Upcoming bill reminders ─────────────────────────────────────────────────

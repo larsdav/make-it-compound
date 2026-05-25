@@ -73,8 +73,8 @@ export default async function FindACoachPage() {
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Coaches</p>
         <h1 className="text-2xl font-bold text-brand-black dark:text-white">Find a coach</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-lg">
-          A coach can see your budget, help you set goals, and meet with you monthly.
-          Your first session is free.
+          A coach can see your budget, help you set goals, and meet with you regularly.
+          Each coach sets their own pricing and availability.
         </p>
       </div>
 

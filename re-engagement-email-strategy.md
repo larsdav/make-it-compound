@@ -1,5 +1,14 @@
 # Make It Compound — Re-engagement Sequence
-### Trigger: 30 days after Email 7 with no discovery call booked
+
+> **2026-05-25 pivot note.** This sequence was written for a consumer-coaching practice that no longer exists. The brand is now a coach-first SaaS — Compound, the budgeting app for financial coaches and the clients they serve. Until the body copy is rewritten, the structure (30-day trigger → check-in → story → "where are you?" segmenting) is reusable but the CTAs and voice should change:
+>
+> - **Trigger:** keep the 30-day check-in, but the trigger event is "downloaded the kit and did NOT start a Compound trial" rather than "no discovery call booked."
+> - **CTAs:** every `[Book a Free Discovery Call]` / `/book` link should become `[Start your free Compound trial]` → `/signup`. The end-state we want is the user inside the app, not on David's calendar.
+> - **Voice:** the original copy speaks as a personal coach ("I'd love to talk", "the families I work with"). Reframe to brand voice — "Compound exists because this is hard" / "here's the tool" / "or pair it with a coach already on Compound."
+> - **For Email 3's segmenting question:** keep the multi-choice format, but the "ready" answer should route to `/signup` (trial) or `/app/find-a-coach` (matched coach inside the app), not a calendar booking.
+> - **Parallel sequence to build:** a coach-acquisition re-engagement — for coaches who applied at `/coaches/apply` but never picked a plan at `/coach/onboarding`. Trigger: 7 days post-approval, no `coach_subscriptions` row.
+
+### Trigger: 30 days after Email 7 with no Compound trial started
 ### Platform: ConvertKit
 
 ---
@@ -8,14 +17,15 @@
 
 Create an automation with this condition:
 - Subscriber completed the kit nurture sequence AND
-- Does NOT have the tag "call-booked" AND
+- Does NOT have the tag "trial-started" AND
 - Wait 30 days after sequence ends
 - Then enroll in this re-engagement sequence
 
-Tag subscribers "call-booked" via a Calendly 
-integration or Zapier when they book a call — 
-this ensures people who booked don't receive 
-re-engagement emails.
+Tag subscribers "trial-started" via the Compound
+Stripe-trial webhook + Zapier (or via a hidden form
+field at `/signup`) when they begin a trial — this
+ensures people who already started the app don't
+receive re-engagement emails.
 
 ---
 
@@ -134,15 +144,16 @@ Make It Compound
 | Action | Tag to Apply |
 |---|---|
 | Downloads kit | kit-download |
-| Books a discovery call | call-booked |
-| Purchases a course | course-purchased |
+| Starts a Compound trial | trial-started |
+| Becomes a paying customer | paying |
+| Applies as a coach at /coaches/apply | coach-applied |
 | Replies to any email | engaged |
 
 **After this sequence ends:**
-- If still no tag "call-booked" — move to regular 
-  broadcast list only. Don't send another 
+- If still no tag "trial-started" — move to regular
+  broadcast list only. Don't send another
   re-engagement sequence — respect their inbox.
-- If they reply to Email 3 — tag as "engaged" 
+- If they reply to Email 3 — tag as "engaged"
   and respond personally
 
 **Sending cadence:**
@@ -151,7 +162,8 @@ Make It Compound
 - Email 3: 7 days after Email 2
 
 **Links to update before going live:**
-- All three emails: /book (Calendly) URL
+- All three emails: swap `/book` → `https://makeitcompound.com/signup`
+  (the primary CTA is now "start the trial," not "book a call")
 
 **Tone note:**
 These emails are warmer and softer than the 

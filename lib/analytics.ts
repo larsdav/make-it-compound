@@ -5,10 +5,11 @@ declare global {
 }
 
 const CTA_DESTINATIONS: Record<string, string> = {
-  "/book": "book_call",
+  "/coaches/apply": "coach_apply",
+  "/signup": "signup",
+  "/pricing": "pricing",
+  "/for-coaches": "for_coaches",
   "/free-budget-kit": "free_budget_kit",
-  "/work-with-me": "work_with_me",
-  "/courses": "courses",
   "/resources": "resources",
 };
 

@@ -354,13 +354,13 @@ export default function Terms() {
             {/* 13. Compound for Coaches — B2B platform */}
             <h2>13. Compound for Coaches</h2>
             <p>
-              Compound for Coaches is our paid B2B platform for approved financial
-              coaches. Acceptance into the platform is at our sole discretion and
-              requires submission of the application at <code>/coaches/apply</code>.
-              We may refuse, suspend, or revoke a coach&apos;s access at any time for
-              cause, including but not limited to: violating these Terms, misusing
-              client data, or providing financial advice outside the scope of
-              coaching as defined below.
+              Compound for Coaches is our paid B2B platform for self-serve
+              subscribed financial coaches, advisors, and planners. Account creation
+              is self-serve via <code>/coaches/apply</code>. We may suspend or
+              revoke a coach&apos;s access at any time for cause, including but
+              not limited to: violating these Terms, misusing client data, or
+              providing financial advice outside the scope of coaching as defined
+              below.
             </p>
 
             <h3>13.1 Approved coaches&apos; responsibilities</h3>
@@ -450,8 +450,8 @@ export default function Terms() {
             <Link href="/contact" className="hover:text-brand-green transition-colors">
               Contact
             </Link>
-            <Link href="/book" className="hover:text-brand-green transition-colors">
-              Book a Call
+            <Link href="/coaches/apply" className="hover:text-brand-green transition-colors">
+              Sign Up as a Coach
             </Link>
           </div>
         </div>

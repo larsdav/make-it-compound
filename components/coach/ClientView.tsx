@@ -3,7 +3,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 
 /**
  * Read-only client view shared by:
- *   • /coach/[customerId]            — used by coaches with an active connection
+ *   • /coach/clients/[id]            — used by coaches with an active connection
  *   • /admin/clients/[customerId]    — used by the platform admin (bypass)
  *
  * Same data, same layout. Caller has already done the access check + access

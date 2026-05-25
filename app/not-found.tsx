@@ -38,7 +38,7 @@ export default function NotFound() {
             {[
               { label: "Home", href: "/" },
               { label: "Blog", href: "/blog" },
-              { label: "Book a Call", href: "/book" },
+              { label: "Pricing", href: "/pricing" },
             ].map(({ label, href }) => (
               <Link
                 key={href}

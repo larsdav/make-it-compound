@@ -84,15 +84,15 @@ export default function LoanCalculatorsPage() {
             Turn the Numbers Into a Strategy
           </h2>
           <p className="text-white/75 text-lg leading-relaxed mb-8">
-            A calculator shows what something costs. Coaching shows you what to do about it.
-            Book a free intro call and we&apos;ll build your debt-payoff or savings plan together.
+            A calculator shows what something costs. Compound shows you what to do about it —
+            track every dollar, build a real budget, and watch your plan come together.
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link
-              href="/book"
+              href="/signup"
               className="inline-flex items-center justify-center bg-brand-gold text-brand-black font-bold px-8 py-4 rounded-2xl hover:bg-amber-400 transition-colors text-sm"
             >
-              Book a Free Intro Call
+              Try Compound Free
             </Link>
             <Link
               href="/resources"

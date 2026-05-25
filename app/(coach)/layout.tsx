@@ -76,6 +76,7 @@ export default async function CoachLayout({ children }: { children: React.ReactN
       <div className="min-h-screen flex bg-stone-50 dark:bg-gray-950">
         <PortalSidebar
           isAdmin={profile.role === "admin"}
+          isCoach={profile.role === "coach" || profile.role === "admin"}
           userEmail={user.email ?? ""}
         />
         <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 pt-14 lg:pt-0 outline-none relative">

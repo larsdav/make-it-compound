@@ -85,10 +85,10 @@ export default function HelpIndex() {
               Contact support
             </Link>
             <Link
-              href="/book"
+              href="/pricing"
               className="inline-flex items-center justify-center bg-white text-brand-green font-bold text-sm px-6 py-3 rounded-xl hover:bg-stone-50 transition-colors"
             >
-              Book a call
+              See pricing
             </Link>
           </div>
         </div>

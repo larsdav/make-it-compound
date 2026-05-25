@@ -280,8 +280,8 @@ export default async function ThankYou({
             Blog
           </Link>
           <span className="hidden sm:inline">·</span>
-          <Link href="/work-with-me" className="hover:text-brand-green transition-colors">
-            Work With Me
+          <Link href="/for-coaches" className="hover:text-brand-green transition-colors">
+            For Coaches
           </Link>
           <span className="hidden sm:inline">·</span>
           <Link href="/free-budget-kit" className="hover:text-brand-green transition-colors">

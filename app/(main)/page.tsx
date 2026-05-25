@@ -9,22 +9,21 @@ import JsonLd from "@/components/seo/JsonLd";
 import {
   PRICE_MONTHLY_USD,
   PRICE_ANNUAL_USD,
-  PRICE_ANNUAL_SAVINGS_PCT,
   TRIAL_DAYS,
 } from "./_home/pricing-constants";
 
 export const metadata: Metadata = {
   title: {
-    absolute: "Compound by Make It Compound | Budgeting app + financial coaching",
+    absolute: "Compound — the budgeting app built for financial coaches",
   },
   description:
-    "Compound is the budgeting app from Make It Compound. Track every dollar, build a real budget, and (optionally) connect with a financial coach. 14-day free trial.",
+    "Compound is the budgeting app built for financial coaches, advisors, and planners. Walk into every session already knowing where your client stands. Free trial for individuals too.",
   alternates: { canonical: "/" },
   openGraph: {
     type: "website",
-    title: "Compound — Budgeting + coaching for real families",
+    title: "Compound — the budgeting app for coaches",
     description:
-      "Track every dollar and (optionally) connect with a financial coach who can actually see your numbers. 14 days free, no credit card required.",
+      "Live, read-only view of every client's budget and transactions. Built for coaches, advisors, and financial planners.",
   },
 };
 
@@ -40,7 +39,7 @@ export default async function Home() {
       <FeatureSplitSection />
       <SecuritySection />
       <PricingSection />
-      <TestimonialsSection />
+      <IndividualsSection />
       <FaqSection />
       <FinalCtaSection />
 
@@ -51,8 +50,7 @@ export default async function Home() {
           name: "Make It Compound",
           url: "https://makeitcompound.com",
           description:
-            "Compound is a budgeting app with optional financial coaching, from Make It Compound.",
-          founder: { "@type": "Person", name: "David Larsen" },
+            "Compound is the budgeting app built for financial coaches and their clients.",
           sameAs: [
             "https://youtube.com/makeitcompound",
             "https://instagram.com/makeitcompound",
@@ -68,14 +66,14 @@ export default async function Home() {
           operatingSystem: "Web",
           url: "https://makeitcompound.com/app",
           description:
-            "Personal budgeting app with built-in optional financial coach connection.",
+            "Budgeting app built for financial coaches — live read-only client data, encrypted session notes, and client onboarding tools.",
           offers: {
             "@type": "Offer",
-            price: String(PRICE_MONTHLY_USD),
+            price: "49",
             priceCurrency: "USD",
             priceSpecification: {
               "@type": "UnitPriceSpecification",
-              price: String(PRICE_MONTHLY_USD),
+              price: "49",
               priceCurrency: "USD",
               billingDuration: "P1M",
             },
@@ -95,43 +93,37 @@ function HeroSection() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16 items-center">
           <div>
             <p className="text-brand-gold font-semibold text-sm uppercase tracking-widest mb-4">
-              Compound · by Make It Compound
+              Compound · for financial coaches
             </p>
             <h1 className="text-4xl lg:text-6xl font-bold leading-tight mb-6">
-              The budgeting app built for real families — with a real coach in your corner.
+              Your clients&apos; real numbers — live, in one dashboard.
             </h1>
             <p className="text-lg lg:text-xl text-white/80 leading-relaxed mb-10 max-w-xl">
-              Compound gives you the tools to track every dollar and the coaching to
-              know what to do with them — without the intimidating price tag of a
-              financial advisor.
+              Compound is the budgeting app built for financial coaches,
+              advisors, and planners. Walk into every session already knowing
+              exactly where your client stands.
             </p>
             <div className="flex flex-col sm:flex-row gap-3">
-              <Button href="/signup" variant="primary" size="lg">
-                Try Compound Free
+              <Button href="/coaches/apply" variant="primary" size="lg">
+                Sign Up as a Coach
               </Button>
-              <Button href="/book" variant="ghost" size="lg" className="!text-white !border-white/30 hover:!bg-white/10">
-                Book a Call
+              <Button href="#how-it-works" variant="ghost" size="lg" className="!text-white !border-white/30 hover:!bg-white/10">
+                See How It Works
               </Button>
             </div>
           </div>
 
-          {/* [PLACEHOLDER: app screenshot] — swap for a real Compound dashboard
-              screenshot before launch. Keep aspect ratio close to 16:10 so the
-              column doesn't shift. */}
+          {/* [PLACEHOLDER: coach dashboard screenshot] */}
           <div className="relative">
             <div className="relative rounded-3xl overflow-hidden aspect-[16/10] bg-gradient-to-br from-white/10 to-white/5 border border-white/15 shadow-2xl">
               <Image
                 src="/images/screenshot.png"
-                alt="Compound dashboard screenshot"
+                alt="Compound coach dashboard"
                 fill
                 priority
                 sizes="(max-width: 1024px) 100vw, 50vw"
                 className="object-cover opacity-70"
               />
-              <div className="absolute inset-0 flex items-end p-6">
-                <span className="bg-black/40 backdrop-blur-sm text-white/90 text-xs font-mono px-3 py-1.5 rounded-full">
-                </span>
-              </div>
             </div>
           </div>
         </div>
@@ -144,9 +136,9 @@ function HeroSection() {
 
 function SocialProofBar() {
   const items = [
-    `${TRIAL_DAYS}-day free trial`,
-    "No credit card required",
-    "Cancel anytime",
+    "Built for coaches by a coach",
+    "Read-only client access",
+    "Encrypted session notes",
   ];
   return (
     <section className="bg-white border-b border-stone-100">
@@ -170,15 +162,15 @@ function ProblemSection() {
   const cards = [
     {
       title: "The Spreadsheet Problem",
-      body:  "You've tried spreadsheets. They work for a week, then life happens and you're back to guessing where the money went.",
+      body:  "Clients send a spreadsheet once. It goes stale before the next session. You're coaching off month-old data.",
     },
     {
-      title: "The App Problem",
-      body:  "Other budgeting apps show you the numbers. But knowing you overspent on dining out doesn't tell you how to fix it.",
+      title: "The Self-Report Problem",
+      body:  "Clients tell you they're budgeting. You have no way to verify, no way to course-correct between sessions.",
     },
     {
-      title: "The Advisor Problem",
-      body:  "A real financial advisor costs $200–500 an hour. That's not built for families who are still figuring it out.",
+      title: "The Catch-Up Problem",
+      body:  "Every session starts with 10 minutes of \"what happened since last time?\" instead of doing the actual work.",
     },
   ];
   return (
@@ -186,7 +178,7 @@ function ProblemSection() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="max-w-3xl mb-14">
           <h2 className="text-3xl lg:text-4xl font-bold text-brand-black leading-tight">
-            Most budgeting apps tell you what you spent. They don&apos;t tell you what to do about it.
+            You can&apos;t coach what you can&apos;t see.
           </h2>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -198,8 +190,9 @@ function ProblemSection() {
           ))}
         </div>
         <p className="mt-10 text-lg text-slate-700 leading-relaxed max-w-3xl">
-          There&apos;s a better way. A tool that tracks everything and a coach who
-          helps you actually use it.
+          Compound gives you a live, read-only view of every client&apos;s
+          budget and transactions — so every conversation starts with facts,
+          not guesses.
         </p>
       </div>
     </section>
@@ -212,33 +205,18 @@ function HowItWorksSection() {
   const steps = [
     {
       number: "01",
-      title: "Connect your bank in minutes",
-      body:  "Securely link your accounts via Plaid. Your credentials are never stored — only your transactions. Everything syncs automatically so you always have a live picture of your money.",
-      icon: (
-        <svg className="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 10h16M5 6h14M3 14h18M5 18h14" />
-        </svg>
-      ),
+      title: "Sign up in two minutes",
+      body:  "Tell us about your practice and you’re in. Coaches, advisors, and planners welcome — no waitlist, no approval window.",
     },
     {
       number: "02",
-      title: "Build a budget that actually fits your life",
-      body:  "Set up spending categories that match how your family actually lives. Track progress in real time. No rigid methodology to learn — just your money, organized.",
-      icon: (
-        <svg className="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-        </svg>
-      ),
+      title: "Invite your clients",
+      body:  "Send a single email. Your client sets up their Compound account in minutes, connects their bank securely via Plaid, and you're in.",
     },
     {
       number: "03",
-      title: "Add a financial coach to your corner",
-      body:  "Connect your Make It Compound coach with one code. They get a read-only view of your budget and transactions so every coaching conversation starts with the full picture — not guesswork.",
-      icon: (
-        <svg className="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-        </svg>
-      ),
+      title: "See every client's live data",
+      body:  "Budgets, accounts, transactions, goals — all read-only, updated in real time. Add encrypted session notes only you can see.",
     },
   ];
 
@@ -247,17 +225,14 @@ function HowItWorksSection() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
           eyebrow="How Compound works"
-          title="Simple to start. Powerful over time."
+          title="Three steps to a smarter coaching practice."
           goldAccent
         />
         <div className="mt-14 grid grid-cols-1 md:grid-cols-3 gap-10">
-          {steps.map(({ number, title, body, icon }) => (
+          {steps.map(({ number, title, body }) => (
             <div key={number}>
               <div className="flex items-center gap-4 mb-5">
-                <div className="w-14 h-14 rounded-2xl bg-brand-green-light text-brand-green flex items-center justify-center shrink-0">
-                  {icon}
-                </div>
-                <span className="text-4xl lg:text-6xl font-bold text-stone-200 leading-none select-none">
+                <span className="text-4xl lg:text-6xl font-bold text-brand-green leading-none select-none">
                   {number}
                 </span>
               </div>
@@ -267,8 +242,8 @@ function HowItWorksSection() {
           ))}
         </div>
         <p className="mt-12 max-w-3xl text-base text-slate-500 leading-relaxed border-l-4 border-brand-gold pl-5">
-          The coaching connection is completely optional. Compound is fully featured
-          without it — but most people find having a coach changes everything.
+          Your subscription covers your own Compound app too — use the same
+          tool your clients use, on your own money.
         </p>
       </div>
     </section>
@@ -278,26 +253,25 @@ function HowItWorksSection() {
 // ── 5. Feature split ─────────────────────────────────────────────────────────
 
 function FeatureSplitSection() {
-  const appFeatures = [
+  const coachFeatures = [
+    "Live client dashboard — every client at a glance",
+    "Read-only access to budgets, accounts, transactions, and goals",
+    "Encrypted session notes — coach-private by design",
+    "Client invitation system — onboard in minutes",
+    "Client activity feed — see what they did since last session",
+    "Per-client cash-flow trends and budget-health scores",
+    "Full audit log — clients can see every access you make",
+    "Your own Compound app included — no separate consumer subscription",
+  ];
+  const clientFeatures = [
     "Automatic bank sync via Plaid — checking, savings, cards, loans",
     "AI-categorized transactions you can correct in one tap",
     "12-week cash-flow forecast with bill calendar",
     "Sinking funds, debt payoff, and shared family goals",
-    "Annual interest tracker — see what your debt actually costs",
     "Year-end tax category map for deductible spending",
-    "Read-only household share link (partner or teen view)",
     "Weekly Budget Health Score with AI-generated narrative",
     "Recurring subscription audit + anomaly alerts",
     "Bank-level encryption — keys never leave Cloudflare",
-  ];
-  const coachFeatures = [
-    "Connect your coach with a single code",
-    "Coach gets read-only access — they can never change anything",
-    "Every session starts with your real data, not estimates",
-    "See exactly what your coach can and cannot see",
-    "Encrypted session notes — coach-private by design",
-    "Remove access instantly, any time",
-    "Works with any Make It Compound certified coach",
   ];
 
   return (
@@ -305,34 +279,17 @@ function FeatureSplitSection() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
           eyebrow="The whole picture"
-          title="A budgeting app and a coach in your corner — equal parts of the deal."
+          title="One platform. Two sides of the table."
           goldAccent
         />
         <div className="mt-14 grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8 items-stretch">
-          <Card className="p-8 lg:p-10 flex flex-col">
-            <p className="text-xs font-bold text-brand-green uppercase tracking-widest mb-2">Compound · The app</p>
-            <h3 className="text-2xl font-bold text-brand-black mb-6">
-              Everything you need to take control
-            </h3>
-            <ul className="space-y-3 mt-2 flex-1">
-              {appFeatures.map((f) => (
-                <li key={f} className="flex items-start gap-3 text-slate-700">
-                  <span className="text-brand-green mt-0.5" aria-hidden="true">✓</span>
-                  {f}
-                </li>
-              ))}
-            </ul>
-          </Card>
-          {/* Plain div instead of <Card> — Card hardcodes bg-white in its
-              own className, which conflicts with bg-brand-green here.
-              Tailwind picks the winner by CSS source order, not className
-              string order, so the override is unreliable. */}
+          {/* Coach card first — primary audience */}
           <div className="p-8 lg:p-10 flex flex-col rounded-2xl shadow-sm bg-brand-green text-white">
             <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
-              Optional · Coaching connection
+              For coaches
             </p>
             <h3 className="text-2xl font-bold mb-6 text-white">
-              A coach who can actually see your numbers
+              Coach a full book without ever flying blind
             </h3>
             <ul className="space-y-3 mt-2 flex-1">
               {coachFeatures.map((f) => (
@@ -343,6 +300,20 @@ function FeatureSplitSection() {
               ))}
             </ul>
           </div>
+          <Card className="p-8 lg:p-10 flex flex-col">
+            <p className="text-xs font-bold text-brand-green uppercase tracking-widest mb-2">For their clients</p>
+            <h3 className="text-2xl font-bold text-brand-black mb-6">
+              A real budgeting app — not a watered-down portal
+            </h3>
+            <ul className="space-y-3 mt-2 flex-1">
+              {clientFeatures.map((f) => (
+                <li key={f} className="flex items-start gap-3 text-slate-700">
+                  <span className="text-brand-green mt-0.5" aria-hidden="true">✓</span>
+                  {f}
+                </li>
+              ))}
+            </ul>
+          </Card>
         </div>
       </div>
     </section>
@@ -355,11 +326,11 @@ function SecuritySection() {
   const points = [
     {
       title: "Bank-level encryption",
-      body:  "All sensitive data is encrypted before it ever touches our servers. Your Plaid credentials are never stored — ever.",
+      body:  "Plaid access tokens encrypted with AES-256-GCM before storage. Session notes encrypted at rest. Keys never leave Cloudflare.",
     },
     {
-      title: "You control your data",
-      body:  "See exactly what your coach can view. Remove access instantly. Delete your account and all your data any time.",
+      title: "Read-only by design",
+      body:  "Coaches see everything. Coaches change nothing. The client always owns their data and can revoke coach access in one click.",
     },
     {
       title: "Built on trusted infrastructure",
@@ -372,7 +343,7 @@ function SecuritySection() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
           eyebrow="Trust & security"
-          title="Your financial data is safe with us"
+          title="Your clients' data, treated like your own."
           goldAccent
         />
         <div className="mt-14 grid grid-cols-1 md:grid-cols-3 gap-8 lg:gap-10">
@@ -396,126 +367,82 @@ function SecuritySection() {
 // ── 7. Pricing ───────────────────────────────────────────────────────────────
 
 function PricingSection() {
-  const sharedFeatures = [
-    `${TRIAL_DAYS}-day free trial`,
-    "No credit card required to start",
-    "Automatic bank sync",
-    "Unlimited budget categories",
-    "Transaction history",
-    "Optional coach connection",
-    "Bank-level data encryption",
+  const tiers = [
+    { name: "Starter", price: 49,  cap: "up to 10 clients",  desc: "Solo practitioners getting started." },
+    { name: "Growth",  price: 99,  cap: "up to 30 clients",  desc: "A growing book of business.", featured: true },
+    { name: "Pro",     price: 199, cap: "unlimited clients", desc: "Full practice with a team or large roster." },
   ];
 
   return (
     <section id="pricing" className="py-20 lg:py-28 bg-brand-cream scroll-mt-20">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
-          eyebrow="Simple pricing for Compound"
-          title="Straightforward pricing. No surprises."
+          eyebrow="Pricing"
+          title="Coach plans built around your client load."
           goldAccent
         />
 
-        <div className="mt-14 max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6">
-          <Card className="p-8 flex flex-col">
-            <h3 className="text-xl font-bold text-brand-black mb-1">Monthly</h3>
-            <p className="text-sm text-slate-500 mb-6">Most flexible</p>
-            <p className="mb-2">
-              <span className="text-5xl font-bold text-brand-black">${PRICE_MONTHLY_USD}</span>
-              <span className="text-slate-500 text-sm ml-1">/ month</span>
-            </p>
-            {/* [PLACEHOLDER: finalize price] */}
-            <p className="text-xs text-slate-400 mb-7">Cancel anytime</p>
-            <Button href="/signup" variant="secondary" size="md" className="w-full">
-              Start Free Trial
-            </Button>
-          </Card>
-
-          <Card className="p-8 flex flex-col border-2 border-brand-green relative">
-            <span className="absolute -top-3 right-6 bg-brand-gold text-brand-black text-xs font-bold px-3 py-1 rounded-full">
-              Save {PRICE_ANNUAL_SAVINGS_PCT}%
-            </span>
-            <h3 className="text-xl font-bold text-brand-black mb-1">Annual</h3>
-            <p className="text-sm text-slate-500 mb-6">Best value</p>
-            <p className="mb-1">
-              <span className="text-5xl font-bold text-brand-black">${PRICE_ANNUAL_USD}</span>
-              <span className="text-slate-500 text-sm ml-1">/ year</span>
-            </p>
-            {/* [PLACEHOLDER: finalize price] */}
-            <p className="text-xs text-slate-400 mb-7">
-              Just ${(PRICE_ANNUAL_USD / 12).toFixed(2)}/mo, billed annually
-            </p>
-            <Button href="/signup" variant="primary" size="md" className="w-full">
-              Start Free Trial
-            </Button>
-          </Card>
+        <div className="mt-14 max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-6">
+          {tiers.map((tier) => (
+            <div
+              key={tier.name}
+              className={`p-8 flex flex-col rounded-2xl shadow-sm border-2 bg-white ${tier.featured ? "border-brand-green relative" : "border-stone-100"}`}
+            >
+              {tier.featured && (
+                <span className="absolute -top-3 right-6 bg-brand-gold text-brand-black text-xs font-bold px-3 py-1 rounded-full">
+                  Most popular
+                </span>
+              )}
+              <h3 className="text-xl font-bold text-brand-black mb-1">{tier.name}</h3>
+              <p className="text-sm text-slate-500 mb-6">{tier.cap}</p>
+              <p className="mb-2">
+                <span className="text-5xl font-bold text-brand-black">${tier.price}</span>
+                <span className="text-slate-500 text-sm ml-1">/ month</span>
+              </p>
+              <p className="text-xs text-slate-500 mb-6">{tier.desc}</p>
+              <Button href="/coaches/apply" variant={tier.featured ? "primary" : "secondary"} size="md" className="w-full mt-auto">
+                Sign Up as a Coach
+              </Button>
+            </div>
+          ))}
         </div>
 
-        <div className="mt-10 max-w-2xl mx-auto bg-white rounded-2xl shadow-sm p-8">
-          <p className="text-xs font-bold text-brand-black uppercase tracking-wider mb-4">Both plans include</p>
-          <ul className="space-y-2.5">
-            {sharedFeatures.map((f) => (
-              <li key={f} className="flex items-start gap-3 text-sm text-slate-700">
-                <span className="text-brand-green mt-0.5" aria-hidden="true">✓</span>
-                {f}
-              </li>
-            ))}
-          </ul>
-        </div>
-
-        <p className="mt-8 text-center text-sm text-slate-500 max-w-2xl mx-auto">
-          Already working with a Make It Compound coach? Your coach may have a special
-          access code for you. Ask them before signing up.
+        <p className="mt-10 text-center text-sm text-slate-500 max-w-2xl mx-auto">
+          Your subscription covers your own Compound app — no separate
+          consumer plan needed. Clients pay <strong>${PRICE_MONTHLY_USD}/mo</strong> (or
+          <strong> ${PRICE_ANNUAL_USD}/yr</strong>) for the app, or you can roll
+          their subscription into your coaching package.
         </p>
       </div>
     </section>
   );
 }
 
-// ── 8. Testimonials ──────────────────────────────────────────────────────────
+// ── 8. Individuals (secondary) ───────────────────────────────────────────────
 
-function TestimonialsSection() {
-  // [PLACEHOLDER: real client testimonials] — every quote, name, location, and
-  // result badge below is placeholder content. Replace with real data before
-  // launch. The result-badge format is the most compelling once real numbers
-  // exist — keep that visual prominence.
-  const cards = [
-    {
-      quote:  "[PLACEHOLDER: Client quote about how Compound and the coaching changed their relationship with money]",
-      name:   "[PLACEHOLDER: First name, City]",
-      result: "[PLACEHOLDER: e.g., Paid off $8,000 in debt in 6 months]",
-    },
-    {
-      quote:  "[PLACEHOLDER: Client quote about finally understanding where their money was going in Compound]",
-      name:   "[PLACEHOLDER: First name, City]",
-      result: "[PLACEHOLDER: e.g., Saved first emergency fund in 4 months]",
-    },
-    {
-      quote:  "[PLACEHOLDER: Client quote about the coaching connection making sessions more productive]",
-      name:   "[PLACEHOLDER: First name, City]",
-      result: "[PLACEHOLDER: e.g., Went from no budget to saving 15% of income]",
-    },
-  ];
-
+function IndividualsSection() {
   return (
-    <section className="py-20 lg:py-28 bg-white">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <SectionHeading
-          eyebrow="Testimonials"
-          title="Real families. Real results."
-          goldAccent
-        />
-        <div className="mt-14 grid grid-cols-1 md:grid-cols-3 gap-6">
-          {cards.map((c, i) => (
-            <Card key={i} className="p-7 flex flex-col">
-              <span className="inline-block self-start bg-brand-green text-white text-xs font-bold px-3 py-1.5 rounded-full mb-5">
-                {c.result}
-              </span>
-              <blockquote className="text-slate-700 leading-relaxed italic mb-5 flex-1">
-                &ldquo;{c.quote}&rdquo;
-              </blockquote>
-              <p className="text-sm font-semibold text-brand-black">— {c.name}</p>
-            </Card>
-          ))}
+    <section className="py-16 lg:py-20 bg-white">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="bg-brand-green-light rounded-3xl p-8 lg:p-12 flex flex-col lg:flex-row items-start lg:items-center gap-8 justify-between">
+          <div>
+            <p className="text-xs font-bold text-brand-green uppercase tracking-widest mb-2">
+              Just for me?
+            </p>
+            <h2 className="text-2xl lg:text-3xl font-bold text-brand-black mb-3">
+              Use Compound without a coach.
+            </h2>
+            <p className="text-slate-600 leading-relaxed max-w-xl">
+              Compound is a serious budgeting app on its own. Start a {TRIAL_DAYS}-day free
+              trial — no credit card, no coach required. Add one any time from
+              your settings.
+            </p>
+          </div>
+          <div className="shrink-0">
+            <Button href="/signup" variant="primary" size="lg">
+              Try It Free
+            </Button>
+          </div>
         </div>
       </div>
     </section>
@@ -527,49 +454,44 @@ function TestimonialsSection() {
 function FaqSection() {
   const items = [
     {
-      question: "What is Plaid and is it safe?",
+      question: "Who is Compound for Coaches built for?",
       answer:
-        "Plaid is the technology that securely connects your bank accounts to apps like Compound. It's used by Venmo, Robinhood, and thousands of other financial apps. Your bank login credentials are never stored by us — Plaid handles the connection directly.",
+        "Financial coaches, advisors, planners, and anyone who runs a money-coaching practice with a book of clients. Self-serve sign-up at /coaches/apply — you’re in inside a minute.",
     },
     {
-      question: "What can my coach see?",
+      question: "What do my clients see vs. what I see?",
       answer:
-        "Your coach gets a read-only view of your budget categories, transaction history, and account balances. They cannot make any changes to your account. You can see a full list of what they can and cannot access inside your settings, and you can remove their access instantly at any time.",
+        "Your clients see the full Compound app — budget, transactions, goals, accounts. You see the same data, read-only. They never see your session notes; you can never make changes to their data.",
     },
     {
-      question: "Do I need a coach to use the app?",
+      question: "Can my clients remove my access?",
       answer:
-        "Not at all. Compound is fully featured on its own. The coaching connection is completely optional and can be added or removed any time from your settings.",
+        "Yes, anytime — from their settings page. Every coach access is surfaced in their transparency log so trust stays mutual.",
     },
     {
-      question: "What happens after my free trial?",
+      question: "How does client billing work?",
       answer:
-        `After ${TRIAL_DAYS} days you'll be prompted to add a payment method to continue. If you choose not to, your account is paused — your data isn't deleted. You can reactivate any time.`,
+        `Your coach plan covers the platform for you, including your own Compound app. Each client pays $${PRICE_MONTHLY_USD}/month (or $${PRICE_ANNUAL_USD}/year) for their Compound subscription, or you can include it in your coaching package and pay on their behalf.`,
     },
     {
-      question: "Can I cancel anytime?",
+      question: "What happens if a client cancels or I cancel?",
       answer:
-        "Yes. Cancel from your account settings at any time with no fees or penalties. Your data remains accessible until the end of your billing period.",
+        "If a client cancels, their Compound app pauses but their data stays safe. If you cancel your coach plan, you lose dashboard access but your clients keep everything — Compound is theirs, not yours.",
     },
     {
-      question: "Is my financial data secure?",
+      question: "Is client financial data secure?",
       answer:
-        "Yes. All sensitive data is encrypted with AES-256 encryption before it's stored. Your Plaid access tokens are encrypted at rest and in transit. We never sell your data to third parties.",
+        "Yes. Plaid access tokens are encrypted with AES-256-GCM. Session notes are encrypted at rest. Database queries are scoped per-user and only the customer, their connected coach, and platform admin can read their rows.",
     },
     {
-      question: "How is Compound different from YNAB or Monarch?",
+      question: "Can I use Compound just for myself?",
       answer:
-        "YNAB and Monarch are great tools for people who already know what to do with their money. Compound is built for families who want both the tool and the guidance — a budget tracker and a coach in one place. No other budgeting app has a built-in coaching connection.",
+        `Yes. Compound is a complete budgeting app on its own — start a ${TRIAL_DAYS}-day free trial at $${PRICE_MONTHLY_USD}/month. The coach features are entirely separate.`,
     },
     {
-      question: "Can my partner or kids see the budget too?",
+      question: "Do I need to be a Make It Compound certified coach?",
       answer:
-        "Yes. You can invite a partner into a shared household so both of you see the same data in real time, and you can generate a read-only share link with a kid-friendly \"teen view\" — perfect for showing your teenager how household money works without giving them transaction-level access.",
-    },
-    {
-      question: "How does Compound stop double-counting credit card payments?",
-      answer:
-        "When you pay a credit card from checking, Compound recognizes the transfer and excludes it from your spending totals — the original purchases on the card were already categorized when they posted. Only the interest portion shows up on a dedicated Interest tracker so you can see exactly what debt is costing you each year.",
+        "No. Anyone running a coaching practice can sign up self-serve. We collect a brief profile when you sign up to populate your directory card.",
     },
   ];
 
@@ -599,18 +521,17 @@ function FinalCtaSection() {
           Ready when you are
         </p>
         <h2 className="text-4xl lg:text-5xl font-bold leading-tight mb-5">
-          Ready to make your money work for you?
+          Stop coaching from spreadsheets.
         </h2>
         <p className="text-white/80 text-lg mb-10 leading-relaxed">
-          Start your free {TRIAL_DAYS}-day trial of Compound today. No credit card
-          required. Cancel anytime.
+          Sign up for Compound for Coaches. Two minutes to your dashboard.
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
-          <Button href="/signup" variant="primary" size="lg">
-            Start Free Trial
+          <Button href="/coaches/apply" variant="primary" size="lg">
+            Sign Up as a Coach
           </Button>
-          <Button href="/book" variant="ghost" size="lg" className="!text-white !border-white/30 hover:!bg-white/10">
-            Talk to a Coach First
+          <Button href="/signup" variant="ghost" size="lg" className="!text-white !border-white/30 hover:!bg-white/10">
+            Try It as an Individual
           </Button>
         </div>
         <p className="mt-6 text-sm">

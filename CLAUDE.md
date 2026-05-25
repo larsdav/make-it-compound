@@ -30,6 +30,29 @@
 > - **`consumer.makeitcompound.com`** is the canonical consumer worker URL. All references updated: `wrangler.jsonc`, `lib/csp.ts` (now dynamic). The old `workers.dev` URL is fully retired.
 > - **AI usage documented** — see [docs/ai-usage.md](docs/ai-usage.md) for models, surfaces, caching strategy, and cost estimates.
 
+> **Changes since 2026-05-25 (round 3 — coach prod-readiness):**
+> - **Tests for new coach surfaces.** `__tests__/app/coach/nudge-client.test.ts` (7 cases — cooldown, auth, email-resolve, audit) + `__tests__/app/coach/apply-self-serve.test.ts` (6 cases — auto-approve, audit, rate-limit). 809/809 tests pass.
+> - **`/admin/applications` UI relabelled** for the self-serve era: two sections now render — "Stuck in pending" (rare, recovery only) + "Recently signed up" (last 25 approved, with per-row Suspend = reject-with-reason). Page title + heading updated to "Coach signups". Approve flow kept for the rare mid-flow-failure recovery case.
+> - **First-run welcome card.** `components/coach/WelcomeCard.tsx` renders on `/coach` for coaches with zero connected clients. Dismissed via `localStorage` (`mic-coach-welcome-dismissed`), `useSyncExternalStore` so SSR doesn't flash. Shows the coach's MIC-XXXXXX code with a copy-to-clipboard button + a three-step "what to do first" list linking to settings + invite.
+> - **Coach dashboard loading skeleton.** Replaced the generic spinner at `app/(coach)/loading.tsx` with a layout-matching skeleton (header bar + 4 stat cards + 5 table rows). Includes `aria-busy="true"` and `aria-live="polite"` for screen readers.
+> - **A11y + theme tightening on coach UI:** ClientsTable search input got a `<label>` + `sr-only` + focus ring + dark-mode classes; table got `aria-label`; "no results" state got `role="status"`. CoachAvatarUpload buttons got `min-h-[44px]`, `aria-busy`, dark-mode hover states, and a meaningful `alt` on the photo. WelcomeCard already had `role="region"` + `aria-labelledby`.
+> - **Avatar upload rate-limit.** `/api/coach/avatar` now caps at 10 uploads/coach/hour via the in-process `rateLimit` helper. 429 response when exceeded. Bumps on POST only; DELETE is unmetered.
+> - **AuditAction `ResourceType` extended** with `"coach_profile"` and `"client"` so the new audit entries typecheck cleanly. (Avatar update/delete + nudge events were already in `AuditAction`.)
+> - **Caching/perf review:** no urgent issues. `/coach` already uses Promise.all for the 4 entry queries + 3 enrichment queries; `/coach/settings` parallelizes its 2 queries; `gateForApp` is a pure function. At expected scale (<200 coaches, 20-30 clients each) the D1 read cost is negligible — KV cache deferred until measurable contention.
+> - **Security posture:** all new routes/actions have auth + role/relationship checks before any data touches. `/api/coach/avatar` validates auth + approved-coach + size + mime + rate-limit. `nudgeClient` re-runs `assertCoachAccess` server-side. Apply form is IP rate-limited (3/day) + Zod-validated. Audit entries written for every state change.
+
+> **Changes since 2026-05-25 — coach-first pivot + self-serve coach signup:**
+> - **Self-serve coach signup.** `/coaches/apply` auto-approves on submit — no admin review gate. `submitCoachApplyForm` chains `submitCoachApplication` → `approveCoachApplication` and sends `sendCoachApprovedEmail` immediately. Marketing CTAs renamed from "Apply to Join" → "Sign Up as a Coach". Form button is now "Sign Up as a Coach"; success state says "You're in." `/admin/applications` is now a moderation surface, not a gate. See the rewritten "Coach signup flow (self-serve)" section below.
+> - **Coach bundling (verified).** `gateForApp()` (`schemas/domain/subscription.ts`) already grants `/app/*` access to any user with `coach_subscriptions.status IN ('active','trialing')` — coaches get Compound included in every plan. Client cap (10 / 30 / unlimited) only counts `coach_connections` rows; the coach's own app data is not a slot. Middleware already fetches both subscription rows and passes them to `gateForApp` (`middleware.ts:413+`). No code change needed.
+> - **Coach activation reminder cron.** Added `notifyCoachesWithoutSubscription` to `runDailyCron`. Emails once per coach when they're 7+ days approved with no active `coach_subscriptions`. Dedup via `KV_CACHE` key `coach:activation_reminder:<coachId>` (1-year TTL). New email `sendCoachActivationReminderEmail` in `lib/email.ts`.
+> - **Coach directory avatar upload.** `POST/DELETE /api/coach/avatar` mirrors `/api/profile/avatar` but writes to `coach_profiles.avatar_r2_key` (separate from the personal sidebar avatar). Uses `env.IMAGES.transform()` for 256×256 WebP, stored at `coach-avatars/<coachId>-<ts>.webp`. R2 proxy allow-list (`app/api/r2/[...key]/route.ts`) extended with `coach-avatars/` prefix. UI: `components/coach/CoachAvatarUpload.tsx` mounted at top of `/coach/settings`.
+> - **Coach dashboard filter chips + nudge button.** `/coach` table extracted into client component `app/(coach)/coach/ClientsTable.tsx`. Filter chips: All / Active 7d / Needs attention / Inactive 30+ (counts shown). Name-search input. Per-row "Nudge" button visible for clients with no activity in 14+ days — fires `nudgeClient` server action (`app/(coach)/coach/actions.ts`) which sends `sendCoachNudgeEmail` via Resend. Rate-limited to 1 nudge per (coach, client) per 7 days via `audit_log` lookup on `action='coach.nudge_sent'`. Per-action audit entries: `coach.nudge_sent`, `coach.activation_reminder_sent`, `coach.avatar.update`, `coach.avatar.delete` (added to `AuditAction` enum in `lib/audit.ts`).
+> - **/coach/onboarding plan comparison.** Tier grid (Starter $49 / Growth $99 / Pro $199) + "every plan includes" checklist now render above the BillingActions buttons. A fresh-approved coach no longer lands on a bare buy-now screen.
+> - **/coach/settings: directory fields.** Booking URL + short bio (≤200 chars) + long bio + avatar now all editable. These power the in-app `/app/find-a-coach` card — without booking_url the "Book a free intro call →" button stays hidden.
+> - **Coach-aware sidebar.** `PortalSidebar.tsx` subtitle is route-aware ("Coach Dashboard" on `/coach/*`, "Admin Console" on `/admin/*`, "Client Portal" everywhere else). Coach-only nav items added: Invite Clients, Coach Settings, Coach Billing. `(coach)/layout.tsx` now passes `isCoach` to the sidebar so the items render.
+> - **Legacy /coach/[customerId] route deleted.** `/coach/clients/[id]` (with session-notes panel) is the canonical client view.
+> - **Marketing pivot to coach-first.** Home, /pricing, /about, /contact, /for-coaches rebuilt to lead with the B2B coach pitch; individuals are a secondary CTA. /work-with-me, /book, /courses deleted. See "Standing decisions" note at top + 2026-05-25 callout in Business Overview.
+
 > **Changes since 2026-05-22 — categorization memory + rave-feature batch:**
 > - **Household-scoped category memory (migration 0013).** `category_rules` gained `household_id` + `pattern_normalized` columns + a partial unique index on `(COALESCE(household_id, user_id), pattern_normalized)`. Manual re-categorization (`updateTransactionCategory`) writes the rule to the household scope so spouses don't re-teach each other; back-apply runs across the household scope with the normalized merchant LIKE. Rule lookups in `lib/plaid/sync.ts` read household-scoped rules and match on the normalized key, so jittered merchant names (`AMZN MKTP US*1A2B3` vs `*9X8Y7`) hit the same rule.
 > - **Merchant normalization** (`lib/merchants/normalize.ts`). Idempotent helper that uppercases, strips Plaid prefixes (`POS DEBIT`, `CHECKCARD`, etc.), trailing date stamps, asterisk/hash order IDs, and 4+ digit terminal codes. Used by `category_rules`, `recurring_overrides` (read + write, with back-compat for legacy raw keys), and all three recurring detectors (`computeRecurring` / `computeAllRecurring` / `computeRecurringIncome`) so jittered variants collapse to one entry. Each aggregate carries a `display` field with the most recent raw name so the UI keeps showing "Amazon" not "AMZN MKTP US".
@@ -76,27 +99,26 @@ Both live at `makeitcompound.com` under the same Next.js project. Marketing copy
 
 ### Home page section structure
 
-The `/` home page (in `app/(main)/page.tsx`) is composed of these sections in order:
+The `/` home page (in `app/(main)/page.tsx`) is composed of these sections in order — coach-first as of 2026-05-25:
 
-1. **Hero** — Compound + Make It Compound dual-billing, hero CTAs `Start Free Trial` / `See How It Works`
-2. **Social proof bar** — trial · no card · cancel anytime
-3. **Problem** — Spreadsheet / App / Advisor problems
-4. **How It Works** — Connect bank · Build budget · Add a coach (`#how-it-works` anchor)
-5. **Feature split** — App features (white card) vs Coaching features (green card)
-6. **Security** — encryption, data control, Plaid trust
-7. **Pricing** — Monthly + Annual (`#pricing` anchor)
-8. **Testimonials** — three cards, every quote is `[PLACEHOLDER]`
-9. **FAQ** — 7 questions, accordion (`Accordion` component, collapsed by default)
-10. **Final CTA** — Start Free Trial + Talk to a Coach First
+1. **Hero** — Coach-first headline "Your clients' real numbers — live, in one dashboard." Primary CTA `Apply to Join` (→ `/coaches/apply`), secondary `See How It Works`
+2. **Social proof bar** — "Built for coaches by a coach · Read-only client access · Encrypted session notes"
+3. **Problem** — Spreadsheet / Self-report / Catch-up problems (all framed from the coach's POV)
+4. **How It Works** — Apply → Invite clients → See live data (`#how-it-works` anchor)
+5. **Feature split** — Coach features (green card, primary) + Client features (white card, secondary)
+6. **Security** — encryption, read-only by design, Plaid trust
+7. **Pricing** — Three coach tiers (Starter/Growth/Pro, $49/$99/$199) (`#pricing` anchor)
+8. **Individuals (secondary)** — "Just for me?" — single self-serve trial CTA at $12/mo
+9. **FAQ** — 8 questions, accordion (`Accordion` component, collapsed by default)
+10. **Final CTA** — Apply to Join + Try It as an Individual
 
-Pricing display values live in **`app/(main)/_home/pricing-constants.ts`** — `PRICE_MONTHLY_USD`, `PRICE_ANNUAL_USD`, `PRICE_ANNUAL_SAVINGS_PCT`, `TRIAL_DAYS`. The `/pricing` page imports the same constants so both surfaces always agree. Marked with `[PLACEHOLDER: finalize price]` comments — update before launch and verify the Stripe price IDs match.
+Pricing display values live in **`app/(main)/_home/pricing-constants.ts`** — `PRICE_MONTHLY_USD`, `PRICE_ANNUAL_USD`, `PRICE_ANNUAL_SAVINGS_PCT`, `TRIAL_DAYS` (individual / consumer pricing). Coach-tier prices are sourced from `STRIPE_COACH_*_PRICE_ID` env vars and currently hard-coded on the home + `/pricing` + `/for-coaches` pages (Starter $49, Growth $99, Pro $199). If those numbers change, update all three pages.
 
 ### `[PLACEHOLDER]` markers
 
 The marketing pages use `[PLACEHOLDER: …]` inline in both copy and code comments for anything that needs replacing before launch:
 
-- Hero screenshot (`/images/lifestyle.jpg` used as a stand-in)
-- Three testimonial quotes, names, and result badges
+- Hero screenshot (`/images/screenshot.png` used as a stand-in — should become a coach-dashboard shot)
 - Pricing finalization notes
 
 To find every placeholder: `grep -rn "\[PLACEHOLDER" app/ components/`. All must be resolved before going live — see pre-deployment checklist.
@@ -105,24 +127,24 @@ To find every placeholder: `grep -rn "\[PLACEHOLDER" app/ components/`. All must
 
 ## Architecture Overview
 
-This is a single Next.js project that serves **two products under one brand**:
+This is a single Next.js project that serves **one product with two purchase paths**:
 
-| Brand layer | Make It Compound — the overall brand (coaching practice + content + platform) |
+| Brand | Make It Compound — the company |
 |---|---|
-| **Product 1** | **Compound** — consumer budgeting app at `/app/*` ($12/mo or $108/yr) |
-| **Product 2** | **Compound for Coaches** — B2B practice-management platform at `/coach/*` ($49/$99/$199/mo) |
+| **Product** | **Compound** — the budgeting app |
+| **Primary buyer** | **Coaches / advisors / planners** — pay $49 / $99 / $199 per month via `coach_subscriptions` to access the `/coach/*` dashboard. Their subscription includes their own Compound consumer app. |
+| **Secondary buyer** | **Individuals** — pay $12/mo or $99/yr via `subscriptions` to use `/app/*` on their own. May connect a coach at any time. |
 
-Both products live at `makeitcompound.com`. Marketing copy treats them as distinct offerings; pricing and admin treat them as separate revenue streams.
+Everything lives at `makeitcompound.com`. The marketing site leads with the coach pitch; individuals are the secondary self-serve path.
 
 | Zone | Path | Description |
 |---|---|---|
-| Marketing site | `/` | Public pages, blog, resources, booking, `/pricing`, `/signup`, `/login` |
-| Coach marketing | `/for-coaches`, `/coaches/apply` | Public B2B pages for Compound for Coaches |
-| Customer app | `/app/*` | Budgeting app — requires active or trialing consumer subscription |
+| Marketing site | `/` | Coach-first home, `/about`, `/pricing`, `/for-coaches`, `/coaches/apply`, blog, resources, `/signup`, `/login`, `/contact` |
+| Customer app | `/app/*` | Budgeting app — requires active or trialing consumer subscription OR an active coach subscription (coach plans bundle the consumer app) |
 | Coach platform | `/coach/*` | B2B coach dashboard — requires role coach/admin AND approved `coach_profiles` AND active `coach_subscriptions` row |
 | Platform admin | `/admin/*` | User + subscription + coach management — requires role admin AND email match `ADMIN_EMAIL` |
 
-The marketing site drives discovery and email capture. Users log in via magic link and land in the `/app/*` budgeting experience. Auth is handled by Supabase. Financial data is pulled via Plaid.
+The marketing site drives coach applications first and self-serve signups second. Users log in via magic link and land in the `/app/*` budgeting experience; approved coaches additionally see `/coach/*`. Auth is handled by Supabase. Financial data is pulled via Plaid.
 
 ---
 
@@ -149,18 +171,16 @@ The marketing site drives discovery and email capture. Users log in via magic li
 ## Site Structure
 
 ```
-/                    → Home (Compound app + Make It Compound coaching pitch)
-/pricing             → Pricing page for Compound (consumer)
+/                    → Home (coach-first pitch, individuals secondary)
+/pricing             → Coach plans primary ($49/$99/$199) + individual plans secondary ($12/$99)
 /signup              → Self-serve account creation (handles ?invite=<token>)
 /login               → Magic-link sign in
-/about               → Story, credentials, who you help
+/about               → Company story, what we believe, who we serve
 /blog                → SEO content, financial guides (Sanity CMS)
 /resources           → Free tools, calculators, lead magnets
-/courses             → Links out to Teachable
-/work-with-me        → Coaching packages and what to expect
-/for-coaches         → Marketing page for Compound for Coaches
+/for-coaches         → Deeper sales page for Compound for Coaches
 /coaches/apply       → Public coach-application form
-/book                → Calendly embed
+/contact             → FAQ + contact methods (apply / email / social)
 /studio              → Sanity Studio (dev only, blocked in prod)
 
 /app                 → Compound app root (requires consumer subscription)
@@ -389,7 +409,7 @@ Legacy `user` / `client` role values exist in the enum for back-compat; migratio
 - A customer types a coach's `MIC-XXXXXX` code in `/app/settings/coach`.
 - `/api/coach/connect` validates the code (rate-limited 5 failed/hour/IP) and inserts an active `coach_connections` row.
 - `/api/coach/disconnect` flips status to `removed` and the coach loses access on the next request.
-- Coach view at `/coach/[customerId]` asserts an active connection on every render and writes to `coach_access_log`.
+- Coach view at `/coach/clients/[id]` asserts an active connection on every render and writes to `coach_access_log`.
 - RLS policies use `is_coach_of(user_id)` for SELECT only. Coach cannot INSERT/UPDATE/DELETE customer data.
 
 ### Database tables added by the pivot
@@ -917,20 +937,34 @@ from consumer `subscriptions`. The Stripe webhook handler at
 [app/api/webhooks/stripe/route.ts](app/api/webhooks/stripe/route.ts) classifies
 events via `subscriptionKindForPriceId()` and writes to the correct table.
 
-### Coach application + approval flow
+### Coach signup flow (self-serve, 2026-05-25)
 
 1. Public submits at **`/coaches/apply`** (rate-limited 3/IP/day)
-2. Server creates an auth user via `inviteUserByEmail` if absent + inserts
-   `coach_profiles` row in `application_status='pending'`
-3. Applicant gets confirmation email; admin gets a notice with the form text
-4. Admin reviews at **`/admin/applications`** → approve or reject
-5. On approve: `lib/coach/applications.approveCoachApplication`
+2. `submitCoachApplication` creates the Supabase auth user (if absent) and
+   inserts the `coach_profiles` row with `application_status='pending'`,
+   storing background + motivation as `application_data`
+3. **Immediately auto-approved** — `submitCoachApplyForm` chains a call to
+   `approveCoachApplication(userId, userId)` which:
    - flips `coach_profiles.application_status` → `approved`
    - bumps `profiles.role` to `coach`
    - generates a `coach_connection_code` (`MIC-XXXXXX` format)
-   - sends welcome email with link to `/coach/onboarding`
-6. Coach lands at `/coach/onboarding`, picks a plan, completes Stripe Checkout
-7. Stripe webhook upserts `coach_subscriptions` row, layout unblocks `/coach/*`
+4. `sendCoachApprovedEmail` ("you're in") goes to the new coach with their
+   code + link to `/coach/onboarding`. Admin also gets a notification email
+   (informational only — no approval action needed)
+5. Coach signs in via magic-link → lands at `/coach/onboarding`, picks a plan,
+   completes Stripe Checkout
+6. Stripe webhook upserts `coach_subscriptions` row, layout unblocks `/coach/*`
+7. **Activation reminder cron** (`notifyCoachesWithoutSubscription` in
+   `src/workers/cron/daily.ts`) emails coaches once if they're 7+ days
+   approved with no active `coach_subscriptions`. Dedup via KV
+   (`coach:activation_reminder:<coachId>`, 1-year TTL — one reminder ever).
+
+The `/admin/applications` route still exists for ops visibility — applications
+no longer require approval action there, but admins can suspend/revoke coaches
+via the same surface. Re-approval / re-rejection helpers
+(`approveCoachApplication`, `rejectCoachApplication`) remain in
+`lib/coach/applications.ts` because rejected/suspended coaches can be flipped
+back manually.
 
 ### Client invitation flow
 
