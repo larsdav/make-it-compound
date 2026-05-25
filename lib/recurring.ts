@@ -43,8 +43,15 @@ export interface RecurringBill {
   monthlyFrequency: number;        // fraction of last 6 months it appeared (0-1)
   /** Billing cadence in months. 1 = monthly (default), 3 = quarterly,
    *  12 = annual. Comes from the user's recurring_overrides table; null
-   *  means "use detected default". Forecast uses this to skip months. */
+   *  means "use detected default". Forecast uses this to skip months.
+   *  When `frequencyDays` is set, this is `0` and callers should prefer
+   *  the days field. */
   frequencyMonths:  number;
+  /** Sub-monthly cadence in days — 7 = weekly, 14 = biweekly. Set from
+   *  recurring_overrides.frequency_days; mutually exclusive with
+   *  frequencyMonths. `null` when the cadence is monthly+. The /mo equivalent
+   *  total = typicalCents × (30.4375 / frequencyDays). */
+  frequencyDays:    number | null;
   /** YYYY-MM of the most recent observed charge — used as the anchor to
    *  decide which future months will see a charge given frequencyMonths.
    *  Without this, a quarterly bill might land on the wrong months. */
@@ -410,7 +417,11 @@ export async function computeAllRecurring(
         Object.entries(dayCounts).sort(([, a], [, b]) => b - a)[0]?.[0] ?? "1",
         10,
       );
-      const frequencyMonths = overrides.frequencyByMerchant.get(key) ?? 1;
+      const frequencyDays   = overrides.frequencyDaysByMerchant.get(key) ?? null;
+      // If days is set, months is irrelevant — emit 0 so any callers still
+      // doing `cents / frequencyMonths` blow up loudly instead of silently
+      // mis-computing. The /app/subscriptions render checks frequencyDays first.
+      const frequencyMonths = frequencyDays ? 0 : (overrides.frequencyByMerchant.get(key) ?? 1);
       // Anchor = most recent observed month. Forecast uses this so a
       // quarterly bill last seen in July hits Oct/Jan/Apr next, not
       // every month in between.
@@ -426,6 +437,7 @@ export async function computeAllRecurring(
         seenThisMonth:    seenThisMonthSet.has(key),
         monthlyFrequency: data.months.size / 6,
         frequencyMonths,
+        frequencyDays,
         anchorMonth,
       } satisfies RecurringBill;
     })

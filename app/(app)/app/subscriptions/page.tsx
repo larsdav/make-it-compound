@@ -7,6 +7,22 @@ import { getRecurringOverridesForUser } from "@/lib/recurring-overrides";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import SubscriptionsClient from "./SubscriptionsClient";
 
+/** Days in a calendar month (averaged) — used for days→monthly conversion. */
+const DAYS_PER_MONTH = 30.4375;
+
+/**
+ * Monthly-equivalent cost for a subscription. Days-based cadence (weekly,
+ * biweekly) scales by 30.4375/days; months-based scales by 1/months.
+ * Exported in case the dashboard or forecast wants to reuse this math.
+ */
+function monthlyEquivalentCents(sub: { avgCents: number; frequencyMonths: number; frequencyDays: number | null }): number {
+  if (sub.frequencyDays && sub.frequencyDays > 0) {
+    return Math.round(sub.avgCents * (DAYS_PER_MONTH / sub.frequencyDays));
+  }
+  const months = sub.frequencyMonths > 0 ? sub.frequencyMonths : 1;
+  return Math.round(sub.avgCents / months);
+}
+
 export const metadata: Metadata = { title: "Subscriptions", robots: { index: false, follow: false } };
 
 export default async function SubscriptionsPage() {
@@ -101,8 +117,12 @@ export default async function SubscriptionsPage() {
     seenThisMonth: boolean;
     /** Charge cadence in months. 1 = monthly (default). Higher = the
      *  per-charge total spans multiple months — display total/freq for
-     *  the "monthly" equivalent. */
+     *  the "monthly" equivalent. 0 when `frequencyDays` is set. */
     frequencyMonths: number;
+    /** Sub-monthly cadence in days (7 = weekly, 14 = biweekly). Mutually
+     *  exclusive with frequencyMonths. When set, monthly-equivalent =
+     *  avgCents × (30.4375 / frequencyDays). */
+    frequencyDays:   number | null;
     /** No charge observed within (frequencyMonths × 1.5) — likely
      *  cancelled or paused. UI shows a "Possibly cancelled" badge so
      *  user can confirm or restore. */
@@ -121,14 +141,17 @@ export default async function SubscriptionsPage() {
     const avgCents = Math.round(allAmounts.reduce((s, a) => s + a, 0) / allAmounts.length);
     const seenMonths = priorMonthKeys.filter(m => data.monthAmounts[m]).length;
     const seenThisMonth = !!(data.monthAmounts[currentMonthStart.slice(0, 7)]);
-    const frequencyMonths = overrides.frequencyByMerchant.get(merchant) ?? 1;
+    const frequencyDays   = overrides.frequencyDaysByMerchant.get(merchant) ?? null;
+    const frequencyMonths = frequencyDays ? 0 : (overrides.frequencyByMerchant.get(merchant) ?? 1);
     // Stale if no charge within ~1.5x the expected cadence — generous
     // enough to absorb a slipped bill date but tight enough to flag a
-    // cancellation.
+    // cancellation. Days-based cadences (weekly) need a tighter window
+    // since one missed week shouldn't trip the flag, but four should.
     const daysSinceLast = data.lastDate
       ? Math.floor((now.getTime() - new Date(data.lastDate + "T00:00:00Z").getTime()) / 86_400_000)
       : Number.POSITIVE_INFINITY;
-    const stale = daysSinceLast > frequencyMonths * 45;
+    const expectedGapDays = frequencyDays ?? frequencyMonths * 30;
+    const stale = daysSinceLast > expectedGapDays * 1.5;
 
     // Price-hike detection: compare the most-recent observed month's
     // average to the median of the prior 5 months. We use median (not
@@ -168,7 +191,7 @@ export default async function SubscriptionsPage() {
     return {
       merchant, icon: data.icon, color: data.color, category: data.category,
       avgCents, monthlyFrequency: seenMonths / 6, lastDate: data.lastDate, seenThisMonth,
-      frequencyMonths, stale, priceChange,
+      frequencyMonths, frequencyDays, stale, priceChange,
     };
   }
 
@@ -242,14 +265,13 @@ export default async function SubscriptionsPage() {
   const subscriptions: Subscription[] = [...autoDetected, ...forceIncluded]
     .sort((a, b) => b.avgCents - a.avgCents);
 
-  // Monthly-equivalent total: avgCents/frequencyMonths so a quarterly
-  // $90 sub adds $30/mo, not $90/mo, to the household subscription bill.
-  // Stale subs (likely cancelled) are excluded from the rollup — they
-  // still appear in the list with a "Possibly cancelled" badge so the
-  // user can confirm.
+  // Monthly-equivalent total. Days-based cadences (weekly, biweekly) use
+  // avgCents × (30.4375 / days). Months-based use avgCents / months. Stale
+  // subs (likely cancelled) are excluded from the rollup — they still
+  // appear in the list with a "Possibly cancelled" badge.
   const totalMonthly = subscriptions
     .filter((sub) => !sub.stale)
-    .reduce((s, sub) => s + Math.round(sub.avgCents / sub.frequencyMonths), 0);
+    .reduce((s, sub) => s + monthlyEquivalentCents(sub), 0);
 
   // Candidates the user might want to mark as subscriptions: any merchant
   // they've spent on at least once that isn't already on the list.

@@ -1886,21 +1886,33 @@ export async function setRecurringOverride(merchantKey: string, kind: "exclude" 
 }
 
 /**
- * Set/clear the billing-frequency override for a merchant (months between
- * charges; null = use detected default). Used on /app/subscriptions to
- * mark quarterly / annual subs so their per-month total is divided.
+ * Set/clear the billing-frequency override for a merchant. Cadence is
+ * either months-based ({ months: N }) or days-based ({ days: N }); null
+ * clears the override. The two units are mutually exclusive — the lib
+ * persists whichever the caller passes and nulls the other column.
+ *
+ * Used on /app/subscriptions to mark non-monthly subs (quarterly /
+ * annual / weekly daycare Venmo / biweekly paycheck) so the per-month
+ * equivalent renders correctly.
  */
-export async function setRecurringFrequency(merchantKey: string, frequencyMonths: number | null) {
+export async function setRecurringFrequency(
+  merchantKey: string,
+  frequency:   { months: number } | { days: number } | null,
+) {
   if (!merchantKeySchema.safeParse(merchantKey).success) return { error: "Invalid merchant" };
-  if (frequencyMonths !== null) {
-    if (!Number.isInteger(frequencyMonths) || frequencyMonths < 1 || frequencyMonths > 24) {
-      return { error: "Frequency must be 1-24 months" };
+  if (frequency && "months" in frequency) {
+    if (!Number.isInteger(frequency.months) || frequency.months < 1 || frequency.months > 36) {
+      return { error: "Frequency must be 1-36 months" };
+    }
+  } else if (frequency && "days" in frequency) {
+    if (!Number.isInteger(frequency.days) || frequency.days < 1 || frequency.days > 365) {
+      return { error: "Frequency must be 1-365 days" };
     }
   }
   const { user } = await getUser();
   const { env } = await getDbs();
   try {
-    await setFrequencyDb(user.id, merchantKey, frequencyMonths, env);
+    await setFrequencyDb(user.id, merchantKey, frequency, env);
     await invalidateRecurringCache(user.id, env);
   } catch (err) {
     return { error: toUserMessage(err) };
@@ -1910,7 +1922,7 @@ export async function setRecurringFrequency(merchantKey: string, frequencyMonths
     action:       "recurring.override_set",
     resourceType: "recurring_override",
     success:      true,
-    metadata:     { merchant: merchantKey, frequencyMonths },
+    metadata:     { merchant: merchantKey, frequency },
   });
   revalidatePath("/app/subscriptions");
   revalidatePath("/app/forecast");

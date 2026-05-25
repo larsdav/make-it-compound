@@ -26,18 +26,34 @@ export interface RecurringOverrides {
   excludeSet:      Set<string>;
   forceIncludeSet: Set<string>;
   /**
-   * Map<merchantKey, frequencyMonths>. Billing cadence override — when
-   * present, subscriptions/forecast code divides the average charge by
-   * this to get the true monthly cost (e.g. quarterly Costco = 3).
+   * Months-based billing cadence override (1 = monthly, 3 = quarterly,
+   * 12 = annual). Subscriptions/forecast code divides the average charge
+   * by this to get the monthly-equivalent cost.
    */
   frequencyByMerchant: Map<string, number>;
+  /**
+   * Days-based billing cadence override (7 = weekly, 14 = biweekly).
+   * Mutually exclusive with frequencyByMerchant — when a merchant has
+   * both (shouldn't happen post-migration 0018, but possible if a row
+   * was written before the lib enforced the rule), days wins.
+   */
+  frequencyDaysByMerchant: Map<string, number>;
 }
 
 interface OverrideRow {
   merchant_key:     string;
   kind:             OverrideKind;
   frequency_months: number | null;
+  frequency_days:   number | null;
 }
+
+/**
+ * Cap chosen so the dropdown's "Every N weeks/months" stays sane and
+ * the lib catches obvious garbage. ~3 years feels like the realistic
+ * outer bound for any genuine recurring charge.
+ */
+const MAX_MONTHS = 36;
+const MAX_DAYS   = 365;
 
 /**
  * Returns the override sets for the user's scope (household or solo).
@@ -50,7 +66,7 @@ export async function getRecurringOverridesForUser(
   const { householdId } = await getHouseholdKey(userId, env);
   const rows = await env.DB_CORE
     .prepare(
-      `SELECT merchant_key, kind, frequency_months FROM recurring_overrides
+      `SELECT merchant_key, kind, frequency_months, frequency_days FROM recurring_overrides
        WHERE (household_id = ? OR (household_id IS NULL AND user_id = ?))`,
     )
     .bind(householdId, userId)
@@ -62,19 +78,24 @@ export async function getRecurringOverridesForUser(
   // keys ("Spotify") stay equivalent ("SPOTIFY") while noisy ones
   // ("AMZN MKTP US*1A2B3" → "AMZN MKTP US") collapse to match the
   // jitter-resistant agg key.
-  const excludeSet         = new Set<string>();
-  const forceIncludeSet    = new Set<string>();
-  const frequencyByMerchant = new Map<string, number>();
+  const excludeSet              = new Set<string>();
+  const forceIncludeSet         = new Set<string>();
+  const frequencyByMerchant     = new Map<string, number>();
+  const frequencyDaysByMerchant = new Map<string, number>();
   for (const r of rows.results ?? []) {
     const key = normalizeMerchant(r.merchant_key);
     if (!key) continue;
     if (r.kind === "exclude")       excludeSet.add(key);
     if (r.kind === "force_include") forceIncludeSet.add(key);
-    if (typeof r.frequency_months === "number" && r.frequency_months >= 1) {
+    // Days wins if both happen to be set on a single row (shouldn't, but
+    // possible from a write that pre-dates the mutual-exclusion rule).
+    if (typeof r.frequency_days === "number" && r.frequency_days >= 1) {
+      frequencyDaysByMerchant.set(key, r.frequency_days);
+    } else if (typeof r.frequency_months === "number" && r.frequency_months >= 1) {
       frequencyByMerchant.set(key, r.frequency_months);
     }
   }
-  return { excludeSet, forceIncludeSet, frequencyByMerchant };
+  return { excludeSet, forceIncludeSet, frequencyByMerchant, frequencyDaysByMerchant };
 }
 
 /**
@@ -157,24 +178,49 @@ export async function clearRecurringOverride(
 }
 
 /**
- * Set or clear the billing-frequency override for a merchant. Frequency
- * is months between charges (1 = monthly, 3 = quarterly, 12 = annual).
- * Passing null clears the override.
+ * Set or clear the billing-frequency override for a merchant.
  *
- * The override is stored on the same row as the exclude/force_include
- * flag. If no override row exists yet, this creates a "neutral" row
- * (kind defaults to 'force_include' since the user is implicitly
- * confirming the merchant is recurring by setting a frequency).
+ * Cadence can be either `{ months: N }` or `{ days: N }`. The two are
+ * mutually exclusive — writing days clears months and vice-versa.
+ * Passing `null` clears the override entirely.
+ *
+ * When a row already exists:
+ *   - Updates the frequency columns AND flips kind from `exclude` →
+ *     `force_include`. Setting a frequency implies the user considers the
+ *     merchant a real subscription; leaving kind='exclude' would silently
+ *     drop it from the subscriptions page despite the user's edit. This
+ *     was the cause of the "saving but nothing changes" bug.
+ *
+ * When no row exists:
+ *   - Clearing (`null`) → no-op. Avoids creating a phantom force_include
+ *     row that falsely marks the merchant as a user-confirmed sub.
+ *   - Setting a frequency → INSERT with kind='force_include'.
  */
+export type FrequencyValue =
+  | { months: number }
+  | { days:   number }
+  | null;
+
 export async function setRecurringFrequency(
-  userId:          string,
-  merchantKey:     string,
-  frequencyMonths: number | null,
-  env:             CompoundEnv,
+  userId:      string,
+  merchantKey: string,
+  frequency:   FrequencyValue,
+  env:         CompoundEnv,
 ): Promise<void> {
-  if (frequencyMonths !== null && (!Number.isInteger(frequencyMonths) || frequencyMonths < 1 || frequencyMonths > 24)) {
-    throw new Error("frequency_months must be an integer between 1 and 24");
+  let months: number | null = null;
+  let days:   number | null = null;
+  if (frequency && "months" in frequency) {
+    if (!Number.isInteger(frequency.months) || frequency.months < 1 || frequency.months > MAX_MONTHS) {
+      throw new Error(`frequency_months must be an integer between 1 and ${MAX_MONTHS}`);
+    }
+    months = frequency.months;
+  } else if (frequency && "days" in frequency) {
+    if (!Number.isInteger(frequency.days) || frequency.days < 1 || frequency.days > MAX_DAYS) {
+      throw new Error(`frequency_days must be an integer between 1 and ${MAX_DAYS}`);
+    }
+    days = frequency.days;
   }
+
   merchantKey = normalizeMerchant(merchantKey);
   if (!merchantKey) return;
   const { householdId } = await getHouseholdKey(userId, env);
@@ -182,19 +228,34 @@ export async function setRecurringFrequency(
   const existingIds = await findOverrideRowIds(userId, merchantKey, env);
   if (existingIds.length > 0) {
     const ph = existingIds.map(() => "?").join(",");
+    // Flip kind=exclude → force_include so the row doesn't get filtered
+    // out of the subscriptions page after the user just set a frequency.
+    // 'force_include' is idempotent for already-force_include rows.
     await env.DB_CORE
-      .prepare(`UPDATE recurring_overrides SET frequency_months = ?, merchant_key = ? WHERE id IN (${ph})`)
-      .bind(frequencyMonths, merchantKey, ...existingIds)
+      .prepare(
+        `UPDATE recurring_overrides SET
+           frequency_months = ?,
+           frequency_days   = ?,
+           merchant_key     = ?,
+           kind             = 'force_include'
+         WHERE id IN (${ph})`,
+      )
+      .bind(months, days, merchantKey, ...existingIds)
       .run();
     return;
   }
 
+  // No existing row + user is clearing → no-op. Prevents creating a phantom
+  // force_include row when the user just wants default detector behavior.
+  if (frequency === null) return;
+
   await env.DB_CORE
     .prepare(
-      `INSERT INTO recurring_overrides (id, user_id, household_id, merchant_key, kind, frequency_months)
-       VALUES (?, ?, ?, ?, 'force_include', ?)`,
+      `INSERT INTO recurring_overrides
+         (id, user_id, household_id, merchant_key, kind, frequency_months, frequency_days)
+       VALUES (?, ?, ?, ?, 'force_include', ?, ?)`,
     )
-    .bind(crypto.randomUUID(), userId, householdId, merchantKey, frequencyMonths)
+    .bind(crypto.randomUUID(), userId, householdId, merchantKey, months, days)
     .run();
 }
 

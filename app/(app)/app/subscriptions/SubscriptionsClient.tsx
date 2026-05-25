@@ -22,17 +22,61 @@ interface Subscription {
   monthlyFrequency: number;
   lastDate:         string;
   seenThisMonth:    boolean;
-  frequencyMonths:  number;
+  frequencyMonths:  number;        // 0 when frequencyDays is set
+  frequencyDays:    number | null; // 7=weekly, 14=biweekly, etc
   stale:            boolean;
   priceChange:      PriceChange | null;
 }
 
-const FREQUENCY_OPTIONS: { value: number; label: string }[] = [
-  { value: 1,  label: "Monthly" },
-  { value: 3,  label: "Quarterly" },
-  { value: 6,  label: "Every 6 months" },
-  { value: 12, label: "Annual" },
+/**
+ * Each option encodes either a months- or days-based cadence in a single
+ * string value so the <select> stays simple. `selected:1` is the "Monthly"
+ * default — fires `setRecurringFrequency(merchant, null)` to clear the
+ * override entirely.
+ */
+type FreqOption =
+  | { value: string; label: string; clear: true }
+  | { value: string; label: string; days: number }
+  | { value: string; label: string; months: number };
+
+const FREQUENCY_OPTIONS: FreqOption[] = [
+  { value: "d:7",   label: "Weekly",            days: 7 },
+  { value: "d:14",  label: "Biweekly",          days: 14 },
+  { value: "m:1",   label: "Monthly",           clear: true },
+  { value: "m:2",   label: "Every 2 months",    months: 2 },
+  { value: "m:3",   label: "Quarterly",         months: 3 },
+  { value: "m:4",   label: "Every 4 months",    months: 4 },
+  { value: "m:6",   label: "Every 6 months",    months: 6 },
+  { value: "m:12",  label: "Annual",            months: 12 },
 ];
+
+function freqValueFor(sub: Subscription): string {
+  if (sub.frequencyDays) return `d:${sub.frequencyDays}`;
+  return `m:${sub.frequencyMonths || 1}`;
+}
+
+function freqLabelFor(sub: Subscription): string {
+  if (sub.frequencyDays === 7)  return "Weekly";
+  if (sub.frequencyDays === 14) return "Biweekly";
+  if (sub.frequencyDays)        return `Every ${sub.frequencyDays}d`;
+  if (sub.frequencyMonths === 3)  return "Quarterly";
+  if (sub.frequencyMonths === 6)  return "Every 6mo";
+  if (sub.frequencyMonths === 12) return "Annual";
+  if (sub.frequencyMonths > 1)    return `Every ${sub.frequencyMonths}mo`;
+  return "Monthly";
+}
+
+/** Days in a calendar month — keep in sync with subscriptions/page.tsx. */
+const DAYS_PER_MONTH = 30.4375;
+
+/** Monthly-equivalent cents — mirrors the server helper. */
+function monthlyEquivalent(sub: Subscription): number {
+  if (sub.frequencyDays && sub.frequencyDays > 0) {
+    return Math.round(sub.avgCents * (DAYS_PER_MONTH / sub.frequencyDays));
+  }
+  const months = sub.frequencyMonths > 0 ? sub.frequencyMonths : 1;
+  return Math.round(sub.avgCents / months);
+}
 
 interface Candidate {
   merchant:  string;
@@ -93,11 +137,17 @@ export default function SubscriptionsClient({
   function clearOverride(merchant: string) {
     runOverride(merchant, () => clearRecurringOverride(merchant), `${merchant} restored to auto detection`);
   }
-  function changeFrequency(merchant: string, months: number) {
+  function changeFrequency(merchant: string, optionValue: string) {
+    const opt = FREQUENCY_OPTIONS.find((o) => o.value === optionValue);
+    if (!opt) return;
+    const payload =
+      "clear" in opt    ? null
+      : "days" in opt   ? { days: opt.days }
+      :                   { months: opt.months };
     runOverride(
       merchant,
-      () => setRecurringFrequency(merchant, months === 1 ? null : months),
-      months === 1 ? `${merchant} set to monthly` : `${merchant} billed every ${months} month${months === 1 ? "" : "s"}`,
+      () => setRecurringFrequency(merchant, payload),
+      `${merchant} set to ${opt.label.toLowerCase()}`,
     );
   }
 
@@ -117,7 +167,7 @@ export default function SubscriptionsClient({
   const staleSubs       = subscriptions.filter((s) => s.stale);
   const priceUpSubs     = subscriptions.filter((s) => s.priceChange && !s.stale);
   const staleMonthlyOpp = staleSubs.reduce(
-    (s, sub) => s + Math.round(sub.avgCents / sub.frequencyMonths),
+    (s, sub) => s + monthlyEquivalent(sub),
     0,
   );
   const priceUpDelta = priceUpSubs.reduce(
@@ -192,17 +242,17 @@ export default function SubscriptionsClient({
                     <div className="flex items-center gap-2 flex-wrap">
                       <p className={`text-sm font-semibold ${sub.stale ? "text-slate-400 dark:text-slate-500 line-through decoration-1" : "text-brand-black dark:text-white"}`}>{sub.merchant}</p>
                       {sub.stale && (
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 rounded-full" title={`No charge in over ${Math.round(sub.frequencyMonths * 1.5)} months — likely cancelled`}>Possibly cancelled</span>
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 rounded-full" title="No charge in 1.5x the expected gap — likely cancelled">Possibly cancelled</span>
                       )}
-                      {!sub.stale && !sub.seenThisMonth && sub.frequencyMonths === 1 && (
+                      {!sub.stale && !sub.seenThisMonth && sub.frequencyMonths === 1 && !sub.frequencyDays && (
                         <span className="text-xs font-medium text-amber-600 bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 rounded-full">Due this month</span>
                       )}
                       {isManual && (
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full">Added by you</span>
                       )}
-                      {sub.frequencyMonths > 1 && (
+                      {(sub.frequencyMonths > 1 || sub.frequencyDays) && (
                         <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full">
-                          {sub.frequencyMonths === 3 ? "Quarterly" : sub.frequencyMonths === 6 ? "Every 6mo" : sub.frequencyMonths === 12 ? "Annual" : `Every ${sub.frequencyMonths}mo`}
+                          {freqLabelFor(sub)}
                         </span>
                       )}
                       {sub.priceChange && !sub.stale && (
@@ -220,13 +270,19 @@ export default function SubscriptionsClient({
                   </div>
                   <div className="text-right shrink-0">
                     <p className={`text-sm font-bold ${sub.stale ? "text-slate-400 dark:text-slate-500" : "text-brand-black dark:text-white"}`}>
-                      {fmt(Math.round(sub.avgCents / sub.frequencyMonths))}
+                      {fmt(monthlyEquivalent(sub))}
                       <span className="text-xs font-normal text-slate-400">/mo</span>
                     </p>
                     {/* For non-monthly cadences show BOTH the per-charge
                         amount and the annualized total so the user can
                         compare apples-to-apples with monthly subs. */}
-                    {sub.frequencyMonths > 1 ? (
+                    {sub.frequencyDays ? (
+                      <p className="text-xs text-slate-400">
+                        {fmt(sub.avgCents)} every {sub.frequencyDays === 7 ? "week" : sub.frequencyDays === 14 ? "2 weeks" : `${sub.frequencyDays} days`}
+                        <span className="mx-1">·</span>
+                        {fmt(monthlyEquivalent(sub) * 12)}/yr
+                      </p>
+                    ) : sub.frequencyMonths > 1 ? (
                       <p className="text-xs text-slate-400">
                         {fmt(sub.avgCents)} every {sub.frequencyMonths}mo
                         <span className="mx-1">·</span>
@@ -238,8 +294,8 @@ export default function SubscriptionsClient({
                   </div>
                   <div className="flex items-center gap-2 w-full sm:w-auto justify-end shrink-0">
                     <select
-                      value={sub.frequencyMonths}
-                      onChange={(e) => changeFrequency(sub.merchant, parseInt(e.target.value, 10))}
+                      value={freqValueFor(sub)}
+                      onChange={(e) => changeFrequency(sub.merchant, e.target.value)}
                       disabled={isBusy}
                       className="text-xs px-2 py-1 border border-stone-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-30"
                       aria-label={`Billing frequency for ${sub.merchant}`}
