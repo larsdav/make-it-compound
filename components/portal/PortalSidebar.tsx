@@ -55,8 +55,11 @@ const NAV: NavItem[] = [
   { label: "Find a coach", href: "/app/find-a-coach", icon: CoachIcon,    section: "account" },
   { label: "Settings",     href: "/app/settings",     icon: GearIcon,     section: "account" },
 
-  { label: "Coach view",      href: "/coach", icon: ShieldIcon, section: "staff", roles: ["coach", "admin"] },
-  { label: "Admin Dashboard", href: "/admin", icon: ShieldIcon, section: "staff", roles: ["admin"] },
+  { label: "Coach Dashboard", href: "/coach",                 icon: ShieldIcon, section: "staff", roles: ["coach", "admin"] },
+  { label: "Invite Clients",  href: "/coach/invite",          icon: InviteIcon, section: "staff", roles: ["coach"] },
+  { label: "Coach Settings",  href: "/coach/settings",        icon: GearIcon,   section: "staff", roles: ["coach"] },
+  { label: "Coach Billing",   href: "/coach/settings/billing",icon: BillIcon,   section: "staff", roles: ["coach"] },
+  { label: "Admin Dashboard", href: "/admin",                 icon: ShieldIcon, section: "staff", roles: ["admin"] },
 ];
 
 /** Active when the path matches exactly OR is a descendant (with `/app` carve-out). */
@@ -179,6 +182,11 @@ export default function PortalSidebar({
   avatarKey?: string | null;
 }) {
   const pathname = usePathname();
+  const portalSubtitle = pathname.startsWith("/coach")
+    ? "Coach Dashboard"
+    : pathname.startsWith("/admin")
+      ? "Admin Console"
+      : "Client Portal";
   const [mobileOpen, setMobileOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
@@ -258,7 +266,7 @@ export default function PortalSidebar({
             <span className="text-base font-bold text-brand-black dark:text-white tracking-tight">
               Make It <span className="text-brand-green">Compound</span>
             </span>
-            <span className="block text-xs text-slate-400 dark:text-slate-500 mt-0.5">Client Portal</span>
+            <span className="block text-xs text-slate-400 dark:text-slate-500 mt-0.5">{portalSubtitle}</span>
           </Link>
         </div>
         <NavLinks pathname={pathname} isAdmin={isAdmin} isCoach={isCoach} userEmail={userEmail} userFullName={userFullName} avatarKey={avatarKey} onSignOut={signOut} />
@@ -309,7 +317,7 @@ export default function PortalSidebar({
             <span className="text-base font-bold text-brand-black dark:text-white tracking-tight">
               Make It <span className="text-brand-green">Compound</span>
             </span>
-            <span className="block text-xs text-slate-400 dark:text-slate-500 mt-0.5">Client Portal</span>
+            <span className="block text-xs text-slate-400 dark:text-slate-500 mt-0.5">{portalSubtitle}</span>
           </Link>
           <button
             type="button"
@@ -451,6 +459,13 @@ function CoachIcon() {
   return (
     <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+    </svg>
+  );
+}
+function InviteIcon() {
+  return (
+    <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
     </svg>
   );
 }

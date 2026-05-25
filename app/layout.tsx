@@ -81,11 +81,25 @@ export default async function RootLayout({
         <link rel="dns-prefetch" href="https://api.stripe.com" />
         <link rel="dns-prefetch" href="https://gateway.ai.cloudflare.com" />
 
-{/* Pre-paint theme switch — runs before first paint to avoid a flash.
-            The nonce prop is required so our CSP (no 'unsafe-inline') allows it. */}
-        <Script id="mic-theme-bootstrap" strategy="beforeInteractive" nonce={nonce}>
-          {`(function(){try{var t=localStorage.getItem('mic-theme');var d=t||(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');if(d==='dark')document.documentElement.classList.add('dark');}catch(e){}})();`}
-        </Script>
+        {/* Pre-paint theme switch — runs before first paint to avoid a flash.
+            Uses a plain <script> rather than next/script because:
+              (a) it must run synchronously before the first paint, and
+              (b) <Script strategy="beforeInteractive" nonce={...}> caused a
+                  hydration mismatch — Next emits the nonce server-side but
+                  the React tree didn't carry it, so React saw nonce="" on
+                  hydration. Plain <script> in <head> is SSR-only and never
+                  hydrates, eliminating the mismatch.
+            The `nonce` prop is still required so our CSP (no 'unsafe-inline')
+            allows the inline body. */}
+        <script
+          // suppressHydrationWarning lets React skip diffing nonce attributes
+          // even in the (rare) case some browser extension touches the node.
+          suppressHydrationWarning
+          nonce={nonce}
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem('mic-theme');var d=t||(window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');if(d==='dark')document.documentElement.classList.add('dark');}catch(e){}})();`,
+          }}
+        />
       </head>
       <body className="min-h-full flex flex-col antialiased bg-brand-cream dark:bg-gray-950 text-brand-black dark:text-white">
         <a

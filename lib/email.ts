@@ -447,6 +447,33 @@ export function sendCoachDisconnectedEmail(
  * Sent immediately after a coach submits at /coaches/apply. Reassures them
  * that someone will review and gives the rough timeline (1-3 days).
  */
+/**
+ * Coach-initiated "check in" email to a client who's gone quiet. Triggered
+ * manually from the coach dashboard's per-row Nudge button. Tone: warm,
+ * concrete, no pitch — the goal is to get them back into the app, not to
+ * sell them on more coaching.
+ */
+export async function sendCoachNudgeEmail(input: {
+  clientEmail:  string;
+  clientName:   string | null;
+  coachName:    string;
+  daysInactive: number | null;
+}): Promise<void> {
+  const firstName = (input.clientName ?? "there").split(" ")[0];
+  const daysLine  = input.daysInactive === null
+    ? `It's been a minute since you've checked in.`
+    : `It's been about ${input.daysInactive} days since you've checked in on your numbers.`;
+  await billingEmail(
+    input.clientEmail,
+    `Quick check-in from ${input.coachName}`,
+    `Hey ${firstName}`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">${daysLine} Compound has been quietly tracking everything for you — your transactions are categorized, your budget is up to date, and there might be a few wins (or surprises) waiting.</p>
+     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Take five minutes to scroll through your dashboard. I'll see what you see, and we can talk about it next session.</p>`,
+    `${SITE_URL}/app`,
+    "Open Compound",
+  );
+}
+
 export async function sendCoachApplicationReceivedEmail(email: string, applicantName: string): Promise<void> {
   await billingEmail(
     email,
@@ -512,6 +539,33 @@ export async function sendCoachApprovedEmail(input: {
        <li>Growth — $99/mo, up to 30 clients</li>
        <li>Pro — $199/mo, unlimited clients</li>
      </ul>`,
+    `${SITE_URL}/coach/onboarding`,
+    "Choose your plan",
+  );
+}
+
+/**
+ * Sent by the daily cron to coaches who were approved 7+ days ago but never
+ * picked a plan at /coach/onboarding. One-shot per coach — dedup is enforced
+ * by the caller via KV (`coach:activation_reminder:<coachId>`).
+ */
+export async function sendCoachActivationReminderEmail(input: {
+  email:          string;
+  coachName:      string;
+  daysApproved:   number;
+}): Promise<void> {
+  const firstName = input.coachName.split(" ")[0];
+  await billingEmail(
+    input.email,
+    `Your coach dashboard is waiting`,
+    `Hey ${firstName} — pick a plan to get started`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">You were approved as a coach ${input.daysApproved} days ago but haven't picked a plan yet. The dashboard is one click away.</p>
+     <ul style="margin:0 0 16px;padding-left:20px;font-size:14px;color:#475569;line-height:1.6">
+       <li><strong>Starter — $49/mo</strong>, up to 10 clients</li>
+       <li><strong>Growth — $99/mo</strong>, up to 30 clients</li>
+       <li><strong>Pro — $199/mo</strong>, unlimited clients</li>
+     </ul>
+     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your plan covers your own Compound app — so you can run the tool on your own money while you onboard your first client.</p>`,
     `${SITE_URL}/coach/onboarding`,
     "Choose your plan",
   );

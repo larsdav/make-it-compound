@@ -1,11 +1,12 @@
 # Make It Compound
 
-Two products under one Next.js app:
+One product, two purchase paths, under one Next.js app:
 
-- **Compound** — consumer budgeting app at `/app/*` ($12/mo or $108/yr after a 14-day trial).
-- **Compound for Coaches** — B2B practice-management platform at `/coach/*` ($49 / $99 / $199 per month, tiered by client cap).
+- **Compound** — the budgeting app. Marketed coach-first at `makeitcompound.com`.
+- **Primary buyer:** financial coaches, advisors, and planners — pay $49 / $99 / $199 per month via `coach_subscriptions`, get the `/coach/*` dashboard + their own Compound app included.
+- **Secondary buyer:** individuals — pay $12/mo or $99/yr via `subscriptions` to use `/app/*` on their own.
 
-Both run on the same codebase at `makeitcompound.com`, share Supabase for auth + storage, and share Stripe for billing (with separate product/price IDs per side). See [ARCHITECTURE.md](ARCHITECTURE.md) for the full topology, [SECURITY.md](SECURITY.md) for the security posture, and [RUNBOOK.md](RUNBOOK.md) for incident response.
+Everything runs on the same codebase at `makeitcompound.com`, shares Supabase for auth + storage, and shares Stripe for billing (with separate product/price IDs per buyer path). See [ARCHITECTURE.md](ARCHITECTURE.md) for the full topology, [SECURITY.md](SECURITY.md) for the security posture, and [RUNBOOK.md](RUNBOOK.md) for incident response.
 
 ---
 
@@ -154,7 +155,6 @@ Generate each with `openssl rand -hex 32`. All optional in dev; required in prod
 | `NEXT_PUBLIC_SITE_URL` | Origin URL — defaults to `https://makeitcompound.com`. |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Cloudflare Turnstile widget for signup/apply captchas. |
 | `NEXT_PUBLIC_SANITY_PROJECT_ID`, `NEXT_PUBLIC_SANITY_DATASET`, `SANITY_API_TOKEN` | CMS for `/blog`. |
-| `NEXT_PUBLIC_CALENDLY_URL` | Calendly embed URL for `/book`. |
 | `NEXT_PUBLIC_CF_ANALYTICS_TOKEN`, `NEXT_PUBLIC_GA_ID` | Cloudflare Web Analytics / GA4. |
 | `CONVERTKIT_API_KEY`, `NEXT_PUBLIC_CONVERTKIT_FORM_ID` | Newsletter signup. |
 | `SENTRY_DSN`, `SENTRY_AUTH_TOKEN` | Set once you wire Sentry (the shim in `lib/observability.ts` is ready). |

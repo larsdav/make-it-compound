@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 /**
- * Admin client view — same data + UI as /coach/[customerId], but accessed
+ * Admin client view — same data + UI as /coach/clients/[id], but accessed
  * via the admin section. Admin role grants access regardless of
  * coach_connections state; access is still logged with an `ADMIN_` prefix
  * so the customer sees it in their transparency log.

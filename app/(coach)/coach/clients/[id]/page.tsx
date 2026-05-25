@@ -18,7 +18,7 @@ export const metadata: Metadata = {
  * Layout: ClientView (read-only budget / transactions / accounts) on the
  * left, SessionNotesPanel on the right (coach-private, encrypted at rest).
  *
- * Gating: assertCoachAccess + admin-bypass logging, same as /coach/[customerId].
+ * Gating: assertCoachAccess + admin-bypass logging.
  */
 export default async function CoachClientPage({
   params,

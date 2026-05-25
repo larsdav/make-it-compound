@@ -51,7 +51,7 @@ export default function Privacy() {
               <li>The <strong>public marketing website</strong> (makeitcompound.com).</li>
               <li><strong>Compound</strong> — our consumer budgeting app at <code>/app</code>.</li>
               <li><strong>Compound for Coaches</strong> — our B2B platform at <code>/coach</code>,
-                  through which approved financial coaches can view their connected clients&apos;
+                  through which subscribed financial coaches can view their connected clients&apos;
                   budgets to provide coaching support.</li>
             </ul>
             <p>
@@ -502,7 +502,7 @@ export default function Privacy() {
             {/* 11. Compound for Coaches — coach←→client data relationships */}
             <h2>11. Compound for Coaches (B2B platform)</h2>
             <p>
-              Compound for Coaches lets approved financial coaches view their connected
+              Compound for Coaches lets subscribed financial coaches view their connected
               clients&apos; budget data so they can provide informed coaching support. This
               section covers exactly what coaches can see, what they cannot, and how
               clients stay in control.
@@ -609,8 +609,8 @@ export default function Privacy() {
             <Link href="/contact" className="hover:text-brand-green transition-colors">
               Contact
             </Link>
-            <Link href="/book" className="hover:text-brand-green transition-colors">
-              Book a Call
+            <Link href="/coaches/apply" className="hover:text-brand-green transition-colors">
+              Sign Up as a Coach
             </Link>
           </div>
         </div>

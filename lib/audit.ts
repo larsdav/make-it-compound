@@ -133,6 +133,10 @@ export type AuditAction =
   | "coach.subscription.activated"
   | "coach.subscription.cancelled"
   | "coach.accepting_clients_toggled"
+  | "coach.avatar.update"
+  | "coach.avatar.delete"
+  | "coach.nudge_sent"
+  | "coach.activation_reminder_sent"
   | "ADMIN_coach.suspend"
   | "ADMIN_coach.client_limit_overridden";
 
@@ -159,6 +163,8 @@ export type ResourceType =
   | "coach_invitation"
   | "session_note"
   | "coach_subscription"
+  | "coach_profile"
+  | "client"
   | "share_link"
   | "active_session"
   | "recurring_override";

@@ -21,10 +21,17 @@ export default function ApplyForm() {
   if (status === "submitted") {
     return (
       <div className="bg-brand-green-light border border-brand-green/30 rounded-2xl p-8 text-center">
-        <h2 className="text-2xl font-bold text-brand-black mb-3">Application received</h2>
-        <p className="text-slate-700 leading-relaxed max-w-md mx-auto">
-          We&apos;ll review your application within 1-3 business days and email you the next step at the address you provided.
+        <h2 className="text-2xl font-bold text-brand-black mb-3">You&apos;re in.</h2>
+        <p className="text-slate-700 leading-relaxed max-w-md mx-auto mb-5">
+          Check your email — we sent your coach code and a link to pick a plan. You can sign in any time at{" "}
+          <a href="/login" className="text-brand-green font-semibold underline">/login</a> with that email.
         </p>
+        <a
+          href="/login"
+          className="inline-block px-6 py-3 rounded-xl bg-brand-green text-white font-bold text-sm hover:bg-brand-green/85"
+        >
+          Sign in to continue
+        </a>
       </div>
     );
   }
@@ -46,7 +53,7 @@ export default function ApplyForm() {
       />
 
       <TextArea
-        label="Why do you want to join Compound for Coaches?"
+        label="What are you hoping to get out of Compound?"
         name="motivation"
         required
         minLength={20}
@@ -77,10 +84,11 @@ export default function ApplyForm() {
         disabled={status === "submitting"}
         className="w-full px-6 py-4 rounded-xl bg-brand-green text-white font-bold text-sm hover:bg-brand-green/85 disabled:opacity-60"
       >
-        {status === "submitting" ? "Submitting…" : "Apply to Join"}
+        {status === "submitting" ? "Creating account…" : "Sign Up as a Coach"}
       </button>
       <p className="text-xs text-slate-500 text-center">
-        We review every application by hand. You&apos;ll hear from us within 1-3 business days.
+        Instant access. You&apos;ll get a magic-link sign-in to{" "}
+        <a href="/coach/onboarding" className="underline">/coach/onboarding</a> within seconds.
       </p>
     </form>
   );

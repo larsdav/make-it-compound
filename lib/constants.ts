@@ -4,31 +4,30 @@ export const INVITE_TTL_DAYS = 14;
 export const AUTH_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 export const SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com";
-export const SITE_TAGLINE = "Turning everyday dollars into lasting wealth.";
+export const SITE_TAGLINE = "The budgeting app built for financial coaches.";
 
-// Top nav. Order goes app-first (Compound is the product) then brand/content
-// pages. "How It Works" anchors to the home-page section; "Pricing" goes to
-// the dedicated page.
-// "Coaching" → /work-with-me is consumer-facing ("get a coach to help me").
-// "For Coaches" → /for-coaches is B2B ("become a coach on the platform").
-// Kept apart in the order so the two distinct audiences read clearly.
+// Coach-first nav. The home page is now the primary coach pitch, so
+// /for-coaches is a secondary deep-dive. Individuals reach pricing/signup
+// via the secondary path on home + the /pricing page.
 export const NAV_LINKS = [
+  { label: "For Coaches", href: "/for-coaches" },
   { label: "Pricing",     href: "/pricing" },
-  { label: "Coaching",    href: "/work-with-me" },
   { label: "Blog",        href: "/blog" },
   { label: "About",       href: "/about" },
-  { label: "For Coaches", href: "/for-coaches" },
 ];
 
 export const FOOTER_RESOURCE_LINKS = [
   { label: "Free Family Budget Starter Kit", href: "/free-budget-kit" },
-  { label: "Budget Template", href: "/resources/Make_It_Compound_Family_Budget.xlsx" },
-  { label: "Debt Payoff Calculator", href: "/resources/debt-payoff-calculator" },
-  { label: "Rent vs. Buy Calculator", href: "/resources/rent-vs-buy" },
+  { label: "Coach Client Intake Template",   href: "/resources/coach-client-intake.pdf" },
+  { label: "First Coaching Session Agenda",  href: "/resources/coach-first-session-agenda.pdf" },
+  { label: "Compound vs Mint / YNAB / Monarch", href: "/resources/compound-vs-alternatives.pdf" },
+  { label: "How to Price Your Coaching",     href: "/resources/coach-pricing-guide.pdf" },
+  { label: "Debt Payoff Calculator",         href: "/resources/debt-payoff-calculator" },
+  { label: "Rent vs. Buy Calculator",        href: "/resources/rent-vs-buy" },
   { label: "APR, APY & Loan Cost Calculator", href: "/resources/loan-calculators" },
-  { label: "Investment Starter Guide", href: "/resources/investment-starter-guide.pdf" },
-  { label: "Retirement Checklist", href: "/resources/retirement-readiness-checklist.pdf" },
-  { label: "Credit Score Roadmap", href: "/resources/credit-score-roadmap.pdf" },
+  { label: "Investment Starter Guide",       href: "/resources/investment-starter-guide.pdf" },
+  { label: "Retirement Checklist",           href: "/resources/retirement-readiness-checklist.pdf" },
+  { label: "Credit Score Roadmap",           href: "/resources/credit-score-roadmap.pdf" },
 ];
 
 export const SOCIAL_LINKS = {
@@ -42,8 +41,6 @@ export const SOCIAL_LINKS = {
 } as const;
 
 export const EXTERNAL_LINKS = {
-  calendly: process.env.NEXT_PUBLIC_CALENDLY_URL ?? "#",
-  teachable: process.env.NEXT_PUBLIC_TEACHABLE_URL ?? "#",
   convertkitFormId: process.env.NEXT_PUBLIC_CONVERTKIT_FORM_ID ?? "",
 };
 

@@ -43,8 +43,8 @@ export default function Footer() {
               Make It <span className="text-brand-green">Compound</span>
             </div>
             <p className="text-sm text-slate-500 leading-relaxed">
-              Empowering middle-income families to build the knowledge, habits,
-              and confidence to turn everyday dollars into lasting wealth.
+              The budgeting app built for financial coaches and the clients
+              they work with.
             </p>
           </div>
 
@@ -132,13 +132,13 @@ export default function Footer() {
                 ))}
             </div>
             <p className="text-sm text-slate-500 mb-3">
-              Not ready for coaching? Start with our free budget kit.
+              Coach a book of clients? Apply to join.
             </p>
             <Link
-              href="/free-budget-kit"
+              href="/coaches/apply"
               className="inline-block bg-brand-gold text-brand-black text-sm font-semibold px-5 py-2.5 rounded-2xl hover:bg-amber-400 transition-colors"
             >
-              Get the Free Kit →
+              Sign Up as a Coach →
             </Link>
           </div>
         </div>
