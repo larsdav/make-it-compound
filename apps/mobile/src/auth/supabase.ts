@@ -25,6 +25,7 @@ interface ExpoExtra {
   apiBaseUrl:      string;
   sentryDsn?:      string;
   maestroBearer?:  string;
+  isMaestroBuild?: boolean;
 }
 const extra = (Constants.expoConfig?.extra ?? {}) as ExpoExtra;
 
@@ -102,13 +103,15 @@ export const apiBaseUrl = extra.apiBaseUrl;
  * Maestro screenshot mode. Belt-and-suspenders gating:
  *
  *   1. `app.config.ts` only forwards `maestroBearer` into `extra` when
- *      `NODE_ENV !== "production"` — so a prod build never even carries the value.
- *   2. Here we re-check `__DEV__` at runtime so any leaked prod build that
- *      somehow has the value can't auto-sign-in.
+ *      `EXPO_PUBLIC_IS_MAESTRO=1` is set at build time. The EAS preview
+ *      profile sets it; dev + production never do.
+ *   2. The build also stamps `isMaestroBuild: true` so this runtime check
+ *      can refuse to honor a leaked bearer that somehow shows up in a
+ *      non-Maestro binary.
  *   3. The screenshot demo user JWT must be scoped to a non-prod Supabase
  *      project so a leaked artifact can't reach real customer data.
  */
-if (__DEV__ && extra.maestroBearer) {
+if (extra.isMaestroBuild && extra.maestroBearer) {
   void supabase.auth.setSession({
     access_token:  extra.maestroBearer,
     refresh_token: "maestro-no-refresh",

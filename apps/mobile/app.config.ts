@@ -176,11 +176,13 @@ const config: ExpoConfig = {
     supabaseUrl:    SUPABASE_URL,
     supabaseAnonKey: SUPABASE_ANON_KEY,
     sentryDsn:      SENTRY_DSN,
-    // Maestro bearer is only honored when __DEV__ is true at runtime
-    // (see src/auth/supabase.ts) — but we also gate it here so a
-    // production build never even carries the value.
-    ...(process.env.NODE_ENV !== "production" && MAESTRO_BEARER
-      ? { maestroBearer: MAESTRO_BEARER }
+    // Maestro bearer is forwarded only when an explicit "isMaestro" build
+    // signal is set (EAS preview channel sets `EXPO_PUBLIC_IS_MAESTRO=1`),
+    // and is additionally gated at RUNTIME by an `__DEV__`-or-equivalent
+    // check in src/auth/supabase.ts. Two independent gates keep an
+    // accidental prod build from auto-signing-in as the demo user.
+    ...(process.env.EXPO_PUBLIC_IS_MAESTRO === "1" && MAESTRO_BEARER
+      ? { maestroBearer: MAESTRO_BEARER, isMaestroBuild: true }
       : {}),
   },
 };

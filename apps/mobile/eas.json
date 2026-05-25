@@ -32,7 +32,8 @@
         "EXPO_PUBLIC_SUPABASE_URL":      "https://dkbkxcjoasijpditqrqw.supabase.co",
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "$EXPO_PUBLIC_SUPABASE_ANON_KEY_DEV",
         "EXPO_PUBLIC_SENTRY_DSN":        "$EXPO_PUBLIC_SENTRY_DSN_DEV",
-        "EXPO_PUBLIC_MAESTRO_BEARER":    "$EXPO_PUBLIC_MAESTRO_BEARER"
+        "EXPO_PUBLIC_MAESTRO_BEARER":    "$EXPO_PUBLIC_MAESTRO_BEARER",
+        "EXPO_PUBLIC_IS_MAESTRO":        "1"
       }
     },
     "production": {
