@@ -94,23 +94,16 @@ export function guessDomainForMerchant(rawName: string | null | undefined): stri
     if (cleaned.startsWith(prefix)) return domain;
   }
 
-  // Last resort: take the first word and append .com. Right often enough
-  // for one-word brands ("Spotify", "Costco", "Netflix") that haven't
-  // been picked up by the overrides above. Skip when the word is a
-  // common too-generic English word that would 404.
-  const firstWord = cleaned.split(" ")[0]!.toLowerCase();
-  if (firstWord.length < 3) return null;
-  if (TOO_GENERIC.has(firstWord)) return null;
-  return `${firstWord}.com`;
+  // No "first word + .com" fallback anymore. That guess was right ~10%
+  // of the time and wrong (404 or DNS-fail) the other 90% — Venmo
+  // payments to people, generic check descriptors, and one-word non-brand
+  // merchants ("Substance", "National", "Kevin") all hit Clearbit and
+  // failed, spamming the console with NET::ERR_NAME_NOT_RESOLVED on every
+  // render. Only return a Clearbit URL when we matched an explicit
+  // override or a prefix-match against one. Misses now fall through to
+  // the category-emoji avatar — same end state, no network noise.
+  return null;
 }
-
-// Words that, used alone, almost certainly won't map to a real brand domain.
-// Keeps Clearbit 404s down (lower bandwidth, faster perceived load).
-const TOO_GENERIC = new Set([
-  "atm", "the", "and", "for", "from", "with", "shop", "store", "fees",
-  "fee", "interest", "deposit", "withdraw", "payment", "pay", "online",
-  "transfer", "credit", "debit", "check", "cash", "service", "monthly",
-]);
 
 /**
  * Resolve a logo URL for a transaction. Prefer the Plaid-provided URL
