@@ -103,11 +103,20 @@ export async function scoreOneUser(
   const spentCents = spendRow?.total_cents ?? 0;
 
   // Weekly-pro-rated budget total + per-category top 3.
+  // The JOIN on `categories` pulls a second `user_id` / `household_id` into
+  // scope, so the un-aliased columns inside sharedResourceWhere's clause
+  // would be ambiguous (D1_ERROR: ambiguous column name: user_id, fired on
+  // /api/health-score/compute on 2026-05-25). Inline a `b.`-prefixed
+  // version of the same where clause here instead of feeding the unqualified
+  // helper output through the JOIN.
+  const budgetWhereSql = householdId
+    ? "(b.household_id = ? OR (b.household_id IS NULL AND b.user_id = ?))"
+    : "b.user_id = ?";
   const budgetsRes = await env.DB_CORE
     .prepare(
       `SELECT b.category_id, SUM(b.amount_cents) AS amount_cents, MAX(c.name) AS name
        FROM budgets b LEFT JOIN categories c ON c.id = b.category_id
-       WHERE ${budgetScope.sql}
+       WHERE ${budgetWhereSql}
        GROUP BY b.category_id`,
     )
     .bind(...budgetScope.binds)
