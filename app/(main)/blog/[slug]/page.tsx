@@ -438,19 +438,19 @@ export default async function BlogPost({
                 </div>
               )}
 
-              {/* Work With Me CTA */}
+              {/* Try Compound CTA */}
               <div className="bg-white rounded-2xl p-6 shadow-sm border-t-4 border-brand-gold">
                 <p className="text-xs font-bold text-brand-gold uppercase tracking-wider mb-2">
-                  Work With Me
+                  Try Compound
                 </p>
                 <h3 className="text-base font-bold text-brand-black leading-snug mb-3">
-                  Ready to build a real financial plan?
+                  Put what you just read into practice.
                 </h3>
                 <p className="text-sm text-slate-600 leading-relaxed mb-4">
-                  Book a free 30-minute call and let&apos;s map out exactly what your next step should be.
+                  Start a 14-day free trial of Compound — connect your bank, build a real budget, and watch your numbers come to life.
                 </p>
-                <Button href="/book" variant="secondary" size="sm" className="w-full">
-                  Book a Free Call
+                <Button href="/signup" variant="secondary" size="sm" className="w-full">
+                  Try Compound Free
                 </Button>
               </div>
             </aside>

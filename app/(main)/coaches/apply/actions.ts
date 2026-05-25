@@ -3,9 +3,9 @@
 import { headers } from "next/headers";
 import { z } from "zod";
 import { rateLimit } from "@/lib/rate-limit";
-import { submitCoachApplication } from "@/lib/coach/applications";
+import { submitCoachApplication, approveCoachApplication } from "@/lib/coach/applications";
 import {
-  sendCoachApplicationReceivedEmail,
+  sendCoachApprovedEmail,
   sendCoachApplicationAdminNotice,
 } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
@@ -59,13 +59,28 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
     existingClientCount: parsed.data.existingClientCount,
   });
 
-  if (!result.ok) return { ok: false, error: result.error ?? "Could not submit application." };
+  if (!result.ok || !result.userId) return { ok: false, error: result.error ?? "Could not submit signup." };
 
-  // Fire off confirmation + admin-notice emails — failures are logged but
-  // do not block success because the row is already in the DB.
-  void sendCoachApplicationReceivedEmail(parsed.data.email, parsed.data.fullName).catch((e) =>
-    console.error("[coach-apply] applicant email failed:", e instanceof Error ? e.message : e),
+  // Self-serve: every signup is auto-approved. The application_data still
+  // gets stored so admins can audit who signed up + why later. Admin retains
+  // the ability to suspend/revoke via /admin/applications if needed.
+  const approval = await approveCoachApplication(result.userId, result.userId);
+  if (!approval.ok || !approval.connectionCode) {
+    return { ok: false, error: approval.error ?? "Signup approved but coach setup failed. Email support." };
+  }
+
+  // Welcome email — includes coach code + CTA to /coach/onboarding to pick
+  // a plan. Failures logged but don't block success since the account
+  // already exists.
+  void sendCoachApprovedEmail({
+    email:          parsed.data.email,
+    coachName:      parsed.data.fullName,
+    connectionCode: approval.connectionCode,
+  }).catch((e) =>
+    console.error("[coach-apply] welcome email failed:", e instanceof Error ? e.message : e),
   );
+
+  // Notify admin so we can monitor signups (no approval action required).
   const adminEmail = process.env.ADMIN_ALERT_EMAIL ?? process.env.ADMIN_EMAIL;
   if (adminEmail) {
     void sendCoachApplicationAdminNotice({
@@ -74,16 +89,24 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
       applicantEmail: parsed.data.email,
       background:     parsed.data.background,
       motivation:     parsed.data.motivation,
-    }).catch((e) => console.error("[coach-apply] admin email failed:", e instanceof Error ? e.message : e));
+    }).catch((e) => console.error("[coach-apply] admin notice failed:", e instanceof Error ? e.message : e));
   }
 
   void auditAction({
-    userId:       result.userId ?? null,
+    userId:       result.userId,
     action:       "coach.application_submitted",
     resourceType: "coach_application",
     resourceId:   result.userId,
     success:      true,
-    metadata:     { existing_client_count: parsed.data.existingClientCount, ip },
+    metadata:     { existing_client_count: parsed.data.existingClientCount, ip, self_serve: true },
+  });
+  void auditAction({
+    userId:       result.userId,
+    action:       "coach.application_approved",
+    resourceType: "coach_application",
+    resourceId:   result.userId,
+    success:      true,
+    metadata:     { self_serve: true, connection_code: approval.connectionCode },
   });
 
   return { ok: true };

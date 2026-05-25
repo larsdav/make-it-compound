@@ -40,14 +40,14 @@ export default function CoachDirectory({
           We&apos;re onboarding coaches now
         </h2>
         <p className="text-sm text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-          The directory will fill up soon. In the meantime, you can book directly
-          with David below.
+          The directory will fill up soon. Check back, or reach out and we&apos;ll
+          match you with a coach when one is available.
         </p>
         <Link
-          href="/book"
+          href="/contact"
           className="inline-block mt-5 px-5 py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
         >
-          Book a free intro call
+          Get in touch
         </Link>
       </div>
     );
@@ -127,7 +127,7 @@ export default function CoachDirectory({
               </a>
             ) : (
               <Link
-                href="/book"
+                href="/contact"
                 className="inline-block w-full text-center px-4 py-2 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
               >
                 Get in touch

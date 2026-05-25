@@ -39,16 +39,16 @@ export default function DebtPayoffCalculatorPage() {
             Turn These Numbers Into a Game Plan
           </h2>
           <p className="text-white/75 text-lg leading-relaxed mb-8">
-            A calculator shows the math. Coaching builds the habit. Book a free
-            intro call and we&apos;ll build your personalized debt payoff strategy
-            together.
+            A calculator shows the math. Compound builds the habit — track every
+            dollar, watch your payoff plan progress in real time, and see exactly
+            what your debt is costing you each year.
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link
-              href="/book"
+              href="/signup"
               className="inline-flex items-center justify-center bg-brand-gold text-brand-black font-bold px-8 py-4 rounded-2xl hover:bg-amber-400 transition-colors text-sm"
             >
-              Book a Free Intro Call
+              Try Compound Free
             </Link>
             <Link
               href="/resources"

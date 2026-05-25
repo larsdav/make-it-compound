@@ -93,7 +93,7 @@ export default function Header() {
                 Make It <span className="text-brand-green">Compound</span>
               </span>
               <span className="hidden sm:block text-[10px] font-semibold text-slate-500 uppercase tracking-[0.18em] mt-1 group-hover:text-brand-green transition-colors">
-                Financial Coaching &amp; Budget App
+                Budgeting App
               </span>
             </Link>
 
@@ -115,13 +115,13 @@ export default function Header() {
             {/* CTA + hamburger */}
             <div className="flex items-center gap-3">
               <div className="hidden lg:block">
-                <Button href="/signup" variant="primary" size="sm">
-                  Try Compound Free
+                <Button href="/coaches/apply" variant="primary" size="sm">
+                  Sign Up as a Coach
                 </Button>
               </div>
               <div className="hidden lg:block">
-                <Button href="/book" variant="secondary" size="sm">
-                  Book a Call
+                <Button href="/signup" variant="secondary" size="sm">
+                  Try It Free
                 </Button>
               </div>
               <button
@@ -164,22 +164,22 @@ export default function Header() {
             ))}
             <div className="pt-3 space-y-2">
               <Button
-                href="/signup"
+                href="/coaches/apply"
                 variant="primary"
                 size="md"
                 className="w-full"
                 onClick={() => setMobileOpen(false)}
               >
-                Try Compound Free
+                Sign Up as a Coach
               </Button>
               <Button
-                href="/book"
+                href="/signup"
                 variant="secondary"
                 size="md"
                 className="w-full"
                 onClick={() => setMobileOpen(false)}
               >
-                Book a Call
+                Try It Free
               </Button>
             </div>
           </div>

@@ -1,7 +1,44 @@
+/**
+ * Generic skeleton for /coach/* routes — header bar, stat cards, table-ish
+ * rows. Closer to the typical dashboard layout than a spinner so the page
+ * doesn't visually pop when the real content lands.
+ *
+ * Per-route loading.tsx files override this where the layout differs.
+ */
 export default function CoachLoading() {
   return (
-    <div className="min-h-[60vh] flex items-center justify-center">
-      <div className="h-8 w-8 rounded-full border-2 border-brand-green border-t-transparent animate-spin" />
+    <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14" aria-busy="true" aria-live="polite">
+      <span className="sr-only">Loading…</span>
+
+      {/* Header skeleton */}
+      <div className="mb-8 animate-pulse">
+        <div className="h-3 w-16 bg-stone-200 dark:bg-gray-800 rounded mb-3" />
+        <div className="h-8 w-48 bg-stone-200 dark:bg-gray-800 rounded" />
+      </div>
+
+      {/* Stat cards skeleton */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-8">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm animate-pulse">
+            <div className="h-3 w-20 bg-stone-200 dark:bg-gray-800 rounded mb-3" />
+            <div className="h-7 w-12 bg-stone-200 dark:bg-gray-800 rounded" />
+          </div>
+        ))}
+      </div>
+
+      {/* Table-ish skeleton */}
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+        <div className="px-6 py-3 border-b border-stone-100 dark:border-gray-800">
+          <div className="h-3 w-32 bg-stone-200 dark:bg-gray-800 rounded animate-pulse" />
+        </div>
+        {[0, 1, 2, 3, 4].map((i) => (
+          <div key={i} className="px-6 py-4 border-t border-stone-100 dark:border-gray-800 flex items-center gap-4 animate-pulse">
+            <div className="h-4 flex-1 bg-stone-200 dark:bg-gray-800 rounded" />
+            <div className="h-4 w-24 bg-stone-200 dark:bg-gray-800 rounded" />
+            <div className="h-4 w-20 bg-stone-200 dark:bg-gray-800 rounded" />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

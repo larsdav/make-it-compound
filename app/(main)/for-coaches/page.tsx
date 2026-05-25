@@ -47,7 +47,7 @@ export default function ForCoachesPage() {
               href="/coaches/apply"
               className="px-8 py-4 rounded-xl bg-brand-green text-white font-bold text-sm hover:bg-brand-green/85"
             >
-              Apply to Join
+              Sign Up as a Coach
             </Link>
             <Link
               href="#pricing"
@@ -84,7 +84,7 @@ export default function ForCoachesPage() {
           <h2 className="text-3xl lg:text-4xl font-bold text-center mb-12">How Compound works for coaches</h2>
           <ol className="grid grid-cols-1 md:grid-cols-4 gap-6">
             {[
-              { n: 1, title: "Apply and get approved",      body: "Tell us about your practice. We review every application by hand." },
+              { n: 1, title: "Sign up in two minutes",      body: "Tell us about your practice and you’re in. Two minutes to your dashboard." },
               { n: 2, title: "Invite your clients",          body: "Send an email — they set up their free Compound account in minutes." },
               { n: 3, title: "See every client's live data", body: "Budgets, accounts, transactions — read-only, updated in real time." },
               { n: 4, title: "Walk into every session ready", body: "Start every conversation already knowing where they stand." },
@@ -126,9 +126,9 @@ export default function ForCoachesPage() {
       {/* ── Trust ────────────────────────────────────────────────────────── */}
       <section className="bg-brand-green text-white">
         <div className="max-w-3xl mx-auto px-6 lg:px-10 py-16 text-center">
-          <h2 className="text-2xl lg:text-3xl font-bold mb-4">Built by a financial coach, for financial coaches.</h2>
+          <h2 className="text-2xl lg:text-3xl font-bold mb-4">Built for the way coaches actually work.</h2>
           <p className="text-base lg:text-lg leading-relaxed opacity-90">
-            Make It Compound&apos;s own coaching practice runs on Compound. It was built because this tool didn&apos;t exist.
+            Compound exists because the tool every financial coach wanted didn&apos;t exist yet — live client data, encrypted session notes, and a real budgeting app the client actually uses.
           </p>
         </div>
       </section>
@@ -176,8 +176,8 @@ export default function ForCoachesPage() {
                 a: "Each client pays $12/month for the Compound consumer app. Your coach plan covers the platform fee for you, separate from their subscription." },
               { q: "What happens to my clients if I cancel?",
                 a: "Their data is untouched. They keep their Compound account. The coach connection stays in our records but you lose dashboard access until you resubscribe." },
-              { q: "Is this only for Make It Compound coaches?",
-                a: "No — Compound for Coaches is for any approved financial coach. We review every application to keep the bar high." },
+              { q: "Who can sign up?",
+                a: "Any financial coach, advisor, or planner. We collect a short profile (background + how you work with clients) when you sign up — used to populate your directory card. Self-serve sign-up; no approval window." },
             ].map((item) => (
               <details key={item.q} className="bg-white rounded-2xl p-6 group">
                 <summary className="font-bold cursor-pointer list-none flex items-center justify-between">
@@ -199,7 +199,7 @@ export default function ForCoachesPage() {
             href="/coaches/apply"
             className="inline-block px-10 py-5 rounded-xl bg-brand-green text-white font-bold text-base hover:bg-brand-green/85"
           >
-            Apply to Join as a Coach
+            Sign Up as a Coach
           </Link>
         </div>
       </section>
