@@ -16,6 +16,7 @@ import { notify } from "@/lib/notifications";
 import { createAdminClient } from "@/lib/auth/admin";
 import { sendUnusualActivityEmail } from "@/lib/email";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 
 const THRESHOLD_PERCENT = 25;
 const MIN_CURRENT_CENTS = 5000;  // $50 — ignore noise on tiny categories
@@ -41,6 +42,11 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
     // duplicates if multiple member syncs fire the same anomaly).
     const scope = await getHouseholdReadScope(userId, env);
     const txnSc = householdScopeSql(scope, "t.user_id");
+    // Exclude transfer-kind categories — a savings move spike isn't a spending anomaly.
+    const transferIds = await getTransferCategoryIds(userId, env);
+    const xSc = transferExclusionClause(transferIds);
+    // The helper's "category_id" column needs to be qualified for this query.
+    const xSql = xSc.sql.replace(/category_id/g, "t.category_id");
     const { results } = await env.DB_LEDGER
       .prepare(
         `SELECT
@@ -53,10 +59,11 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
            AND t.date >= ?
            AND t.amount_cents > 0
            AND c.is_income = 0
+           AND c.kind != 'transfer'${xSql}
          GROUP BY c.name
          HAVING current_cents >= ? AND prev_3mo_cents >= ?`,
       )
-      .bind(monthStart, threeMonthsAgo, monthStart, ...txnSc.binds, threeMonthsAgo, MIN_CURRENT_CENTS, MIN_AVERAGE_CENTS * 3)
+      .bind(monthStart, threeMonthsAgo, monthStart, ...txnSc.binds, threeMonthsAgo, ...xSc.binds, MIN_CURRENT_CENTS, MIN_AVERAGE_CENTS * 3)
       .all<CategoryRow>();
 
     const triggered: { category: string; pct: number; narration: string }[] = [];

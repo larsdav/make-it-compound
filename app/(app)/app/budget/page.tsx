@@ -4,6 +4,7 @@ import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import BudgetMonthPicker from "./BudgetMonthPicker";
 import BudgetEditor from "./BudgetEditor";
 
@@ -56,6 +57,12 @@ export default async function BudgetPage({
   // household's previous-month budget is visible to all members.
   const prevBudgetScope = sharedResourceWhere(householdId, user.id);
 
+  // Transfer-category exclusion: keep account-to-account transfers out of
+  // every spending aggregate so a $5k savings move doesn't show up as a
+  // $5k red bar against your Other budget.
+  const transferIds = await getTransferCategoryIds(user.id, env);
+  const xSc         = transferExclusionClause(transferIds);
+
   // Categories from KV cache. Budgets + spend stay in D1 (per-month data).
   const [rawBudgetsRes, spendRowsRes, allCategories, prevSpendRowsRes, prevBudgetsRes] = await Promise.all([
     env.DB_CORE
@@ -68,17 +75,17 @@ export default async function BudgetPage({
     env.DB_LEDGER
       .prepare(
         `SELECT category_id, amount_cents FROM transactions
-         WHERE ${tSc.whereClause} AND date >= ? AND date <= ?`,
+         WHERE ${tSc.whereClause} AND date >= ? AND date <= ?${xSc.sql}`,
       )
-      .bind(...tSc.binds, monthStart, monthEnd)
+      .bind(...tSc.binds, monthStart, monthEnd, ...xSc.binds)
       .all<SpendRow>(),
     getCategoriesForScope(scope.userIds, env),
     env.DB_LEDGER
       .prepare(
         `SELECT category_id, amount_cents FROM transactions
-         WHERE ${pSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0`,
+         WHERE ${pSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0${xSc.sql}`,
       )
-      .bind(...pSc.binds, prevMonthStart, prevMonthEnd)
+      .bind(...pSc.binds, prevMonthStart, prevMonthEnd, ...xSc.binds)
       .all<SpendRow>(),
     env.DB_CORE
       .prepare(

@@ -7,6 +7,7 @@ import { createAccount, updateAccount, deleteAccount, renameAccount, type Accoun
 import { validateRequired, validateAmount, validateMask, hasErrors } from "@/lib/validation";
 import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 import { Sparkline } from "@/components/app/Sparkline";
+import { InvestmentHoldings } from "@/components/app/InvestmentHoldings";
 import { fmtRelativeTime } from "@/lib/format";
 
 type Account = {
@@ -605,6 +606,9 @@ export default function AccountsManager({
                         </div>
                       )}
                     </div>
+                  )}
+                  {a.type === "investment" && renameId !== a.id && editId !== a.id && (
+                    <InvestmentHoldings accountId={a.id} />
                   )}
                 </div>
               ))}

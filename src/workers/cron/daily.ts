@@ -20,6 +20,8 @@ import type {
   VectorizeIndex,
 } from "@cloudflare/workers-types";
 import { checkCostThresholds } from "./cost-alerts";
+import { runEnrichDrainCron } from "./enrich-drain";
+import { runFundMetricsDrainCron } from "./fund-metrics-drain";
 
 interface DailyCronEnv {
   DB_CORE: D1Database;
@@ -27,6 +29,7 @@ interface DailyCronEnv {
   DB_LEDGER: D1Database;
   DB_AUDIT: D1Database;
   DB_SESSIONS: D1Database;
+  DB_CACHE: D1Database;
   KV_CACHE: KVNamespace;
   R2: R2Bucket;
   VECTORIZE: VectorizeIndex;
@@ -42,6 +45,11 @@ interface DailyCronEnv {
   // Admin email + Resend key for proactive cost-threshold alerts.
   ADMIN_ALERT_EMAIL?: string;
   RESEND_API_KEY?: string;
+  // Cache-drain crons. Both no-op without their respective API key set.
+  PLAID_ENRICH_ENABLED?: string;
+  PLAID_CLIENT_ID?: string;
+  PLAID_SECRET?: string;
+  FMP_API_KEY?: string;
 }
 
 const D1_WARN_GB = 8;
@@ -73,7 +81,43 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     checkCostThresholds(env),
     notifyUpcomingBills(env),
     notifyCoachesWithoutSubscription(env),
+    retryTransferPairing(env),
+    runEnrichDrainCron(env as unknown as import("@/lib/db/env").CompoundEnv),
+    runFundMetricsDrainCron(env as unknown as import("@/lib/db/env").CompoundEnv),
   ]);
+}
+
+// ── Transfer pairing retry ──────────────────────────────────────────────────
+//
+// The pairing pass at the end of each Plaid sync only sees txns ingested
+// in that sync. If leg A arrived in yesterday's sync and leg B arrives
+// in today's, neither pass would catch the pair on its own. This cron
+// re-runs the pairing logic across the last 14 days for any user who
+// had transactions in the last day. Bounded at 500 users/run; if backlog
+// grows, raise the bound or move to a queue.
+
+async function retryTransferPairing(env: DailyCronEnv): Promise<void> {
+  try {
+    const since = new Date(Date.now() - 1 * 86_400_000).toISOString().split("T")[0];
+    const { results } = await env.DB_LEDGER
+      .prepare(
+        `SELECT DISTINCT user_id FROM transactions
+         WHERE date >= ?
+         LIMIT 500`,
+      )
+      .bind(since)
+      .all<{ user_id: string }>();
+    if (!results?.length) return;
+
+    const { runPairingForUser } = await import("@/lib/plaid/sync");
+    for (const row of results) {
+      await runPairingForUser(row.user_id, env as unknown as Parameters<typeof runPairingForUser>[1]).catch((err) =>
+        console.error("[cron.transfer-pairing]", row.user_id, err instanceof Error ? err.message : err),
+      );
+    }
+  } catch (err) {
+    console.error("[cron.transfer-pairing] outer:", err instanceof Error ? err.message : err);
+  }
 }
 
 // ── Coach activation reminder ───────────────────────────────────────────────

@@ -28,6 +28,7 @@ import { lookupMany, ensurePlaceholder } from "@/lib/merchants/intelligence";
 import { resolveMerchantLogoUrl } from "@/lib/merchants/logo";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import { detectSystemCategory, buildAccountTypeLookup } from "@/lib/categories/detect";
+import { pairPlaidTaggedTransfers, runHeuristicPairingPass } from "@/lib/transfers/pairing";
 import { upsertTransactionEmbedding, deleteTransactionEmbeddings } from "@/lib/ai/embeddings";
 import type { SyncStats } from "@/schemas/domain/queue";
 
@@ -576,6 +577,14 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
       .bind(new Date().toISOString(), plaidItemId)
       .run();
 
+    // Pair up account-to-account transfers ingested in this sync. Done after
+    // all pages drained so we catch the case where outflow + inflow land on
+    // different pages. Errors are non-fatal — pairing can retry from the
+    // daily cron if anything throws here.
+    void runPairingForUser(item.user_id, envArg).catch((err) =>
+      console.error("[plaid/initialSync] pairing pass failed:", err instanceof Error ? err.message : err),
+    );
+
     return stats;
   } catch (err) {
     // PRODUCT_NOT_READY is the expected response when /transactions/get is
@@ -640,12 +649,33 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
       if (!data.has_more) break;
     }
 
+    // Pair newly-ingested transfers (see initialSync for rationale).
+    void runPairingForUser(item.user_id, envArg).catch((err) =>
+      console.error("[plaid/incrementalSync] pairing pass failed:", err instanceof Error ? err.message : err),
+    );
+
     return stats;
   } catch (err) {
     const info = classifyPlaidError(err);
     await recordItemError(plaidItemId, info, envArg);
     throw err;
   }
+}
+
+/**
+ * Run both transfer-pairing passes for a user. Exported so the daily cron
+ * can call it directly on a user-by-user basis for the retry path.
+ *
+ * Pass 1: pair Plaid-tagged transfers (both legs have category_id =
+ *         accountTransferId) — auto-confirmed at high confidence.
+ * Pass 2: heuristic pairing across remaining un-tagged transactions —
+ *         inserted as 'suggested' for user review.
+ */
+export async function runPairingForUser(userId: string, envArg?: CompoundEnv): Promise<void> {
+  const env = await resolveEnv(envArg);
+  const { accountTransferId } = await ensureSystemCategories(userId, env);
+  await pairPlaidTaggedTransfers(userId, accountTransferId, env);
+  await runHeuristicPairingPass(userId, env);
 }
 
 // ── refreshAccountBalances ───────────────────────────────────────────────────

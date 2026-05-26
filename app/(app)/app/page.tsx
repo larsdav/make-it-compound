@@ -5,6 +5,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getRecurringForUser } from "@/lib/recurring";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
 import DashboardCharts from "./DashboardChartsLazy";
 import FinancialHealthScore from "@/components/portal/FinancialHealthScore";
@@ -63,6 +64,8 @@ export default async function AppDashboard() {
   // with no household, scope.userIds = [userId] — identical to the
   // pre-household behaviour.
   const scope    = await getHouseholdReadScope(userId, env);
+  const transferIds = await getTransferCategoryIds(userId, env);
+  const xSc      = transferExclusionClause(transferIds);
   const acctSc   = householdScopeSql(scope, "user_id");
   const piSc     = householdScopeSql(scope, "user_id");
   const txnSc    = householdScopeSql(scope, "user_id");
@@ -96,8 +99,8 @@ export default async function AppDashboard() {
     ).bind(...acctSc.binds, ...piSc.binds).all<{ type: string; current_balance_cents: number }>(),
     env.DB_LEDGER.prepare(
       `SELECT amount_cents, category_id FROM transactions
-       WHERE ${txnSc.whereClause} AND date >= ? AND date <= ?`,
-    ).bind(...txnSc.binds, monthStart, monthEnd).all<{ amount_cents: number; category_id: string | null }>(),
+       WHERE ${txnSc.whereClause} AND date >= ? AND date <= ?${xSc.sql}`,
+    ).bind(...txnSc.binds, monthStart, monthEnd, ...xSc.binds).all<{ amount_cents: number; category_id: string | null }>(),
     env.DB_CORE.prepare(
       `SELECT amount_cents, category_id FROM budgets WHERE ${budgetSc.whereClause} AND month = ?`,
     ).bind(...budgetSc.binds, monthStart).all<{ amount_cents: number; category_id: string }>(),
@@ -116,9 +119,9 @@ export default async function AppDashboard() {
               COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
               COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END), 0) AS expense
        FROM transactions
-       WHERE ${cashSc.whereClause} AND date >= ?
+       WHERE ${cashSc.whereClause} AND date >= ?${xSc.sql}
        GROUP BY substr(date,1,7)`,
-    ).bind(...cashSc.binds, sixMonthsAgo).all<{ month: string; income: number; expense: number }>(),
+    ).bind(...cashSc.binds, sixMonthsAgo, ...xSc.binds).all<{ month: string; income: number; expense: number }>(),
     env.DB_CORE.prepare(
       `SELECT month, net_worth_cents, assets_cents, debts_cents
        FROM net_worth_snapshots WHERE ${nwSc.whereClause}
@@ -140,9 +143,9 @@ export default async function AppDashboard() {
               substr(date,1,7) AS month,
               SUM(amount_cents) AS spent
        FROM transactions
-       WHERE ${prevSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0
+       WHERE ${prevSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0${xSc.sql}
        GROUP BY category_id, substr(date,1,7)`,
-    ).bind(...prevSc.binds, threeMonthsBackStart, monthStart).all<{ category_id: string | null; month: string; spent: number }>(),
+    ).bind(...prevSc.binds, threeMonthsBackStart, monthStart, ...xSc.binds).all<{ category_id: string | null; month: string; spent: number }>(),
     // Last 7 days of spending — used to compute the round-up "what you'd
     // have saved this week" card. Cheap query: bounded by date + scope.
     env.DB_LEDGER.prepare(

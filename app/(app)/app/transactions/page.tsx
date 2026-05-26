@@ -10,6 +10,7 @@ import TransactionFilters from "./TransactionFilters";
 import TransactionList from "./TransactionList";
 import ActionsMenu from "./ActionsMenu";
 import SuggestionBanner from "./SuggestionBanner";
+import SuggestedTransfersCard from "./SuggestedTransfersCard";
 
 export const metadata: Metadata = {
   title: "Transactions",
@@ -329,6 +330,9 @@ export default async function TransactionsPage({
           ids={topSuggestion.ids}
         />
       )}
+
+      <SuggestedTransfersCard userId={userId} />
+
 
       {txns.length === 0 ? (
         <div>

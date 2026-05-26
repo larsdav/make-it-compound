@@ -1019,6 +1019,111 @@ export async function deleteAccount(id: string) {
   return {};
 }
 
+// ── Investment holdings ───────────────────────────────────────────────────────
+//
+// User-entered fund/stock holdings attached to investment accounts. Drives
+// the long-range projection card. No Plaid Investments dependency — shares
+// + cost_basis are manual. Symbol is validated and the row is queued for
+// FMP metric backfill via ensurePlaceholder.
+
+export type HoldingInput = {
+  account_id: string;
+  symbol: string;
+  shares: string;             // numeric string from the form
+  cost_basis: string;         // numeric string, optional
+};
+
+const holdingSchema = z.object({
+  account_id: z.string().uuid(),
+  symbol:     z.string().min(1).max(20).regex(/^[A-Za-z0-9.\-^]+$/),
+  shares:     z.string().regex(/^\d*\.?\d{0,8}$/),
+  cost_basis: z.string().regex(/^-?\d*\.?\d{0,2}$/),
+});
+
+export async function upsertHolding(input: HoldingInput) {
+  const parsed = holdingSchema.safeParse(input);
+  if (!parsed.success) return { error: "Invalid input" };
+  const shares = parseFloat(input.shares || "0");
+  if (!(shares > 0)) return { error: "Shares must be greater than zero" };
+
+  const { user } = await getUser();
+  const { core, ledger, env } = await getDbs();
+
+  // Confirm account belongs to user.
+  const acct = await core
+    .prepare("SELECT id, type FROM accounts WHERE id = ? AND user_id = ?")
+    .bind(input.account_id, user.id)
+    .first<{ id: string; type: string }>();
+  if (!acct) return { error: "Account not found" };
+  if (acct.type !== "investment") return { error: "Holdings can only be added to investment accounts" };
+
+  const symbol = input.symbol.toUpperCase().trim();
+  const costBasisCents = input.cost_basis
+    ? Math.round(parseFloat(input.cost_basis) * 100)
+    : null;
+  const household = await getHouseholdKey(user.id, env);
+
+  try {
+    await ledger
+      .prepare(
+        `INSERT INTO account_holdings
+           (id, user_id, household_id, account_id, symbol, shares, cost_basis_cents)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(account_id, symbol) DO UPDATE SET
+           shares           = excluded.shares,
+           cost_basis_cents = excluded.cost_basis_cents,
+           updated_at       = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+      )
+      .bind(
+        crypto.randomUUID(),
+        user.id,
+        household.householdId,
+        input.account_id,
+        symbol,
+        shares,
+        costBasisCents,
+      )
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
+
+  // Queue the symbol for fund-metrics backfill (priority=1 — user-requested).
+  await ensurePlaceholderForSymbol(symbol, env);
+
+  void auditAction({
+    userId:       user.id,
+    action:       "account.update",
+    resourceType: "account",
+    resourceId:   input.account_id,
+    success:      true,
+    metadata:     { holding_symbol: symbol },
+  });
+  revalidatePath("/app/accounts");
+  return {};
+}
+
+export async function deleteHolding(id: string) {
+  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  const { user } = await getUser();
+  const { ledger } = await getDbs();
+  const res = await ledger
+    .prepare("DELETE FROM account_holdings WHERE id = ? AND user_id = ?")
+    .bind(id, user.id)
+    .run();
+  if ((res.meta?.changes ?? 0) === 0) return { error: "Holding not found" };
+  revalidatePath("/app/accounts");
+  return {};
+}
+
+async function ensurePlaceholderForSymbol(
+  symbol: string,
+  env: Awaited<ReturnType<typeof getEnvAsync>>,
+): Promise<void> {
+  const { ensurePlaceholder } = await import("@/lib/funds/intelligence");
+  await ensurePlaceholder(symbol, env, { priority: 1 });
+}
+
 // ── Categories ────────────────────────────────────────────────────────────────
 
 export type CategoryInput = {

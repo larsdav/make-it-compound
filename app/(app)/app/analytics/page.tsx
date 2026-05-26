@@ -4,6 +4,7 @@ import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import SpendingCharts from "./SpendingChartsLazy";
 import MonthlyReportButton from "./MonthlyReportButton";
 import MerchantAvatar from "@/components/app/MerchantAvatar";
@@ -60,6 +61,8 @@ export default async function AnalyticsPage() {
   type RawCategory = { id: string; name: string; icon: string; color: string; is_income: number };
 
   const scope = await getHouseholdReadScope(userId, env);
+  const transferIds = await getTransferCategoryIds(userId, env);
+  const xSc = transferExclusionClause(transferIds);
   const sc1 = householdScopeSql(scope, "user_id");
   const sc2 = householdScopeSql(scope, "user_id");
   const sc3 = householdScopeSql(scope, "user_id");
@@ -74,10 +77,10 @@ export default async function AnalyticsPage() {
                 COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
                 COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END), 0) AS expense
          FROM transactions
-         WHERE ${sc1.whereClause} AND date >= ? AND date <= ?
+         WHERE ${sc1.whereClause} AND date >= ? AND date <= ?${xSc.sql}
          GROUP BY substr(date,1,7)`,
       )
-      .bind(...sc1.binds, sixMonthsAgo, months[months.length - 1]!.end)
+      .bind(...sc1.binds, sixMonthsAgo, months[months.length - 1]!.end, ...xSc.binds)
       .all<CashFlowRow>(),
     env.DB_LEDGER
       .prepare(
@@ -85,25 +88,25 @@ export default async function AnalyticsPage() {
                 COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
                 COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END), 0) AS expense
          FROM transactions
-         WHERE ${sc2.whereClause} AND date >= ? AND date <= ?
+         WHERE ${sc2.whereClause} AND date >= ? AND date <= ?${xSc.sql}
          GROUP BY substr(date,1,7)`,
       )
-      .bind(...sc2.binds, yoySixMonthsAgo, yoySixMonthsEnd)
+      .bind(...sc2.binds, yoySixMonthsAgo, yoySixMonthsEnd, ...xSc.binds)
       .all<CashFlowRow>(),
     env.DB_LEDGER
       .prepare(
         `SELECT amount_cents, category_id FROM transactions
-         WHERE ${sc3.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0`,
+         WHERE ${sc3.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0${xSc.sql}`,
       )
-      .bind(...sc3.binds, currentMonthStart, currentMonthEnd)
+      .bind(...sc3.binds, currentMonthStart, currentMonthEnd, ...xSc.binds)
       .all<CatSpendRaw>(),
     env.DB_LEDGER
       .prepare(
         `SELECT date, amount_cents, category_id FROM transactions
-         WHERE ${sc4.whereClause} AND date >= ? AND amount_cents > 0
+         WHERE ${sc4.whereClause} AND date >= ? AND amount_cents > 0${xSc.sql}
          LIMIT 2000`,
       )
-      .bind(...sc4.binds, sixMonthsAgo)
+      .bind(...sc4.binds, sixMonthsAgo, ...xSc.binds)
       .all<TrendRaw>(),
     env.DB_CORE
       .prepare(
@@ -125,10 +128,10 @@ export default async function AnalyticsPage() {
       .prepare(
         `SELECT name, merchant_name, amount_cents, merchant_logo_url
          FROM transactions
-         WHERE ${sc1.whereClause} AND date >= ? AND amount_cents > 0
+         WHERE ${sc1.whereClause} AND date >= ? AND amount_cents > 0${xSc.sql}
          LIMIT 5000`,
       )
-      .bind(...sc1.binds, currentMonthStart)
+      .bind(...sc1.binds, currentMonthStart, ...xSc.binds)
       .all<{ name: string; merchant_name: string | null; amount_cents: number; merchant_logo_url: string | null }>(),
   ]);
 

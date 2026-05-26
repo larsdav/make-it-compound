@@ -14,6 +14,7 @@
 import type { D1Database, Ai } from "@cloudflare/workers-types";
 import { z } from "zod";
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
@@ -105,13 +106,16 @@ export async function assembleMonthlyReport(
     .bind(...scope.userIds).first<{ total: number }>();
   const totalIncomeCents = profiles?.total ?? 0;
 
+  const transferIds = await getTransferCategoryIds(userId, env as unknown as CompoundEnv);
+  const xSc = transferExclusionClause(transferIds);
+
   const spendRow = await env.DB_LEDGER
     .prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS total
        FROM transactions
-       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0`,
+       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0${xSc.sql}`,
     )
-    .bind(...txnSc.binds, from, to).first<{ total: number }>();
+    .bind(...txnSc.binds, from, to, ...xSc.binds).first<{ total: number }>();
   const totalSpentCents = spendRow?.total ?? 0;
   const totalSavedCents = Math.max(totalIncomeCents - totalSpentCents, 0);
 
@@ -120,10 +124,10 @@ export async function assembleMonthlyReport(
     .prepare(
       `SELECT category_id, SUM(amount_cents) AS spent
        FROM transactions
-       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0
+       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0${xSc.sql}
        GROUP BY category_id ORDER BY spent DESC LIMIT 3`,
     )
-    .bind(...txnSc.binds, from, to).all<{ category_id: string | null; spent: number }>();
+    .bind(...txnSc.binds, from, to, ...xSc.binds).all<{ category_id: string | null; spent: number }>();
   const catIds = (catSpend.results ?? []).map((r) => r.category_id).filter((x): x is string => !!x);
   const meta = new Map<string, { name: string; amount: number }>();
   if (catIds.length > 0) {

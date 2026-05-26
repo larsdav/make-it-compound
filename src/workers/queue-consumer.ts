@@ -45,6 +45,9 @@ interface ConsumerEnv {
   DB_AUDIT: D1Database;
   DB_SESSIONS: D1Database;
   DB_NOTIFS: D1Database;
+  DB_CACHE: D1Database;
+  PLAID_ENRICH_ENABLED?: string;
+  FMP_API_KEY?: string;
   KV_CACHE: KVNamespace;
   PLAID_QUEUE: Queue<unknown>;
   STRIPE_QUEUE: Queue<unknown>;

@@ -79,6 +79,9 @@ export interface CompoundEnv {
    *  is wired live. Gates the cache-miss → enrich-call path so dev/staging
    *  without enrich access still get the cache-read path for free. */
   PLAID_ENRICH_ENABLED?: string;
+  /** Financial Modeling Prep API key. When unset, fund_metrics rows stay
+   *  in 'disabled' status and the drain cron is a no-op. */
+  FMP_API_KEY?: string;
   STRIPE_SECRET_KEY: string;
   STRIPE_WEBHOOK_SECRET: string;
   STRIPE_MONTHLY_PRICE_ID: string;

@@ -57,6 +57,10 @@ export type AuditAction =
   | "transaction.update"
   | "transaction.delete"
   | "transaction.bulk_update"
+  | "transfer.pair_confirmed"
+  | "transfer.pair_rejected"
+  | "transfer.pair_unlinked"
+  | "transfer.marked_manual"
   | "budget.upsert"
   | "budget.cover"
   | "goal.create"
@@ -168,7 +172,8 @@ export type ResourceType =
   | "client"
   | "share_link"
   | "active_session"
-  | "recurring_override";
+  | "recurring_override"
+  | "transfer_pair";
 
 export interface AuditEntry {
   userId: string | null;
