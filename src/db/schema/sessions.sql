@@ -1,8 +1,18 @@
 -- compound-sessions D1 schema
--- Holds: encrypted coach session notes + client invitation tokens.
+-- Holds: coach<->client interaction data.
+--   • session_notes              encrypted coach-private journal
+--   • client_invitations         coach->client onboarding tokens
+--   • coach_action_items         coach-assigned tasks per client (mig 0028)
+--   • coach_messages             threaded in-app messaging (mig 0030)
+--   • coach_goal_proposals       coach-drafted goal proposals (mig 0031)
+--   • coach_meeting_cadences     per-pair meeting schedule (mig 0032)
+--
+-- Lives separately from compound-core so coach interaction tables — which
+-- grow linearly with engagement — never compete with core's 10 GB budget.
 -- session_notes.note is AES-256-GCM ciphertext — same key used by Plaid tokens.
 --
 -- Cross-DB FKs: coach_id and client_id reference compound-core.profiles.
+-- (No FK constraint enforced — D1 doesn't span databases.)
 
 PRAGMA foreign_keys = ON;
 
@@ -48,3 +58,82 @@ CREATE INDEX IF NOT EXISTS idx_client_invitations_email
   ON client_invitations(invited_email);
 CREATE INDEX IF NOT EXISTS idx_client_invitations_pending_expires
   ON client_invitations(expires_at) WHERE status = 'pending';
+
+-- ── coach_action_items (migration 0028) ─────────────────────────────────────
+-- Coach-assigned tasks per client. Coach has full write access; client can
+-- only read their own rows + flip status between 'open' and 'done'.
+-- All access mediated through lib/coach/action-items.ts (double-scoped).
+CREATE TABLE IF NOT EXISTS coach_action_items (
+  id            TEXT PRIMARY KEY,
+  coach_id      TEXT NOT NULL,
+  client_id     TEXT NOT NULL,
+  title         TEXT NOT NULL,
+  detail        TEXT,
+  due_date      TEXT,                    -- YYYY-MM-DD or NULL
+  status        TEXT NOT NULL DEFAULT 'open'
+                  CHECK (status IN ('open','done','dismissed')),
+  completed_at  TEXT,
+  created_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at    TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS coach_action_items_coach_client_idx
+  ON coach_action_items (coach_id, client_id, status, due_date);
+CREATE INDEX IF NOT EXISTS coach_action_items_client_status_idx
+  ON coach_action_items (client_id, status, due_date);
+
+-- ── coach_messages (migration 0030) ─────────────────────────────────────────
+-- Plaintext on purpose — see migration 0030 for rationale.
+CREATE TABLE IF NOT EXISTS coach_messages (
+  id          TEXT PRIMARY KEY,
+  coach_id    TEXT NOT NULL,
+  client_id   TEXT NOT NULL,
+  sender_role TEXT NOT NULL CHECK (sender_role IN ('coach','client')),
+  body        TEXT NOT NULL,
+  read_at     TEXT,
+  created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS coach_messages_thread_idx
+  ON coach_messages (coach_id, client_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS coach_messages_unread_for_client_idx
+  ON coach_messages (client_id, read_at) WHERE sender_role = 'coach';
+CREATE INDEX IF NOT EXISTS coach_messages_unread_for_coach_idx
+  ON coach_messages (coach_id, read_at) WHERE sender_role = 'client';
+
+-- ── coach_goal_proposals (migration 0031) ───────────────────────────────────
+-- Coach drafts a goal; client accepts -> creates a real compound-core.goals row.
+CREATE TABLE IF NOT EXISTS coach_goal_proposals (
+  id              TEXT PRIMARY KEY,
+  coach_id        TEXT NOT NULL,
+  client_id       TEXT NOT NULL,
+  title           TEXT NOT NULL,
+  rationale       TEXT,
+  target_cents    INTEGER NOT NULL,
+  target_date     TEXT,
+  emoji           TEXT,
+  status          TEXT NOT NULL DEFAULT 'proposed'
+                    CHECK (status IN ('proposed','accepted','declined','withdrawn')),
+  accepted_goal_id TEXT,
+  decided_at      TEXT,
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS coach_goal_proposals_client_status_idx
+  ON coach_goal_proposals (client_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS coach_goal_proposals_coach_idx
+  ON coach_goal_proposals (coach_id, status, created_at DESC);
+
+-- ── coach_meeting_cadences (migration 0032) ─────────────────────────────────
+CREATE TABLE IF NOT EXISTS coach_meeting_cadences (
+  id                 TEXT PRIMARY KEY,
+  coach_id           TEXT NOT NULL,
+  client_id          TEXT NOT NULL,
+  cadence            TEXT NOT NULL
+                       CHECK (cadence IN ('weekly','biweekly','monthly','quarterly','off')),
+  next_session_at    TEXT,
+  last_brief_sent_at TEXT,
+  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS coach_meeting_cadences_pair_unique
+  ON coach_meeting_cadences (coach_id, client_id);
+CREATE INDEX IF NOT EXISTS coach_meeting_cadences_next_session_idx
+  ON coach_meeting_cadences (next_session_at);

@@ -2,10 +2,21 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import { assertCoachAccess, logCoachAccess } from "@/lib/coach/access";
 import { listSessionNotes } from "@/lib/coach/session-notes";
+import { listForCoach as listCoachActionItems } from "@/lib/coach/action-items";
+import { listThread as listCoachThread } from "@/lib/coach/messages";
+import { listForCoach as listCoachGoalProposals } from "@/lib/coach/goal-proposals";
+import { getCadence } from "@/lib/coach/cadence";
 import ClientView from "@/components/coach/ClientView";
 import SessionNotesPanel from "@/components/coach/SessionNotesPanel";
+import ActionItemsPanel from "@/components/coach/ActionItemsPanel";
+import SessionBriefCard from "@/components/coach/SessionBriefCard";
+import ComplianceExportButton from "@/components/coach/ComplianceExportButton";
+import MessageThread from "@/components/coach/MessageThread";
+import GoalProposalsPanel from "@/components/coach/GoalProposalsPanel";
+import CadencePanel from "@/components/coach/CadencePanel";
 
 export const metadata: Metadata = {
   title: "Client · coach view",
@@ -44,13 +55,30 @@ export default async function CoachClientPage({
   // Session notes only exist for true coaches viewing their own client.
   // Admin bypass viewers don't see notes — that's a privacy boundary the
   // session-notes spec specifically calls out.
-  const notes = access.isAdminBypass
-    ? []
-    : await listSessionNotes(user.id, customerId);
+  // Action items DO render for admin bypass (read-only — server actions
+  // refuse writes from admin), so they parallel-fetch unconditionally.
+  const env = await getEnvAsync();
+  const [notes, actionItems, messages, clientProfile, goalProposals, cadence] = await Promise.all([
+    access.isAdminBypass
+      ? Promise.resolve([] as Awaited<ReturnType<typeof listSessionNotes>>)
+      : listSessionNotes(user.id, customerId),
+    listCoachActionItems(user.id, customerId).catch(() => []),
+    access.isAdminBypass
+      ? Promise.resolve([] as Awaited<ReturnType<typeof listCoachThread>>)
+      : listCoachThread(user.id, customerId, 100).catch(() => []),
+    env.DB_CORE
+      .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+      .bind(customerId)
+      .first<{ full_name: string | null }>()
+      .catch(() => null),
+    listCoachGoalProposals(user.id, customerId).catch(() => []),
+    getCadence(user.id, customerId).catch(() => null),
+  ]);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6 max-w-6xl mx-auto px-6 lg:px-10 py-6">
       <div className="min-w-0">
+        <SessionBriefCard clientId={customerId} />
         <ClientView
           customerId={customerId}
           backHref="/coach"
@@ -58,7 +86,31 @@ export default async function CoachClientPage({
           isAdminBypass={!!access.isAdminBypass}
         />
       </div>
-      <aside className="lg:sticky lg:top-6 self-start">
+      <aside className="lg:sticky lg:top-6 self-start space-y-4">
+        <ActionItemsPanel customerId={customerId} initialItems={actionItems} />
+
+        <GoalProposalsPanel
+          customerId={customerId}
+          initialProposals={goalProposals}
+          readOnly={!!access.isAdminBypass}
+        />
+
+        <CadencePanel
+          customerId={customerId}
+          initialCadence={cadence?.cadence ?? null}
+          initialNextAt={cadence?.nextSessionAt ?? null}
+          readOnly={!!access.isAdminBypass}
+        />
+
+        {!access.isAdminBypass && (
+          <MessageThread
+            viewer="coach"
+            customerId={customerId}
+            counterpartyName={clientProfile?.full_name ?? null}
+            initialMessages={messages}
+          />
+        )}
+
         {access.isAdminBypass ? (
           <div className="bg-white dark:bg-gray-900 rounded-2xl p-6 shadow-sm text-sm text-slate-500">
             Session notes hidden — admin bypass does not include the owning coach&apos;s private notes.
@@ -70,10 +122,13 @@ export default async function CoachClientPage({
             initialNotes={notes}
           />
         )}
-        <div className="mt-4 text-right">
-          <Link href={`/coach/clients/${customerId}/notes`} className="text-xs text-brand-green underline">
+        <div className="flex items-center justify-between gap-3 text-xs">
+          <Link href={`/coach/clients/${customerId}/notes`} className="text-brand-green underline">
             Open full notes →
           </Link>
+          {!access.isAdminBypass && (
+            <ComplianceExportButton clientId={customerId} clientName={"this client"} />
+          )}
         </div>
       </aside>
 

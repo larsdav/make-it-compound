@@ -678,6 +678,18 @@ CREATE INDEX IF NOT EXISTS idx_goal_contributions_user
 -- ALTER TABLE coach_profiles ADD COLUMN avatar_r2_key TEXT;
 -- ALTER TABLE coach_profiles ADD COLUMN short_bio TEXT;
 
+-- ── coach_profiles: public slug for /c/<slug> landing pages ──────────────
+-- Applied via src/db/migrations/0029_coach_slug.sql.
+-- ALTER TABLE coach_profiles ADD COLUMN public_slug TEXT;
+-- CREATE UNIQUE INDEX coach_profiles_public_slug_unique
+--   ON coach_profiles (public_slug) WHERE public_slug IS NOT NULL;
+
+-- ── coach_profiles: Pro-tier white-label branding ──────────────────────────
+-- Applied via src/db/migrations/0033_coach_branding.sql.
+-- ALTER TABLE coach_profiles ADD COLUMN brand_logo_r2_key TEXT;
+-- ALTER TABLE coach_profiles ADD COLUMN brand_color       TEXT;    -- "#RRGGBB"
+-- ALTER TABLE coach_profiles ADD COLUMN brand_tagline     TEXT;    -- ≤80 chars
+
 -- ── mfa_recovery_codes ────────────────────────────────────────────────────
 -- Added in migration 0007. PBKDF2-hashed one-time-use codes for MFA fallback
 -- when a user loses their authenticator device.

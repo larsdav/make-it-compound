@@ -1,0 +1,205 @@
+"use client";
+
+/**
+ * Coach-side goal proposal panel — embedded in /coach/clients/[id] sidebar.
+ *
+ *   • Inline "Propose" form (emoji, title, amount, deadline, optional rationale).
+ *   • Per-proposal status badge + Withdraw action for open proposals.
+ *   • Read-only for admin bypass (we still render history so admin can see
+ *     what was proposed, but no buttons).
+ */
+
+import { useState, useTransition, useId } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import type { GoalProposal } from "@/lib/coach/goal-proposals";
+import { proposeGoal, withdrawGoalProposal } from "@/app/(coach)/coach/clients/[id]/goal-proposals.actions";
+
+interface Props {
+  customerId:       string;
+  initialProposals: GoalProposal[];
+  readOnly?:        boolean;       // true for admin bypass
+}
+
+function fmt(cents: number) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(cents / 100);
+}
+
+const STATUS_STYLE: Record<GoalProposal["status"], string> = {
+  proposed:  "bg-amber-100 text-amber-700",
+  accepted:  "bg-emerald-100 text-emerald-700",
+  declined:  "bg-rose-100 text-rose-700",
+  withdrawn: "bg-stone-100 text-slate-500",
+};
+
+export default function GoalProposalsPanel({ customerId, initialProposals, readOnly }: Props) {
+  const router = useRouter();
+  const formId = useId();
+  const [proposals, setProposals] = useState(initialProposals);
+  const [show, setShow] = useState(false);
+  const [pending, startTransition] = useTransition();
+
+  const [title, setTitle] = useState("");
+  const [amount, setAmount] = useState("");
+  const [targetDate, setTargetDate] = useState("");
+  const [rationale, setRationale] = useState("");
+
+  const openCount = proposals.filter((p) => p.status === "proposed").length;
+
+  function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const t = title.trim();
+    if (!t || !amount) return;
+    const cents = Math.round(parseFloat(amount) * 100);
+    const tmpId = `tmp-${crypto.randomUUID()}`;
+    const optimistic: GoalProposal = {
+      id: tmpId, coachId: "", clientId: customerId,
+      title: t, rationale: rationale.trim() || null,
+      targetCents: cents, targetDate: targetDate || null, emoji: null,
+      status: "proposed", acceptedGoalId: null, decidedAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    setProposals((prev) => [optimistic, ...prev]);
+    setTitle(""); setAmount(""); setTargetDate(""); setRationale(""); setShow(false);
+    startTransition(async () => {
+      const res = await proposeGoal({
+        customerId, title: t, targetAmount: amount,
+        targetDate: targetDate || undefined,
+        rationale: rationale.trim() || undefined,
+      });
+      if (!res.ok) {
+        setProposals((prev) => prev.filter((p) => p.id !== tmpId));
+        toast.error(res.error);
+      } else {
+        toast.success("Proposal sent to client");
+        router.refresh();
+      }
+    });
+  }
+
+  function withdraw(p: GoalProposal) {
+    if (!confirm(`Withdraw "${p.title}"? The client will no longer see it.`)) return;
+    const prev = proposals;
+    setProposals((curr) => curr.map((x) => x.id === p.id ? { ...x, status: "withdrawn" as const } : x));
+    startTransition(async () => {
+      const res = await withdrawGoalProposal({ customerId, proposalId: p.id });
+      if (!res.ok) {
+        setProposals(prev);
+        toast.error(res.error);
+      }
+    });
+  }
+
+  return (
+    <section className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm" aria-labelledby={`${formId}-h`}>
+      <header className="flex items-baseline justify-between mb-1">
+        <h2 id={`${formId}-h`} className="text-sm font-bold text-brand-black dark:text-white">
+          Goal proposals
+          {openCount > 0 && (
+            <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-700">
+              {openCount} pending
+            </span>
+          )}
+        </h2>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={() => setShow((v) => !v)}
+            className="text-xs font-semibold text-brand-green hover:underline min-h-[32px] px-2"
+            title={show ? "Cancel" : "Draft a savings goal the client one-clicks to accept"}
+          >
+            {show ? "Cancel" : "+ Propose"}
+          </button>
+        )}
+      </header>
+      <p className="text-xs text-slate-500 mb-4">
+        Client sees this on their dashboard and accepts with one tap.
+      </p>
+
+      {show && !readOnly && (
+        <form onSubmit={onSubmit} className="space-y-2 mb-4">
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="What should they save for?"
+            required
+            maxLength={100}
+            autoFocus
+            className="w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm bg-white dark:bg-gray-950 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+          />
+          <div className="flex gap-2">
+            <input
+              type="number"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              placeholder="$ target"
+              min="1"
+              step="0.01"
+              required
+              inputMode="decimal"
+              className="flex-1 rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm bg-white dark:bg-gray-950 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+            />
+            <input
+              type="date"
+              value={targetDate}
+              onChange={(e) => setTargetDate(e.target.value)}
+              min={new Date().toISOString().slice(0, 10)}
+              className="flex-1 rounded-lg border border-stone-200 dark:border-gray-700 px-2 py-2 text-sm bg-white dark:bg-gray-950 text-brand-black dark:text-white"
+            />
+          </div>
+          <textarea
+            rows={2}
+            value={rationale}
+            onChange={(e) => setRationale(e.target.value)}
+            placeholder="Why this matters (optional)"
+            maxLength={1000}
+            className="w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm bg-white dark:bg-gray-950 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+          />
+          <div className="text-right">
+            <button
+              type="submit"
+              disabled={pending || !title.trim() || !amount}
+              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-brand-green text-white text-xs font-semibold hover:bg-brand-green/85 disabled:opacity-50"
+            >
+              {pending ? "Sending…" : "Send proposal"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {proposals.length === 0 ? (
+        <p className="text-sm text-slate-500 italic py-2" role="status">
+          No proposals yet.
+        </p>
+      ) : (
+        <ul className="space-y-3">
+          {proposals.map((p) => (
+            <li key={p.id} className="border-t border-stone-100 dark:border-gray-800 first:border-t-0 pt-3 first:pt-0">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className="text-sm font-semibold text-brand-black dark:text-white truncate">{p.title}</p>
+                <span className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full whitespace-nowrap ${STATUS_STYLE[p.status]}`}>
+                  {p.status}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                {fmt(p.targetCents)}{p.targetDate && ` by ${p.targetDate}`}
+              </p>
+              {p.status === "proposed" && !readOnly && !p.id.startsWith("tmp-") && (
+                <button
+                  type="button"
+                  onClick={() => withdraw(p)}
+                  disabled={pending}
+                  className="text-[11px] font-semibold text-slate-400 hover:text-rose-600 mt-1.5 min-h-[24px] px-1"
+                  title="Pull this back so the client no longer sees it"
+                >
+                  Withdraw
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

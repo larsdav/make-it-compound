@@ -19,6 +19,10 @@ import RealtimeMount from "@/components/portal/RealtimeMount";
 import { fmtDelta, fmtPct } from "@/lib/format";
 import { computeWeeklyRoundup } from "@/lib/roundup";
 import RoundupCard from "@/components/app/RoundupCard";
+import CoachActionItemsCard from "@/components/app/CoachActionItemsCard";
+import CoachGoalProposalCard from "@/components/app/CoachGoalProposalCard";
+import { listForClient as listClientActionItems } from "@/lib/coach/action-items";
+import { listOpenForClient as listClientGoalProposals } from "@/lib/coach/goal-proposals";
 import GettingStartedChecklist from "@/components/app/GettingStartedChecklist";
 import HelpHint from "@/components/ui/HelpHint";
 import ProactiveHint from "@/components/app/ProactiveHint";
@@ -60,6 +64,14 @@ export default async function AppDashboard() {
     return null;
   }
   const env = await getEnvAsync();
+
+  // Coach action items + goal proposals — kicked off in parallel with the
+  // big Promise.all below. Both resolve to empty arrays when the client
+  // has no active coach connection (and the cards auto-hide), so the
+  // null-coach path costs two bounded D1 queries (each covered by
+  // client_status_idx + client_status_idx, respectively).
+  const coachActionItemsPromise   = listClientActionItems(userId).catch(() => []);
+  const coachGoalProposalsPromise = listClientGoalProposals(userId).catch(() => []);
 
   // Household read scope — see lib/household.getHouseholdReadScope.
   // The dashboard combines every household member's accounts,
@@ -135,7 +147,7 @@ export default async function AppDashboard() {
     env.DB_CORE.prepare(
       `SELECT month, net_worth_cents, assets_cents, debts_cents
        FROM net_worth_snapshots WHERE ${nwSc.whereClause}
-       ORDER BY month DESC LIMIT 6`,
+       ORDER BY month DESC LIMIT 12`,
     ).bind(...nwSc.binds).all<{ month: string; net_worth_cents: number; assets_cents: number; debts_cents: number }>(),
     env.DB_CORE.prepare(
       // Coach connections stay strictly per-user — household members
@@ -189,6 +201,25 @@ export default async function AppDashboard() {
   ]);
   const hasConnectedCoach = !!coachConnectionRow;
   const coachNudgeInitiallyDismissed = coachNudgeDismissed === "1";
+
+  // Action items + goal proposals resolved alongside the main fetch — see
+  // kickoff above. Fetch coach name once if either has content to display.
+  const [coachActionItems, coachGoalProposals] = await Promise.all([
+    coachActionItemsPromise, coachGoalProposalsPromise,
+  ]);
+  let coachActionItemsCoachName: string | null = null;
+  if ((coachActionItems.length > 0 || coachGoalProposals.length > 0) && coachConnectionRow) {
+    const coachRow = await env.DB_CORE
+      .prepare(
+        `SELECT p.full_name FROM coach_connections cc
+         JOIN profiles p ON p.id = cc.coach_id
+         WHERE cc.customer_id = ? AND cc.status = 'active' LIMIT 1`,
+      )
+      .bind(userId)
+      .first<{ full_name: string | null }>()
+      .catch(() => null);
+    coachActionItemsCoachName = coachRow?.full_name ?? null;
+  }
 
   const accounts = accountsRes.results ?? [];
   const goals = goalsRes.results ?? [];
@@ -412,10 +443,12 @@ export default async function AppDashboard() {
   ];
   const checklistDismissed = getStartedRow?.getting_started_dismissed === 1;
 
-  // Net worth history for chart
-  const netWorthHistory = (snapshots ?? []).map(s => ({
+  // Net worth history for chart — reverse so oldest is left, newest right.
+  const netWorthHistory = [...(snapshots ?? [])].reverse().map(s => ({
     month: new Date(s.month + "T12:00:00").toLocaleDateString("en-US", { month: "short", year: "2-digit" }),
     netWorth: s.net_worth_cents,
+    assets: s.assets_cents,
+    debts: s.debts_cents,
   }));
 
   if (!hasData) {
@@ -484,6 +517,21 @@ export default async function AppDashboard() {
           commitment you&apos;ll match on your next paycheck.
         </ProactiveHint>
       )}
+
+      {/* ── Coach proposals — render BEFORE action items because they're
+          a one-tap decision point that may create new action context. */}
+      <CoachGoalProposalCard
+        initialProposals={coachGoalProposals}
+        coachName={coachActionItemsCoachName}
+      />
+
+      {/* ── Coach action items — auto-hides when no items. Highest-priority
+          card on the dashboard for clients with a coach because the items
+          have explicit deadlines. */}
+      <CoachActionItemsCard
+        initialItems={coachActionItems}
+        coachName={coachActionItemsCoachName}
+      />
 
       {/* ── Round-up "weekly win" — auto-hides when there's nothing to
           apply or no eligible goals. Renders between budget/insight row

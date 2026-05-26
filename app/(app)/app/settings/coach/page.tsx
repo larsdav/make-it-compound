@@ -10,13 +10,21 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+// Source-of-truth list of what a connected coach can see vs cannot see.
+// Update this whenever the coach surface grows so the transparency page
+// never lies to clients about access scope.
 const ACCESS_ITEMS = [
   { label: "Budget categories and amounts", visible: true },
   { label: "Transaction history",            visible: true },
   { label: "Account balances",                visible: true },
+  { label: "Active savings goals + progress", visible: true },
+  { label: "Action items they assigned you",  visible: true },
   { label: "Your profile name",               visible: true },
+  { label: "Their own private session notes (they write, they read — you don't see them either)", visible: true },
   { label: "Your email address",              visible: false },
   { label: "Payment or billing information",  visible: false },
+  { label: "Login activity / device sessions", visible: false },
+  { label: "Anything they could change — coach access is fully read-only", visible: false },
 ];
 
 function formatDateTime(iso: string): string {

@@ -1,0 +1,256 @@
+"use client";
+
+/**
+ * Coach-side action items panel — embedded inside /coach/clients/[id].
+ *
+ * Mobile-first: stacks under the client view at <lg; sticks to the side
+ * on >=lg via the parent grid. Tooltips for icon-only buttons. Optimistic
+ * updates with rollback on failure. Empty state nudges the coach to add
+ * their first item.
+ */
+
+import { useState, useTransition, useId, useMemo } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import type { ActionItem } from "@/lib/coach/action-items";
+import {
+  createActionItem,
+  setActionItemStatusByCoach,
+  dismissActionItem,
+} from "@/app/(coach)/coach/clients/[id]/action-items.actions";
+
+interface Props {
+  customerId:   string;
+  initialItems: ActionItem[];
+}
+
+function fmtDue(d: string | null): { label: string; tone: "overdue" | "soon" | "later" | "none" } {
+  if (!d) return { label: "no due date", tone: "none" };
+  const today = new Date().toISOString().slice(0, 10);
+  const days = Math.floor((Date.parse(d) - Date.parse(today)) / 86_400_000);
+  if (days < 0)  return { label: `${-days}d overdue`, tone: "overdue" };
+  if (days === 0) return { label: "due today",       tone: "soon" };
+  if (days <= 3)  return { label: `due in ${days}d`, tone: "soon" };
+  return { label: new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }), tone: "later" };
+}
+
+export default function ActionItemsPanel({ customerId, initialItems }: Props) {
+  const router = useRouter();
+  const formId = useId();
+
+  const [items, setItems] = useState<ActionItem[]>(initialItems);
+  const [title, setTitle] = useState("");
+  const [detail, setDetail] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [pending, startTransition] = useTransition();
+
+  const openCount = useMemo(() => items.filter((i) => i.status === "open").length, [items]);
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const t = title.trim();
+    if (!t) return;
+    const optimisticId = `tmp-${crypto.randomUUID()}`;
+    const optimistic: ActionItem = {
+      id:          optimisticId,
+      coachId:     "",
+      clientId:    customerId,
+      title:       t,
+      detail:      detail.trim() || null,
+      dueDate:     dueDate || null,
+      status:      "open",
+      completedAt: null,
+      createdAt:   new Date().toISOString(),
+      updatedAt:   new Date().toISOString(),
+    };
+    setItems((prev) => [optimistic, ...prev]);
+    setTitle(""); setDetail(""); setDueDate(""); setShowForm(false);
+
+    startTransition(async () => {
+      const res = await createActionItem({
+        customerId, title: t, detail: detail.trim() || undefined, dueDate: dueDate || undefined,
+      });
+      if (!res.ok) {
+        setItems((prev) => prev.filter((i) => i.id !== optimisticId));
+        toast.error(res.error);
+      } else {
+        toast.success("Action item assigned");
+        router.refresh();
+      }
+    });
+  }
+
+  function handleToggle(item: ActionItem) {
+    const next: "open" | "done" = item.status === "done" ? "open" : "done";
+    setItems((prev) => prev.map((i) =>
+      i.id === item.id ? { ...i, status: next, completedAt: next === "done" ? new Date().toISOString() : null } : i,
+    ));
+    startTransition(async () => {
+      const res = await setActionItemStatusByCoach({ customerId, itemId: item.id, status: next });
+      if (!res.ok) {
+        setItems((prev) => prev.map((i) => i.id === item.id ? item : i));
+        toast.error(res.error);
+      }
+    });
+  }
+
+  function handleDismiss(item: ActionItem) {
+    if (!confirm(`Remove "${item.title}" from this client's list?`)) return;
+    const prev = items;
+    setItems((curr) => curr.filter((i) => i.id !== item.id));
+    startTransition(async () => {
+      const res = await dismissActionItem({ customerId, itemId: item.id });
+      if (!res.ok) {
+        setItems(prev);
+        toast.error(res.error);
+      } else {
+        toast.success("Removed");
+      }
+    });
+  }
+
+  return (
+    <section
+      className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm"
+      aria-labelledby={`${formId}-heading`}
+    >
+      <header className="flex items-baseline justify-between mb-1">
+        <h2 id={`${formId}-heading`} className="text-sm font-bold text-brand-black dark:text-white">
+          Action items
+          {openCount > 0 && (
+            <span
+              className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-brand-green/15 text-brand-green"
+              aria-label={`${openCount} open`}
+            >
+              {openCount} open
+            </span>
+          )}
+        </h2>
+        <button
+          type="button"
+          onClick={() => setShowForm((v) => !v)}
+          className="text-xs font-semibold text-brand-green hover:underline min-h-[32px] px-2"
+          title={showForm ? "Cancel" : "Assign a task this client will see in their app"}
+        >
+          {showForm ? "Cancel" : "+ Add"}
+        </button>
+      </header>
+      <p className="text-xs text-slate-500 mb-4">
+        Visible to the client in their Compound dashboard.
+      </p>
+
+      {showForm && (
+        <form onSubmit={handleSubmit} className="space-y-2 mb-4">
+          <label className="block">
+            <span className="sr-only">Title</span>
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="What should they do?"
+              required
+              maxLength={140}
+              autoFocus
+              className="w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm bg-white dark:bg-gray-950 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+            />
+          </label>
+          <label className="block">
+            <span className="sr-only">Detail (optional)</span>
+            <textarea
+              rows={2}
+              value={detail}
+              onChange={(e) => setDetail(e.target.value)}
+              placeholder="Add context (optional)"
+              maxLength={2000}
+              className="w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm bg-white dark:bg-gray-950 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+            />
+          </label>
+          <label className="flex items-center gap-2 text-xs text-slate-500">
+            Due
+            <input
+              type="date"
+              value={dueDate}
+              onChange={(e) => setDueDate(e.target.value)}
+              min={new Date().toISOString().slice(0, 10)}
+              className="rounded-lg border border-stone-200 dark:border-gray-700 px-2 py-1 text-xs bg-white dark:bg-gray-950 text-brand-black dark:text-white"
+            />
+          </label>
+          <div className="text-right">
+            <button
+              type="submit"
+              disabled={pending || !title.trim()}
+              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-brand-green text-white text-xs font-semibold hover:bg-brand-green/85 disabled:opacity-50"
+            >
+              {pending ? "Saving…" : "Assign"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {items.length === 0 ? (
+        <div className="text-sm text-slate-500 italic py-4" role="status">
+          <p>No action items yet.</p>
+          <p className="text-xs mt-1">
+            Tasks you assign here show up on the client&apos;s dashboard as a checklist.
+          </p>
+        </div>
+      ) : (
+        <ul className="space-y-2">
+          {items.map((item) => {
+            const due = fmtDue(item.dueDate);
+            const isDone = item.status === "done";
+            return (
+              <li
+                key={item.id}
+                className="flex items-start gap-2 py-2 border-t border-stone-100 dark:border-gray-800 first:border-t-0 group"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleToggle(item)}
+                  disabled={item.id.startsWith("tmp-")}
+                  aria-label={isDone ? "Mark as open" : "Mark as done"}
+                  title={isDone ? "Mark as open" : "Mark as done"}
+                  className={`mt-0.5 flex-shrink-0 w-5 h-5 rounded-full border-2 flex items-center justify-center transition-colors ${
+                    isDone
+                      ? "bg-brand-green border-brand-green text-white"
+                      : "border-stone-300 dark:border-gray-600 hover:border-brand-green"
+                  }`}
+                >
+                  {isDone && <span aria-hidden="true" className="text-xs leading-none">✓</span>}
+                </button>
+                <div className="flex-1 min-w-0">
+                  <p className={`text-sm ${isDone ? "line-through text-slate-400" : "text-brand-black dark:text-white"}`}>
+                    {item.title}
+                  </p>
+                  {item.detail && !isDone && (
+                    <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">{item.detail}</p>
+                  )}
+                  {!isDone && (
+                    <p className={`text-xs mt-1 ${
+                      due.tone === "overdue" ? "text-rose-600 font-semibold"
+                      : due.tone === "soon"  ? "text-amber-600 font-semibold"
+                      : "text-slate-400"
+                    }`}>
+                      {due.label}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleDismiss(item)}
+                  disabled={item.id.startsWith("tmp-")}
+                  aria-label="Remove"
+                  title="Remove from client's list"
+                  className="flex-shrink-0 text-slate-300 hover:text-rose-600 dark:text-slate-600 dark:hover:text-rose-400 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity min-h-[24px] px-1"
+                >
+                  <span aria-hidden="true">×</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}

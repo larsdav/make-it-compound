@@ -3,6 +3,7 @@ import Script from "next/script";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import PortalSidebar from "@/components/portal/PortalSidebar";
+import { getBrandingForClient } from "@/lib/coach/branding";
 import { ThemeProvider } from "@/components/portal/ThemeProvider";
 import ReauthBanner from "@/components/portal/ReauthBanner";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
@@ -52,6 +53,10 @@ export default async function AppLayout({
     console.error("[(app)/layout] profile lookup failed:", err instanceof Error ? err.message : err);
   }
 
+  // Pro-tier coach white-label — surfaces in the client sidebar subtitle.
+  // Null for everyone whose coach isn't on Pro (or isn't connected).
+  const coachBranding = await getBrandingForClient(user.id).catch(() => null);
+
   return (
     <ThemeProvider>
       {/* Speculation Rules — opt-in prerender of in-app navigation targets.
@@ -67,6 +72,11 @@ export default async function AppLayout({
           userEmail={user.email ?? ""}
           userFullName={profile?.full_name ?? null}
           avatarKey={profile?.avatar_r2_key ?? null}
+          coachBranding={
+            coachBranding
+              ? { displayName: coachBranding.displayName, brandTagline: coachBranding.brandTagline }
+              : null
+          }
         />
         <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 pt-14 pb-16 lg:pt-0 lg:pb-0 relative flex flex-col outline-none">
           {/* Re-auth banner — only renders when the user has Plaid items

@@ -1,0 +1,239 @@
+/**
+ * Cross-client analytics for the /coach/insights dashboard.
+ *
+ * Reads aggregate signals across every connected client. Single-coach
+ * scope — no admin-wide rollups (those live in /admin).
+ *
+ *   • Cached per coach for 15 min in KV so a busy coach paging the dashboard
+ *     doesn't run the full aggregation every load. Cache key is dated +
+ *     coach-scoped so a stale entry can't bleed into another coach.
+ *   • All queries leverage existing per-user indexes — no new schema.
+ *   • Cap of 100 clients sampled per metric so a Pro-tier coach with
+ *     many clients never blows the worker CPU budget.
+ */
+
+import { getEnvAsync } from "@/lib/cf-context";
+
+const CACHE_TTL_SECONDS = 15 * 60;
+const MAX_CLIENT_SAMPLE = 100;
+
+export interface CoachInsights {
+  generatedAt:           string;
+  fromCache:             boolean;
+  totalClients:          number;
+  clientsSampled:        number;
+  combinedNetWorthCents: number;
+  combinedAssetsCents:   number;
+  combinedDebtsCents:    number;
+  combinedMonthlyIncomeCents:  number;
+  combinedMonthlyExpenseCents: number;
+  aggregateSavingsRate:        number | null;       // 0..1
+  clientsHittingSavingsGoals:  number;
+  clientsWithActiveBudget:     number;
+  clientsNeedingReauth:        number;
+  clientsActiveLast7Days:      number;
+  topMerchantsAcrossClients: Array<{ merchant: string; count: number; totalCents: number }>;
+  budgetHealthHistogram: { onTrack: number; needsAttention: number; noData: number };
+}
+
+function cacheKey(coachId: string): string {
+  const today = new Date().toISOString().slice(0, 10);
+  return `coach:insights:${coachId}:${today}`;
+}
+
+export async function getCoachInsights(coachId: string, opts: { refresh?: boolean } = {}): Promise<CoachInsights> {
+  const env = await getEnvAsync();
+  const key = cacheKey(coachId);
+
+  if (!opts.refresh) {
+    try {
+      const cached = await env.KV_CACHE.get(key);
+      if (cached) {
+        const parsed = JSON.parse(cached) as CoachInsights;
+        return { ...parsed, fromCache: true };
+      }
+    } catch {
+      // KV read failure — fall through to live compute.
+    }
+  }
+
+  const live = await computeCoachInsights(coachId);
+  try {
+    await env.KV_CACHE.put(key, JSON.stringify(live), { expirationTtl: CACHE_TTL_SECONDS });
+  } catch {
+    // KV write failure — return live data anyway.
+  }
+  return live;
+}
+
+async function computeCoachInsights(coachId: string): Promise<CoachInsights> {
+  const env = await getEnvAsync();
+
+  // 1. Get all connected client ids (capped).
+  const connections = await env.DB_CORE
+    .prepare(
+      `SELECT customer_id FROM coach_connections
+       WHERE coach_id = ? AND status = 'active'
+       LIMIT ?`,
+    )
+    .bind(coachId, MAX_CLIENT_SAMPLE)
+    .all<{ customer_id: string }>();
+  const clientIds = (connections.results ?? []).map((r) => r.customer_id);
+
+  // Always count distinct connections so the displayed "X clients" is honest
+  // about Pro-tier coaches having more than we sampled.
+  const totalRow = await env.DB_CORE
+    .prepare(
+      "SELECT COUNT(*) AS n FROM coach_connections WHERE coach_id = ? AND status = 'active'",
+    )
+    .bind(coachId)
+    .first<{ n: number }>();
+  const totalClients = totalRow?.n ?? clientIds.length;
+
+  if (clientIds.length === 0) {
+    return {
+      generatedAt:           new Date().toISOString(),
+      fromCache:             false,
+      totalClients,
+      clientsSampled:        0,
+      combinedNetWorthCents: 0,
+      combinedAssetsCents:   0,
+      combinedDebtsCents:    0,
+      combinedMonthlyIncomeCents:  0,
+      combinedMonthlyExpenseCents: 0,
+      aggregateSavingsRate:        null,
+      clientsHittingSavingsGoals:  0,
+      clientsWithActiveBudget:     0,
+      clientsNeedingReauth:        0,
+      clientsActiveLast7Days:      0,
+      topMerchantsAcrossClients:   [],
+      budgetHealthHistogram:       { onTrack: 0, needsAttention: 0, noData: 0 },
+    };
+  }
+
+  const placeholders = clientIds.map(() => "?").join(",");
+  const now = new Date();
+  // Explicitly UTC — transactions are stored as UTC date strings and the
+  // worker runtime is always UTC anyway, but the conversion here is the
+  // boundary where a future local-time slip would cause an off-by-month
+  // bug on the first/last day of a month.
+  const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
+  const sevenDaysAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+
+  const [
+    accountsAgg,
+    cashFlowAgg,
+    budgetClients,
+    plaidStatus,
+    activeRecent,
+    topMerchants,
+    goalsAgg,
+  ] = await Promise.all([
+    // Net worth pieces — split assets vs debts via type classification.
+    env.DB_CORE.prepare(
+      `SELECT type, COALESCE(SUM(current_balance_cents),0) AS sum_cents
+       FROM accounts
+       WHERE user_id IN (${placeholders})
+         AND (plaid_item_id IS NULL OR plaid_item_id NOT IN (
+           SELECT id FROM plaid_items WHERE user_id IN (${placeholders}) AND status = 'disconnected'
+         ))
+       GROUP BY type`,
+    ).bind(...clientIds, ...clientIds).all<{ type: string; sum_cents: number }>(),
+
+    // Current month cash flow combined.
+    env.DB_LEDGER.prepare(
+      `SELECT COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END),0) AS income,
+              COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END),0) AS expense
+       FROM transactions
+       WHERE user_id IN (${placeholders}) AND date >= ?`,
+    ).bind(...clientIds, monthStart).first<{ income: number; expense: number }>(),
+
+    env.DB_CORE.prepare(
+      `SELECT DISTINCT user_id FROM budgets WHERE user_id IN (${placeholders}) AND month = ?`,
+    ).bind(...clientIds, monthStart).all<{ user_id: string }>(),
+
+    env.DB_CORE.prepare(
+      `SELECT user_id, status FROM plaid_items WHERE user_id IN (${placeholders})`,
+    ).bind(...clientIds).all<{ user_id: string; status: string }>(),
+
+    env.DB_CORE.prepare(
+      `SELECT COUNT(*) AS n FROM profiles
+       WHERE id IN (${placeholders}) AND last_active_at >= ?`,
+    ).bind(...clientIds, sevenDaysAgo).first<{ n: number }>(),
+
+    env.DB_LEDGER.prepare(
+      `SELECT merchant_name_normalized AS merchant, COUNT(*) AS n,
+              COALESCE(SUM(amount_cents),0) AS total
+       FROM transactions
+       WHERE user_id IN (${placeholders}) AND date >= ? AND amount_cents > 0
+         AND merchant_name_normalized IS NOT NULL
+       GROUP BY merchant_name_normalized
+       ORDER BY total DESC LIMIT 10`,
+    ).bind(...clientIds, monthStart).all<{ merchant: string; n: number; total: number }>(),
+
+    // Goal completion = COUNT of distinct user_ids with at least one
+    // goal where current >= target.
+    env.DB_CORE.prepare(
+      `SELECT COUNT(DISTINCT user_id) AS n
+       FROM goals
+       WHERE user_id IN (${placeholders})
+         AND status = 'active'
+         AND current_amount_cents >= target_amount_cents
+         AND target_amount_cents > 0`,
+    ).bind(...clientIds).first<{ n: number }>(),
+  ]);
+
+  // Accounts roll-up
+  let assetsCents = 0;
+  let debtsCents  = 0;
+  for (const r of accountsAgg.results ?? []) {
+    if (r.type === "depository" || r.type === "investment") assetsCents += r.sum_cents;
+    else if (r.type === "credit" || r.type === "loan")      debtsCents  += Math.abs(r.sum_cents);
+  }
+
+  const income  = cashFlowAgg?.income  ?? 0;
+  const expense = cashFlowAgg?.expense ?? 0;
+  const savingsRate = income > 0 ? Math.max(0, (income - expense) / income) : null;
+
+  const budgetClientIds = new Set((budgetClients.results ?? []).map((r) => r.user_id));
+  const reauthIds = new Set(
+    (plaidStatus.results ?? []).filter((r) => r.status === "needs_reauth").map((r) => r.user_id),
+  );
+  const healthyPlaidIds = new Set(
+    (plaidStatus.results ?? []).filter((r) => r.status === "active").map((r) => r.user_id),
+  );
+
+  // Budget health histogram — derived, no new schema. Mirrors the
+  // /coach dashboard derivation so the rollup and the per-client view
+  // tell the same story.
+  let onTrack = 0, needsAttention = 0, noData = 0;
+  for (const id of clientIds) {
+    const hasBudget   = budgetClientIds.has(id);
+    const plaidActive = healthyPlaidIds.has(id);
+    const reauth      = reauthIds.has(id);
+    if (reauth || (!hasBudget && plaidActive))      needsAttention++;
+    else if (hasBudget && plaidActive)              onTrack++;
+    else                                            noData++;
+  }
+
+  return {
+    generatedAt: new Date().toISOString(),
+    fromCache:   false,
+    totalClients,
+    clientsSampled:        clientIds.length,
+    combinedNetWorthCents: assetsCents - debtsCents,
+    combinedAssetsCents:   assetsCents,
+    combinedDebtsCents:    debtsCents,
+    combinedMonthlyIncomeCents:  income,
+    combinedMonthlyExpenseCents: expense,
+    aggregateSavingsRate:        savingsRate,
+    clientsHittingSavingsGoals:  goalsAgg?.n ?? 0,
+    clientsWithActiveBudget:     budgetClientIds.size,
+    clientsNeedingReauth:        reauthIds.size,
+    clientsActiveLast7Days:      activeRecent?.n ?? 0,
+    topMerchantsAcrossClients: (topMerchants.results ?? []).map((r) => ({
+      merchant: r.merchant, count: r.n, totalCents: r.total,
+    })),
+    budgetHealthHistogram: { onTrack, needsAttention, noData },
+  };
+}

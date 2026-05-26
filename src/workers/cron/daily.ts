@@ -22,6 +22,7 @@ import type {
 import { checkCostThresholds } from "./cost-alerts";
 import { runEnrichDrainCron } from "./enrich-drain";
 import { runFundMetricsDrainCron } from "./fund-metrics-drain";
+import { runMeetingCadenceCron } from "./meeting-cadence";
 
 interface DailyCronEnv {
   DB_CORE: D1Database;
@@ -84,6 +85,7 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     retryTransferPairing(env),
     runEnrichDrainCron(env as unknown as import("@/lib/db/env").CompoundEnv),
     runFundMetricsDrainCron(env as unknown as import("@/lib/db/env").CompoundEnv),
+    runMeetingCadenceCron(env),
   ]);
 }
 

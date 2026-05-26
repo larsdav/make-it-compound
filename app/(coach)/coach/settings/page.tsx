@@ -6,6 +6,10 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getCoachSubscriptionState, COACH_PLAN_DISPLAY } from "@/lib/coach/billing";
 import { updateCoachProfile, toggleAcceptingClients } from "./actions";
 import CoachAvatarUpload from "@/components/coach/CoachAvatarUpload";
+import PublicSlugCard from "@/components/coach/PublicSlugCard";
+import BrandingCard from "@/components/coach/BrandingCard";
+import { getSlugForCoach } from "@/lib/coach/slug";
+import { getBrandingForCoach } from "@/lib/coach/branding";
 
 export const metadata: Metadata = {
   title: "Coach · settings",
@@ -20,7 +24,8 @@ export default async function CoachSettingsPage() {
   if (!user) redirect("/login");
 
   const env = await getEnvAsync();
-  const [rawProfile, sub] = await Promise.all([
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com";
+  const [rawProfile, sub, publicSlug, branding] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT display_name, short_bio, bio, website, booking_url, specialties,
@@ -41,6 +46,8 @@ export default async function CoachSettingsPage() {
         avatar_r2_key: string | null;
       }>(),
     getCoachSubscriptionState(user.id),
+    getSlugForCoach(user.id).catch(() => null),
+    getBrandingForCoach(user.id).catch(() => null),
   ]);
   const profile = rawProfile && {
     display_name: rawProfile.display_name,
@@ -124,6 +131,20 @@ export default async function CoachSettingsPage() {
           </div>
         </form>
       </section>
+
+      {/* Public slug — /c/<slug> landing page for one-click client acquisition */}
+      <div className="mb-6">
+        <PublicSlugCard initialSlug={publicSlug} siteUrl={siteUrl} />
+      </div>
+
+      {/* White-label branding (Pro tier) */}
+      <div className="mb-6">
+        <BrandingCard
+          isPro={sub.hasActive && sub.plan === "pro"}
+          initialColor={branding?.brandColor ?? null}
+          initialTagline={branding?.brandTagline ?? null}
+        />
+      </div>
 
       {/* Connection code */}
       <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { upsertBudgets, deleteBudget, copyLastMonthBudget, toggleBudgetRollover } from "@/app/(app)/actions";
+import { upsertBudgets, deleteBudget, copyLastMonthBudget, toggleBudgetRollover, getBudgetCategoryTransactions } from "@/app/(app)/actions";
 import Tooltip, { InfoIcon } from "@/components/portal/Tooltip";
 import { validateAmount } from "@/lib/validation";
 import CoverFromCategoryModal from "./CoverFromCategoryModal";
@@ -84,6 +84,23 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
   const [addIncomeAmount, setAddIncomeAmount] = useState("");
   const [addRowError, setAddRowError] = useState<string | null>(null);
   const [addIncomeRowError, setAddIncomeRowError] = useState<string | null>(null);
+
+  type DrillTxn = { id: string; date: string; name: string; merchant_name: string | null; amount_cents: number };
+  const [openDrill, setOpenDrill] = useState<string | null>(null);
+  const [drillData, setDrillData] = useState<Record<string, DrillTxn[]>>({});
+  const [drillLoading, setDrillLoading] = useState<Record<string, boolean>>({});
+
+  async function toggleDrill(categoryId: string) {
+    if (openDrill === categoryId) { setOpenDrill(null); return; }
+    setOpenDrill(categoryId);
+    if (drillData[categoryId]) return;
+    setDrillLoading(p => ({ ...p, [categoryId]: true }));
+    const [yr, mo] = (month as string).split("-").map(Number) as [number, number];
+    const monthEnd = new Date(yr, mo, 0).toISOString().split("T")[0]!;
+    const result = await getBudgetCategoryTransactions(categoryId, monthStart, monthEnd);
+    setDrillLoading(p => ({ ...p, [categoryId]: false }));
+    setDrillData(p => ({ ...p, [categoryId]: result.data }));
+  }
 
   async function handleSave() {
     setSaving(true); setError("");
@@ -530,13 +547,22 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                               {over ? `${fmt(Math.abs(left))} over` : `${fmt(left)} left`}
                             </p>
                             {over && (
-                              <button
-                                type="button"
-                                onClick={() => setCoverTarget({ row: b, shortCents: Math.abs(left), spentCents: spent })}
-                                className="text-xs font-semibold text-brand-green hover:text-emerald-800 underline-offset-2 hover:underline transition-colors"
-                              >
-                                Cover →
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setCoverTarget({ row: b, shortCents: Math.abs(left), spentCents: spent })}
+                                  className="text-xs font-semibold text-brand-green hover:text-emerald-800 underline-offset-2 hover:underline transition-colors"
+                                >
+                                  Cover →
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleDrill(b.category_id)}
+                                  className="text-xs text-slate-400 dark:text-slate-500 hover:text-brand-black dark:hover:text-white underline-offset-2 hover:underline transition-colors"
+                                >
+                                  {openDrill === b.category_id ? "Hide" : "See why"}
+                                </button>
+                              </>
                             )}
                           </div>
                           {delta !== null && (
@@ -547,6 +573,31 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                             </p>
                           )}
                         </div>
+
+                        {/* Drill-down: transactions that drove the overspend */}
+                        {openDrill === b.category_id && (
+                          <div className="mt-3 pt-3 border-t border-stone-100 dark:border-gray-700">
+                            {drillLoading[b.category_id] ? (
+                              <p className="text-xs text-slate-400 dark:text-slate-500 py-1">Loading transactions…</p>
+                            ) : (drillData[b.category_id] ?? []).length === 0 ? (
+                              <p className="text-xs text-slate-400 dark:text-slate-500 py-1">No transactions found.</p>
+                            ) : (
+                              <div className="space-y-0.5">
+                                {(drillData[b.category_id] ?? []).map(t => (
+                                  <div key={t.id} className="flex items-center justify-between py-1.5 gap-3">
+                                    <div className="flex-1 min-w-0">
+                                      <p className="text-xs font-medium text-brand-black dark:text-white truncate">
+                                        {t.merchant_name ?? t.name}
+                                      </p>
+                                      <p className="text-[10px] text-slate-400 dark:text-slate-500">{t.date}</p>
+                                    </div>
+                                    <p className="text-xs font-semibold text-rose-500 shrink-0 tabular-nums">{fmt(t.amount_cents)}</p>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </>
                     )}
                   </div>

@@ -4,6 +4,7 @@ import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getRecurringBillsForUser } from "@/lib/recurring";
 import { fmtCents } from "@/lib/format";
+import BillFeedbackButton from "./BillFeedbackButton";
 
 export const metadata: Metadata = {
   title: "Bill Calendar",
@@ -221,33 +222,43 @@ export default async function BillsPage() {
                       </svg>
                     </summary>
                     <div className="mt-3 divide-y divide-stone-100 dark:divide-gray-800">
-                      {byMonth[0]!.entries.map((e) => (
-                        <div key={e.merchant} className={`flex items-center gap-3 py-2 ${e.paid ? "opacity-50" : ""}`}>
-                          <div className={`w-9 h-9 rounded-xl flex flex-col items-center justify-center shrink-0 ${
-                            e.paid
-                              ? "bg-brand-green/10"
-                              : e.day < today
-                                ? "bg-rose-50 dark:bg-rose-950/20"
-                                : "bg-stone-50 dark:bg-gray-800"
-                          }`}>
-                            <span className={`text-sm font-bold leading-none tabular-nums ${
-                              e.paid ? "text-brand-green" : e.day < today ? "text-rose-500" : "text-brand-black dark:text-white"
-                            }`}>{e.day}</span>
+                      {byMonth[0]!.entries.map((e) => {
+                        const bill = bills.find(b => b.merchant === e.merchant);
+                        return (
+                          <div key={e.merchant} className={`flex items-center gap-3 py-2 ${e.paid ? "opacity-50" : ""}`}>
+                            <div className={`w-9 h-9 rounded-xl flex flex-col items-center justify-center shrink-0 ${
+                              e.paid
+                                ? "bg-brand-green/10"
+                                : e.day < today
+                                  ? "bg-rose-50 dark:bg-rose-950/20"
+                                  : "bg-stone-50 dark:bg-gray-800"
+                            }`}>
+                              <span className={`text-sm font-bold leading-none tabular-nums ${
+                                e.paid ? "text-brand-green" : e.day < today ? "text-rose-500" : "text-brand-black dark:text-white"
+                              }`}>{e.day}</span>
+                            </div>
+                            <span className="text-base shrink-0" aria-hidden="true">{e.icon}</span>
+                            <div className="flex-1 min-w-0">
+                              <p className={`text-sm font-medium truncate ${e.paid ? "line-through text-slate-400" : "text-brand-black dark:text-white"}`}>
+                                {e.merchant}
+                              </p>
+                              <p className="text-xs text-slate-400 dark:text-slate-500 truncate">{e.category}</p>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <p className="text-sm font-semibold text-brand-black dark:text-white tabular-nums">{fmtCents(e.cents)}</p>
+                              {e.paid && <p className="text-xs text-brand-green font-medium">Paid ✓</p>}
+                              {!e.paid && e.day < today && <p className="text-xs text-rose-500 font-medium">Overdue?</p>}
+                            </div>
+                            {bill && (
+                              <BillFeedbackButton
+                                merchantKey={bill.merchant}
+                                frequencyMonths={bill.frequencyMonths}
+                                frequencyDays={bill.frequencyDays}
+                              />
+                            )}
                           </div>
-                          <span className="text-base shrink-0" aria-hidden="true">{e.icon}</span>
-                          <div className="flex-1 min-w-0">
-                            <p className={`text-sm font-medium truncate ${e.paid ? "line-through text-slate-400" : "text-brand-black dark:text-white"}`}>
-                              {e.merchant}
-                            </p>
-                            <p className="text-xs text-slate-400 dark:text-slate-500 truncate">{e.category}</p>
-                          </div>
-                          <div className="text-right shrink-0">
-                            <p className="text-sm font-semibold text-brand-black dark:text-white tabular-nums">{fmtCents(e.cents)}</p>
-                            {e.paid && <p className="text-xs text-brand-green font-medium">Paid ✓</p>}
-                            {!e.paid && e.day < today && <p className="text-xs text-rose-500 font-medium">Overdue?</p>}
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </details>
                 </div>
@@ -265,19 +276,29 @@ export default async function BillsPage() {
                 </p>
               </div>
               <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-gray-800 overflow-hidden">
-                {entries.map((e) => (
-                  <div key={e.merchant} className="flex items-center gap-3 px-4 py-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-stone-50 dark:bg-gray-800 flex items-center justify-center shrink-0">
-                      <span className="text-xs font-bold text-slate-500 dark:text-slate-400 tabular-nums">{e.day}</span>
+                {entries.map((e) => {
+                  const bill = bills.find(b => b.merchant === e.merchant);
+                  return (
+                    <div key={e.merchant} className="flex items-center gap-3 px-4 py-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-stone-50 dark:bg-gray-800 flex items-center justify-center shrink-0">
+                        <span className="text-xs font-bold text-slate-500 dark:text-slate-400 tabular-nums">{e.day}</span>
+                      </div>
+                      <span className="text-base shrink-0" aria-hidden="true">{e.icon}</span>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-brand-black dark:text-white truncate">{e.merchant}</p>
+                        <p className="text-xs text-slate-400 dark:text-slate-500 truncate">{e.category}</p>
+                      </div>
+                      <p className="text-sm font-semibold text-brand-black dark:text-white shrink-0 tabular-nums">{fmtCents(e.cents)}</p>
+                      {bill && (
+                        <BillFeedbackButton
+                          merchantKey={bill.merchant}
+                          frequencyMonths={bill.frequencyMonths}
+                          frequencyDays={bill.frequencyDays}
+                        />
+                      )}
                     </div>
-                    <span className="text-base shrink-0" aria-hidden="true">{e.icon}</span>
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-brand-black dark:text-white truncate">{e.merchant}</p>
-                      <p className="text-xs text-slate-400 dark:text-slate-500 truncate">{e.category}</p>
-                    </div>
-                    <p className="text-sm font-semibold text-brand-black dark:text-white shrink-0 tabular-nums">{fmtCents(e.cents)}</p>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           ))}

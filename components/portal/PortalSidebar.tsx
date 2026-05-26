@@ -53,21 +53,26 @@ const NAV: NavItem[] = [
   { label: "Interest paid",href: "/app/interest",     icon: InterestIcon, section: "taxes" },
 
   { label: "Find a coach", href: "/app/find-a-coach", icon: CoachIcon,    section: "account" },
+  { label: "Coach Messages", href: "/app/coach-thread", icon: CoachIcon,  section: "account" },
   { label: "Settings",     href: "/app/settings",     icon: GearIcon,     section: "account" },
   { label: "Help",         href: "/help",             icon: HelpIcon,     section: "account" },
 
   { label: "Coach Dashboard", href: "/coach",                 icon: ShieldIcon, section: "staff", roles: ["coach", "admin"] },
+  { label: "Coach Insights",  href: "/coach/insights",        icon: ChartIcon,  section: "staff", roles: ["coach", "admin"] },
+  { label: "Outreach",        href: "/coach/outreach",        icon: InviteIcon, section: "staff", roles: ["coach", "admin"] },
   { label: "Invite Clients",  href: "/coach/invite",          icon: InviteIcon, section: "staff", roles: ["coach"] },
   { label: "Coach Settings",  href: "/coach/settings",        icon: GearIcon,   section: "staff", roles: ["coach"] },
   { label: "Coach Billing",   href: "/coach/settings/billing",icon: BillIcon,   section: "staff", roles: ["coach"] },
   { label: "Admin Dashboard", href: "/admin",                 icon: ShieldIcon, section: "staff", roles: ["admin"] },
 ];
 
-/** Active when the path matches exactly OR is a descendant (with `/app` carve-out). */
+/** Active when the path matches exactly OR is a descendant (with root carve-outs). */
 function isActiveRoute(pathname: string, href: string): boolean {
   if (pathname === href) return true;
-  // /app/accounts shouldn't light up "Dashboard" (/app) — root needs exact match.
-  return href !== "/app" && pathname.startsWith(href);
+  // Root routes (/app, /coach, /admin) need exact match so sub-pages don't
+  // also light up the root dashboard item.
+  if (href === "/app" || href === "/coach" || href === "/admin") return false;
+  return pathname.startsWith(href);
 }
 
 function visibleFor(role: NavRole): NavItem[] {
@@ -175,19 +180,28 @@ export default function PortalSidebar({
   userEmail,
   userFullName = null,
   avatarKey = null,
+  coachBranding = null,
 }: {
   isAdmin: boolean;
   isCoach?: boolean;
   userEmail: string;
   userFullName?: string | null;
   avatarKey?: string | null;
+  coachBranding?: { displayName: string; brandTagline: string | null } | null;
 }) {
   const pathname = usePathname();
+  // White-label override only applies on /app/* (client surfaces). Coach +
+  // admin surfaces keep the standard subtitle so coaches can tell which
+  // hat they're wearing.
+  const onClientSurface = !pathname.startsWith("/coach") && !pathname.startsWith("/admin");
   const portalSubtitle = pathname.startsWith("/coach")
     ? "Coach Dashboard"
     : pathname.startsWith("/admin")
       ? "Admin Console"
-      : "Client Portal";
+      : coachBranding
+        ? (coachBranding.brandTagline || `Coached by ${coachBranding.displayName}`)
+        : "Client Portal";
+  void onClientSurface;
   const [mobileOpen, setMobileOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);

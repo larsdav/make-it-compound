@@ -1,12 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer,
 } from "recharts";
 
 interface Props {
-  netWorthHistory: { month: string; netWorth: number }[];
+  netWorthHistory: { month: string; netWorth: number; assets?: number; debts?: number }[];
   cashFlow: { month: string; income: number; expense: number }[];
 }
 
@@ -36,6 +37,8 @@ function CustomTooltip({ active, payload, label }: { active?: boolean; payload?:
 
 export default function DashboardCharts({ netWorthHistory, cashFlow }: Props) {
   const showNetWorth = netWorthHistory.length > 1;
+  const hasBreakdown = netWorthHistory.some(s => s.assets !== undefined);
+  const [breakdown, setBreakdown] = useState(false);
 
   if (!showNetWorth && cashFlow.every(m => m.income === 0 && m.expense === 0)) return null;
 
@@ -45,25 +48,56 @@ export default function DashboardCharts({ netWorthHistory, cashFlow }: Props) {
       {/* Net worth over time */}
       {showNetWorth && (
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-5">
-          <p className="font-semibold text-brand-black dark:text-white mb-4">Net worth over time</p>
+          <div className="flex items-center justify-between mb-4">
+            <p className="font-semibold text-brand-black dark:text-white">Net worth over time</p>
+            {hasBreakdown && (
+              <button
+                onClick={() => setBreakdown(b => !b)}
+                className="text-xs text-slate-400 dark:text-slate-500 hover:text-brand-black dark:hover:text-white transition-colors px-2 py-1 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800"
+              >
+                {breakdown ? "Net worth" : "Breakdown"}
+              </button>
+            )}
+          </div>
           <ResponsiveContainer width="100%" height={160}>
-            <AreaChart data={netWorthHistory}>
-              <defs>
-                <linearGradient id="nwGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%"  stopColor="#085041" stopOpacity={0.15} />
-                  <stop offset="95%" stopColor="#085041" stopOpacity={0} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f5f5f4" />
-              <XAxis dataKey="month" tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
-              <YAxis tickFormatter={fmt} tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} width={44} />
-              <Tooltip content={<CustomTooltip />} />
-              <Area
-                type="monotone" dataKey="netWorth" name="Net Worth"
-                stroke="#085041" strokeWidth={2}
-                fill="url(#nwGrad)" dot={{ r: 3, fill: "#085041" }}
-              />
-            </AreaChart>
+            {breakdown ? (
+              <AreaChart data={netWorthHistory}>
+                <defs>
+                  <linearGradient id="assetsGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%"  stopColor="#085041" stopOpacity={0.2} />
+                    <stop offset="95%" stopColor="#085041" stopOpacity={0} />
+                  </linearGradient>
+                  <linearGradient id="debtsGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%"  stopColor="#f87171" stopOpacity={0.2} />
+                    <stop offset="95%" stopColor="#f87171" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f5f5f4" />
+                <XAxis dataKey="month" tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
+                <YAxis tickFormatter={fmt} tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} width={44} />
+                <Tooltip content={<CustomTooltip />} />
+                <Area type="monotone" dataKey="assets" name="Assets" stroke="#085041" strokeWidth={2} fill="url(#assetsGrad)" dot={false} />
+                <Area type="monotone" dataKey="debts"  name="Debts"  stroke="#f87171" strokeWidth={2} fill="url(#debtsGrad)"  dot={false} />
+              </AreaChart>
+            ) : (
+              <AreaChart data={netWorthHistory}>
+                <defs>
+                  <linearGradient id="nwGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%"  stopColor="#085041" stopOpacity={0.15} />
+                    <stop offset="95%" stopColor="#085041" stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f5f5f4" />
+                <XAxis dataKey="month" tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} />
+                <YAxis tickFormatter={fmt} tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} tickLine={false} width={44} />
+                <Tooltip content={<CustomTooltip />} />
+                <Area
+                  type="monotone" dataKey="netWorth" name="Net Worth"
+                  stroke="#085041" strokeWidth={2}
+                  fill="url(#nwGrad)" dot={{ r: 3, fill: "#085041" }}
+                />
+              </AreaChart>
+            )}
           </ResponsiveContainer>
         </div>
       )}

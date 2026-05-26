@@ -28,6 +28,14 @@ export interface RecurringMerchant {
   typicalCents: number;
 }
 
+/** Detected month-over-month price hike on a recurring charge. */
+export interface RecurringPriceChange {
+  prevCents:   number;
+  newCents:    number;
+  deltaCents:  number;
+  pctUp:       number;
+}
+
 /**
  * Richer recurring-merchant record used by the Forecast and Bills pages.
  * Includes the most common day-of-month so we can place bills on a calendar,
@@ -57,7 +65,42 @@ export interface RecurringBill {
    *  decide which future months will see a charge given frequencyMonths.
    *  Without this, a quarterly bill might land on the wrong months. */
   anchorMonth:      string;
+  /** YYYY-MM-DD of the most recent observed charge. */
+  lastDate:         string;
+  /** No charge observed within (expected cadence × 1.5) — likely cancelled
+   *  or paused. Callers should hide stale bills from the calendar but
+   *  still surface them as "review these" on the management surface. */
+  stale:            boolean;
+  /** Latest-month average is ≥10% AND ≥$1 above the median of the prior
+   *  5 months. Null when there's not enough history (need ≥3 months with
+   *  observations) or no change. */
+  priceChange:      RecurringPriceChange | null;
+  /** Plaid Enrich confidence boost: when true, the row was classified by
+   *  Plaid into a category that strongly implies "recurring" (Streaming,
+   *  Internet/Phone, Gym, etc). Used by the detector to lower the months-
+   *  seen threshold from 3 to 2 — catches newer subs faster. */
+  categorySuggestsRecurring: boolean;
 }
+
+/**
+ * Category names that strongly imply a charge is a recurring subscription
+ * or fixed bill. When a merchant's category is one of these AND it appears
+ * in 2+ of the last 6 months, treat it as recurring (default threshold is
+ * 3). Keep this list narrow — false positives here add noise to the bill
+ * calendar and subscriptions page.
+ *
+ * Mapped from default-categories.ts. Users who renamed a category fall
+ * back to the standard 3-of-6 threshold.
+ */
+const SUBSCRIPTION_LIKELY_CATEGORIES = new Set<string>([
+  "Streaming",
+  "Internet / Phone",
+  "Gym",
+  "Utilities",
+  "Rent / Mortgage",
+  "Health Insurance",
+  "Car Payment",
+]);
 
 interface RecurringPayload {
   upcoming:   RecurringMerchant[];
@@ -376,13 +419,17 @@ export async function computeAllRecurring(
   // the most recent (first-encountered, since ORDER BY date DESC) raw
   // name so the bill calendar shows "Amazon" not "AMZN MKTP US".
   // amounts[] is kept so the variable-spend gate (hasUnstableAmounts)
-  // can compare max/min spread per merchant.
+  // can compare max/min spread per merchant. monthAmounts groups them
+  // by YYYY-MM so priceChange detection can compare latest-month
+  // average to the median of the prior 5 months.
   interface BillAgg {
     display:       string;
     normalizedKey: string;
     months:        Set<string>;
     days:          number[];
     amounts:       number[];
+    monthAmounts:  Record<string, number[]>;
+    lastDate:      string;
     totalCents:    number;
     count:         number;
     icon:          string;
@@ -410,18 +457,21 @@ export async function computeAllRecurring(
     const mk = t.date.slice(0, 7);
     const day = parseInt(t.date.slice(8, 10), 10);
 
-    if (!agg[key]) agg[key] = { display: raw, normalizedKey: normalized, months: new Set(), days: [], amounts: [], totalCents: 0, count: 0, icon: "", color: "", category: "Other" };
+    if (!agg[key]) agg[key] = { display: raw, normalizedKey: normalized, months: new Set(), days: [], amounts: [], monthAmounts: {}, lastDate: t.date, totalCents: 0, count: 0, icon: "", color: "", category: "Other" };
     const a = agg[key]!;
     a.months.add(mk);
     a.days.push(day);
     a.amounts.push(t.amount_cents);
+    if (!a.monthAmounts[mk]) a.monthAmounts[mk] = [];
+    a.monthAmounts[mk]!.push(t.amount_cents);
+    if (t.date > a.lastDate) a.lastDate = t.date;
     a.totalCents += t.amount_cents;
     a.count++;
     const meta = t.category_id ? catMeta.get(t.category_id) : undefined;
     if (meta) {
       if (!a.icon)     a.icon     = meta.icon;
       if (!a.color)    a.color    = meta.color;
-      if (!a.category) a.category = meta.name;
+      if (!a.category || a.category === "Other") a.category = meta.name;
     }
   }
 
@@ -437,12 +487,22 @@ export async function computeAllRecurring(
   // threshold because a true quarterly bill only appears 1-2x in any
   // rolling 6-month window — same goes for annual. Override keys are
   // pre-normalized by getRecurringOverridesForUser.
+  //
+  // Category-aware boost: when Plaid's PFC mapping (or the user) has put
+  // the merchant in a category that strongly implies a recurring charge
+  // — Streaming, Internet/Phone, Gym, Utilities, etc — drop the monthly
+  // threshold from 3 to 2. Catches a brand-new Netflix sub on its second
+  // month instead of waiting for a third. Variable-spend gate still
+  // applies, so a one-off retailer can't sneak in via this path.
   const overrides = await getRecurringOverridesForUser(userId, env);
-  function thresholdFor(normalizedKey: string): number {
-    const f = overrides.frequencyByMerchant.get(normalizedKey);
-    if (!f || f === 1) return 3;                  // monthly default
-    if (f <= 3)  return 2;                        // quarterly
-    return 1;                                     // semi-annual / annual
+  function thresholdFor(data: BillAgg): number {
+    const f = overrides.frequencyByMerchant.get(data.normalizedKey);
+    if (f && f > 1) {
+      if (f <= 3) return 2;                       // quarterly
+      return 1;                                   // semi-annual / annual
+    }
+    // Monthly default — lowered to 2 for subscription-likely categories.
+    return SUBSCRIPTION_LIKELY_CATEGORIES.has(data.category) ? 2 : 3;
   }
 
   // Variable-spend gate: skip retailers (Amazon, Walmart, Target, etc) and
@@ -458,7 +518,7 @@ export async function computeAllRecurring(
 
   const passedHeuristic = Object.entries(agg)
     .filter(([, data]) =>
-      data.months.size >= thresholdFor(data.normalizedKey)
+      data.months.size >= thresholdFor(data)
       && !overrides.excludeSet.has(data.normalizedKey)
       && !isVariableSpend(data));
 

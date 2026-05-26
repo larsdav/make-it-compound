@@ -1,0 +1,179 @@
+import type { Metadata } from "next";
+import Image from "next/image";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { getPublicCoachBySlug } from "@/lib/coach/slug";
+
+interface Params {
+  slug: string;
+}
+
+/**
+ * /c/<slug> — public coach landing page.
+ *
+ * One-click acquisition: clients arriving from a coach's social or
+ * referral link land here, see the coach's photo + bio + booking link,
+ * and click "Connect with <name>" to start the signup flow with the
+ * coach code pre-filled.
+ *
+ * 404s if the slug isn't claimed, the coach isn't approved, or the coach
+ * has paused acceptance. Indexed by search engines (different from the
+ * gated app routes) so coaches get SEO value.
+ */
+
+export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
+  const { slug } = await params;
+  const coach = await getPublicCoachBySlug(slug);
+  if (!coach) return { title: "Coach not found" };
+  return {
+    title:       `${coach.displayName} — Compound coach`,
+    description: coach.shortBio ?? `Work with ${coach.displayName} via Compound, the budgeting app for middle-income families.`,
+    openGraph: {
+      title:       `${coach.displayName} — Compound coach`,
+      description: coach.shortBio ?? `Work with ${coach.displayName} via Compound.`,
+      images:      coach.avatarR2Key ? [`/api/r2/${coach.avatarR2Key}`] : undefined,
+    },
+    robots: { index: true, follow: true },
+  };
+}
+
+export default async function PublicCoachLandingPage({
+  params,
+}: {
+  params: Promise<Params>;
+}) {
+  const { slug } = await params;
+  const coach = await getPublicCoachBySlug(slug);
+  if (!coach) notFound();
+
+  const initials = coach.displayName
+    .split(/\s+/)
+    .map((w) => w[0]?.toUpperCase() ?? "")
+    .join("")
+    .slice(0, 2) || "?";
+
+  // Signup with this coach's code pre-filled — when the new user finishes
+  // signup, the standard /auth/callback consumes the cookie and creates
+  // the connection automatically (same path used by email invitations).
+  const signupHref =
+    `/signup?coach=${encodeURIComponent(coach.connectionCode ?? "")}` +
+    `&via=${encodeURIComponent(slug)}`;
+
+  return (
+    <article className="max-w-3xl mx-auto px-6 lg:px-10 py-12 lg:py-20">
+      <header className="flex flex-col sm:flex-row sm:items-center gap-6 mb-10">
+        <div className="flex-shrink-0">
+          {coach.avatarR2Key ? (
+            <Image
+              src={`/api/r2/${coach.avatarR2Key}`}
+              alt={`${coach.displayName} profile photo`}
+              width={120}
+              height={120}
+              className="rounded-2xl object-cover w-24 h-24 sm:w-32 sm:h-32"
+              priority
+            />
+          ) : (
+            <div
+              className="w-24 h-24 sm:w-32 sm:h-32 rounded-2xl bg-brand-green/15 text-brand-green flex items-center justify-center text-3xl font-bold"
+              aria-hidden="true"
+            >
+              {initials}
+            </div>
+          )}
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">
+            Compound Coach
+          </p>
+          <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white mb-3 break-words">
+            {coach.displayName}
+          </h1>
+          {coach.shortBio && (
+            <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+              {coach.shortBio}
+            </p>
+          )}
+        </div>
+      </header>
+
+      {coach.specialties.length > 0 && (
+        <section className="mb-8">
+          <h2 className="sr-only">Specialties</h2>
+          <ul className="flex flex-wrap gap-2">
+            {coach.specialties.map((s) => (
+              <li
+                key={s}
+                className="text-xs font-semibold px-3 py-1 rounded-full bg-stone-100 dark:bg-gray-800 text-slate-600 dark:text-slate-300"
+              >
+                {s}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {coach.bio && (
+        <section className="prose dark:prose-invert max-w-none mb-10">
+          <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-widest mb-3">
+            About
+          </h2>
+          <div className="text-base text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
+            {coach.bio}
+          </div>
+        </section>
+      )}
+
+      <section
+        className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 sm:p-8 mb-6"
+        aria-label="Get started"
+      >
+        <h2 className="text-xl font-bold text-brand-black dark:text-white mb-2">
+          Ready to work with {coach.displayName.split(" ")[0]}?
+        </h2>
+        <p className="text-sm text-slate-600 dark:text-slate-300 mb-5 leading-relaxed">
+          Sign up for Compound and your coach will be connected automatically — no codes to copy,
+          no extra steps. Free 14-day trial, $12/month after.
+        </p>
+        <div className="flex flex-col sm:flex-row gap-3">
+          <Link
+            href={signupHref}
+            className="inline-flex items-center justify-center px-5 py-3 rounded-xl bg-brand-green text-white font-semibold text-sm sm:text-base hover:bg-brand-green/85 min-h-[44px]"
+          >
+            Sign up &amp; connect with {coach.displayName.split(" ")[0]}
+          </Link>
+          {coach.bookingUrl && (
+            <a
+              href={coach.bookingUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center px-5 py-3 rounded-xl border-2 border-brand-green text-brand-green font-semibold text-sm sm:text-base hover:bg-brand-green/5 min-h-[44px]"
+            >
+              Book a free intro call →
+            </a>
+          )}
+        </div>
+        {coach.website && (
+          <p className="mt-4 text-xs text-slate-500">
+            <a
+              href={coach.website}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline hover:text-brand-green"
+            >
+              {coach.website.replace(/^https?:\/\//, "")}
+            </a>
+          </p>
+        )}
+      </section>
+
+      <p className="text-xs text-slate-400 text-center">
+        Compound is a private budgeting app from{" "}
+        <Link href="/" className="underline">Make It Compound</Link>.{" "}
+        Already have an account?{" "}
+        <Link href={`/login?coach=${encodeURIComponent(coach.connectionCode ?? "")}`} className="underline">
+          Sign in
+        </Link>
+      </p>
+    </article>
+  );
+}

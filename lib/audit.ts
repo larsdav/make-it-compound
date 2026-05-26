@@ -142,6 +142,24 @@ export type AuditAction =
   | "coach.avatar.delete"
   | "coach.nudge_sent"
   | "coach.activation_reminder_sent"
+  | "coach.action_item.created"
+  | "coach.action_item.updated"
+  | "coach.action_item.dismissed"
+  | "coach.action_item.completed"
+  | "coach.action_item.reopened"
+  | "client.action_item.completed"
+  | "client.action_item.reopened"
+  | "coach.slug.claimed"
+  | "coach.slug.released"
+  | "coach.compliance_export"
+  | "coach.message.sent"
+  | "coach.goal_proposal.created"
+  | "coach.goal_proposal.withdrawn"
+  | "client.goal_proposal.accepted"
+  | "client.goal_proposal.declined"
+  | "coach.cadence.updated"
+  | "client.message.sent"
+  | "coach.bulk_outreach.sent"
   | "health_score.computed"
   | "ADMIN_coach.suspend"
   | "ADMIN_coach.client_limit_overridden";
@@ -174,7 +192,8 @@ export type ResourceType =
   | "share_link"
   | "active_session"
   | "recurring_override"
-  | "transfer_pair";
+  | "transfer_pair"
+  | "coach_action_item";
 
 export interface AuditEntry {
   userId: string | null;

@@ -2543,6 +2543,33 @@ export async function clearRecurringOverride(merchantKey: string) {
   return {};
 }
 
+export async function getBudgetCategoryTransactions(
+  categoryId: string,
+  monthStart: string,
+  monthEnd: string,
+): Promise<{ data: { id: string; date: string; name: string; merchant_name: string | null; amount_cents: number }[]; error?: string }> {
+  if (!z.string().uuid().safeParse(categoryId).success) return { data: [], error: "Invalid category" };
+  const { user } = await getUser();
+  const { env } = await getDbs();
+  const scope = await getHouseholdReadScope(user.id, env);
+  const sc = householdScopeSql(scope, "user_id");
+  try {
+    const rows = await env.DB_LEDGER
+      .prepare(
+        `SELECT id, date, name, merchant_name, amount_cents
+         FROM transactions
+         WHERE ${sc.whereClause} AND category_id = ? AND date >= ? AND date <= ? AND amount_cents > 0
+         ORDER BY amount_cents DESC, date DESC
+         LIMIT 30`,
+      )
+      .bind(...sc.binds, categoryId, monthStart, monthEnd)
+      .all<{ id: string; date: string; name: string; merchant_name: string | null; amount_cents: number }>();
+    return { data: rows.results ?? [] };
+  } catch (err) {
+    return { data: [], error: toUserMessage(err) };
+  }
+}
+
 async function invalidateRecurringCache(userId: string, env: Awaited<ReturnType<typeof getEnvAsync>>) {
   const d = new Date();
   const mk = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
