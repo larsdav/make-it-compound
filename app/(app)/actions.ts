@@ -1042,7 +1042,10 @@ const holdingSchema = z.object({
 
 export async function upsertHolding(input: HoldingInput) {
   const parsed = holdingSchema.safeParse(input);
-  if (!parsed.success) return { error: "Invalid input" };
+  if (!parsed.success) {
+    const fieldErrors = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+    return { error: `Invalid input — ${fieldErrors}` };
+  }
   const shares = parseFloat(input.shares || "0");
   if (!(shares > 0)) return { error: "Shares must be greater than zero" };
 

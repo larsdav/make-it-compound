@@ -17,7 +17,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { searchCachedSymbols, ensurePlaceholder, type FundMetricsRow } from "@/lib/funds/intelligence";
+import { searchCachedSymbols, type FundMetricsRow } from "@/lib/funds/intelligence";
 import { searchSymbols } from "@/lib/funds/fmp";
 import { rateLimit } from "@/lib/rate-limit";
 
@@ -45,27 +45,17 @@ export async function GET(req: NextRequest) {
   const env = await getEnvAsync();
   const cached = await searchCachedSymbols(parsed.data.q, env, 10);
 
-  // If the cache has enough hits, return them immediately. Don't hit
-  // FMP — the daily budget is precious.
-  if (cached.length >= 5 || !env.FMP_API_KEY) {
+  // If the cache has enough hits, return them immediately.
+  if (cached.length >= 5) {
     return NextResponse.json({ results: cached.map(toClient) });
   }
 
-  // Cache cold for this query — ask FMP /search and queue any new
-  // symbols for the next drain cron.
+  // Cache cold for this query — ask Yahoo /search for fresh hits and
+  // merge them into the results. We do NOT insert placeholder rows for
+  // search hits — that would spam fund_metrics with rows for every
+  // symbol a user glances at. Placeholders are only created when the
+  // user actually picks a symbol and saves a holding (upsertHolding).
   const liveHits = await searchSymbols(parsed.data.q, env, 10);
-  for (const h of liveHits) {
-    await ensurePlaceholder(h.symbol, env, {
-      name:      h.name,
-      assetType: h.type,
-      exchange:  h.exchange,
-      priority:  1,    // user-requested — jump the queue
-    });
-  }
-
-  // Merge cache rows with the fresh live hits (live hits become "pending"
-  // rows with no metrics yet — UI shows them but marks projection as
-  // "data coming soon").
   const seen = new Set(cached.map((c) => c.symbol));
   const merged = [...cached.map(toClient)];
   for (const h of liveHits) {

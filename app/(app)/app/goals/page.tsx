@@ -219,17 +219,17 @@ export default async function GoalsPage() {
       {/* Family-friendly visual goals — the main surface. */}
       <VisualGoals initialGoals={visualGoals} accounts={decryptedAccounts} />
 
-      {/* Debts section — under the legacy manager for now. */}
-      {debts.length > 0 && (
-        <div className="border-t border-stone-200 dark:border-gray-800 pt-8">
-          <h2 className="text-lg font-bold text-brand-black dark:text-white mb-4">Debts</h2>
-          <GoalsDebtsManager
-            goals={goals}
-            debts={debts}
-            accounts={decryptedAccounts}
-          />
-        </div>
-      )}
+      {/* Legacy goals + debts manager — VisualGoals above is the family
+          surface; the manager below keeps the detailed goals view and is
+          the only entry point for adding/editing debts. Always mounted so
+          users with no debts still see the "+ Add debt" button. */}
+      <div className="border-t border-stone-200 dark:border-gray-800 pt-8">
+        <GoalsDebtsManager
+          goals={goals}
+          debts={debts}
+          accounts={decryptedAccounts}
+        />
+      </div>
     </div>
   );
 }
