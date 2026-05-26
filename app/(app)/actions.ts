@@ -1899,6 +1899,9 @@ export async function setRecurringFrequency(
   merchantKey: string,
   frequency:   { months: number } | { days: number } | null,
 ) {
+  // Entry log so wrangler tail catches every call. Lets us correlate a
+  // "saving doesn't stick" UI report with what the client actually sent.
+  console.log(`[recurring-freq] action received: merchant="${merchantKey}" frequency=${JSON.stringify(frequency)}`);
   if (!merchantKeySchema.safeParse(merchantKey).success) return { error: "Invalid merchant" };
   if (frequency && "months" in frequency) {
     if (!Number.isInteger(frequency.months) || frequency.months < 1 || frequency.months > 36) {

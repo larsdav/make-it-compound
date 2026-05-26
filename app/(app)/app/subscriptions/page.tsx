@@ -242,11 +242,25 @@ export default async function SubscriptionsPage() {
     })
     .map((entry) => {
       const sub = toSub(entry);
-      // If the user hasn't set a frequency override but the merchant
-      // smells quarterly, default the row to frequencyMonths=3 so the
-      // /mo display + forecast both treat it correctly.
+      // If the user hasn't touched this merchant at all and it smells
+      // quarterly, default the row to frequencyMonths=3 so the /mo
+      // display + forecast treat it correctly.
+      //
+      // CRITICAL: only fire when the merchant has NO override of any
+      // kind. The previous version checked only `frequencyByMerchant` —
+      // but a user who explicitly picked "Monthly" persists as a
+      // force_include row with frequency_months=null + frequency_days=null,
+      // which isn't in frequencyByMerchant. That meant the inference
+      // would silently re-stamp Quarterly over a deliberate Monthly
+      // choice on every render — "save doesn't stick" for SoFi /
+      // Protective Life / anything else billed quarterly in reality.
+      const userHasExplicitOverride =
+        overrides.forceIncludeSet.has(sub.merchant)
+        || overrides.frequencyByMerchant.has(sub.merchant)
+        || overrides.frequencyDaysByMerchant.has(sub.merchant)
+        || overrides.excludeSet.has(sub.merchant);
       if (
-        !overrides.frequencyByMerchant.has(sub.merchant)
+        !userHasExplicitOverride
         && priorMonthKeys.filter(m => entry[1].monthAmounts[m]).length < 3
         && looksQuarterly(entry[1].monthAmounts)
       ) {
