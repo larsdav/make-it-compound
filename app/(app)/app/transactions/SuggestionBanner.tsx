@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { bulkUpdateTransactionCategory } from "@/app/(app)/actions";
@@ -15,8 +15,9 @@ import { bulkUpdateTransactionCategory } from "@/app/(app)/actions";
  * canonical updateTransactionCategory path (writing rules, back-applying
  * pass-through amount-bound logic from migration 0019).
  *
- * Dismissable per render — once a session, hide it. Local state, no
- * server roundtrip; user can always re-trigger by refreshing.
+ * Dismissal persists per (merchant, category) in localStorage so it
+ * doesn't reappear after refresh. A *different* suggestion (new merchant
+ * or new category) still surfaces normally.
  */
 interface Props {
   merchantLabel: string;
@@ -25,10 +26,57 @@ interface Props {
   ids:           string[];
 }
 
+const STORAGE_KEY = "mic-txn-suggestion-dismissed";
+const EVENT       = "mic:txn-suggestion-dismissed-change";
+
+function dismissalKey(merchantLabel: string, categoryId: string): string {
+  return `${merchantLabel.toLowerCase().trim()}::${categoryId}`;
+}
+
+function readDismissed(): Set<string> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return new Set();
+    return new Set(parsed.filter((v): v is string => typeof v === "string"));
+  } catch {
+    return new Set();
+  }
+}
+
+function writeDismissed(set: Set<string>): void {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(set)));
+  window.dispatchEvent(new Event(EVENT));
+}
+
+function subscribe(cb: () => void): () => void {
+  window.addEventListener(EVENT, cb);
+  window.addEventListener("storage", cb);
+  return () => {
+    window.removeEventListener(EVENT, cb);
+    window.removeEventListener("storage", cb);
+  };
+}
+
 export default function SuggestionBanner({ merchantLabel, categoryName, categoryId, ids }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const [dismissed, setDismissed]  = useState(false);
+
+  const key = dismissalKey(merchantLabel, categoryId);
+  // SSR: report as dismissed so the banner doesn't flash before hydration
+  // reveals the real preference.
+  const dismissed = useSyncExternalStore(
+    subscribe,
+    () => readDismissed().has(key),
+    () => true,
+  );
+
+  function dismiss() {
+    const set = readDismissed();
+    set.add(key);
+    writeDismissed(set);
+  }
 
   if (dismissed) return null;
 
@@ -40,7 +88,7 @@ export default function SuggestionBanner({ merchantLabel, categoryName, category
         return;
       }
       toast.success(`${ids.length} ${merchantLabel} transactions categorized as ${categoryName}.`);
-      setDismissed(true);
+      dismiss();
       router.refresh();
     });
   }
@@ -68,7 +116,7 @@ export default function SuggestionBanner({ merchantLabel, categoryName, category
         </button>
         <button
           type="button"
-          onClick={() => setDismissed(true)}
+          onClick={dismiss}
           aria-label="Dismiss suggestion"
           className="px-3 py-1.5 rounded-lg bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 text-xs font-medium text-slate-500 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors min-h-[36px]"
         >

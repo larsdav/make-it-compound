@@ -105,8 +105,39 @@ export default async function TaxesPage({
       .all<{ account_id: string | null; total: number }>(),
   ]);
 
-  const categories      = categoriesRes.results ?? [];
+  const rawCategories   = categoriesRes.results ?? [];
   const spendByCategory = new Map((spendRes.results ?? []).map((r) => [r.category_id, r.total]));
+
+  // Household scope returns each member's personal copy of seeded
+  // defaults — so "Charity" can appear twice (one row per member) and
+  // duplicate in the "Tag categories as deductible" list. Dedupe by
+  // case-insensitive name, keeping any tax_line that was set on any
+  // copy, summing per-id spend across all copies for the totals later.
+  // Picks the first id encountered as the canonical id for the editor
+  // form; the action ALREADY writes through to all matching rows in the
+  // household scope (see updateCategory in actions.ts).
+  const dedupMap = new Map<string, CatRow & { mergedIds: string[] }>();
+  for (const cat of rawCategories) {
+    const key = cat.name.trim().toLowerCase();
+    const existing = dedupMap.get(key);
+    if (existing) {
+      existing.mergedIds.push(cat.id);
+      // Prefer a tagged tax_line over an untagged one.
+      if (!existing.tax_line && cat.tax_line) existing.tax_line = cat.tax_line;
+    } else {
+      dedupMap.set(key, { ...cat, mergedIds: [cat.id] });
+    }
+  }
+  const categories = Array.from(dedupMap.values());
+
+  // Sum spend across all member copies of each deduped category so the
+  // per-line totals (Charity, Medical, etc) reflect the household, not a
+  // single member.
+  function spendForCategory(cat: { id: string; mergedIds: string[] }): number {
+    let total = 0;
+    for (const id of cat.mergedIds) total += spendByCategory.get(id) ?? 0;
+    return total;
+  }
 
   // Estimate mortgage / student-loan interest from the interest category split
   // by account subtype — used as a fallback hint when the user hasn't entered
@@ -140,7 +171,7 @@ export default async function TaxesPage({
   for (const cat of categories) {
     if (!cat.tax_line) continue;
     if (!TAX_LINE_LABELS[cat.tax_line]) continue; // ignore retired enum values (e.g. mortgage_interest)
-    const spent = spendByCategory.get(cat.id) ?? 0;
+    const spent = spendForCategory(cat);
     if (!byTaxLine[cat.tax_line]) {
       byTaxLine[cat.tax_line] = {
         label:      TAX_LINE_LABELS[cat.tax_line] ?? cat.tax_line,
