@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import {
   updateTransactionCategory,
   updateTransactionNote,
+  confirmAiCategoryAsRule,
   splitTransaction,
   unsplitTransaction,
 } from "@/app/(app)/actions";
@@ -89,6 +90,32 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     && t.ai_confidence === "low"
     && categoryId !== ""
     && !saving;
+
+  // Medium-confidence AI guesses surface as a "confirm this rule?" pill.
+  // One tap promotes the silent AI categorization into an explicit
+  // user-confirmed rule that future syncs lock in. Doesn't fire when:
+  //   - the row is read-only (shared from another household member)
+  //   - the user already explicitly set the category (ai_confidence='high')
+  //   - the row was rule-matched (also 'high')
+  //   - no category is assigned (nothing to confirm)
+  const showApprovePill = !readOnly
+    && t.ai_confidence === "medium"
+    && categoryId !== ""
+    && !saving;
+  const [pillDismissed, setPillDismissed] = useState(false);
+
+  async function approveAiRule() {
+    setSaving(true);
+    const result = await confirmAiCategoryAsRule(t.id);
+    setSaving(false);
+    if ((result as { error?: string } | null)?.error) {
+      toast.error("Couldn't save rule");
+      return;
+    }
+    setPillDismissed(true);
+    toast.success("Saved as a rule — future matches auto-categorize the same way.");
+    router.refresh();
+  }
 
   async function handleCategoryChange(newCatId: string) {
     // Optimistic update — reflect change immediately, revert on error
@@ -223,6 +250,18 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
               >
                 ✨ Check category
               </span>
+            )}
+            {showApprovePill && !pillDismissed && (
+              <button
+                type="button"
+                onClick={approveAiRule}
+                disabled={saving}
+                aria-busy={saving}
+                title="Save this merchant→category mapping so future syncs auto-categorize without asking"
+                className="text-xs text-brand-green dark:text-brand-gold font-medium bg-brand-green-light dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 px-2 py-0.5 rounded-md transition-colors disabled:opacity-50"
+              >
+                ✓ Make this a rule
+              </button>
             )}
             {t.notes && <span className="text-xs text-slate-400 dark:text-slate-500 italic truncate max-w-32">{t.notes}</span>}
           </div>

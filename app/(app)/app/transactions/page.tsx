@@ -9,6 +9,7 @@ import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import TransactionFilters from "./TransactionFilters";
 import TransactionList from "./TransactionList";
 import ActionsMenu from "./ActionsMenu";
+import SuggestionBanner from "./SuggestionBanner";
 
 export const metadata: Metadata = {
   title: "Transactions",
@@ -233,6 +234,42 @@ export default async function TransactionsPage({
   }
   const dates = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
 
+  // ── Smart bulk-suggestion banner ──────────────────────────────────────────
+  // Group AI-categorized transactions (confidence in {medium, high}) by
+  // (normalized merchant, category_id). When ≥3 share the same pairing,
+  // surface a one-tap banner: "12 Starbucks transactions look like Coffee
+  // — apply to all?" The bulk-apply path reuses the existing category
+  // action so each row goes through the same rule-write + back-apply
+  // logic that catches the pass-through-merchant amount-bound case.
+  type Suggestion = { merchantKey: string; merchantLabel: string; categoryId: string; categoryName: string; ids: string[] };
+  const suggestionMap = new Map<string, Suggestion>();
+  for (const t of txns) {
+    if (!t.category_id) continue;
+    if (t.ai_confidence !== "medium" && t.ai_confidence !== "high") continue;
+    const rawMerchant = t.merchant_name ?? t.name ?? "";
+    const merchantKey = rawMerchant.toLowerCase().trim();
+    if (!merchantKey) continue;
+    const key = `${merchantKey}::${t.category_id}`;
+    const cat = t.categories;
+    const existing = suggestionMap.get(key);
+    if (existing) {
+      existing.ids.push(t.id);
+    } else {
+      suggestionMap.set(key, {
+        merchantKey,
+        merchantLabel: rawMerchant,
+        categoryId:    t.category_id,
+        categoryName:  cat?.name ?? "this category",
+        ids:           [t.id],
+      });
+    }
+  }
+  // Only suggest when there's a meaningful batch — and only the top one,
+  // to avoid wallpapering the page with banners.
+  const topSuggestion = Array.from(suggestionMap.values())
+    .filter((s) => s.ids.length >= 3)
+    .sort((a, b) => b.ids.length - a.ids.length)[0] ?? null;
+
   // Duplicate detection: same merchant + same amount within 3 days
   const duplicateIds = new Set<string>();
   for (let i = 0; i < txns.length; i++) {
@@ -283,6 +320,15 @@ export default async function TransactionsPage({
         activeFrom={from ?? ""}
         activeTo={to ?? ""}
       />
+
+      {topSuggestion && (
+        <SuggestionBanner
+          merchantLabel={topSuggestion.merchantLabel}
+          categoryName={topSuggestion.categoryName}
+          categoryId={topSuggestion.categoryId}
+          ids={topSuggestion.ids}
+        />
+      )}
 
       {txns.length === 0 ? (
         <div>

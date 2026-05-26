@@ -1192,6 +1192,34 @@ export async function deleteTransaction(id: string) {
   return {};
 }
 
+/**
+ * Confirm the AI's category guess for a transaction — write a rule (so
+ * future syncs hit the user-confirmed mapping instead of re-rolling the
+ * AI dice) and back-apply across the household. This is the "tap the
+ * suggestion pill" path that turns silent AI categorization into a
+ * visible trust event.
+ *
+ * Behavior matches updateTransactionCategory exactly — same pass-through
+ * detection, same amount-bound rule writing — but the input is just a
+ * transaction id (we read the current category_id off the row, no client
+ * needs to pick anything).
+ */
+export async function confirmAiCategoryAsRule(id: string): Promise<{ ok: true } | { error: string }> {
+  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  const { user } = await getUser();
+  const { ledger } = await getDbs();
+  const txn = await ledger
+    .prepare("SELECT category_id, merchant_name, name FROM transactions WHERE id = ? AND user_id = ? LIMIT 1")
+    .bind(id, user.id)
+    .first<{ category_id: string | null; merchant_name: string | null; name: string }>();
+  if (!txn?.category_id) return { error: "No category to confirm" };
+  // Defer to the canonical path — same rule writes, same back-apply,
+  // same pass-through amount-bound behavior. Idempotent for the row itself.
+  const result = await updateTransactionCategory(id, txn.category_id);
+  if (result && "error" in result && result.error) return { error: result.error };
+  return { ok: true };
+}
+
 export async function bulkUpdateTransactionCategory(ids: string[], category_id: string | null) {
   if (!z.array(z.string().uuid()).min(1).safeParse(ids).success) return { error: "Invalid ids" };
   if (category_id !== null && !z.string().uuid().safeParse(category_id).success) return { error: "Invalid category" };

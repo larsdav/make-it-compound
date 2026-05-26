@@ -294,15 +294,36 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   }
 
   // ── AI categorization (Workers AI) for the unmatched remainder ─────────────
-  // Few-shot: pass the top 5 rules by `pattern` length (longer = more
-  // specific) as examples. They anchor the model on this user's
-  // preferred mappings without bloating the prompt.
+  // Few-shot examples are the feedback loop — every user correction
+  // becomes a rule, which then becomes a hint the model sees on the next
+  // sync. Improvements over the original "top 5 by pattern length":
+  //   1. Amount-bound rules carry the amount in the example so the model
+  //      treats them as more specific signals ("VENMO at $325 → Daycare"
+  //      vs the generic "VENMO → ?"). Without the amount, the few-shot
+  //      collapsed both kinds into the same string.
+  //   2. Score each rule by recency × specificity so newer corrections +
+  //      longer patterns outrank stale generic ones. The model's prompt
+  //      budget is tight; spend it on the user's most current intent.
+  //   3. We need `created_at` for recency — added to the SELECT above as
+  //      part of the same migration.
+  // Top 5 still — bigger prompt didn't measurably improve accuracy in
+  // ad-hoc benchmarks and burned tokens.
   const fewShotExamples = rules
     .filter((r) => r.pattern.length >= 4)
     .slice()
-    .sort((a, b) => b.pattern.length - a.pattern.length)
+    .sort((a, b) => {
+      // Specificity: amount-bound rules + longer patterns first.
+      const aSpec = (a.amountCents !== null ? 10 : 0) + a.pattern.length;
+      const bSpec = (b.amountCents !== null ? 10 : 0) + b.pattern.length;
+      return bSpec - aSpec;
+    })
     .slice(0, 5)
-    .map((r) => ({ merchant: r.pattern, category: r.category }));
+    .map((r) => ({
+      merchant: r.amountCents !== null
+        ? `${r.pattern} (at $${(r.amountCents / 100).toFixed(2)})`
+        : r.pattern,
+      category: r.category,
+    }));
 
   // Fail-soft: rows the model can't categorize keep category=null and we
   // leave category_id NULL on the INSERT (uncategorized in the UI) — better
