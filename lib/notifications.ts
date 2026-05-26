@@ -35,7 +35,7 @@ export async function notify(input: NotifyInput): Promise<string | null> {
   try {
     const env = await getEnvAsync();
 
-    const existing = await env.DB_CORE
+    const existing = await env.DB_NOTIFS
       .prepare(
         `SELECT id FROM notifications
          WHERE user_id = ? AND type = ? AND read_at IS NULL AND dismissed_at IS NULL
@@ -47,7 +47,7 @@ export async function notify(input: NotifyInput): Promise<string | null> {
 
     const id = crypto.randomUUID();
     const createdAt = new Date().toISOString();
-    await env.DB_CORE
+    await env.DB_NOTIFS
       .prepare(
         `INSERT INTO notifications
            (id, user_id, type, title, body, action_url, metadata)
@@ -137,7 +137,7 @@ function hydrate(r: RawNotification): Notification {
 
 export async function listNotifications(userId: string): Promise<Notification[]> {
   const env = await getEnvAsync();
-  const { results } = await env.DB_CORE
+  const { results } = await env.DB_NOTIFS
     .prepare(
       `SELECT id, user_id, type, title, body, action_url, metadata,
               read_at, dismissed_at, created_at
@@ -153,7 +153,7 @@ export async function listNotifications(userId: string): Promise<Notification[]>
 
 export async function countUnread(userId: string): Promise<number> {
   const env = await getEnvAsync();
-  const row = await env.DB_CORE
+  const row = await env.DB_NOTIFS
     .prepare(
       `SELECT COUNT(*) AS n FROM notifications
        WHERE user_id = ? AND read_at IS NULL AND dismissed_at IS NULL`,
@@ -168,7 +168,7 @@ export async function markRead(userId: string, id?: string): Promise<{ ok: boole
   const now = new Date().toISOString();
   try {
     if (id) {
-      await env.DB_CORE
+      await env.DB_NOTIFS
         .prepare(
           `UPDATE notifications SET read_at = ?
            WHERE user_id = ? AND id = ? AND read_at IS NULL`,
@@ -176,7 +176,7 @@ export async function markRead(userId: string, id?: string): Promise<{ ok: boole
         .bind(now, userId, id)
         .run();
     } else {
-      await env.DB_CORE
+      await env.DB_NOTIFS
         .prepare(
           `UPDATE notifications SET read_at = ?
            WHERE user_id = ? AND read_at IS NULL`,
@@ -195,7 +195,7 @@ export async function dismiss(userId: string, id: string): Promise<{ ok: boolean
   const env = await getEnvAsync();
   const now = new Date().toISOString();
   try {
-    await env.DB_CORE
+    await env.DB_NOTIFS
       .prepare(
         `UPDATE notifications SET dismissed_at = ?, read_at = ?
          WHERE user_id = ? AND id = ?`,
@@ -214,7 +214,7 @@ export async function dismissAll(userId: string): Promise<{ ok: boolean }> {
   const env = await getEnvAsync();
   const now = new Date().toISOString();
   try {
-    await env.DB_CORE
+    await env.DB_NOTIFS
       .prepare(
         `UPDATE notifications SET dismissed_at = ?, read_at = COALESCE(read_at, ?)
          WHERE user_id = ? AND dismissed_at IS NULL`,

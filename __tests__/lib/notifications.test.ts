@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Tests for lib/notifications.ts against D1.
  *
  *   1. notify() inserts when no unread duplicate exists; returns existing id otherwise.
@@ -22,9 +22,9 @@ const calls: Call[] = [];
 beforeEach(() => {
   jest.clearAllMocks();
   calls.length = 0;
-  const stmt = env.DB_CORE._stmt;
+  const stmt = env.DB_NOTIFS._stmt;
   let lastCall: Call = { sql: "", bindings: [] };
-  env.DB_CORE.prepare.mockImplementation((sql: string) => {
+  env.DB_NOTIFS.prepare.mockImplementation((sql: string) => {
     lastCall = { sql, bindings: [] };
     return stmt;
   });
@@ -42,7 +42,7 @@ import { notify, listNotifications, countUnread, markRead, dismiss } from "@/lib
 
 describe("notify", () => {
   it("inserts a new row when no unread duplicate exists", async () => {
-    env.DB_CORE._stmt.first.mockResolvedValueOnce(null);
+    env.DB_NOTIFS._stmt.first.mockResolvedValueOnce(null);
     const id = await notify({
       userId: "u1",
       type:   "plaid_reauth_required",
@@ -59,14 +59,14 @@ describe("notify", () => {
   });
 
   it("returns existing id when an unread duplicate is already present", async () => {
-    env.DB_CORE._stmt.first.mockResolvedValueOnce({ id: "existing-id" });
+    env.DB_NOTIFS._stmt.first.mockResolvedValueOnce({ id: "existing-id" });
     const id = await notify({ userId: "u1", type: "system", title: "x" });
     expect(id).toBe("existing-id");
     expect(calls.find((c) => c.sql.includes("INSERT INTO notifications"))).toBeUndefined();
   });
 
   it("returns null and does not throw when D1 errors", async () => {
-    env.DB_CORE._stmt.first.mockRejectedValueOnce(new Error("d1 down"));
+    env.DB_NOTIFS._stmt.first.mockRejectedValueOnce(new Error("d1 down"));
     jest.spyOn(console, "error").mockImplementation(() => {});
     const id = await notify({ userId: "u1", type: "system", title: "x" });
     expect(id).toBeNull();
@@ -75,7 +75,7 @@ describe("notify", () => {
 
 describe("countUnread + listNotifications", () => {
   it("scopes count by user_id and only counts unread + non-dismissed", async () => {
-    env.DB_CORE._stmt.first.mockResolvedValueOnce({ n: 2 });
+    env.DB_NOTIFS._stmt.first.mockResolvedValueOnce({ n: 2 });
     const n = await countUnread("u1");
     expect(n).toBe(2);
     const call = calls.at(-1)!;
@@ -84,7 +84,7 @@ describe("countUnread + listNotifications", () => {
   });
 
   it("listNotifications scopes by user_id and excludes dismissed", async () => {
-    env.DB_CORE._stmt.all.mockResolvedValueOnce({
+    env.DB_NOTIFS._stmt.all.mockResolvedValueOnce({
       results: [{ id: "n1", user_id: "u1", type: "system", title: "Hello", body: null, action_url: null, metadata: null, read_at: null, dismissed_at: null, created_at: "2026-05-18T00:00:00Z" }],
       meta: {},
       success: true,
@@ -124,3 +124,4 @@ describe("dismiss", () => {
     expect(call.bindings.slice(2)).toEqual(["u1", "n1"]);
   });
 });
+

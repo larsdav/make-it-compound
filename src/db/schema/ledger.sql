@@ -100,3 +100,39 @@ CREATE TABLE IF NOT EXISTS transaction_monthly_summary (
 
 CREATE INDEX IF NOT EXISTS idx_tms_user_month
   ON transaction_monthly_summary(user_id, month DESC);
+
+-- ── transfer_pairs ───────────────────────────────────────────────────────
+-- Links the two legs of an account-to-account transfer so the UI can show
+-- a single "$X from A → B" item, the budget can exclude the moved money
+-- cleanly, and false pairings can be undone without losing the txns.
+-- See migration 0020. Sign convention: outflow_txn.amount_cents > 0,
+-- inflow_txn.amount_cents < 0, and amount_cents on this row = |either|.
+
+CREATE TABLE IF NOT EXISTS transfer_pairs (
+  id              TEXT PRIMARY KEY,
+  user_id         TEXT NOT NULL,
+  outflow_txn_id  TEXT,
+  inflow_txn_id   TEXT,
+  amount_cents    INTEGER NOT NULL,
+  detected_via    TEXT NOT NULL
+                    CHECK (detected_via IN ('plaid','heuristic','manual')),
+  confidence      TEXT NOT NULL
+                    CHECK (confidence IN ('high','medium','low')),
+  status          TEXT NOT NULL
+                    CHECK (status IN ('confirmed','suggested','rejected')),
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  confirmed_at    TEXT
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_transfer_pairs_outflow_confirmed
+  ON transfer_pairs(outflow_txn_id)
+  WHERE outflow_txn_id IS NOT NULL AND status = 'confirmed';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_transfer_pairs_inflow_confirmed
+  ON transfer_pairs(inflow_txn_id)
+  WHERE inflow_txn_id IS NOT NULL AND status = 'confirmed';
+CREATE INDEX IF NOT EXISTS idx_transfer_pairs_user_status
+  ON transfer_pairs(user_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_transfer_pairs_outflow
+  ON transfer_pairs(outflow_txn_id) WHERE outflow_txn_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_transfer_pairs_inflow
+  ON transfer_pairs(inflow_txn_id) WHERE inflow_txn_id IS NOT NULL;

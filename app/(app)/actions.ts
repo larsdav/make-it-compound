@@ -256,7 +256,12 @@ export async function coverFromCategory(input: {
   }
 
   try {
-    // Atomic two-row update + audit row in a single batch.
+    // Two writes to two databases. Budget moves live in compound-core
+    // (atomic batch keeps them in sync); the audit row lands in
+    // compound-audit (migration 0021). D1 can't batch across DBs, so
+    // the audit insert is a separate sequential write — done outside
+    // the try block below so a failed audit insert doesn't abort a
+    // completed budget move (audit is non-load-bearing).
     await core.batch([
       core
         .prepare(`UPDATE budgets SET amount_cents = amount_cents - ?,
@@ -268,20 +273,31 @@ export async function coverFromCategory(input: {
                     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
                   WHERE id = ?`)
         .bind(input.amount_cents, toRow.id),
-      core
-        .prepare(
-          `INSERT INTO budget_reallocations
-             (id, user_id, household_id, month, from_category_id, to_category_id, amount_cents, note)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          crypto.randomUUID(), user.id, householdId, input.month,
-          input.from_category_id, input.to_category_id, input.amount_cents,
-          input.note ?? null,
-        ),
     ]);
   } catch (err) {
     return { error: toUserMessage(err) };
+  }
+  // Best-effort audit write to compound-audit. If it fails, the budget
+  // move already succeeded; we log + move on. Pre-2021 this was the
+  // 3rd statement in the same core.batch.
+  try {
+    await env.DB_AUDIT
+      .prepare(
+        `INSERT INTO budget_reallocations
+           (id, user_id, household_id, month, from_category_id, to_category_id, amount_cents, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        crypto.randomUUID(), user.id, householdId, input.month,
+        input.from_category_id, input.to_category_id, input.amount_cents,
+        input.note ?? null,
+      )
+      .run();
+  } catch (err) {
+    console.warn(
+      "[coverFromCategory] budget_reallocations audit insert failed:",
+      err instanceof Error ? err.message : err,
+    );
   }
 
   void auditAction({

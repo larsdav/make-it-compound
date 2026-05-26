@@ -23,6 +23,7 @@ import { checkCostThresholds } from "./cost-alerts";
 
 interface DailyCronEnv {
   DB_CORE: D1Database;
+  DB_NOTIFS: D1Database;
   DB_LEDGER: D1Database;
   DB_AUDIT: D1Database;
   DB_SESSIONS: D1Database;
@@ -197,7 +198,7 @@ async function notifyUpcomingBills(env: DailyCronEnv): Promise<void> {
           const id     = `bill_due_${idHash}`;
           const body   = `${bill.merchant} (≈ $${(bill.typicalCents / 100).toFixed(2)}) typically charges around day ${bill.typicalDay}.`;
 
-          await env.DB_CORE
+          await env.DB_NOTIFS
             .prepare(
               `INSERT OR IGNORE INTO notifications
                  (id, user_id, type, title, body, action_url, metadata)
@@ -254,14 +255,14 @@ async function cleanupNotifications(env: DailyCronEnv): Promise<void> {
     const dismissedCutoff = new Date(Date.now() - NOTIFICATIONS_DISMISSED_RETENTION_DAYS * 86_400_000).toISOString();
     const staleCutoff     = new Date(Date.now() - NOTIFICATIONS_STALE_UNREAD_DAYS         * 86_400_000).toISOString();
 
-    const dismissed = await env.DB_CORE
+    const dismissed = await env.DB_NOTIFS
       .prepare(
         "DELETE FROM notifications WHERE dismissed_at IS NOT NULL AND dismissed_at < ?",
       )
       .bind(dismissedCutoff)
       .run();
 
-    const stale = await env.DB_CORE
+    const stale = await env.DB_NOTIFS
       .prepare(
         "DELETE FROM notifications WHERE dismissed_at IS NULL AND created_at < ?",
       )

@@ -21,12 +21,19 @@ import type { SystemCategoryIds } from "./system";
 //   "STUDENT LOAN INTEREST"
 const INTEREST_REGEX = /\b(interest\s+(?:charge|payment|adjustment|accrual|accrued)|finance\s+(?:charge|chg)|(?:int|fin)\s+chg|periodic\s+interest|daily\s+periodic\s+rate|cash\s+advance\s+interest|accrued\s+interest|mortgage\s+interest|student\s+loan\s+interest)\b/i;
 
-// Plaid PFC categories that almost always represent intra-account transfers.
-// Source: https://plaid.com/docs/api/products/transactions/#categories
-const PFC_TRANSFER_PRIMARIES = new Set([
+// Plaid PFC categories that represent inter-account transfers (between
+// the user's own depository/savings accounts).
+const PFC_ACCOUNT_TRANSFER_PRIMARIES = new Set([
   "TRANSFER_IN",
   "TRANSFER_OUT",
-  "LOAN_PAYMENTS",   // catches credit-card payments + auto/student/mortgage
+]);
+
+// Plaid PFC category for credit-card + loan payments (depository → liability).
+// Kept separate so the UI labels them accurately and the Emergency Fund /
+// goal-linking logic in PR 2 only fires on real account-to-account moves,
+// not on credit-card payments.
+const PFC_LOAN_PAYMENT_PRIMARIES = new Set([
+  "LOAN_PAYMENTS",   // credit-card payments + auto/student/mortgage
 ]);
 
 // Plaid PFC *detailed* categories that mean "this is an interest charge."
@@ -70,8 +77,13 @@ export function detectSystemCategory(
     }
   }
 
-  // 2) Intra-account transfers (credit card payments + loan payments).
-  if (tx.plaid_pfc_primary && PFC_TRANSFER_PRIMARIES.has(tx.plaid_pfc_primary)) {
+  // 2) Account-to-account transfers (depository ↔ depository, etc).
+  if (tx.plaid_pfc_primary && PFC_ACCOUNT_TRANSFER_PRIMARIES.has(tx.plaid_pfc_primary)) {
+    return systemIds.accountTransferId;
+  }
+
+  // 3) Credit-card + loan payments (depository → liability).
+  if (tx.plaid_pfc_primary && PFC_LOAN_PAYMENT_PRIMARIES.has(tx.plaid_pfc_primary)) {
     return systemIds.ccPaymentId;
   }
 

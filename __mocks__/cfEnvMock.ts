@@ -120,6 +120,8 @@ export function createMockEnv() {
     DB_LEDGER:   mockD1Database(),
     DB_AUDIT:    mockD1Database(),
     DB_SESSIONS: mockD1Database(),
+    DB_NOTIFS:   mockD1Database(),
+    DB_CACHE:    mockD1Database(),
     KV_CACHE:    mockKVNamespace(),
     PLAID_QUEUE:  mockQueue(),
     STRIPE_QUEUE: mockQueue(),

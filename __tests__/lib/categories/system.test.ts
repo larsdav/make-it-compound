@@ -23,39 +23,42 @@ beforeEach(() => {
 });
 
 describe("ensureSystemCategories", () => {
-  it("creates both system categories when neither exists", async () => {
+  it("creates all three system categories when none exist", async () => {
     dbCore._stmt.first.mockResolvedValue(null);
     dbCore._stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
 
     const ids = await ensureSystemCategories("user-1", env);
 
     expect(ids.ccPaymentId).toMatch(/.+/);
+    expect(ids.accountTransferId).toMatch(/.+/);
     expect(ids.interestId).toMatch(/.+/);
-    expect(ids.ccPaymentId).not.toBe(ids.interestId);
-    // INSERT was called for both
+    expect(new Set([ids.ccPaymentId, ids.accountTransferId, ids.interestId]).size).toBe(3);
     const insertCalls = dbCore.prepare.mock.calls.filter((c) => /INSERT/.test(c[0]));
-    expect(insertCalls.length).toBe(2);
+    expect(insertCalls.length).toBe(3);
   });
 
   it("returns existing IDs without inserting when categories already exist", async () => {
     dbCore._stmt.first
       .mockResolvedValueOnce({ id: "existing-cc" })
+      .mockResolvedValueOnce({ id: "existing-acct-xfer" })
       .mockResolvedValueOnce({ id: "existing-interest" });
 
     const ids = await ensureSystemCategories("user-1", env);
     expect(ids.ccPaymentId).toBe("existing-cc");
+    expect(ids.accountTransferId).toBe("existing-acct-xfer");
     expect(ids.interestId).toBe("existing-interest");
   });
 
-  it("back-fills kind on a pre-migration row sharing the same name", async () => {
+  it("back-fills kind on pre-migration rows sharing the same name", async () => {
     dbCore._stmt.first
       .mockResolvedValueOnce({ id: "legacy-row" })
-      .mockResolvedValueOnce({ id: "legacy-row-2" });
+      .mockResolvedValueOnce({ id: "legacy-row-2" })
+      .mockResolvedValueOnce({ id: "legacy-row-3" });
 
     await ensureSystemCategories("user-1", env);
 
     const updateCalls = dbCore.prepare.mock.calls.filter((c) => /UPDATE categories SET kind/.test(c[0]));
-    expect(updateCalls.length).toBe(2);
+    expect(updateCalls.length).toBe(3);
   });
 });
 

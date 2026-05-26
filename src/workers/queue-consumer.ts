@@ -44,6 +44,7 @@ interface ConsumerEnv {
   DB_LEDGER: D1Database;
   DB_AUDIT: D1Database;
   DB_SESSIONS: D1Database;
+  DB_NOTIFS: D1Database;
   KV_CACHE: KVNamespace;
   PLAID_QUEUE: Queue<unknown>;
   STRIPE_QUEUE: Queue<unknown>;

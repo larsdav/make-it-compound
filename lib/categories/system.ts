@@ -17,13 +17,15 @@
 import type { CompoundEnv } from "@/lib/db/env";
 
 export const SYSTEM_CATEGORY_NAMES = {
-  ccPayment:   "Credit card payment",
-  interest:    "Interest paid",
+  ccPayment:       "Credit card payment",
+  accountTransfer: "Account transfer",
+  interest:        "Interest paid",
 } as const;
 
 export interface SystemCategoryIds {
-  ccPaymentId: string;
-  interestId:  string;
+  ccPaymentId:       string;
+  accountTransferId: string;
+  interestId:        string;
 }
 
 async function findOrCreate(
@@ -90,9 +92,10 @@ export async function ensureSystemCategories(
   userId: string,
   env:    CompoundEnv,
 ): Promise<SystemCategoryIds> {
-  const [ccPaymentId, interestId] = await Promise.all([
-    findOrCreate(userId, SYSTEM_CATEGORY_NAMES.ccPayment, "transfer", "💳", "#94A3B8", env),
-    findOrCreate(userId, SYSTEM_CATEGORY_NAMES.interest,  "interest", "📈", "#F43F5E", env),
+  const [ccPaymentId, accountTransferId, interestId] = await Promise.all([
+    findOrCreate(userId, SYSTEM_CATEGORY_NAMES.ccPayment,       "transfer", "💳", "#94A3B8", env),
+    findOrCreate(userId, SYSTEM_CATEGORY_NAMES.accountTransfer, "transfer", "🔁", "#64748B", env),
+    findOrCreate(userId, SYSTEM_CATEGORY_NAMES.interest,        "interest", "📈", "#F43F5E", env),
   ]);
-  return { ccPaymentId, interestId };
+  return { ccPaymentId, accountTransferId, interestId };
 }

@@ -646,36 +646,58 @@ export default function AccountsManager({
           {/* Investment quick-add — drives net-worth completeness without
               paying Plaid's per-account Investments fee. Each tile pre-fills
               the manual account form with type=investment + a sensible name
-              prefix; user just enters the current value. */}
-          {!accounts.some(a => a.type === "investment") && (
-            <div className="bg-stone-50 dark:bg-gray-800/60 rounded-2xl p-4">
-              <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Net worth</p>
-              <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">Add an investment account</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-                Track your 401k, IRA, brokerage, or HSA so your net worth chart shows the full picture. Update the value when you check your statement.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  { label: "401(k)",    name: "401(k)" },
-                  { label: "IRA",       name: "IRA" },
-                  { label: "Roth IRA",  name: "Roth IRA" },
-                  { label: "Brokerage", name: "Brokerage" },
-                  { label: "HSA",       name: "HSA" },
-                ].map((tile) => (
-                  <button
-                    key={tile.label}
-                    onClick={() => {
-                      setAddInitial({ type: "investment", subtype: "other", name: tile.name } as Partial<Account>);
-                      setShowAdd(true);
-                    }}
-                    className="px-3 py-1.5 text-xs font-medium bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-brand-black dark:text-white hover:border-brand-green hover:text-brand-green transition-colors"
-                  >
-                    + {tile.label}
-                  </button>
-                ))}
+              prefix; user just enters the current value.
+              Per-tile gating (was: hide whole block when ANY investment
+              account exists) so a user with a 401(k) can still add Roth
+              IRA + HSA + Brokerage in subsequent clicks. The block hides
+              entirely only when all five tile-types are added. */}
+          {(() => {
+            const TILES = [
+              { label: "401(k)",    name: "401(k)" },
+              { label: "IRA",       name: "IRA" },
+              { label: "Roth IRA",  name: "Roth IRA" },
+              { label: "Brokerage", name: "Brokerage" },
+              { label: "HSA",       name: "HSA" },
+            ];
+            const existingNames = new Set(
+              accounts
+                .filter((a) => a.type === "investment")
+                .map((a) => a.name.toLowerCase().trim()),
+            );
+            // Show a tile only when no existing investment account already
+            // uses this name (case-insensitive). User wants two Roth IRAs?
+            // They can add the second via the manual "Add account" form
+            // below — the tile is the shortcut for the FIRST of each kind.
+            const tilesToShow = TILES.filter(
+              (t) => !existingNames.has(t.name.toLowerCase().trim()),
+            );
+            if (tilesToShow.length === 0) return null;
+            return (
+              <div className="bg-stone-50 dark:bg-gray-800/60 rounded-2xl p-4">
+                <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Net worth</p>
+                <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">
+                  {existingNames.size === 0 ? "Add an investment account" : "Add more investment accounts"}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+                  Track your 401k, IRA, brokerage, or HSA so your net worth chart shows the full picture. Update the value when you check your statement.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {tilesToShow.map((tile) => (
+                    <button
+                      key={tile.label}
+                      onClick={() => {
+                        setAddInitial({ type: "investment", subtype: "other", name: tile.name } as Partial<Account>);
+                        setShowAdd(true);
+                      }}
+                      className="px-3 py-1.5 text-xs font-medium bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-brand-black dark:text-white hover:border-brand-green hover:text-brand-green transition-colors"
+                    >
+                      + {tile.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       )}
     </div>
