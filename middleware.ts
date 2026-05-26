@@ -137,9 +137,11 @@ export async function middleware(request: NextRequest) {
       const kv = (ctx.env as unknown as { KV_CACHE?: { get: (k: string) => Promise<string | null> } }).KV_CACHE;
       const flag = kv ? await kv.get("app:maintenance:active") : null;
 
+      // Precise prefix match — `/coach` and `/coach/*`, NOT `/coaches/*`
+      // which is the public marketing surface (/coaches/apply).
       const isAppOrPortal =
         pathname.startsWith("/app") ||
-        pathname.startsWith("/coach") ||
+        pathname === "/coach" || pathname.startsWith("/coach/") ||
         pathname.startsWith("/admin");
 
       if (flag && isAppOrPortal) {
@@ -210,7 +212,10 @@ export async function middleware(request: NextRequest) {
 
   const isAppRoute   = pathname.startsWith("/app");
   const isAdminRoute = pathname.startsWith("/admin");
-  const isCoachRoute = pathname.startsWith("/coach");
+  // Precise prefix match — `/coach` and `/coach/*` only. Without the
+  // trailing-slash check, `/coaches/apply` (public marketing) would 404
+  // for anyone without the coach/admin role.
+  const isCoachRoute = pathname === "/coach" || pathname.startsWith("/coach/");
 
   // If Supabase env vars are not configured, still protect /app, /admin, /coach
   // so unauthenticated users can't slip through to portal pages in production.
