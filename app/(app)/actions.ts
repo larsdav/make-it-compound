@@ -16,6 +16,7 @@ import { getHouseholdKey, sharedResourceWhere, getHouseholdReadScope, householdS
 import { setRecurringOverride as setOverrideDb, clearRecurringOverride as clearOverrideDb, setRecurringFrequency as setFrequencyDb } from "@/lib/recurring-overrides";
 import { invalidateRecurringCaches } from "@/lib/recurring";
 import { normalizeMerchant, isUsableRuleKey } from "@/lib/merchants/normalize";
+import { isKnownVariableSpend } from "@/lib/merchants/variable-spend";
 
 async function getUser() {
   const supabase = await createClient();
@@ -643,12 +644,14 @@ export async function updateTransactionCategory(id: string, category_id: string 
   const { ledger, core, env } = await getDbs();
 
   let rawMerchant = "";
+  let amountCents = 0;
   try {
     const txn = await ledger
-      .prepare(`SELECT merchant_name, name FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`)
+      .prepare(`SELECT merchant_name, name, amount_cents FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`)
       .bind(id, user.id)
-      .first<{ merchant_name: string | null; name: string }>();
+      .first<{ merchant_name: string | null; name: string; amount_cents: number }>();
     rawMerchant = (txn?.merchant_name ?? txn?.name) ?? "";
+    amountCents = txn?.amount_cents ?? 0;
 
     // User just confirmed the category — bump confidence to 'high' on
     // this row too, so the low-confidence UI affordance disappears.
@@ -669,24 +672,37 @@ export async function updateTransactionCategory(id: string, category_id: string 
   // null), create/replace a household-scoped category_rule for that merchant
   // and back-apply it across the household. Skip very short normalized keys
   // (would over-match on common substrings like "ATM").
+  //
+  // Pass-through merchants (Venmo, Zelle, Cash App, PayPal, Apple Cash,
+  // Amazon, Walmart, etc — see variable-spend.ts) bind the rule to the
+  // EXACT transaction amount so a $325 weekly daycare Venmo doesn't
+  // re-categorize a $42 Venmo to a friend. Migration 0019 added
+  // category_rules.amount_cents for this.
   const normalizedKey = normalizeMerchant(rawMerchant);
+  const isPassThrough = isKnownVariableSpend(normalizedKey);
+  const ruleAmount    = isPassThrough && amountCents > 0 ? amountCents : null;
   if (category_id && isUsableRuleKey(normalizedKey)) {
     try {
       const { householdId } = await getHouseholdKey(user.id, env);
 
-      // Lookup by scope (household if present, else user) + normalized
-      // pattern — matches the partial unique index from migration 0013.
+      // Lookup is now keyed on (scope, pattern, amount) — see migration 0019.
+      // For pass-through merchants we look up the exact amount; for normal
+      // merchants we look up the amount=NULL "any amount" row.
       const existing = householdId
         ? await core
             .prepare(`SELECT id FROM category_rules
-                      WHERE household_id = ? AND pattern_normalized = ? LIMIT 1`)
-            .bind(householdId, normalizedKey)
+                      WHERE household_id = ? AND pattern_normalized = ?
+                        AND ((? IS NULL AND amount_cents IS NULL) OR amount_cents = ?)
+                      LIMIT 1`)
+            .bind(householdId, normalizedKey, ruleAmount, ruleAmount)
             .first<{ id: string }>()
         : await core
             .prepare(`SELECT id FROM category_rules
                       WHERE user_id = ? AND (household_id IS NULL)
-                        AND pattern_normalized = ? LIMIT 1`)
-            .bind(user.id, normalizedKey)
+                        AND pattern_normalized = ?
+                        AND ((? IS NULL AND amount_cents IS NULL) OR amount_cents = ?)
+                      LIMIT 1`)
+            .bind(user.id, normalizedKey, ruleAmount, ruleAmount)
             .first<{ id: string }>();
 
       if (existing) {
@@ -698,29 +714,46 @@ export async function updateTransactionCategory(id: string, category_id: string 
         await core
           .prepare(
             `INSERT INTO category_rules
-               (id, user_id, household_id, pattern, pattern_normalized, match_type, category_id)
-             VALUES (?, ?, ?, ?, ?, 'contains', ?)`,
+               (id, user_id, household_id, pattern, pattern_normalized, match_type, category_id, amount_cents)
+             VALUES (?, ?, ?, ?, ?, 'contains', ?, ?)`,
           )
-          .bind(crypto.randomUUID(), user.id, householdId, rawMerchant.trim(), normalizedKey, category_id)
+          .bind(crypto.randomUUID(), user.id, householdId, rawMerchant.trim(), normalizedKey, category_id, ruleAmount)
           .run();
       }
 
       // Back-apply to every other matching transaction in the scope.
-      // The LIKE substring uses the normalized key — it's intentionally
-      // mixed-case-insensitive via UPPER() on the column.
+      //   - Pass-through merchants: only re-categorize transactions with
+      //     the SAME amount. So $325 Venmo → Daycare doesn't touch other
+      //     Venmo charges.
+      //   - Normal merchants: re-categorize every match by merchant name,
+      //     same as before.
       const scope = await getHouseholdReadScope(user.id, env);
       const sc = householdScopeSql(scope, "user_id");
       const likePattern = `%${normalizedKey}%`;
-      await ledger
-        .prepare(
-          `UPDATE transactions SET category_id = ?,
-             ai_confidence = 'high',
-             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-           WHERE ${sc.whereClause} AND id != ?
-             AND (UPPER(merchant_name) LIKE ? OR UPPER(name) LIKE ?)`,
-        )
-        .bind(category_id, ...sc.binds, id, likePattern, likePattern)
-        .run();
+      if (isPassThrough && ruleAmount !== null) {
+        await ledger
+          .prepare(
+            `UPDATE transactions SET category_id = ?,
+               ai_confidence = 'high',
+               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE ${sc.whereClause} AND id != ?
+               AND amount_cents = ?
+               AND (UPPER(merchant_name) LIKE ? OR UPPER(name) LIKE ?)`,
+          )
+          .bind(category_id, ...sc.binds, id, ruleAmount, likePattern, likePattern)
+          .run();
+      } else {
+        await ledger
+          .prepare(
+            `UPDATE transactions SET category_id = ?,
+               ai_confidence = 'high',
+               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE ${sc.whereClause} AND id != ?
+               AND (UPPER(merchant_name) LIKE ? OR UPPER(name) LIKE ?)`,
+          )
+          .bind(category_id, ...sc.binds, id, likePattern, likePattern)
+          .run();
+      }
     } catch {
       // Rule creation is best-effort — don't fail the user's category
       // change just because the rule write hit a hiccup.

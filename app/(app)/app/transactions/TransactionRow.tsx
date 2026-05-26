@@ -11,6 +11,8 @@ import {
 } from "@/app/(app)/actions";
 import type { SplitInput } from "@/app/(app)/actions";
 import MerchantAvatar from "@/components/app/MerchantAvatar";
+import { normalizeMerchant } from "@/lib/merchants/normalize";
+import { isKnownVariableSpend } from "@/lib/merchants/variable-spend";
 
 interface Category {
   id: string;
@@ -99,6 +101,25 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
       setCategoryId(prev);
       toast.error("Failed to update category");
       return;
+    }
+    // Pass-through merchants (Venmo, Zelle, Cash App, PayPal, Apple Cash,
+    // Amazon, etc) bind the auto-rule to the exact transaction amount —
+    // see server-side logic in updateTransactionCategory + migration 0019.
+    // Surface that in the success toast so the user understands why a
+    // different-amount Venmo charge won't get the same category later.
+    if (newCatId) {
+      const normalized = normalizeMerchant(t.merchant_name ?? t.name);
+      const pickedCat  = allCategories.find((c) => c.id === newCatId);
+      if (isKnownVariableSpend(normalized) && pickedCat) {
+        const amt = (t.amount_cents / 100).toLocaleString("en-US", {
+          style: "currency", currency: "USD",
+        });
+        const merchantLabel = t.merchant_name ?? t.name;
+        toast.success(
+          `${pickedCat.name} set — other ${amt} ${merchantLabel} charges will auto-categorize the same way. Different amounts stay untouched.`,
+          { duration: 6000 },
+        );
+      }
     }
     router.refresh();
   }

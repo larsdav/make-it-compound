@@ -23,6 +23,7 @@ import { decryptPlaidAccessToken } from "@/lib/encryption";
 import { categorizePlaidTransactions } from "@/lib/ai/categorize";
 import { getHouseholdKey } from "@/lib/household";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
+import { isKnownVariableSpend } from "@/lib/merchants/variable-spend";
 import { resolveMerchantLogoUrl } from "@/lib/merchants/logo";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import { detectSystemCategory, buildAccountTypeLookup } from "@/lib/categories/detect";
@@ -207,39 +208,65 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   const { results: ruleRows } = householdId
     ? await env.DB_CORE
         .prepare(
-          `SELECT cr.pattern, cr.pattern_normalized, cr.match_type, c.name AS category_name
+          `SELECT cr.pattern, cr.pattern_normalized, cr.match_type, cr.amount_cents, c.name AS category_name
            FROM category_rules cr
            JOIN categories c ON c.id = cr.category_id
            WHERE cr.household_id = ? OR (cr.household_id IS NULL AND cr.user_id = ?)`,
         )
         .bind(householdId, userId)
-        .all<{ pattern: string; pattern_normalized: string | null; match_type: string; category_name: string }>()
+        .all<{ pattern: string; pattern_normalized: string | null; match_type: string; amount_cents: number | null; category_name: string }>()
     : await env.DB_CORE
         .prepare(
-          `SELECT cr.pattern, cr.pattern_normalized, cr.match_type, c.name AS category_name
+          `SELECT cr.pattern, cr.pattern_normalized, cr.match_type, cr.amount_cents, c.name AS category_name
            FROM category_rules cr
            JOIN categories c ON c.id = cr.category_id
            WHERE cr.user_id = ?`,
         )
         .bind(userId)
-        .all<{ pattern: string; pattern_normalized: string | null; match_type: string; category_name: string }>();
+        .all<{ pattern: string; pattern_normalized: string | null; match_type: string; amount_cents: number | null; category_name: string }>();
   const rules = (ruleRows ?? []).map((r) => ({
     // Prefer the persisted normalized key; fall back to live normalization
     // for any row that pre-dates migration 0013's backfill.
     pattern: r.pattern_normalized ?? normalizeMerchant(r.pattern),
     matchType: r.match_type,
     category: r.category_name,
+    amountCents: r.amount_cents,  // null = matches any amount; non-null = exact-amount rule (migration 0019)
   }));
 
-  function matchRule(merchant: string): string | null {
+  /**
+   * Two-pass rule lookup so pass-through merchants (Venmo, Zelle, Amazon,
+   * etc — see lib/merchants/variable-spend.ts) only auto-categorize when
+   * an EXACT-AMOUNT rule matches. A user's $325 daycare Venmo writes
+   * `(VENMO, 32500)` — only future $325 Venmo charges get auto-tagged. A
+   * $42 Venmo to a friend has no match, falls through to AI / stays
+   * uncategorized so the user can confirm.
+   *
+   * For normal merchants (Netflix, Spotify, etc) the merchant-wide rule
+   * still applies — those carry meaningful semantics ("a charge from
+   * Netflix is a streaming sub, period").
+   */
+  function matchRule(merchant: string, amountCents: number): string | null {
     if (!merchant) return null;
     const m = normalizeMerchant(merchant);
     if (!m) return null;
+    const passThrough = isKnownVariableSpend(m);
+
+    // Pass 1: exact-amount match — runs for every merchant.
     for (const r of rules) {
-      if (!r.pattern) continue;
-      if (r.matchType === "exact"       && m === r.pattern)       return r.category;
-      if (r.matchType === "starts_with" && m.startsWith(r.pattern)) return r.category;
-      if (r.matchType === "contains"    && m.includes(r.pattern))   return r.category;
+      if (!r.pattern || r.amountCents !== amountCents) continue;
+      if (r.matchType === "exact"        && m === r.pattern)       return r.category;
+      if (r.matchType === "starts_with"  && m.startsWith(r.pattern)) return r.category;
+      if (r.matchType === "contains"     && m.includes(r.pattern))   return r.category;
+    }
+    // Pass 2: merchant-wide (amount=null) rule — SKIPPED for pass-through
+    // merchants so a stale legacy `(VENMO)` rule can't blanket-categorize
+    // unrelated Venmo charges as Daycare.
+    if (passThrough) return null;
+    for (const r of rules) {
+      if (!r.pattern || r.amountCents !== null) continue;
+      if (r.matchType === "exact"        && m === r.pattern)       return r.category;
+      if (r.matchType === "starts_with"  && m.startsWith(r.pattern)) return r.category;
+      if (r.matchType === "contains"     && m.includes(r.pattern))   return r.category;
     }
     return null;
   }
@@ -249,7 +276,10 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   const needsAI:  typeof usable = [];
   for (const t of afterSystem) {
     const merchant = t.merchant_name ?? t.name;
-    const hit = matchRule(merchant);
+    // Plaid sends amounts as dollars; rules store cents (same column the
+    // INSERT below uses). Convert on the fly so the exact-amount match
+    // works for pass-through merchants.
+    const hit = matchRule(merchant, Math.round(t.amount * 100));
     if (hit) {
       // Rule hit = user has previously confirmed this merchant→category
       // pairing. Mark high-confidence so the UI doesn't ask again.
