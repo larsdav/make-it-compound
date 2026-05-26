@@ -134,7 +134,9 @@ export async function searchSymbols(
   }
 }
 
-function compute10yMetrics(series: Array<{ date: string; close: number }>): {
+/** Exported for unit testing. Computes trailing 10y CAGR + annualized
+ *  monthly-return stdev from a date-ordered series of daily closes. */
+export function compute10yMetrics(series: Array<{ date: string; close: number }>): {
   cagrBps?: number;
   stdevBps?: number;
 } {

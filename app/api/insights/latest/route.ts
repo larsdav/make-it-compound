@@ -20,6 +20,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { generateInsight, fallbackInsight, type InsightType } from "@/lib/ai/insights";
 import type { BiggestStress } from "@/schemas/domain/lifecycle";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey } from "@/lib/household";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -74,6 +75,8 @@ export async function GET() {
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const scope = await getHouseholdReadScope(user.id, env);
   const txnSc = householdScopeSql(scope, "user_id");
+  const transferIds = await getTransferCategoryIds(user.id, env);
+  const xSc = transferExclusionClause(transferIds);
   const [answers, { results }] = await Promise.all([
     env.DB_CORE
       .prepare(
@@ -86,12 +89,12 @@ export async function GET() {
       .prepare(
         `SELECT category_id, SUM(amount_cents) AS total_cents
          FROM transactions
-         WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0
+         WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0${xSc.sql}
          GROUP BY category_id
          ORDER BY total_cents DESC
          LIMIT 5`,
       )
-      .bind(...txnSc.binds, since)
+      .bind(...txnSc.binds, since, ...xSc.binds)
       .all<{ category_id: string | null; total_cents: number }>(),
   ]);
 

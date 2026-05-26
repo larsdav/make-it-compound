@@ -6,6 +6,7 @@ import { getRecurringForUser } from "@/lib/recurring";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { computeEarmarked, computeDiscretionary } from "@/lib/budget/earmarked";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
 import DashboardCharts from "./DashboardChartsLazy";
 import FinancialHealthScore from "@/components/portal/FinancialHealthScore";
@@ -105,9 +106,13 @@ export default async function AppDashboard() {
       `SELECT amount_cents, category_id FROM budgets WHERE ${budgetSc.whereClause} AND month = ?`,
     ).bind(...budgetSc.binds, monthStart).all<{ amount_cents: number; category_id: string }>(),
     env.DB_CORE.prepare(
-      `SELECT id, name, type, emoji, target_amount_cents, current_amount_cents
-       FROM goals WHERE ${goalSc.whereClause} AND status = 'active'`,
-    ).bind(...goalSc.binds).all<{ id: string; name: string; type: string; emoji: string | null; target_amount_cents: number; current_amount_cents: number }>(),
+      `SELECT g.id, g.name, g.type, g.emoji, g.target_amount_cents, g.current_amount_cents,
+              g.target_date, g.account_id, g.starting_balance_cents,
+              a.current_balance_cents AS account_balance_cents
+       FROM goals g
+       LEFT JOIN accounts a ON a.id = g.account_id
+       WHERE ${goalSc.whereClause.replace(/\buser_id\b/g, "g.user_id").replace(/\bhousehold_id\b/g, "g.household_id")} AND g.status = 'active'`,
+    ).bind(...goalSc.binds).all<{ id: string; name: string; type: string; emoji: string | null; target_amount_cents: number; current_amount_cents: number; target_date: string | null; account_id: string | null; starting_balance_cents: number | null; account_balance_cents: number | null }>(),
     env.DB_LEDGER.prepare(
       `SELECT id, date, name, merchant_name, amount_cents, category_id
        FROM transactions WHERE ${recentSc.whereClause}
@@ -288,8 +293,41 @@ export default async function AppDashboard() {
     (s, r) => s + (r.typicalCents ?? 0),
     0,
   );
-  const safeToSpend = totalIncome - totalSpent - upcomingBillsTotal;
+
+  // ── Earmarked rollup ──
+  // For each active goal: compute the implied monthly commitment from
+  // projectGoal. Account-linked goals derive current progress from
+  // balance delta (matches /app/goals — see migration 0024). Without
+  // this rollup, "safe to spend" treats goal money as discretionary
+  // and a $5k emergency-fund hit looks like spending the user can
+  // simply absorb next month — they can't.
+  const earmarkInputs = (goals ?? []).map((g) => {
+    const currentCents = g.account_id && g.account_balance_cents !== null
+      ? Math.max(0, g.account_balance_cents - (g.starting_balance_cents ?? 0))
+      : g.current_amount_cents;
+    return {
+      id:                 g.id,
+      name:               g.name,
+      type:               g.type,
+      targetAmountCents:  g.target_amount_cents,
+      currentAmountCents: currentCents,
+      targetDate:         g.target_date,
+    };
+  });
+  const earmarked = computeEarmarked(earmarkInputs);
+
+  const safeToSpend = totalIncome - totalSpent - upcomingBillsTotal - earmarked.totalMonthlyCents;
   const safePerDay  = Math.round(safeToSpend / daysLeft);
+
+  // True "discretionary remaining" — for the budget vs commitments breakdown
+  // surfaced in the dashboard's safe-to-spend card. Splits committed money
+  // (categories + goals + overspend) from the dollars genuinely free to move.
+  const discretionary = computeDiscretionary({
+    incomeCents:    totalIncome,
+    budgetedCents:  totalBudgeted,
+    earmarkedCents: earmarked.totalMonthlyCents,
+    spentCents:     totalSpent,
+  });
 
   // ── Net-worth month-over-month delta ──
   // snapshots is ORDER BY month DESC. If the latest snapshot is the
@@ -491,6 +529,16 @@ export default async function AppDashboard() {
               <p>− Spent <span className="font-semibold text-brand-black dark:text-white ml-2">{fmt(totalSpent)}</span></p>
               {upcomingBillsTotal > 0 && (
                 <p>− Bills due <span className="font-semibold text-brand-black dark:text-white ml-2">{fmt(upcomingBillsTotal)}</span></p>
+              )}
+              {earmarked.totalMonthlyCents > 0 && (
+                <p title={earmarked.perGoal.filter(g => g.monthlyCents > 0).map(g => `${g.name}: ${fmt(g.monthlyCents)}/mo`).join("\n")}>
+                  − Goals <span className="font-semibold text-brand-black dark:text-white ml-2">{fmt(earmarked.totalMonthlyCents)}</span>
+                </p>
+              )}
+              {discretionary.discretionaryCents > 0 && (
+                <p className="pt-1 mt-1 border-t border-slate-200 dark:border-slate-700">
+                  Discretionary <span className="font-semibold text-emerald-700 dark:text-emerald-400 ml-2">{fmt(discretionary.discretionaryCents)}</span>
+                </p>
               )}
             </div>
           </div>

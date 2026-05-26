@@ -17,6 +17,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, notFound, rateLimited } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
 import { assertCoachAccess, logCoachAccess } from "@/lib/coach/access";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { Ai } from "@cloudflare/workers-types";
 
 const CACHE_TTL_SECONDS = 4 * 60 * 60;
@@ -96,14 +97,16 @@ async function buildBrief(clientId: string, env: Awaited<ReturnType<typeof getEn
   // 3. Category alerts — top 3 by absolute deviation from budget this month.
   const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1))
     .toISOString().slice(0, 10);
+  const transferIds = await getTransferCategoryIds(clientId, env);
+  const xSc = transferExclusionClause(transferIds);
   const spend = await env.DB_LEDGER
     .prepare(
       `SELECT category_id, SUM(amount_cents) AS spent
        FROM transactions
-       WHERE user_id = ? AND date >= ? AND amount_cents > 0
+       WHERE user_id = ? AND date >= ? AND amount_cents > 0${xSc.sql}
        GROUP BY category_id`,
     )
-    .bind(clientId, monthStart)
+    .bind(clientId, monthStart, ...xSc.binds)
     .all<{ category_id: string | null; spent: number }>();
   const spentByCat = new Map<string, number>();
   for (const r of spend.results ?? []) if (r.category_id) spentByCat.set(r.category_id, r.spent);

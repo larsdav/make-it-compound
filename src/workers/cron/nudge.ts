@@ -11,6 +11,8 @@
 
 import type { D1Database, Queue, Ai } from "@cloudflare/workers-types";
 import { signUnsubToken } from "@/lib/unsub-token";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import type { CompoundEnv } from "@/lib/db/env";
 
 interface NudgeEnv {
   DB_CORE:     D1Database;
@@ -49,14 +51,16 @@ async function budgetStatus(userId: string, env: NudgeEnv): Promise<BudgetStatus
   const totalDays   = monthEnd.getUTCDate();
   const daysElapsed = Math.min(now.getUTCDate(), totalDays);
 
+  const transferIds = await getTransferCategoryIds(userId, env as unknown as CompoundEnv);
+  const xSc = transferExclusionClause(transferIds);
   const [spendRow, budgetRow] = await Promise.all([
     env.DB_LEDGER
       .prepare(
         `SELECT COALESCE(SUM(amount_cents), 0) AS total
          FROM transactions
-         WHERE user_id = ? AND date >= ? AND amount_cents > 0`,
+         WHERE user_id = ? AND date >= ? AND amount_cents > 0${xSc.sql}`,
       )
-      .bind(userId, monthStart.toISOString().slice(0, 10))
+      .bind(userId, monthStart.toISOString().slice(0, 10), ...xSc.binds)
       .first<{ total: number }>(),
     env.DB_CORE
       .prepare("SELECT COALESCE(SUM(amount_cents), 0) AS total FROM budgets WHERE user_id = ?")

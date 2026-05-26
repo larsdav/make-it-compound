@@ -14,6 +14,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -53,18 +54,20 @@ async function snapshot(userId: string, env: CompoundEnv): Promise<UserSnapshot>
     const txnSc = householdScopeSql(scope, "user_id");
     const { householdId } = await getHouseholdKey(userId, env);
     const budgetSc = sharedResourceWhere(householdId, userId);
+    const transferIds = await getTransferCategoryIds(userId, env);
+    const xSc = transferExclusionClause(transferIds);
 
     // Top spending category this month.
     const topRow = await env.DB_LEDGER
       .prepare(
         `SELECT category, SUM(amount_cents) AS total_cents
          FROM transactions
-         WHERE ${txnSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0
+         WHERE ${txnSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0${xSc.sql}
          GROUP BY category
          ORDER BY total_cents DESC
          LIMIT 1`,
       )
-      .bind(...txnSc.binds, monthStart, monthEnd)
+      .bind(...txnSc.binds, monthStart, monthEnd, ...xSc.binds)
       .first<{ category: string | null; total_cents: number }>();
 
     // How many household budgets are over for the current month.
@@ -81,9 +84,9 @@ async function snapshot(userId: string, env: CompoundEnv): Promise<UserSnapshot>
           `SELECT COALESCE(SUM(amount_cents), 0) AS spent
            FROM transactions
            WHERE ${txnSc.whereClause} AND category_id = ? AND date >= ? AND date <= ?
-             AND amount_cents > 0`,
+             AND amount_cents > 0${xSc.sql}`,
         )
-        .bind(...txnSc.binds, b.category_id, monthStart, monthEnd)
+        .bind(...txnSc.binds, b.category_id, monthStart, monthEnd, ...xSc.binds)
         .first<{ spent: number }>();
       if ((spent?.spent ?? 0) > b.amount_cents) overCount++;
     }

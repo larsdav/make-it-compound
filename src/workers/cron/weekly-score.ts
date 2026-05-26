@@ -19,6 +19,7 @@ import {
   type ScoreInputs,
 } from "@/lib/health-score";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
 
 interface WeeklyScoreEnv {
@@ -78,6 +79,8 @@ export async function scoreOneUser(
   const txnSc = householdScopeSql(scope, "user_id");
   const { householdId } = await getHouseholdKey(userId, cfEnv);
   const budgetScope = sharedResourceWhere(householdId, userId);
+  const transferIds = await getTransferCategoryIds(userId, cfEnv);
+  const xSc = transferExclusionClause(transferIds);
 
   // Household income = sum of every member's declared monthly_income_cents.
   const idsPh = scope.userIds.map(() => "?").join(",");
@@ -96,9 +99,9 @@ export async function scoreOneUser(
     .prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
        FROM transactions
-       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0`,
+       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0${xSc.sql}`,
     )
-    .bind(...txnSc.binds, weekStartIso, scoreDate)
+    .bind(...txnSc.binds, weekStartIso, scoreDate, ...xSc.binds)
     .first<{ total_cents: number }>();
   const spentCents = spendRow?.total_cents ?? 0;
 
@@ -128,12 +131,12 @@ export async function scoreOneUser(
     .prepare(
       `SELECT category_id, SUM(amount_cents) AS spent_cents
        FROM transactions
-       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0
+       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0${xSc.sql}
        GROUP BY category_id
        ORDER BY spent_cents DESC
        LIMIT 3`,
     )
-    .bind(...txnSc.binds, weekStartIso, scoreDate)
+    .bind(...txnSc.binds, weekStartIso, scoreDate, ...xSc.binds)
     .all<{ category_id: string | null; spent_cents: number }>();
 
   const budgetByCat = new Map<string, { amount: number; name: string | null }>();

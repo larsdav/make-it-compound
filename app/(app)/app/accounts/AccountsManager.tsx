@@ -496,7 +496,20 @@ export default function AccountsManager({
                               </button>
                             </form>
                           ) : (
-                            <p className="text-sm font-medium text-brand-black dark:text-white">{a.name}</p>
+                            <>
+                              <p className="text-sm font-medium text-brand-black dark:text-white">{a.name}</p>
+                              {a.user_id === currentUserId && (
+                                <button
+                                  onClick={() => { setRenameId(a.id); setRenameValue(a.name); }}
+                                  disabled={deletingId === a.id}
+                                  className="p-1 text-slate-400 dark:text-slate-500 hover:text-brand-green rounded opacity-0 group-hover:opacity-100 focus:opacity-100 focus-within:opacity-100 transition-opacity disabled:opacity-30"
+                                  aria-label={`Rename ${a.name}`}
+                                  title="Rename"
+                                >
+                                  <EditIcon />
+                                </button>
+                              )}
+                            </>
                           )}
                           {renameId !== a.id && a.mask && <p className="text-xs text-slate-400 dark:text-slate-500">····{a.mask}</p>}
                           {!a.is_manual && <span className="text-xs bg-blue-50 text-blue-600 font-medium px-1.5 py-0.5 rounded">Plaid</span>}
@@ -562,24 +575,6 @@ export default function AccountsManager({
                           </p>
                         )}
                       </div>
-                      {/* Rename — works for BOTH Plaid + manual accounts.
-                          Plaid sync only writes balances, not names, so a
-                          custom name is preserved across syncs. Hidden when
-                          the rename form is already open on this row, and on
-                          household-shared rows owned by another member. */}
-                      {a.user_id === currentUserId && renameId !== a.id && (
-                        <div className="flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
-                          <button
-                            onClick={() => { setRenameId(a.id); setRenameValue(a.name); }}
-                            disabled={deletingId === a.id}
-                            className="p-2 text-slate-400 dark:text-slate-500 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
-                            aria-label={`Rename ${a.name}`}
-                            title="Rename"
-                          >
-                            <EditIcon />
-                          </button>
-                        </div>
-                      )}
                       {/* Full Edit + Delete only on MANUAL accounts owned by
                           the caller — editing balance/type/subtype on a Plaid
                           row would just get overwritten by the next sync. */}

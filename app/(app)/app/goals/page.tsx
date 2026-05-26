@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
-import { projectGoal } from "@/lib/goals";
+import { projectGoal, resolveGoalCurrentCents } from "@/lib/goals";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import GoalsDebtsManager from "./GoalsDebtsManager";
 import VisualGoals from "./VisualGoals";
@@ -32,6 +32,8 @@ export default async function GoalsPage() {
     target_date: string | null;
     status: string;
     account_id: string | null;
+    starting_balance_cents: number | null;
+    account_balance_cents: number | null;
   };
   type DebtRow = {
     id: string;
@@ -65,11 +67,15 @@ export default async function GoalsPage() {
   const [goalsRes, debtsRes, accountsRes, paceRes] = await Promise.all([
     env.DB_CORE
       .prepare(
-        `SELECT id, user_id, name, type, emoji, color, is_family_visible,
-                target_amount_cents, current_amount_cents,
-                target_date, status, account_id
-         FROM goals WHERE ${goalScope.sql} AND status = 'active' AND archived_at IS NULL
-         ORDER BY created_at`,
+        `SELECT g.id, g.user_id, g.name, g.type, g.emoji, g.color, g.is_family_visible,
+                g.target_amount_cents, g.current_amount_cents,
+                g.target_date, g.status, g.account_id, g.starting_balance_cents,
+                a.current_balance_cents AS account_balance_cents
+         FROM goals g
+         LEFT JOIN accounts a ON a.id = g.account_id
+         WHERE ${goalScope.sql.replace(/\buser_id\b/g, "g.user_id").replace(/\bhousehold_id\b/g, "g.household_id")}
+           AND g.status = 'active' AND g.archived_at IS NULL
+         ORDER BY g.created_at`,
       )
       .bind(...goalScope.binds)
       .all<GoalRow>(),
@@ -111,6 +117,41 @@ export default async function GoalsPage() {
   const accountList = accountsRes.results ?? [];
   const paceByGoal  = new Map((paceRes.results ?? []).map((r) => [r.goal_id, Math.round(r.recent / 2)]));
 
+  // Recent confirmed transfers into goal-linked accounts. Surfaces "+$500 on
+  // May 24" rows under each account-linked goal card so the user sees the
+  // auto-tracking working without inspecting the underlying account.
+  const accountIdsWithGoals = Array.from(new Set(
+    (goalsRes.results ?? [])
+      .map((g) => g.account_id)
+      .filter((x): x is string => !!x),
+  ));
+  type TransferRow = { account_id: string; date: string; amount_cents: number; name: string };
+  let transfersByAccount = new Map<string, TransferRow[]>();
+  if (accountIdsWithGoals.length > 0) {
+    const aPh = accountIdsWithGoals.map(() => "?").join(",");
+    const sixtyDaysAgo = sixtyDaysAgoIso.slice(0, 10);
+    const { results: transferRows } = await env.DB_LEDGER
+      .prepare(
+        `SELECT t.account_id, t.date, t.amount_cents, COALESCE(t.merchant_name, t.name) AS name
+         FROM transfer_pairs p
+         JOIN transactions t ON t.id = p.inflow_txn_id
+         WHERE p.user_id = ?
+           AND p.status = 'confirmed'
+           AND t.account_id IN (${aPh})
+           AND t.date >= ?
+         ORDER BY t.date DESC
+         LIMIT 50`,
+      )
+      .bind(user.id, ...accountIdsWithGoals, sixtyDaysAgo)
+      .all<TransferRow>();
+    transfersByAccount = (transferRows ?? []).reduce((m, r) => {
+      const list = m.get(r.account_id) ?? [];
+      if (list.length < 5) list.push(r);
+      m.set(r.account_id, list);
+      return m;
+    }, new Map<string, TransferRow[]>());
+  }
+
   // Hydrate account name onto each goal for the legacy GoalsDebtsManager.
   const accountById = new Map(accountList.map((a) => [a.id, a.name]));
   const goals = (goalsRes.results ?? []).map((g) => ({
@@ -124,29 +165,49 @@ export default async function GoalsPage() {
   }));
 
   // Visual goals payload — matches /api/goals shape so the client component
-  // can re-fetch via that endpoint after mutations.
-  const visualGoals = (goalsRes.results ?? []).map((g) => ({
-    id:              g.id,
-    userId:          g.user_id,
-    title:           g.name,
-    type:            g.type,
-    emoji:           g.emoji,
-    color:           g.color,
-    targetAmount:    g.target_amount_cents,
-    currentAmount:   g.current_amount_cents,
-    targetDate:      g.target_date,
-    isFamilyVisible: g.is_family_visible === 1,
-    status:          g.status,
-    percentComplete: g.target_amount_cents > 0
-      ? Math.min(Math.round((g.current_amount_cents / g.target_amount_cents) * 100), 100)
-      : 0,
-    projection: projectGoal({
-      targetCents:        g.target_amount_cents,
-      currentCents:       g.current_amount_cents,
-      targetDate:         g.target_date,
-      recentMonthlyCents: paceByGoal.get(g.id) ?? 0,
-    }),
-  }));
+  // can re-fetch via that endpoint after mutations. For account-linked goals,
+  // currentAmount is the balance delta since goal creation (so transfers into
+  // the linked account auto-track without manual contributions).
+  const visualGoals = (goalsRes.results ?? []).map((g) => {
+    const currentAmount = resolveGoalCurrentCents({
+      accountId:            g.account_id,
+      startingBalanceCents: g.starting_balance_cents,
+      accountBalanceCents:  g.account_balance_cents,
+      currentAmountCents:   g.current_amount_cents,
+    });
+    const recentTransfers = g.account_id
+      ? (transfersByAccount.get(g.account_id) ?? []).map((t) => ({
+          date:        t.date,
+          amountCents: Math.abs(t.amount_cents),
+          name:        t.name,
+        }))
+      : [];
+    return {
+      id:              g.id,
+      userId:          g.user_id,
+      title:           g.name,
+      type:            g.type,
+      emoji:           g.emoji,
+      color:           g.color,
+      targetAmount:    g.target_amount_cents,
+      currentAmount,
+      targetDate:      g.target_date,
+      isFamilyVisible: g.is_family_visible === 1,
+      status:          g.status,
+      accountId:       g.account_id,
+      accountName:     g.account_id ? (accountById.get(g.account_id) ?? null) : null,
+      recentTransfers,
+      percentComplete: g.target_amount_cents > 0
+        ? Math.min(Math.round((currentAmount / g.target_amount_cents) * 100), 100)
+        : 0,
+      projection: projectGoal({
+        targetCents:        g.target_amount_cents,
+        currentCents:       currentAmount,
+        targetDate:         g.target_date,
+        recentMonthlyCents: paceByGoal.get(g.id) ?? 0,
+      }),
+    };
+  });
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-10">

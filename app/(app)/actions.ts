@@ -1088,8 +1088,12 @@ export async function upsertHolding(input: HoldingInput) {
     return { error: toUserMessage(err) };
   }
 
-  // Queue the symbol for fund-metrics backfill (priority=1 — user-requested).
+  // Queue the symbol for fund-metrics backfill (priority=1 — user-requested),
+  // then fetch metrics inline so the projection appears on the next render.
+  // Cost: 2 FMP calls per holding added (~$0 since we're under the 250/day
+  // free tier). If the inline fetch fails, the daily drain cron will retry.
   await ensurePlaceholderForSymbol(symbol, env);
+  await fetchAndStoreSymbolMetrics(symbol, env);
 
   void auditAction({
     userId:       user.id,
@@ -1122,6 +1126,58 @@ async function ensurePlaceholderForSymbol(
 ): Promise<void> {
   const { ensurePlaceholder } = await import("@/lib/funds/intelligence");
   await ensurePlaceholder(symbol, env, { priority: 1 });
+}
+
+async function fetchAndStoreSymbolMetrics(
+  symbol: string,
+  env: Awaited<ReturnType<typeof getEnvAsync>>,
+): Promise<void> {
+  if (!env.FMP_API_KEY) return;
+  const { fetchSymbolMetrics } = await import("@/lib/funds/fmp");
+  const result = await fetchSymbolMetrics(symbol, env);
+
+  if (result.status === "ok" && result.metrics) {
+    const m = result.metrics;
+    await env.DB_CACHE
+      .prepare(
+        `UPDATE fund_metrics SET
+           name = COALESCE(?, name),
+           asset_type = COALESCE(?, asset_type),
+           exchange = COALESCE(?, exchange),
+           latest_price_cents = ?,
+           cagr_10y_bps = ?,
+           stdev_10y_bps = ?,
+           fetch_status = 'ok',
+           fetch_error = NULL,
+           last_refreshed_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE symbol = ?`,
+      )
+      .bind(
+        m.name ?? null,
+        m.assetType ?? null,
+        m.exchange ?? null,
+        m.latestPriceCents ?? null,
+        m.cagr10yBps ?? null,
+        m.stdev10yBps ?? null,
+        symbol,
+      )
+      .run()
+      .catch(() => undefined);
+  } else if (result.status === "failed") {
+    await env.DB_CACHE
+      .prepare(
+        `UPDATE fund_metrics SET
+           fetch_status = 'failed',
+           fetch_error = ?,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE symbol = ? AND fetch_status = 'pending'`,
+      )
+      .bind(result.error ?? "unknown", symbol)
+      .run()
+      .catch(() => undefined);
+  }
+  // 'rate_limited' / 'disabled' → leave the row pending so the cron retries.
 }
 
 // ── Categories ────────────────────────────────────────────────────────────────

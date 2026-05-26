@@ -29,6 +29,12 @@ interface Projection {
   forecastDate:    string | null;
 }
 
+interface RecentTransfer {
+  date:        string;
+  amountCents: number;
+  name:        string;
+}
+
 interface Goal {
   id:              string;
   title:           string;
@@ -42,6 +48,9 @@ interface Goal {
   status:          string;
   percentComplete: number;
   projection:      Projection;
+  accountId?:      string | null;
+  accountName?:    string | null;
+  recentTransfers?: RecentTransfer[];
 }
 
 interface Contribution {
@@ -334,6 +343,27 @@ function GoalCard({
             contributions={contributions}
             loading={loadingHistory}
           />
+        )}
+
+        {/* Auto-tracked transfers into the linked account. Only shows for
+            account-linked goals with at least one confirmed transfer in the
+            last 60 days — otherwise hidden so manual-only goals stay clean. */}
+        {goal.accountId && goal.recentTransfers && goal.recentTransfers.length > 0 && (
+          <div className="mt-4 p-4 bg-stone-50 dark:bg-gray-800 rounded-xl border border-stone-200 dark:border-gray-700">
+            <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-2">
+              Auto-tracked from {goal.accountName ?? "linked account"}
+            </p>
+            <ul className="space-y-1.5">
+              {goal.recentTransfers.slice(0, 5).map((t, i) => (
+                <li key={`${t.date}-${i}`} className="flex justify-between text-sm">
+                  <span className="text-slate-600 dark:text-slate-300">
+                    {new Date(t.date + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                  </span>
+                  <span className="font-semibold text-brand-green">+{fmt(t.amountCents)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </div>
     </li>

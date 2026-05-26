@@ -14,6 +14,7 @@ import { unauthorized, rateLimited } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
 import { generateInsight, fallbackInsight } from "@/lib/ai/insights";
 import type { BiggestStress } from "@/schemas/domain/lifecycle";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 
 export async function POST() {
   const user = await getApiUser();
@@ -38,16 +39,18 @@ export async function POST() {
 
   // Last 30 days category totals (best-effort — may be empty for first-sync users).
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const transferIds = await getTransferCategoryIds(user.id, env);
+  const xSc = transferExclusionClause(transferIds);
   const { results } = await env.DB_LEDGER
     .prepare(
       `SELECT category_id, SUM(amount_cents) AS total_cents
        FROM transactions
-       WHERE user_id = ? AND date >= ? AND amount_cents > 0
+       WHERE user_id = ? AND date >= ? AND amount_cents > 0${xSc.sql}
        GROUP BY category_id
        ORDER BY total_cents DESC
        LIMIT 5`,
     )
-    .bind(user.id, since)
+    .bind(user.id, since, ...xSc.binds)
     .all<{ category_id: string | null; total_cents: number }>();
 
   let topCategories: Array<{ category: string; dollars: number }> = [];
