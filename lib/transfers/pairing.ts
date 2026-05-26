@@ -44,12 +44,22 @@ export interface TransferPair {
 }
 
 interface UnpairedTxn {
-  id:           string;
-  account_id:   string;
-  amount_cents: number;
-  date:         string;   // YYYY-MM-DD
-  name:         string;
-  merchant_name: string | null;
+  id:                     string;
+  account_id:             string;
+  amount_cents:           number;
+  date:                   string;   // YYYY-MM-DD
+  name:                   string;
+  merchant_name:          string | null;
+  /** Plaid Enrich's stable merchant entity id. Optional so tests + older
+   *  callers don't need to spell out null on every fixture. When both
+   *  legs of a candidate pair share the same value, confidence upgrades
+   *  to 'high' (typically a bank's ACH endpoint or shared external account). */
+  merchant_entity_id?:     string | null;
+  /** When set, indicates the counterparty involved. For pass-through
+   *  transfers (Venmo, Zelle) the counterparty_entity_id may pair an
+   *  outflow with its corresponding inflow across accounts even when
+   *  the merchant entity itself is the payment app. */
+  counterparty_entity_id?: string | null;
 }
 
 /**
@@ -135,7 +145,8 @@ export async function findHeuristicPairs(
   // and the candidate set is small (anything from a single user's last 14 days).
   const { results: rows } = await env.DB_LEDGER
     .prepare(
-      `SELECT t.id, t.account_id, t.amount_cents, t.date, t.name, t.merchant_name
+      `SELECT t.id, t.account_id, t.amount_cents, t.date, t.name, t.merchant_name,
+              t.merchant_entity_id, t.counterparty_entity_id
        FROM transactions t
        WHERE t.user_id = ?
          AND t.date >= ?
@@ -203,13 +214,23 @@ export function matchPairs(
     const match = candidatesB[0]!;
 
     // Confidence:
-    //   medium — name on either leg contains transfer-shaped tokens or amounts match exactly same day
+    //   high   — Enrich classified both legs as the SAME merchant entity
+    //            (typically a bank's ACH endpoint showing on both sides)
+    //            OR both legs share a counterparty_entity_id pointing at
+    //            the same external account
+    //   medium — name on either leg contains transfer-shaped tokens or
+    //            amounts match exactly same day
     //   low    — amount-only match across multiple days
     const transferishWords = /\b(transfer|xfer|withdr|deposit|to\s+savings|from\s+savings|to\s+checking|from\s+checking)\b/i;
     const anyName = `${a.name} ${a.merchant_name ?? ""} ${match.name} ${match.merchant_name ?? ""}`;
     const sameDay = a.date === match.date;
+    const sharedEntity =
+      (a.merchant_entity_id && a.merchant_entity_id === match.merchant_entity_id) ||
+      (a.counterparty_entity_id && a.counterparty_entity_id === match.counterparty_entity_id);
     const confidence: PairConfidence =
-      (transferishWords.test(anyName) || sameDay) ? "medium" : "low";
+      sharedEntity                                        ? "high"
+      : (transferishWords.test(anyName) || sameDay)       ? "medium"
+      : "low";
 
     out.push({
       outflowTxnId: a.id,
@@ -284,7 +305,8 @@ export async function pairPlaidTaggedTransfers(
   const limit = opts.limit ?? 50;
   const { results: rows } = await env.DB_LEDGER
     .prepare(
-      `SELECT t.id, t.account_id, t.amount_cents, t.date, t.name, t.merchant_name
+      `SELECT t.id, t.account_id, t.amount_cents, t.date, t.name, t.merchant_name,
+              t.merchant_entity_id, t.counterparty_entity_id
        FROM transactions t
        WHERE t.user_id = ?
          AND t.category_id = ?

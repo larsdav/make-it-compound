@@ -119,10 +119,10 @@ export default async function AppDashboard() {
        WHERE ${goalSc.whereClause.replace(/\buser_id\b/g, "g.user_id").replace(/\bhousehold_id\b/g, "g.household_id")} AND g.status = 'active' AND g.archived_at IS NULL`,
     ).bind(...goalSc.binds).all<{ id: string; name: string; type: string; emoji: string | null; target_amount_cents: number; current_amount_cents: number; target_date: string | null; account_id: string | null; starting_balance_cents: number | null; account_balance_cents: number | null }>(),
     env.DB_LEDGER.prepare(
-      `SELECT id, date, name, merchant_name, amount_cents, category_id
+      `SELECT id, date, name, merchant_name, merchant_name_normalized, amount_cents, category_id
        FROM transactions WHERE ${recentSc.whereClause}
        ORDER BY date DESC, created_at DESC LIMIT 5`,
-    ).bind(...recentSc.binds).all<{ id: string; date: string; name: string; merchant_name: string | null; amount_cents: number; category_id: string | null }>(),
+    ).bind(...recentSc.binds).all<{ id: string; date: string; name: string; merchant_name: string | null; merchant_name_normalized: string | null; amount_cents: number; category_id: string | null }>(),
     // Cash flow chart in 6 GROUP BY rows instead of 2000 raw txns.
     env.DB_LEDGER.prepare(
       `SELECT substr(date,1,7) AS month,
@@ -861,7 +861,7 @@ export default async function AppDashboard() {
                     {cat?.icon ?? "💳"}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-brand-black dark:text-white truncate">{t.merchant_name ?? t.name}</p>
+                    <p className="text-sm font-medium text-brand-black dark:text-white truncate">{t.merchant_name_normalized || t.merchant_name || t.name}</p>
                     <p className="text-xs text-slate-400 dark:text-slate-500">{cat?.name ?? "Uncategorized"} · {fmtDate(t.date)}</p>
                   </div>
                   <p className={`text-sm font-semibold shrink-0 ${t.amount_cents < 0 ? "text-brand-green" : "text-brand-black dark:text-white"}`}>

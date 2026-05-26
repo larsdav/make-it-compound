@@ -14,9 +14,12 @@ CREATE TABLE IF NOT EXISTS transactions (
   date                     TEXT NOT NULL, -- YYYY-MM-DD
   amount_cents             INTEGER NOT NULL,
   merchant_name            TEXT,
-  merchant_name_normalized TEXT, -- Workers AI categorization output
-  category                 TEXT, -- Workers AI category (separate from category_id)
+  merchant_name_normalized TEXT, -- Enrich's clean merchant name (Amazon vs AMZN MKTP US*...)
+  -- `category` text column dropped in migration 0027. Use category_id +
+  -- JOIN to categories.name. The text column was AI-era denormalization
+  -- that diverged from the FK once users started correcting categories.
   ai_confidence            TEXT CHECK (ai_confidence IN ('high','medium','low')),
+  category_source          TEXT CHECK (category_source IN ('system','rule','pfc','ai','user') OR category_source IS NULL),
   merchant_logo_url        TEXT,                         -- Plaid logo_url or Clearbit-style fallback
   merchant_entity_id       TEXT,                         -- Plaid Enrich entity (migration 0024) — preferred rule key
   counterparty_entity_id   TEXT,                         -- Plaid Enrich counterparty (migration 0024) — for pass-throughs
@@ -161,16 +164,21 @@ CREATE INDEX IF NOT EXISTS idx_transfer_pairs_inflow
 -- (user_id, account_id) pair before insert.
 
 CREATE TABLE IF NOT EXISTS account_holdings (
-  id              TEXT PRIMARY KEY,
-  user_id         TEXT NOT NULL,
-  household_id    TEXT,
-  account_id      TEXT NOT NULL,
-  symbol          TEXT NOT NULL,                          -- uppercase ticker
-  shares          REAL NOT NULL CHECK (shares > 0),       -- fractional shares allowed
-  cost_basis_cents INTEGER,                               -- nullable â€” optional input
-  notes           TEXT,
-  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  updated_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  id                       TEXT PRIMARY KEY,
+  user_id                  TEXT NOT NULL,
+  household_id             TEXT,
+  account_id               TEXT NOT NULL,
+  symbol                   TEXT NOT NULL,                 -- uppercase ticker
+  shares                   REAL NOT NULL CHECK (shares > 0),
+  cost_basis_cents         INTEGER,                       -- nullable, manual input only
+  notes                    TEXT,
+  source                   TEXT,                          -- migration 0025: 'plaid' | NULL (manual)
+  plaid_security_id        TEXT,                          -- migration 0025: stable Plaid security key
+  last_synced_at           TEXT,                          -- migration 0025: most recent Plaid sync timestamp
+  institution_price_cents  INTEGER,                       -- migration 0025: per-share price from Plaid
+  institution_value_cents  INTEGER,                       -- migration 0025: total value from Plaid
+  created_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 
 -- Primary query: list all holdings for an account.
@@ -185,4 +193,10 @@ CREATE INDEX IF NOT EXISTS idx_account_holdings_household
 -- UPDATE the existing row, not create a duplicate.
 CREATE UNIQUE INDEX IF NOT EXISTS uniq_account_holdings_account_symbol
   ON account_holdings(account_id, symbol);
+
+-- Plaid-sourced holding lookup (migration 0025). Drives the sync upsert
+-- when Plaid changes a ticker but the security_id stays stable.
+CREATE INDEX IF NOT EXISTS idx_account_holdings_plaid_security
+  ON account_holdings(account_id, plaid_security_id)
+  WHERE plaid_security_id IS NOT NULL;
 

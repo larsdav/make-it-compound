@@ -45,17 +45,21 @@ export function createPlaidClient() {
 /**
  * Plaid products requested in Link config.
  *
- * Compound currently uses TRANSACTIONS only:
- *   • transactions   /transactions/sync — incremental tx + balance subset
+ *   • transactions  — /transactions/sync, billed per connected account/mo
+ *   • investments   — /investments/holdings/get + HOLDINGS:DEFAULT_UPDATE
+ *                     webhook. Listed under `additional_consented_products`
+ *                     (NOT `products`) so existing Items don't have to
+ *                     re-link to gain broker support, while new Link
+ *                     sessions can connect Fidelity/Schwab/Vanguard etc.
+ *                     Plaid bills the holdings product only on accounts
+ *                     that actually serve investment data (~$0.10/mo each).
  *
- * Other products (auth / identity / investments / liabilities) are
- * DELIBERATELY NOT REQUESTED because each adds to per-Item monthly cost.
- * If a feature needs another product, add it here AND update
- * `additional_consented_products` instead of `products` so the user isn't
- * forced to re-link existing Items.
+ * Investment TRANSACTIONS (buy/sell/dividend) are intentionally NOT yet
+ * wired — see CLAUDE.md "Out of Scope" + the TODO in lib/plaid/investments.ts.
  */
-export const PLAID_PRODUCTS      = ["transactions"] as const;
-export const PLAID_COUNTRY_CODES = ["US"] as const;
+export const PLAID_PRODUCTS                       = ["transactions"] as const;
+export const PLAID_ADDITIONAL_CONSENTED_PRODUCTS  = ["investments"]  as const;
+export const PLAID_COUNTRY_CODES                  = ["US"] as const;
 
 // ── Circuit breaker singleton ─────────────────────────────────────────────────
 

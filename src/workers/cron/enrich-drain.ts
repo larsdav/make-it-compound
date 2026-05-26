@@ -30,6 +30,7 @@ const DAILY_ENRICH_BUDGET = 250;
 interface PendingRow {
   id:              string;
   raw_description: string;
+  normalized_key:  string;
 }
 
 export async function runEnrichDrainCron(env: CompoundEnv): Promise<void> {
@@ -46,7 +47,7 @@ export async function runEnrichDrainCron(env: CompoundEnv): Promise<void> {
   // give the most cache-future-savings per enrich call.
   const { results } = await cache
     .prepare(
-      `SELECT id, raw_description FROM merchant_intelligence
+      `SELECT id, raw_description, normalized_key FROM merchant_intelligence
        WHERE enrich_status = 'pending'
        ORDER BY hit_count DESC, first_seen_at ASC
        LIMIT ?`,
@@ -57,19 +58,55 @@ export async function runEnrichDrainCron(env: CompoundEnv): Promise<void> {
   const rows = results ?? [];
   if (rows.length === 0) return;
 
-  // Plaid wants amount + date + direction even when the call is purely
-  // for merchant intelligence. Use neutral defaults — the cache row is
-  // about the MERCHANT, not the specific transaction that triggered it.
-  // Plaid uses the description as the primary signal anyway.
-  const today    = new Date().toISOString().slice(0, 10);
-  const requests: EnrichRequestItem[] = rows.map((r) => ({
-    id:                  r.id,
-    description:         r.raw_description,
-    amount_major_units:  1.00,          // sentinel — enrich uses description
-    date_posted:         today,
-    direction:           "OUTFLOW",
-    iso_currency_code:   "USD",
-  }));
+  // Sample one real transaction per pending merchant so Enrich gets the
+  // ACTUAL direction (INFLOW/OUTFLOW) + amount + date instead of the
+  // hardcoded sentinel that used to mis-classify income merchants as
+  // outflow. Sentinels still apply for merchants with no matching txn
+  // (rare — placeholders are inserted from sync, so a sample usually
+  // exists).
+  const today = new Date().toISOString().slice(0, 10);
+  type Sample = { amount: number; date: string };
+  const sampleByDesc = new Map<string, Sample>();
+  if (rows.length > 0) {
+    const descs = rows.map((r) => r.raw_description);
+    const ph = descs.map(() => "?").join(",");
+    // Pull the most recent matching transaction per description. We
+    // overfetch slightly (many rows can share a description) and dedup
+    // in code — keeping the SQL simple beats a windowing function on D1.
+    const { results: txRows } = await env.DB_LEDGER
+      .prepare(
+        `SELECT merchant_name, name, amount_cents, date
+         FROM transactions
+         WHERE (merchant_name IN (${ph}) OR name IN (${ph}))
+         ORDER BY date DESC LIMIT ?`,
+      )
+      .bind(...descs, ...descs, rows.length * 5)
+      .all<{ merchant_name: string | null; name: string; amount_cents: number; date: string }>();
+    for (const tx of txRows ?? []) {
+      const key = tx.merchant_name ?? tx.name;
+      if (sampleByDesc.has(key)) continue;
+      sampleByDesc.set(key, { amount: tx.amount_cents / 100, date: tx.date });
+    }
+  }
+
+  const requests: EnrichRequestItem[] = rows.map((r) => {
+    const sample = sampleByDesc.get(r.raw_description);
+    // Plaid convention: positive amount_cents = outflow (spend),
+    // negative = inflow (income/refund). When no sample exists we keep
+    // the legacy sentinel so the call still succeeds.
+    const direction: "INFLOW" | "OUTFLOW" =
+      sample == null     ? "OUTFLOW"
+      : sample.amount < 0 ? "INFLOW"
+      : "OUTFLOW";
+    return {
+      id:                 r.id,
+      description:        r.raw_description,
+      amount_major_units: sample ? Math.abs(sample.amount) : 1.00,
+      date_posted:        sample?.date ?? today,
+      direction,
+      iso_currency_code:  "USD",
+    };
+  });
 
   const startedAt = Date.now();
   const responses = await enrichBatch(requests, env);
@@ -149,6 +186,65 @@ export async function runEnrichDrainCron(env: CompoundEnv): Promise<void> {
       }
     }),
   );
+
+  // ── Backfill transactions.merchant_entity_id + logo from the rows we
+  //    just enriched.
+  //
+  // Why this exists: /transactions/sync only returns CHANGES from the
+  // cursor — a transaction inserted before its merchant was enriched
+  // would otherwise sit with NULL entity_id forever, since Plaid won't
+  // re-emit unchanged rows. After every successful Enrich call we
+  // propagate the new fields to any historical transaction whose
+  // merchant_name OR name equals the raw_description that triggered
+  // the enrich, gated by `merchant_entity_id IS NULL` so we don't churn
+  // already-populated rows. Equality match keeps the UPDATE cheap (no
+  // LIKE scans).
+  const ledger: D1Database = env.DB_LEDGER;
+  const okResponses = responses.filter(
+    (r): r is typeof r & { data: NonNullable<typeof r.data> } => r.ok && !!r.data,
+  );
+  if (okResponses.length > 0) {
+    const rowsById = new Map(rows.map((r) => [r.id, r]));
+    let propagated = 0;
+    for (const r of okResponses) {
+      const row = rowsById.get(r.id);
+      if (!row) continue;
+      const d = r.data;
+      // Only propagate when we have something to write — otherwise the
+      // UPDATE wastes a round-trip on a no-op.
+      if (!d.entityId && !d.counterpartyEntityId && !d.logoUrl && !d.brandLogoUrl && !d.cleanMerchantName) continue;
+      const logoUrl = d.logoUrl ?? d.brandLogoUrl ?? null;
+      // Also propagate Enrich's clean merchant name (e.g. "Amazon") so
+      // the UI can display it in place of "AMZN MKTP US*1A2B3". Only
+      // overwrites the prior value when we have a clean name to write —
+      // a user who later overrides the display name (future feature)
+      // still wins because that'd be a separate column.
+      const res = await ledger
+        .prepare(
+          `UPDATE transactions SET
+             merchant_entity_id        = COALESCE(merchant_entity_id, ?),
+             counterparty_entity_id    = COALESCE(counterparty_entity_id, ?),
+             merchant_logo_url         = COALESCE(merchant_logo_url, ?),
+             merchant_name_normalized  = COALESCE(?, merchant_name_normalized),
+             updated_at                = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE merchant_entity_id IS NULL
+             AND (merchant_name = ? OR (merchant_name IS NULL AND name = ?))`,
+        )
+        .bind(
+          d.entityId             ?? null,
+          d.counterpartyEntityId ?? null,
+          logoUrl,
+          d.cleanMerchantName    ?? null,
+          row.raw_description,
+          row.raw_description,
+        )
+        .run();
+      propagated += res.meta?.changes ?? 0;
+    }
+    if (propagated > 0) {
+      console.log(`[enrich-drain] propagated entity_ids to ${propagated} historical transactions`);
+    }
+  }
 
   console.log(`[enrich-drain] processed ${responses.length} rows in ${elapsedMs}ms`);
 }

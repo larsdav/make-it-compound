@@ -71,6 +71,7 @@ export default async function TransactionsPage({
     date: string;
     name: string;
     merchant_name: string | null;
+    merchant_name_normalized: string | null;
     amount_cents: number;
     pending: number;
     notes: string | null;
@@ -148,7 +149,7 @@ export default async function TransactionsPage({
     getCategoriesForScope(scope.userIds, env),
     env.DB_LEDGER
       .prepare(
-        `SELECT id, user_id, date, name, merchant_name, amount_cents, pending, notes,
+        `SELECT id, user_id, date, name, merchant_name, merchant_name_normalized, amount_cents, pending, notes,
                 category_id, account_id, is_manual, ai_confidence, merchant_logo_url
          FROM transactions WHERE ${whereSql}
          ORDER BY date DESC, id DESC
@@ -242,12 +243,29 @@ export default async function TransactionsPage({
   }
   const recurringSet = Array.from(recurringMerchants);
 
-  const months = Array.from({ length: 6 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    const label = d.toLocaleDateString("en-US", { month: "long", year: "numeric" });
-    return { value, label };
-  });
+  // Month picker shows only months that ACTUALLY contain transactions.
+  // No empty options — if a user backfilled 3 months but skipped a
+  // middle month due to bank-side gaps, that empty month doesn't appear.
+  // The current month is always included even when empty so the user
+  // can land on it after a fresh signup with no syncs yet.
+  const monthsRes = await env.DB_LEDGER
+    .prepare(
+      `SELECT DISTINCT substr(date, 1, 7) AS month
+       FROM transactions WHERE ${txnScope.whereClause}
+       ORDER BY month DESC LIMIT 24`,
+    )
+    .bind(...txnScope.binds)
+    .all<{ month: string }>();
+  const monthValues = new Set<string>((monthsRes.results ?? []).map((r) => r.month));
+  monthValues.add(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`);
+  const months = Array.from(monthValues)
+    .sort((a, b) => b.localeCompare(a))
+    .map((value) => {
+      const [y, m] = value.split("-").map(Number) as [number, number];
+      const d = new Date(y, m - 1, 1);
+      const label = d.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+      return { value, label };
+    });
 
   const totalSpend  = txns.filter(t => t.amount_cents > 0).reduce((s, t) => s + t.amount_cents, 0);
   const totalIncome = txns.filter(t => t.amount_cents < 0).reduce((s, t) => s + Math.abs(t.amount_cents), 0);

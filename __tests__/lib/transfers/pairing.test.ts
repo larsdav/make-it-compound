@@ -90,6 +90,97 @@ describe("matchPairs", () => {
     expect(out[0]!.confidence).toBe("low");
   });
 
+  // ── Entity-id confidence upgrades (migration 0024 + Enrich path) ─────────
+  describe("Plaid Enrich entity-id confidence (migration 0024)", () => {
+    function txEntity(
+      id: string, account: string, amount: number, date: string,
+      entityId: string | null = null,
+      counterpartyEntityId: string | null = null,
+      name = "ACH",
+    ) {
+      return {
+        id,
+        account_id:             account,
+        amount_cents:           amount,
+        date,
+        name,
+        merchant_name:          null,
+        merchant_entity_id:     entityId,
+        counterparty_entity_id: counterpartyEntityId,
+      };
+    }
+
+    it("upgrades to HIGH confidence when both legs share the same merchant_entity_id", () => {
+      // Same bank's ACH endpoint shows up on both sides of the transfer
+      // (e.g. Chase → Chase ACH between checking + savings). Without entity
+      // ids this would have been 'low' since neither name says 'transfer'.
+      const out = matchPairs(
+        [
+          txEntity("a", "checking", 50000,  "2026-05-22", "ent_chase_ach", null, "ACH DEBIT"),
+          txEntity("b", "savings",  -50000, "2026-05-23", "ent_chase_ach", null, "ACH CREDIT"),
+        ],
+        10,
+      );
+      expect(out).toHaveLength(1);
+      expect(out[0]!.confidence).toBe("high");
+    });
+
+    it("upgrades to HIGH when both legs share counterparty_entity_id (Zelle-style)", () => {
+      // Payment-app routes through, but the counterparty (the external
+      // bank account on the other side) is the same on both legs. Same
+      // pattern as a Zelle transfer between user's own accounts at
+      // different institutions.
+      const out = matchPairs(
+        [
+          txEntity("a", "checking", 75000,  "2026-05-22", "ent_zelle", "ent_external_acct", "ZELLE OUT"),
+          txEntity("b", "brokerage", -75000, "2026-05-22", "ent_zelle", "ent_external_acct", "ZELLE IN"),
+        ],
+        10,
+      );
+      expect(out[0]!.confidence).toBe("high");
+    });
+
+    it("stays at MEDIUM when entity_ids are null but wording is transfer-ish", () => {
+      // Pre-Enrich row — no entity ids. Falls back to the regex.
+      const out = matchPairs(
+        [
+          txEntity("a", "checking", 50000,  "2026-05-22", null, null, "TRANSFER TO SAVINGS"),
+          txEntity("b", "savings",  -50000, "2026-05-22", null, null, "TRANSFER FROM CHECKING"),
+        ],
+        10,
+      );
+      expect(out[0]!.confidence).toBe("medium");
+    });
+
+    it("does NOT upgrade when only one leg has an entity_id", () => {
+      // Mismatched data — one leg enriched, the other not. The matcher
+      // should treat this conservatively and not promote confidence
+      // based on a one-sided signal.
+      const out = matchPairs(
+        [
+          txEntity("a", "checking", 50000,  "2026-05-22", "ent_chase", null, "ACH OUT"),
+          txEntity("b", "savings",  -50000, "2026-05-23", null,         null, "ACH IN"),
+        ],
+        10,
+      );
+      expect(out[0]!.confidence).toBe("low");
+    });
+
+    it("does NOT upgrade when entity_ids differ between legs", () => {
+      // Different banks on each side — could be a real bank transfer
+      // but the matcher can't confirm via entity match. Falls back to
+      // the regex/same-day signal.
+      const out = matchPairs(
+        [
+          txEntity("a", "checking", 50000,  "2026-05-22", "ent_chase",   null, "ACH OUT"),
+          txEntity("b", "savings",  -50000, "2026-05-23", "ent_capone",  null, "ACH IN"),
+        ],
+        10,
+      );
+      expect(out[0]!.confidence).toBe("low");
+    });
+  });
+
   it("picks the closest-dated match when multiple opposite legs are in the bucket", () => {
     const candidates = [
       tx("a", "checking", 50000,  "2026-05-20"),

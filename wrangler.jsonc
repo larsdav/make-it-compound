@@ -202,7 +202,15 @@
 		// Consumer worker URL — used by lib/notifications.notify() to push
 		// live updates to the NotificationHub Durable Object.
 		"CONSUMER_WORKER_URL": "https://consumer.makeitcompound.com",
-		"PLAID_ENV": "production"
+		"PLAID_ENV": "production",
+		// Plaid Enrich (production-licensed). Gates lib/plaid/enrich.enrichBatch
+		// + the enrich-drain cron. Flipping to "false" suspends the daily
+		// enrich calls without touching code.
+		"PLAID_ENRICH_ENABLED": "true",
+		// Plaid Investments Holdings. Gates lib/plaid/investments.syncInvestmentHoldings
+		// + the HOLDINGS:*UPDATE webhook → /investments/holdings/get flow.
+		// ~$0.18 per connected investment account/mo.
+		"PLAID_INVESTMENTS_ENABLED": "true"
 	},
 	// ── Dev environment ────────────────────────────────────────────────────
 	// Deploy: `npm run deploy:dev` (wraps `wrangler deploy --env dev`).
@@ -344,7 +352,13 @@
 				"AI_GATEWAY_URL": "https://gateway.ai.cloudflare.com/v1/64aa1ee0afc40580ee580b68139fd0ed/make-it-compound",
 				"CONSUMER_WORKER_URL": "https://dev.consumer.makeitcompound.com",
 				"ENVIRONMENT": "development",
-				"PLAID_ENV": "sandbox"
+				"PLAID_ENV": "sandbox",
+				// Off in dev — sandbox transactions don't need real enrich data,
+				// and we don't want to risk billable calls leaking from dev.
+				"PLAID_ENRICH_ENABLED": "false",
+				// Off in dev for the same reason — sandbox investment data is
+				// fake + we don't want billable calls.
+				"PLAID_INVESTMENTS_ENABLED": "false"
 			}
 		}
 	}

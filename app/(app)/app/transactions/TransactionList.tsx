@@ -32,6 +32,9 @@ interface Transaction {
   date: string;
   name: string;
   merchant_name: string | null;
+  /** Plaid Enrich's cleaned merchant name (e.g. "Amazon" instead of
+   *  "AMZN MKTP US*1A2B3"). When non-null this is what the UI shows. */
+  merchant_name_normalized?: string | null;
   amount_cents: number;
   pending: boolean;
   notes: string | null;

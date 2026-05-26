@@ -26,6 +26,8 @@ interface Transaction {
   id: string;
   name: string;
   merchant_name: string | null;
+  /** Plaid Enrich's cleaned merchant name. Preferred for display. */
+  merchant_name_normalized?: string | null;
   amount_cents: number;
   pending: boolean;
   notes: string | null;
@@ -34,6 +36,11 @@ interface Transaction {
   category_id: string | null;
   ai_confidence?: "high" | "medium" | "low" | null;
   merchant_logo_url?: string | null;
+}
+
+/** Pick the best name to show. Enrich's clean name > raw Plaid > raw description. */
+function displayName(t: Transaction): string {
+  return t.merchant_name_normalized || t.merchant_name || t.name;
 }
 
 interface Props {
@@ -220,7 +227,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
 
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-brand-black dark:text-white truncate">
-            {t.merchant_name ?? t.name}
+            {displayName(t)}
           </p>
           <div className="flex items-center gap-2 mt-0.5">
             {cat && (

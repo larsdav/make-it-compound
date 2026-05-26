@@ -23,7 +23,6 @@ import { decryptPlaidAccessToken } from "@/lib/encryption";
 import { categorizePlaidTransactions } from "@/lib/ai/categorize";
 import { getHouseholdKey } from "@/lib/household";
 import { lookupMany, ensurePlaceholder } from "@/lib/merchants/intelligence";
-import { resolveMerchantLogoUrl } from "@/lib/merchants/logo";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import { detectSystemCategory, buildAccountTypeLookup } from "@/lib/categories/detect";
 import { loadRulesForScope, matchRule, type CategoryRule } from "@/lib/categories/match-rule";
@@ -238,7 +237,16 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   const { householdId } = await getHouseholdKey(userId, env);
   const rules = await loadRulesForScope(env.DB_CORE, userId, householdId);
 
-  interface Categorization { category: string | null; merchantName: string; confidence: "high" | "medium" | "low" }
+  // `source` distinguishes how this categorization was reached so the UI
+  // can render "you set this" vs "rule matched" vs "Plaid suggests" vs
+  // "AI guess" without overloading confidence.
+  type CategorySource = "rule" | "pfc" | "ai";
+  interface Categorization {
+    category:     string | null;
+    merchantName: string;
+    confidence:   "high" | "medium" | "low";
+    source:       CategorySource;
+  }
   const ruleHits = new Map<string, Categorization>();
   const pfcHits  = new Map<string, Categorization>();
   const needsAI:  typeof afterSystem = [];
@@ -263,6 +271,7 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
         category:     hit.categoryName,
         merchantName: intel?.cleanMerchantName ?? merchant,
         confidence:   "high",
+        source:       "rule",
       });
       continue;
     }
@@ -285,6 +294,7 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
         // can promote a PFC-derived guess into a durable entity-keyed
         // rule with one tap. 'high' would silently lock it in.
         confidence:   "medium",
+        source:       "pfc",
       });
       continue;
     }
@@ -326,8 +336,8 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   // Fail-soft: rows the model can't categorize keep category=null and we
   // leave category_id NULL on the INSERT (uncategorized in the UI) — better
   // than dumping everything into a phantom "Other" bucket.
-  const aiCategorized = (needsAI.length === 0 || validCategoryNames.length === 0)
-    ? new Map<string, Categorization>()
+  const aiRaw = (needsAI.length === 0 || validCategoryNames.length === 0)
+    ? new Map<string, { category: string | null; merchantName: string; confidence: "high" | "medium" | "low" }>()
     : await categorizePlaidTransactions(
         needsAI.map((t) => ({
           plaid_transaction_id: t.transaction_id,
@@ -338,7 +348,11 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
         validCategoryNames,
         env,
         fewShotExamples,
-      ).catch(() => new Map<string, Categorization>());
+      ).catch(() => new Map<string, { category: string | null; merchantName: string; confidence: "high" | "medium" | "low" }>());
+  const aiCategorized = new Map<string, Categorization>();
+  for (const [k, v] of aiRaw) {
+    aiCategorized.set(k, { ...v, source: "ai" });
+  }
 
   // Unified lookup. Precedence (most specific first): rule > PFC > AI.
   // Apply in reverse-precedence so later writes overwrite earlier:
@@ -523,19 +537,34 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
       const systemCategoryId = systemHits.get(t.transaction_id) ?? null;
       const categoryId = systemCategoryId
         ?? (cat?.category ? (categoryIdByName.get(cat.category) ?? null) : null);
-      // Logo precedence:
-      //   1. merchant_intelligence.logo_url (Plaid Enrich CDN — best quality)
-      //   2. Plaid's transaction-level logo_url
-      //   3. Clearbit overrides for known merchants (lib/merchants/logo.ts)
+      // Logo precedence (Enrich-only, post-migration 0024):
+      //   1. merchant_intelligence.logo_url       — Enrich's merchant logo
+      //   2. merchant_intelligence.brand_logo_url — Enrich's parent-brand fallback
+      //   3. Plaid transaction-level logo_url     — for merchants Enrich
+      //      hasn't yet processed (placeholder row still pending). Daily
+      //      drain at 02:00 UTC catches up; on the next sync after drain
+      //      the row's cached logoUrl wins via this precedence.
+      // The legacy Clearbit-guess path (lib/merchants/logo.ts) was retired
+      // once Enrich went live — Enrich's coverage made the guessing layer
+      // dead weight and the failed-guess 404s polluted the browser console.
       const desc      = t.merchant_name ?? t.name;
       const cached    = intelligence.get(desc);
       const logoUrl   = cached?.logoUrl
-        ?? resolveMerchantLogoUrl(t.logo_url, desc);
+        ?? cached?.brandLogoUrl
+        ?? (t.logo_url && t.logo_url.startsWith("http") ? t.logo_url : null);
+      // category_source: 'system' wins (detectSystemCategory hit), else
+      // whatever the categorization layer chose (rule/pfc/ai), else null
+      // for uncategorized rows. Lets the UI distinguish a Plaid-suggested
+      // category from a user-set one without overloading ai_confidence.
+      const categorySource: "system" | "rule" | "pfc" | "ai" | null =
+        systemCategoryId ? "system"
+        : cat?.category   ? cat.source
+        : null;
       return env.DB_LEDGER
         .prepare(
           `INSERT INTO transactions
              (id, user_id, account_id, amount_cents, date, name, merchant_name,
-              merchant_name_normalized, category, category_id, ai_confidence,
+              merchant_name_normalized, category_id, ai_confidence, category_source,
               merchant_logo_url, merchant_entity_id, counterparty_entity_id,
               pending, plaid_transaction_id, is_manual)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
@@ -546,20 +575,29 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
              name                     = excluded.name,
              merchant_name            = excluded.merchant_name,
              merchant_name_normalized = excluded.merchant_name_normalized,
-             category                 = excluded.category,
-             -- Preserve an existing category once set. The user (or a
-             -- rule hit on the FIRST sync) is more authoritative than a
-             -- fresh AI guess on a later sync — without this, manual
-             -- corrections silently flipped back to whatever the model
-             -- now thinks. Only fill in when previously NULL.
-             category_id              = COALESCE(transactions.category_id, excluded.category_id),
-             -- If we kept the existing category_id above, keep its
-             -- confidence too — overwriting a user-confirmed 'high' with
-             -- a new low-confidence AI guess would re-surface the "Check
-             -- category" affordance on a row the user already fixed.
-             ai_confidence            = CASE WHEN transactions.category_id IS NOT NULL
+             -- Preserve ONLY user-confirmed categories (source='user').
+             -- Everything else self-heals on resync:
+             --   • 'rule' rows re-resolve via the same matchRule; rules
+             --     edited or deleted between syncs now take effect.
+             --   • 'pfc' rows pick up better Enrich data once it lands.
+             --   • 'ai' rows get replaced once Enrich enables PFC/rule
+             --     resolution — the original Amazon-refund-flips-to-income
+             --     class of bug is the canonical case.
+             --   • 'system' rows are deterministic so preserving vs
+             --     re-resolving makes no difference.
+             -- ai_confidence + category_source move WITH category_id so
+             -- the three fields never drift out of sync. Pre-migration
+             -- rows with NULL category_source are treated as non-user
+             -- and re-resolve — same behavior as a fresh sync.
+             category_id              = CASE WHEN transactions.category_source = 'user'
+                                             THEN transactions.category_id
+                                             ELSE excluded.category_id END,
+             ai_confidence            = CASE WHEN transactions.category_source = 'user'
                                              THEN transactions.ai_confidence
                                              ELSE excluded.ai_confidence END,
+             category_source          = CASE WHEN transactions.category_source = 'user'
+                                             THEN transactions.category_source
+                                             ELSE excluded.category_source END,
              merchant_logo_url        = COALESCE(excluded.merchant_logo_url, transactions.merchant_logo_url),
              -- Entity ids can land late (enrich-drain runs daily, so the
              -- first sync of a brand-new merchant won't have one). COALESCE
@@ -578,9 +616,9 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
           t.name,
           t.merchant_name ?? null,
           cat?.merchantName ?? t.merchant_name ?? t.name,
-          cat?.category ?? null,
           categoryId,
           cat?.confidence ?? "low",
+          categorySource,
           logoUrl,
           cached?.entityId             ?? null,
           cached?.counterpartyEntityId ?? null,

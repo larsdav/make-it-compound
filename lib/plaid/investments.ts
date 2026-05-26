@@ -1,0 +1,247 @@
+/**
+ * Plaid Investments — holdings sync.
+ *
+ * Fires from the HOLDINGS:DEFAULT_UPDATE / HOLDINGS:HISTORICAL_UPDATE
+ * webhook. For each holding in `/investments/holdings/get`, upserts an
+ * `account_holdings` row keyed by (account_id, plaid_security_id). The
+ * symbol + price + value get refreshed on every sync; cost_basis stays
+ * NULL (Plaid Investments doesn't expose cost basis at the consumer
+ * tier — users can still type it in manually on the holding row).
+ *
+ * Pricing: $0.18 per connected investment account/month, flat. We can
+ * call this as often as needed without per-call cost.
+ *
+ * Feature flag: `PLAID_INVESTMENTS_ENABLED === "true"` on the consumer
+ * worker. When false the sync is a no-op so the webhook handler can
+ * stay wired in dev/sandbox without making billable calls.
+ *
+ * TODO — investment TRANSACTIONS (buys, sells, dividends, fees):
+ *   Plaid offers `/investments/transactions/get` + the
+ *   `INVESTMENTS_TRANSACTIONS:DEFAULT_UPDATE` webhook as a separate
+ *   product ($0.35 per connected account/month). It would land
+ *   investment activity in the main `transactions` table tagged as
+ *   `type='investment'`. Wiring it up is a v2 — current focus is the
+ *   read-only positions view. See CLAUDE.md "Plaid 2026 pricing" table
+ *   for cost; gate behind a second flag (`PLAID_INVESTMENTS_TXN_ENABLED`)
+ *   so the holdings and transactions products can be toggled
+ *   independently.
+ */
+
+import { getEnvAsync } from "@/lib/cf-context";
+import type { CompoundEnv } from "@/lib/db/env";
+import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
+import { decryptPlaidAccessToken } from "@/lib/encryption";
+
+interface PlaidItemRow {
+  id:                     string;
+  user_id:                string;
+  item_id:                string;
+  access_token_encrypted: string;
+}
+
+/**
+ * Pull holdings for one Plaid item and upsert into `account_holdings`.
+ *
+ *   1. Look up the item + its access token.
+ *   2. Call /investments/holdings/get → { accounts, holdings, securities }.
+ *   3. For each holding: resolve the local account_id (via plaid_account_id),
+ *      find the security row, upsert the holding.
+ *   4. Stamp `last_synced_at` so the UI can show staleness.
+ */
+export async function syncInvestmentHoldings(
+  plaidItemId: string,
+  envArg?:     CompoundEnv,
+): Promise<{ added: number; updated: number; skipped: number }> {
+  const stats = { added: 0, updated: 0, skipped: 0 };
+  const env = envArg ?? (await getEnvAsync());
+
+  if (env.PLAID_INVESTMENTS_ENABLED !== "true") {
+    // Feature flag off — webhook still records to webhook_events for
+    // audit, but no Plaid call + no billing happens. Flip the flag to
+    // start syncing.
+    return stats;
+  }
+
+  // 1. Load item + token.
+  const item = await env.DB_CORE
+    .prepare(
+      `SELECT id, user_id, item_id, access_token_encrypted
+       FROM plaid_items WHERE item_id = ? LIMIT 1`,
+    )
+    .bind(plaidItemId)
+    .first<PlaidItemRow>();
+  if (!item) {
+    console.warn(`[plaid/investments] item not found: ${plaidItemId}`);
+    return stats;
+  }
+  const raw = item.access_token_encrypted;
+  const encrypted = raw.startsWith("enc:v1:")
+    ? raw
+    : Buffer.from(raw, "hex").toString("utf8");
+  const accessToken = decryptPlaidAccessToken(encrypted);
+
+  // 2. Call Plaid.
+  const plaid = createPlaidClient();
+  let response;
+  try {
+    const { data } = await callPlaid(() =>
+      plaid.investmentsHoldingsGet({ access_token: accessToken }),
+    );
+    response = data;
+  } catch (err) {
+    const info = classifyPlaidError(err);
+    // PRODUCT_NOT_READY: Plaid hasn't finished the initial holdings pull
+    // yet. Same as Transactions — return empty and wait for the next
+    // webhook.
+    if (info.errorCode === "PRODUCT_NOT_READY") {
+      console.log(`[plaid/investments] ${plaidItemId} not ready yet — will retry on next webhook`);
+      return stats;
+    }
+    throw err;
+  }
+
+  // 3. Build lookups.
+  const accountIdByPlaidId = new Map<string, string>();
+  {
+    const plaidAccountIds = response.accounts.map((a) => a.account_id);
+    if (plaidAccountIds.length === 0) return stats;
+    const ph = plaidAccountIds.map(() => "?").join(",");
+    const { results } = await env.DB_CORE
+      .prepare(
+        `SELECT id, plaid_account_id FROM accounts
+         WHERE user_id = ? AND plaid_account_id IN (${ph})`,
+      )
+      .bind(item.user_id, ...plaidAccountIds)
+      .all<{ id: string; plaid_account_id: string }>();
+    for (const r of results ?? []) {
+      accountIdByPlaidId.set(r.plaid_account_id, r.id);
+    }
+  }
+
+  // Plaid returns `securities` and `holdings` as separate arrays joined
+  // on `security_id`. Build a security lookup so each holding row has
+  // its ticker + name on hand.
+  type Security = {
+    security_id:    string;
+    ticker_symbol:  string | null;
+    name:           string | null;
+    type:           string | null;
+  };
+  const securityById = new Map<string, Security>();
+  for (const s of response.securities) {
+    securityById.set(s.security_id, {
+      security_id:   s.security_id,
+      ticker_symbol: s.ticker_symbol ?? null,
+      name:          s.name ?? null,
+      type:          s.type ?? null,
+    });
+  }
+
+  const now = new Date().toISOString();
+
+  // 4. Upsert each holding.
+  for (const h of response.holdings) {
+    const accountId = accountIdByPlaidId.get(h.account_id);
+    if (!accountId) { stats.skipped++; continue; }
+
+    const sec = securityById.get(h.security_id);
+    if (!sec) { stats.skipped++; continue; }
+
+    // Symbol may be null for cash positions or obscure securities. Fall
+    // back to security name when we have it, then security_id as a last
+    // resort. NEVER skip — a cash position with $50,000 still matters.
+    const symbol = (sec.ticker_symbol ?? sec.name ?? sec.security_id).toUpperCase().slice(0, 50);
+
+    // Plaid's `quantity` can be 0 (closed position carried over). Filter
+    // these out so the UI doesn't show empty rows; future syncs will
+    // re-create the row if the user opens a new position.
+    if (!h.quantity || h.quantity <= 0) { stats.skipped++; continue; }
+
+    const priceCents = h.institution_price != null
+      ? Math.round(h.institution_price * 100)
+      : null;
+    const valueCents = h.institution_value != null
+      ? Math.round(h.institution_value * 100)
+      : null;
+
+    // Look up the existing Plaid-sourced row by (account_id, security_id).
+    // We don't UPSERT on (account_id, symbol) because the symbol can
+    // change (ticker renames are rare but real) while security_id stays
+    // stable. Symbol changes upgrade the existing row instead of
+    // creating a duplicate.
+    const existing = await env.DB_LEDGER
+      .prepare(
+        `SELECT id FROM account_holdings
+         WHERE account_id = ? AND plaid_security_id = ?
+         LIMIT 1`,
+      )
+      .bind(accountId, h.security_id)
+      .first<{ id: string }>();
+
+    if (existing) {
+      await env.DB_LEDGER
+        .prepare(
+          `UPDATE account_holdings SET
+             symbol                   = ?,
+             shares                   = ?,
+             institution_price_cents  = ?,
+             institution_value_cents  = ?,
+             last_synced_at           = ?,
+             updated_at               = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE id = ?`,
+        )
+        .bind(symbol, h.quantity, priceCents, valueCents, now, existing.id)
+        .run();
+      stats.updated++;
+    } else {
+      // Get household_id for the new row (matches the manual-insert path).
+      const { householdId } = await import("@/lib/household").then((m) =>
+        m.getHouseholdKey(item.user_id, env),
+      );
+      await env.DB_LEDGER
+        .prepare(
+          `INSERT INTO account_holdings
+             (id, user_id, household_id, account_id, symbol, shares,
+              source, plaid_security_id,
+              institution_price_cents, institution_value_cents,
+              last_synced_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'plaid', ?, ?, ?, ?)
+           ON CONFLICT(account_id, symbol) DO UPDATE SET
+             shares                   = excluded.shares,
+             source                   = 'plaid',
+             plaid_security_id        = excluded.plaid_security_id,
+             institution_price_cents  = excluded.institution_price_cents,
+             institution_value_cents  = excluded.institution_value_cents,
+             last_synced_at           = excluded.last_synced_at,
+             updated_at               = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+        )
+        .bind(
+          crypto.randomUUID(),
+          item.user_id,
+          householdId,
+          accountId,
+          symbol,
+          h.quantity,
+          h.security_id,
+          priceCents,
+          valueCents,
+          now,
+        )
+        .run();
+      stats.added++;
+    }
+  }
+
+  // Stamp the item as synced so the admin dashboard reflects fresh data.
+  await env.DB_CORE
+    .prepare(
+      `UPDATE plaid_items SET
+         last_synced_at = ?,
+         updated_at     = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE item_id = ?`,
+    )
+    .bind(now, plaidItemId)
+    .run();
+
+  return stats;
+}

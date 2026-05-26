@@ -79,6 +79,11 @@ export interface CompoundEnv {
    *  is wired live. Gates the cache-miss → enrich-call path so dev/staging
    *  without enrich access still get the cache-read path for free. */
   PLAID_ENRICH_ENABLED?: string;
+  /** Set to "true" to enable Plaid Investments holdings sync. Gates the
+   *  HOLDINGS:DEFAULT_UPDATE webhook → /investments/holdings/get flow in
+   *  lib/plaid/investments.ts. ~$0.18 per connected investment account/mo
+   *  when enabled. Disable in dev to avoid sandbox billing surprises. */
+  PLAID_INVESTMENTS_ENABLED?: string;
   /** Financial Modeling Prep API key. When unset, fund_metrics rows stay
    *  in 'disabled' status and the drain cron is a no-op. */
   FMP_API_KEY?: string;

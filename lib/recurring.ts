@@ -162,7 +162,11 @@ export async function computeRecurring(
   const { results: txns } = await env.DB_LEDGER
     .prepare(
       // LIMIT defends against a runaway scan for power users.
-      `SELECT date, name, merchant_name, amount_cents, category_id
+      // merchant_entity_id is preferred for grouping (stable across Plaid
+      // description jitter); name/merchant_name remain as the display
+      // string and as the fallback grouping key for pre-Enrich rows.
+      `SELECT date, name, merchant_name, merchant_name_normalized,
+              merchant_entity_id, amount_cents, category_id
        FROM transactions
        WHERE ${sc.whereClause} AND date >= ? AND amount_cents > 0${excl.sql}
        ORDER BY date DESC LIMIT 1500`,
@@ -172,6 +176,8 @@ export async function computeRecurring(
       date: string;
       name: string;
       merchant_name: string | null;
+      merchant_name_normalized: string | null;
+      merchant_entity_id: string | null;
       amount_cents: number;
       category_id: string | null;
     }>();
@@ -188,22 +194,29 @@ export async function computeRecurring(
     for (const c of cats.results ?? []) catMeta.set(c.id, { icon: c.icon, color: c.color });
   }
 
-  // Group by NORMALIZED merchant key so jittered variants
-  // ("AMZN MKTP US*1A2B3" vs "*9X8Y7") collapse to one entry.
-  // `display` preserves the prettiest raw name seen — txns are
-  // ORDER BY date DESC so the first one we encounter is the most
-  // recent label the user has seen on their bank feed.
-  interface Agg { display: string; months: Set<string>; totalCents: number; count: number; icon: string; color: string; amounts: number[] }
+  // Group key: prefer Plaid Enrich entity_id (stable across description
+  // jitter — "AMZN MKTP US*1A2B3" and "*9X8Y7" collapse automatically),
+  // fall back to the normalized merchant string for rows Enrich hasn't
+  // yet seen. Display preserves the cleanest name we've seen: Enrich's
+  // clean name > raw merchant_name > raw transaction name.
+  function groupKey(t: { merchant_entity_id: string | null; merchant_name: string | null; name: string }): string | null {
+    if (t.merchant_entity_id) return `ent:${t.merchant_entity_id}`;
+    return normalizeMerchant(t.merchant_name || t.name) || null;
+  }
+  // normalizedKey is stored alongside the (possibly entity-based) grouping
+  // key so the variable-spend gate and override sets — both keyed on the
+  // normalized merchant string — still work uniformly.
+  interface Agg { display: string; normalizedKey: string; months: Set<string>; totalCents: number; count: number; icon: string; color: string; amounts: number[] }
   const merchantAgg: Record<string, Agg> = {};
   for (const t of txns ?? []) {
-    const raw = t.merchant_name || t.name;
-    if (!raw) continue;
-    const key = normalizeMerchant(raw);
+    const key = groupKey(t);
     if (!key) continue;
+    const raw = t.merchant_name_normalized || t.merchant_name || t.name;
+    const normalized = normalizeMerchant(t.merchant_name || t.name) || raw.toUpperCase();
     const inPrior = priorMonths.some((m) => t.date >= m.start && t.date <= m.end);
     if (!inPrior) continue;
     const monthKey = t.date.slice(0, 7);
-    if (!merchantAgg[key]) merchantAgg[key] = { display: raw, months: new Set(), totalCents: 0, count: 0, icon: "", color: "", amounts: [] };
+    if (!merchantAgg[key]) merchantAgg[key] = { display: raw, normalizedKey: normalized, months: new Set(), totalCents: 0, count: 0, icon: "", color: "", amounts: [] };
     const a = merchantAgg[key]!;
     a.months.add(monthKey);
     a.amounts.push(t.amount_cents);
@@ -217,11 +230,11 @@ export async function computeRecurring(
   }
 
   // Merchants already seen this month — those aren't "upcoming".
-  // Keyed on the normalized form to match merchantAgg.
+  // Keyed using the same logic as merchantAgg so the lookup matches.
   const seenThisMonth = new Set<string>();
   for (const t of txns ?? []) {
     if (t.date < monthStart || t.date > monthEnd) continue;
-    const k = normalizeMerchant(t.merchant_name || t.name);
+    const k = groupKey(t);
     if (k) seenThisMonth.add(k);
   }
 
@@ -232,24 +245,26 @@ export async function computeRecurring(
 
   // Variable-spend gate — see lib/merchants/variable-spend.ts. Skips
   // known retailers and merchants with wildly varying amounts (max/min >4).
-  // Force-included merchants bypass the gate so a user who explicitly
-  // marks "Amazon Prime" as a subscription still sees it.
-  function isVariableSpend(key: string, data: Agg): boolean {
-    if (overrides.forceIncludeSet.has(key)) return false;
-    return isKnownVariableSpend(key) || hasUnstableAmounts(data.amounts);
+  // Force-included merchants bypass the gate. Variable-spend check is
+  // done on the normalized merchant string (the key the list uses) even
+  // when grouping is entity-keyed — same Amazon collapse, just by a more
+  // robust key.
+  function isVariableSpend(data: Agg): boolean {
+    if (overrides.forceIncludeSet.has(data.normalizedKey)) return false;
+    return isKnownVariableSpend(data.normalizedKey) || hasUnstableAmounts(data.amounts);
   }
 
   const auto = Object.entries(merchantAgg)
     .filter(([key, data]) => data.months.size >= 2 && !seenThisMonth.has(key))
-    .filter(([key]) => !overrides.excludeSet.has(key))
-    .filter(([key, data]) => !isVariableSpend(key, data));
+    .filter(([, data]) => !overrides.excludeSet.has(data.normalizedKey))
+    .filter(([, data]) => !isVariableSpend(data));
 
   // Force-include any merchant marked by the user, as long as we have at
   // least one transaction for them in the lookback window AND it hasn't
   // already posted this month (matches the auto detector's "upcoming"
   // semantics for the dashboard).
   const forceIncluded = Object.entries(merchantAgg)
-    .filter(([key, data]) => overrides.forceIncludeSet.has(key)
+    .filter(([key, data]) => overrides.forceIncludeSet.has(data.normalizedKey)
       && data.count > 0
       && !seenThisMonth.has(key))
     .filter(([key]) => !auto.some(([k]) => k === key));
@@ -327,7 +342,10 @@ export async function computeAllRecurring(
 
   const { results: txns } = await env.DB_LEDGER
     .prepare(
-      `SELECT date, name, merchant_name, amount_cents, category_id
+      // merchant_entity_id is the canonical grouping key when Enrich has
+      // classified the row; legacy rows fall back to normalized name.
+      `SELECT date, name, merchant_name, merchant_name_normalized,
+              merchant_entity_id, amount_cents, category_id
        FROM transactions
        WHERE ${sc.whereClause} AND date >= ? AND amount_cents > 0${ex2.sql}
        ORDER BY date DESC LIMIT 2000`,
@@ -337,6 +355,8 @@ export async function computeAllRecurring(
       date: string;
       name: string;
       merchant_name: string | null;
+      merchant_name_normalized: string | null;
+      merchant_entity_id: string | null;
       amount_cents: number;
       category_id: string | null;
     }>();
@@ -358,29 +378,39 @@ export async function computeAllRecurring(
   // amounts[] is kept so the variable-spend gate (hasUnstableAmounts)
   // can compare max/min spread per merchant.
   interface BillAgg {
-    display:    string;
-    months:     Set<string>;
-    days:       number[];
-    amounts:    number[];
-    totalCents: number;
-    count:      number;
-    icon:       string;
-    color:      string;
-    category:   string;
+    display:       string;
+    normalizedKey: string;
+    months:        Set<string>;
+    days:          number[];
+    amounts:       number[];
+    totalCents:    number;
+    count:         number;
+    icon:          string;
+    color:         string;
+    category:      string;
   }
   const agg: Record<string, BillAgg> = {};
 
+  // Group key prefers Enrich entity_id (jitter-immune); fall back to
+  // normalized merchant string. normalizedKey is preserved on each agg
+  // for the variable-spend gate + override sets, which key on the
+  // string form.
+  function billGroupKey(t: { merchant_entity_id: string | null; merchant_name: string | null; name: string }): string | null {
+    if (t.merchant_entity_id) return `ent:${t.merchant_entity_id}`;
+    return normalizeMerchant(t.merchant_name || t.name) || null;
+  }
+
   for (const t of txns ?? []) {
-    const raw = t.merchant_name || t.name;
-    if (!raw) continue;
-    const key = normalizeMerchant(raw);
+    const key = billGroupKey(t);
     if (!key) continue;
+    const raw = t.merchant_name_normalized || t.merchant_name || t.name;
+    const normalized = normalizeMerchant(t.merchant_name || t.name) || raw.toUpperCase();
     const inPrior = priorMonths.some((m) => t.date >= m.start && t.date <= m.end);
     if (!inPrior) continue;
     const mk = t.date.slice(0, 7);
     const day = parseInt(t.date.slice(8, 10), 10);
 
-    if (!agg[key]) agg[key] = { display: raw, months: new Set(), days: [], amounts: [], totalCents: 0, count: 0, icon: "", color: "", category: "Other" };
+    if (!agg[key]) agg[key] = { display: raw, normalizedKey: normalized, months: new Set(), days: [], amounts: [], totalCents: 0, count: 0, icon: "", color: "", category: "Other" };
     const a = agg[key]!;
     a.months.add(mk);
     a.days.push(day);
@@ -398,7 +428,7 @@ export async function computeAllRecurring(
   const seenThisMonthSet = new Set<string>();
   for (const t of txns ?? []) {
     if (t.date < monthStart || t.date > monthEnd) continue;
-    const k = normalizeMerchant(t.merchant_name || t.name);
+    const k = billGroupKey(t);
     if (k) seenThisMonthSet.add(k);
   }
 
@@ -408,8 +438,8 @@ export async function computeAllRecurring(
   // rolling 6-month window — same goes for annual. Override keys are
   // pre-normalized by getRecurringOverridesForUser.
   const overrides = await getRecurringOverridesForUser(userId, env);
-  function thresholdFor(key: string): number {
-    const f = overrides.frequencyByMerchant.get(key);
+  function thresholdFor(normalizedKey: string): number {
+    const f = overrides.frequencyByMerchant.get(normalizedKey);
     if (!f || f === 1) return 3;                  // monthly default
     if (f <= 3)  return 2;                        // quarterly
     return 1;                                     // semi-annual / annual
@@ -418,21 +448,22 @@ export async function computeAllRecurring(
   // Variable-spend gate: skip retailers (Amazon, Walmart, Target, etc) and
   // any merchant whose per-charge amounts span >4x. These are shopping
   // patterns, not subscriptions — counting them inflates the forecast and
-  // pollutes the bill calendar. The user can still mark them as
-  // subscriptions explicitly via /app/subscriptions (force_include).
-  function isVariableSpend(key: string, data: BillAgg): boolean {
-    if (overrides.forceIncludeSet.has(key)) return false; // user opted in
-    return isKnownVariableSpend(key) || hasUnstableAmounts(data.amounts);
+  // pollutes the bill calendar. Variable-spend list is keyed on the
+  // normalized merchant string so we check that even when the group key
+  // is entity-based.
+  function isVariableSpend(data: BillAgg): boolean {
+    if (overrides.forceIncludeSet.has(data.normalizedKey)) return false;
+    return isKnownVariableSpend(data.normalizedKey) || hasUnstableAmounts(data.amounts);
   }
 
   const passedHeuristic = Object.entries(agg)
-    .filter(([key, data]) =>
-      data.months.size >= thresholdFor(key)
-      && !overrides.excludeSet.has(key)
-      && !isVariableSpend(key, data));
+    .filter(([, data]) =>
+      data.months.size >= thresholdFor(data.normalizedKey)
+      && !overrides.excludeSet.has(data.normalizedKey)
+      && !isVariableSpend(data));
 
   const forced = Object.entries(agg)
-    .filter(([key, data]) => overrides.forceIncludeSet.has(key) && data.count > 0)
+    .filter(([, data]) => overrides.forceIncludeSet.has(data.normalizedKey) && data.count > 0)
     .filter(([key]) => !passedHeuristic.some(([k]) => k === key));
 
   return [...passedHeuristic, ...forced]
@@ -444,11 +475,14 @@ export async function computeAllRecurring(
         Object.entries(dayCounts).sort(([, a], [, b]) => b - a)[0]?.[0] ?? "1",
         10,
       );
-      const frequencyDays   = overrides.frequencyDaysByMerchant.get(key) ?? null;
+      // Overrides maps are keyed on normalized merchant strings (the form
+      // /app/subscriptions writes from the UI), so look them up by
+      // data.normalizedKey even when the agg's group key is entity-based.
+      const frequencyDays   = overrides.frequencyDaysByMerchant.get(data.normalizedKey) ?? null;
       // If days is set, months is irrelevant — emit 0 so any callers still
       // doing `cents / frequencyMonths` blow up loudly instead of silently
       // mis-computing. The /app/subscriptions render checks frequencyDays first.
-      const frequencyMonths = frequencyDays ? 0 : (overrides.frequencyByMerchant.get(key) ?? 1);
+      const frequencyMonths = frequencyDays ? 0 : (overrides.frequencyByMerchant.get(data.normalizedKey) ?? 1);
       // Anchor = most recent observed month. Forecast uses this so a
       // quarterly bill last seen in July hits Oct/Jan/Apr next, not
       // every month in between.

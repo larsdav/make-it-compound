@@ -154,6 +154,11 @@
     "PLAID_COST_PER_ACCOUNT":      "0.30",
     "PLAID_COST_REFRESH_PER_CALL": "0.12",
     "PLAID_COST_PER_ITEM":         "0.30",
+    // Gates lib/plaid/enrich.enrichBatch + the daily enrich-drain cron.
+    "PLAID_ENRICH_ENABLED": "true",
+    // Gates lib/plaid/investments.syncInvestmentHoldings (consumer worker
+    // runs the queue handler for HOLDINGS:*UPDATE webhook events).
+    "PLAID_INVESTMENTS_ENABLED": "true",
     "NEXT_PUBLIC_SITE_URL": "https://makeitcompound.com",
   },
   // ── Dev environment ────────────────────────────────────────────────────
@@ -250,7 +255,13 @@
         "PLAID_COST_PER_ITEM":         "0.30",
         "NEXT_PUBLIC_SITE_URL": "https://dev.makeitcompound.com",
         "PLAID_ENV": "sandbox",
-        "ENVIRONMENT": "development"
+        "ENVIRONMENT": "development",
+        // Off in dev — no real merchant data + don't risk billable enrich
+        // calls leaking from a sandbox environment.
+        "PLAID_ENRICH_ENABLED": "false",
+        // Off in dev — sandbox investment data is fake + don't risk
+        // billable calls from a sandbox environment.
+        "PLAID_INVESTMENTS_ENABLED": "false"
       }
     }
   }

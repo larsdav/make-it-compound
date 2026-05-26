@@ -343,11 +343,10 @@ async function processPlaidWebhook(msg: PlaidQueueMessage, env: ConsumerEnv): Pr
   }
 
   // ── webhook path ────────────────────────────────────────────────────────
-  // Only TRANSACTIONS-product webhooks trigger a sync today.
+  // TRANSACTIONS → /transactions/sync; HOLDINGS → /investments/holdings/get.
+  // Other products would land here too once wired (e.g. INVESTMENTS_TRANSACTIONS
+  // would route to a separate sync function — see CLAUDE.md TODO).
   const w = msg as Exclude<PlaidQueueMessage, { kind: "initial_link" }>;
-  if (w.webhookType !== "TRANSACTIONS") return;
-  const interesting = ["SYNC_UPDATES_AVAILABLE", "INITIAL_UPDATE", "HISTORICAL_UPDATE", "DEFAULT_UPDATE"];
-  if (!interesting.includes(w.webhookCode)) return;
 
   const item = await env.DB_CORE
     .prepare("SELECT user_id FROM plaid_items WHERE item_id = ? LIMIT 1")
@@ -357,7 +356,19 @@ async function processPlaidWebhook(msg: PlaidQueueMessage, env: ConsumerEnv): Pr
     await writeAudit(env, null, "plaid_item_not_found", { itemId: w.itemId });
     return;
   }
-  await runSyncForItem(w.itemId, item.user_id, env, w.webhookCode);
+
+  if (w.webhookType === "TRANSACTIONS") {
+    const interesting = ["SYNC_UPDATES_AVAILABLE", "INITIAL_UPDATE", "HISTORICAL_UPDATE", "DEFAULT_UPDATE"];
+    if (!interesting.includes(w.webhookCode)) return;
+    await runSyncForItem(w.itemId, item.user_id, env, w.webhookCode);
+    return;
+  }
+
+  if (w.webhookType === "HOLDINGS") {
+    if (w.webhookCode !== "DEFAULT_UPDATE" && w.webhookCode !== "HISTORICAL_UPDATE") return;
+    await runHoldingsSyncForItem(w.itemId, item.user_id, env, w.webhookCode);
+    return;
+  }
 }
 
 /**
@@ -366,6 +377,39 @@ async function processPlaidWebhook(msg: PlaidQueueMessage, env: ConsumerEnv): Pr
  * fallback) and the consumer worker (via explicit env injection) — single
  * source of truth, no D1 bridge required.
  */
+async function runHoldingsSyncForItem(
+  plaidItemId:  string,
+  userId:       string,
+  env:          ConsumerEnv,
+  triggerLabel: string,
+): Promise<void> {
+  const { syncInvestmentHoldings } = await import("@/lib/plaid/investments");
+  try {
+    const stats = await syncInvestmentHoldings(plaidItemId, env as unknown as Parameters<typeof syncInvestmentHoldings>[1]);
+    await writeAudit(env, userId, "plaid_holdings_sync_completed", {
+      itemId:  plaidItemId,
+      trigger: triggerLabel,
+      added:   stats.added,
+      updated: stats.updated,
+      skipped: stats.skipped,
+    });
+  } catch (err) {
+    const e = err as { message?: string; response?: { status?: number; data?: Record<string, unknown> } };
+    const data = e?.response?.data ?? {};
+    await writeAudit(env, userId, "plaid_holdings_sync_failed", {
+      itemId:       plaidItemId,
+      trigger:      triggerLabel,
+      error:        e?.message ?? String(err),
+      httpStatus:   e?.response?.status ?? null,
+      errorCode:    (data.error_code    as string | undefined) ?? null,
+      errorType:    (data.error_type    as string | undefined) ?? null,
+      errorMessage: (data.error_message as string | undefined) ?? null,
+      requestId:    (data.request_id    as string | undefined) ?? null,
+    });
+    throw err;
+  }
+}
+
 async function runSyncForItem(
   plaidItemId: string,
   userId:      string,

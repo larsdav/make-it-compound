@@ -330,11 +330,15 @@ trace why a revocation happened from the audit log alone.
 | Transactions | $0.30 per connected account/month | ✅ |
 | Recurring Transactions | $0.15 per connected account/month | ❌ (in-app detection covers it for now) |
 | Transactions Refresh | $0.12 per successful call | ✅ (`/api/plaid/refresh-balance`, rate-limited 5/min/IP) |
+| Investments Holdings | $0.18 per connected account/month | ✅ (gated by `PLAID_INVESTMENTS_ENABLED`; `additional_consented_products`) |
+| Investments Transactions | $0.35 per connected account/month | ❌ TODO — see [lib/plaid/investments.ts](lib/plaid/investments.ts). Wires the `INVESTMENTS_TRANSACTIONS:DEFAULT_UPDATE` webhook + `/investments/transactions/get` sync to populate buy/sell/dividend rows into the main transactions table. |
+| Enrich | $2.00 per 1,000 enrich calls | ✅ (gated by `PLAID_ENRICH_ENABLED`; drain capped at 250/day) |
 
 A typical Plaid Link brings 3-5 accounts per Item (checking + savings + CC
 + loans). At $0.30/account, a household with one Item averaging 4 accounts
 costs $1.20/month — about double the legacy $0.50/Item estimate. The
-admin cost dashboard reflects this.
+admin cost dashboard reflects this. Adding Investments Holdings on a
+broker Item with 3 accounts (brokerage + IRA + 401k) adds $0.54/mo.
 
 `PLAID_COST_PER_ACCOUNT` defaults to `0.30`. Legacy `PLAID_COST_PER_ITEM`
 env var is still read as a fallback so existing deploys don't break.

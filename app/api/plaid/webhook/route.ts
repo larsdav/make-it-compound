@@ -198,6 +198,28 @@ export async function POST(req: NextRequest) {
         // so no extra handler needed here.
         break;
 
+      case "HOLDINGS":
+        // Plaid Investments — Plaid pings us when holdings change
+        // (typically daily post-market-close) or after the initial pull
+        // completes. Both webhook codes mean "call /investments/holdings/
+        // get to refresh". The consumer worker routes to
+        // syncInvestmentHoldings. Gated by PLAID_INVESTMENTS_ENABLED in
+        // the sync function itself.
+        if (webhookCode === "DEFAULT_UPDATE" || webhookCode === "HISTORICAL_UPDATE") {
+          const env = await getEnvAsync();
+          await env.PLAID_QUEUE.send({
+            kind:           "webhook",
+            webhookType,
+            webhookCode,
+            itemId:         item_id,
+            webhookEventId: record.eventId,
+            receivedAt:     new Date().toISOString(),
+          }).catch((err) => {
+            console.error("[plaid/webhook] CF Queue send failed (HOLDINGS):", err instanceof Error ? err.message : err);
+          });
+        }
+        break;
+
       case "ITEM":
         if (webhookCode === "ERROR") {
           // Plaid bundles the underlying error in the payload.error object.

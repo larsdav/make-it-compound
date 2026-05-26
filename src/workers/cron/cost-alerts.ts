@@ -26,6 +26,9 @@ import type { D1Database, KVNamespace } from "@cloudflare/workers-types";
 export interface CostAlertEnv {
   DB_CORE:               D1Database;
   DB_AUDIT:              D1Database;
+  /** compound-cache — used by checkEnrichFailures to surface Plaid Enrich
+   *  health. */
+  DB_CACHE:              D1Database;
   KV_CACHE:              KVNamespace;
   RESEND_API_KEY?:       string;
   ADMIN_ALERT_EMAIL?:    string;
@@ -189,6 +192,60 @@ async function checkD1Size(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
   }
 }
 
+/**
+ * Plaid Enrich health check. Fires when too many merchant_intelligence
+ * rows have piled up in 'failed' status — usually means Plaid is down,
+ * we hit a rate limit, or the credentials are misconfigured. Threshold
+ * is intentionally low (5+ failed rows that haven't been retried in 7
+ * days) so a real outage surfaces fast.
+ *
+ * Also stashes the enrich-coverage % into KV for the /admin dashboard:
+ *   metrics:enrichCoverage = { ok, pending, failed, disabled, total, at }
+ */
+const ENRICH_FAILURE_THRESHOLD = 5;
+
+async function checkEnrichFailures(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const row = await env.DB_CACHE
+    .prepare(
+      `SELECT
+         SUM(CASE WHEN enrich_status = 'ok'       THEN 1 ELSE 0 END) AS ok_count,
+         SUM(CASE WHEN enrich_status = 'pending'  THEN 1 ELSE 0 END) AS pending_count,
+         SUM(CASE WHEN enrich_status = 'failed'   THEN 1 ELSE 0 END) AS failed_count,
+         SUM(CASE WHEN enrich_status = 'disabled' THEN 1 ELSE 0 END) AS disabled_count,
+         COUNT(*) AS total
+       FROM merchant_intelligence`,
+    )
+    .first<{ ok_count: number; pending_count: number; failed_count: number; disabled_count: number; total: number }>();
+  if (!row) return;
+
+  // Stash coverage stats for the admin dashboard (cheap KV write, 24h TTL
+  // since the next daily cron will refresh).
+  await env.KV_CACHE
+    .put(
+      "metrics:enrichCoverage",
+      JSON.stringify({
+        ok:       row.ok_count       ?? 0,
+        pending:  row.pending_count  ?? 0,
+        failed:   row.failed_count   ?? 0,
+        disabled: row.disabled_count ?? 0,
+        total:    row.total          ?? 0,
+        at:       new Date().toISOString(),
+      }),
+      { expirationTtl: 24 * 60 * 60 },
+    )
+    .catch(() => undefined);
+
+  if ((row.failed_count ?? 0) >= ENRICH_FAILURE_THRESHOLD) {
+    alerts.push({
+      metric:    "enrich_failures",
+      threshold: ENRICH_FAILURE_THRESHOLD,
+      observed:  row.failed_count,
+      subject:   `${row.failed_count} Enrich failures stacking up`,
+      body:      `<p><strong>${row.failed_count}</strong> rows in merchant_intelligence sit in <code>enrich_status='failed'</code>. Drain cron will not retry them. Check Plaid status + credentials; clear by setting status back to 'pending' once root cause is fixed.</p>`,
+    });
+  }
+}
+
 // ── Delivery ─────────────────────────────────────────────────────────────────
 
 async function hasAlertFired(
@@ -255,6 +312,7 @@ export async function checkCostThresholds(env: CostAlertEnv): Promise<void> {
     checkUsersOverItemThreshold(env, alerts),
     detectOrphanedPlaidItems(env, alerts),
     checkD1Size(env, alerts),
+    checkEnrichFailures(env, alerts),
   ]);
 
   for (const alert of alerts) {

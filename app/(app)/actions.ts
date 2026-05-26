@@ -717,16 +717,18 @@ export async function updateTransactionCategory(id: string, category_id: string 
     entityId             = txn?.merchant_entity_id ?? null;
     counterpartyEntityId = txn?.counterparty_entity_id ?? null;
 
-    // User just confirmed the category — bump confidence to 'high' on
-    // this row too, so the low-confidence UI affordance disappears.
+    // User just confirmed the category — bump confidence to 'high' AND
+    // stamp category_source='user' so the UI knows this was an explicit
+    // choice (no "Check category" badge, no "Make this a rule" pill).
     await ledger
       .prepare(
         `UPDATE transactions SET category_id = ?,
-           ai_confidence = CASE WHEN ? IS NOT NULL THEN 'high' ELSE ai_confidence END,
+           ai_confidence   = CASE WHEN ? IS NOT NULL THEN 'high' ELSE ai_confidence END,
+           category_source = CASE WHEN ? IS NOT NULL THEN 'user' ELSE category_source END,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ? AND user_id = ?`,
       )
-      .bind(category_id, category_id, id, user.id)
+      .bind(category_id, category_id, category_id, id, user.id)
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };
@@ -857,6 +859,7 @@ export async function updateTransactionCategory(id: string, category_id: string 
             .prepare(
               `UPDATE transactions SET category_id = ?,
                  ai_confidence = 'high',
+                 category_source = 'rule',
                  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
                WHERE ${sc.whereClause} AND id != ?
                  AND merchant_entity_id     = ?
@@ -869,6 +872,7 @@ export async function updateTransactionCategory(id: string, category_id: string 
             .prepare(
               `UPDATE transactions SET category_id = ?,
                  ai_confidence = 'high',
+                 category_source = 'rule',
                  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
                WHERE ${sc.whereClause} AND id != ?
                  AND merchant_entity_id = ?`,
@@ -883,6 +887,7 @@ export async function updateTransactionCategory(id: string, category_id: string 
             .prepare(
               `UPDATE transactions SET category_id = ?,
                  ai_confidence = 'high',
+                 category_source = 'rule',
                  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
                WHERE ${sc.whereClause} AND id != ?
                  AND amount_cents = ?
@@ -895,6 +900,7 @@ export async function updateTransactionCategory(id: string, category_id: string 
             .prepare(
               `UPDATE transactions SET category_id = ?,
                  ai_confidence = 'high',
+                 category_source = 'rule',
                  updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
                WHERE ${sc.whereClause} AND id != ?
                  AND (UPPER(merchant_name) LIKE ? OR UPPER(name) LIKE ?)`,
@@ -1521,7 +1527,7 @@ const transactionInputSchema = z.object({
 export async function createTransaction(input: TransactionInput) {
   if (!transactionInputSchema.safeParse(input).success) return { error: "Invalid input" };
   const { user } = await getUser();
-  const { ledger } = await getDbs();
+  const { ledger, env } = await getDbs();
 
   if (!input.account_id || !z.string().uuid().safeParse(input.account_id).success) {
     return { error: "Pick an account before saving the transaction." };
@@ -1533,7 +1539,6 @@ export async function createTransaction(input: TransactionInput) {
   // Auto-tag transfer-shaped manual entries via the shared helper. Same
   // token set the heuristic pairing detector uses so the two paths agree
   // on what "looks like a transfer" means.
-  const env = await getEnvAsync();
   const resolvedCategoryId = await resolveManualCategoryId(
     user.id,
     env,
@@ -1565,6 +1570,14 @@ export async function createTransaction(input: TransactionInput) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  // Queue this merchant for Enrich if we haven't seen the description
+  // before. Cache hit → no-op (INSERT OR IGNORE). Cache miss → placeholder
+  // is enriched on the next daily drain so the manual row gains entity_id,
+  // logo, clean name + propagated back via the drain's transactions UPDATE.
+  void import("@/lib/merchants/intelligence")
+    .then(({ ensurePlaceholder }) => ensurePlaceholder(input.name, env))
+    .catch(() => undefined);
+
   void auditAction({ userId: user.id, action: "transaction.create", resourceType: "transaction", success: true });
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
@@ -1631,19 +1644,12 @@ export async function bulkUpdateTransactionCategory(ids: string[], category_id: 
   if (!z.array(z.string().uuid()).min(1).safeParse(ids).success) return { error: "Invalid ids" };
   if (category_id !== null && !z.string().uuid().safeParse(category_id).success) return { error: "Invalid category" };
   const { user } = await getUser();
-  const { ledger, env } = await getDbs();
+  const { ledger, core, env } = await getDbs();
 
-  // Bulk often spans many distinct merchants, so we don't auto-write a
-  // rule here — that's intentional. But we DO bump ai_confidence='high'
-  // on these rows when assigning a real category (the user confirmed
-  // by selecting), so the low-confidence affordance disappears.
-  //
   // Scope matches the read scope used by /app/transactions (household-
   // expanded). The page lets a household member see partner-owned rows
   // in the bulk-select list; without the household scope here those
-  // updates would silently no-op. RLS is enforced at the household-
-  // membership level — non-members can't reach the rows in the first
-  // place because the page filters reads by household.
+  // updates would silently no-op.
   const placeholders = ids.map(() => "?").join(",");
   const scope = await getHouseholdReadScope(user.id, env);
   const sc = householdScopeSql(scope, "user_id");
@@ -1651,20 +1657,100 @@ export async function bulkUpdateTransactionCategory(ids: string[], category_id: 
     await ledger
       .prepare(
         `UPDATE transactions SET category_id = ?,
-           ai_confidence = CASE WHEN ? IS NOT NULL THEN 'high' ELSE ai_confidence END
+           ai_confidence   = CASE WHEN ? IS NOT NULL THEN 'high' ELSE ai_confidence END,
+           category_source = CASE WHEN ? IS NOT NULL THEN 'user' ELSE category_source END
          WHERE id IN (${placeholders}) AND ${sc.whereClause}`,
       )
-      .bind(category_id, category_id, ...ids, ...sc.binds)
+      .bind(category_id, category_id, category_id, ...ids, ...sc.binds)
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };
   }
-  void auditAction({ userId: user.id, action: "transaction.bulk_update", resourceType: "transaction", success: true, metadata: { count: ids.length } });
+
+  // Auto-write entity-keyed rules for distinct merchants in the bulk
+  // selection when category_id is non-null. The legacy "bulk spans many
+  // merchants, so don't write rules" assumption is wrong now that
+  // entity_id makes each rule precise: writing one rule per (entity,
+  // counterparty) tuple is correct even across a heterogeneous bulk.
+  //
+  // We don't write pattern-keyed rules from bulk — those over-match more
+  // easily and would let a single bulk action quietly retrain merchants
+  // that just happened to be selected. Entity-keyed rules are precise
+  // enough to opt in.
+  let rulesWritten = 0;
+  if (category_id) {
+    try {
+      const { householdId } = await getHouseholdKey(user.id, env);
+      const { results: distinctEntities } = await ledger
+        .prepare(
+          `SELECT DISTINCT merchant_entity_id, counterparty_entity_id
+           FROM transactions
+           WHERE id IN (${placeholders}) AND ${sc.whereClause}
+             AND merchant_entity_id IS NOT NULL`,
+        )
+        .bind(...ids, ...sc.binds)
+        .all<{ merchant_entity_id: string; counterparty_entity_id: string | null }>();
+
+      for (const e of distinctEntities ?? []) {
+        const cpForUnique = e.counterparty_entity_id ?? "";
+        const existing = householdId
+          ? await core
+              .prepare(`SELECT id FROM category_rules
+                        WHERE household_id = ? AND entity_id = ?
+                          AND COALESCE(counterparty_entity_id, '') = ?
+                        LIMIT 1`)
+              .bind(householdId, e.merchant_entity_id, cpForUnique)
+              .first<{ id: string }>()
+          : await core
+              .prepare(`SELECT id FROM category_rules
+                        WHERE user_id = ? AND (household_id IS NULL)
+                          AND entity_id = ?
+                          AND COALESCE(counterparty_entity_id, '') = ?
+                        LIMIT 1`)
+              .bind(user.id, e.merchant_entity_id, cpForUnique)
+              .first<{ id: string }>();
+
+        if (existing) {
+          await core
+            .prepare(`UPDATE category_rules SET category_id = ? WHERE id = ?`)
+            .bind(category_id, existing.id)
+            .run();
+        } else {
+          await core
+            .prepare(
+              `INSERT INTO category_rules
+                 (id, user_id, household_id, pattern, pattern_normalized,
+                  match_type, category_id, entity_id, counterparty_entity_id)
+               VALUES (?, ?, ?, ?, ?, 'contains', ?, ?, ?)`,
+            )
+            .bind(
+              crypto.randomUUID(), user.id, householdId,
+              // Pattern stays present (NOT NULL constraint) but is just a
+              // display placeholder — the entity_id is the lookup key.
+              e.merchant_entity_id, e.merchant_entity_id,
+              category_id, e.merchant_entity_id, e.counterparty_entity_id,
+            )
+            .run();
+        }
+        rulesWritten++;
+      }
+    } catch {
+      // Rule writes are best-effort; the row updates above already landed.
+    }
+  }
+
+  void auditAction({
+    userId: user.id,
+    action: "transaction.bulk_update",
+    resourceType: "transaction",
+    success: true,
+    metadata: { count: ids.length, rules_written: rulesWritten },
+  });
   await invalidateRecurringCaches(user.id, env);
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
-  return {};
+  return { rules_written: rulesWritten };
 }
 
 export async function bulkDeleteTransactions(ids: string[]) {
@@ -2036,7 +2122,7 @@ export async function applyCategorizationRules() {
       const ph = ids.map(() => "?").join(",");
       await ledger
         .prepare(
-          `UPDATE transactions SET category_id = ?, ai_confidence = 'high'
+          `UPDATE transactions SET category_id = ?, ai_confidence = 'high', category_source = 'rule'
            WHERE id IN (${ph}) AND ${sc.whereClause}`,
         )
         .bind(category_id, ...ids, ...sc.binds)
@@ -2234,6 +2320,16 @@ export async function importTransactions(rows: CsvRow[]) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+
+  // Queue every distinct merchant for Enrich. Same fire-and-forget
+  // pattern as Plaid sync — CSV-imported merchants get a Plaid Enrich
+  // pass on the next daily drain so they pick up entity_id + logo + PFC.
+  const uniqueNames = Array.from(new Set((rows as CsvRow[]).map((r) => r.name)));
+  void import("@/lib/merchants/intelligence")
+    .then(({ ensurePlaceholder }) =>
+      Promise.all(uniqueNames.map((n) => ensurePlaceholder(n, env))),
+    )
+    .catch(() => undefined);
 
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");

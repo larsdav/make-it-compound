@@ -172,40 +172,46 @@ export default async function AnalyticsPage({
       .bind(...sc5.binds, ...sc5b.binds)
       .all<{ type: string; current_balance_cents: number }>(),
     getCategoriesForScope(scope.userIds, env),
-    // Top-merchant aggregation — grouped server-side by the raw merchant
-    // descriptor so any year-range query stays a few hundred rows even for
-    // heavy users. JS pass below collapses jitter via normalizeMerchant.
-    // MAX(merchant_logo_url) picks an arbitrary non-null logo per group;
-    // good enough since logos for the same merchant are identical when
-    // present.
+    // Top-merchant aggregation. Group key prefers the Enrich `entity_id`
+    // (stable across description jitter) and falls back to the raw
+    // descriptor for merchants Enrich hasn't yet classified. Pairs
+    // "AMZN MKTP US*1A2B3" and "AMZN MKTP US*9X8Y7" into a single bar
+    // automatically without needing the JS-side normalize pass below.
+    // The display string is the cleaned name when we have it, else the
+    // raw — same precedence as the transactions page.
     env.DB_LEDGER
       .prepare(
-        `SELECT COALESCE(NULLIF(merchant_name, ''), name) AS display,
+        `SELECT COALESCE(merchant_entity_id, COALESCE(NULLIF(merchant_name, ''), name)) AS group_key,
+                COALESCE(MAX(merchant_name_normalized),
+                         COALESCE(NULLIF(merchant_name, ''), name))                     AS display,
                 SUM(amount_cents) AS cents,
                 COUNT(*)          AS count,
                 MAX(merchant_logo_url) AS logo_url
          FROM transactions
          WHERE ${sc6.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0${xSc.sql}
-         GROUP BY display
+         GROUP BY group_key
          ORDER BY cents DESC
          LIMIT 500`,
       )
       .bind(...sc6.binds, merchantStart, merchantEnd, ...xSc.binds)
-      .all<{ display: string; cents: number; count: number; logo_url: string | null }>(),
+      .all<{ group_key: string; display: string; cents: number; count: number; logo_url: string | null }>(),
     // Same aggregation for the prior period — feeds the MoM/PoP delta
-    // chip on each top-merchant row.
+    // chip on each top-merchant row. Same group_key shape so deltas
+    // align correctly across periods.
     env.DB_LEDGER
       .prepare(
-        `SELECT COALESCE(NULLIF(merchant_name, ''), name) AS display,
+        `SELECT COALESCE(merchant_entity_id, COALESCE(NULLIF(merchant_name, ''), name)) AS group_key,
+                COALESCE(MAX(merchant_name_normalized),
+                         COALESCE(NULLIF(merchant_name, ''), name))                     AS display,
                 SUM(amount_cents) AS cents
          FROM transactions
          WHERE ${sc7.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0${xSc.sql}
-         GROUP BY display
+         GROUP BY group_key
          ORDER BY cents DESC
          LIMIT 500`,
       )
       .bind(...sc7.binds, merchantPrevStart, merchantPrevEnd, ...xSc.binds)
-      .all<{ display: string; cents: number }>(),
+      .all<{ group_key: string; display: string; cents: number }>(),
   ]);
 
   const cashFlowRows = cashFlowAgg.results ?? [];
@@ -337,10 +343,20 @@ export default async function AnalyticsPage({
     prevCents:  number;
     recurring:  boolean;
   };
-  function collapseByNormalizedKey(rows: Array<{ display: string; cents: number; count?: number; logo_url?: string | null }>): Map<string, MerchantAgg> {
+  // Group_key is the canonical id (entity_id when known, else raw
+  // descriptor). SQL already collapsed jitter where Enrich has run —
+  // this JS pass handles the rump pre-Enrich rows by collapsing on
+  // normalized name.
+  function collapseRows(
+    rows: Array<{ group_key: string; display: string; cents: number; count?: number; logo_url?: string | null }>,
+  ): Map<string, MerchantAgg> {
     const out = new Map<string, MerchantAgg>();
     for (const r of rows) {
-      const key = normalizeMerchant(r.display);
+      // Entity-keyed rows use group_key as-is (already canonical). String-
+      // keyed rows go through normalize so jitter still collapses.
+      const key = r.group_key.startsWith("ent_") || r.group_key.length === 37
+        ? r.group_key
+        : normalizeMerchant(r.display);
       if (!key) continue;
       const existing = out.get(key);
       if (existing) {
@@ -361,8 +377,8 @@ export default async function AnalyticsPage({
     }
     return out;
   }
-  const merchantBucket = collapseByNormalizedKey(merchantRowsRes.results ?? []);
-  const prevBucket     = collapseByNormalizedKey(merchantPrevRes.results ?? []);
+  const merchantBucket = collapseRows(merchantRowsRes.results ?? []);
+  const prevBucket     = collapseRows(merchantPrevRes.results ?? []);
   for (const [k, agg] of merchantBucket) {
     const prev = prevBucket.get(k);
     if (prev) agg.prevCents = prev.cents;
