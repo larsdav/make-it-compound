@@ -14,11 +14,18 @@ import type {
 } from "@cloudflare/workers-types";
 
 export interface CompoundEnv {
-  // D1 (Phase 1)
+  // D1
   DB_CORE: D1Database;
   DB_LEDGER: D1Database;
   DB_AUDIT: D1Database;
   DB_SESSIONS: D1Database;
+  /** Global shared cache — merchant_intelligence (Plaid Enrich results
+   *  keyed by raw-description hash, shared across all users). See
+   *  src/db/schema/cache.sql + docs/db-split-plan.md. */
+  DB_CACHE: D1Database;
+  /** Per-user in-app notifications. Staged migration target from
+   *  compound-core.notifications — see docs/db-split-plan.md. */
+  DB_NOTIFS: D1Database;
 
   // KV
   KV_CACHE: KVNamespace;
@@ -68,6 +75,10 @@ export interface CompoundEnv {
   PLAID_CLIENT_ID: string;
   PLAID_SECRET: string;
   PLAID_WEBHOOK_SECRET: string;
+  /** Set to "true" once Plaid Enrich is licensed + the implementation
+   *  is wired live. Gates the cache-miss → enrich-call path so dev/staging
+   *  without enrich access still get the cache-read path for free. */
+  PLAID_ENRICH_ENABLED?: string;
   STRIPE_SECRET_KEY: string;
   STRIPE_WEBHOOK_SECRET: string;
   STRIPE_MONTHLY_PRICE_ID: string;

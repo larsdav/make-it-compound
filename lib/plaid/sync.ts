@@ -24,6 +24,7 @@ import { categorizePlaidTransactions } from "@/lib/ai/categorize";
 import { getHouseholdKey } from "@/lib/household";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { isKnownVariableSpend } from "@/lib/merchants/variable-spend";
+import { lookupMany, ensurePlaceholder } from "@/lib/merchants/intelligence";
 import { resolveMerchantLogoUrl } from "@/lib/merchants/logo";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import { detectSystemCategory, buildAccountTypeLookup } from "@/lib/categories/detect";
@@ -399,13 +400,36 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   const rowIds = dedupedUsable.map(() => crypto.randomUUID());
 
   if (dedupedUsable.length === 0) return 0;
+
+  // ── merchant_intelligence cache lookup ─────────────────────────────
+  // Batch fetch any cached enrich data for the raw descriptions we're
+  // about to insert. Each hit supplies a cleaner logo + (later) clean
+  // merchant name + counterparty data without any Plaid Enrich call.
+  // Misses ensurePlaceholder() — inserts a queue row that the
+  // enrich-drain cron will pick up next pass.
+  const merchantDescs = dedupedUsable.map((t) => t.merchant_name ?? t.name);
+  const intelligence = await lookupMany(merchantDescs, env).catch(() => new Map());
+  // Queue placeholders for the misses (fire-and-forget; cron drains them).
+  void Promise.all(
+    merchantDescs
+      .filter((d) => !intelligence.has(d))
+      .map((d) => ensurePlaceholder(d, env)),
+  ).catch(() => undefined);
+
   await env.DB_LEDGER.batch(
     dedupedUsable.map((t, i) => {
       const cat = categorized.get(t.transaction_id);
       const systemCategoryId = systemHits.get(t.transaction_id) ?? null;
       const categoryId = systemCategoryId
         ?? (cat?.category ? (categoryIdByName.get(cat.category) ?? null) : null);
-      const logoUrl = resolveMerchantLogoUrl(t.logo_url, t.merchant_name ?? t.name);
+      // Logo precedence:
+      //   1. merchant_intelligence.logo_url (Plaid Enrich CDN — best quality)
+      //   2. Plaid's transaction-level logo_url
+      //   3. Clearbit overrides for known merchants (lib/merchants/logo.ts)
+      const desc      = t.merchant_name ?? t.name;
+      const cached    = intelligence.get(desc);
+      const logoUrl   = cached?.logoUrl
+        ?? resolveMerchantLogoUrl(t.logo_url, desc);
       return env.DB_LEDGER
         .prepare(
           `INSERT INTO transactions

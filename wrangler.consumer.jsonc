@@ -38,6 +38,16 @@
       "binding": "DB_SESSIONS",
       "database_name": "compound-sessions",
       "database_id": "0d0d491a-32d6-4357-841d-ef1d39067c6b"
+    },
+    {
+      "binding": "DB_CACHE",
+      "database_name": "compound-cache",
+      "database_id": "c03bd0a5-60a3-4fcd-84fc-9a610bb410a9"
+    },
+    {
+      "binding": "DB_NOTIFS",
+      "database_name": "compound-notifs",
+      "database_id": "3a0852ec-3435-4d77-86f2-007e82f7fb7d"
     }
   ],
   "kv_namespaces": [
@@ -165,7 +175,9 @@
         { "binding": "DB_CORE",     "database_name": "compound-core-dev",     "database_id": "a4581e9e-0149-40ff-bab2-794771305d8a" },
         { "binding": "DB_LEDGER",   "database_name": "compound-ledger-dev",   "database_id": "89dbeb91-1c0b-4d42-b53e-50e7552ed692" },
         { "binding": "DB_AUDIT",    "database_name": "compound-audit-dev",    "database_id": "e70fa777-cf28-4c4f-bc5f-90cc3b0aef52" },
-        { "binding": "DB_SESSIONS", "database_name": "compound-sessions-dev", "database_id": "e146474d-b28d-477a-957a-dbcf1ad85d73" }
+        { "binding": "DB_SESSIONS", "database_name": "compound-sessions-dev", "database_id": "e146474d-b28d-477a-957a-dbcf1ad85d73" },
+        { "binding": "DB_CACHE",    "database_name": "compound-cache-dev",    "database_id": "f97bdcd3-cc0e-4fa4-b189-dfec58853155" },
+        { "binding": "DB_NOTIFS",   "database_name": "compound-notifs-dev",   "database_id": "55062663-80ea-4a12-ab6c-643e3062c3a8" }
       ],
       "kv_namespaces": [
         { "binding": "KV_CACHE", "id": "040c65e78fb24701be58b52d2d39008f" }
