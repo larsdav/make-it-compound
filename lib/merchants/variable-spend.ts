@@ -62,22 +62,40 @@ export function isKnownVariableSpend(normalizedMerchant: string): boolean {
 
 /**
  * Amount-variance gate as a backstop for merchants not on the explicit list.
- * A true subscription bills the same dollar amount each cycle (with maybe
- * a once-a-year price bump). When the max charge is 4× the min, we're
- * looking at variable shopping spend, not a recurring bill.
  *
- * Threshold 4× chosen empirically — high enough that a Netflix bump from
- * $9.99 → $15.99 (1.6×) doesn't get culled, low enough that an Amazon
- * "$50, $200, $35, $450" pattern does.
+ * Replaces the original max/min > 4 spread heuristic, which silently
+ * dropped legit subscriptions whose annual fee was much larger than the
+ * monthly (e.g. $9.99/mo Spotify with a $99 once-a-year promo charge =
+ * 10× spread). The modal-cluster check treats a merchant as recurring as
+ * long as a dominant "typical charge" exists, even when occasional
+ * outliers throw off the spread.
  *
- * Returns true when the spread is wide enough to skip the merchant.
- * Trivial spreads (1-2 charges, or all charges < $5) are not flagged.
+ * Method: bucket charges into clusters where every member is within ±20%
+ * of a representative amount. If the largest cluster covers ≥60% of the
+ * data points, the merchant has a clear typical charge — recurring.
+ * Anything more diffuse than that is variable spend.
+ *
+ * Returns true when the merchant looks variable (caller skips it).
+ * Trivial samples (1-2 charges, or all charges < $5) are NOT flagged.
  */
 export function hasUnstableAmounts(amounts: number[]): boolean {
   if (amounts.length < 2) return false;
   const positive = amounts.filter((a) => a > 500); // ignore sub-$5 noise
   if (positive.length < 2) return false;
-  const max = Math.max(...positive);
-  const min = Math.min(...positive);
-  return max / min > 4;
+
+  // Greedy cluster pass: for each candidate (each unique amount), count
+  // how many points fall within ±20%. Track the largest cluster.
+  const tol = 0.2;
+  let bestCount = 0;
+  for (const center of positive) {
+    const lo = center * (1 - tol);
+    const hi = center * (1 + tol);
+    let count = 0;
+    for (const a of positive) {
+      if (a >= lo && a <= hi) count += 1;
+    }
+    if (count > bestCount) bestCount = count;
+  }
+  const dominance = bestCount / positive.length;
+  return dominance < 0.6;
 }

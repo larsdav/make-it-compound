@@ -58,4 +58,20 @@ describe("hasUnstableAmounts", () => {
     expect(hasUnstableAmounts([])).toBe(false);
     expect(hasUnstableAmounts([10000])).toBe(false);
   });
+
+  it("keeps a recurring sub even when an annual outlier blows up the spread", () => {
+    // $9.99 monthly × 3 + a one-off $99 annual promo. Old max/min=10 gate
+    // would drop it; modal cluster still finds the $9.99 dominant group.
+    expect(hasUnstableAmounts([999, 999, 999, 9999])).toBe(false);
+  });
+
+  it("keeps a yearly insurance bill with three-year price creep", () => {
+    // $1200 → $1300 → $1400 — all within 20% of the median.
+    expect(hasUnstableAmounts([120000, 130000, 140000])).toBe(false);
+  });
+
+  it("flags two-bucket retailers (Costco pattern)", () => {
+    // Equal split between $50 and $200 — no dominant cluster.
+    expect(hasUnstableAmounts([5000, 5000, 20000, 20000])).toBe(true);
+  });
 });

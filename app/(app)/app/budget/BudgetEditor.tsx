@@ -70,7 +70,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
   const [addAmount, setAddAmount] = useState("");
   // Cover-from-category modal state — open when the user taps "Cover" on
   // an overspent row. Holds the destination row + suggested shortage.
-  const [coverTarget, setCoverTarget] = useState<{ row: BudgetRow; shortCents: number } | null>(null);
+  const [coverTarget, setCoverTarget] = useState<{ row: BudgetRow; shortCents: number; spentCents: number } | null>(null);
 
   const budgetedCatIds = new Set(budgets.map(b => b.category_id));
   const incomeBudgetedCatIds = new Set(incomeBudgets.map(b => b.category_id));
@@ -532,7 +532,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                             {over && (
                               <button
                                 type="button"
-                                onClick={() => setCoverTarget({ row: b, shortCents: Math.abs(left) })}
+                                onClick={() => setCoverTarget({ row: b, shortCents: Math.abs(left), spentCents: spent })}
                                 className="text-xs font-semibold text-brand-green hover:text-emerald-800 underline-offset-2 hover:underline transition-colors"
                               >
                                 Cover →
@@ -570,6 +570,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
               && !b.categories?.is_income,
           )}
           defaultShortCents={coverTarget.shortCents}
+          toSpentCents={coverTarget.spentCents}
           month={monthStart}
         />
       )}

@@ -6,6 +6,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { loadSplitsInRange } from "@/lib/transactions/splits";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { computeAllRecurring } from "@/lib/recurring";
 import SpendingCharts from "./SpendingChartsLazy";
@@ -225,6 +226,16 @@ export default async function AnalyticsPage({
   const catSpendRows = (catSpendRes.results ?? []).map(attachCat);
   const trendRows = (trendRes.results ?? []).map(attachCat);
 
+  // Splits: the parent transaction has category_id=NULL (filtered out
+  // below) so without this round-trip the split's dollars vanish from
+  // top-categories + the 6-month trend chart. loadSplitsInRange joins
+  // the cross-DB transactions↔transaction_splits relationship for us.
+  const [catSplitRows, trendSplitRows] = await Promise.all([
+    loadSplitsInRange(env, scope.userIds, currentMonthStart, currentMonthEnd),
+    loadSplitsInRange(env, scope.userIds, sixMonthsAgo, months[0]!.end),
+  ]);
+  const transferIdSet = new Set(transferIds);
+
   // ── Cash flow by month ────────────────────────────────────────
   // Falls back to client-side if RPC not yet deployed
   const cashFlow = months.map((m) => {
@@ -245,6 +256,15 @@ export default async function AnalyticsPage({
     if (!spendByCat[t.category_id]) spendByCat[t.category_id] = { name: cat.name, icon: cat.icon, color: cat.color, total: 0 };
     spendByCat[t.category_id]!.total += t.amount_cents;
   }
+  // Fold split shares into the same buckets.
+  for (const s of catSplitRows) {
+    if (!s.category_id) continue;
+    if (transferIdSet.has(s.category_id)) continue;
+    const cat = catById.get(s.category_id);
+    if (!cat || cat.is_income) continue;
+    if (!spendByCat[s.category_id]) spendByCat[s.category_id] = { name: cat.name, icon: cat.icon, color: cat.color, total: 0 };
+    spendByCat[s.category_id]!.total += s.amount_cents;
+  }
   const topCategories = Object.values(spendByCat).sort((a, b) => b.total - a.total).slice(0, 10);
 
   // ── Month-over-month trend for top 5 categories ───────────────
@@ -253,13 +273,22 @@ export default async function AnalyticsPage({
   const trendData = months.map(m => {
     const row: Record<string, number | string> = { month: m.label };
     const monthTxns = trendTxns.filter(t => t.date >= m.start && t.date <= m.end);
+    const monthSplits = trendSplitRows.filter(s => s.date >= m.start && s.date <= m.end);
     for (const cat of top5Cats) {
-      row[cat.name] = monthTxns
+      const txnSum = monthTxns
         .filter(t => {
           const tc = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string } | null | undefined;
           return tc?.name === cat.name;
         })
         .reduce((s, t) => s + t.amount_cents, 0);
+      const splitSum = monthSplits
+        .filter(s => {
+          if (!s.category_id || transferIdSet.has(s.category_id)) return false;
+          const c = catById.get(s.category_id);
+          return c?.name === cat.name && !c?.is_income;
+        })
+        .reduce((s, r) => s + r.amount_cents, 0);
+      row[cat.name] = txnSum + splitSum;
     }
     return row;
   });
@@ -271,6 +300,14 @@ export default async function AnalyticsPage({
     if (!cat || cat.is_income || !t.category_id) continue;
     if (!avgByCat[t.category_id]) avgByCat[t.category_id] = { name: cat.name, icon: cat.icon, color: cat.color, avg: 0 };
     avgByCat[t.category_id]!.avg += t.amount_cents;
+  }
+  for (const s of trendSplitRows) {
+    if (!s.category_id) continue;
+    if (transferIdSet.has(s.category_id)) continue;
+    const cat = catById.get(s.category_id);
+    if (!cat || cat.is_income) continue;
+    if (!avgByCat[s.category_id]) avgByCat[s.category_id] = { name: cat.name, icon: cat.icon, color: cat.color, avg: 0 };
+    avgByCat[s.category_id]!.avg += s.amount_cents;
   }
   const avgCategories = Object.values(avgByCat)
     .map(c => ({ ...c, avg: Math.round(c.avg / 6) }))

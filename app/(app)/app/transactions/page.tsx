@@ -11,6 +11,8 @@ import TransactionList from "./TransactionList";
 import ActionsMenu from "./ActionsMenu";
 import SuggestionBanner from "./SuggestionBanner";
 import SuggestedTransfersCard from "./SuggestedTransfersCard";
+import ProactiveHint from "@/components/app/ProactiveHint";
+import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
 
 export const metadata: Metadata = {
   title: "Transactions",
@@ -141,7 +143,7 @@ export default async function TransactionsPage({
       }
     }
   }
-  const [accountsLite, cachedCategories, txnsRes, recurringRes] = await Promise.all([
+  const [accountsLite, cachedCategories, txnsRes, recurringRes, dismissedHints] = await Promise.all([
     getAccountsLiteForScope(scope.userIds, env),
     getCategoriesForScope(scope.userIds, env),
     env.DB_LEDGER
@@ -165,6 +167,7 @@ export default async function TransactionsPage({
       )
       .bind(...recurringScope.binds, threeMonthsAgo)
       .all<{ name: string; merchant_name: string | null; amount_cents: number; date: string }>(),
+    getDismissedHints(userId, env).catch(() => new Set<string>()),
   ]);
 
   const allCategories = cachedCategories;
@@ -342,6 +345,22 @@ export default async function TransactionsPage({
         activeFrom={from ?? ""}
         activeTo={to ?? ""}
       />
+
+      {/* First-time "what is this badge?" hint. Fires when the user first
+          sees the ✨ Check category badge on this page. Dismissed
+          permanently once they get it. */}
+      {txns.some((t) => t.ai_confidence === "low") && !dismissedHints.has(HINT_KEYS.lowAiConfidence) && (
+        <ProactiveHint
+          hintKey={HINT_KEYS.lowAiConfidence}
+          tone="info"
+          title="The ✨ Check category badge means we want a second opinion"
+          learnMoreHref="/help/categorization-rules"
+        >
+          A few of your transactions are flagged for review. The auto-categorizer
+          wasn&apos;t sure, so we&apos;re asking you. Tap the category and pick the right one
+          — Compound will remember the merchant and skip the guess next time.
+        </ProactiveHint>
+      )}
 
       {topSuggestion && (
         <SuggestionBanner

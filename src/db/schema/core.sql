@@ -58,6 +58,18 @@ CREATE INDEX IF NOT EXISTS idx_profiles_deletion     ON profiles(deletion_schedu
 CREATE INDEX IF NOT EXISTS idx_profiles_household    ON profiles(household_id)
   WHERE household_id IS NOT NULL;
 
+-- ── user_hint_dismissals ────────────────────────────────────────────────────
+-- One-time "Got it" dismissals for the <ProactiveHint> component
+-- (migration 0026). Each hint has a stable string key; once dismissed,
+-- never shown to that user again. Composite PK is the only index needed
+-- because all reads are "every dismissed key for user_id = ?".
+CREATE TABLE IF NOT EXISTS user_hint_dismissals (
+  user_id      TEXT NOT NULL,
+  hint_key     TEXT NOT NULL,
+  dismissed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY (user_id, hint_key)
+);
+
 -- ── invites ─────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS invites (
   id             TEXT PRIMARY KEY,

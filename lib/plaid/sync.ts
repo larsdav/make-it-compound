@@ -38,6 +38,12 @@ interface PlaidTx {
   amount: number;
   iso_currency_code: string | null;
   date: string;
+  /** Plaid's "authorized" date — when the user actually made the
+   *  transaction, in the merchant's local TZ. We prefer this over
+   *  `date` (the bank's posting date) for budget-month grouping so a
+   *  Dec 31 11pm purchase doesn't land in January. May be null on rows
+   *  that posted without a separate authorization step. */
+  authorized_date?: string | null;
   name: string;
   merchant_name?: string | null;
   pending: boolean;
@@ -163,7 +169,16 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   const accountMap     = new Map((accountsRes.results ?? []).map((a) => [a.plaid_account_id, a.id]));
   const accountTypeMap = buildAccountTypeLookup(accountsRes.results ?? []);
 
-  const usable = txs.filter((t) => accountMap.has(t.account_id));
+  // Prefer Plaid's `authorized_date` (the day the user actually swiped
+  // the card, in the merchant's local TZ) over `date` (the bank's posted
+  // date, which can lag 1-3 days and lands in the wrong budget month for
+  // late-night purchases). Falls back to `date` when authorized_date is
+  // absent. Overriding it here means every downstream consumer — dedup
+  // key, INSERT binding, embedding, R2 archive month bucket — uses the
+  // same value, no drift between paths.
+  const usable = txs
+    .filter((t) => accountMap.has(t.account_id))
+    .map((t) => ({ ...t, date: t.authorized_date || t.date }));
   if (usable.length === 0) return 0;
 
   // ── User's categories: needed for both AI prompt + name→id mapping ─────────
@@ -361,39 +376,151 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   const maxDate = datesInBatch.reduce((a, b) => (a > b ? a : b));
   const existingRes = await env.DB_LEDGER
     .prepare(
-      `SELECT plaid_transaction_id, date, amount_cents,
+      `SELECT id, plaid_transaction_id, date, amount_cents, pending,
               LOWER(IFNULL(merchant_name, name)) AS merchant_lower
        FROM transactions
        WHERE user_id = ? AND date >= ? AND date <= ?`,
     )
     .bind(userId, minDate, maxDate)
-    .all<{ plaid_transaction_id: string | null; date: string; amount_cents: number; merchant_lower: string }>();
+    .all<{ id: string; plaid_transaction_id: string | null; date: string; amount_cents: number; pending: number; merchant_lower: string }>();
 
   const existingKeys = new Set<string>();
   for (const r of existingRes.results ?? []) {
     if (!r.plaid_transaction_id) continue;
     existingKeys.add(`${r.date}|${r.amount_cents}|${r.merchant_lower}|${r.plaid_transaction_id}`);
   }
-  // Build "is a duplicate of any existing" lookup (ignoring transaction_id).
-  const existingNonIdKeys = new Set<string>();
+  // Tuple → existing row, for pending→posted promotion (see below).
+  type ExistingRow = { id: string; plaid_transaction_id: string | null; pending: number };
+  const existingByTuple = new Map<string, ExistingRow>();
   for (const r of existingRes.results ?? []) {
-    existingNonIdKeys.add(`${r.date}|${r.amount_cents}|${r.merchant_lower}`);
+    existingByTuple.set(`${r.date}|${r.amount_cents}|${r.merchant_lower}`, {
+      id: r.id, plaid_transaction_id: r.plaid_transaction_id, pending: r.pending,
+    });
   }
+
+  // ── Household joint-account dedup ──────────────────────────────────────────
+  // When two household members each link the same joint checking account
+  // via their own Plaid Items, the same $1500 rent payment ends up
+  // inserted twice — once per member — and the household budget reads
+  // $3000. Detect this by finding sibling accounts in the household with
+  // matching (institution_id, mask), then check for matching
+  // (date, amount, merchant) tuples on those sibling rows. Skipped
+  // entirely for solo users (no household siblings) so the perf cost is
+  // zero in the common case.
+  let householdSiblingKeys = new Set<string>();
+  try {
+    const profile = await env.DB_CORE
+      .prepare("SELECT household_id FROM profiles WHERE id = ? LIMIT 1")
+      .bind(userId)
+      .first<{ household_id: string | null }>();
+    if (profile?.household_id) {
+      const { results: otherMembers } = await env.DB_CORE
+        .prepare(
+          "SELECT id FROM profiles WHERE household_id = ? AND id != ?",
+        )
+        .bind(profile.household_id, userId)
+        .all<{ id: string }>();
+      const otherIds = (otherMembers ?? []).map((m) => m.id);
+      if (otherIds.length > 0) {
+        // My account fingerprints (institution_id|mask).
+        const myAccts = await env.DB_CORE
+          .prepare(
+            `SELECT institution_id, mask FROM accounts
+             WHERE user_id = ? AND mask IS NOT NULL AND institution_id IS NOT NULL`,
+          )
+          .bind(userId)
+          .all<{ institution_id: string; mask: string }>();
+        const myFingerprints = new Set(
+          (myAccts.results ?? []).map((a) => `${a.institution_id}|${a.mask}`),
+        );
+        if (myFingerprints.size > 0) {
+          // Sibling D1 account ids — accounts on other household members
+          // whose (institution, mask) match one of mine.
+          const otherPh = otherIds.map(() => "?").join(",");
+          const { results: sibAccts } = await env.DB_CORE
+            .prepare(
+              `SELECT id, institution_id, mask FROM accounts
+               WHERE user_id IN (${otherPh}) AND mask IS NOT NULL AND institution_id IS NOT NULL`,
+            )
+            .bind(...otherIds)
+            .all<{ id: string; institution_id: string; mask: string }>();
+          const sibAcctIds = (sibAccts ?? [])
+            .filter((a) => myFingerprints.has(`${a.institution_id}|${a.mask}`))
+            .map((a) => a.id);
+          if (sibAcctIds.length > 0) {
+            // Pull sibling transactions in this batch's date window.
+            const sibPh = sibAcctIds.map(() => "?").join(",");
+            const { results: sibTxns } = await env.DB_LEDGER
+              .prepare(
+                `SELECT date, amount_cents,
+                        LOWER(IFNULL(merchant_name, name)) AS merchant_lower
+                 FROM transactions
+                 WHERE account_id IN (${sibPh}) AND date >= ? AND date <= ?`,
+              )
+              .bind(...sibAcctIds, minDate, maxDate)
+              .all<{ date: string; amount_cents: number; merchant_lower: string }>();
+            for (const r of sibTxns ?? []) {
+              householdSiblingKeys.add(`${r.date}|${r.amount_cents}|${r.merchant_lower}`);
+            }
+          }
+        }
+      }
+    }
+  } catch (err) {
+    // Best-effort: if household lookup fails, fall back to single-user
+    // dedup. Surfacing this would block sync for an unrelated reason.
+    console.warn("[plaid/sync] household dedup lookup failed:", err);
+  }
+
+  // Pending → posted promotion. Plaid's legacy /transactions/get (used on
+  // first sync of the 90-day window) issues a NEW transaction_id when a
+  // pending row clears. Without this we'd skip the new row entirely as a
+  // re-link dup, leaving the existing row stuck displaying "Pending"
+  // forever. When we detect that case (same date+amount+merchant tuple
+  // already exists AND its row is pending), promote the existing row:
+  // flip pending → 0 and adopt the new plaid_transaction_id so future
+  // /sync `modified` arrays can target it.
+  const pendingPromotions: Array<{ existingId: string; newPlaidId: string }> = [];
 
   const dedupedUsable = usable.filter((t) => {
     const merchantLower = (t.merchant_name ?? t.name).toLowerCase();
     const amountCents = Math.round(t.amount * 100);
     const key      = `${t.date}|${amountCents}|${merchantLower}`;
     const exactKey = `${key}|${t.transaction_id}`;
-    // Allow if this exact transaction_id already exists (upsert path) OR
-    // no matching tuple exists at all. Skip only when a tuple exists from
-    // a DIFFERENT plaid_transaction_id (re-link case).
     if (existingKeys.has(exactKey))     return true;
-    if (!existingNonIdKeys.has(key))    return true;
+    // Joint-account dedup: a household sibling has the same tuple on a
+    // (institution, mask)-matched account → it's the same real-world
+    // transaction. Skip without queuing a pending promotion (the row is
+    // owned by the other member, not ours to update).
+    if (householdSiblingKeys.has(key))  return false;
+    const existing = existingByTuple.get(key);
+    if (!existing)                       return true;
+    // Same tuple, different plaid_transaction_id. If the existing row is
+    // pending, this is a pending→posted promotion — queue the UPDATE,
+    // skip the insert. Otherwise it's a true re-link dup — skip.
+    if (existing.pending === 1) {
+      pendingPromotions.push({ existingId: existing.id, newPlaidId: t.transaction_id });
+    }
     return false;
   });
   if (dedupedUsable.length < usable.length) {
-    console.log(`[plaid/sync] re-link dedup: skipped ${usable.length - dedupedUsable.length} duplicate transactions for user=${userId}`);
+    console.log(`[plaid/sync] re-link dedup: skipped ${usable.length - dedupedUsable.length} duplicate transactions for user=${userId} (${pendingPromotions.length} promoted from pending)`);
+  }
+
+  // Apply pending promotions before the main insert batch. Bounded by the
+  // batch size (~500) so a single UPDATE-per-row loop is fine here; not
+  // worth packing into env.DB_LEDGER.batch().
+  for (const p of pendingPromotions) {
+    await env.DB_LEDGER
+      .prepare(
+        `UPDATE transactions
+           SET pending = 0,
+               plaid_transaction_id = ?,
+               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ? AND user_id = ?`,
+      )
+      .bind(p.newPlaidId, p.existingId, userId)
+      .run();
   }
 
   // Generate stable D1 row ids up-front so the embedding upsert (after the
@@ -446,8 +573,19 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
              merchant_name            = excluded.merchant_name,
              merchant_name_normalized = excluded.merchant_name_normalized,
              category                 = excluded.category,
-             category_id              = COALESCE(excluded.category_id, transactions.category_id),
-             ai_confidence            = excluded.ai_confidence,
+             -- Preserve an existing category once set. The user (or a
+             -- rule hit on the FIRST sync) is more authoritative than a
+             -- fresh AI guess on a later sync — without this, manual
+             -- corrections silently flipped back to whatever the model
+             -- now thinks. Only fill in when previously NULL.
+             category_id              = COALESCE(transactions.category_id, excluded.category_id),
+             -- If we kept the existing category_id above, keep its
+             -- confidence too — overwriting a user-confirmed 'high' with
+             -- a new low-confidence AI guess would re-surface the "Check
+             -- category" affordance on a row the user already fixed.
+             ai_confidence            = CASE WHEN transactions.category_id IS NOT NULL
+                                             THEN transactions.ai_confidence
+                                             ELSE excluded.ai_confidence END,
              merchant_logo_url        = COALESCE(excluded.merchant_logo_url, transactions.merchant_logo_url),
              pending                  = excluded.pending,
              updated_at               = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,

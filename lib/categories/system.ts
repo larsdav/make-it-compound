@@ -9,6 +9,11 @@
  *     finance charge line items. Surfaced on /app/interest as the "you
  *     paid $X this year" rollup; still counts toward spending because it
  *     IS money out of the household.
+ *   • "Card reward"        (kind = 'reward')   — credit-card statement
+ *     credits / cashback. Shows as a negative-amount row on the card
+ *     account; left out of income totals because it's a liability
+ *     reduction, not earned income. Net worth math handles it via the
+ *     account balance, not the transaction sum.
  *
  * Idempotent: safe to call on every sync. Returns the resolved category IDs
  * so the detector can stamp `transactions.category_id` directly.
@@ -20,18 +25,20 @@ export const SYSTEM_CATEGORY_NAMES = {
   ccPayment:       "Credit card payment",
   accountTransfer: "Account transfer",
   interest:        "Interest paid",
+  reward:          "Card reward",
 } as const;
 
 export interface SystemCategoryIds {
   ccPaymentId:       string;
   accountTransferId: string;
   interestId:        string;
+  rewardId:          string;
 }
 
 async function findOrCreate(
   userId: string,
   name:   string,
-  kind:   "transfer" | "interest",
+  kind:   "transfer" | "interest" | "reward",
   icon:   string,
   color:  string,
   env:    CompoundEnv,
@@ -92,10 +99,28 @@ export async function ensureSystemCategories(
   userId: string,
   env:    CompoundEnv,
 ): Promise<SystemCategoryIds> {
-  const [ccPaymentId, accountTransferId, interestId] = await Promise.all([
+  const [ccPaymentId, accountTransferId, interestId, rewardId] = await Promise.all([
     findOrCreate(userId, SYSTEM_CATEGORY_NAMES.ccPayment,       "transfer", "💳", "#94A3B8", env),
     findOrCreate(userId, SYSTEM_CATEGORY_NAMES.accountTransfer, "transfer", "🔁", "#64748B", env),
     findOrCreate(userId, SYSTEM_CATEGORY_NAMES.interest,        "interest", "📈", "#F43F5E", env),
+    findOrCreate(userId, SYSTEM_CATEGORY_NAMES.reward,          "reward",   "🎁", "#10B981", env),
   ]);
-  return { ccPaymentId, accountTransferId, interestId };
+  return { ccPaymentId, accountTransferId, interestId, rewardId };
+}
+
+/**
+ * IDs of categories that should be excluded from INCOME aggregations
+ * (today: kind='reward'). Credit-card cashback / statement credits look
+ * like income on the card account but they're a liability reduction, not
+ * a household income event — counting them inflates "money in this month".
+ */
+export async function getRewardCategoryIds(
+  userId: string,
+  env:    CompoundEnv,
+): Promise<string[]> {
+  const { results } = await env.DB_CORE
+    .prepare("SELECT id FROM categories WHERE user_id = ? AND kind = 'reward'")
+    .bind(userId)
+    .all<{ id: string }>();
+  return (results ?? []).map((r) => r.id);
 }

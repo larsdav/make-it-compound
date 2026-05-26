@@ -13,6 +13,7 @@ const sys = {
   ccPaymentId:       "ccpay-id",
   accountTransferId: "acct-xfer-id",
   interestId:        "interest-id",
+  rewardId:          "reward-id",
 };
 
 function input(partial: Partial<DetectInput>): DetectInput {

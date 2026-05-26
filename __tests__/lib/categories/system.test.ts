@@ -32,33 +32,37 @@ describe("ensureSystemCategories", () => {
     expect(ids.ccPaymentId).toMatch(/.+/);
     expect(ids.accountTransferId).toMatch(/.+/);
     expect(ids.interestId).toMatch(/.+/);
-    expect(new Set([ids.ccPaymentId, ids.accountTransferId, ids.interestId]).size).toBe(3);
+    expect(ids.rewardId).toMatch(/.+/);
+    expect(new Set([ids.ccPaymentId, ids.accountTransferId, ids.interestId, ids.rewardId]).size).toBe(4);
     const insertCalls = dbCore.prepare.mock.calls.filter((c) => /INSERT/.test(c[0]));
-    expect(insertCalls.length).toBe(3);
+    expect(insertCalls.length).toBe(4);
   });
 
   it("returns existing IDs without inserting when categories already exist", async () => {
     dbCore._stmt.first
       .mockResolvedValueOnce({ id: "existing-cc" })
       .mockResolvedValueOnce({ id: "existing-acct-xfer" })
-      .mockResolvedValueOnce({ id: "existing-interest" });
+      .mockResolvedValueOnce({ id: "existing-interest" })
+      .mockResolvedValueOnce({ id: "existing-reward" });
 
     const ids = await ensureSystemCategories("user-1", env);
     expect(ids.ccPaymentId).toBe("existing-cc");
     expect(ids.accountTransferId).toBe("existing-acct-xfer");
     expect(ids.interestId).toBe("existing-interest");
+    expect(ids.rewardId).toBe("existing-reward");
   });
 
   it("back-fills kind on pre-migration rows sharing the same name", async () => {
     dbCore._stmt.first
       .mockResolvedValueOnce({ id: "legacy-row" })
       .mockResolvedValueOnce({ id: "legacy-row-2" })
-      .mockResolvedValueOnce({ id: "legacy-row-3" });
+      .mockResolvedValueOnce({ id: "legacy-row-3" })
+      .mockResolvedValueOnce({ id: "legacy-row-4" });
 
     await ensureSystemCategories("user-1", env);
 
     const updateCalls = dbCore.prepare.mock.calls.filter((c) => /UPDATE categories SET kind/.test(c[0]));
-    expect(updateCalls.length).toBe(3);
+    expect(updateCalls.length).toBe(4);
   });
 });
 

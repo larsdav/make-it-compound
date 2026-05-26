@@ -21,6 +21,11 @@ interface Props {
   fromCandidates: BudgetRow[];
   /** Amount the user is short by (default suggested amount). */
   defaultShortCents: number;
+  /** How much has already been spent in the destination category this
+   *  month. Surfaced in the success toast so users understand a "cover"
+   *  is a budget rebalance — it does NOT magically restore the dollars
+   *  they already spent. */
+  toSpentCents?:  number;
   month:          string; // YYYY-MM-01
 }
 
@@ -29,7 +34,7 @@ function fmt(cents: number) {
 }
 
 export default function CoverFromCategoryModal({
-  open, onClose, toRow, fromCandidates, defaultShortCents, month,
+  open, onClose, toRow, fromCandidates, defaultShortCents, toSpentCents, month,
 }: Props) {
   const router = useRouter();
   const [fromId, setFromId]   = useState<string>(fromCandidates[0]?.category_id ?? "");
@@ -67,7 +72,16 @@ export default function CoverFromCategoryModal({
       toast.error(res.error);
       return;
     }
-    toast.success(`Moved ${fmt(amountCents)} → ${toRow.categories?.name ?? "category"}`);
+    // Plain-language wrap-up: name the new budget total and what's
+    // actually available to spend, so the user doesn't think the move
+    // somehow restored already-spent cash.
+    const toName = toRow.categories?.name ?? "category";
+    const newBudget = toRow.amount_cents + amountCents;
+    const spent = toSpentCents ?? 0;
+    const remaining = Math.max(0, newBudget - spent);
+    toast.success(
+      `${toName} budget now ${fmt(newBudget)} — ${fmt(spent)} spent, ${fmt(remaining)} left to use this month`,
+    );
     onClose();
     router.refresh();
   }
@@ -86,10 +100,15 @@ export default function CoverFromCategoryModal({
       >
         <div className="flex items-start justify-between mb-4">
           <div>
-            <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Cover from</p>
+            <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Rebalance budget</p>
             <h2 id="cover-modal-title" className="text-lg font-bold text-brand-black dark:text-white">
-              {toRow.categories?.icon} {toRow.categories?.name ?? "Category"}
+              Cover {toRow.categories?.icon} {toRow.categories?.name ?? "Category"}
             </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Shifts budget dollars from one category to another. It doesn&apos;t
+              move real money — your account balances and spent totals stay
+              the same.
+            </p>
           </div>
           <button
             onClick={onClose}

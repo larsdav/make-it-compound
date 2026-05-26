@@ -7,6 +7,8 @@ import { getRecurringOverridesForUser } from "@/lib/recurring-overrides";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import SubscriptionsClient from "./SubscriptionsClient";
 import HelpHint from "@/components/ui/HelpHint";
+import ProactiveHint from "@/components/app/ProactiveHint";
+import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
 
 /** Days in a calendar month (averaged) — used for days→monthly conversion. */
 const DAYS_PER_MONTH = 30.4375;
@@ -303,13 +305,22 @@ export default async function SubscriptionsPage() {
   // Excluded list — for the "currently hidden" surface so users can re-include.
   const excludedMerchants = Array.from(overrides.excludeSet).sort();
 
+  // Proactive hint gating — fetch dismissed set + count actionable findings.
+  // Stale wins over price-hike when both are present so the user sees the
+  // more time-sensitive (= cancel-or-restore) finding first.
+  const dismissedHints = await getDismissedHints(user.id, env);
+  const priceHikeCount = subscriptions.filter((s) => s.priceChange && !s.stale).length;
+  const staleCount     = subscriptions.filter((s) => s.stale).length;
+  const showStaleHint    = staleCount > 0 && !dismissedHints.has(HINT_KEYS.staleSubscription);
+  const showPriceHikeHint = !showStaleHint && priceHikeCount > 0 && !dismissedHints.has(HINT_KEYS.priceHikeDetected);
+
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Subscriptions</p>
         <h1 className="text-2xl font-bold text-brand-black dark:text-white">
           Recurring Expenses
-          <HelpHint label="How recurring detection works">
+          <HelpHint label="How recurring detection works" learnMoreHref="/help/recurring-detection">
             Compound watches your transaction history for charges that repeat on a rhythm
             — monthly streaming, quarterly insurance, annual domains — and groups them so
             you can see your true fixed costs. We flag price hikes and merchants that
@@ -320,6 +331,37 @@ export default async function SubscriptionsPage() {
           Merchants that appear in 3+ of the last 6 months are tracked here.
         </p>
       </div>
+
+      {/* First-time stale-subscription hint (preferred over price-hike when
+          both are present — stale is more time-sensitive). */}
+      {showStaleHint && (
+        <ProactiveHint
+          hintKey={HINT_KEYS.staleSubscription}
+          tone="warning"
+          title={`${staleCount} subscription${staleCount === 1 ? "" : "s"} stopped charging`}
+          learnMoreHref="/help/recurring-detection"
+        >
+          {staleCount === 1 ? "A subscription hasn't" : "These subscriptions haven't"} charged within
+          the expected cadence — likely cancelled or paused. Stale subs are excluded from your
+          monthly total but stay on the list with a <strong>Possibly cancelled</strong> badge so you
+          can confirm or restore.
+        </ProactiveHint>
+      )}
+
+      {/* First-time price-hike hint. */}
+      {showPriceHikeHint && (
+        <ProactiveHint
+          hintKey={HINT_KEYS.priceHikeDetected}
+          tone="warning"
+          title={`${priceHikeCount} subscription${priceHikeCount === 1 ? "" : "s"} just went up`}
+          learnMoreHref="/help/recurring-detection"
+        >
+          {priceHikeCount === 1 ? "A subscription's" : "Some subscriptions'"} most recent charge is
+          at least 10% AND $1 above the median of the last few months. Each affected row carries a
+          price-change badge with the dollar delta, so you can decide whether to downgrade, cancel,
+          or accept it.
+        </ProactiveHint>
+      )}
 
       <SubscriptionsClient
         subscriptions={subscriptions}

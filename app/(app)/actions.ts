@@ -16,6 +16,7 @@ import { getHouseholdKey, sharedResourceWhere, getHouseholdReadScope, householdS
 import { setRecurringOverride as setOverrideDb, clearRecurringOverride as clearOverrideDb, setRecurringFrequency as setFrequencyDb } from "@/lib/recurring-overrides";
 import { invalidateRecurringCaches } from "@/lib/recurring";
 import { ensureSystemCategories } from "@/lib/categories/system";
+import { resolveManualCategoryId } from "@/lib/transfers/auto-tag";
 import { normalizeMerchant, isUsableRuleKey } from "@/lib/merchants/normalize";
 import { isKnownVariableSpend } from "@/lib/merchants/variable-spend";
 
@@ -87,6 +88,24 @@ export async function dismissGettingStarted(): Promise<void> {
   await core
     .prepare("UPDATE profiles SET getting_started_dismissed = 1 WHERE id = ?")
     .bind(user.id)
+    .run();
+  revalidatePath("/app");
+}
+
+/**
+ * Permanently dismiss a one-time proactive hint for the calling user.
+ * Idempotent — the PRIMARY KEY swallows a double-click. UI preference
+ * only; no audit log entry. See `lib/hints.ts` for the key catalog.
+ */
+const hintKeySchema = z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/, "Invalid hint key");
+
+export async function dismissHint(hintKey: string): Promise<void> {
+  if (!hintKeySchema.safeParse(hintKey).success) return;
+  const { user } = await getUser();
+  const { core } = await getDbs();
+  await core
+    .prepare("INSERT OR IGNORE INTO user_hint_dismissals (user_id, hint_key) VALUES (?, ?)")
+    .bind(user.id, hintKey)
     .run();
   revalidatePath("/app");
 }
@@ -713,7 +732,11 @@ export async function updateTransactionCategory(id: string, category_id: string 
   // category_rules.amount_cents for this.
   const normalizedKey = normalizeMerchant(rawMerchant);
   const isPassThrough = isKnownVariableSpend(normalizedKey);
-  const ruleAmount    = isPassThrough && amountCents > 0 ? amountCents : null;
+  // Bind to the exact amount (including negatives — refunds + credits)
+  // so future same-amount charges from this pass-through merchant match.
+  // Excluding negatives here was the root cause of refund rows looping
+  // back to the AI's guess on every resync.
+  const ruleAmount    = isPassThrough && amountCents !== 0 ? amountCents : null;
   if (category_id && isUsableRuleKey(normalizedKey)) {
     try {
       const { householdId } = await getHouseholdKey(user.id, env);
@@ -1414,28 +1437,17 @@ export async function createTransaction(input: TransactionInput) {
   const amountCents = Math.round(parseFloat(input.amount || "0") * 100);
   const finalAmount = input.is_income ? -amountCents : amountCents;
 
-  // Auto-tag transfer-shaped manual entries with the user's system
-  // "Account transfer" category when they didn't pick one themselves. A
-  // checking→savings move typed as "Transfer to emergency fund" would
-  // otherwise count as real spending against whatever the unrelated
-  // default bucket happens to be. Same token set the pairing heuristic
-  // uses (lib/transfers/pairing.ts) so the two paths stay in agreement.
-  let resolvedCategoryId: string | null = input.category_id || null;
-  if (!resolvedCategoryId) {
-    const transferish = /\b(transfer|xfer|to\s+savings|from\s+savings|to\s+checking|from\s+checking|to\s+emergency|from\s+emergency)\b/i;
-    const combined = `${input.name} ${input.notes ?? ""}`;
-    if (transferish.test(combined)) {
-      try {
-        const env = await getEnvAsync();
-        const sys = await ensureSystemCategories(user.id, env);
-        resolvedCategoryId = sys.accountTransferId;
-      } catch {
-        // Best-effort tagging — if system-category resolution fails the
-        // row still gets inserted uncategorized rather than blocking
-        // the user. The daily heuristic pass can pick it up later.
-      }
-    }
-  }
+  // Auto-tag transfer-shaped manual entries via the shared helper. Same
+  // token set the heuristic pairing detector uses so the two paths agree
+  // on what "looks like a transfer" means.
+  const env = await getEnvAsync();
+  const resolvedCategoryId = await resolveManualCategoryId(
+    user.id,
+    env,
+    input.category_id || null,
+    input.name,
+    input.notes,
+  );
 
   try {
     await ledger
@@ -2062,6 +2074,7 @@ export async function importTransactions(rows: CsvRow[]) {
 
   const { user } = await getUser();
   const { core, ledger } = await getDbs();
+  const env = await getEnvAsync();
 
   const rulesRes = await core
     .prepare("SELECT id, pattern, match_type, category_id FROM category_rules WHERE user_id = ?")
@@ -2080,9 +2093,25 @@ export async function importTransactions(rows: CsvRow[]) {
     return null;
   }
 
+  // Pre-resolve every row's category (explicit → rule → transfer auto-tag
+  // → null) in parallel so we can pack the batch in a single .batch() call.
+  // resolveManualCategoryId only touches the DB when the row is missing a
+  // category AND looks transfer-shaped, so the average row stays cheap.
+  const resolvedCategories = await Promise.all(
+    (rows as CsvRow[]).map((r) =>
+      resolveManualCategoryId(
+        user.id,
+        env,
+        r.category_id || matchRule(r.name) || null,
+        r.name,
+        null,
+      ),
+    ),
+  );
+
   try {
     await ledger.batch(
-      rows.map((r) => {
+      (rows as CsvRow[]).map((r, i) => {
         const amountCents = Math.round(parseFloat(r.amount || "0") * 100);
         return ledger
           .prepare(
@@ -2099,7 +2128,7 @@ export async function importTransactions(rows: CsvRow[]) {
             r.name,
             r.name,
             r.is_income ? -amountCents : amountCents,
-            r.category_id || matchRule(r.name) || null,
+            resolvedCategories[i] ?? null,
           );
       }),
     );

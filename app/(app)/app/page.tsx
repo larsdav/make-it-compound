@@ -21,6 +21,8 @@ import { computeWeeklyRoundup } from "@/lib/roundup";
 import RoundupCard from "@/components/app/RoundupCard";
 import GettingStartedChecklist from "@/components/app/GettingStartedChecklist";
 import HelpHint from "@/components/ui/HelpHint";
+import ProactiveHint from "@/components/app/ProactiveHint";
+import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -89,7 +91,7 @@ export default async function AppDashboard() {
     recentTxnsRaw, cashFlowAgg, snapshotsRes, coachConnectionRow, coachNudgeDismissed,
     cachedCategories, upcomingRecurring, prevAggRaw, roundupWindowTxns,
     winRow, winDismissedRaw,
-    hasCategoryRuleRow, getStartedRow,
+    hasCategoryRuleRow, getStartedRow, dismissedHints,
   ] = await Promise.all([
     env.DB_CORE.prepare(
       // Hide accounts whose Plaid Item was disconnected — net-worth math
@@ -183,6 +185,7 @@ export default async function AppDashboard() {
     env.DB_CORE.prepare(
       "SELECT getting_started_dismissed FROM profiles WHERE id = ?",
     ).bind(userId).first<{ getting_started_dismissed: number }>().catch(() => null),
+    getDismissedHints(userId, env).catch(() => new Set<string>()),
   ]);
   const hasConnectedCoach = !!coachConnectionRow;
   const coachNudgeInitiallyDismissed = coachNudgeDismissed === "1";
@@ -464,6 +467,24 @@ export default async function AppDashboard() {
         <SpendingInsightCard />
       </div>
 
+      {/* ── First-time round-up explainer. Fires the first time the
+          round-up card has something to apply AND the user has at least
+          one eligible goal. Sits just above the card so the user reads
+          it before tapping Apply. */}
+      {roundup.totalCents > 0 && roundupEligibleGoals.length > 0 && !dismissedHints.has(HINT_KEYS.roundupAvailable) && (
+        <ProactiveHint
+          hintKey={HINT_KEYS.roundupAvailable}
+          tone="info"
+          title="Your first weekly round-up is ready"
+          learnMoreHref="/help/round-ups"
+        >
+          The card below shows the cents you would have saved this week if every purchase
+          had been rounded up to the next dollar. Tap <strong>Apply</strong> to log it as a
+          contribution to one of your goals — no real money moves, it&apos;s a mental
+          commitment you&apos;ll match on your next paycheck.
+        </ProactiveHint>
+      )}
+
       {/* ── Round-up "weekly win" — auto-hides when there's nothing to
           apply or no eligible goals. Renders between budget/insight row
           and the net-worth hero so it sits at the eye-line of the page. */}
@@ -478,7 +499,7 @@ export default async function AppDashboard() {
       <div className="bg-brand-green rounded-2xl px-5 py-6 sm:px-8 sm:py-8 text-white">
         <p className="text-sm text-white/60 uppercase tracking-widest font-bold mb-1">
           Net Worth
-          <HelpHint label="What is net worth?">
+          <HelpHint label="What is net worth?" learnMoreHref="/help/net-worth">
             Everything you own (cash, investments, home equity) minus everything you owe
             (credit cards, loans, mortgages). Updates whenever your account balances change.
           </HelpHint>
@@ -517,6 +538,24 @@ export default async function AppDashboard() {
         </div>
       </div>
 
+      {/* ── First-time safe-to-spend negative hint ──
+          Fires only when the user actually hits the negative state for the
+          first time. Dismissed permanently after "Got it". Skip when no
+          income yet (no math to explain). */}
+      {totalIncome > 0 && safeToSpend < 0 && !dismissedHints.has(HINT_KEYS.safeToSpendNegative) && (
+        <ProactiveHint
+          hintKey={HINT_KEYS.safeToSpendNegative}
+          tone="warning"
+          title="Safe to spend just went negative"
+          learnMoreHref="/help/safe-to-spend"
+        >
+          You&apos;ve committed more this month than you&apos;ve earned — between spending, upcoming
+          recurring bills, and savings goal contributions. Nothing&apos;s broken; this is a
+          signal to trim a category, delay a discretionary purchase, or revisit a goal&apos;s
+          monthly commitment. The breakdown on the right shows where the commitments live.
+        </ProactiveHint>
+      )}
+
       {/* ── Safe to Spend tile ──
           Total income MTD minus money already spent minus recurring bills
           not yet paid this month, then split per remaining day. The "per
@@ -535,7 +574,7 @@ export default async function AppDashboard() {
                   : "text-rose-700 dark:text-rose-400"
               }`}>
                 {safeToSpend > 0 ? "Safe to spend" : "Over your plan"}
-                <HelpHint label="What is safe to spend?">
+                <HelpHint label="What is safe to spend?" learnMoreHref="/help/safe-to-spend">
                   What&apos;s left for the rest of the month after your income, money already spent,
                   upcoming recurring bills, and savings goal commitments are accounted for.
                   The per-day figure paces it across the days remaining.

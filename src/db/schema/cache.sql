@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS merchant_intelligence (
   counterparty_name  TEXT,                         -- e.g. "Daycare LLC" for a Venmo payment
   counterparty_type  TEXT,                         -- merchant | financial_institution | payment_app | marketplace
   brand_logo_url     TEXT,                         -- parent brand logo when different from merchant_logo
+  entity_id              TEXT,                     -- Plaid Enrich stable merchant entity id (migration 0024)
+  counterparty_entity_id TEXT,                     -- Plaid Enrich stable counterparty id, for pass-throughs (migration 0024)
   provider           TEXT NOT NULL DEFAULT 'plaid_enrich',
   enrich_status      TEXT NOT NULL DEFAULT 'pending'
     CHECK (enrich_status IN ('pending', 'ok', 'failed', 'disabled')),
@@ -74,6 +76,11 @@ CREATE INDEX IF NOT EXISTS idx_merchant_intelligence_normalized
 -- > 90 days as low-value, no-one-actually-used-this entries.
 CREATE INDEX IF NOT EXISTS idx_merchant_intelligence_hit_count
   ON merchant_intelligence(hit_count, first_seen_at);
+
+-- Entity-id lookup — drives the entity-keyed rule path in lib/plaid/sync.ts
+-- and the backfill that propagates entity_id onto category_rules. Migration 0024.
+CREATE INDEX IF NOT EXISTS idx_merchant_intelligence_entity
+  ON merchant_intelligence(entity_id) WHERE entity_id IS NOT NULL;
 
 -- ── merchant_intelligence_audit ────────────────────────────────────────
 -- Compact audit trail for enrich operations. Lets ops + the admin
