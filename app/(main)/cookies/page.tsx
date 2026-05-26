@@ -117,7 +117,7 @@ export default function Cookies() {
             {/* 2. How We Use Cookies */}
             <h2>2. How We Use Cookies</h2>
 
-            <h3>Essential cookies</h3>
+            <h3>Essential Cookies</h3>
             <p>
               Some cookies are necessary for the Site to function correctly. These
               include cookies set by Cloudflare for security and bot detection purposes.
@@ -125,7 +125,7 @@ export default function Cookies() {
               without affecting site functionality.
             </p>
 
-            <h3>Analytics cookies</h3>
+            <h3>Analytics Cookies</h3>
             <p>
               We use <strong>Google Analytics</strong> to understand how visitors find
               and use our Site. These cookies collect aggregate, anonymous information

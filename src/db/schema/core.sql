@@ -43,6 +43,10 @@ CREATE TABLE IF NOT EXISTS profiles (
   -- Avatar (migration 0004). R2 object key under `avatars/`; the full
   -- URL is derived at render time as `/api/r2/<key>`.
   avatar_r2_key           TEXT,
+  -- Dashboard "Get the most out of Compound" checklist dismissal
+  -- (migration 0025). 0 = visible (default), 1 = user hit "Hide".
+  -- Checklist also auto-hides once every step is done, regardless.
+  getting_started_dismissed INTEGER NOT NULL DEFAULT 0,
   created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );

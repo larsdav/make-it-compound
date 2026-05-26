@@ -25,7 +25,7 @@ function formatDate(iso: string | null): string {
  *   • Effective client limit + utilisation
  *   • Counts of session notes (never the contents — privacy boundary)
  *   • Counts of invitations (pending / accepted / expired)
- *   • Connected clients list with link to /admin/clients/[id]
+ *   • Connected Clients list with link to /admin/clients/[id]
  *
  * Session-note CONTENT remains hidden from admin even though admin has
  * SELECT rights via RLS — we deliberately don't fetch the bodies, only
@@ -196,7 +196,7 @@ export default async function AdminCoachDetailPage({
 
       {coachProfile && (coachProfile.bio || coachProfile.specialties.length > 0 || coachProfile.website) && (
         <section className="mb-8 bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
-          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Public profile</h2>
+          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Public Profile</h2>
           {coachProfile.bio && <p className="text-sm text-slate-600 dark:text-slate-300 mb-3 whitespace-pre-wrap">{coachProfile.bio}</p>}
           {coachProfile.website && (
             <p className="text-xs mb-2"><strong className="text-slate-600">Website:</strong>{" "}
@@ -227,7 +227,7 @@ export default async function AdminCoachDetailPage({
         </section>
       )}
 
-      <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Connected clients</h2>
+      <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Connected Clients</h2>
       <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
         {customers.length === 0 ? (
           <p className="px-6 py-8 text-sm text-slate-500 text-center">No active clients.</p>

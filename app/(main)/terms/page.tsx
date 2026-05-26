@@ -83,7 +83,7 @@ export default function Terms() {
               engagement or at our discretion (see Section 11 — Termination).
             </p>
 
-            <h3>Account security</h3>
+            <h3>Account Security</h3>
             <p>
               You are responsible for maintaining the confidentiality of your account.
               The portal uses magic-link email authentication — never share a sign-in link
@@ -92,7 +92,7 @@ export default function Terms() {
               unauthorized access to your account.
             </p>
 
-            <h3>Acceptable use</h3>
+            <h3>Acceptable Use</h3>
             <p>
               You may use the client portal only for your own personal financial
               management and coaching relationship. You agree <strong>not</strong> to:
@@ -123,7 +123,7 @@ export default function Terms() {
               in addition to these Terms.
             </p>
 
-            <h3>How it works</h3>
+            <h3>How It Works</h3>
             <p>
               When you connect a bank account, you are redirected to a secure Plaid-hosted
               interface where you authenticate directly with your bank. Make It Compound
@@ -133,7 +133,7 @@ export default function Terms() {
               your portal.
             </p>
 
-            <h3>Data usage limitations</h3>
+            <h3>Data Usage Limitations</h3>
             <p>
               Data obtained through Plaid is used <strong>solely</strong> to power your
               personal financial dashboard. We do not:

@@ -96,7 +96,7 @@ export default async function BillingPage({
 
       {/* Current plan */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Current plan</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Current Plan</h2>
         {sub ? (
           <dl className="text-sm space-y-2">
             <div className="flex justify-between">
@@ -138,9 +138,9 @@ export default async function BillingPage({
         {needsCheckout ? (
           <>
             <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">
-              {sub?.status === "past_due"   ? "Update your payment method"
-               : sub?.status === "cancelled" ? "Welcome back — pick up where you left off"
-               :                                "Start your subscription"}
+              {sub?.status === "past_due"   ? "Update Your Payment Method"
+               : sub?.status === "cancelled" ? "Welcome Back — Pick Up Where You Left Off"
+               :                                "Start Your Subscription"}
             </h2>
             <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 leading-relaxed">
               {sub?.status === "cancelled"
@@ -151,7 +151,7 @@ export default async function BillingPage({
           </>
         ) : (
           <>
-            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Manage billing</h2>
+            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Manage Billing</h2>
             <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 leading-relaxed">
               Open Stripe&apos;s billing portal to update your payment method, change plan, view invoices, or cancel.
             </p>

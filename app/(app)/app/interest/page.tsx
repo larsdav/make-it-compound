@@ -335,7 +335,7 @@ export default async function InterestPage() {
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-rose-600 uppercase tracking-widest mb-1">Debt cost</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Interest paid in {thisYear}</h1>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Interest Paid in {thisYear}</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
           Every interest charge across your credit cards and loans, pulled directly from your bank feeds.
         </p>
@@ -427,7 +427,7 @@ export default async function InterestPage() {
           {/* Refi / balance-transfer prompts — high-APR accounts with real burn */}
           {(refiCandidates.length > 0 || balanceTransferCandidates.length > 0) && (
             <div className="bg-violet-50 dark:bg-violet-950/20 border border-violet-200 dark:border-violet-900 rounded-2xl p-5 space-y-2">
-              <h3 className="text-sm font-bold text-violet-900 dark:text-violet-200">Worth shopping the rate</h3>
+              <h3 className="text-sm font-bold text-violet-900 dark:text-violet-200">Worth Shopping the Rate</h3>
               {balanceTransferCandidates.map((p) => (
                 <p key={`bt-${p.accountId}`} className="text-xs text-violet-900 dark:text-violet-200">
                   <b>{p.name}</b> at {((p.aprBps ?? p.effectiveAprBps ?? 0) / 100).toFixed(1)}%

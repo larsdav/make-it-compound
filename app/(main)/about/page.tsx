@@ -122,7 +122,7 @@ export default function About() {
           <div className="mb-14">
             <SectionHeading
               eyebrow="Who we serve"
-              title="Built for the way coaches actually work."
+              title="Built for the Way Coaches Actually Work."
               goldAccent
             />
           </div>
@@ -144,7 +144,7 @@ export default function About() {
       <section className="py-20 lg:py-28 bg-brand-cream">
         <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <SectionHeading
-            title="Ready to upgrade your practice?"
+            title="Ready to Upgrade Your Practice?"
             subtitle="Sign up for Compound for Coaches in two minutes. Pick a plan, invite clients, get to work."
             goldAccent
           />

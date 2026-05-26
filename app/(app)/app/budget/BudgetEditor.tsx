@@ -171,9 +171,35 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
   const remaining = totalBudgeted - totalSpent;
   const unallocated = totalIncome - totalBudgeted;
 
+  const noBudgetsYet = budgets.length === 0 && incomeBudgets.length === 0 && !editMode;
+
   return (
     <div className="space-y-3">
       {error && <p role="alert" className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">{error}</p>}
+
+      {/* First-time empty state. Explains the mental model + offers the two
+          fast paths to a working budget: copy last month or build from scratch.
+          Hidden in edit mode and once any category is added. */}
+      {noBudgetsYet && (
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-7 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">📊</div>
+          <p className="text-base font-semibold text-brand-black dark:text-white mb-1">No budget for {new Date(monthStart + "T12:00:00").toLocaleDateString("en-US", { month: "long" })} yet</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 max-w-md mx-auto leading-relaxed">
+            Give every dollar a job. Pick a few categories you care about — rent, groceries,
+            one fun category — and set a monthly limit. Compound tracks spending against each
+            limit automatically.
+          </p>
+          <button
+            onClick={() => setEditMode(true)}
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 transition-colors"
+          >
+            <span className="text-lg leading-none" aria-hidden="true">+</span> Build your first budget
+          </button>
+          <p className="text-xs text-slate-400 dark:text-slate-500 mt-3">
+            …or use <span className="font-medium">Copy last month</span> below if you already had one.
+          </p>
+        </div>
+      )}
 
       {/* Ready to budget banner */}
       {totalIncome > 0 && (

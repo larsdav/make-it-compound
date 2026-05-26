@@ -55,7 +55,7 @@ export const ARTICLES: HelpArticle[] = [
           <li><strong>A plan that survives contact with reality.</strong> Categories, rules, goals, and budgets that adjust month over month.</li>
           <li><strong>Optional coaching.</strong> Connect a financial coach who can see your budget and help you stay on track. You stay in control of access at all times.</li>
         </ul>
-        <h3>Your first 15 minutes</h3>
+        <h3>Your First 15 Minutes</h3>
         <ol>
           <li>Finish the onboarding wizard — it sets your starting income and household size.</li>
           <li>
@@ -89,26 +89,26 @@ export const ARTICLES: HelpArticle[] = [
           Venmo, Robinhood, Wise, and most other consumer finance apps — to securely
           link your bank.
         </p>
-        <h3>What happens when you connect</h3>
+        <h3>What Happens When You Connect</h3>
         <ol>
           <li>Open Accounts → <strong>Add account</strong> from inside the app.</li>
           <li>A Plaid window opens. You enter your bank credentials there — never directly in Compound.</li>
           <li>Plaid gives us a limited access token. We use it to read your account balances and transactions.</li>
         </ol>
-        <h3>What we receive</h3>
+        <h3>What We Receive</h3>
         <ul>
           <li>Account names + the last four digits of account numbers (no full numbers).</li>
           <li>Current and available balances.</li>
           <li>Transaction history (merchant, amount, date, category).</li>
           <li>Account type and institution name.</li>
         </ul>
-        <h3>What Plaid never shares with us</h3>
+        <h3>What Plaid Never Shares with Us</h3>
         <ul>
           <li>Your bank username or password.</li>
           <li>Full account or routing numbers.</li>
           <li>Your Social Security number.</li>
         </ul>
-        <h3>How updates work</h3>
+        <h3>How Updates Work</h3>
         <p>
           Plaid notifies us automatically when new transactions are available — usually
           within a few hours of a swipe clearing. You don&apos;t have to refresh anything
@@ -126,7 +126,7 @@ export const ARTICLES: HelpArticle[] = [
           at <a href="https://my.plaid.com" target="_blank" rel="noopener noreferrer">my.plaid.com</a>{" "}
           to revoke at the Plaid level.
         </p>
-        <h3>If a connection breaks</h3>
+        <h3>If a Connection Breaks</h3>
         <p>
           Banks occasionally require re-authentication (a password change, a 2FA
           challenge, a long idle period). When that happens you&apos;ll see a yellow
@@ -208,7 +208,7 @@ export const ARTICLES: HelpArticle[] = [
             you sign in once if you lose access to your authenticator app.
           </li>
         </ol>
-        <h3>What if I lose my phone?</h3>
+        <h3>What if I Lose My Phone?</h3>
         <p>
           On the sign-in page, after entering your email and clicking the magic link,
           you&apos;ll be asked for a 6-digit code from your authenticator. If you
@@ -217,7 +217,7 @@ export const ARTICLES: HelpArticle[] = [
           can&apos;t be reused) and we automatically remove your old authenticator
           enrollment so you can set up a new one immediately.
         </p>
-        <h3>Running low on recovery codes?</h3>
+        <h3>Running Low on Recovery Codes?</h3>
         <p>
           From Settings → Security, click <strong>Regenerate</strong>. We&apos;ll ask
           you to confirm with your authenticator first, then give you a fresh set of
@@ -267,7 +267,7 @@ export const ARTICLES: HelpArticle[] = [
           <li>Confirm with your authenticator app (a fresh MFA verification is required for destructive actions).</li>
           <li>Type the confirmation phrase and click <strong>Schedule deletion</strong>.</li>
         </ol>
-        <h3>The 7-day grace period</h3>
+        <h3>The 7-Day Grace Period</h3>
         <p>
           Once you confirm, your account enters a 7-day grace window. During that
           time you&apos;ll see a banner at the top of every page with a{" "}
@@ -289,7 +289,7 @@ export const ARTICLES: HelpArticle[] = [
           for SOC 2 compliance — it records that a deletion occurred but contains
           no personal data.
         </p>
-        <h3>Want a copy first?</h3>
+        <h3>Want a Copy First?</h3>
         <p>
           Go to <Link href="/help/export-data">Export your data</Link> before
           starting the deletion flow. Exports are available as JSON or CSV and
@@ -313,7 +313,7 @@ export const ARTICLES: HelpArticle[] = [
           connect your account to theirs so they can support you with full
           context.
         </p>
-        <h3>Two ways to connect</h3>
+        <h3>Two Ways to Connect</h3>
         <ul>
           <li>
             <strong>Coach sends you an invitation email.</strong> Click the link in
@@ -326,19 +326,19 @@ export const ARTICLES: HelpArticle[] = [
             <strong>Settings → Coach</strong>, paste it in, and confirm.
           </li>
         </ul>
-        <h3>What your coach can see</h3>
+        <h3>What Your Coach Can See</h3>
         <p>
           Read-only access to your budget, transactions, accounts, goals, and debts —
           the same view you see in your own dashboard.
         </p>
-        <h3>What your coach cannot do</h3>
+        <h3>What Your Coach Cannot Do</h3>
         <ul>
           <li>Create, edit, or delete anything in your account.</li>
           <li>Move money, change settings, or take any action on your behalf.</li>
           <li>See another coach&apos;s clients, or see your data after you disconnect.</li>
           <li>Read coach-private session notes is one-way — coaches keep their own notes about each client, but you cannot read those notes and they cannot share them with you through the platform.</li>
         </ul>
-        <h3>Transparency log</h3>
+        <h3>Transparency Log</h3>
         <p>
           Every time your coach views your data, the access is recorded in your
           settings. You can see exactly when they looked and what they accessed.
@@ -367,7 +367,7 @@ export const ARTICLES: HelpArticle[] = [
           Compound is offered on a free trial followed by a paid subscription.
           Current pricing is on the <Link href="/pricing">pricing page</Link>.
         </p>
-        <h3>The free trial</h3>
+        <h3>The Free Trial</h3>
         <p>
           Every new account gets a 14-day free trial automatically — no credit
           card required to start. The trial gives you full access to every
@@ -380,7 +380,7 @@ export const ARTICLES: HelpArticle[] = [
           per month if you want to commit. Both unlock the same features —
           there&apos;s no feature gating between them.
         </p>
-        <h3>Managing your subscription</h3>
+        <h3>Managing Your Subscription</h3>
         <p>
           Settings → Billing shows your current plan, next renewal date, and
           payment method. From there you can:
@@ -390,7 +390,7 @@ export const ARTICLES: HelpArticle[] = [
           <li>Update your payment method (we use Stripe; the change happens in Stripe&apos;s secure billing portal).</li>
           <li>Cancel — takes effect at the end of your current paid period; you keep access through that date.</li>
         </ul>
-        <h3>Coach connection includes the app</h3>
+        <h3>Coach Connection Includes the App</h3>
         <p>
           If you connect to a coach who pays for the Compound for Coaches platform,
           your Compound app subscription is included for as long as you&apos;re
@@ -398,7 +398,7 @@ export const ARTICLES: HelpArticle[] = [
           active. If the coach connection ends or their subscription lapses,
           you&apos;ll need your own subscription to keep using the app.
         </p>
-        <h3>Payment problems</h3>
+        <h3>Payment Problems</h3>
         <p>
           If a charge fails, we&apos;ll email you and put your account in a brief
           grace period during which you can still sign in to fix the payment
@@ -423,7 +423,7 @@ export const ARTICLES: HelpArticle[] = [
           record we hold for your account, including transactions older than two
           years that live in cold storage.
         </p>
-        <h3>How to request an export</h3>
+        <h3>How to Request an Export</h3>
         <ol>
           <li>Sign in and go to <strong>Settings → Data &amp; privacy</strong>.</li>
           <li>Choose JSON or CSV. JSON preserves the structured shape; CSV is friendlier for spreadsheets.</li>
@@ -434,7 +434,7 @@ export const ARTICLES: HelpArticle[] = [
           When it&apos;s ready you&apos;ll get an email with a secure download link
           that expires after 7 days. You&apos;ll need to be signed in to download.
         </p>
-        <h3>What&apos;s included</h3>
+        <h3>What&apos;s Included</h3>
         <ul>
           <li>Profile + subscription info (plan, status, renewal date).</li>
           <li>Connected accounts (with last-four mask, never full numbers).</li>
@@ -445,12 +445,12 @@ export const ARTICLES: HelpArticle[] = [
           <li>Coach connections and household membership.</li>
           <li>Notifications history.</li>
         </ul>
-        <h3>What&apos;s deliberately not included</h3>
+        <h3>What&apos;s Deliberately Not Included</h3>
         <ul>
           <li>Encrypted security data (PBKDF2 hashes of recovery codes, encrypted Plaid access tokens) — useless out of context and sensitive.</li>
           <li>Audit logs and active-session telemetry — security-sensitive.</li>
         </ul>
-        <h3>Rate limits</h3>
+        <h3>Rate Limits</h3>
         <p>
           Up to 3 export requests per 24 hours, and one in progress at a time. If
           you hit the limit, wait an hour and try again.
@@ -490,7 +490,7 @@ export const ARTICLES: HelpArticle[] = [
           <li>Coach access is opt-in, read-only, transparently logged, and revokable from your settings.</li>
           <li>Administrator access is limited to one identity, scoped, and logged. Coach-private session notes are inaccessible even to the platform administrator.</li>
         </ul>
-        <h3>Bank connections</h3>
+        <h3>Bank Connections</h3>
         <ul>
           <li>Bank credentials never touch our servers — they go directly to Plaid.</li>
           <li>We receive an access token, encrypted before storage, that can only retrieve balances and transactions — not move money or change anything at your bank.</li>

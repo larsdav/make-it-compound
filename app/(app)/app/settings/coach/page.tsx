@@ -71,7 +71,7 @@ export default async function CoachSettingsPage() {
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Financial coach</h1>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Financial Coach</h1>
       </div>
 
       {connection ? (
@@ -94,7 +94,7 @@ export default async function CoachSettingsPage() {
 
           {/* What they can see (Section 8 transparency) */}
           <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
-            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">What your coach can see</h2>
+            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">What Your Coach Can See</h2>
             <ul className="space-y-1.5 text-sm">
               {ACCESS_ITEMS.map((item) => (
                 <li key={item.label} className="flex items-center gap-2">
@@ -114,7 +114,7 @@ export default async function CoachSettingsPage() {
 
           {/* Recent access log */}
           <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
-            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Recent coach activity</h2>
+            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Recent Coach Activity</h2>
             {recentAccess.length === 0 ? (
               <p className="text-sm text-slate-400">No activity yet.</p>
             ) : (
@@ -131,7 +131,7 @@ export default async function CoachSettingsPage() {
         </>
       ) : (
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
-          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Connect with a coach</h2>
+          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Connect with a Coach</h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed mb-5">
             Working with a financial coach? Enter their connection code below. They&apos;ll get
             read-only access to your budget and transactions, so coaching sessions focus on

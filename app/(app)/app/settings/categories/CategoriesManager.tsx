@@ -234,7 +234,7 @@ export default function CategoriesManager({ categories }: { categories: Category
       {/* Active categories */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
         <div className="px-6 py-4 border-b border-stone-100 dark:border-gray-800 flex items-center justify-between">
-          <h2 className="text-sm font-bold text-brand-black dark:text-white">Active categories</h2>
+          <h2 className="text-sm font-bold text-brand-black dark:text-white">Active Categories</h2>
           <button
             type="button"
             onClick={startNew}

@@ -49,11 +49,12 @@
     "sanity": "^5.25.1",
     "sonner": "^2.0.7",
     "stripe": "^22.1.1",
+    "styled-components": "^6.4.2",
     "zod": "^4.4.3"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260519.1",
-    "@next/bundle-analyzer": "^15.5.18",
+    "@next/bundle-analyzer": "^16.2.6",
     "@sanity/vision": "^5.25.1",
     "@tailwindcss/postcss": "^4",
     "@testing-library/jest-dom": "^6.9.1",

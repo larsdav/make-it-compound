@@ -68,7 +68,7 @@ export default function Privacy() {
             {/* 2. Information We Collect */}
             <h2>2. Information We Collect</h2>
 
-            <h3>Information you give us — public site</h3>
+            <h3>Information You Give Us — Public Site</h3>
             <p>
               We collect information you voluntarily provide when you:
             </p>
@@ -93,7 +93,7 @@ export default function Privacy() {
               </li>
             </ul>
 
-            <h3>Information you give us — client portal</h3>
+            <h3>Information You Give Us — Client Portal</h3>
             <p>
               Coaching clients who access the client portal may provide and store
               additional financial information, including:
@@ -120,7 +120,7 @@ export default function Privacy() {
               </li>
             </ul>
 
-            <h3>Information collected automatically</h3>
+            <h3>Information Collected Automatically</h3>
             <p>
               When you visit our site, we and our service providers may automatically
               collect:

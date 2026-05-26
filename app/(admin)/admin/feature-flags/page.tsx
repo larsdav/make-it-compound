@@ -32,7 +32,7 @@ export default async function FeatureFlagsPage() {
     <div className="max-w-5xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
       <header className="mb-8">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Feature flags</h1>
+        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Feature Flags</h1>
         <p className="text-sm text-slate-600 dark:text-slate-400 mt-2">
           Runtime toggles read at request time by <code>lib/features.ts</code>. Cached for up to 5 minutes
           per server instance; saves propagate within that window.
@@ -96,7 +96,7 @@ export default async function FeatureFlagsPage() {
       </section>
 
       <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Add a new flag</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Add a New Flag</h2>
         <form action={createFeatureFlag} className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
           <label className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
             Key

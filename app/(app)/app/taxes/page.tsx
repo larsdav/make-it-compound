@@ -388,7 +388,7 @@ export default async function TaxesPage({
       {studentLoanRaw > 0 && (
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-4 sm:p-5">
           <p className="text-xs font-bold text-sky-700 dark:text-sky-300 uppercase tracking-wider mb-1">Above-the-line adjustment</p>
-          <h3 className="text-sm font-bold text-brand-black dark:text-white">Student loan interest (1098-E)</h3>
+          <h3 className="text-sm font-bold text-brand-black dark:text-white">Student Loan Interest (1098-E)</h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             {studentLoanFromForm ? "From your 1098-E" : "Estimated from student loan account interest charges"} ·
             capped at {fmt0(studentLoanCap)}

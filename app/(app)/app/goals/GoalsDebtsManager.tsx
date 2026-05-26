@@ -632,7 +632,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
       {/* ── Goals ── */}
       <section aria-label="Savings goals">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-bold text-brand-black dark:text-white">Savings goals</h2>
+          <h2 className="text-lg font-bold text-brand-black dark:text-white">Savings Goals</h2>
           <button
             onClick={() => { setShowAddGoal(true); setEditGoalId(null); setAddGoalErrors(BLANK_GOAL_ERRORS); }}
             className="flex items-center gap-1.5 text-sm font-semibold text-brand-green hover:text-brand-gold transition-colors"
@@ -765,7 +765,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
       <section aria-label="Debt payoff">
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h2 className="text-lg font-bold text-brand-black dark:text-white">Debt payoff</h2>
+            <h2 className="text-lg font-bold text-brand-black dark:text-white">Debt Payoff</h2>
             {debts.length > 0 && (
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Total: <span className="font-semibold text-rose-600">{fmt(totalDebt)}</span>

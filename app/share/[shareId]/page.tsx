@@ -33,7 +33,7 @@ export default async function SharePage({
       <main className="min-h-screen bg-brand-cream flex items-center justify-center p-6">
         <div className="bg-white rounded-2xl shadow-sm p-8 max-w-sm w-full text-center">
           <div className="text-4xl mb-3" aria-hidden="true">🔒</div>
-          <h1 className="text-lg font-bold text-brand-black mb-2">This share link has expired</h1>
+          <h1 className="text-lg font-bold text-brand-black mb-2">This Share Link Has Expired</h1>
           <p className="text-sm text-slate-500 mb-6">
             Ask the person who shared it to create a new link from their Compound settings.
           </p>
@@ -96,7 +96,7 @@ export default async function SharePage({
           </div>
 
           <div className="bg-white rounded-2xl shadow-sm p-6 mb-6">
-            <h2 className="text-sm font-bold text-brand-black mb-4">Where the money went</h2>
+            <h2 className="text-sm font-bold text-brand-black mb-4">Where the Money Went</h2>
             {b.topCategories.slice(0, 5).map((c) => (
               <div key={c.name} className="flex items-center gap-3 mb-3">
                 <div className="flex-1 min-w-0">

@@ -19,6 +19,8 @@ import RealtimeMount from "@/components/portal/RealtimeMount";
 import { fmtDelta, fmtPct } from "@/lib/format";
 import { computeWeeklyRoundup } from "@/lib/roundup";
 import RoundupCard from "@/components/app/RoundupCard";
+import GettingStartedChecklist from "@/components/app/GettingStartedChecklist";
+import HelpHint from "@/components/ui/HelpHint";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -87,6 +89,7 @@ export default async function AppDashboard() {
     recentTxnsRaw, cashFlowAgg, snapshotsRes, coachConnectionRow, coachNudgeDismissed,
     cachedCategories, upcomingRecurring, prevAggRaw, roundupWindowTxns,
     winRow, winDismissedRaw,
+    hasCategoryRuleRow, getStartedRow,
   ] = await Promise.all([
     env.DB_CORE.prepare(
       // Hide accounts whose Plaid Item was disconnected — net-worth math
@@ -171,6 +174,15 @@ export default async function AppDashboard() {
     winWeekStart
       ? env.KV_CACHE.get(`win_dismissed:${userId}:${winWeekStart}`).catch(() => null)
       : Promise.resolve(null),
+    // Has the household ever taught Compound a category rule? Drives the
+    // checklist item "Categorize a transaction" — proves the user has
+    // actually corrected at least one merchant, not just installed.
+    env.DB_CORE.prepare(
+      `SELECT 1 AS x FROM category_rules WHERE ${householdScopeSql(scope, "user_id").whereClause} LIMIT 1`,
+    ).bind(...householdScopeSql(scope, "user_id").binds).first<{ x: number }>().catch(() => null),
+    env.DB_CORE.prepare(
+      "SELECT getting_started_dismissed FROM profiles WHERE id = ?",
+    ).bind(userId).first<{ getting_started_dismissed: number }>().catch(() => null),
   ]);
   const hasConnectedCoach = !!coachConnectionRow;
   const coachNudgeInitiallyDismissed = coachNudgeDismissed === "1";
@@ -383,18 +395,19 @@ export default async function AppDashboard() {
   }
   anomalies.sort((a, b) => b.pctOver - a.pctOver);
 
-  // Onboarding checklist
-  const hasAccounts = (accounts ?? []).length > 0;
-  const hasTransactions = (recentTxns ?? []).length > 0;
-  const hasBudget = (budgets ?? []).length > 0;
-  const hasGoals = (goals ?? []).length > 0;
-  const onboardingComplete = hasAccounts && hasTransactions && hasBudget && hasGoals;
-  const onboardingSteps = [
-    { label: "Add an account",        done: hasAccounts,    href: "/app/accounts" },
-    { label: "Log a transaction",     done: hasTransactions, href: "/app/transactions" },
-    { label: "Set up your budget",    done: hasBudget,      href: "/app/budget" },
-    { label: "Create your first goal",done: hasGoals,       href: "/app/goals" },
+  // ── Getting-started checklist ──
+  // Five items, all derived from real data. Auto-hides when all done, or
+  // when the user has hit "Hide" (profiles.getting_started_dismissed).
+  // The "Categorize a transaction" item proves user engagement — they had
+  // to actually correct a merchant for category_rules to gain a row.
+  const checklistItems = [
+    { key: "bank",      label: "Connect a bank account",            done: (accounts ?? []).length > 0,    href: "/app/accounts",      hint: "Pulls your last 90 days of transactions automatically." },
+    { key: "budget",    label: "Set up your first budget category", done: (budgets ?? []).length > 0,     href: "/app/budget",        hint: "Start with rent, groceries, and one fun category." },
+    { key: "goal",      label: "Create a savings goal",             done: (goals ?? []).length > 0,       href: "/app/goals",         hint: "Even a $500 emergency fund counts." },
+    { key: "categorize",label: "Categorize a transaction",          done: !!hasCategoryRuleRow,           href: "/app/transactions",  hint: "Compound learns from corrections and applies them next time." },
+    { key: "subs",      label: "Review your subscriptions",         done: false,                          href: "/app/subscriptions", hint: "We flag price hikes and ones you may have forgotten." },
   ];
+  const checklistDismissed = getStartedRow?.getting_started_dismissed === 1;
 
   // Net worth history for chart
   const netWorthHistory = (snapshots ?? []).map(s => ({
@@ -410,9 +423,11 @@ export default async function AppDashboard() {
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M3 21h18M5 21V10m4 11V10m6 11V10m4 11V10M3 10l9-7 9 7" />
           </svg>
         </div>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white mb-2">Welcome to your portal</h1>
-        <p className="text-slate-500 dark:text-slate-400 text-sm mb-8 max-w-md mx-auto">
-          Your financial overview will appear here once your coach sets up your accounts.
+        <h1 className="text-2xl font-bold text-brand-black dark:text-white mb-2">Welcome to Compound</h1>
+        <p className="text-slate-500 dark:text-slate-400 text-sm mb-8 max-w-md mx-auto leading-relaxed">
+          Connect a bank account to start. Compound pulls your last 90 days of transactions
+          automatically and builds your dashboard around what it finds — net worth, spending,
+          budgets, and goals.
         </p>
         <div className="flex flex-wrap justify-center gap-3">
           <Link href="/app/onboarding" className="inline-block bg-brand-green text-white font-semibold px-7 py-3 rounded-xl hover:bg-emerald-800 transition-colors text-sm">
@@ -461,7 +476,13 @@ export default async function AppDashboard() {
 
       {/* ── Net worth hero ── */}
       <div className="bg-brand-green rounded-2xl px-5 py-6 sm:px-8 sm:py-8 text-white">
-        <p className="text-sm text-white/60 uppercase tracking-widest font-bold mb-1">Net Worth</p>
+        <p className="text-sm text-white/60 uppercase tracking-widest font-bold mb-1">
+          Net Worth
+          <HelpHint label="What is net worth?">
+            Everything you own (cash, investments, home equity) minus everything you owe
+            (credit cards, loans, mortgages). Updates whenever your account balances change.
+          </HelpHint>
+        </p>
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-4">
           <p className="text-4xl sm:text-5xl font-bold break-words tabular-nums">{fmt(netWorth)}</p>
           {netWorthMoMDelta !== null && netWorthMoMDelta !== 0 && (
@@ -514,6 +535,11 @@ export default async function AppDashboard() {
                   : "text-rose-700 dark:text-rose-400"
               }`}>
                 {safeToSpend > 0 ? "Safe to spend" : "Over your plan"}
+                <HelpHint label="What is safe to spend?">
+                  What&apos;s left for the rest of the month after your income, money already spent,
+                  upcoming recurring bills, and savings goal commitments are accounted for.
+                  The per-day figure paces it across the days remaining.
+                </HelpHint>
               </p>
               <p className={`text-3xl sm:text-4xl font-bold tabular-nums ${
                 safeToSpend > 0 ? "text-brand-black dark:text-white" : "text-rose-700 dark:text-rose-300"
@@ -578,35 +604,8 @@ export default async function AppDashboard() {
         </div>
       )}
 
-      {/* ── Onboarding checklist (dismisses when all done) ── */}
-      {!onboardingComplete && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-5">
-          <p className="font-semibold text-brand-black dark:text-white mb-1">Get started</p>
-          <p className="text-xs text-slate-400 dark:text-slate-500 mb-4">Complete these steps to unlock your full financial picture.</p>
-          <div className="space-y-2.5">
-            {onboardingSteps.map(step => (
-              <div key={step.label} className="flex items-center gap-3">
-                <div className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border-2 ${
-                  step.done ? "bg-brand-green border-brand-green" : "border-stone-300 dark:border-gray-600"
-                }`}>
-                  {step.done && (
-                    <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                    </svg>
-                  )}
-                </div>
-                {step.done ? (
-                  <span className="text-sm text-slate-400 dark:text-slate-500 line-through">{step.label}</span>
-                ) : (
-                  <Link href={step.href} className="text-sm text-brand-black dark:text-white hover:text-brand-green transition-colors font-medium">
-                    {step.label} →
-                  </Link>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {/* ── Getting-started checklist (auto-hides when all done or dismissed) ── */}
+      <GettingStartedChecklist items={checklistItems} dismissed={checklistDismissed} />
 
       {/* ── Spending anomalies ── */}
       {anomalies.length > 0 && (

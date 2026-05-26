@@ -271,7 +271,7 @@ function CoachesPanel() {
           <div className="mb-10">
             <SectionHeading
               eyebrow="Practice tools"
-              title="Templates and playbooks for your coaching practice"
+              title="Templates and Playbooks for Your Coaching Practice"
               subtitle="Battle-tested forms, scripts, and guides for running a coaching practice on Compound. All free, all PDF."
               goldAccent
             />
@@ -290,7 +290,7 @@ function CoachesPanel() {
           <div className="mb-10">
             <SectionHeading
               eyebrow="For your clients"
-              title="Calculators and guides you can send to clients"
+              title="Calculators and Guides You Can Send to Clients"
               subtitle="The same calculators + PDFs that work for individuals also slot into coaching engagements. Use them as discovery prompts, homework assignments, or beginner education so you don't burn a session on the basics."
               goldAccent
             />
@@ -458,7 +458,7 @@ function YouTubeBand() {
                 href="/coaches/apply"
                 className="inline-flex items-center justify-center gap-2 bg-white text-brand-black font-bold px-6 py-3 rounded-xl hover:bg-stone-100 transition-colors text-sm min-h-[44px]"
               >
-                Sign up as a coach →
+                Sign Up as a Coach →
               </Link>
             </div>
           </div>
@@ -482,7 +482,7 @@ function DualCtaBand() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="bg-white/5 border border-white/10 rounded-2xl p-8">
             <p className="text-brand-gold text-xs font-bold uppercase tracking-widest mb-2">For coaches</p>
-            <h3 className="text-xl font-bold text-white mb-3">Run your practice on Compound</h3>
+            <h3 className="text-xl font-bold text-white mb-3">Run Your Practice on Compound</h3>
             <p className="text-white/75 text-sm leading-relaxed mb-6">
               See every client&apos;s budget and transactions live. Sign up self-serve — two minutes to your dashboard.
             </p>
@@ -496,7 +496,7 @@ function DualCtaBand() {
 
           <div className="bg-white/5 border border-white/10 rounded-2xl p-8">
             <p className="text-brand-gold text-xs font-bold uppercase tracking-widest mb-2">For anyone</p>
-            <h3 className="text-xl font-bold text-white mb-3">Take control of your own money</h3>
+            <h3 className="text-xl font-bold text-white mb-3">Take Control of Your Own Money</h3>
             <p className="text-white/75 text-sm leading-relaxed mb-6">
               Grab the Family Budget Starter Kit, or start a 14-day free trial of the full Compound app.
             </p>

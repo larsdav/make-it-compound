@@ -83,7 +83,7 @@ export default async function ApplicationsPage() {
     <div className="max-w-5xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
       <header className="mb-8">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Coach signups</h1>
+        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Coach Signups</h1>
         <p className="text-sm text-slate-600 dark:text-slate-400 mt-2">
           Self-serve sign-up is on — coaches auto-approve on submit. This page is for moderation:
           review recent signups and suspend (reject) anyone who shouldn&apos;t be on the platform.

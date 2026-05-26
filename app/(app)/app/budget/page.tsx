@@ -7,6 +7,7 @@ import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResour
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import BudgetMonthPicker from "./BudgetMonthPicker";
 import BudgetEditor from "./BudgetEditor";
+import HelpHint from "@/components/ui/HelpHint";
 
 export const metadata: Metadata = {
   title: "Budget",
@@ -179,7 +180,15 @@ export default async function BudgetPage({
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Budget</p>
+          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">
+            Budget
+            <HelpHint label="How budgets work" side="bottom">
+              Each category gets a monthly limit. Spending counts toward it automatically as
+              transactions land. Toggle <em>rollover</em> on a row to carry any unspent
+              balance forward to next month — useful for irregular categories like car
+              maintenance or holiday gifts.
+            </HelpHint>
+          </p>
           <h1 className="text-2xl font-bold text-brand-black dark:text-white">{displayMonth}</h1>
         </div>
         <BudgetMonthPicker months={months} activeMonth={activeMonth} />

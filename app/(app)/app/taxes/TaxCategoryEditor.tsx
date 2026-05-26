@@ -47,7 +47,7 @@ export default function TaxCategoryEditor({ categories, taxLineLabels }: Props) 
         className="w-full flex items-center justify-between px-5 py-4 text-left"
       >
         <div>
-          <h2 className="text-sm font-bold text-brand-black dark:text-white">Tag categories as deductible</h2>
+          <h2 className="text-sm font-bold text-brand-black dark:text-white">Tag Categories as Deductible</h2>
           <p className="text-xs text-slate-400 mt-0.5">
             {tagged.length > 0
               ? `${tagged.length} categor${tagged.length === 1 ? "y" : "ies"} tagged`

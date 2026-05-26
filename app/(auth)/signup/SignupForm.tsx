@@ -100,7 +100,7 @@ export default function SignupForm() {
         disabled={status === "loading" || !captchaToken}
         className="w-full bg-brand-green text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
       >
-        {status === "loading" ? "Sending link…" : "Start free trial →"}
+        {status === "loading" ? "Sending link…" : "Start Free Trial →"}
       </button>
 
       <p className="text-xs text-slate-500 text-center">

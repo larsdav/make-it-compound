@@ -182,7 +182,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
         {step === 1 && (
           <div className="space-y-5">
             <div>
-              <h2 className="text-xl font-bold text-brand-black dark:text-white mb-1">Tell us about yourself</h2>
+              <h2 className="text-xl font-bold text-brand-black dark:text-white mb-1">Tell Us About Yourself</h2>
               <p className="text-sm text-slate-500 dark:text-slate-400">This helps personalize your financial picture.</p>
             </div>
 
@@ -316,7 +316,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
         {step === 2 && (
           <div className="space-y-5">
             <div>
-              <h2 className="text-xl font-bold text-brand-black dark:text-white mb-1">Add your accounts</h2>
+              <h2 className="text-xl font-bold text-brand-black dark:text-white mb-1">Add Your Accounts</h2>
               <p className="text-sm text-slate-500 dark:text-slate-400">Track your checking, savings, and credit cards in one place.</p>
             </div>
 
@@ -433,7 +433,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
         {step === 3 && (
           <div className="space-y-5">
             <div>
-              <h2 className="text-xl font-bold text-brand-black dark:text-white mb-1">Set your budget</h2>
+              <h2 className="text-xl font-bold text-brand-black dark:text-white mb-1">Set Your Budget</h2>
               <p className="text-sm text-slate-500 dark:text-slate-400">Assign monthly spending limits to your categories.</p>
             </div>
 

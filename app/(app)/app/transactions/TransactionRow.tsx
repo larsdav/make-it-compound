@@ -42,6 +42,11 @@ interface Props {
   isRecurring?: boolean;
   isManual?: boolean;
   isDuplicate?: boolean;
+  /** Row appears in a pending (status='suggested') transfer_pair. The
+   *  pairing heuristic thinks this is one leg of a transfer between the
+   *  user's own accounts. Surfaces a badge nudging them to confirm via
+   *  the SuggestedTransfersCard above the list. */
+  isSuggestedTransfer?: boolean;
   onDelete?: (id: string) => void;
   /** When present, this row belongs to another household member —
    *  show a "shared from X" badge AND disable inline edits. The
@@ -62,7 +67,7 @@ function makeSplitRows(amountCents: number): SplitInput[] {
   ];
 }
 
-export default function TransactionRow({ transaction: t, allCategories, isRecurring, isManual, isDuplicate, onDelete, ownerLabel }: Props) {
+export default function TransactionRow({ transaction: t, allCategories, isRecurring, isManual, isDuplicate, isSuggestedTransfer, onDelete, ownerLabel }: Props) {
   // Read-only mode for rows shared from another household member.
   const readOnly = ownerLabel != null;
   const router = useRouter();
@@ -243,6 +248,14 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
               </span>
             )}
             {isDuplicate && <span className="text-xs text-orange-500 font-semibold bg-orange-50 dark:bg-orange-950/30 px-1.5 py-0.5 rounded-md">⚠ Possible duplicate</span>}
+            {isSuggestedTransfer && (
+              <span
+                className="text-xs text-sky-700 dark:text-sky-300 font-medium bg-sky-50 dark:bg-sky-950/30 px-1.5 py-0.5 rounded-md"
+                title="The pairing heuristic thinks this is one leg of a transfer between your accounts. Confirm or reject it in the Suggested transfers card above so it stops counting as spending."
+              >
+                🔁 Looks like a transfer
+              </span>
+            )}
             {showLowConfidence && (
               <span
                 className="text-xs text-amber-700 dark:text-amber-400 font-medium bg-amber-50 dark:bg-amber-950/30 px-1.5 py-0.5 rounded-md"

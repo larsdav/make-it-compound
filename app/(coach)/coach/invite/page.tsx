@@ -35,7 +35,7 @@ export default async function CoachInvitePage() {
     <div className="max-w-4xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
       <header className="mb-8">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Coach</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Invite a client</h1>
+        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Invite a Client</h1>
         <p className="text-sm text-slate-500 mt-2">
           You&apos;re using {limit.active} of {limit.limit} slots on your current plan.
           {" "}
@@ -48,7 +48,7 @@ export default async function CoachInvitePage() {
       </section>
 
       <section className="mb-10">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Pending invitations</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Pending Invitations</h2>
         {pending.length === 0 ? (
           <p className="text-sm text-slate-500 italic">No pending invitations.</p>
         ) : (
@@ -81,7 +81,7 @@ export default async function CoachInvitePage() {
 
       {past.length > 0 && (
         <section>
-          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Past invitations</h2>
+          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Past Invitations</h2>
           <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
             <table className="w-full text-sm">
               <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase text-slate-500">

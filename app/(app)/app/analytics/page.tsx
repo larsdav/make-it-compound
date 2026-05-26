@@ -373,7 +373,7 @@ export default async function AnalyticsPage({
       <div className="flex items-start justify-between flex-wrap gap-4">
         <div>
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Analytics</p>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-white">Spending insights</h1>
+          <h1 className="text-2xl font-bold text-brand-black dark:text-white">Spending Insights</h1>
         </div>
         <MonthlyReportButton data={reportData} />
       </div>

@@ -64,7 +64,7 @@ export default function AcceptInviteForm({
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
           </svg>
         </div>
-        <h1 className="text-xl font-bold text-brand-black mb-2">Check your inbox</h1>
+        <h1 className="text-xl font-bold text-brand-black mb-2">Check Your Inbox</h1>
         <p className="text-sm text-slate-600 leading-relaxed">
           We sent a sign-in link to <strong>{invite.email}</strong>. Click it to
           finish setting up your account.

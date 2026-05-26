@@ -5,7 +5,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import CoachDirectory from "./CoachDirectory";
 
 export const metadata: Metadata = {
-  title:  "Find a coach",
+  title:  "Find a Coach",
   robots: { index: false, follow: false },
 };
 
@@ -71,7 +71,7 @@ export default async function FindACoachPage() {
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <div className="mb-6">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Coaches</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Find a coach</h1>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Find a Coach</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-lg">
           A coach can see your budget, help you set goals, and meet with you regularly.
           Each coach sets their own pricing and availability.

@@ -170,6 +170,27 @@ export default async function TransactionsPage({
   const allCategories = cachedCategories;
   const recurringData = recurringRes.results ?? [];
 
+  // Suggested-transfer hint: pull every txn id that's part of a pending
+  // (status='suggested') transfer_pair row for any user in the scope.
+  // Powers the inline "Looks like a transfer" badge on TransactionRow.
+  // Confirmed pairs are already tagged with the transfer category, so
+  // they get the normal category badge — no inline hint needed.
+  const suggestedTransferIds = new Set<string>();
+  if (scope.userIds.length > 0) {
+    const userPh = scope.userIds.map(() => "?").join(",");
+    const { results: pairRows } = await env.DB_LEDGER
+      .prepare(
+        `SELECT outflow_txn_id, inflow_txn_id FROM transfer_pairs
+         WHERE user_id IN (${userPh}) AND status = 'suggested'`,
+      )
+      .bind(...scope.userIds)
+      .all<{ outflow_txn_id: string | null; inflow_txn_id: string | null }>();
+    for (const p of pairRows ?? []) {
+      if (p.outflow_txn_id) suggestedTransferIds.add(p.outflow_txn_id);
+      if (p.inflow_txn_id)  suggestedTransferIds.add(p.inflow_txn_id);
+    }
+  }
+
   // Hydrate join shapes the rendering code expects.
   const catById = new Map(allCategories.map((c) => [c.id, c]));
   const accountById = new Map(accountsLite.map((a) => [a.id, a]));
@@ -293,7 +314,7 @@ export default async function TransactionsPage({
       <div className="mb-6 flex items-start justify-between gap-4">
         <div>
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Transactions</p>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-white">Transaction history</h1>
+          <h1 className="text-2xl font-bold text-brand-black dark:text-white">Transaction History</h1>
         </div>
         <div className="flex items-center gap-2 mt-1 shrink-0">
           <ActionsMenu
@@ -346,6 +367,7 @@ export default async function TransactionsPage({
             duplicateIds={new Set()}
             currentUserId={userId}
             memberNames={memberNames}
+            suggestedTransferIds={new Set()}
           />
           <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-10 text-center mt-4">
             <div className="w-12 h-12 rounded-2xl bg-stone-100 dark:bg-gray-800 flex items-center justify-center mx-auto mb-3 text-2xl">📋</div>
@@ -376,6 +398,7 @@ export default async function TransactionsPage({
             duplicateIds={duplicateIds}
             currentUserId={userId}
             memberNames={memberNames}
+            suggestedTransferIds={suggestedTransferIds}
           />
 
           {/* Cursor pagination: forward-only by design (D1 has no native

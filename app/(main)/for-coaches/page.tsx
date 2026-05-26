@@ -53,7 +53,7 @@ export default function ForCoachesPage() {
               href="#pricing"
               className="px-8 py-4 rounded-xl border-2 border-brand-black/10 bg-white font-bold text-sm hover:bg-stone-50"
             >
-              See pricing
+              See Pricing
             </Link>
           </div>
         </div>
@@ -62,7 +62,7 @@ export default function ForCoachesPage() {
       {/* ── Problem ──────────────────────────────────────────────────────── */}
       <section className="bg-white">
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
-          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-10">Sound familiar?</h2>
+          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-10">Sound Familiar?</h2>
           <ul className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {[
               "Clients tell you they're budgeting but can't show you the numbers.",
@@ -81,7 +81,7 @@ export default function ForCoachesPage() {
       {/* ── How it works ─────────────────────────────────────────────────── */}
       <section className="bg-brand-cream">
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
-          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-12">How Compound works for coaches</h2>
+          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-12">How Compound Works for Coaches</h2>
           <ol className="grid grid-cols-1 md:grid-cols-4 gap-6">
             {[
               { n: 1, title: "Sign up in two minutes",      body: "Tell us about your practice and you’re in. Two minutes to your dashboard." },
@@ -104,7 +104,7 @@ export default function ForCoachesPage() {
       {/* ── Features ─────────────────────────────────────────────────────── */}
       <section className="bg-white">
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
-          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-12">What you get</h2>
+          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-12">What You Get</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {[
               { title: "Live client dashboard",         body: "See every client at a glance — connection status, budget health, last activity." },
@@ -126,7 +126,7 @@ export default function ForCoachesPage() {
       {/* ── Trust ────────────────────────────────────────────────────────── */}
       <section className="bg-brand-green text-white">
         <div className="max-w-3xl mx-auto px-6 lg:px-10 py-16 text-center">
-          <h2 className="text-2xl lg:text-3xl font-bold mb-4">Built for the way coaches actually work.</h2>
+          <h2 className="text-2xl lg:text-3xl font-bold mb-4">Built for the Way Coaches Actually Work.</h2>
           <p className="text-base lg:text-lg leading-relaxed opacity-90">
             Compound exists because the tool every financial coach wanted didn&apos;t exist yet — live client data, encrypted session notes, and a real budgeting app the client actually uses.
           </p>
@@ -136,7 +136,7 @@ export default function ForCoachesPage() {
       {/* ── Pricing ──────────────────────────────────────────────────────── */}
       <section id="pricing" className="bg-white">
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
-          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-2">Coach plans</h2>
+          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-2">Coach Plans</h2>
           <p className="text-sm text-slate-500 text-center mb-12">Cancel any time. All plans include unlimited sessions and notes.</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {PLAN_TIERS.map((tier) => (
@@ -163,7 +163,7 @@ export default function ForCoachesPage() {
       {/* ── FAQ ──────────────────────────────────────────────────────────── */}
       <section className="bg-brand-cream">
         <div className="max-w-3xl mx-auto px-6 lg:px-10 py-20">
-          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-10">Common questions</h2>
+          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-10">Common Questions</h2>
           <div className="space-y-5">
             {[
               { q: "What do my clients see vs. what I see?",
@@ -194,7 +194,7 @@ export default function ForCoachesPage() {
       {/* ── Final CTA ────────────────────────────────────────────────────── */}
       <section className="bg-white">
         <div className="max-w-3xl mx-auto px-6 lg:px-10 py-20 text-center">
-          <h2 className="text-3xl lg:text-4xl font-bold mb-6">Ready to upgrade your coaching practice?</h2>
+          <h2 className="text-3xl lg:text-4xl font-bold mb-6">Ready to Upgrade Your Coaching Practice?</h2>
           <Link
             href="/coaches/apply"
             className="inline-block px-10 py-5 rounded-xl bg-brand-green text-white font-bold text-base hover:bg-brand-green/85"

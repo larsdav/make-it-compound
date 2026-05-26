@@ -64,9 +64,9 @@ export default async function CoachSettingsPage() {
         <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Settings</h1>
       </header>
 
-      {/* Directory photo */}
+      {/* Directory Photo */}
       <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-1">Directory photo</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-1">Directory Photo</h2>
         <p className="text-xs text-slate-500 mb-4 leading-relaxed">
           Shown on your card in <code>/app/find-a-coach</code>. Headshot, well-lit, square-cropped.
         </p>
@@ -127,7 +127,7 @@ export default async function CoachSettingsPage() {
 
       {/* Connection code */}
       <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Your coach code</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Your Coach Code</h2>
         <p className="text-xs text-slate-500 mb-3">Clients enter this code in their settings to connect with you.</p>
         <code className="block px-3 py-2 bg-stone-100 dark:bg-gray-800 rounded font-mono text-brand-green text-base">
           {profile?.connection_code ?? "—"}
@@ -136,7 +136,7 @@ export default async function CoachSettingsPage() {
 
       {/* Accepting toggle */}
       <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Accepting new clients?</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Accepting New Clients?</h2>
         <p className="text-xs text-slate-500 mb-3">When off, your coach code stops accepting new connections.</p>
         <form action={toggleAcceptingClients}>
           <input type="hidden" name="accepting" value={String(!(profile?.is_accepting_clients ?? false))} />

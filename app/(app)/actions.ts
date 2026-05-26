@@ -15,6 +15,7 @@ import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { getHouseholdKey, sharedResourceWhere, getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { setRecurringOverride as setOverrideDb, clearRecurringOverride as clearOverrideDb, setRecurringFrequency as setFrequencyDb } from "@/lib/recurring-overrides";
 import { invalidateRecurringCaches } from "@/lib/recurring";
+import { ensureSystemCategories } from "@/lib/categories/system";
 import { normalizeMerchant, isUsableRuleKey } from "@/lib/merchants/normalize";
 import { isKnownVariableSpend } from "@/lib/merchants/variable-spend";
 
@@ -72,6 +73,22 @@ export async function updateProfile(input: {
   void auditAction({ userId: user.id, action: "profile.update", resourceType: "profile", resourceId: user.id, success: true });
   revalidatePath("/app/settings");
   return {};
+}
+
+/**
+ * Dismiss the dashboard "Get the most out of Compound" checklist. UI
+ * preference only — no audit log entry needed. The checklist also
+ * auto-hides once every step is complete, so this is for the user who
+ * wants to clear it before finishing every step.
+ */
+export async function dismissGettingStarted(): Promise<void> {
+  const { user } = await getUser();
+  const { core } = await getDbs();
+  await core
+    .prepare("UPDATE profiles SET getting_started_dismissed = 1 WHERE id = ?")
+    .bind(user.id)
+    .run();
+  revalidatePath("/app");
 }
 
 // ── Budget ───────────────────────────────────────────────────────────────────
@@ -1397,6 +1414,29 @@ export async function createTransaction(input: TransactionInput) {
   const amountCents = Math.round(parseFloat(input.amount || "0") * 100);
   const finalAmount = input.is_income ? -amountCents : amountCents;
 
+  // Auto-tag transfer-shaped manual entries with the user's system
+  // "Account transfer" category when they didn't pick one themselves. A
+  // checking→savings move typed as "Transfer to emergency fund" would
+  // otherwise count as real spending against whatever the unrelated
+  // default bucket happens to be. Same token set the pairing heuristic
+  // uses (lib/transfers/pairing.ts) so the two paths stay in agreement.
+  let resolvedCategoryId: string | null = input.category_id || null;
+  if (!resolvedCategoryId) {
+    const transferish = /\b(transfer|xfer|to\s+savings|from\s+savings|to\s+checking|from\s+checking|to\s+emergency|from\s+emergency)\b/i;
+    const combined = `${input.name} ${input.notes ?? ""}`;
+    if (transferish.test(combined)) {
+      try {
+        const env = await getEnvAsync();
+        const sys = await ensureSystemCategories(user.id, env);
+        resolvedCategoryId = sys.accountTransferId;
+      } catch {
+        // Best-effort tagging — if system-category resolution fails the
+        // row still gets inserted uncategorized rather than blocking
+        // the user. The daily heuristic pass can pick it up later.
+      }
+    }
+  }
+
   try {
     await ledger
       .prepare(
@@ -1412,7 +1452,7 @@ export async function createTransaction(input: TransactionInput) {
         input.name,
         input.name,
         finalAmount,
-        input.category_id || null,
+        resolvedCategoryId,
         input.account_id,
         input.notes || null,
       )

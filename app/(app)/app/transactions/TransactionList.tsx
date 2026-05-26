@@ -60,6 +60,10 @@ interface Props {
   /** Display names for other household members. Missing entries fall
    *  back to "Family member" in the row label. */
   memberNames?: Record<string, string>;
+  /** Transaction ids that appear in a status='suggested' transfer_pair.
+   *  Surface an inline "Looks like a transfer" hint so the user can
+   *  confirm/reject the pair from the suggested-transfers card. */
+  suggestedTransferIds?: Set<string>;
 }
 
 function fmt(cents: number) {
@@ -77,7 +81,7 @@ function formatDateHeader(iso: string) {
 
 const today = new Date().toISOString().split("T")[0]!;
 
-export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds, currentUserId, memberNames = {} }: Props) {
+export default function TransactionList({ grouped, dates, allCategories, recurringSet, accounts, activeMonth: _activeMonth, duplicateIds, currentUserId, memberNames = {}, suggestedTransferIds }: Props) {
   const router = useRouter();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectMode, setSelectMode] = useState(false);
@@ -223,7 +227,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
           </svg>
-          Add transaction
+          Add Transaction
         </button>
         <button
           type="button"
@@ -250,7 +254,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
         )}
       </div>
 
-      {/* Add transaction form */}
+      {/* Add Transaction form */}
       {showAddForm && accounts.length === 0 && (
         <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-2xl p-5 mb-4 text-sm text-amber-900 dark:text-amber-200">
           <p className="font-semibold mb-1">Add an account first</p>
@@ -263,7 +267,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
       )}
       {showAddForm && accounts.length > 0 && (
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-5 mb-4 border border-brand-green/20">
-          <h3 className="text-sm font-bold text-brand-black dark:text-white mb-4">Add transaction</h3>
+          <h3 className="text-sm font-bold text-brand-black dark:text-white mb-4">Add Transaction</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="add-txn-date" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">Date</label>
@@ -381,7 +385,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
               disabled={addSaving}
               className="px-5 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
             >
-              {addSaving ? "Saving…" : "Add transaction"}
+              {addSaving ? "Saving…" : "Add Transaction"}
             </button>
           </div>
         </div>
@@ -463,6 +467,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                       isRecurring={recurringMerchants.has((t.merchant_name ?? t.name).toLowerCase().trim())}
                       isManual={t.is_manual ?? false}
                       isDuplicate={duplicateIds?.has(t.id) ?? false}
+                      isSuggestedTransfer={suggestedTransferIds?.has(t.id) ?? false}
                       // onDelete only on rows the current user owns.
                       // Server gates this too — household-shared rows
                       // can't be mutated by anyone but their owner —

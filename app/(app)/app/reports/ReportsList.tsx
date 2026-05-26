@@ -51,7 +51,7 @@ export default function ReportsList({ items }: { items: ListItem[] }) {
     return (
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-10 text-center">
         <div className="text-4xl mb-3" aria-hidden="true">📅</div>
-        <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">No reports yet</h2>
+        <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">No Reports Yet</h2>
         <p className="text-sm text-slate-500 dark:text-slate-400">
           Your first monthly report lands the 1st of next month.
         </p>

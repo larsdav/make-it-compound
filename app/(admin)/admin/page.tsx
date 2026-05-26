@@ -20,7 +20,7 @@ function formatDate(iso: string | null): string {
 }
 
 /**
- * Platform overview — the landing page for /admin/*.
+ * Platform Overview — the landing page for /admin/*.
  *
  * Renders three panels:
  *   1. Headline KPIs (users + subs + MRR)
@@ -75,7 +75,7 @@ export default async function AdminOverviewPage() {
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
       <header className="mb-10">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Platform overview</h1>
+        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Platform Overview</h1>
       </header>
 
       {/* KPIs */}
@@ -97,7 +97,7 @@ export default async function AdminOverviewPage() {
       {/* Plaid cost */}
       <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
         <div className="flex items-baseline justify-between mb-4">
-          <h2 className="text-sm font-bold text-brand-black dark:text-white">Plaid cost</h2>
+          <h2 className="text-sm font-bold text-brand-black dark:text-white">Plaid Cost</h2>
           <p className="text-xs text-slate-400">
             @ ${metrics.plaidCostPerItem.toFixed(2)}/item — set <code>PLAID_COST_PER_ITEM</code> to refine
           </p>
@@ -139,7 +139,7 @@ export default async function AdminOverviewPage() {
 
       {/* Unit economics + infra */}
       <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-10">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Unit economics &amp; infra</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Unit Economics &amp; Infra</h2>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <Stat
             label="Est. Stripe fees / mo"
@@ -193,7 +193,7 @@ export default async function AdminOverviewPage() {
       </div>
 
       <section>
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Recent signups</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Recent Signups</h2>
         <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
           <table className="w-full text-sm">
             <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-slate-500">

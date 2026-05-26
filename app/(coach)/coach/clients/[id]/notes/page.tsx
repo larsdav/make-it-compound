@@ -64,7 +64,7 @@ export default async function SessionNotesPage({
       </header>
 
       <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-8">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Add a new note</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Add a New Note</h2>
         <form action={addSessionNote} className="space-y-3">
           <input type="hidden" name="clientId" value={clientId} />
           <label className="block">

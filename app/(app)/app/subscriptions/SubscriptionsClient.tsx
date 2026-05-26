@@ -153,10 +153,23 @@ export default function SubscriptionsClient({
 
   if (subscriptions.length === 0 && excludedMerchants.length === 0 && candidates.length === 0) {
     return (
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-8 text-center">
-        <p className="text-slate-400 text-sm">No recurring expenses detected yet — needs at least 3 months of transaction history.</p>
-        <Link href="/app/transactions" className="text-sm text-brand-green font-medium mt-3 inline-block hover:text-brand-gold transition-colors">
-          Add transactions →
+      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-8 text-center">
+        <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🔁</div>
+        <p className="text-base font-semibold text-brand-black dark:text-white mb-1">Nothing to show yet</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400 mb-4 max-w-md mx-auto leading-relaxed">
+          Compound looks for charges that repeat — monthly streaming, quarterly insurance,
+          annual domains — and groups them here. It needs at least 3 months of transaction
+          history to spot a pattern.
+        </p>
+        <p className="text-xs text-slate-400 dark:text-slate-500 mb-4 max-w-md mx-auto">
+          Connect a bank account to start your history, or wait a few weeks if you just
+          connected — subscriptions will appear here as soon as a rhythm emerges.
+        </p>
+        <Link
+          href="/app/accounts"
+          className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 transition-colors"
+        >
+          Connect an account →
         </Link>
       </div>
     );

@@ -6,7 +6,7 @@ import { monthlyReportSchema } from "@/lib/reports/monthly";
 import ReportsList from "./ReportsList";
 
 export const metadata: Metadata = {
-  title:  "Monthly reports",
+  title:  "Monthly Reports",
   robots: { index: false, follow: false },
 };
 
@@ -60,7 +60,7 @@ export default async function ReportsPage() {
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <div className="mb-6">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Reports</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Monthly reports</h1>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Monthly Reports</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
           Your monthly snapshots, generated on the 1st. Read together as a family.
         </p>

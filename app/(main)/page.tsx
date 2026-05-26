@@ -178,7 +178,7 @@ function ProblemSection() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="max-w-3xl mb-14">
           <h2 className="text-3xl lg:text-4xl font-bold text-brand-black leading-tight">
-            You can&apos;t coach what you can&apos;t see.
+            You Can&apos;t Coach What You Can&apos;t See.
           </h2>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -225,7 +225,7 @@ function HowItWorksSection() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
           eyebrow="How Compound works"
-          title="Three steps to a smarter coaching practice."
+          title="Three Steps to a Smarter Coaching Practice."
           goldAccent
         />
         <div className="mt-14 grid grid-cols-1 md:grid-cols-3 gap-10">
@@ -279,7 +279,7 @@ function FeatureSplitSection() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
           eyebrow="The whole picture"
-          title="One platform. Two sides of the table."
+          title="One Platform. Two Sides of the Table."
           goldAccent
         />
         <div className="mt-14 grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8 items-stretch">
@@ -289,7 +289,7 @@ function FeatureSplitSection() {
               For coaches
             </p>
             <h3 className="text-2xl font-bold mb-6 text-white">
-              Coach a full book without ever flying blind
+              Coach a Full Book Without Ever Flying Blind
             </h3>
             <ul className="space-y-3 mt-2 flex-1">
               {coachFeatures.map((f) => (
@@ -303,7 +303,7 @@ function FeatureSplitSection() {
           <Card className="p-8 lg:p-10 flex flex-col">
             <p className="text-xs font-bold text-brand-green uppercase tracking-widest mb-2">For their clients</p>
             <h3 className="text-2xl font-bold text-brand-black mb-6">
-              A real budgeting app — not a watered-down portal
+              A Real Budgeting App — Not a Watered-Down Portal
             </h3>
             <ul className="space-y-3 mt-2 flex-1">
               {clientFeatures.map((f) => (
@@ -343,7 +343,7 @@ function SecuritySection() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
           eyebrow="Trust & security"
-          title="Your clients' data, treated like your own."
+          title="Your Clients' Data, Treated Like Your Own."
           goldAccent
         />
         <div className="mt-14 grid grid-cols-1 md:grid-cols-3 gap-8 lg:gap-10">
@@ -378,7 +378,7 @@ function PricingSection() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
           eyebrow="Pricing"
-          title="Coach plans built around your client load."
+          title="Coach Plans Built Around Your Client Load."
           goldAccent
         />
 
@@ -500,7 +500,7 @@ function FaqSection() {
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
         <SectionHeading
           eyebrow="FAQ"
-          title="Questions we get a lot"
+          title="Questions We Get a Lot"
           goldAccent
         />
         <div className="mt-12 bg-white rounded-2xl shadow-sm px-6 lg:px-8">

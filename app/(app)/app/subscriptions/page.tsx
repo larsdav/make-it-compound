@@ -6,6 +6,7 @@ import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getRecurringOverridesForUser } from "@/lib/recurring-overrides";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import SubscriptionsClient from "./SubscriptionsClient";
+import HelpHint from "@/components/ui/HelpHint";
 
 /** Days in a calendar month (averaged) — used for days→monthly conversion. */
 const DAYS_PER_MONTH = 30.4375;
@@ -306,7 +307,15 @@ export default async function SubscriptionsPage() {
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Subscriptions</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Recurring expenses</h1>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-white">
+          Recurring Expenses
+          <HelpHint label="How recurring detection works">
+            Compound watches your transaction history for charges that repeat on a rhythm
+            — monthly streaming, quarterly insurance, annual domains — and groups them so
+            you can see your true fixed costs. We flag price hikes and merchants that
+            stopped charging (likely cancelled) too.
+          </HelpHint>
+        </h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
           Merchants that appear in 3+ of the last 6 months are tracked here.
         </p>

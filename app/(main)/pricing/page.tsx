@@ -165,7 +165,7 @@ export default function PricingPage() {
                     href="/signup?plan=monthly"
                     className="block text-center py-2 bg-stone-100 text-brand-black rounded-xl font-semibold text-xs hover:bg-stone-200"
                   >
-                    Start trial
+                    Start Free Trial
                   </Link>
                 </div>
                 <div className="bg-white rounded-2xl p-5 border-2 border-brand-green">
@@ -178,7 +178,7 @@ export default function PricingPage() {
                     href="/signup?plan=annual"
                     className="block text-center py-2 bg-brand-green text-white rounded-xl font-semibold text-xs hover:bg-brand-green/90"
                   >
-                    Start trial
+                    Start Free Trial
                   </Link>
                 </div>
               </div>
@@ -206,7 +206,7 @@ export default function PricingPage() {
       {/* ── FAQ ──────────────────────────────────────────── */}
       <section className="px-6 pb-24">
         <div className="max-w-2xl mx-auto">
-          <h2 className="text-2xl font-bold text-brand-black text-center mb-8">Frequently asked questions</h2>
+          <h2 className="text-2xl font-bold text-brand-black text-center mb-8">Frequently Asked Questions</h2>
           <div className="space-y-3">
             {FAQ.map((item) => (
               <details key={item.q} className="bg-white rounded-xl p-5 shadow-sm group">

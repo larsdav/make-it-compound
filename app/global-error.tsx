@@ -19,7 +19,7 @@ export default function GlobalError({
         <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "2rem", fontFamily: "sans-serif" }}>
           <div style={{ textAlign: "center", maxWidth: "24rem" }}>
             <p style={{ fontSize: "2.5rem", marginBottom: "1rem" }}>⚠️</p>
-            <h2 style={{ fontSize: "1.125rem", fontWeight: "bold", marginBottom: "0.5rem" }}>Something went wrong</h2>
+            <h2 style={{ fontSize: "1.125rem", fontWeight: "bold", marginBottom: "0.5rem" }}>Something Went Wrong</h2>
             <p style={{ fontSize: "0.875rem", color: "#64748b", marginBottom: "1.5rem" }}>
               A critical error occurred. Please refresh the page.
             </p>

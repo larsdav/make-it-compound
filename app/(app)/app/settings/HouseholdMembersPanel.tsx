@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Household membership panel — lets the account owner invite a partner to
+ * Household Membership panel — lets the account owner invite a partner to
  * join their household so both can see a combined financial view.
  *
  * The owner sends an invite email; the partner clicks the link, signs in,
@@ -64,7 +64,7 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
 
   return (
     <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
-      <h2 className="text-lg font-bold text-brand-black dark:text-white mb-1">Household members</h2>
+      <h2 className="text-lg font-bold text-brand-black dark:text-white mb-1">Household Members</h2>
       <p className="text-sm text-slate-500 dark:text-slate-400 mb-5">
         Invite your partner or spouse so you both see the same budgets, goals, and account balances.
         Members can view and edit their own data; the combined household view is accessible to all members.
