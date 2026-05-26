@@ -95,27 +95,51 @@ export function InvestmentHoldings({ accountId }: { accountId: string }) {
   }
 
   return (
-    <div className="mt-3 pt-3 border-t border-stone-100 dark:border-gray-700">
+    <div className="mt-4 pt-4 border-t border-stone-200 dark:border-gray-700">
       <button
         onClick={() => setOpen((v) => !v)}
-        className="text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-brand-green flex items-center gap-1"
+        className="group w-full flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300 hover:text-brand-green transition-colors"
         aria-expanded={open}
       >
-        <span>{open ? "▾" : "▸"}</span>
-        <span>Holdings & projection</span>
+        <span className="flex items-center gap-2">
+          <svg
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-200 ${open ? "rotate-90" : ""}`}
+          >
+            <path d="M7 5l6 5-6 5" />
+          </svg>
+          <span>Holdings &amp; Projection</span>
+          {holdings && holdings.length > 0 && (
+            <span className="rounded-full bg-stone-200 dark:bg-gray-700 text-slate-600 dark:text-slate-300 text-[10px] font-semibold px-1.5 py-0.5 normal-case tracking-normal">
+              {holdings.length}
+            </span>
+          )}
+        </span>
       </button>
       {open && (
-        <div className="mt-3 space-y-3">
+        <div className="mt-4 space-y-3">
           {loading && holdings === null && (
-            <p className="text-xs text-slate-400">Loading…</p>
+            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <span className="h-3 w-3 rounded-full border-2 border-stone-300 border-t-brand-green animate-spin" aria-hidden="true" />
+              <span>Loading holdings…</span>
+            </div>
           )}
           {holdings && holdings.length === 0 && !showAdd && (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              No holdings yet. Add a fund or stock to see a projection.
-            </p>
+            <div className="rounded-xl border border-dashed border-stone-200 dark:border-gray-700 bg-stone-50/50 dark:bg-gray-800/40 px-4 py-5 text-center">
+              <p className="text-sm font-semibold text-brand-black dark:text-white">No holdings yet</p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                Add a fund or stock to see a 10, 20, and 30-year projection.
+              </p>
+            </div>
           )}
           {holdings && holdings.length > 0 && (
-            <ul className="space-y-3">
+            <ul className="space-y-2">
               {holdings.map((h) => (
                 <HoldingCard
                   key={h.id}
@@ -137,9 +161,12 @@ export function InvestmentHoldings({ accountId }: { accountId: string }) {
           ) : (
             <button
               onClick={() => setShowAdd(true)}
-              className="text-xs font-medium text-brand-green hover:underline"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-green hover:text-brand-green/80 transition-colors"
             >
-              + Add holding
+              <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" className="h-3.5 w-3.5">
+                <path fillRule="evenodd" d="M10 4a.75.75 0 0 1 .75.75v4.5h4.5a.75.75 0 0 1 0 1.5h-4.5v4.5a.75.75 0 0 1-1.5 0v-4.5h-4.5a.75.75 0 0 1 0-1.5h4.5v-4.5A.75.75 0 0 1 10 4Z" clipRule="evenodd" />
+              </svg>
+              Add holding
             </button>
           )}
         </div>

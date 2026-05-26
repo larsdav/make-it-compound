@@ -111,7 +111,7 @@ export default async function AppDashboard() {
               a.current_balance_cents AS account_balance_cents
        FROM goals g
        LEFT JOIN accounts a ON a.id = g.account_id
-       WHERE ${goalSc.whereClause.replace(/\buser_id\b/g, "g.user_id").replace(/\bhousehold_id\b/g, "g.household_id")} AND g.status = 'active'`,
+       WHERE ${goalSc.whereClause.replace(/\buser_id\b/g, "g.user_id").replace(/\bhousehold_id\b/g, "g.household_id")} AND g.status = 'active' AND g.archived_at IS NULL`,
     ).bind(...goalSc.binds).all<{ id: string; name: string; type: string; emoji: string | null; target_amount_cents: number; current_amount_cents: number; target_date: string | null; account_id: string | null; starting_balance_cents: number | null; account_balance_cents: number | null }>(),
     env.DB_LEDGER.prepare(
       `SELECT id, date, name, merchant_name, amount_cents, category_id

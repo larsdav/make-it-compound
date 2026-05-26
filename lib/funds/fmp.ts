@@ -64,8 +64,8 @@ export async function fetchSymbolMetrics(
 
   try {
     const [quoteRes, histRes] = await Promise.all([
-      fetch(`${FMP_BASE}/quote/${encodeURIComponent(sym)}?apikey=${key}`),
-      fetch(`${FMP_BASE}/historical-price-full/${encodeURIComponent(sym)}?serietype=line&apikey=${key}`),
+      fetch(`${FMP_BASE}/quote?symbol=${encodeURIComponent(sym)}&apikey=${key}`),
+      fetch(`${FMP_BASE}/historical-price-eod/light?symbol=${encodeURIComponent(sym)}&apikey=${key}`),
     ]);
 
     if (quoteRes.status === 429 || histRes.status === 429) {
@@ -80,14 +80,16 @@ export async function fetchSymbolMetrics(
     }
 
     const quoteJson = (await quoteRes.json().catch(() => null)) as FmpQuote[] | null;
-    const histJson  = (await histRes.json().catch(() => null)) as FmpHistorical | null;
+    const histJson  = (await histRes.json().catch(() => null)) as FmpHistoricalLight[] | null;
 
     const quote = quoteJson?.[0];
     if (!quote) {
       return { status: "failed", latencyMs: Date.now() - t0, error: "no_quote" };
     }
 
-    const series = histJson?.historical ?? [];
+    // /stable/historical-price-eod/light returns {date, price} per entry.
+    // Map to the {date, close} shape compute10yMetrics expects.
+    const series = (histJson ?? []).map((p) => ({ date: p.date, close: p.price }));
     const { cagrBps, stdevBps } = compute10yMetrics(series);
 
     return {
@@ -123,7 +125,7 @@ export async function searchSymbols(
   limit = 10,
 ): Promise<FmpSearchHit[]> {
   if (!env.FMP_API_KEY || query.trim().length < 1) return [];
-  const url = `${FMP_BASE}/search?query=${encodeURIComponent(query)}&limit=${limit}&apikey=${env.FMP_API_KEY}`;
+  const url = `${FMP_BASE}/search-symbol?query=${encodeURIComponent(query)}&limit=${limit}&apikey=${env.FMP_API_KEY}`;
   try {
     const res = await fetch(url);
     if (!res.ok) return [];
@@ -131,8 +133,8 @@ export async function searchSymbols(
     return json.map((r) => ({
       symbol:   r.symbol,
       name:     r.name,
-      exchange: r.exchangeShortName ?? r.stockExchange ?? undefined,
-      type:     inferAssetType(r.exchangeShortName ?? r.stockExchange),
+      exchange: r.exchange ?? r.exchangeFullName ?? undefined,
+      type:     inferAssetType(r.exchange ?? r.exchangeFullName),
     }));
   } catch {
     return [];
@@ -207,14 +209,16 @@ interface FmpQuote {
   exchange?: string;
 }
 
-interface FmpHistorical {
-  symbol:     string;
-  historical: Array<{ date: string; close: number }>;
+interface FmpHistoricalLight {
+  symbol: string;
+  date:   string;
+  price:  number;
+  volume?: number;
 }
 
 interface FmpSearchResult {
   symbol: string;
   name:   string;
-  exchangeShortName?: string;
-  stockExchange?: string;
+  exchange?:          string;
+  exchangeFullName?:  string;
 }

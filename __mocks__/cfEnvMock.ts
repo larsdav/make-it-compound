@@ -156,6 +156,8 @@ export function createMockEnv() {
     STRIPE_COACH_STARTER_PRICE_ID: "price_starter",
     STRIPE_COACH_GROWTH_PRICE_ID: "price_growth",
     STRIPE_COACH_PRO_PRICE_ID: "price_pro",
+    FMP_API_KEY: undefined as string | undefined,
+    PLAID_ENRICH_ENABLED: undefined as string | undefined,
   };
 }
 
