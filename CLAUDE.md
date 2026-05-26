@@ -10,6 +10,20 @@
 > - **Subscription-status KV cache deferred** until 1k+ MAU.
 > - **Pre-GA action items:** generate `public/og-image.png` (1200×630), `apple-icon.png`, `icon.svg`; add `npm audit --audit-level=high` job to CI; verify all 13 Resend template IDs.
 
+> **Changes since 2026-05-26 — table splits, Plaid Enrich scaffolding, fund projections:**
+> - **Two new D1 databases.** `compound-cache` (global cross-user cache rows — `merchant_intelligence`, `fund_metrics`, `fund_metrics_audit`) and `compound-notifs` (per-user `notifications`, hot-write path). Bound as `DB_CACHE` / `DB_NOTIFS` on both workers (main + consumer). Schemas in [src/db/schema/cache.sql](src/db/schema/cache.sql) + [src/db/schema/notifs.sql](src/db/schema/notifs.sql).
+> - **Tables moved off compound-core to free its 10 GB runway:**
+>   - `notifications` → compound-notifs (migration 0020 dropped it from core after backfill + code cutover; `lib/notifications.ts` + `notifyUpcomingBills` / `notifyCoachesWithoutSubscription` all read/write `DB_NOTIFS`).
+>   - `budget_reallocations` → compound-audit (migration 0021 creates it on audit, 0021b drops from core; `coverFromCategory` writes to `DB_AUDIT` outside the core `.batch()` with best-effort error handling because the audit insert is the ledger, not the live state).
+> - **Plaid Enrich infrastructure live, gated off.** [lib/merchants/intelligence.ts](lib/merchants/intelligence.ts) + [lib/plaid/enrich.ts](lib/plaid/enrich.ts) + [src/workers/cron/enrich-drain.ts](src/workers/cron/enrich-drain.ts) all wired in but `enrichBatch` no-ops unless `PLAID_ENRICH_ENABLED === "true"`. Plaid sync calls `lookupMany` + `ensurePlaceholder` so cache-misses queue placeholders that flip from `disabled` → `pending` the moment the flag is set. Drain cron capped at 250 rows/day ($0.50/day at $2/k).
+> - **Investment holdings + 10/20/30y projection.** New `account_holdings` table in compound-ledger (migration 0023, unique on `(account_id, symbol)`) + `fund_metrics` in compound-cache (migration 0022). On any manual investment account on `/app/accounts`, the "Holdings & Projection" expander surfaces a symbol typeahead (`/api/funds/search`), per-holding Add/Edit/Remove, and a low/expected/high band per year computed from the cached CAGR + ±1σ annualized stdev. `upsertHolding` ([app/(app)/actions.ts](app/(app)/actions.ts)) calls `fetchAndStoreSymbolMetrics` inline so the projection appears on the next render instead of waiting up to 24h for the drain cron.
+> - **Market-data provider: Yahoo Finance + FMP profile fallback.** FMP retired their v3 endpoints 2025-08-31 (now 402 on `/quote` + `/historical-price-eod`); free tier no longer has the historical surface we need. Switched [lib/funds/fmp.ts](lib/funds/fmp.ts) (filename retained for git history) to Yahoo `query2.finance.yahoo.com` endpoints: `/v7/finance/quote`, `/v8/finance/chart` (10y/1d), `/v1/finance/search`. Fallback to FMP `/stable/profile` (which IS on FMP Basic free) when Yahoo returns empty — fallback yields name + price + type but no CAGR; daily cron retries Yahoo the next morning. Module requires `User-Agent` header on Yahoo calls. **Use `query2` not `query1` — `query1` 401s from Cloudflare Worker outbound IPs.**
+> - **Fund-metrics drain cron** ([src/workers/cron/fund-metrics-drain.ts](src/workers/cron/fund-metrics-drain.ts)) runs inside `runDailyCron`. 120 symbols/day budget (2 Yahoo calls each, well under any reasonable rate limit). Priority asc, oldest-first within same priority. Re-queues `ok` rows older than 7d at priority=9 for refresh.
+> - **`/api/funds/search` does NOT auto-queue placeholders.** Earlier draft inserted a `fund_metrics` row for every Yahoo /search hit, which spammed the cache (~51 rows from one typeahead session). Fixed — placeholders are only inserted when a holding is actually saved via `upsertHolding`.
+> - **`/api/funds/holdings?account_id=…`** returns the caller's holdings + cached metrics in one round-trip. `lookupMany` reads `fund_metrics`; cache misses surface as `metrics: null` so the UI can show "data fetching" without a follow-up request.
+> - **Env vars:** `FMP_API_KEY` (secret, optional — fallback path) added to `CompoundEnv` + `ConsumerEnv` + `DailyCronEnv`. `PLAID_ENRICH_ENABLED` already in env.
+> - **Memory aid:** Yahoo blocks empty UA; always send a browser-like UA. `query1` and `query2` are NOT interchangeable from CF — prefer `query2` for everything.
+>
 > **Changes since audit (2026-05-21):**
 > - **Resend webhook + email_events retention.** Webhook at `/api/webhooks/resend` (Svix-verified) records every email lifecycle event into `email_events`. On `email.sent` it also bumps `email_send_counters` — and the local `trackEmailSend()` in `lib/email.ts` now skips itself when `RESEND_WEBHOOK_SECRET` is set, so the webhook is the single source of truth for usage counting. Bounces + complaints fire admin in-app notifications. Daily cron archives `email_events` to R2 (bounces/complaints at 1 year, everything else 90 days).
 > - **Three previously-defined emails are now actually wired.** `sendBankConnectionSuccessEmail` fires at the end of `/api/plaid/exchange` after a successful Plaid Link. `sendUnusualActivityEmail` fires from `lib/anomaly-spending.ts` (one summary email per detection run, regardless of how many categories spiked). `createResendClient()` now also reads from the Cloudflare context env so secrets land correctly on the Workers runtime (was failing with "Missing RESEND_API_KEY env var" in production).
@@ -509,7 +523,7 @@ Alerts sent to admin email via environment variable.
 
 ## Database Guidelines
 
-- **D1, not Postgres.** Auth identity comes from Supabase, but all data lives in four D1 databases: `compound-core`, `compound-ledger`, `compound-audit`, `compound-sessions`. D1 has no RLS — every query in app code must filter by `user_id` explicitly. The server-side `getUser()` helper from Supabase Auth is the only trusted source of identity.
+- **D1, not Postgres.** Auth identity comes from Supabase, but all data lives in six D1 databases: `compound-core` (live app state), `compound-ledger` (transactions + holdings + monthly summaries), `compound-audit` (audit_log + webhook_events + email_events + budget_reallocations), `compound-sessions`, `compound-cache` (global cross-user cache rows — `merchant_intelligence`, `fund_metrics`), and `compound-notifs` (per-user notifications). D1 has no RLS — every query in app code must filter by `user_id` explicitly. The server-side `getUser()` helper from Supabase Auth is the only trusted source of identity.
 - **Identity rule:** never accept `user_id` from a request body or URL param. Read it from the session via `await getUser()` inside the route/Server Action and use the verified value.
 - Indexes on all foreign keys and frequently queried columns
 - All IDs are UUIDs
@@ -867,6 +881,12 @@ STRIPE_ANNUAL_PRICE_ID=              # price_... created in Stripe Dashboard
 STRIPE_COACH_STARTER_PRICE_ID=       # $49/mo — up to 10 clients
 STRIPE_COACH_GROWTH_PRICE_ID=        # $99/mo — up to 30 clients
 STRIPE_COACH_PRO_PRICE_ID=           # $199/mo — unlimited clients
+
+# Market data (investment projections)
+FMP_API_KEY=                         # Financial Modeling Prep key. Optional — used as fallback to Yahoo Finance via /stable/profile when Yahoo returns empty. Without it, Yahoo failures surface as "data unavailable" in the projection card. Free Basic tier (250 calls/day) is sufficient.
+
+# Plaid Enrich (scaffolded, off by default)
+PLAID_ENRICH_ENABLED=                # Set to "true" once Plaid Enrich is licensed. Until then, lib/merchants/intelligence.ts inserts placeholder rows in 'disabled' status and the drain cron is a no-op.
 
 # Monitoring
 SENTRY_DSN=
