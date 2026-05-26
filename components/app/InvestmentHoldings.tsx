@@ -144,7 +144,9 @@ export function InvestmentHoldings({ accountId }: { accountId: string }) {
                 <HoldingCard
                   key={h.id}
                   holding={h}
+                  accountId={accountId}
                   onDeleted={() => void reload()}
+                  onSaved={() => void reload()}
                 />
               ))}
             </ul>
@@ -175,8 +177,19 @@ export function InvestmentHoldings({ accountId }: { accountId: string }) {
   );
 }
 
-function HoldingCard({ holding, onDeleted }: { holding: Holding; onDeleted: () => void }) {
+function HoldingCard({
+  holding,
+  accountId,
+  onDeleted,
+  onSaved,
+}: {
+  holding: Holding;
+  accountId: string;
+  onDeleted: () => void;
+  onSaved: () => void;
+}) {
   const [pending, startTransition] = useTransition();
+  const [editing, setEditing] = useState(false);
   const m = holding.metrics;
   const hasProjection =
     m?.latestPriceCents != null && m?.cagr10yBps != null && m.fetchStatus === "ok";
@@ -235,15 +248,34 @@ function HoldingCard({ holding, onDeleted }: { holding: Holding; onDeleted: () =
             </p>
           )}
         </div>
-        <button
-          onClick={onDelete}
-          disabled={pending}
-          className="text-xs text-rose-500 hover:underline disabled:opacity-50"
-          aria-label={`Remove ${holding.symbol}`}
-        >
-          Remove
-        </button>
+        <div className="flex items-center gap-3 shrink-0">
+          <button
+            onClick={() => setEditing((v) => !v)}
+            disabled={pending}
+            className="text-xs text-brand-green hover:underline disabled:opacity-50"
+            aria-label={`Edit ${holding.symbol}`}
+          >
+            {editing ? "Cancel" : "Edit"}
+          </button>
+          <button
+            onClick={onDelete}
+            disabled={pending}
+            className="text-xs text-rose-500 hover:underline disabled:opacity-50"
+            aria-label={`Remove ${holding.symbol}`}
+          >
+            Remove
+          </button>
+        </div>
       </div>
+
+      {editing && (
+        <EditHoldingForm
+          holding={holding}
+          accountId={accountId}
+          onCancel={() => setEditing(false)}
+          onSaved={() => { setEditing(false); onSaved(); }}
+        />
+      )}
 
       {hasProjection && (
         <div className="mt-3 grid grid-cols-3 gap-2">
@@ -268,6 +300,97 @@ function HoldingCard({ holding, onDeleted }: { holding: Holding; onDeleted: () =
         </p>
       )}
     </li>
+  );
+}
+
+function EditHoldingForm({
+  holding,
+  accountId,
+  onCancel,
+  onSaved,
+}: {
+  holding: Holding;
+  accountId: string;
+  onCancel: () => void;
+  onSaved: () => void;
+}) {
+  const formId = useId();
+  const [shares, setShares] = useState(String(holding.shares));
+  const [costBasis, setCostBasis] = useState(
+    holding.costBasisCents != null ? (holding.costBasisCents / 100).toFixed(2) : "",
+  );
+  const [saving, setSaving] = useState(false);
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!(parseFloat(shares) > 0)) {
+      toast.error("Shares must be greater than zero");
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await upsertHolding({
+        account_id: accountId,
+        symbol:     holding.symbol,
+        shares,
+        cost_basis: costBasis,
+      });
+      if (res?.error) toast.error(res.error);
+      else { toast.success(`${holding.symbol} updated`); onSaved(); }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={onSubmit}
+      className="mt-3 bg-white dark:bg-gray-900 rounded-xl p-3 border border-stone-200 dark:border-gray-700 grid grid-cols-2 gap-3"
+    >
+      <div>
+        <label htmlFor={`${formId}-shares`} className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">
+          Shares
+        </label>
+        <input
+          id={`${formId}-shares`}
+          type="text"
+          inputMode="decimal"
+          value={shares}
+          onChange={(e) => setShares(e.target.value)}
+          className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+        />
+      </div>
+      <div>
+        <label htmlFor={`${formId}-cost`} className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">
+          Cost basis <span className="text-slate-400">(optional)</span>
+        </label>
+        <input
+          id={`${formId}-cost`}
+          type="text"
+          inputMode="decimal"
+          value={costBasis}
+          onChange={(e) => setCostBasis(e.target.value)}
+          placeholder="0.00"
+          className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+        />
+      </div>
+      <div className="col-span-2 flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="px-3 py-1.5 text-xs font-medium text-slate-500 hover:text-brand-black dark:text-slate-400 dark:hover:text-white"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          disabled={saving}
+          className="px-4 py-1.5 text-xs font-semibold bg-brand-green text-white rounded-xl hover:bg-brand-green/90 disabled:opacity-50"
+        >
+          {saving ? "Saving…" : "Save"}
+        </button>
+      </div>
+    </form>
   );
 }
 

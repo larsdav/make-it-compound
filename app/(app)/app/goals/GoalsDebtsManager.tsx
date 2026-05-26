@@ -61,7 +61,7 @@ type Debt = {
   payoff_strategy: string;
 };
 
-type Account = { id: string; name: string; mask: string | null };
+type Account = { id: string; name: string; mask: string | null; current_balance_cents: number | null };
 
 type GoalFieldErrors = {
   name: string | null;
@@ -162,7 +162,25 @@ function GoalFormCard({
         </div>
         <div>
           <label htmlFor={`${formId}-account`} className={labelCls}>Linked account (optional)</label>
-          <select id={`${formId}-account`} name="account_id" form={formId} defaultValue="" className={inputCls}>
+          <select
+            id={`${formId}-account`}
+            name="account_id"
+            form={formId}
+            defaultValue=""
+            className={inputCls}
+            onChange={(e) => {
+              // Auto-fill "Current amount saved" with the account's current
+              // balance the moment a user links the goal to an account. The
+              // form is uncontrolled, so write the value imperatively.
+              const acct = accounts.find((a) => a.id === e.target.value);
+              const input = document.getElementById(`${formId}-current`) as HTMLInputElement | null;
+              if (!input) return;
+              if (acct && acct.current_balance_cents != null) {
+                input.value = (Math.max(0, acct.current_balance_cents) / 100).toFixed(2);
+                onFieldChange("current_amount");
+              }
+            }}
+          >
             <option value="">None</option>
             {accounts.map(a => <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ····${a.mask}` : ""}</option>)}
           </select>
@@ -290,7 +308,24 @@ function DebtFormCard({
         </div>
         <div>
           <label htmlFor={`${formId}-account`} className={labelCls}>Linked account (optional)</label>
-          <select id={`${formId}-account`} name="account_id" form={formId} className={inputCls}>
+          <select
+            id={`${formId}-account`}
+            name="account_id"
+            form={formId}
+            className={inputCls}
+            onChange={(e) => {
+              // Auto-fill "Current balance" from the linked account. Plaid
+              // reports liability balances as positive numbers, but defensively
+              // take abs() in case any provider returns a signed value.
+              const acct = accounts.find((a) => a.id === e.target.value);
+              const input = document.getElementById(`${formId}-balance`) as HTMLInputElement | null;
+              if (!input) return;
+              if (acct && acct.current_balance_cents != null) {
+                input.value = (Math.abs(acct.current_balance_cents) / 100).toFixed(2);
+                onFieldChange("balance");
+              }
+            }}
+          >
             <option value="">None</option>
             {accounts.map(a => <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ····${a.mask}` : ""}</option>)}
           </select>

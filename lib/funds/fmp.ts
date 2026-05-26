@@ -19,8 +19,10 @@
 import type { CompoundEnv } from "@/lib/db/env";
 
 const YF_QUOTE_BASE  = "https://query2.finance.yahoo.com/v7/finance/quote";
-const YF_CHART_BASE  = "https://query1.finance.yahoo.com/v8/finance/chart";
-const YF_SEARCH_BASE = "https://query1.finance.yahoo.com/v1/finance/search";
+// Use query2 for chart too — query1 occasionally 401s from Cloudflare
+// Worker outbound IPs while query2 stays reachable.
+const YF_CHART_BASE  = "https://query2.finance.yahoo.com/v8/finance/chart";
+const YF_SEARCH_BASE = "https://query2.finance.yahoo.com/v1/finance/search";
 const FMP_BASE       = "https://financialmodelingprep.com/stable";
 
 // Yahoo blocks requests without a browser-like User-Agent. We claim a
@@ -109,6 +111,8 @@ export async function fetchSymbolMetrics(
               });
             }
           }
+        } else {
+          console.warn(`[funds] yahoo chart non-ok for ${sym}: ${chartRes.status}`);
         }
         const { cagrBps, stdevBps } = compute10yMetrics(series);
         yahooMetrics = {
