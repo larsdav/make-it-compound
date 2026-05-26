@@ -1093,10 +1093,14 @@ export async function upsertHolding(input: HoldingInput) {
 
   // Queue the symbol for fund-metrics backfill (priority=1 — user-requested),
   // then fetch metrics inline so the projection appears on the next render.
-  // Cost: 2 FMP calls per holding added (~$0 since we're under the 250/day
-  // free tier). If the inline fetch fails, the daily drain cron will retry.
+  // If the inline fetch fails, the daily drain cron will retry.
   await ensurePlaceholderForSymbol(symbol, env);
   await fetchAndStoreSymbolMetrics(symbol, env);
+
+  // Now that the latest price is cached, recompute the parent account's
+  // balance from sum(shares × price). Account balance auto-tracks holdings.
+  await recomputeInvestmentBalance(user.id, input.account_id, env);
+  await invalidateAccountsForUser(user.id, env);
 
   void auditAction({
     userId:       user.id,
@@ -1113,14 +1117,92 @@ export async function upsertHolding(input: HoldingInput) {
 export async function deleteHolding(id: string) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   const { user } = await getUser();
-  const { ledger } = await getDbs();
+  const { ledger, env } = await getDbs();
+  // Capture account_id BEFORE delete so we can recompute its balance after.
+  const row = await ledger
+    .prepare("SELECT account_id FROM account_holdings WHERE id = ? AND user_id = ? LIMIT 1")
+    .bind(id, user.id)
+    .first<{ account_id: string }>();
+  if (!row) return { error: "Holding not found" };
+
   const res = await ledger
     .prepare("DELETE FROM account_holdings WHERE id = ? AND user_id = ?")
     .bind(id, user.id)
     .run();
   if ((res.meta?.changes ?? 0) === 0) return { error: "Holding not found" };
+
+  await recomputeInvestmentBalance(user.id, row.account_id, env);
+  await invalidateAccountsForUser(user.id, env);
   revalidatePath("/app/accounts");
   return {};
+}
+
+/**
+ * Recompute an investment account's `current_balance_cents` from the sum
+ * of its holdings × current price. Called after upsertHolding / deleteHolding
+ * so the user sees their account balance reflect their positions without
+ * manually entering the dollar amount.
+ *
+ * Holdings whose fund_metrics row has no `latest_price_cents` (Yahoo failed,
+ * still pending) fall back to `cost_basis_cents` if available, else are
+ * excluded from the sum.
+ */
+async function recomputeInvestmentBalance(
+  userId: string,
+  accountId: string,
+  env: Awaited<ReturnType<typeof getEnvAsync>>,
+): Promise<void> {
+  type Row = { symbol: string; shares: number; cost_basis_cents: number | null };
+  const { results } = await env.DB_LEDGER
+    .prepare(
+      `SELECT symbol, shares, cost_basis_cents
+       FROM account_holdings
+       WHERE user_id = ? AND account_id = ?`,
+    )
+    .bind(userId, accountId)
+    .all<Row>();
+  const holdings = results ?? [];
+
+  // Look up cached prices for every symbol in one batch.
+  const symbols = Array.from(new Set(holdings.map((h) => h.symbol)));
+  let priceBySymbol = new Map<string, number>();
+  if (symbols.length > 0) {
+    const ph = symbols.map(() => "?").join(",");
+    const { results: priceRows } = await env.DB_CACHE
+      .prepare(
+        `SELECT symbol, latest_price_cents FROM fund_metrics WHERE symbol IN (${ph})`,
+      )
+      .bind(...symbols)
+      .all<{ symbol: string; latest_price_cents: number | null }>();
+    priceBySymbol = new Map(
+      (priceRows ?? [])
+        .filter((r): r is { symbol: string; latest_price_cents: number } => r.latest_price_cents != null)
+        .map((r) => [r.symbol, r.latest_price_cents]),
+    );
+  }
+
+  let totalCents = 0;
+  for (const h of holdings) {
+    const price = priceBySymbol.get(h.symbol);
+    if (price != null) {
+      totalCents += Math.round(h.shares * price);
+    } else if (h.cost_basis_cents != null) {
+      // Cost-basis fallback when current price isn't cached yet
+      totalCents += h.cost_basis_cents;
+    }
+    // else: skip — neither price nor cost basis available
+  }
+
+  await env.DB_CORE
+    .prepare(
+      `UPDATE accounts
+         SET current_balance_cents = ?,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE id = ? AND user_id = ? AND type = 'investment' AND is_manual = 1`,
+    )
+    .bind(totalCents, accountId, userId)
+    .run()
+    .catch(() => undefined);
 }
 
 async function ensurePlaceholderForSymbol(

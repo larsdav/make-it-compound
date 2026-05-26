@@ -24,6 +24,10 @@ const YF_QUOTE_BASE  = "https://query2.finance.yahoo.com/v7/finance/quote";
 const YF_CHART_BASE  = "https://query2.finance.yahoo.com/v8/finance/chart";
 const YF_SEARCH_BASE = "https://query2.finance.yahoo.com/v1/finance/search";
 const FMP_BASE       = "https://financialmodelingprep.com/stable";
+// Tiingo historical fallback. Works from CF Workers (no User-Agent gate,
+// no IP filtering), covers stocks + ETFs + mutual funds (FXAIX, FZROX,
+// etc.). Free tier: 50 req/hr, 500 unique symbols/month — easily fits.
+const TIINGO_BASE    = "https://api.tiingo.com/tiingo/daily";
 
 // Yahoo blocks requests without a browser-like User-Agent. We claim a
 // generic desktop Chrome string. Any UA works; the absence of one is
@@ -95,7 +99,7 @@ export async function fetchSymbolMetrics(
       const quoteJson = (await quoteRes.json().catch(() => null)) as YahooQuoteResponse | null;
       const result = quoteJson?.quoteResponse?.result?.[0];
       if (result) {
-        const series: Array<{ date: string; close: number }> = [];
+        let series: Array<{ date: string; close: number }> = [];
         if (chartOk) {
           const chartJson = (await chartRes.json().catch(() => null)) as YahooChartResponse | null;
           const chart = chartJson?.chart?.result?.[0];
@@ -113,6 +117,11 @@ export async function fetchSymbolMetrics(
           }
         } else {
           console.warn(`[funds] yahoo chart non-ok for ${sym}: ${chartRes.status}`);
+        }
+        // Yahoo /chart sometimes 401s for serverless platforms. Fall back
+        // to Tiingo for the historical series when we have a key.
+        if (series.length < 24 && env.TIINGO_API_KEY) {
+          series = await fetchTiingoHistory(sym, env.TIINGO_API_KEY);
         }
         const { cagrBps, stdevBps } = compute10yMetrics(series);
         yahooMetrics = {
@@ -207,6 +216,43 @@ export async function searchSymbols(
         exchange: h.exchange ?? undefined,
         type:     mapYahooQuoteType(h.quoteType),
       }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Tiingo historical EOD prices. Returns up to 10y of daily closes.
+ * Auth: Authorization: Token <key>. Endpoint:
+ *   GET /tiingo/daily/<sym>/prices?startDate=YYYY-MM-DD
+ * Response: [{date, close, high, low, open, volume, ...}, ...]
+ */
+async function fetchTiingoHistory(
+  symbol: string,
+  apiKey: string,
+): Promise<Array<{ date: string; close: number }>> {
+  const start = new Date();
+  start.setFullYear(start.getFullYear() - 10);
+  const startDate = start.toISOString().slice(0, 10);
+  try {
+    const res = await fetch(
+      `${TIINGO_BASE}/${encodeURIComponent(symbol.toLowerCase())}/prices?startDate=${startDate}`,
+      {
+        headers: {
+          "Authorization": `Token ${apiKey}`,
+          "Accept": "application/json",
+        },
+      },
+    );
+    if (!res.ok) {
+      console.warn(`[funds] tiingo non-ok for ${symbol}: ${res.status}`);
+      return [];
+    }
+    const json = (await res.json().catch(() => null)) as Array<{ date: string; close: number }> | null;
+    if (!Array.isArray(json)) return [];
+    return json
+      .filter((r) => typeof r.close === "number" && r.close > 0 && typeof r.date === "string")
+      .map((r) => ({ date: r.date.slice(0, 10), close: r.close }));
   } catch {
     return [];
   }

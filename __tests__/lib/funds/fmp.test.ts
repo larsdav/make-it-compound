@@ -163,6 +163,78 @@ describe("fetchSymbolMetrics — error paths", () => {
   });
 });
 
+describe("Tiingo historical fallback", () => {
+  it("falls back to Tiingo when Yahoo chart returns empty but TIINGO_API_KEY is set", async () => {
+    env.TIINGO_API_KEY = "tiingo-test";
+    // Build 11y of synthetic daily closes for Tiingo response
+    const today = new Date();
+    const start = new Date(today);
+    start.setFullYear(start.getFullYear() - 11);
+    const tiingoSeries: Array<{ date: string; close: number }> = [];
+    for (let i = 0; i < 365 * 11; i++) {
+      const d = new Date(start);
+      d.setDate(d.getDate() + i);
+      if (d > today) break;
+      tiingoSeries.push({ date: d.toISOString().slice(0, 10), close: 100 * Math.pow(1.0003, i) });
+    }
+
+    global.fetch = jest.fn(async (input: unknown) => {
+      const url = String(input);
+      if (url.includes("query2.finance.yahoo.com/v7/finance/quote")) {
+        return {
+          ok: true, status: 200,
+          json: async () => ({
+            quoteResponse: { result: [{ symbol: "FXAIX", longName: "Fidelity 500 Index Fund", quoteType: "MUTUALFUND", exchange: "NAS", regularMarketPrice: 260.0 }] },
+          }),
+        } as unknown as Response;
+      }
+      if (url.includes("query2.finance.yahoo.com/v8/finance/chart")) {
+        // Yahoo chart returns empty results — triggers the Tiingo fallback
+        return {
+          ok: true, status: 200,
+          json: async () => ({ chart: { result: [{ timestamp: [], indicators: { quote: [{ close: [] }] } }] } }),
+        } as unknown as Response;
+      }
+      if (url.includes("api.tiingo.com")) {
+        return {
+          ok: true, status: 200,
+          json: async () => tiingoSeries,
+        } as unknown as Response;
+      }
+      throw new Error("unexpected url " + url);
+    });
+
+    const r = await fetchSymbolMetrics("FXAIX", e);
+    expect(r.status).toBe("ok");
+    expect(r.metrics?.latestPriceCents).toBe(26000);
+    // CAGR should be populated from Tiingo's series even though Yahoo chart was empty
+    expect((r.metrics?.cagr10yBps ?? 0)).toBeGreaterThan(0);
+  });
+
+  it("does NOT call Tiingo when TIINGO_API_KEY is unset", async () => {
+    const calls: string[] = [];
+    global.fetch = jest.fn(async (input: unknown) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.includes("query2.finance.yahoo.com/v7/finance/quote")) {
+        return {
+          ok: true, status: 200,
+          json: async () => ({
+            quoteResponse: { result: [{ symbol: "FXAIX", longName: "X", quoteType: "MUTUALFUND", exchange: "NAS", regularMarketPrice: 260.0 }] },
+          }),
+        } as unknown as Response;
+      }
+      return {
+        ok: true, status: 200,
+        json: async () => ({ chart: { result: [{ timestamp: [], indicators: { quote: [{ close: [] }] } }] } }),
+      } as unknown as Response;
+    });
+
+    await fetchSymbolMetrics("FXAIX", e);
+    expect(calls.some((u) => u.includes("api.tiingo.com"))).toBe(false);
+  });
+});
+
 describe("searchSymbols", () => {
   it("parses Yahoo search response", async () => {
     global.fetch = jest.fn(async () => ({

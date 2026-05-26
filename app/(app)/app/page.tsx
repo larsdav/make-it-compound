@@ -340,8 +340,10 @@ export default async function AppDashboard() {
     ? (netWorthMoMDelta! / Math.abs(prevSnap.net_worth_cents)) * 100
     : null;
 
-  // Top 3 goals for dashboard display
-  const displayGoals = (goals ?? []).filter(g => g.type !== "emergency_fund").slice(0, 3);
+  // Top 3 goals for dashboard display — show all active goal types
+  // (including emergency_fund). The "View all →" link routes to /app/goals
+  // for anything beyond the first three.
+  const displayGoals = (goals ?? []).slice(0, 3);
 
   // Round-up "weekly win" — what the user would have saved if every
   // purchase this week had been rounded up to the next dollar. Card

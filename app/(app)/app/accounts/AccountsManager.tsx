@@ -658,34 +658,36 @@ export default function AccountsManager({
               { label: "Brokerage", name: "Brokerage" },
               { label: "HSA",       name: "HSA" },
             ];
-            const existingNames = new Set(
-              accounts
-                .filter((a) => a.type === "investment")
-                .map((a) => a.name.toLowerCase().trim()),
-            );
-            // Show a tile only when no existing investment account already
-            // uses this name (case-insensitive). User wants two Roth IRAs?
-            // They can add the second via the manual "Add account" form
-            // below — the tile is the shortcut for the FIRST of each kind.
-            const tilesToShow = TILES.filter(
-              (t) => !existingNames.has(t.name.toLowerCase().trim()),
-            );
-            if (tilesToShow.length === 0) return null;
+            // Users can hold multiple IRAs, HSAs, 401(k)s, etc. — show every
+            // tile every time. When a name collision exists, the new account
+            // gets a numeric suffix ("Roth IRA #2", "HSA #3") so the user
+            // doesn't have to think about it.
+            const investmentNames = accounts
+              .filter((a) => a.type === "investment")
+              .map((a) => a.name.toLowerCase().trim());
+            const investmentCount = investmentNames.length;
+            function suffixedName(base: string): string {
+              const baseLower = base.toLowerCase().trim();
+              if (!investmentNames.includes(baseLower)) return base;
+              let n = 2;
+              while (investmentNames.includes(`${baseLower} #${n}`)) n++;
+              return `${base} #${n}`;
+            }
             return (
               <div className="bg-stone-50 dark:bg-gray-800/60 rounded-2xl p-4">
                 <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Net worth</p>
                 <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">
-                  {existingNames.size === 0 ? "Add an investment account" : "Add more investment accounts"}
+                  {investmentCount === 0 ? "Add an investment account" : "Add another investment account"}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-                  Track your 401k, IRA, brokerage, or HSA so your net worth chart shows the full picture. Update the value when you check your statement.
+                  Track 401k, IRA, brokerage, or HSA accounts — add holdings on the account row and the balance auto-updates from live prices. Multiple IRAs / HSAs are fine; we'll suffix the name (#2, #3) so they're easy to tell apart.
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  {tilesToShow.map((tile) => (
+                  {TILES.map((tile) => (
                     <button
                       key={tile.label}
                       onClick={() => {
-                        setAddInitial({ type: "investment", subtype: "other", name: tile.name } as Partial<Account>);
+                        setAddInitial({ type: "investment", subtype: "other", name: suffixedName(tile.name) } as Partial<Account>);
                         setShowAdd(true);
                       }}
                       className="px-3 py-1.5 text-xs font-medium bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-brand-black dark:text-white hover:border-brand-green hover:text-brand-green transition-colors"
