@@ -63,6 +63,20 @@ interface Contribution {
 const PRESET_EMOJI = ["🎯", "🏖️", "🏠", "🚗", "💍", "📚", "✈️", "🎓", "👶", "🐶", "💻", "🛋️", "💰", "🏥"];
 const PRESET_COLORS = ["#10B981", "#0891b2", "#7c3aed", "#ec4899", "#f97316", "#eab308", "#475569"];
 
+// Must match GOAL_TYPES in schemas/domain/goals.ts.
+const GOAL_TYPE_OPTIONS: Array<{ value: "savings" | "emergency_fund" | "sinking_fund" | "debt_payoff"; label: string }> = [
+  { value: "savings",        label: "Savings goal" },
+  { value: "emergency_fund", label: "Emergency fund" },
+  { value: "sinking_fund",   label: "Sinking fund" },
+  { value: "debt_payoff",    label: "Debt payoff" },
+];
+
+interface AccountOption {
+  id:   string;
+  name: string;
+  mask: string | null;
+}
+
 function fmt(cents: number): string {
   return `$${Math.round(cents / 100).toLocaleString()}`;
 }
@@ -78,7 +92,7 @@ function monthsToWords(m: number | null): string {
                    : `${years}y ${rem}m to go`;
 }
 
-export default function VisualGoals({ initialGoals }: { initialGoals: Goal[] }) {
+export default function VisualGoals({ initialGoals, accounts }: { initialGoals: Goal[]; accounts: AccountOption[] }) {
   const [goals, setGoals]     = useState<Goal[]>(initialGoals);
   const [addOpen, setAddOpen] = useState(false);
   const [busy, setBusy]       = useState(false);
@@ -148,6 +162,7 @@ export default function VisualGoals({ initialGoals }: { initialGoals: Goal[] }) 
           }}
           busy={busy}
           setBusy={setBusy}
+          accounts={accounts}
         />
       )}
     </div>
@@ -502,12 +517,13 @@ function ContributionHistory({
 }
 
 function AddGoalDialog({
-  onClose, onCreated, busy, setBusy,
+  onClose, onCreated, busy, setBusy, accounts,
 }: {
   onClose:   () => void;
   onCreated: (g: Goal) => void;
   busy:      boolean;
   setBusy:   (b: boolean) => void;
+  accounts:  AccountOption[];
 }) {
   const [title, setTitle]                   = useState("");
   const [emoji, setEmoji]                   = useState("🎯");
@@ -515,6 +531,8 @@ function AddGoalDialog({
   const [targetDollars, setTargetDollars]   = useState("");
   const [targetDate, setTargetDate]         = useState("");
   const [familyVisible, setFamilyVisible]   = useState(true);
+  const [type, setType]                     = useState<typeof GOAL_TYPE_OPTIONS[number]["value"]>("savings");
+  const [accountId, setAccountId]           = useState<string>("");
 
   // Modal: Escape closes, body scroll locked while open.
   useEffect(() => {
@@ -541,11 +559,13 @@ function AddGoalDialog({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title:           title.trim(),
+          type,
           emoji,
           color,
           targetAmount:    target,
           targetDate:      targetDate || undefined,
           isFamilyVisible: familyVisible,
+          accountId:       accountId || undefined,
         }),
       });
       if (!res.ok) {
@@ -557,10 +577,11 @@ function AddGoalDialog({
       toast.success("Goal added");
       // Synthesize a Goal payload that matches /api/goals — the next
       // refresh() will fill in projection numbers from the server.
+      const linkedAccount = accountId ? accounts.find((a) => a.id === accountId) ?? null : null;
       const newGoal: Goal = {
         id:              j.id,
         title:           title.trim(),
-        type:            "savings",
+        type,
         emoji,
         color,
         targetAmount:    target,
@@ -568,6 +589,9 @@ function AddGoalDialog({
         targetDate:      targetDate || null,
         isFamilyVisible: familyVisible,
         status:          "active",
+        accountId:       linkedAccount?.id ?? null,
+        accountName:     linkedAccount?.name ?? null,
+        recentTransfers: [],
         percentComplete: 0,
         projection: {
           monthsRemaining: null,
@@ -612,6 +636,40 @@ function AddGoalDialog({
               className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
               autoFocus
             />
+          </div>
+
+          <div>
+            <label htmlFor="g-type" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5 uppercase tracking-wider">Type</label>
+            <select
+              id="g-type"
+              value={type}
+              onChange={(e) => setType(e.target.value as typeof type)}
+              className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+            >
+              {GOAL_TYPE_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="g-account" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5 uppercase tracking-wider">
+              Linked account <span className="font-normal normal-case tracking-normal text-slate-400">(optional)</span>
+            </label>
+            <select
+              id="g-account"
+              value={accountId}
+              onChange={(e) => setAccountId(e.target.value)}
+              className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+            >
+              <option value="">None — track manually</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ····${a.mask}` : ""}</option>
+              ))}
+            </select>
+            {accountId && (
+              <p className="text-xs text-slate-400 mt-1.5">Progress will follow this account&apos;s balance from today forward.</p>
+            )}
           </div>
 
           <div>

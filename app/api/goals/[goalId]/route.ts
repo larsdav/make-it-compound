@@ -13,7 +13,7 @@ import { unauthorized, notFound, badRequest } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { goalPatchSchema } from "@/schemas/domain/goals";
 import { resolveGoalCurrentCents } from "@/lib/goals";
-import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { getHouseholdKey, getHouseholdReadScope, householdScopeSql, sharedResourceWhere } from "@/lib/household";
 
 interface GoalRow {
   id:                      string;
@@ -134,16 +134,29 @@ export async function PATCH(
   if (d.accountId       !== undefined && d.accountId !== goal.account_id) {
     // Account link changed — re-snapshot the starting balance so progress
     // counts forward from now on the new account.
-    sets.push("account_id = ?");
-    vals.push(d.accountId ?? null);
+    let nextAccountId: string | null = d.accountId ?? null;
     let newStart: number | null = null;
-    if (d.accountId) {
+    if (nextAccountId) {
+      // Scope the lookup — caller must own (or share household-scope on) the
+      // account they're re-linking to. Silently null out the link if not, so
+      // the rest of the PATCH still applies.
+      const readScope = await getHouseholdReadScope(user.id, env);
+      const aSc = householdScopeSql(readScope, "user_id");
       const acct = await env.DB_CORE
-        .prepare(`SELECT current_balance_cents FROM accounts WHERE id = ? LIMIT 1`)
-        .bind(d.accountId)
+        .prepare(
+          `SELECT current_balance_cents FROM accounts
+           WHERE id = ? AND ${aSc.whereClause} LIMIT 1`,
+        )
+        .bind(nextAccountId, ...aSc.binds)
         .first<{ current_balance_cents: number | null }>();
-      newStart = acct?.current_balance_cents ?? 0;
+      if (!acct) {
+        nextAccountId = null;
+      } else {
+        newStart = acct.current_balance_cents ?? 0;
+      }
     }
+    sets.push("account_id = ?");
+    vals.push(nextAccountId);
     sets.push("starting_balance_cents = ?");
     vals.push(newStart);
   }

@@ -217,7 +217,7 @@ export default async function GoalsPage() {
       </div>
 
       {/* Family-friendly visual goals — the main surface. */}
-      <VisualGoals initialGoals={visualGoals} />
+      <VisualGoals initialGoals={visualGoals} accounts={decryptedAccounts} />
 
       {/* Debts section — under the legacy manager for now. */}
       {debts.length > 0 && (

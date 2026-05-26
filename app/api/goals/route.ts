@@ -15,7 +15,7 @@ import { auditAction } from "@/lib/audit";
 import { goalCreateSchema } from "@/schemas/domain/goals";
 import { projectGoal, resolveGoalCurrentCents } from "@/lib/goals";
 import { track } from "@/lib/analytics/track";
-import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { getHouseholdKey, getHouseholdReadScope, householdScopeSql, sharedResourceWhere } from "@/lib/household";
 
 interface GoalRow {
   id:                      string;
@@ -125,13 +125,29 @@ export async function POST(req: NextRequest) {
   // measured as a delta forward from today. Without this, every new goal
   // would start partially complete if the linked account already has money.
   let startingBalanceCents: number | null = null;
-  const accountId = (d as { accountId?: string | null }).accountId ?? null;
+  let accountId = (d as { accountId?: string | null }).accountId ?? null;
   if (accountId) {
+    // Scope the account lookup so a caller can't snapshot a balance from
+    // an account they don't own. Accounts are user-scoped (no household_id
+    // column) — use the user-list helper so household members' accounts
+    // remain linkable, matching the dropdown built on /app/goals.
+    const readScope = await getHouseholdReadScope(user.id, env);
+    const aSc = householdScopeSql(readScope, "user_id");
     const acct = await env.DB_CORE
-      .prepare(`SELECT current_balance_cents FROM accounts WHERE id = ? LIMIT 1`)
-      .bind(accountId)
+      .prepare(
+        `SELECT current_balance_cents FROM accounts
+         WHERE id = ? AND ${aSc.whereClause} LIMIT 1`,
+      )
+      .bind(accountId, ...aSc.binds)
       .first<{ current_balance_cents: number | null }>();
-    startingBalanceCents = acct?.current_balance_cents ?? 0;
+    if (!acct) {
+      // Silently drop the link rather than 4xx — keeps the create flow
+      // forgiving for transient race conditions, and the user can re-link
+      // from the edit form afterwards.
+      accountId = null;
+    } else {
+      startingBalanceCents = acct.current_balance_cents ?? 0;
+    }
   }
 
   await env.DB_CORE

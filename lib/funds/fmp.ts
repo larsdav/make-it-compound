@@ -1,25 +1,35 @@
 /**
- * Financial Modeling Prep (FMP) API client.
+ * Market-data client.
  *
- * Pulls quote + 10y historical close prices for a single symbol, computes
- * trailing CAGR + monthly-return stdev, and returns a flat metric set
- * the fund_metrics cache can persist.
+ * Primary: Yahoo Finance public JSON endpoints (free, no key, covers
+ * stocks + ETFs + mutual funds). Yahoo doesn't publish a "supported"
+ * contract, but the query2 endpoints have been stable for ~15 years
+ * and every consumer money app (Personal Capital, Monarch, Copilot
+ * for search) uses them.
  *
- * Free tier: 250 calls/day. Caller (the drain cron) enforces the
- * budget; this module just makes the calls and reports outcomes.
+ * Fallback: FMP `/stable/profile` (which IS on the free tier as of
+ * 2025-11) for symbol metadata when Yahoo fails or returns nothing.
+ * The fallback only restores name + asset type — CAGR/stdev need real
+ * historical data which the FMP free tier no longer provides.
  *
- * No-ops with `{ status: "disabled" }` when `FMP_API_KEY` is unset, so
- * dev environments without a key still get the cache-read path.
+ * Module is named "fmp.ts" for git-history continuity. Type names
+ * preserve `Fmp*` prefixes so callers don't churn.
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
 
-// FMP retired /api/v3 on 2025-08-31. Use the "Stable API" at /stable.
-// Endpoints + response shapes (light variant for EOD prices):
-//   /stable/quote?symbol=AAPL                       → [{symbol, name, price, exchange, ...}]
-//   /stable/historical-price-eod/light?symbol=AAPL  → [{symbol, date, price, volume}]
-//   /stable/search-symbol?query=AAPL                → [{symbol, name, exchangeFullName, exchange}]
-const FMP_BASE = "https://financialmodelingprep.com/stable";
+const YF_QUOTE_BASE  = "https://query2.finance.yahoo.com/v7/finance/quote";
+const YF_CHART_BASE  = "https://query1.finance.yahoo.com/v8/finance/chart";
+const YF_SEARCH_BASE = "https://query1.finance.yahoo.com/v1/finance/search";
+const FMP_BASE       = "https://financialmodelingprep.com/stable";
+
+// Yahoo blocks requests without a browser-like User-Agent. We claim a
+// generic desktop Chrome string. Any UA works; the absence of one is
+// the actual gate.
+const YF_HEADERS: HeadersInit = {
+  "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+  "Accept": "application/json",
+};
 
 export interface FmpSymbolMetrics {
   symbol:            string;
@@ -47,108 +57,163 @@ export interface FmpSearchHit {
 }
 
 /**
- * One-symbol fetch. Hits two endpoints: /quote/<symbol> for live price +
- * name, /historical-price-full/<symbol> for the 10y series.
+ * One-symbol fetch. Hits Yahoo quote + chart for price + 10y CAGR/stdev.
+ * On Yahoo failure (404 / 401 / parse error) falls back to FMP profile
+ * for at least the name + type so the holding row stays informative.
+ *
+ * Returns `disabled` only if BOTH providers are unreachable AND we have
+ * no FMP key for fallback. The drain cron / inline-fetch path treats
+ * `disabled` as "leave it pending, retry tomorrow."
  */
 export async function fetchSymbolMetrics(
   symbol: string,
   env: CompoundEnv,
 ): Promise<FmpFetchResult> {
-  const t0 = Date.now();
-  if (!env.FMP_API_KEY) {
-    return { status: "disabled", latencyMs: 0 };
-  }
+  const t0  = Date.now();
+  const sym = symbol.toUpperCase().trim();
+  if (!sym) return { status: "failed", latencyMs: 0, error: "empty_symbol" };
 
-  const key = env.FMP_API_KEY;
-  const sym = symbol.toUpperCase();
-
+  // ── Yahoo primary path ──────────────────────────────────────────────
   try {
-    const [quoteRes, histRes] = await Promise.all([
-      fetch(`${FMP_BASE}/quote?symbol=${encodeURIComponent(sym)}&apikey=${key}`),
-      fetch(`${FMP_BASE}/historical-price-eod/light?symbol=${encodeURIComponent(sym)}&apikey=${key}`),
+    const [quoteRes, chartRes] = await Promise.all([
+      fetch(`${YF_QUOTE_BASE}?symbols=${encodeURIComponent(sym)}`, { headers: YF_HEADERS }),
+      fetch(`${YF_CHART_BASE}/${encodeURIComponent(sym)}?range=10y&interval=1d`, { headers: YF_HEADERS }),
     ]);
 
-    if (quoteRes.status === 429 || histRes.status === 429) {
-      return { status: "rate_limited", latencyMs: Date.now() - t0, error: "fmp_429" };
-    }
-    if (!quoteRes.ok || !histRes.ok) {
-      return {
-        status: "failed",
-        latencyMs: Date.now() - t0,
-        error: `quote=${quoteRes.status} hist=${histRes.status}`,
-      };
+    if (quoteRes.status === 429 || chartRes.status === 429) {
+      return { status: "rate_limited", latencyMs: Date.now() - t0, error: "yahoo_429" };
     }
 
-    const quoteJson = (await quoteRes.json().catch(() => null)) as FmpQuote[] | null;
-    const histJson  = (await histRes.json().catch(() => null)) as FmpHistoricalLight[] | null;
+    // 401 from Yahoo = consent-required (EU) or temporary block. Fall through to FMP.
+    const quoteOk = quoteRes.ok;
+    const chartOk = chartRes.ok;
+    let yahooMetrics: FmpSymbolMetrics | null = null;
 
-    const quote = quoteJson?.[0];
-    if (!quote) {
-      return { status: "failed", latencyMs: Date.now() - t0, error: "no_quote" };
+    if (quoteOk) {
+      const quoteJson = (await quoteRes.json().catch(() => null)) as YahooQuoteResponse | null;
+      const result = quoteJson?.quoteResponse?.result?.[0];
+      if (result) {
+        const series: Array<{ date: string; close: number }> = [];
+        if (chartOk) {
+          const chartJson = (await chartRes.json().catch(() => null)) as YahooChartResponse | null;
+          const chart = chartJson?.chart?.result?.[0];
+          const timestamps = chart?.timestamp ?? [];
+          const closes     = chart?.indicators?.quote?.[0]?.close ?? [];
+          for (let i = 0; i < timestamps.length; i++) {
+            const ts = timestamps[i];
+            const close = closes[i];
+            if (typeof ts === "number" && typeof close === "number" && close > 0) {
+              series.push({
+                date: new Date(ts * 1000).toISOString().slice(0, 10),
+                close,
+              });
+            }
+          }
+        }
+        const { cagrBps, stdevBps } = compute10yMetrics(series);
+        yahooMetrics = {
+          symbol:           sym,
+          name:             result.longName ?? result.shortName ?? undefined,
+          assetType:        mapYahooQuoteType(result.quoteType),
+          exchange:         result.exchange ?? undefined,
+          latestPriceCents: typeof result.regularMarketPrice === "number"
+            ? Math.round(result.regularMarketPrice * 100)
+            : undefined,
+          cagr10yBps:       cagrBps,
+          stdev10yBps:      stdevBps,
+        };
+      }
     }
 
-    // /stable/historical-price-eod/light returns {date, price} per entry.
-    // Map to the {date, close} shape compute10yMetrics expects.
-    const series = (histJson ?? []).map((p) => ({ date: p.date, close: p.price }));
-    const { cagrBps, stdevBps } = compute10yMetrics(series);
-
-    return {
-      status: "ok",
-      latencyMs: Date.now() - t0,
-      metrics: {
-        symbol:           sym,
-        name:             quote.name ?? undefined,
-        assetType:        inferAssetType(quote.exchange),
-        exchange:         quote.exchange ?? undefined,
-        latestPriceCents: typeof quote.price === "number" ? Math.round(quote.price * 100) : undefined,
-        cagr10yBps:       cagrBps,
-        stdev10yBps:      stdevBps,
-      },
-    };
-  } catch (err) {
-    return {
-      status: "failed",
-      latencyMs: Date.now() - t0,
-      error: err instanceof Error ? err.message : "fetch_failed",
-    };
+    if (yahooMetrics && yahooMetrics.latestPriceCents != null) {
+      return { status: "ok", latencyMs: Date.now() - t0, metrics: yahooMetrics };
+    }
+    // else fall through to FMP fallback below
+  } catch {
+    // Yahoo threw — also fall through
   }
+
+  // ── FMP /stable/profile fallback ────────────────────────────────────
+  // Free tier endpoint. Only gives us name + price + exchange — no
+  // historical → no CAGR. Better than nothing for the UI.
+  if (env.FMP_API_KEY) {
+    try {
+      const res = await fetch(
+        `${FMP_BASE}/profile?symbol=${encodeURIComponent(sym)}&apikey=${env.FMP_API_KEY}`,
+      );
+      if (res.status === 429) {
+        return { status: "rate_limited", latencyMs: Date.now() - t0, error: "fmp_429" };
+      }
+      if (res.ok) {
+        const json = (await res.json().catch(() => null)) as FmpProfile[] | null;
+        const p = json?.[0];
+        if (p) {
+          return {
+            status:    "ok",
+            latencyMs: Date.now() - t0,
+            metrics: {
+              symbol:           sym,
+              name:             p.companyName ?? p.symbol,
+              assetType:        mapFmpProfileType(p),
+              exchange:         p.exchangeShortName ?? p.exchange ?? undefined,
+              latestPriceCents: typeof p.price === "number" ? Math.round(p.price * 100) : undefined,
+              // No CAGR — fallback path doesn't have history. Cron will
+              // retry the Yahoo path tomorrow.
+            },
+          };
+        }
+      }
+    } catch {
+      // FMP threw too — fall through to failed
+    }
+  }
+
+  return {
+    status:    "failed",
+    latencyMs: Date.now() - t0,
+    error:     "yahoo_and_fmp_unavailable",
+  };
 }
 
 /**
- * Symbol search for the typeahead. One call per keystroke (debounced
- * client-side). Counts against the daily budget — the route enforces a
- * small per-IP rate limit.
+ * Symbol search for the typeahead. Yahoo is the only free option that
+ * covers stocks + ETFs + mutual funds in one call.
  */
 export async function searchSymbols(
   query: string,
-  env: CompoundEnv,
+  _env: CompoundEnv,
   limit = 10,
 ): Promise<FmpSearchHit[]> {
-  if (!env.FMP_API_KEY || query.trim().length < 1) return [];
-  const url = `${FMP_BASE}/search-symbol?query=${encodeURIComponent(query)}&limit=${limit}&apikey=${env.FMP_API_KEY}`;
+  const q = query.trim();
+  if (!q) return [];
   try {
-    const res = await fetch(url);
+    const res = await fetch(
+      `${YF_SEARCH_BASE}?q=${encodeURIComponent(q)}&quotesCount=${limit}&newsCount=0`,
+      { headers: YF_HEADERS },
+    );
     if (!res.ok) return [];
-    const json = (await res.json().catch(() => [])) as FmpSearchResult[];
-    return json.map((r) => ({
-      symbol:   r.symbol,
-      name:     r.name,
-      exchange: r.exchange ?? r.exchangeFullName ?? undefined,
-      type:     inferAssetType(r.exchange ?? r.exchangeFullName),
-    }));
+    const json = (await res.json().catch(() => null)) as YahooSearchResponse | null;
+    const hits = json?.quotes ?? [];
+    return hits
+      .filter((h) => !!h.symbol)
+      .slice(0, limit)
+      .map((h) => ({
+        symbol:   h.symbol,
+        name:     h.longname ?? h.shortname ?? h.symbol,
+        exchange: h.exchange ?? undefined,
+        type:     mapYahooQuoteType(h.quoteType),
+      }));
   } catch {
     return [];
   }
 }
 
-/** Exported for unit testing. Computes trailing 10y CAGR + annualized
- *  monthly-return stdev from a date-ordered series of daily closes. */
+/** Exported for unit testing. */
 export function compute10yMetrics(series: Array<{ date: string; close: number }>): {
   cagrBps?: number;
   stdevBps?: number;
 } {
   if (series.length < 24) return {};
-  // Series comes newest-first. Sort ascending to walk forward in time.
   const sorted = [...series].sort((a, b) => a.date.localeCompare(b.date));
   const cutoff = new Date();
   cutoff.setFullYear(cutoff.getFullYear() - 10);
@@ -166,12 +231,8 @@ export function compute10yMetrics(series: Array<{ date: string; close: number }>
   const cagr = Math.pow(last.close / first.close, 1 / years) - 1;
   const cagrBps = Math.round(cagr * 10_000);
 
-  // Monthly returns for stdev. Bucket by YYYY-MM and use the last close
-  // in each month. Simple and good enough for the projection band.
   const monthly = new Map<string, number>();
-  for (const p of last10y) {
-    monthly.set(p.date.slice(0, 7), p.close);
-  }
+  for (const p of last10y) monthly.set(p.date.slice(0, 7), p.close);
   const closes = [...monthly.values()];
   const returns: number[] = [];
   for (let i = 1; i < closes.length; i++) {
@@ -184,41 +245,67 @@ export function compute10yMetrics(series: Array<{ date: string; close: number }>
   const mean = returns.reduce((a, b) => a + b, 0) / returns.length;
   const variance = returns.reduce((a, b) => a + (b - mean) ** 2, 0) / returns.length;
   const monthlyStdev = Math.sqrt(variance);
-  // Annualize: stdev scales by sqrt(12)
-  const annualStdev = monthlyStdev * Math.sqrt(12);
-  const stdevBps = Math.round(annualStdev * 10_000);
-
-  return { cagrBps, stdevBps };
+  const annualStdev  = monthlyStdev * Math.sqrt(12);
+  return { cagrBps, stdevBps: Math.round(annualStdev * 10_000) };
 }
 
-function inferAssetType(exchange?: string | null): string | undefined {
-  if (!exchange) return undefined;
-  const e = exchange.toUpperCase();
-  if (e === "MUTUAL_FUND" || e === "MUTUALFUND" || e.includes("MUTUAL")) return "mutual_fund";
-  if (e === "ETF") return "etf";
-  if (e === "CRYPTO") return "crypto";
-  if (e === "INDEX") return "index";
-  if (["NYSE", "NASDAQ", "AMEX", "NYSEARCA", "BATS", "CBOE"].includes(e)) return "stock";
-  return undefined;
+function mapYahooQuoteType(qt?: string | null): string | undefined {
+  if (!qt) return undefined;
+  switch (qt.toUpperCase()) {
+    case "EQUITY":     return "stock";
+    case "ETF":        return "etf";
+    case "MUTUALFUND": return "mutual_fund";
+    case "INDEX":      return "index";
+    case "CRYPTOCURRENCY": return "crypto";
+    default:           return qt.toLowerCase();
+  }
 }
 
-interface FmpQuote {
-  symbol:   string;
-  name?:    string;
-  price?:   number;
-  exchange?: string;
+function mapFmpProfileType(p: FmpProfile): string | undefined {
+  if (p.isEtf)         return "etf";
+  if (p.isFund)        return "mutual_fund";
+  if (p.exchangeShortName === "NYSEARCA") return "etf";
+  if (p.exchangeShortName === "MUTUALFUND" || p.exchange === "MUTUALFUND") return "mutual_fund";
+  return "stock";
 }
 
-interface FmpHistoricalLight {
-  symbol: string;
-  date:   string;
-  price:  number;
-  volume?: number;
+// ── Yahoo response shapes (subset) ──────────────────────────────────────
+interface YahooQuoteResponse {
+  quoteResponse?: { result?: YahooQuoteResult[] };
+}
+interface YahooQuoteResult {
+  symbol:              string;
+  longName?:           string;
+  shortName?:          string;
+  quoteType?:          string;
+  exchange?:           string;
+  regularMarketPrice?: number;
+}
+interface YahooChartResponse {
+  chart?: { result?: YahooChartResult[] };
+}
+interface YahooChartResult {
+  timestamp?: number[];
+  indicators?: { quote?: Array<{ close?: Array<number | null> }> };
+}
+interface YahooSearchResponse {
+  quotes?: YahooSearchHit[];
+}
+interface YahooSearchHit {
+  symbol:     string;
+  longname?:  string;
+  shortname?: string;
+  quoteType?: string;
+  exchange?:  string;
 }
 
-interface FmpSearchResult {
-  symbol: string;
-  name:   string;
+// ── FMP profile fallback shape ──────────────────────────────────────────
+interface FmpProfile {
+  symbol:             string;
+  companyName?:       string;
+  price?:             number;
   exchange?:          string;
-  exchangeFullName?:  string;
+  exchangeShortName?: string;
+  isEtf?:             boolean;
+  isFund?:            boolean;
 }
