@@ -392,99 +392,102 @@ export default function SubscriptionsClient({
               const isManual = forceIncludedSet.has(sub.merchant);
               const isBusy = busyMerchant === sub.merchant && pending;
               return (
-                <div key={sub.merchant} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 sm:px-6 py-4">
-                  <div
-                    className="w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0"
-                    style={{ backgroundColor: `${sub.color}18` }}
-                  >
-                    {sub.icon}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className={`text-sm font-semibold ${sub.stale ? "text-slate-400 dark:text-slate-500 line-through decoration-1" : "text-brand-black dark:text-white"}`}>{sub.merchant}</p>
-                      {sub.stale && (
-                        <>
-                          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 rounded-full" title="No charge in 1.5x the expected gap — likely cancelled">Possibly cancelled</span>
-                          <button
-                            onClick={() => snoozeStale(sub)}
-                            disabled={isBusy}
-                            className="text-[10px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 px-2 py-0.5 rounded-full transition-colors disabled:opacity-40 min-h-[24px]"
-                            title={`Mark as still active — badge will re-check in ~${staleSnoozeDays(sub)} days`}
-                          >
-                            STILL ACTIVE
-                          </button>
-                        </>
-                      )}
-                      {!sub.stale && !sub.seenThisMonth && sub.frequencyMonths === 1 && !sub.frequencyDays && (
-                        <span className="text-xs font-medium text-amber-600 bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 rounded-full">Due this month</span>
-                      )}
-                      {isManual && (
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full">Added by you</span>
-                      )}
-                      {(sub.frequencyMonths > 1 || sub.frequencyDays) && (
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full">
-                          {freqLabelFor(sub)}
-                        </span>
-                      )}
-                      {sub.priceChange && !sub.stale && (
-                        <span
-                          className="text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 px-2 py-0.5 rounded-full"
-                          title={`Was ${fmt(sub.priceChange.prevCents)} → now ${fmt(sub.priceChange.newCents)} (+${Math.round(sub.priceChange.pctUp * 100)}%)`}
-                        >
-                          ▲ Price up {fmt(sub.priceChange.deltaCents)}
-                        </span>
-                      )}
-                      {sub.expectedCents !== null && (
-                        <span
-                          className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 px-2 py-0.5 rounded-full"
-                          title={`Expected ${fmt(sub.expectedCents)} ± ${sub.tolerancePct ?? 15}%`}
-                        >
-                          Amount set
-                        </span>
-                      )}
-                      {sub.amountOutOfBand && !sub.stale && (
-                        <span
-                          className="text-xs font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full"
-                          title={`Latest charge fell outside ${fmt(sub.expectedCents ?? 0)} ± ${sub.tolerancePct ?? 15}%`}
-                        >
-                          ⚠ Off expected
-                        </span>
-                      )}
+                <div key={sub.merchant} className="px-3 sm:px-5 py-3">
+                  {/* Top row: icon + name + amount — always single line */}
+                  <div className="flex items-center gap-3">
+                    <div
+                      className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0"
+                      style={{ backgroundColor: `${sub.color}18` }}
+                    >
+                      {sub.icon}
                     </div>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      {sub.category} · Last charged {new Date(sub.lastDate + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                    </p>
+
+                    {/* Name + meta */}
+                    <div className="flex-1 min-w-0">
+                      <p className={`text-sm font-semibold leading-tight truncate ${sub.stale ? "text-slate-400 dark:text-slate-500 line-through decoration-1" : "text-brand-black dark:text-white"}`}>
+                        {sub.merchant}
+                      </p>
+                      <p className="text-[11px] text-slate-400 leading-tight mt-0.5 truncate">
+                        {sub.category} · Last {new Date(sub.lastDate + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                      </p>
+                    </div>
+
+                    {/* Amount — right-aligned, always visible */}
+                    <div className="text-right shrink-0">
+                      <p className={`text-sm font-bold leading-tight ${sub.stale ? "text-slate-400 dark:text-slate-500" : "text-brand-black dark:text-white"}`}>
+                        {fmt(monthlyEquivalent(sub))}<span className="text-[11px] font-normal text-slate-400">/mo</span>
+                      </p>
+                      <p className="text-[11px] text-slate-400 leading-tight mt-0.5">
+                        {sub.frequencyDays
+                          ? `${fmt(chargeCents(sub))} / ${sub.frequencyDays === 7 ? "wk" : sub.frequencyDays === 14 ? "2wk" : `${sub.frequencyDays}d`}`
+                          : sub.frequencyMonths > 1
+                            ? `${fmt(chargeCents(sub))} / ${sub.frequencyMonths}mo`
+                            : `${fmt(chargeCents(sub) * 12)} / yr`}
+                      </p>
+                    </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <p className={`text-sm font-bold ${sub.stale ? "text-slate-400 dark:text-slate-500" : "text-brand-black dark:text-white"}`}>
-                      {fmt(monthlyEquivalent(sub))}
-                      <span className="text-xs font-normal text-slate-400">/mo</span>
-                    </p>
-                    {/* For non-monthly cadences show BOTH the per-charge
-                        amount and the annualized total so the user can
-                        compare apples-to-apples with monthly subs. */}
-                    {sub.frequencyDays ? (
-                      <p className="text-xs text-slate-400">
-                        {fmt(chargeCents(sub))} every {sub.frequencyDays === 7 ? "week" : sub.frequencyDays === 14 ? "2 weeks" : `${sub.frequencyDays} days`}
-                        <span className="mx-1">·</span>
-                        {fmt(monthlyEquivalent(sub) * 12)}/yr
-                      </p>
-                    ) : sub.frequencyMonths > 1 ? (
-                      <p className="text-xs text-slate-400">
-                        {fmt(chargeCents(sub))} every {sub.frequencyMonths}mo
-                        <span className="mx-1">·</span>
-                        {fmt(Math.round(chargeCents(sub) * (12 / sub.frequencyMonths)))}/yr
-                      </p>
-                    ) : (
-                      <p className="text-xs text-slate-400">{fmt(chargeCents(sub) * 12)}/yr</p>
+
+                  {/* Bottom row: badges + controls — scrolls horizontally on mobile rather than wrapping */}
+                  <div className="mt-2 ml-12 flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
+                    {/* Status badges */}
+                    {sub.stale && (
+                      <>
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 rounded-full shrink-0" title="No charge in 1.5x the expected gap — likely cancelled">Possibly cancelled</span>
+                        <button
+                          onClick={() => snoozeStale(sub)}
+                          disabled={isBusy}
+                          className="text-[10px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 px-2 py-0.5 rounded-full transition-colors disabled:opacity-40 shrink-0 min-h-[24px]"
+                          title={`Mark as still active — badge will re-check in ~${staleSnoozeDays(sub)} days`}
+                        >
+                          STILL ACTIVE
+                        </button>
+                      </>
                     )}
-                  </div>
-                  <div className="flex items-center gap-2 w-full sm:w-auto justify-end shrink-0">
+                    {!sub.stale && !sub.seenThisMonth && sub.frequencyMonths === 1 && !sub.frequencyDays && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-600 bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 rounded-full shrink-0">Due this month</span>
+                    )}
+                    {isManual && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full shrink-0">Added by you</span>
+                    )}
+                    {(sub.frequencyMonths > 1 || sub.frequencyDays) && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full shrink-0">
+                        {freqLabelFor(sub)}
+                      </span>
+                    )}
+                    {sub.priceChange && !sub.stale && (
+                      <span
+                        className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 px-2 py-0.5 rounded-full shrink-0"
+                        title={`Was ${fmt(sub.priceChange.prevCents)} → now ${fmt(sub.priceChange.newCents)} (+${Math.round(sub.priceChange.pctUp * 100)}%)`}
+                      >
+                        ▲ Price up {fmt(sub.priceChange.deltaCents)}
+                      </span>
+                    )}
+                    {sub.expectedCents !== null && (
+                      <span
+                        className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 px-2 py-0.5 rounded-full shrink-0"
+                        title={`Expected ${fmt(sub.expectedCents)} ± ${sub.tolerancePct ?? 15}%`}
+                      >
+                        Amount set
+                      </span>
+                    )}
+                    {sub.amountOutOfBand && !sub.stale && (
+                      <span
+                        className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full shrink-0"
+                        title={`Latest charge fell outside ${fmt(sub.expectedCents ?? 0)} ± ${sub.tolerancePct ?? 15}%`}
+                      >
+                        ⚠ Off expected
+                      </span>
+                    )}
+
+                    {/* Spacer pushes controls to the right on desktop */}
+                    <span className="flex-1 hidden sm:block" />
+
+                    {/* Controls */}
                     <select
                       value={freqValueFor(sub)}
                       onChange={(e) => changeFrequency(sub.merchant, e.target.value)}
                       disabled={isBusy}
-                      className="text-xs px-2 py-1 border border-stone-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-30"
+                      className="text-[11px] px-2 py-0.5 border border-stone-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-30 shrink-0"
                       aria-label={`Billing frequency for ${sub.merchant}`}
                       title="Billing frequency"
                     >
@@ -495,7 +498,7 @@ export default function SubscriptionsClient({
                     <button
                       onClick={() => setEditingAmount((m) => m === sub.merchant ? null : sub.merchant)}
                       disabled={isBusy}
-                      className="text-xs font-medium text-slate-400 hover:text-brand-green px-2 py-1 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30"
+                      className="text-[11px] font-medium text-slate-400 hover:text-brand-green px-2 py-0.5 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 shrink-0 min-h-[28px]"
                       title="Set expected charge amount"
                       aria-expanded={editingAmount === sub.merchant}
                     >
@@ -504,7 +507,7 @@ export default function SubscriptionsClient({
                     <button
                       onClick={() => isManual ? clearOverride(sub.merchant) : exclude(sub.merchant)}
                       disabled={isBusy}
-                      className="text-xs font-medium text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 px-2 py-1 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30"
+                      className="text-[11px] font-medium text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 px-2 py-0.5 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 shrink-0 min-h-[28px]"
                       title={isManual ? "Undo — let auto detection handle this merchant" : "Hide — this is not a subscription"}
                     >
                       {isBusy ? "…" : isManual ? "Undo" : "Not a sub"}
