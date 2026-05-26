@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { getRecurringBillsForUser } from "@/lib/recurring";
+import { getRecurringBillsForUser, type RecurringBill } from "@/lib/recurring";
 import { fmtCents } from "@/lib/format";
 import BillFeedbackButton from "./BillFeedbackButton";
 
@@ -26,12 +27,47 @@ interface BillEntry {
   paid:     boolean;
 }
 
+/** Months between two YYYY-MM strings. Returns b - a (signed). */
+function monthDiff(a: string, b: string): number {
+  const [ay, am] = a.split("-").map(Number) as [number, number];
+  const [by, bm] = b.split("-").map(Number) as [number, number];
+  return (by - ay) * 12 + (bm - am);
+}
+
+/**
+ * Does this bill produce a charge in the given month (YYYY-MM)?
+ *
+ * Monthly cadence (freqMonths=1) → always yes.
+ * Quarterly/annual (>1)         → only when (monthDiff from anchor) % freq === 0.
+ * Sub-monthly (days set)        → always yes (one representative entry per
+ *                                 month; multiple weekly/biweekly occurrences
+ *                                 are summarized by the days-cadence badge).
+ *
+ * Bills without an anchorMonth (shouldn't happen — membership requires ≥1
+ * observation) fall back to "yes" so they aren't silently dropped.
+ */
+function billHitsMonth(bill: RecurringBill, ym: string): boolean {
+  if (bill.frequencyDays && bill.frequencyDays > 0) return true;
+  const freq = bill.frequencyMonths > 0 ? bill.frequencyMonths : 1;
+  if (freq === 1) return true;
+  if (!bill.anchorMonth) return true;
+  const diff = monthDiff(bill.anchorMonth, ym);
+  if (diff < 0) return false;
+  return diff % freq === 0;
+}
+
 export default async function BillsPage() {
   const user = await getRequestUser();
   if (!user) redirect("/auth/sign-in");
 
   const env = await getEnvAsync();
-  const bills = await getRecurringBillsForUser(user.id, env);
+  const allBills = await getRecurringBillsForUser(user.id, env);
+
+  // Calendar surface = active bills only. Stale (likely cancelled) bills
+  // would otherwise litter the calendar with charges that never come.
+  // They still get a banner up top with a link to manage them.
+  const bills      = allBills.filter((b) => !b.stale);
+  const staleBills = allBills.filter((b) =>  b.stale);
 
   const now    = new Date();
   const thisYM = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
@@ -52,19 +88,24 @@ export default async function BillsPage() {
   });
 
   const byMonth = months.map(({ ym, days, firstDow }) => {
-    const entries: BillEntry[] = bills.map((b) => {
-      const day = Math.min(b.typicalDay, days);
-      const paid = ym === thisYM && b.seenThisMonth;
-      return {
-        day,
-        merchant: b.merchant,
-        icon:     b.icon,
-        color:    b.color,
-        category: b.category,
-        cents:    b.typicalCents,
-        paid,
-      };
-    }).sort((a, b) => a.day - b.day);
+    // Only project bills onto months where their cadence actually lands —
+    // otherwise a quarterly Costco charge appears in all 3 months.
+    const entries: BillEntry[] = bills
+      .filter((b) => billHitsMonth(b, ym))
+      .map((b) => {
+        const day = Math.min(b.typicalDay, days);
+        const paid = ym === thisYM && b.seenThisMonth;
+        return {
+          day,
+          merchant: b.merchant,
+          icon:     b.icon,
+          color:    b.color,
+          category: b.category,
+          cents:    b.typicalCents,
+          paid,
+        };
+      })
+      .sort((a, b) => a.day - b.day);
 
     const byDay: Record<number, BillEntry[]> = {};
     for (const e of entries) {
@@ -77,13 +118,19 @@ export default async function BillsPage() {
     return { ym, days, firstDow, entries, byDay, totalCents, paidCents };
   });
 
-  const hasData = bills.length > 0;
+  // Empty state covers the truly-no-data case. When every detected bill
+  // is stale the calendar will be empty too, but the banner above gives
+  // the user a clear next step instead of the "no bills yet" message.
+  const hasData = allBills.length > 0;
 
   // "$X due in next 7 days" callout — surfaces the most actionable info.
+  // Same cadence check as the calendar so a quarterly bill in an off-month
+  // doesn't get counted toward "coming up".
   const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), today);
   const sevenDaysOut = todayUtc + 7 * 86400000;
   const next7DueCents = bills.reduce((sum, b) => {
     if (b.seenThisMonth) return sum;
+    if (!billHitsMonth(b, thisYM)) return sum;
     const billUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), Math.min(b.typicalDay, months[0]!.days));
     return billUtc >= todayUtc && billUtc <= sevenDaysOut ? sum + b.typicalCents : sum;
   }, 0);
@@ -96,9 +143,33 @@ export default async function BillsPage() {
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Planning</p>
         <h1 className="text-2xl font-bold text-brand-black dark:text-white">Bill Calendar</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Expected billing dates for your recurring expenses.
+          Expected billing dates for your recurring expenses.{" "}
+          <Link href="/app/subscriptions" className="text-brand-green hover:text-brand-gold underline-offset-2 hover:underline">
+            Manage subscriptions →
+          </Link>
         </p>
       </div>
+
+      {/* Stale-bills banner — bills that haven't charged in 1.5x their
+          expected cadence are likely cancelled. Hidden from the calendar
+          to avoid clutter, but surfaced here so the user can confirm or
+          restore them on the subscriptions page. */}
+      {staleBills.length > 0 && (
+        <Link
+          href="/app/subscriptions"
+          className="block bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-2xl px-5 py-4 hover:bg-amber-100 dark:hover:bg-amber-950/40 transition-colors"
+        >
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-widest">Possibly cancelled</p>
+              <p className="text-sm text-amber-900 dark:text-amber-200 mt-0.5">
+                <span className="font-bold">{staleBills.length}</span> recurring charge{staleBills.length === 1 ? " hasn't" : "s haven't"} hit the expected window — hidden from the calendar. Review →
+              </p>
+            </div>
+            <span className="text-2xl" aria-hidden="true">💸</span>
+          </div>
+        </Link>
+      )}
 
       {!hasData ? (
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-10 text-center">

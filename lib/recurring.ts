@@ -526,6 +526,7 @@ export async function computeAllRecurring(
     .filter(([, data]) => overrides.forceIncludeSet.has(data.normalizedKey) && data.count > 0)
     .filter(([key]) => !passedHeuristic.some(([k]) => k === key));
 
+  const nowMs = now.getTime();
   return [...passedHeuristic, ...forced]
     .map(([key, data]) => {
       // Mode of day-of-month across all historical charges.
@@ -548,6 +549,51 @@ export async function computeAllRecurring(
       // every month in between.
       const sortedMonths = Array.from(data.months).sort();
       const anchorMonth  = sortedMonths[sortedMonths.length - 1] ?? "";
+
+      // Stale = no charge in (expected gap × 1.5). Days-based cadences use
+      // their own gap; months-based approximate at 30d/month. Generous
+      // enough to absorb a slipped bill date, tight enough to flag a
+      // genuine cancel. A bill with no observed lastDate (shouldn't happen
+      // here since membership requires ≥1 charge) is treated as not stale.
+      const daysSinceLast = data.lastDate
+        ? Math.floor((nowMs - new Date(data.lastDate + "T00:00:00Z").getTime()) / 86_400_000)
+        : 0;
+      const expectedGapDays = frequencyDays ?? Math.max(frequencyMonths, 1) * 30;
+      const stale = daysSinceLast > expectedGapDays * 1.5;
+
+      // Price-hike detection: compare latest month's avg against the
+      // median of the prior 5 months. Median over mean so a single weird
+      // month doesn't inflate the baseline and hide a real hike.
+      let priceChange: RecurringPriceChange | null = null;
+      const sortedMonthKeys = Object.keys(data.monthAmounts).sort();
+      if (sortedMonthKeys.length >= 3) {
+        const latestKey  = sortedMonthKeys[sortedMonthKeys.length - 1]!;
+        const latestAmts = data.monthAmounts[latestKey] ?? [];
+        const latestAvg  = latestAmts.length > 0
+          ? Math.round(latestAmts.reduce((s, a) => s + a, 0) / latestAmts.length)
+          : 0;
+        const priorAvgs = sortedMonthKeys
+          .slice(0, -1)
+          .slice(-5)
+          .map((k) => {
+            const amts = data.monthAmounts[k] ?? [];
+            if (amts.length === 0) return null;
+            return Math.round(amts.reduce((s, a) => s + a, 0) / amts.length);
+          })
+          .filter((x): x is number => x !== null)
+          .sort((a, b) => a - b);
+        if (priorAvgs.length >= 2 && latestAvg > 0) {
+          const median = priorAvgs.length % 2 === 1
+            ? priorAvgs[Math.floor(priorAvgs.length / 2)]!
+            : Math.round((priorAvgs[priorAvgs.length / 2 - 1]! + priorAvgs[priorAvgs.length / 2]!) / 2);
+          const deltaCents = latestAvg - median;
+          const pctUp = median > 0 ? deltaCents / median : 0;
+          if (deltaCents >= 100 && pctUp >= 0.1) {
+            priceChange = { prevCents: median, newCents: latestAvg, deltaCents, pctUp };
+          }
+        }
+      }
+
       return {
         merchant:         data.display,
         icon:             data.icon     || "🔄",
@@ -560,6 +606,10 @@ export async function computeAllRecurring(
         frequencyMonths,
         frequencyDays,
         anchorMonth,
+        lastDate:         data.lastDate,
+        stale,
+        priceChange,
+        categorySuggestsRecurring: SUBSCRIPTION_LIKELY_CATEGORIES.has(data.category),
       } satisfies RecurringBill;
     })
     .sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);
