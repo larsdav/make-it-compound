@@ -47,6 +47,16 @@ CREATE TABLE IF NOT EXISTS profiles (
   -- (migration 0025). 0 = visible (default), 1 = user hit "Hide".
   -- Checklist also auto-hides once every step is done, regardless.
   getting_started_dismissed INTEGER NOT NULL DEFAULT 0,
+  -- Legal acceptance (migration 0037). Recorded at the moment of consent.
+  -- The audit_log entry written alongside is the tamper-evident proof.
+  -- Versions are short strings (e.g. "2026-05-26") sourced from
+  -- lib/legal/versions.ts so we can re-prompt on material changes.
+  terms_accepted_at           TEXT,
+  terms_version               TEXT,
+  privacy_accepted_at         TEXT,
+  privacy_version             TEXT,
+  coach_agreement_accepted_at TEXT,
+  coach_agreement_version     TEXT,
   created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );

@@ -67,7 +67,8 @@ export default async function AdminClientsPage() {
         </div>
       ) : (
         <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
-          <table className="w-full">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[520px]">
             <thead className="bg-stone-50 dark:bg-gray-800">
               <tr>
                 <th className="text-left text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3">Client</th>
@@ -94,6 +95,7 @@ export default async function AdminClientsPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 

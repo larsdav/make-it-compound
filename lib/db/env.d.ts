@@ -13,14 +13,6 @@ import type {
   ImagesBinding,
 } from "@cloudflare/workers-types";
 
-interface FlagNamespace {
-  getBooleanValue(
-    key: string,
-    defaultValue: boolean,
-    context?: { targetingKey?: string; [key: string]: unknown },
-  ): Promise<boolean>;
-}
-
 export interface CompoundEnv {
   // D1
   DB_CORE: D1Database;
@@ -57,9 +49,6 @@ export interface CompoundEnv {
 
   // Cloudflare Analytics Engine — product event sink (lib/analytics/track.ts)
   ANALYTICS: AnalyticsEngineDataset;
-
-  // Cloudflare Flagship — feature flags (lib/features.ts)
-  FLAGS: FlagNamespace;
 
   // Plain vars (from wrangler.jsonc [vars])
   AI_GATEWAY_URL: string;
@@ -98,13 +87,6 @@ export interface CompoundEnv {
   /** Financial Modeling Prep API key. When unset, fund_metrics rows stay
    *  in 'disabled' status and the drain cron is a no-op. */
   FMP_API_KEY?: string;
-  /** Tiingo API key. Optional — when set, the funds module uses Tiingo's
-   *  /tiingo/daily/<sym>/prices endpoint for historical data (covers
-   *  stocks + ETFs + mutual funds + crypto). Free tier: 50 req/hr,
-   *  500 unique symbols/month — enough for our small user base. Used as
-   *  the historical-data path when Yahoo /chart fails (Cloudflare Worker
-   *  outbound IPs are flagged on query1 and query2 alike). */
-  TIINGO_API_KEY?: string;
   STRIPE_SECRET_KEY: string;
   STRIPE_WEBHOOK_SECRET: string;
   STRIPE_MONTHLY_PRICE_ID: string;

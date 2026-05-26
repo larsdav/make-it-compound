@@ -81,7 +81,7 @@ export default function SettingsForm({ fullName, householdSize, monthlyIncomeCen
         />
         {fieldErrors.full_name && <p id="sf-full-name-err" className={errCls} role="alert">{fieldErrors.full_name}</p>}
       </div>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label htmlFor="sf-household" className={labelCls}>Household size</label>
           <input

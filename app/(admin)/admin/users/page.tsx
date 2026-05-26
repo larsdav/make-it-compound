@@ -52,7 +52,8 @@ export default async function AdminUsersPage() {
       </header>
 
       <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
-        <table className="w-full text-sm">
+        <div className="overflow-x-auto">
+        <table className="w-full min-w-[700px] text-sm">
           <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-slate-500">
             <tr>
               <th className="text-left px-6 py-3">Name</th>
@@ -78,6 +79,7 @@ export default async function AdminUsersPage() {
             ))}
           </tbody>
         </table>
+        </div>
       </div>
 
       <p className="mt-6 text-xs text-slate-400">

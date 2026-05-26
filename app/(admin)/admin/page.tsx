@@ -7,6 +7,8 @@ import {
   formatUsd,
   formatBytes,
   formatPct,
+  COACH_DISTRIBUTION_BUCKETS,
+  type CoachBucket,
 } from "@/lib/admin/metrics";
 import { PlaidBackfillButton } from "./PlaidBackfillButton";
 
@@ -20,17 +22,25 @@ function formatDate(iso: string | null): string {
   return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
+function timeAgo(iso: string): string {
+  const diffMs = Date.now() - new Date(iso).getTime();
+  const h = Math.floor(diffMs / 3_600_000);
+  if (h < 1) return "< 1 h ago";
+  if (h < 24) return `${h} h ago`;
+  return `${Math.floor(h / 24)} d ago`;
+}
+
 /**
  * Platform Overview — the landing page for /admin/*.
  *
- * Renders three panels:
- *   1. Headline KPIs (users + subs + MRR)
- *   2. Plaid cost panel (active items, est. cost, avg per user)
- *   3. Unit economics + infra usage (Stripe fees, email, DB size, outliers)
- *
- * Each metric is computed by lib/admin/metrics.fetchCostMetrics. Threshold
- * detection and email alerting for the same metrics live in the daily
- * cost-monitor edge function — this page is read-only.
+ * Renders panels:
+ *   1. Headline KPIs with 30-day growth deltas
+ *   2. Activation funnel
+ *   3. Trial conversion (current month)
+ *   4. Plaid cost panel with needs-reauth drill-in
+ *   5. Unit economics + infra with profit margin
+ *   6. Compound for Coaches with distribution histogram + activation gap
+ *   7. Recent Signups
  */
 export default async function AdminOverviewPage() {
   const env     = await getEnvAsync();
@@ -45,8 +55,7 @@ export default async function AdminOverviewPage() {
     onboarding_completed_at: string | null;
   }
 
-  const [totalUsersRow, pastDueRow, cancelledRow, recentRes, { data: authUsers }] = await Promise.all([
-    env.DB_CORE.prepare("SELECT COUNT(*) AS n FROM profiles").first<{ n: number }>(),
+  const [pastDueRow, cancelledRow, recentRes, { data: authUsers }] = await Promise.all([
     env.DB_CORE.prepare("SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'past_due'")
       .first<{ n: number }>(),
     env.DB_CORE.prepare("SELECT COUNT(*) AS n FROM subscriptions WHERE status = 'cancelled'")
@@ -60,7 +69,6 @@ export default async function AdminOverviewPage() {
     admin.auth.admin.listUsers({ perPage: 1000 }),
   ]);
 
-  const totalUsers     = totalUsersRow?.n ?? 0;
   const pastDueCount   = pastDueRow?.n ?? 0;
   const cancelledCount = cancelledRow?.n ?? 0;
   const recentProfiles = recentRes.results ?? [];
@@ -68,9 +76,21 @@ export default async function AdminOverviewPage() {
   const emailMap = new Map((authUsers?.users ?? []).map((u) => [u.id, u.email ?? null]));
 
   // Alert-zone thresholds — drive cell colouring. Match the daily monitor.
-  const emailWarn = metrics.emailUsagePct >= 0.8;
-  const dbWarn    = metrics.dbUsagePct    >= 0.8;
+  const emailWarn      = metrics.emailUsagePct      >= 0.8;
+  const dbWarn         = metrics.dbUsagePct         >= 0.8;
   const plaidShareWarn = metrics.plaidPctOfMrr !== null && metrics.plaidPctOfMrr >= 0.10;
+
+  // Funnel percentages relative to total signups (avoid div-by-zero)
+  const funnelBase = metrics.funnelSignups || 1;
+  const funnelSteps = [
+    { label: "Signed up",      count: metrics.funnelSignups,      pct: 100 },
+    { label: "Onboarded",      count: metrics.funnelOnboarded,    pct: Math.round((metrics.funnelOnboarded / funnelBase) * 100) },
+    { label: "Bank connected", count: metrics.funnelBankConnected, pct: Math.round((metrics.funnelBankConnected / funnelBase) * 100) },
+    { label: "Paying",         count: metrics.funnelPaying,        pct: Math.round((metrics.funnelPaying / funnelBase) * 100) },
+  ];
+
+  // Coach distribution — max count for bar scaling
+  const distMax = Math.max(1, ...COACH_DISTRIBUTION_BUCKETS.map((b) => metrics.coachDistribution[b]));
 
   return (
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
@@ -79,28 +99,107 @@ export default async function AdminOverviewPage() {
         <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Platform Overview</h1>
       </header>
 
-      {/* KPIs */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-        <Stat label="Total users" value={String(totalUsers)} />
-        <Stat label="Active subs" value={String(metrics.activeSubsTotal)} sub={`${metrics.activeSubsMonthly} mo · ${metrics.activeSubsAnnual} yr`} />
-        <Stat label="In trial"    value={String(metrics.trialingSubs)} />
-        <Stat label="Est. MRR"    value={formatUsd(metrics.mrrUsd)} />
+      {/* ── KPIs with 30-day growth deltas ─────────────────────────────────── */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
+        <Stat
+          label="Total users"
+          value={String(metrics.totalUsers)}
+          delta={metrics.userGrowth}
+          deltaLabel="vs 30d"
+        />
+        <Stat
+          label="Active subs"
+          value={String(metrics.activeSubsTotal)}
+          sub={`${metrics.activeSubsMonthly} mo · ${metrics.activeSubsAnnual} yr`}
+          delta={metrics.subGrowth}
+          deltaLabel="vs 30d"
+        />
+        <Stat label="In trial" value={String(metrics.trialingSubs)} />
+        <Stat
+          label="Combined MRR"
+          value={formatUsd(metrics.combinedMrrUsd)}
+          sub={`${formatUsd(metrics.mrrUsd)} consumer · ${formatUsd(metrics.coachMrrUsd)} coach`}
+          delta={metrics.mrrGrowth}
+          deltaLabel="vs 30d"
+          deltaPrefix="$"
+        />
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10">
-        <SubStat label="Past due"  value={pastDueCount}  tone="warn" />
-        <SubStat label="Cancelled" value={cancelledCount} tone="bad" />
-        <Link href="/admin/subscriptions" className="md:col-span-2 bg-stone-100 dark:bg-gray-800 hover:bg-stone-200 dark:hover:bg-gray-700 rounded-2xl px-5 py-4 transition-colors flex items-center justify-between">
+        <SubStat label="Past due"       value={pastDueCount}   tone="warn" />
+        <SubStat label="Cancelled"      value={cancelledCount} tone="bad"  />
+        <Stat
+          label="Est. profit margin"
+          value={formatPct(metrics.estimatedProfitMargin)}
+          sub="after Plaid + Stripe"
+          tone={
+            metrics.estimatedProfitMargin === null ? undefined
+            : metrics.estimatedProfitMargin < 0.4 ? "warn"
+            : undefined
+          }
+        />
+        <Link
+          href="/admin/subscriptions"
+          className="bg-stone-100 dark:bg-gray-800 hover:bg-stone-200 dark:hover:bg-gray-700 rounded-2xl px-5 py-4 transition-colors flex items-center justify-between"
+        >
           <span className="text-sm font-semibold text-brand-black dark:text-white">All subscriptions →</span>
         </Link>
       </div>
 
-      {/* Plaid cost */}
+      {/* ── Activation funnel ───────────────────────────────────────────────── */}
+      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-5">Activation Funnel</h2>
+        <div className="space-y-3">
+          {funnelSteps.map((step, i) => (
+            <div key={step.label}>
+              <div className="flex items-baseline justify-between mb-1">
+                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">{step.label}</span>
+                <span className="text-xs text-slate-400">{step.count.toLocaleString()} · {step.pct}%</span>
+              </div>
+              <div className="h-2 rounded-full bg-stone-100 dark:bg-gray-800 overflow-hidden">
+                <div
+                  className={`h-2 rounded-full transition-all ${
+                    i === 0 ? "bg-brand-gold"
+                    : i === 1 ? "bg-emerald-400"
+                    : i === 2 ? "bg-sky-400"
+                    : "bg-violet-400"
+                  }`}
+                  style={{ width: `${step.pct}%` }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* ── Trial conversion (current month) ───────────────────────────────── */}
+      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Trial Conversion · This Month</h2>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <Stat label="Started"   value={String(metrics.trialsStartedThisMonth)} />
+          <Stat label="Converted" value={String(metrics.trialsConvertedThisMonth)} tone={metrics.trialsConvertedThisMonth > 0 ? undefined : undefined} />
+          <Stat
+            label="Conversion rate"
+            value={metrics.trialsStartedThisMonth > 0
+              ? formatPct(metrics.trialsConvertedThisMonth / metrics.trialsStartedThisMonth)
+              : "—"}
+          />
+          <Stat
+            label="Still in trial"
+            value={String(metrics.trialsStartedThisMonth - metrics.trialsConvertedThisMonth > 0
+              ? metrics.trialsStartedThisMonth - metrics.trialsConvertedThisMonth
+              : 0)}
+            sub="started this month"
+          />
+        </div>
+      </section>
+
+      {/* ── Plaid cost ──────────────────────────────────────────────────────── */}
       <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
         <div className="flex items-baseline justify-between mb-4">
           <h2 className="text-sm font-bold text-brand-black dark:text-white">Plaid Cost</h2>
           <p className="text-xs text-slate-400">
-            @ ${metrics.plaidCostPerItem.toFixed(2)}/item — set <code>PLAID_COST_PER_ITEM</code> to refine
+            @ ${metrics.plaidCostPerAccount.toFixed(2)}/account — set <code>PLAID_COST_PER_ACCOUNT</code> to refine
           </p>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -123,14 +222,46 @@ export default async function AdminOverviewPage() {
             tone={plaidShareWarn ? "warn" : undefined}
           />
         </div>
+
+        {/* Needs-reauth drill-in */}
         {metrics.needsReauthItems > 0 && (
-          <p className="mt-3 text-xs text-amber-700 dark:text-amber-400">
-            {metrics.needsReauthItems} item{metrics.needsReauthItems === 1 ? "" : "s"} stuck in
-            needs_reauth — these still incur Plaid cost. Consider following up with affected users.
-          </p>
+          <details className="mt-4 group">
+            <summary className="text-xs text-amber-700 dark:text-amber-400 cursor-pointer list-none flex items-center gap-1 select-none">
+              <span className="group-open:hidden">▶</span>
+              <span className="hidden group-open:inline">▼</span>
+              {metrics.needsReauthItems} item{metrics.needsReauthItems === 1 ? "" : "s"} stuck in needs_reauth — still incurring Plaid cost.
+              {metrics.needsReauthUserIds.length > 0 && " Expand to see affected users."}
+            </summary>
+            {metrics.needsReauthUserIds.length > 0 && (
+              <div className="mt-3 space-y-1">
+                {metrics.needsReauthUserIds.map((uid) => {
+                  const email = emailMap.get(uid);
+                  return (
+                    <div key={uid} className="flex items-center gap-3 text-xs">
+                      <Link
+                        href={`/admin/users`}
+                        className="font-mono text-slate-500 hover:text-brand-black dark:hover:text-white transition-colors"
+                        title={uid}
+                      >
+                        {uid.slice(0, 8)}…
+                      </Link>
+                      <span className="text-slate-400">{email ?? "email unavailable"}</span>
+                    </div>
+                  );
+                })}
+                {metrics.needsReauthItems > metrics.needsReauthUserIds.length && (
+                  <p className="text-xs text-slate-400 pt-1">
+                    + {metrics.needsReauthItems - metrics.needsReauthUserIds.length} more —{" "}
+                    <Link href="/admin/users" className="underline">view all users</Link>
+                  </p>
+                )}
+              </div>
+            )}
+          </details>
         )}
+
         {metrics.unresolvedOrphanedItems > 0 && (
-          <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
+          <p className="mt-3 text-xs text-amber-700 dark:text-amber-400">
             {metrics.unresolvedOrphanedItems} orphaned item{metrics.unresolvedOrphanedItems === 1 ? "" : "s"} —
             Plaid Items belonging to cancelled-subscription users.{" "}
             <Link href="/admin/orphaned-items" className="underline">Review</Link>
@@ -138,8 +269,8 @@ export default async function AdminOverviewPage() {
         )}
       </section>
 
-      {/* Unit economics + infra */}
-      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-10">
+      {/* ── Unit economics + infra ──────────────────────────────────────────── */}
+      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Unit Economics &amp; Infra</h2>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <Stat
@@ -156,20 +287,45 @@ export default async function AdminOverviewPage() {
           <Stat
             label="DB size"
             value={formatBytes(metrics.dbSizeBytes)}
-            sub={`${formatPct(metrics.dbUsagePct)} of ${formatBytes(metrics.dbSizeLimitBytes)}`}
+            sub={metrics.metricsDbSizeAt
+              ? `${formatPct(metrics.dbUsagePct)} of ${formatBytes(metrics.dbSizeLimitBytes)} · ${timeAgo(metrics.metricsDbSizeAt)}`
+              : `${formatPct(metrics.dbUsagePct)} of ${formatBytes(metrics.dbSizeLimitBytes)} · not yet measured`}
             tone={dbWarn ? "warn" : undefined}
           />
-          <Stat
-            label="Outliers (>5 items)"
-            value={String(metrics.usersOverItemThreshold.length)}
-            sub={metrics.usersOverItemThreshold.length === 0 ? "no outliers" : "review needed"}
-            tone={metrics.usersOverItemThreshold.length > 0 ? "warn" : undefined}
-          />
+          <div>
+            {/* Outlier drill-in */}
+            <div className={`bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm ${metrics.usersOverItemThreshold.length > 0 ? "ring-1 ring-amber-300 dark:ring-amber-600" : ""}`}>
+              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Outliers (&gt;5 items)</p>
+              <p className={`text-2xl font-bold ${metrics.usersOverItemThreshold.length > 0 ? "text-amber-600" : "text-brand-black dark:text-white"}`}>
+                {metrics.usersOverItemThreshold.length}
+              </p>
+              {metrics.usersOverItemThreshold.length > 0 ? (
+                <details className="mt-2 group">
+                  <summary className="text-xs text-amber-600 cursor-pointer list-none flex items-center gap-1 select-none">
+                    <span className="group-open:hidden">▶</span>
+                    <span className="hidden group-open:inline">▼</span>
+                    review needed
+                  </summary>
+                  <div className="mt-2 space-y-1">
+                    {metrics.usersOverItemThreshold.map((u) => (
+                      <div key={u.userId} className="flex items-center gap-2 text-xs">
+                        <span className="font-mono text-slate-500" title={u.userId}>{u.userId.slice(0, 8)}…</span>
+                        <span className="text-amber-600 font-semibold">{u.items} items</span>
+                        <span className="text-slate-400">{emailMap.get(u.userId) ?? ""}</span>
+                      </div>
+                    ))}
+                  </div>
+                </details>
+              ) : (
+                <p className="text-xs text-slate-400 mt-1">no outliers</p>
+              )}
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* Compound for Coaches */}
-      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-10">
+      {/* ── Compound for Coaches ────────────────────────────────────────────── */}
+      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
         <div className="flex items-baseline justify-between mb-4">
           <h2 className="text-sm font-bold text-brand-black dark:text-white">Compound for Coaches</h2>
           {metrics.pendingCoachApplications > 0 && (
@@ -178,11 +334,56 @@ export default async function AdminOverviewPage() {
             </Link>
           )}
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
           <Stat label="Approved coaches"  value={String(metrics.coachesApproved)} />
-          <Stat label="Coaches at limit"   value={String(metrics.coachesAtClientLimit)} tone={metrics.coachesAtClientLimit > 0 ? "warn" : undefined} sub={metrics.coachesAtClientLimit > 0 ? "upgrade opportunity" : undefined} />
-          <Stat label="Coach MRR"          value={formatUsd(metrics.coachMrrUsd)} />
-          <Stat label="Combined MRR"        value={formatUsd(metrics.combinedMrrUsd)} sub={`${formatUsd(metrics.mrrUsd)} consumer · ${formatUsd(metrics.coachMrrUsd)} coach`} />
+          <Stat
+            label="Revenue / coach"
+            value={metrics.revenuePerCoach !== null ? formatUsd(metrics.revenuePerCoach) : "—"}
+            sub="avg coach MRR"
+          />
+          <Stat label="Coach MRR"         value={formatUsd(metrics.coachMrrUsd)} />
+          <Stat
+            label="Coaches at limit"
+            value={String(metrics.coachesAtClientLimit)}
+            tone={metrics.coachesAtClientLimit > 0 ? "warn" : undefined}
+            sub={metrics.coachesAtClientLimit > 0 ? "upgrade opportunity" : undefined}
+          />
+        </div>
+
+        {/* Coach activation gap */}
+        {metrics.coachActivationGap > 0 && (
+          <div className="mb-5 px-4 py-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700">
+            <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+              {metrics.coachActivationGap} approved coach{metrics.coachActivationGap === 1 ? "" : "es"} (30d+) with zero active clients —
+              consider a follow-up nudge via <Link href="/admin/coaches" className="underline">Coaches</Link>.
+            </p>
+          </div>
+        )}
+
+        {/* Client distribution histogram */}
+        <div>
+          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-3">Client count distribution</p>
+          <div className="space-y-2">
+            {COACH_DISTRIBUTION_BUCKETS.map((bucket: CoachBucket) => {
+              const count = metrics.coachDistribution[bucket];
+              const widthPct = distMax > 0 ? Math.round((count / distMax) * 100) : 0;
+              return (
+                <div key={bucket} className="flex items-center gap-3">
+                  <span className="text-xs font-mono text-slate-400 w-8 text-right">{bucket}</span>
+                  <div className="flex-1 h-4 rounded bg-stone-100 dark:bg-gray-800 overflow-hidden">
+                    {count > 0 && (
+                      <div
+                        className="h-4 rounded bg-brand-gold/70"
+                        style={{ width: `${widthPct}%` }}
+                      />
+                    )}
+                  </div>
+                  <span className="text-xs text-slate-500 w-5">{count}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </section>
 
@@ -197,7 +398,8 @@ export default async function AdminOverviewPage() {
       <section>
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Recent Signups</h2>
         <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[600px] text-sm">
             <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="text-left px-6 py-3">Name</th>
@@ -224,19 +426,54 @@ export default async function AdminOverviewPage() {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       </section>
     </div>
   );
 }
 
-function Stat({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "warn" | "bad" }) {
+// ── Sub-components ─────────────────────────────────────────────────────────────
+
+function Delta({ value, prefix = "" }: { value: number; prefix?: string }) {
+  if (value === 0) return <span className="text-xs text-slate-400">no change</span>;
+  const positive = value > 0;
+  return (
+    <span className={`text-xs font-semibold ${positive ? "text-emerald-600" : "text-rose-600"}`}>
+      {positive ? "▲" : "▼"} {prefix}{Math.abs(value).toLocaleString("en-US", { maximumFractionDigits: 2 })}
+    </span>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  sub,
+  tone,
+  delta,
+  deltaLabel,
+  deltaPrefix,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  tone?: "warn" | "bad";
+  delta?: number | null;
+  deltaLabel?: string;
+  deltaPrefix?: string;
+}) {
   const valueTone = tone === "bad" ? "text-rose-600" : tone === "warn" ? "text-amber-600" : "text-brand-black dark:text-white";
   return (
     <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
       <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">{label}</p>
       <p className={`text-2xl font-bold ${valueTone}`}>{value}</p>
       {sub && <p className="text-xs text-slate-400 mt-1">{sub}</p>}
+      {delta !== undefined && delta !== null && (
+        <p className="mt-1.5 flex items-center gap-1">
+          <Delta value={delta} prefix={deltaPrefix} />
+          {deltaLabel && <span className="text-xs text-slate-400">{deltaLabel}</span>}
+        </p>
+      )}
     </div>
   );
 }

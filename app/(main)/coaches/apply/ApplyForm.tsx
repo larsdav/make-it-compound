@@ -5,9 +5,75 @@ import { submitCoachApplyForm, type CoachApplyResult } from "./actions";
 
 type Status = "idle" | "submitting" | "submitted" | "error";
 
+function Field(props: {
+  label: string;
+  name:  string;
+  type:  string;
+  required?: boolean;
+  maxLength?: number;
+  min?: number;
+  max?: number;
+  placeholder?: string;
+  autoComplete?: string;
+  inputMode?:    React.HTMLAttributes<HTMLInputElement>["inputMode"];
+}) {
+  const { label, name, ...rest } = props;
+  return (
+    <label className="block">
+      <span className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">{label}</span>
+      <input
+        name={name}
+        {...rest}
+        className="w-full px-4 py-3 rounded-xl border border-stone-200 bg-white text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent"
+      />
+    </label>
+  );
+}
+
+function Checkbox(props: {
+  name:     string;
+  required?: boolean;
+  label:    React.ReactNode;
+}) {
+  const { name, required, label } = props;
+  return (
+    <label className="flex items-start gap-3 cursor-pointer">
+      <input
+        type="checkbox"
+        name={name}
+        required={required}
+        className="mt-0.5 w-4 h-4 rounded border-stone-300 text-brand-green focus:ring-brand-green shrink-0"
+      />
+      <span className="text-sm text-slate-700 leading-relaxed">{label}</span>
+    </label>
+  );
+}
+
+function TextArea(props: {
+  label: string;
+  name:  string;
+  required?: boolean;
+  minLength?: number;
+  maxLength?: number;
+  rows?: number;
+  placeholder?: string;
+}) {
+  const { label, name, ...rest } = props;
+  return (
+    <label className="block">
+      <span className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">{label}</span>
+      <textarea
+        name={name}
+        {...rest}
+        className="w-full px-4 py-3 rounded-xl border border-stone-200 bg-white text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent resize-y"
+      />
+    </label>
+  );
+}
+
 export default function ApplyForm() {
-  const [status, setStatus]   = useState<Status>("idle");
-  const [error, setError]     = useState<string>("");
+  const [status, setStatus] = useState<Status>("idle");
+  const [error, setError]   = useState<string>("");
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -73,6 +139,51 @@ export default function ApplyForm() {
         inputMode="numeric"
       />
 
+      <fieldset className="space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4">
+        <legend className="px-2 text-xs font-semibold text-brand-black uppercase tracking-wider">
+          Agreements
+        </legend>
+        <Checkbox
+          name="acceptTerms"
+          required
+          label={
+            <>
+              I have read and agree to the{" "}
+              <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-brand-green font-medium underline">
+                Terms &amp; Conditions
+              </a>
+              .
+            </>
+          }
+        />
+        <Checkbox
+          name="acceptPrivacy"
+          required
+          label={
+            <>
+              I have read and agree to the{" "}
+              <a href="/privacy" target="_blank" rel="noopener noreferrer" className="text-brand-green font-medium underline">
+                Privacy Policy
+              </a>
+              , including how Make It Compound stores and processes the data of clients I connect to my dashboard.
+            </>
+          }
+        />
+        <Checkbox
+          name="acceptCoachAgreement"
+          required
+          label={
+            <>
+              I have read and agree to the{" "}
+              <a href="/terms#coach-agreement" target="_blank" rel="noopener noreferrer" className="text-brand-green font-medium underline">
+                Coach Agreement
+              </a>
+              . I will provide coaching services only — not regulated financial advice, investment management, tax preparation, or legal counsel — unless separately licensed, and I will use client data exclusively to inform my coaching engagement with that client.
+            </>
+          }
+        />
+      </fieldset>
+
       {error && (
         <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3" role="alert">
           {error}
@@ -91,52 +202,5 @@ export default function ApplyForm() {
         <a href="/coach/onboarding" className="underline">/coach/onboarding</a> within seconds.
       </p>
     </form>
-  );
-}
-
-function Field(props: {
-  label: string;
-  name:  string;
-  type:  string;
-  required?: boolean;
-  maxLength?: number;
-  min?: number;
-  max?: number;
-  placeholder?: string;
-  autoComplete?: string;
-  inputMode?:    React.HTMLAttributes<HTMLInputElement>["inputMode"];
-}) {
-  const { label, name, ...rest } = props;
-  return (
-    <label className="block">
-      <span className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">{label}</span>
-      <input
-        name={name}
-        {...rest}
-        className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent"
-      />
-    </label>
-  );
-}
-
-function TextArea(props: {
-  label: string;
-  name:  string;
-  required?: boolean;
-  minLength?: number;
-  maxLength?: number;
-  rows?: number;
-  placeholder?: string;
-}) {
-  const { label, name, ...rest } = props;
-  return (
-    <label className="block">
-      <span className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">{label}</span>
-      <textarea
-        name={name}
-        {...rest}
-        className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent resize-y"
-      />
-    </label>
   );
 }

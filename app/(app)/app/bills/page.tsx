@@ -18,13 +18,20 @@ function monthLabel(ym: string) {
 }
 
 interface BillEntry {
-  day:      number;
-  merchant: string;
-  icon:     string;
-  color:    string;
-  category: string;
-  cents:    number;
-  paid:     boolean;
+  day:             number;
+  merchant:        string;
+  icon:            string;
+  color:           string;
+  category:        string;
+  cents:           number;
+  paid:            boolean;
+  /** True when the user has pinned an expected amount for this merchant
+   *  (migration 0034). UI surfaces a subtle "set" indicator so the user
+   *  knows the displayed value is their assertion, not the auto average. */
+  amountPinned:    boolean;
+  /** True when the most recent actual charge fell outside the user's
+   *  expected ± tolerance band. Surfaced as a ⚠ in the row + tooltip. */
+  amountOutOfBand: boolean;
 }
 
 /** Months between two YYYY-MM strings. Returns b - a (signed). */
@@ -95,14 +102,20 @@ export default async function BillsPage() {
       .map((b) => {
         const day = Math.min(b.typicalDay, days);
         const paid = ym === thisYM && b.seenThisMonth;
+        // Prefer the user-pinned expected amount when set so the calendar
+        // reflects the user's assertion ($X every month) rather than a
+        // computed average that may have drifted from a one-off outlier.
+        const cents = b.expectedCents ?? b.typicalCents;
         return {
           day,
-          merchant: b.merchant,
-          icon:     b.icon,
-          color:    b.color,
-          category: b.category,
-          cents:    b.typicalCents,
+          merchant:        b.merchant,
+          icon:            b.icon,
+          color:           b.color,
+          category:        b.category,
+          cents,
           paid,
+          amountPinned:    b.expectedCents !== null,
+          amountOutOfBand: b.amountOutOfBand,
         };
       })
       .sort((a, b) => a.day - b.day);
@@ -132,7 +145,8 @@ export default async function BillsPage() {
     if (b.seenThisMonth) return sum;
     if (!billHitsMonth(b, thisYM)) return sum;
     const billUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), Math.min(b.typicalDay, months[0]!.days));
-    return billUtc >= todayUtc && billUtc <= sevenDaysOut ? sum + b.typicalCents : sum;
+    const cents = b.expectedCents ?? b.typicalCents;
+    return billUtc >= todayUtc && billUtc <= sevenDaysOut ? sum + cents : sum;
   }, 0);
 
   const weekdayLabels = ["S", "M", "T", "W", "T", "F", "S"];
@@ -265,7 +279,7 @@ export default async function BillsPage() {
                                   <span
                                     key={e.merchant}
                                     className={`text-[10px] sm:text-xs leading-none ${e.paid ? "opacity-40" : ""}`}
-                                    title={`${e.merchant} · ${fmtCents(e.cents)}${e.paid ? " (paid)" : ""}`}
+                                    title={`${e.merchant} · ${fmtCents(e.cents)}${e.amountPinned ? " (set by you)" : ""}${e.amountOutOfBand ? " · ⚠ last charge off expected" : ""}${e.paid ? " (paid)" : ""}`}
                                   >
                                     {e.icon}
                                   </span>
@@ -313,10 +327,22 @@ export default async function BillsPage() {
                               <p className={`text-sm font-medium truncate ${e.paid ? "line-through text-slate-400" : "text-brand-black dark:text-white"}`}>
                                 {e.merchant}
                               </p>
-                              <p className="text-xs text-slate-400 dark:text-slate-500 truncate">{e.category}</p>
+                              <p className="text-xs text-slate-400 dark:text-slate-500 truncate flex items-center gap-1.5">
+                                <span className="truncate">{e.category}</span>
+                                {e.amountOutOfBand && !e.paid && (
+                                  <span
+                                    className="shrink-0 text-[9px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 px-1.5 py-0.5 rounded-full"
+                                    title="Last actual charge fell outside the expected ± tolerance band"
+                                  >
+                                    ⚠ Off expected
+                                  </span>
+                                )}
+                              </p>
                             </div>
                             <div className="text-right shrink-0">
-                              <p className="text-sm font-semibold text-brand-black dark:text-white tabular-nums">{fmtCents(e.cents)}</p>
+                              <p className="text-sm font-semibold text-brand-black dark:text-white tabular-nums" title={e.amountPinned ? "Expected amount set by you" : undefined}>
+                                {fmtCents(e.cents)}{e.amountPinned ? <span className="ml-0.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true">·</span> : null}
+                              </p>
                               {e.paid && <p className="text-xs text-brand-green font-medium">Paid ✓</p>}
                               {!e.paid && e.day < today && <p className="text-xs text-rose-500 font-medium">Overdue?</p>}
                             </div>
@@ -357,9 +383,21 @@ export default async function BillsPage() {
                       <span className="text-base shrink-0" aria-hidden="true">{e.icon}</span>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-brand-black dark:text-white truncate">{e.merchant}</p>
-                        <p className="text-xs text-slate-400 dark:text-slate-500 truncate">{e.category}</p>
+                        <p className="text-xs text-slate-400 dark:text-slate-500 truncate flex items-center gap-1.5">
+                          <span className="truncate">{e.category}</span>
+                          {e.amountOutOfBand && (
+                            <span
+                              className="shrink-0 text-[9px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 px-1.5 py-0.5 rounded-full"
+                              title="Last actual charge fell outside the expected ± tolerance band"
+                            >
+                              ⚠ Off expected
+                            </span>
+                          )}
+                        </p>
                       </div>
-                      <p className="text-sm font-semibold text-brand-black dark:text-white shrink-0 tabular-nums">{fmtCents(e.cents)}</p>
+                      <p className="text-sm font-semibold text-brand-black dark:text-white shrink-0 tabular-nums" title={e.amountPinned ? "Expected amount set by you" : undefined}>
+                        {fmtCents(e.cents)}{e.amountPinned ? <span className="ml-0.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true">·</span> : null}
+                      </p>
                       {bill && (
                         <BillFeedbackButton
                           merchantKey={bill.merchant}

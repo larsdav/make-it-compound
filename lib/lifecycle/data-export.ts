@@ -45,7 +45,6 @@ function filterColumnFor(spec: TableSpec): string {
 //   - mfa_recovery_codes        (only PBKDF2 hashes; useless out of context + sensitive)
 //   - active_sessions            (security telemetry; revealing IPs/UAs of revoked
 //                                 sessions to a session-stealing attacker is bad)
-//   - feature_flags              (not user data)
 //   - email_events / audit_log   (live in compound-audit; separate concern)
 //   - profiles.coaching_notes    (encrypted-at-rest, omitted via column allow-list)
 //   - plaid_items.access_token_encrypted  (omitted via column allow-list)

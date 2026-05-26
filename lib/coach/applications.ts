@@ -16,6 +16,14 @@ export interface CoachApplicationInput {
   background: string;
   motivation: string;
   existingClientCount: number;
+  /** Legal acceptance — recorded onto profiles + audit_log by the caller. */
+  acceptance: {
+    termsVersion:          string;
+    privacyVersion:        string;
+    coachAgreementVersion: string;
+    /** ISO-8601 timestamp of consent. The caller is the authoritative clock. */
+    acceptedAt:            string;
+  };
 }
 
 export interface ApplicationResult {
@@ -75,16 +83,39 @@ export async function submitCoachApplication(
   }
   if (!userId) return { ok: false, error: "Could not resolve user id" };
 
-  // 2. Upsert profile with applicant's name (D1).
+  // 2. Upsert profile with applicant's name AND legal acceptance (D1).
+  // Acceptance columns are written here so the same row that proves the
+  // user signed up also proves what they accepted and when. The
+  // corresponding audit_log entries are written by the caller.
   await env.DB_CORE
     .prepare(
-      `INSERT INTO profiles (id, full_name, role)
-       VALUES (?, ?, 'customer')
+      `INSERT INTO profiles (
+         id, full_name, role,
+         terms_accepted_at, terms_version,
+         privacy_accepted_at, privacy_version,
+         coach_agreement_accepted_at, coach_agreement_version
+       )
+       VALUES (?, ?, 'customer', ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
-         full_name = excluded.full_name,
-         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+         full_name                   = excluded.full_name,
+         terms_accepted_at           = excluded.terms_accepted_at,
+         terms_version               = excluded.terms_version,
+         privacy_accepted_at         = excluded.privacy_accepted_at,
+         privacy_version             = excluded.privacy_version,
+         coach_agreement_accepted_at = excluded.coach_agreement_accepted_at,
+         coach_agreement_version     = excluded.coach_agreement_version,
+         updated_at                  = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
     )
-    .bind(userId, input.fullName)
+    .bind(
+      userId,
+      input.fullName,
+      input.acceptance.acceptedAt,
+      input.acceptance.termsVersion,
+      input.acceptance.acceptedAt,
+      input.acceptance.privacyVersion,
+      input.acceptance.acceptedAt,
+      input.acceptance.coachAgreementVersion,
+    )
     .run();
 
   // 3. Idempotent coach_profiles record.

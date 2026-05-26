@@ -26,7 +26,6 @@ const SECONDARY_NAV = [
   { label: "Subscriptions",    href: "/admin/subscriptions" },
   { label: "Invites",          href: "/admin/invites" },
   { label: "Audit log",        href: "/admin/audit" },
-  { label: "Feature flags",    href: "/admin/feature-flags" },
   { label: "Orphaned items",   href: "/admin/orphaned-items" },
   { label: "Coach applications", href: "/admin/applications" },
 ];

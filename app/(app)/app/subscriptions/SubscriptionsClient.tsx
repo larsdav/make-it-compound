@@ -4,7 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { setRecurringOverride, clearRecurringOverride, setRecurringFrequency } from "@/app/(app)/actions";
+import { setRecurringOverride, clearRecurringOverride, setRecurringFrequency, setRecurringExpectedAmount, snoozeStaleSubscription } from "@/app/(app)/actions";
 
 interface PriceChange {
   prevCents:   number;
@@ -26,6 +26,12 @@ interface Subscription {
   frequencyDays:    number | null; // 7=weekly, 14=biweekly, etc
   stale:            boolean;
   priceChange:      PriceChange | null;
+  /** User-pinned expected charge amount in cents; null when no override. */
+  expectedCents:    number | null;
+  /** ±% band around expectedCents; null when no override. */
+  tolerancePct:     number | null;
+  /** Latest charge fell outside expected ± tolerance band. */
+  amountOutOfBand:  boolean;
 }
 
 /**
@@ -69,13 +75,26 @@ function freqLabelFor(sub: Subscription): string {
 /** Days in a calendar month — keep in sync with subscriptions/page.tsx. */
 const DAYS_PER_MONTH = 30.4375;
 
-/** Monthly-equivalent cents — mirrors the server helper. */
+/** Mirrors setStaleSnoozed's formula: (expectedGap × 1.5) + 7. */
+function staleSnoozeDays(sub: Subscription): number {
+  const gap = sub.frequencyDays ?? Math.max(sub.frequencyMonths, 1) * 30;
+  return Math.round(gap * 1.5) + 7;
+}
+
+/** Monthly-equivalent cents — mirrors the server helper. Prefers the
+ *  user-pinned expectedCents over the computed avgCents when set. */
 function monthlyEquivalent(sub: Subscription): number {
+  const baseCents = sub.expectedCents ?? sub.avgCents;
   if (sub.frequencyDays && sub.frequencyDays > 0) {
-    return Math.round(sub.avgCents * (DAYS_PER_MONTH / sub.frequencyDays));
+    return Math.round(baseCents * (DAYS_PER_MONTH / sub.frequencyDays));
   }
   const months = sub.frequencyMonths > 0 ? sub.frequencyMonths : 1;
-  return Math.round(sub.avgCents / months);
+  return Math.round(baseCents / months);
+}
+
+/** Per-charge amount the user sees — pinned override wins over computed. */
+function chargeCents(sub: Subscription): number {
+  return sub.expectedCents ?? sub.avgCents;
 }
 
 interface Candidate {
@@ -87,6 +106,100 @@ interface Candidate {
 
 function fmt(cents: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+}
+
+/**
+ * Inline expected-amount editor. Two fields: a dollar amount (number
+ * input) + a tolerance select. Submit → onSave; Cancel → onCancel.
+ * Pre-fills with the user's current override OR the computed average
+ * so the first edit is a tweak, not a from-scratch entry.
+ */
+function AmountEditor({
+  sub, busy, onSave, onClear, onCancel,
+}: {
+  sub:      Subscription;
+  busy:     boolean;
+  onSave:   (dollars: string, tolerancePct: number) => void;
+  onClear:  () => void;
+  onCancel: () => void;
+}) {
+  const initialCents   = sub.expectedCents ?? sub.avgCents;
+  const initialDollars = (initialCents / 100).toFixed(2);
+  const [dollars, setDollars] = useState(initialDollars);
+  const [tolerance, setTolerance] = useState(sub.tolerancePct ?? 15);
+  const isOverridden = sub.expectedCents !== null;
+
+  return (
+    <div className="w-full mt-2 p-3 bg-stone-50 dark:bg-gray-800 rounded-lg flex flex-wrap items-end gap-3">
+      <div>
+        <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+          Expected amount
+        </label>
+        <div className="flex items-center">
+          <span className="text-sm text-slate-500 dark:text-slate-400 mr-1">$</span>
+          <input
+            type="number"
+            min="0.01"
+            step="0.01"
+            value={dollars}
+            onChange={(e) => setDollars(e.target.value)}
+            disabled={busy}
+            className="w-28 px-2 py-1 text-sm border border-stone-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
+            aria-label="Expected charge amount in dollars"
+            autoFocus
+          />
+        </div>
+      </div>
+      <div>
+        <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+          Tolerance ±
+        </label>
+        <select
+          value={tolerance}
+          onChange={(e) => setTolerance(Number.parseInt(e.target.value, 10))}
+          disabled={busy}
+          className="px-2 py-1 text-sm border border-stone-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
+          aria-label="Tolerance percent"
+        >
+          {[5, 10, 15, 25, 50].map((p) => (
+            <option key={p} value={p}>{p}%</option>
+          ))}
+        </select>
+      </div>
+      <div className="flex items-center gap-2 ml-auto">
+        {isOverridden && (
+          <button
+            type="button"
+            onClick={onClear}
+            disabled={busy}
+            className="text-xs font-medium text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 px-2 py-1 rounded-md hover:bg-white dark:hover:bg-gray-900 disabled:opacity-50"
+            title="Remove the expected-amount override"
+          >
+            Clear
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={busy}
+          className="text-xs font-medium text-slate-500 px-2 py-1 rounded-md hover:bg-white dark:hover:bg-gray-900 disabled:opacity-50"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={() => onSave(dollars, tolerance)}
+          disabled={busy}
+          className="text-xs font-semibold text-white bg-brand-green hover:bg-emerald-800 px-3 py-1 rounded-md disabled:opacity-50"
+        >
+          {busy ? "Saving…" : "Save"}
+        </button>
+      </div>
+      <p className="w-full text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+        We&apos;ll flag any charge outside <strong>{fmt(Math.max(0, Math.round((Number.parseFloat(dollars) || 0) * 100 * (1 - tolerance / 100))))}</strong> – <strong>{fmt(Math.round((Number.parseFloat(dollars) || 0) * 100 * (1 + tolerance / 100)))}</strong>.
+      </p>
+    </div>
+  );
 }
 
 export default function SubscriptionsClient({
@@ -103,6 +216,9 @@ export default function SubscriptionsClient({
   const [busyMerchant, setBusyMerchant] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerFilter, setPickerFilter] = useState("");
+  // Which row's amount editor is open. null = none. Closing on save is
+  // handled by router.refresh re-render replacing the array.
+  const [editingAmount, setEditingAmount] = useState<string | null>(null);
 
   const forceIncludedSet = useMemo(() => new Set(forceIncludedMerchants), [forceIncludedMerchants]);
 
@@ -137,6 +253,38 @@ export default function SubscriptionsClient({
   function clearOverride(merchant: string) {
     runOverride(merchant, () => clearRecurringOverride(merchant), `${merchant} restored to auto detection`);
   }
+  function saveExpectedAmount(merchant: string, dollars: string, tolerancePct: number) {
+    const n = Number.parseFloat(dollars);
+    if (!Number.isFinite(n) || n <= 0) {
+      toast.error("Enter a positive dollar amount");
+      return;
+    }
+    const cents = Math.round(n * 100);
+    runOverride(
+      merchant,
+      () => setRecurringExpectedAmount(merchant, { expectedCents: cents, tolerancePct }),
+      `${merchant} expected amount set to $${(cents / 100).toFixed(2)}`,
+    );
+    setEditingAmount(null);
+  }
+
+  function clearExpectedAmount(merchant: string) {
+    runOverride(
+      merchant,
+      () => setRecurringExpectedAmount(merchant, null),
+      `${merchant} expected amount cleared`,
+    );
+    setEditingAmount(null);
+  }
+
+  function snoozeStale(sub: Subscription) {
+    runOverride(
+      sub.merchant,
+      () => snoozeStaleSubscription(sub.merchant, sub.frequencyMonths, sub.frequencyDays),
+      `${sub.merchant} marked as still active — badge will re-check in ~${staleSnoozeDays(sub)} days`,
+    );
+  }
+
   function changeFrequency(merchant: string, optionValue: string) {
     const opt = FREQUENCY_OPTIONS.find((o) => o.value === optionValue);
     if (!opt) return;
@@ -229,7 +377,7 @@ export default function SubscriptionsClient({
                 {staleSubs.length} subscription{staleSubs.length === 1 ? "" : "s"} haven&apos;t charged recently — {fmt(staleMonthlyOpp)}/mo
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                If you actually cancelled these, remove them to clean up the list.
+                Still paying? Hit <strong>STILL ACTIVE</strong> to dismiss for one cycle. Actually cancelled? Hit <strong>Not a sub</strong> to remove it.
               </p>
             </div>
           )}
@@ -255,7 +403,17 @@ export default function SubscriptionsClient({
                     <div className="flex items-center gap-2 flex-wrap">
                       <p className={`text-sm font-semibold ${sub.stale ? "text-slate-400 dark:text-slate-500 line-through decoration-1" : "text-brand-black dark:text-white"}`}>{sub.merchant}</p>
                       {sub.stale && (
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 rounded-full" title="No charge in 1.5x the expected gap — likely cancelled">Possibly cancelled</span>
+                        <>
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 rounded-full" title="No charge in 1.5x the expected gap — likely cancelled">Possibly cancelled</span>
+                          <button
+                            onClick={() => snoozeStale(sub)}
+                            disabled={isBusy}
+                            className="text-[10px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 px-2 py-0.5 rounded-full transition-colors disabled:opacity-40 min-h-[24px]"
+                            title={`Mark as still active — badge will re-check in ~${staleSnoozeDays(sub)} days`}
+                          >
+                            STILL ACTIVE
+                          </button>
+                        </>
                       )}
                       {!sub.stale && !sub.seenThisMonth && sub.frequencyMonths === 1 && !sub.frequencyDays && (
                         <span className="text-xs font-medium text-amber-600 bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 rounded-full">Due this month</span>
@@ -276,6 +434,22 @@ export default function SubscriptionsClient({
                           ▲ Price up {fmt(sub.priceChange.deltaCents)}
                         </span>
                       )}
+                      {sub.expectedCents !== null && (
+                        <span
+                          className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 px-2 py-0.5 rounded-full"
+                          title={`Expected ${fmt(sub.expectedCents)} ± ${sub.tolerancePct ?? 15}%`}
+                        >
+                          Amount set
+                        </span>
+                      )}
+                      {sub.amountOutOfBand && !sub.stale && (
+                        <span
+                          className="text-xs font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full"
+                          title={`Latest charge fell outside ${fmt(sub.expectedCents ?? 0)} ± ${sub.tolerancePct ?? 15}%`}
+                        >
+                          ⚠ Off expected
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-slate-400 mt-0.5">
                       {sub.category} · Last charged {new Date(sub.lastDate + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
@@ -291,18 +465,18 @@ export default function SubscriptionsClient({
                         compare apples-to-apples with monthly subs. */}
                     {sub.frequencyDays ? (
                       <p className="text-xs text-slate-400">
-                        {fmt(sub.avgCents)} every {sub.frequencyDays === 7 ? "week" : sub.frequencyDays === 14 ? "2 weeks" : `${sub.frequencyDays} days`}
+                        {fmt(chargeCents(sub))} every {sub.frequencyDays === 7 ? "week" : sub.frequencyDays === 14 ? "2 weeks" : `${sub.frequencyDays} days`}
                         <span className="mx-1">·</span>
                         {fmt(monthlyEquivalent(sub) * 12)}/yr
                       </p>
                     ) : sub.frequencyMonths > 1 ? (
                       <p className="text-xs text-slate-400">
-                        {fmt(sub.avgCents)} every {sub.frequencyMonths}mo
+                        {fmt(chargeCents(sub))} every {sub.frequencyMonths}mo
                         <span className="mx-1">·</span>
-                        {fmt(Math.round(sub.avgCents * (12 / sub.frequencyMonths)))}/yr
+                        {fmt(Math.round(chargeCents(sub) * (12 / sub.frequencyMonths)))}/yr
                       </p>
                     ) : (
-                      <p className="text-xs text-slate-400">{fmt(sub.avgCents * 12)}/yr</p>
+                      <p className="text-xs text-slate-400">{fmt(chargeCents(sub) * 12)}/yr</p>
                     )}
                   </div>
                   <div className="flex items-center gap-2 w-full sm:w-auto justify-end shrink-0">
@@ -319,6 +493,15 @@ export default function SubscriptionsClient({
                       ))}
                     </select>
                     <button
+                      onClick={() => setEditingAmount((m) => m === sub.merchant ? null : sub.merchant)}
+                      disabled={isBusy}
+                      className="text-xs font-medium text-slate-400 hover:text-brand-green px-2 py-1 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30"
+                      title="Set expected charge amount"
+                      aria-expanded={editingAmount === sub.merchant}
+                    >
+                      Edit $
+                    </button>
+                    <button
                       onClick={() => isManual ? clearOverride(sub.merchant) : exclude(sub.merchant)}
                       disabled={isBusy}
                       className="text-xs font-medium text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 px-2 py-1 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30"
@@ -327,6 +510,15 @@ export default function SubscriptionsClient({
                       {isBusy ? "…" : isManual ? "Undo" : "Not a sub"}
                     </button>
                   </div>
+                  {editingAmount === sub.merchant && (
+                    <AmountEditor
+                      sub={sub}
+                      busy={isBusy}
+                      onSave={(d, t) => saveExpectedAmount(sub.merchant, d, t)}
+                      onClear={() => clearExpectedAmount(sub.merchant)}
+                      onCancel={() => setEditingAmount(null)}
+                    />
+                  )}
                 </div>
               );
             })}

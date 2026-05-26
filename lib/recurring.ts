@@ -80,6 +80,20 @@ export interface RecurringBill {
    *  Internet/Phone, Gym, etc). Used by the detector to lower the months-
    *  seen threshold from 3 to 2 — catches newer subs faster. */
   categorySuggestsRecurring: boolean;
+  /** User-pinned expected charge amount in cents (migration 0034). `null`
+   *  when no override is set; callers should fall back to `typicalCents`.
+   *  When set, the subscription totals math and out-of-band detection use
+   *  this value instead of the computed average. */
+  expectedCents: number | null;
+  /** Tolerance band around `expectedCents` as a percentage (e.g. 15 = ±15%).
+   *  Defaulted in lib/recurring-overrides; `null` here only when there's
+   *  no expected-amount override. */
+  tolerancePct: number | null;
+  /** True when the most recent observed charge falls outside
+   *  `expectedCents × (1 ± tolerancePct/100)`. UI surfaces this as a
+   *  badge so the user knows the actual charge diverged from what they
+   *  expected. Always false when no expected-amount override is set. */
+  amountOutOfBand: boolean;
 }
 
 /**
@@ -559,7 +573,10 @@ export async function computeAllRecurring(
         ? Math.floor((nowMs - new Date(data.lastDate + "T00:00:00Z").getTime()) / 86_400_000)
         : 0;
       const expectedGapDays = frequencyDays ?? Math.max(frequencyMonths, 1) * 30;
-      const stale = daysSinceLast > expectedGapDays * 1.5;
+      const snoozedUntil = overrides.staleSnoozedUntilByMerchant.get(data.normalizedKey);
+      const todayIso = now.toISOString().slice(0, 10);
+      const stale = daysSinceLast > expectedGapDays * 1.5
+        && !(snoozedUntil && snoozedUntil > todayIso);
 
       // Price-hike detection: compare latest month's avg against the
       // median of the prior 5 months. Median over mean so a single weird
@@ -594,6 +611,26 @@ export async function computeAllRecurring(
         }
       }
 
+      // User-pinned expected amount (migration 0034). When set, compute
+      // out-of-band against the latest single charge — the user asserted
+      // "this charge should be $X", so even one drift is worth flagging.
+      // Falls back to null/false when no override exists.
+      const expectedOverride = overrides.expectedAmountByMerchant.get(data.normalizedKey);
+      const expectedCents = expectedOverride?.expectedCents ?? null;
+      const tolerancePct  = expectedOverride?.tolerancePct  ?? null;
+      let amountOutOfBand = false;
+      if (expectedOverride) {
+        const latestKey  = sortedMonthKeys[sortedMonthKeys.length - 1];
+        const latestAmts = latestKey ? (data.monthAmounts[latestKey] ?? []) : [];
+        const latestCharge = latestAmts.length > 0 ? latestAmts[latestAmts.length - 1]! : null;
+        if (latestCharge !== null) {
+          const band = expectedOverride.expectedCents * (expectedOverride.tolerancePct / 100);
+          const min  = expectedOverride.expectedCents - band;
+          const max  = expectedOverride.expectedCents + band;
+          amountOutOfBand = latestCharge < min || latestCharge > max;
+        }
+      }
+
       return {
         merchant:         data.display,
         icon:             data.icon     || "🔄",
@@ -610,6 +647,9 @@ export async function computeAllRecurring(
         stale,
         priceChange,
         categorySuggestsRecurring: SUBSCRIPTION_LIKELY_CATEGORIES.has(data.category),
+        expectedCents,
+        tolerancePct,
+        amountOutOfBand,
       } satisfies RecurringBill;
     })
     .sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);

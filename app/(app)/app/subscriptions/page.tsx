@@ -20,12 +20,15 @@ const DAYS_PER_MONTH = 30.4375;
  * biweekly) scales by 30.4375/days; months-based scales by 1/months.
  * Kept here so the totals math is identical to what the client renders.
  */
-function monthlyEquivalentCents(sub: { avgCents: number; frequencyMonths: number; frequencyDays: number | null }): number {
+function monthlyEquivalentCents(sub: { avgCents: number; expectedCents: number | null; frequencyMonths: number; frequencyDays: number | null }): number {
+  // User-pinned expected amount wins over computed average. Lets the user
+  // assert "this is $X/charge" so the rollup totals match their mental model.
+  const baseCents = sub.expectedCents ?? sub.avgCents;
   if (sub.frequencyDays && sub.frequencyDays > 0) {
-    return Math.round(sub.avgCents * (DAYS_PER_MONTH / sub.frequencyDays));
+    return Math.round(baseCents * (DAYS_PER_MONTH / sub.frequencyDays));
   }
   const months = sub.frequencyMonths > 0 ? sub.frequencyMonths : 1;
-  return Math.round(sub.avgCents / months);
+  return Math.round(baseCents / months);
 }
 
 export const metadata: Metadata = { title: "Subscriptions", robots: { index: false, follow: false } };
@@ -59,6 +62,9 @@ export default async function SubscriptionsPage() {
       frequencyDays:    b.frequencyDays,
       stale:            b.stale,
       priceChange:      b.priceChange,
+      expectedCents:    b.expectedCents,
+      tolerancePct:     b.tolerancePct,
+      amountOutOfBand:  b.amountOutOfBand,
     }))
     .sort((a, b) => b.avgCents - a.avgCents);
 

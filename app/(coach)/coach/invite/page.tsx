@@ -53,7 +53,8 @@ export default async function CoachInvitePage() {
           <p className="text-sm text-slate-500 italic">No pending invitations.</p>
         ) : (
           <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[480px] text-sm">
               <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase text-slate-500">
                 <tr>
                   <th className="text-left px-6 py-3">Email</th>
@@ -75,6 +76,7 @@ export default async function CoachInvitePage() {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
       </section>
@@ -83,7 +85,8 @@ export default async function CoachInvitePage() {
         <section>
           <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Past Invitations</h2>
           <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[400px] text-sm">
               <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase text-slate-500">
                 <tr>
                   <th className="text-left px-6 py-3">Email</th>
@@ -101,6 +104,7 @@ export default async function CoachInvitePage() {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         </section>
       )}

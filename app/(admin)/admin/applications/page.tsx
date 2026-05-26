@@ -176,7 +176,8 @@ export default async function ApplicationsPage() {
           </div>
         ) : (
           <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[560px] text-sm">
               <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-slate-500">
                 <tr>
                   <th className="text-left px-4 py-3">Coach</th>
@@ -214,6 +215,7 @@ export default async function ApplicationsPage() {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
       </section>

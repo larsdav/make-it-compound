@@ -232,7 +232,8 @@ export default async function AdminCoachDetailPage({
         {customers.length === 0 ? (
           <p className="px-6 py-8 text-sm text-slate-500 text-center">No active clients.</p>
         ) : (
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[480px] text-sm">
             <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="text-left px-6 py-3">Client</th>
@@ -257,6 +258,7 @@ export default async function AdminCoachDetailPage({
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>

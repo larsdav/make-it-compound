@@ -8,7 +8,9 @@ export const metadata: Metadata = {
     "Terms and conditions governing your use of Make It Compound — including the client portal, coaching services, and bank connection features.",
 };
 
-const LAST_UPDATED = "May 22, 2026";
+import { TERMS_VERSION, COACH_AGREEMENT_VERSION } from "@/lib/legal/versions";
+
+const LAST_UPDATED = "May 26, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Terms() {
@@ -25,7 +27,10 @@ export default function Terms() {
             ← Make It Compound
           </Link>
           <h1 className="text-3xl font-bold text-brand-black">Terms &amp; Conditions</h1>
-          <p className="text-slate-500 text-sm mt-2">Last updated: {LAST_UPDATED}</p>
+          <p className="text-slate-500 text-sm mt-2">
+            Last updated: {LAST_UPDATED}{" "}
+            <span className="text-slate-400">· Terms version {TERMS_VERSION} · Coach Agreement version {COACH_AGREEMENT_VERSION}</span>
+          </p>
         </div>
       </div>
 
@@ -351,63 +356,202 @@ export default function Terms() {
               Minnesota.
             </p>
 
-            {/* 13. Compound for Coaches — B2B platform */}
-            <h2>13. Compound for Coaches</h2>
+            {/* 13. Coach Agreement — the legally binding terms a coach accepts at signup */}
+            <h2 id="coach-agreement">13. Coach Agreement</h2>
             <p>
-              Compound for Coaches is our paid B2B platform for self-serve
-              subscribed financial coaches, advisors, and planners. Account creation
-              is self-serve via <code>/coaches/apply</code>. We may suspend or
-              revoke a coach&apos;s access at any time for cause, including but
-              not limited to: violating these Terms, misusing client data, or
-              providing financial advice outside the scope of coaching as defined
-              below.
+              <strong>
+                This Section 13 is the &ldquo;Coach Agreement.&rdquo; If you sign up via{" "}
+                <code>/coaches/apply</code>, the checkbox you tick at signup
+                records your acceptance of these terms as the legally binding
+                agreement governing your use of Compound for Coaches. The
+                current version is{" "}
+                <span className="font-mono">{COACH_AGREEMENT_VERSION}</span>.
+              </strong>
+            </p>
+            <p>
+              Compound for Coaches is our paid B2B platform for financial
+              coaches, advisors, and planners. Account creation is self-serve;
+              we may suspend or revoke a coach&apos;s access at any time for
+              cause, including but not limited to: violating these Terms,
+              misusing client data, providing financial advice outside the
+              scope of coaching as defined below, or any conduct that creates
+              a security or compliance risk to our platform or other coaches&apos;
+              clients.
             </p>
 
-            <h3>13.1 Approved coaches&apos; responsibilities</h3>
+            <h3>13.1 Coach responsibilities and warranties</h3>
             <p>
-              By accepting these Terms as a coach you confirm that you will:
+              By accepting this Coach Agreement, you represent, warrant, and
+              agree that you will:
             </p>
             <ul>
-              <li>Provide coaching services only — not regulated financial advice,
-                  investment management, tax preparation, or legal counsel — unless
-                  separately and properly licensed.</li>
-              <li>Use client data exclusively to inform the coaching relationship.</li>
-              <li>Never share, export, or republish client financial data outside the
-                  platform without that client&apos;s explicit written consent.</li>
-              <li>Maintain confidentiality of all coach-private session notes; not
-                  disclose contents to third parties.</li>
-              <li>Notify us promptly if you suspect a security incident affecting any
-                  client&apos;s data.</li>
-              <li>Comply with applicable laws in your jurisdiction governing financial
-                  coaching and consumer-data handling.</li>
+              <li>
+                <strong>Provide coaching only.</strong> You will provide financial
+                <em> coaching </em>only — not regulated financial advice,
+                discretionary investment management, securities recommendations,
+                tax preparation, or legal counsel — unless you are separately
+                and properly licensed for those activities and operate that
+                practice independently of this platform.
+              </li>
+              <li>
+                <strong>No fiduciary representation from the platform.</strong>{" "}
+                You will not represent to clients, in marketing, on{" "}
+                <code>/c/&lt;slug&gt;</code> landing pages, or anywhere else,
+                that Make It Compound is a fiduciary, registered investment
+                advisor, broker-dealer, or licensed advisor in any
+                jurisdiction.
+              </li>
+              <li>
+                <strong>Authority to coach.</strong> You hold any certifications,
+                licences, or registrations that you publicly claim, and you have
+                the legal authority in your jurisdiction to provide financial
+                coaching services for compensation.
+              </li>
+              <li>
+                <strong>Client data — purpose limitation.</strong> You will
+                access and use client data exclusively to inform the coaching
+                relationship with that specific client. You will not use
+                aggregated or de-identified client data for any commercial
+                purpose without our prior written consent.
+              </li>
+              <li>
+                <strong>No export without consent.</strong> You will not
+                export, copy, screenshot, transmit, or republish client
+                financial data outside the platform — including via the
+                compliance-export PDF or session-snapshot PDF — except as
+                required for your professional compliance file or with the
+                client&apos;s explicit written consent. The compliance export
+                is provided for your professional record-keeping, not
+                redistribution.
+              </li>
+              <li>
+                <strong>Confidentiality of session notes.</strong> Coach-private
+                session notes are encrypted at rest and visible only to you.
+                You will keep their contents confidential and will not disclose
+                them to third parties absent a court order, a legal obligation,
+                or the affected client&apos;s explicit written consent.
+              </li>
+              <li>
+                <strong>Security incident notification.</strong> You will
+                notify us at <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>{" "}
+                within 72 hours of discovering any actual or reasonably suspected
+                security incident affecting any client&apos;s data accessed
+                through the platform — including but not limited to credential
+                compromise, unauthorised access to your coach account, or loss
+                of a device with an active session.
+              </li>
+              <li>
+                <strong>Legal compliance.</strong> You will comply with all laws
+                applicable to you in your jurisdiction governing financial
+                coaching, advertising of financial services, consumer-data
+                handling, and (where relevant) consumer-protection and
+                anti-discrimination law.
+              </li>
+              <li>
+                <strong>Content you author.</strong> You are solely responsible
+                for the content of your public profile page, slug-based landing
+                page, action items, messages, goal proposals, session notes,
+                and all other content you author on the platform. You warrant
+                that this content does not infringe any third party&apos;s
+                rights, is not defamatory, and does not violate any law.
+              </li>
+              <li>
+                <strong>No misrepresentation of results.</strong> You will not
+                claim or imply guaranteed financial outcomes, specific returns,
+                or specific timelines for any client, on the platform or in
+                marketing that links to it.
+              </li>
             </ul>
 
-            <h3>13.2 Subscription and billing</h3>
+            <h3>13.2 Platform access model — read-only by design</h3>
             <p>
-              Compound for Coaches is sold on three monthly subscription tiers
-              (Starter $49 / Growth $99 / Pro $199) which set the maximum number of
-              clients a coach may have actively connected at any one time. Plans
-              renew automatically until cancelled. We use Stripe as our payment
-              processor; you authorise charges via the Stripe Customer Portal.
-              Subscription fees are non-refundable except where required by law.
+              The platform grants coaches <strong>read-only</strong> access to
+              connected clients&apos; financial data. Coaches cannot
+              initiate transactions, move money, change client settings, link
+              or unlink bank accounts, or alter a client&apos;s underlying
+              financial records through the platform. The action items, goal
+              proposals, and messages you send to a client are independent
+              records on top of the client&apos;s data; the client must
+              accept goal proposals, mark action items complete, etc. on
+              their own. You acknowledge that you have no custodial or
+              fiduciary relationship with the client by virtue of the
+              platform.
             </p>
 
-            <h3>13.3 Effect of cancellation</h3>
+            <h3>13.3 Client data — our role as data processor</h3>
             <p>
-              If a coach cancels or fails to pay their subscription, the coach loses
-              access to the coach dashboard but their connected clients&apos; accounts
-              are not affected. Coach-private session notes are retained for a
-              minimum of 90 days after cancellation and are then permanently deleted
-              unless we have a legal obligation to retain them longer.
+              For client data displayed in your dashboard, you act as the
+              <em> data controller </em>in relation to your coaching
+              engagement with that client (your agreement with the client
+              defines your obligations to them); Make It Compound acts as a
+              <em> data processor </em>handling that data on your behalf to
+              the extent it is surfaced to you through the platform. We will
+              process client data only as needed to provide the platform,
+              comply with law, and protect platform security. We will not
+              sell, license, or use client data for advertising. Our security
+              practices for that data are described in our{" "}
+              <a href="/privacy">Privacy Policy</a>. If your jurisdiction
+              requires a formal Data Processing Agreement or BAA-style
+              addendum for the client data you handle through the platform,
+              contact{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> to
+              request one — this Coach Agreement does not by itself
+              constitute that addendum.
             </p>
 
-            <h3>13.4 Limits of coaching services</h3>
+            <h3>13.4 Subscription, billing, and client limits</h3>
             <p>
-              Compound for Coaches is a software platform; coaches operate as
-              independent providers and not as agents, employees, or representatives
-              of Make It Compound. Nothing on the platform constitutes investment,
-              tax, or legal advice. Coaches are solely responsible for the content
-              of their coaching engagements with clients.
+              Compound for Coaches is sold on three monthly subscription
+              tiers (Starter $49 / Growth $99 / Pro $199) which set the
+              maximum number of clients a coach may have actively connected
+              at any one time. Plans renew automatically until cancelled. We
+              use Stripe as our payment processor; you authorise charges via
+              the Stripe Customer Portal. Subscription fees are non-refundable
+              except where required by law. Your own Compound app is included
+              for the duration of an active subscription — you are not billed
+              the consumer fee separately while your coach subscription is
+              active.
+            </p>
+
+            <h3>13.5 Effect of cancellation, suspension, and termination</h3>
+            <p>
+              If a coach cancels or fails to pay their subscription, the coach
+              loses access to the coach dashboard but their connected
+              clients&apos; accounts are not affected — clients retain their
+              own data and may connect to a different coach. Coach-private
+              session notes are retained for a minimum of 90 days after
+              cancellation (so a returning coach can resume their work) and
+              are then permanently deleted unless we have a legal obligation
+              to retain them longer. We may immediately suspend an account on
+              reasonable suspicion of a breach of Section 13.1 pending
+              investigation.
+            </p>
+
+            <h3>13.6 Limits of coaching services and disclaimers</h3>
+            <p>
+              Compound for Coaches is a software platform; coaches operate
+              as independent providers and not as agents, employees, or
+              representatives of Make It Compound. Make It Compound is not
+              a party to the coaching agreement between you and your client
+              and disclaims any responsibility for the content or outcome of
+              that engagement. Nothing on the platform constitutes
+              investment, tax, or legal advice from Make It Compound to you
+              or to your clients. To the fullest extent permitted by law,
+              you will indemnify and hold harmless Make It Compound from any
+              claim arising out of your coaching services, your statements
+              to clients, or your use of client data, except to the extent
+              caused by our own gross negligence or wilful misconduct.
+            </p>
+
+            <h3>13.7 Changes to this Coach Agreement</h3>
+            <p>
+              We may revise this Coach Agreement from time to time. The
+              current version identifier is shown at the top of this page
+              and stored against your acceptance record. When we make
+              material changes we will bump the version identifier and
+              notify active coaches by email; if you do not accept the new
+              version within a reasonable window, we may suspend your
+              coach access until you do.
             </p>
 
             {/* 14. Changes to These Terms */}

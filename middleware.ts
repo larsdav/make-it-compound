@@ -58,6 +58,11 @@ export async function middleware(request: NextRequest) {
   // call so server components can read it via headers().get('x-nonce').
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   request.headers.set("x-nonce", nonce);
+  // Expose the request pathname to Server Components via headers(). Next 16
+  // no longer surfaces x-invoke-path on the CF Workers runtime, so layouts
+  // that need to whitelist specific paths (e.g. app/(coach)/layout.tsx)
+  // depend on this being set explicitly.
+  request.headers.set("x-pathname", pathname);
 
   // ── /studio production guard ────────────────────────────────────────────
   // SECURITY: /studio is the embedded Sanity Studio. Dev-only. We return
@@ -485,16 +490,34 @@ export async function middleware(request: NextRequest) {
     }
 
     // ── Onboarding gate ─────────────────────────────────────────────────────
-    // Block direct-URL access to portal pages until the wizard is complete.
+    // Block direct-URL access to portal pages until onboarding is complete.
+    // Coaches bypass the customer wizard once they have an active coach
+    // subscription (Compound is bundled). Coaches without a subscription land
+    // at /coach/onboarding (plan selection) first.
     if (
       isAppRoute &&
       !profile?.onboarding_completed_at &&
       !isOnboardingRoute
     ) {
-      const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = "/app/onboarding";
-      redirectUrl.search   = "";
-      return NextResponse.redirect(redirectUrl);
+      const isCoachOrAdmin = profile?.role === "coach" || profile?.role === "admin";
+      const hasActiveCoachSub =
+        coachSubscription?.status === "active" ||
+        coachSubscription?.status === "trialing";
+
+      if (isCoachOrAdmin && hasActiveCoachSub) {
+        // Active coach subscription — let them use the app without the
+        // customer wizard. They can set up their personal budgeting later.
+      } else if (isCoachOrAdmin) {
+        const redirectUrl = request.nextUrl.clone();
+        redirectUrl.pathname = "/coach/onboarding";
+        redirectUrl.search   = "";
+        return NextResponse.redirect(redirectUrl);
+      } else {
+        const redirectUrl = request.nextUrl.clone();
+        redirectUrl.pathname = "/app/onboarding";
+        redirectUrl.search   = "";
+        return NextResponse.redirect(redirectUrl);
+      }
     }
 
     // ── Subscription gate ───────────────────────────────────────────────────

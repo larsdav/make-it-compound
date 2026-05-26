@@ -13,6 +13,7 @@ import {
   ONBOARDING_TOTAL_STEPS,
   type OnboardingAnswers,
 } from "@/schemas/domain/lifecycle";
+import { TERMS_VERSION, PRIVACY_VERSION } from "@/lib/legal/versions";
 
 /**
  * Onboarding state lives on the profiles row so a user who drops off
@@ -96,14 +97,30 @@ export async function completeOnboarding() {
 
   const completedAt = new Date().toISOString();
   try {
+    // Stamp terms + privacy acceptance against the row at the same
+    // moment we mark onboarding complete. The wizard required the TOS
+    // checkbox at step 0 — this write is the durable record of that
+    // consent. COALESCE so re-runs (post-completion re-entry) don't
+    // overwrite the original acceptance timestamp.
     await db
       .prepare(
-        `UPDATE profiles SET onboarding_step = ?,
-           onboarding_completed_at = ?,
+        `UPDATE profiles SET
+           onboarding_step           = ?,
+           onboarding_completed_at   = ?,
+           terms_accepted_at         = COALESCE(terms_accepted_at,   ?),
+           terms_version             = COALESCE(terms_version,       ?),
+           privacy_accepted_at       = COALESCE(privacy_accepted_at, ?),
+           privacy_version           = COALESCE(privacy_version,     ?),
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ?`,
       )
-      .bind(ONBOARDING_TOTAL_STEPS - 1, completedAt, user.id)
+      .bind(
+        ONBOARDING_TOTAL_STEPS - 1,
+        completedAt,
+        completedAt, TERMS_VERSION,
+        completedAt, PRIVACY_VERSION,
+        user.id,
+      )
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };
@@ -116,6 +133,27 @@ export async function completeOnboarding() {
     resourceId: user.id,
     success: true,
     metadata: { completed_at: completedAt },
+  });
+  // Versioned legal-acceptance audit entries. Always written on the
+  // completion path — even if the profiles row already had a prior
+  // acceptance stamp, this records the user re-affirmed by completing
+  // the wizard again. The hash-chained audit log is the legally durable
+  // proof; the profiles row is the convenient lookup.
+  void auditAction({
+    userId:       user.id,
+    action:       "legal.terms_accepted",
+    resourceType: "profile",
+    resourceId:   user.id,
+    success:      true,
+    metadata:     { version: TERMS_VERSION, accepted_at: completedAt, surface: "onboarding" },
+  });
+  void auditAction({
+    userId:       user.id,
+    action:       "legal.privacy_accepted",
+    resourceType: "profile",
+    resourceId:   user.id,
+    success:      true,
+    metadata:     { version: PRIVACY_VERSION, accepted_at: completedAt, surface: "onboarding" },
   });
 
   // Welcome email + in-app notification. Fire-and-forget so a Resend hiccup

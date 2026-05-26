@@ -44,6 +44,9 @@ export type AuditAction =
   | "security.anomaly_detected"
   | "recurring.override_set"
   | "recurring.override_cleared"
+  | "planned_event.create"
+  | "planned_event.update"
+  | "planned_event.delete"
   // Financial reads
   | "account.read"
   | "transaction.read"
@@ -88,6 +91,12 @@ export type AuditAction =
   | "onboarding.step_advanced"
   | "onboarding.completed"
   | "onboarding.answers_saved"
+  // Legal acceptance (versioned). The corresponding profiles row carries
+  // the durable {kind}_accepted_at + {kind}_version columns; this audit
+  // entry is the tamper-evident proof of when/what was accepted.
+  | "legal.terms_accepted"
+  | "legal.privacy_accepted"
+  | "legal.coach_agreement_accepted"
   // Household share links
   | "share_link.created"
   | "share_link.revoked"
@@ -193,7 +202,8 @@ export type ResourceType =
   | "active_session"
   | "recurring_override"
   | "transfer_pair"
-  | "coach_action_item";
+  | "coach_action_item"
+  | "planned_event";
 
 export interface AuditEntry {
   userId: string | null;

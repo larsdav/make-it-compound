@@ -13,7 +13,7 @@ import { toUserMessage } from "@/lib/errors";
 import { invalidateCategoriesForUser } from "@/lib/categories-cache";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { getHouseholdKey, sharedResourceWhere, getHouseholdReadScope, householdScopeSql } from "@/lib/household";
-import { setRecurringOverride as setOverrideDb, clearRecurringOverride as clearOverrideDb, setRecurringFrequency as setFrequencyDb } from "@/lib/recurring-overrides";
+import { setRecurringOverride as setOverrideDb, clearRecurringOverride as clearOverrideDb, setRecurringFrequency as setFrequencyDb, setRecurringExpectedAmount as setExpectedAmountDb, setStaleSnoozed as setStaleSnoozedDb } from "@/lib/recurring-overrides";
 import { invalidateRecurringCaches } from "@/lib/recurring";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import { resolveManualCategoryId } from "@/lib/transfers/auto-tag";
@@ -2520,6 +2520,52 @@ export async function setRecurringFrequency(
   return {};
 }
 
+/**
+ * Pin or clear the user's expected charge amount for a recurring merchant.
+ * Pass `null` to clear. Cents-based to avoid float drift; the UI converts
+ * dollars in. tolerancePct is optional and defaults at the lib layer.
+ *
+ * Setting an expected amount implicitly marks the merchant as a real
+ * subscription (kind='force_include') — the same auto-promote behavior
+ * as setRecurringFrequency.
+ */
+export async function setRecurringExpectedAmount(
+  merchantKey: string,
+  value:       { expectedCents: number; tolerancePct?: number } | null,
+) {
+  if (!merchantKeySchema.safeParse(merchantKey).success) return { error: "Invalid merchant" };
+  if (value) {
+    if (!Number.isInteger(value.expectedCents) || value.expectedCents < 1 || value.expectedCents > 1_000_000) {
+      return { error: "Expected amount must be between $0.01 and $10,000" };
+    }
+    if (typeof value.tolerancePct === "number") {
+      if (!Number.isInteger(value.tolerancePct) || value.tolerancePct < 1 || value.tolerancePct > 100) {
+        return { error: "Tolerance must be 1-100%" };
+      }
+    }
+  }
+  const { user } = await getUser();
+  const { env } = await getDbs();
+  try {
+    await setExpectedAmountDb(user.id, merchantKey, value, env);
+    await invalidateRecurringCache(user.id, env);
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
+  void auditAction({
+    userId:       user.id,
+    action:       "recurring.override_set",
+    resourceType: "recurring_override",
+    success:      true,
+    metadata:     { merchant: merchantKey, expectedAmount: value },
+  });
+  revalidatePath("/app/subscriptions");
+  revalidatePath("/app/forecast");
+  revalidatePath("/app/bills");
+  revalidatePath("/app");
+  return {};
+}
+
 export async function clearRecurringOverride(merchantKey: string) {
   if (!merchantKeySchema.safeParse(merchantKey).success) return { error: "Invalid merchant" };
   const { user } = await getUser();
@@ -2536,6 +2582,41 @@ export async function clearRecurringOverride(merchantKey: string) {
     resourceType: "recurring_override",
     success:      true,
     metadata:     { merchant: merchantKey },
+  });
+  revalidatePath("/app/subscriptions");
+  revalidatePath("/app/forecast");
+  revalidatePath("/app");
+  return {};
+}
+
+/**
+ * Snooze the "Possibly cancelled" badge for one detection cycle.
+ *
+ * The snooze duration is derived from the subscription's frequency so the
+ * badge comes back automatically at the right time:
+ *   monthly  → ~52 days   (30 × 1.5 + 7)
+ *   quarterly → ~142 days
+ *   annual   → ~554 days (~18 months)
+ *
+ * If the sub still hasn't charged by then, it's flagged again — no
+ * permanent suppression, no cleanup job needed.
+ */
+export async function snoozeStaleSubscription(
+  merchantKey:     string,
+  frequencyMonths: number,
+  frequencyDays:   number | null,
+) {
+  if (!merchantKey?.trim()) return { error: "Missing merchant" };
+  const { user } = await getUser();
+  const { env }  = await getDbs();
+  await setStaleSnoozedDb(user.id, merchantKey, frequencyMonths, frequencyDays, env);
+  await invalidateRecurringCaches(user.id, env);
+  void auditAction({
+    userId:       user.id,
+    action:       "recurring.override_set",
+    resourceType: "recurring_override",
+    success:      true,
+    metadata:     { merchant: merchantKey, snooze: true },
   });
   revalidatePath("/app/subscriptions");
   revalidatePath("/app/forecast");

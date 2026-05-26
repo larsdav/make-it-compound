@@ -35,13 +35,22 @@ import { submitCoachApplyForm } from "@/app/(main)/coaches/apply/actions";
 
 function buildFormData(overrides: Record<string, string> = {}): FormData {
   const fd = new FormData();
-  fd.set("email",               "newcoach@example.com");
-  fd.set("fullName",            "Casey Coach");
-  fd.set("website",             "");
-  fd.set("background",          "I have ten years of experience working with families on debt payoff plans.");
-  fd.set("motivation",          "I want to walk into every session already knowing where my clients stand.");
-  fd.set("existingClientCount", "12");
+  fd.set("email",                "newcoach@example.com");
+  fd.set("fullName",             "Casey Coach");
+  fd.set("website",              "");
+  fd.set("background",           "I have ten years of experience working with families on debt payoff plans.");
+  fd.set("motivation",           "I want to walk into every session already knowing where my clients stand.");
+  fd.set("existingClientCount",  "12");
+  fd.set("acceptTerms",          "on");
+  fd.set("acceptPrivacy",        "on");
+  fd.set("acceptCoachAgreement", "on");
   for (const [k, v] of Object.entries(overrides)) fd.set(k, v);
+  return fd;
+}
+
+function buildFormDataWithout(field: string): FormData {
+  const fd = buildFormData();
+  fd.delete(field);
   return fd;
 }
 
@@ -107,5 +116,45 @@ describe("submitCoachApplyForm — self-serve auto-approve", () => {
     const res = await submitCoachApplyForm(buildFormData({ email: "not-an-email" }));
     expect(res.ok).toBe(false);
     expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it.each(["acceptTerms", "acceptPrivacy", "acceptCoachAgreement"])(
+    "refuses signup when %s is unchecked",
+    async (field) => {
+      const res = await submitCoachApplyForm(buildFormDataWithout(field));
+      expect(res.ok).toBe(false);
+      expect(mockSubmit).not.toHaveBeenCalled();
+      expect(mockApprove).not.toHaveBeenCalled();
+    },
+  );
+
+  it("writes the three legal-acceptance audit entries with the current version + surface=coach_apply", async () => {
+    await submitCoachApplyForm(buildFormData());
+
+    const calls = mockAudit.mock.calls.map((c) => c[0]);
+    const termsEntry = calls.find((c) => c.action === "legal.terms_accepted");
+    const privEntry  = calls.find((c) => c.action === "legal.privacy_accepted");
+    const coachEntry = calls.find((c) => c.action === "legal.coach_agreement_accepted");
+
+    expect(termsEntry).toBeDefined();
+    expect(privEntry).toBeDefined();
+    expect(coachEntry).toBeDefined();
+    for (const entry of [termsEntry, privEntry, coachEntry]) {
+      expect(entry.userId).toBe("u-new");
+      expect(entry.resourceType).toBe("profile");
+      expect(entry.metadata.surface).toBe("coach_apply");
+      expect(typeof entry.metadata.version).toBe("string");
+      expect(typeof entry.metadata.accepted_at).toBe("string");
+    }
+  });
+
+  it("passes acceptance payload to submitCoachApplication", async () => {
+    await submitCoachApplyForm(buildFormData());
+    const passed = mockSubmit.mock.calls[0]?.[0];
+    expect(passed.acceptance).toBeDefined();
+    expect(typeof passed.acceptance.termsVersion).toBe("string");
+    expect(typeof passed.acceptance.privacyVersion).toBe("string");
+    expect(typeof passed.acceptance.coachAgreementVersion).toBe("string");
+    expect(typeof passed.acceptance.acceptedAt).toBe("string");
   });
 });

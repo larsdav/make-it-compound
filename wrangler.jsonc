@@ -118,7 +118,6 @@
 		"remote": true
 	},
 	// Cloudflare Flagship — feature flags. Managed at dash.cloudflare.com → Flagship.
-	// Replace the namespace_id values with the IDs from your Flagship dashboard.
 	"flagship": [{
 		"binding": "FLAGS",
 		"app_id": "3eaec252-0aa7-4e46-afeb-0351901efdac"

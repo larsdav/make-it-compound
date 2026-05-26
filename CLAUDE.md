@@ -1,5 +1,12 @@
 # Make It Compound — Project Context
 
+> **Forecast + planned events (in flight, uncommitted as of 2026-05-26):**
+> - **Migration 0034 — `recurring_overrides` gains `expected_amount_cents` + `amount_tolerance_pct`.** Lets the user pin "this Netflix charge should be $15.49 ±10%" so jittered one-off charges in the same merchant group stop drifting the auto-computed median, and so variable bills (utilities, annual subs) can be budgeted against an explicit number. NULL on both columns = no override; detector falls back to observed median. Server action: `setRecurringExpectedAmount` in [app/(app)/actions.ts](app/(app)/actions.ts).
+> - **Migration 0035 — new `planned_cashflow_events` table in compound-core.** One-shot or short-recurring user-entered cashflow events (vet bill, tax refund, bonus) that the recurring detector can't infer. Household-aware (`household_id NULL` = solo). `kind IN ('expense','income')`, `recurrence IN ('none','monthly')`, `occurs_on YYYY-MM-DD`. Two indexes — `(user_id, occurs_on)` and partial `(household_id, occurs_on) WHERE household_id IS NOT NULL` — keep the forecast window query flat.
+> - **Forecast rewrite** ([app/(app)/app/forecast/page.tsx](app/(app)/app/forecast/page.tsx) + [ForecastClient.tsx](app/(app)/app/forecast/ForecastClient.tsx) + [actions.ts](app/(app)/app/forecast/actions.ts) + [lib/forecast.ts](lib/forecast.ts)). 12-week projection combining: recurring bills (existing), discretionary 8-week weekly avg ±1σ band, regular goal contributions averaged into outflow, and user-entered `planned_cashflow_events`. Add/edit/delete planned events inline.
+> - **Both migrations applied to prod + dev D1.** Verified — `recurring_overrides` has the new columns and `planned_cashflow_events` exists in both `compound-core` (ff53caaa…) and `compound-core-dev` (a4581e9e…).
+> - **Middleware change** — middleware.ts now sets `x-pathname` request header for Server Components (Next 16 dropped `x-invoke-path` on the CF runtime). Layouts that whitelist paths (e.g. `app/(coach)/layout.tsx`) read this.
+>
 > **Coach platform expansion (2026-05-26):**
 > - **New tables landed in compound-sessions, NOT core** — `coach_action_items` (0028), `coach_messages` (0030), `coach_goal_proposals` (0031), `coach_meeting_cadences` (0032). These are coach<->client interaction data that grows linearly with engagement; keeping them off compound-core preserves the 10 GB runway. `compound-sessions` is the canonical "coach interaction" DB now; bind is `DB_SESSIONS` on both workers.
 > - **`coach_profiles` ALTERs in core** (0029 + 0033) — single columns only, no growth pressure. `public_slug TEXT` (kebab-case, unique partial index) powers /c/<slug> landing pages. `brand_logo_r2_key / brand_color / brand_tagline` reserved for Pro-tier white-label (UI not yet wired).
@@ -248,7 +255,6 @@ The marketing site drives coach applications first and self-serve signups second
 /admin/users         → All users
 /admin/coaches       → All coaches + per-coach drill-in
 /admin/applications  → Pending coach applications (approve/reject)
-/admin/feature-flags → Runtime toggles
 /admin/orphaned-items → Plaid Items belonging to cancelled subscriptions
 /admin/audit         → Audit log
 ```
@@ -1155,40 +1161,16 @@ dedup ledger in `compound-audit`. Resetting an alert means deleting its row.
   helper used by hard-delete and the Stripe `subscription.deleted` webhook)
 - Resolved rows stay in the table as a historical audit trail
 
-### Feature flag conventions
+### Feature flags
 
-All runtime toggles live in the `public.feature_flags` table. Read at
-request time via `lib/features.ts` with a 5-minute in-process cache.
-
-```ts
-import { isFeatureEnabled, isFeatureEnabledFor } from "@/lib/features";
-
-// Global on/off
-if (await isFeatureEnabled("recurring_merchant_detection")) { ... }
-
-// Per-user canary
-if (await isFeatureEnabledFor("manual_balance_refresh", userId)) { ... }
-```
-
-Conventions:
-
-- **Key format**: lowercase, snake_case, `[a-z][a-z0-9_]{2,63}` (enforced by
-  the create action). Use the feature noun, not the implementation. Good:
-  `recurring_merchant_detection`. Bad: `enable_new_merchant_thing_v2`.
-- **Fallback**: pass `fallback: true` if removing the flag should preserve
-  the current behaviour (i.e. the flag was an opt-out); default `false` for
-  opt-in features.
-- **Allow-list**: `enabled_for_user_ids` allows a soft launch to specific
-  users before flipping global `enabled = true`. Keep it small (<100 ids)
-  — once the user count grows past that, flip global on instead.
-- **Lifecycle**: when a flag has been globally enabled for ≥ 1 release and
-  is unlikely to be flipped, **delete it** from both code and the table.
-  Stale flags are technical debt.
-- **Add a new flag**: insert the row at `/admin/feature-flags`, then read
-  it from code in the same PR. The migration in `0027` is the canonical
-  place to seed flags that *must exist* at deploy time.
-- **Toggle a flag**: admin only. The change propagates to all server
-  instances within 5 minutes (cache TTL) — never assume it's instant.
+Removed from the codebase (commits `5401435` + `05d3901`, 2026-05-26). The
+old `lib/features.ts` + `public.feature_flags` table + `/admin/feature-flags`
+admin page + `isFeatureEnabled()` callsites are all gone. Runtime toggling
+moved to **Cloudflare Flagship** (binding `FLAGS` in [wrangler.jsonc](wrangler.jsonc),
+app id in dash → Flagship). The binding is declared but currently has no
+in-code readers — re-introduce a thin wrapper around
+`env.FLAGS.getBooleanValue(key, defaultValue, { targetingKey: userId })`
+when the first gated feature lands.
 
 ### Bundle size baseline
 
