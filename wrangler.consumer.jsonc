@@ -90,6 +90,11 @@
     { "binding": "VECTORIZE", "index_name": "compound-embeddings" }
   ],
   "ai": { "binding": "AI" },
+  // Cloudflare Flagship — feature flags. Same namespace as the main worker.
+  "flagship":[ {
+    "binding": "FLAGS",
+    "app_id": "feature_flags"
+  }],
   // Analytics Engine — same dataset as the main worker so cron-fired events
   // (monthly_report sent, win detected, etc.) join with API-fired events.
   "analytics_engine_datasets": [
@@ -206,6 +211,12 @@
         { "binding": "VECTORIZE", "index_name": "compound-embeddings" }
       ],
       "ai": { "binding": "AI" },
+      "flagship": [
+        {
+        "binding": "FLAGS",
+        "app_id": "feature_flags_dev",
+        }
+    ],
       "analytics_engine_datasets": [
         { "binding": "ANALYTICS", "dataset": "compound_events_dev" }
       ],

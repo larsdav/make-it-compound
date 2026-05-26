@@ -117,6 +117,12 @@
 		"binding": "AI",
 		"remote": true
 	},
+	// Cloudflare Flagship — feature flags. Managed at dash.cloudflare.com → Flagship.
+	// Replace the namespace_id values with the IDs from your Flagship dashboard.
+	"flagship": [{
+		"binding": "FLAGS",
+		"app_id": "feature_flags"
+	}],
 	// Cloudflare Analytics Engine — product-event sink. See lib/analytics/track.ts.
 	// Dataset doesn't need to exist beforehand; first writeDataPoint creates it.
 	"analytics_engine_datasets": [
@@ -304,6 +310,10 @@
 				"binding": "AI",
 				"remote": true
 			},
+			"flagship": [{
+				"binding": "FLAGS",
+				"app_id": "feature_flags_dev",
+			}],
 			"analytics_engine_datasets": [
 				{ "binding": "ANALYTICS", "dataset": "compound_events_dev" }
 			],

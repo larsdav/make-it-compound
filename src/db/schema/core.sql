@@ -426,18 +426,6 @@ CREATE TABLE IF NOT EXISTS plaid_orphaned_items (
 CREATE INDEX IF NOT EXISTS idx_plaid_orphans_unresolved
   ON plaid_orphaned_items(detected_at DESC) WHERE resolved_at IS NULL;
 
--- ── feature_flags (D1 source of truth; KV is read cache) ────────────────────
-CREATE TABLE IF NOT EXISTS feature_flags (
-  key                  TEXT PRIMARY KEY
-                         CHECK (key GLOB '[a-z][a-z0-9_]*'
-                                AND length(key) >= 3 AND length(key) <= 64),
-  enabled              INTEGER NOT NULL DEFAULT 0,
-  description          TEXT,
-  enabled_for_user_ids TEXT NOT NULL DEFAULT '[]', -- JSON array
-  created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-);
-
 -- ── notifications (in-app) ──────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS notifications (
   id           TEXT PRIMARY KEY,

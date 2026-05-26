@@ -192,7 +192,6 @@ export default async function AdminOverviewPage() {
         <QuickLink href="/admin/clients"        label="My clients"       description="Customers connected via your coach code" />
         <QuickLink href="/admin/coaches"        label="Coaches"          description="All coaches on the platform" />
         <QuickLink href="/admin/applications"   label="Applications"     description="Pending coach applications" />
-        <QuickLink href="/admin/feature-flags"  label="Feature flags"    description="Toggle features without redeploying" />
       </div>
 
       <section>

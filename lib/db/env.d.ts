@@ -13,6 +13,14 @@ import type {
   ImagesBinding,
 } from "@cloudflare/workers-types";
 
+interface FlagNamespace {
+  getBooleanValue(
+    key: string,
+    defaultValue: boolean,
+    context?: { targetingKey?: string; [key: string]: unknown },
+  ): Promise<boolean>;
+}
+
 export interface CompoundEnv {
   // D1
   DB_CORE: D1Database;
@@ -49,6 +57,9 @@ export interface CompoundEnv {
 
   // Cloudflare Analytics Engine — product event sink (lib/analytics/track.ts)
   ANALYTICS: AnalyticsEngineDataset;
+
+  // Cloudflare Flagship — feature flags (lib/features.ts)
+  FLAGS: FlagNamespace;
 
   // Plain vars (from wrangler.jsonc [vars])
   AI_GATEWAY_URL: string;

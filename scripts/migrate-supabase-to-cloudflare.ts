@@ -260,17 +260,6 @@ const TABLES: TableSpec[] = [
     ],
   },
   {
-    pg: "feature_flags", db: "core",
-    columns: [
-      "key",
-      { pg: "enabled", transform: tt.bool },
-      "description",
-      { pg: "enabled_for_user_ids", transform: tt.arr },
-      { pg: "created_at", transform: tt.ts },
-      { pg: "updated_at", transform: tt.ts },
-    ],
-  },
-  {
     pg: "notifications", db: "core",
     columns: [
       "id", "user_id", "type", "title", "body", "action_url",

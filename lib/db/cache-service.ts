@@ -40,16 +40,6 @@ export class CacheService {
     return deleted;
   }
 
-  // ── Feature flags ─────────────────────────────────────────────────────────
-
-  static featureFlagKey(name: string) {
-    return `feature:flag:${name}`;
-  }
-  static featureFlagsAllKey() {
-    return "feature:flags:all";
-  }
-  static FEATURE_FLAG_TTL = 60; // seconds
-
   // ── Plaid ────────────────────────────────────────────────────────────────
 
   static balanceKey(userId: string, accountId: string) {
