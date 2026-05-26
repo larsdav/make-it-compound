@@ -93,7 +93,7 @@
   // Cloudflare Flagship — feature flags. Same namespace as the main worker.
   "flagship":[ {
     "binding": "FLAGS",
-    "app_id": "feature_flags"
+    "app_id": "3eaec252-0aa7-4e46-afeb-0351901efdac"
   }],
   // Analytics Engine — same dataset as the main worker so cron-fired events
   // (monthly_report sent, win detected, etc.) join with API-fired events.
@@ -214,7 +214,7 @@
       "flagship": [
         {
         "binding": "FLAGS",
-        "app_id": "feature_flags_dev",
+        "app_id": "80a6f9f6-2877-407c-b1d6-3dd74ea6c433",
         }
     ],
       "analytics_engine_datasets": [

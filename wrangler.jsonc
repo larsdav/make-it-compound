@@ -121,7 +121,7 @@
 	// Replace the namespace_id values with the IDs from your Flagship dashboard.
 	"flagship": [{
 		"binding": "FLAGS",
-		"app_id": "feature_flags"
+		"app_id": "3eaec252-0aa7-4e46-afeb-0351901efdac"
 	}],
 	// Cloudflare Analytics Engine — product-event sink. See lib/analytics/track.ts.
 	// Dataset doesn't need to exist beforehand; first writeDataPoint creates it.
@@ -312,7 +312,7 @@
 			},
 			"flagship": [{
 				"binding": "FLAGS",
-				"app_id": "feature_flags_dev",
+				"app_id": "80a6f9f6-2877-407c-b1d6-3dd74ea6c433",
 			}],
 			"analytics_engine_datasets": [
 				{ "binding": "ANALYTICS", "dataset": "compound_events_dev" }
