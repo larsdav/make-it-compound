@@ -14,7 +14,12 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 
-const FMP_BASE = "https://financialmodelingprep.com/api/v3";
+// FMP retired /api/v3 on 2025-08-31. Use the "Stable API" at /stable.
+// Endpoints + response shapes (light variant for EOD prices):
+//   /stable/quote?symbol=AAPL                       → [{symbol, name, price, exchange, ...}]
+//   /stable/historical-price-eod/light?symbol=AAPL  → [{symbol, date, price, volume}]
+//   /stable/search-symbol?query=AAPL                → [{symbol, name, exchangeFullName, exchange}]
+const FMP_BASE = "https://financialmodelingprep.com/stable";
 
 export interface FmpSymbolMetrics {
   symbol:            string;
