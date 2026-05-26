@@ -1,6 +1,6 @@
 export default function FindACoachLoading() {
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8" aria-busy="true">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-4 py-8" aria-busy="true">
       <div className="mb-6 animate-pulse">
         <div className="h-3 w-20 bg-stone-200 dark:bg-gray-700 rounded mb-2" />
         <div className="h-7 w-40 bg-stone-200 dark:bg-gray-700 rounded mb-2" />

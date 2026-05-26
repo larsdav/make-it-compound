@@ -171,7 +171,7 @@ export default async function AccountsPage() {
   const netWorth    = totalAssets - totalDebt;
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Accounts</p>
         <h1 className="text-2xl font-bold text-brand-black dark:text-white">Your Accounts</h1>

@@ -332,7 +332,7 @@ export default async function InterestPage() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-rose-600 uppercase tracking-widest mb-1">Debt cost</p>
         <h1 className="text-2xl font-bold text-brand-black dark:text-white">Interest Paid in {thisYear}</h1>

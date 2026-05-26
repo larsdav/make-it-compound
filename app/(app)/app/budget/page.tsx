@@ -286,7 +286,7 @@ export default async function BudgetPage({
     !dismissedHints.has(HINT_KEYS.rolloverCarried);
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">

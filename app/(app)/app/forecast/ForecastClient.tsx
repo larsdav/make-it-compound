@@ -138,7 +138,7 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
     excludedBills.size > 0 || excludedPlanned.size > 0 || !includeDiscretionary;
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Planning</p>
         <h1 className="text-2xl font-bold text-brand-black dark:text-white">Cash-Flow Forecast</h1>

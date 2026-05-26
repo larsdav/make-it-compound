@@ -478,7 +478,7 @@ export default async function AppDashboard() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
 
       {/* ── Win of the Week (Fri/Sat only, auto-hides otherwise) ── */}
       <WinOfWeekBanner

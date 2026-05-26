@@ -1,6 +1,6 @@
 export default function AppLoading() {
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 animate-pulse">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6 animate-pulse">
       {/* BudgetHealth + SpendingInsight two-col */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="h-32 bg-stone-100 dark:bg-gray-800 rounded-2xl" />

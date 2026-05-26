@@ -11,12 +11,12 @@ import SettingsNav from "./_components/SettingsNav";
 export default function SettingsLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="py-6 lg:py-8">
-      <div className="px-4 sm:px-6 lg:px-8 mb-5">
+      <div className="px-4 sm:px-6 lg:px-4 mb-5">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
         <h1 className="text-2xl font-bold text-brand-black dark:text-white">Account Settings</h1>
       </div>
 
-      <div className="lg:flex lg:gap-8 px-4 sm:px-6 lg:px-8 lg:px-8">
+      <div className="lg:flex lg:gap-8 px-4 sm:px-6 lg:px-4 lg:px-4">
         <Suspense fallback={null}>
           <SettingsNav />
         </Suspense>

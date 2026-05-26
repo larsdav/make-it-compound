@@ -251,7 +251,7 @@ export default async function TaxesPage({
   const exportHref = `/api/tax-summary/export?year=${taxYear}`;
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 sm:space-y-8">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-4 py-6 sm:py-8 space-y-6 sm:space-y-8">
       {/* Header + year picker */}
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
         <div className="min-w-0">

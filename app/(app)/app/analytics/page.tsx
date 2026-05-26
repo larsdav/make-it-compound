@@ -422,7 +422,7 @@ export default async function AnalyticsPage({
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-8">
       <div className="flex items-start justify-between flex-wrap gap-4">
         <div>
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Analytics</p>

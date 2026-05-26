@@ -14,7 +14,7 @@ export default function SettingsError({
   }, [error]);
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-16 text-center">
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-16 text-center">
       <p className="text-4xl mb-4">⚠️</p>
       <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
         Couldn&apos;t load settings

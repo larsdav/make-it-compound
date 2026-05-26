@@ -68,7 +68,7 @@ export default async function FindACoachPage() {
   ).sort();
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-4 py-8">
       <div className="mb-6">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Coaches</p>
         <h1 className="text-2xl font-bold text-brand-black dark:text-white">Find a Coach</h1>
