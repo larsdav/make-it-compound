@@ -8,6 +8,7 @@ import {
   formatBytes,
   formatPct,
 } from "@/lib/admin/metrics";
+import { PlaidBackfillButton } from "./PlaidBackfillButton";
 
 export const metadata: Metadata = {
   title: "Admin · Platform",
@@ -184,6 +185,8 @@ export default async function AdminOverviewPage() {
           <Stat label="Combined MRR"        value={formatUsd(metrics.combinedMrrUsd)} sub={`${formatUsd(metrics.mrrUsd)} consumer · ${formatUsd(metrics.coachMrrUsd)} coach`} />
         </div>
       </section>
+
+      <PlaidBackfillButton />
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-10">
         <QuickLink href="/admin/clients"        label="My clients"       description="Customers connected via your coach code" />

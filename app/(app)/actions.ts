@@ -19,6 +19,7 @@ import { ensureSystemCategories } from "@/lib/categories/system";
 import { resolveManualCategoryId } from "@/lib/transfers/auto-tag";
 import { normalizeMerchant, isUsableRuleKey } from "@/lib/merchants/normalize";
 import { isKnownVariableSpend } from "@/lib/merchants/variable-spend";
+import { loadRulesForScope, matchRule } from "@/lib/categories/match-rule";
 
 async function getUser() {
   const supabase = await createClient();
@@ -697,13 +698,24 @@ export async function updateTransactionCategory(id: string, category_id: string 
 
   let rawMerchant = "";
   let amountCents = 0;
+  let entityId:             string | null = null;
+  let counterpartyEntityId: string | null = null;
   try {
     const txn = await ledger
-      .prepare(`SELECT merchant_name, name, amount_cents FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`)
+      .prepare(
+        `SELECT merchant_name, name, amount_cents,
+                merchant_entity_id, counterparty_entity_id
+         FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`,
+      )
       .bind(id, user.id)
-      .first<{ merchant_name: string | null; name: string; amount_cents: number }>();
-    rawMerchant = (txn?.merchant_name ?? txn?.name) ?? "";
-    amountCents = txn?.amount_cents ?? 0;
+      .first<{
+        merchant_name: string | null; name: string; amount_cents: number;
+        merchant_entity_id: string | null; counterparty_entity_id: string | null;
+      }>();
+    rawMerchant          = (txn?.merchant_name ?? txn?.name) ?? "";
+    amountCents          = txn?.amount_cents ?? 0;
+    entityId             = txn?.merchant_entity_id ?? null;
+    counterpartyEntityId = txn?.counterparty_entity_id ?? null;
 
     // User just confirmed the category — bump confidence to 'high' on
     // this row too, so the low-confidence UI affordance disappears.
@@ -720,16 +732,21 @@ export async function updateTransactionCategory(id: string, category_id: string 
     return { error: toUserMessage(err) };
   }
 
-  // Auto-learn: when the user moves a transaction to a real category (not
-  // null), create/replace a household-scoped category_rule for that merchant
-  // and back-apply it across the household. Skip very short normalized keys
-  // (would over-match on common substrings like "ATM").
+  // Auto-learn: when the user moves a transaction to a real category, create
+  // or replace a household-scoped category_rule and back-apply across the
+  // household. Two write paths, picked by what Enrich has populated:
   //
-  // Pass-through merchants (Venmo, Zelle, Cash App, PayPal, Apple Cash,
-  // Amazon, Walmart, etc — see variable-spend.ts) bind the rule to the
-  // EXACT transaction amount so a $325 weekly daycare Venmo doesn't
-  // re-categorize a $42 Venmo to a friend. Migration 0019 added
-  // category_rules.amount_cents for this.
+  //   1. ENTITY-KEYED (preferred). When merchant_entity_id is set, we write
+  //      the rule with entity_id (+ counterparty_entity_id for pass-throughs).
+  //      Future syncs match on Plaid's stable entity, not our regex-derived
+  //      normalized string — robust across description jitter.
+  //
+  //   2. PATTERN-KEYED (legacy fallback). When the row hasn't been enriched
+  //      yet, fall back to the migration-0019 (pattern_normalized, amount_cents)
+  //      shape. The matcher reads both; whichever is set wins per its pass
+  //      order (entity > pattern). On the next sync after enrich-drain the
+  //      row picks up entity_id and the pattern rule becomes unreachable
+  //      (which is fine — it stays as audit history).
   const normalizedKey = normalizeMerchant(rawMerchant);
   const isPassThrough = isKnownVariableSpend(normalizedKey);
   // Bind to the exact amount (including negatives — refunds + credits)
@@ -737,78 +754,154 @@ export async function updateTransactionCategory(id: string, category_id: string 
   // Excluding negatives here was the root cause of refund rows looping
   // back to the AI's guess on every resync.
   const ruleAmount    = isPassThrough && amountCents !== 0 ? amountCents : null;
-  if (category_id && isUsableRuleKey(normalizedKey)) {
+  const useEntityKey  = entityId != null;
+
+  if (category_id && (useEntityKey || isUsableRuleKey(normalizedKey))) {
     try {
       const { householdId } = await getHouseholdKey(user.id, env);
 
-      // Lookup is now keyed on (scope, pattern, amount) — see migration 0019.
-      // For pass-through merchants we look up the exact amount; for normal
-      // merchants we look up the amount=NULL "any amount" row.
-      const existing = householdId
-        ? await core
-            .prepare(`SELECT id FROM category_rules
-                      WHERE household_id = ? AND pattern_normalized = ?
-                        AND ((? IS NULL AND amount_cents IS NULL) OR amount_cents = ?)
-                      LIMIT 1`)
-            .bind(householdId, normalizedKey, ruleAmount, ruleAmount)
-            .first<{ id: string }>()
-        : await core
-            .prepare(`SELECT id FROM category_rules
-                      WHERE user_id = ? AND (household_id IS NULL)
-                        AND pattern_normalized = ?
-                        AND ((? IS NULL AND amount_cents IS NULL) OR amount_cents = ?)
-                      LIMIT 1`)
-            .bind(user.id, normalizedKey, ruleAmount, ruleAmount)
-            .first<{ id: string }>();
+      if (useEntityKey) {
+        // Entity-keyed write. (scope, entity_id, counterparty_entity_id)
+        // is the unique tuple — upsert by deleting any conflicting row
+        // first, then inserting. SQLite has no INSERT … ON CONFLICT for
+        // partial unique indexes that include COALESCE(), so we do this
+        // in two steps.
+        const cpForUnique = counterpartyEntityId ?? "";
+        const existing = householdId
+          ? await core
+              .prepare(`SELECT id FROM category_rules
+                        WHERE household_id = ? AND entity_id = ?
+                          AND COALESCE(counterparty_entity_id, '') = ?
+                        LIMIT 1`)
+              .bind(householdId, entityId, cpForUnique)
+              .first<{ id: string }>()
+          : await core
+              .prepare(`SELECT id FROM category_rules
+                        WHERE user_id = ? AND (household_id IS NULL)
+                          AND entity_id = ?
+                          AND COALESCE(counterparty_entity_id, '') = ?
+                        LIMIT 1`)
+              .bind(user.id, entityId, cpForUnique)
+              .first<{ id: string }>();
 
-      if (existing) {
-        await core
-          .prepare(`UPDATE category_rules SET category_id = ?, match_type = 'contains' WHERE id = ?`)
-          .bind(category_id, existing.id)
-          .run();
+        if (existing) {
+          await core
+            .prepare(`UPDATE category_rules SET category_id = ?, match_type = 'contains' WHERE id = ?`)
+            .bind(category_id, existing.id)
+            .run();
+        } else {
+          await core
+            .prepare(
+              `INSERT INTO category_rules
+                 (id, user_id, household_id, pattern, pattern_normalized,
+                  match_type, category_id, entity_id, counterparty_entity_id)
+               VALUES (?, ?, ?, ?, ?, 'contains', ?, ?, ?)`,
+            )
+            .bind(
+              crypto.randomUUID(), user.id, householdId,
+              rawMerchant.trim(), normalizedKey || rawMerchant.trim().toUpperCase(),
+              category_id, entityId, counterpartyEntityId,
+            )
+            .run();
+        }
       } else {
-        await core
-          .prepare(
-            `INSERT INTO category_rules
-               (id, user_id, household_id, pattern, pattern_normalized, match_type, category_id, amount_cents)
-             VALUES (?, ?, ?, ?, ?, 'contains', ?, ?)`,
-          )
-          .bind(crypto.randomUUID(), user.id, householdId, rawMerchant.trim(), normalizedKey, category_id, ruleAmount)
-          .run();
+        // Legacy pattern-keyed path. Lookup keyed on (scope, pattern, amount)
+        // per migration 0019. Pass-through merchants bind to the exact amount;
+        // normal merchants use amount=NULL.
+        const existing = householdId
+          ? await core
+              .prepare(`SELECT id FROM category_rules
+                        WHERE household_id = ? AND pattern_normalized = ?
+                          AND ((? IS NULL AND amount_cents IS NULL) OR amount_cents = ?)
+                        LIMIT 1`)
+              .bind(householdId, normalizedKey, ruleAmount, ruleAmount)
+              .first<{ id: string }>()
+          : await core
+              .prepare(`SELECT id FROM category_rules
+                        WHERE user_id = ? AND (household_id IS NULL)
+                          AND pattern_normalized = ?
+                          AND ((? IS NULL AND amount_cents IS NULL) OR amount_cents = ?)
+                        LIMIT 1`)
+              .bind(user.id, normalizedKey, ruleAmount, ruleAmount)
+              .first<{ id: string }>();
+
+        if (existing) {
+          await core
+            .prepare(`UPDATE category_rules SET category_id = ?, match_type = 'contains' WHERE id = ?`)
+            .bind(category_id, existing.id)
+            .run();
+        } else {
+          await core
+            .prepare(
+              `INSERT INTO category_rules
+                 (id, user_id, household_id, pattern, pattern_normalized,
+                  match_type, category_id, amount_cents)
+               VALUES (?, ?, ?, ?, ?, 'contains', ?, ?)`,
+            )
+            .bind(crypto.randomUUID(), user.id, householdId, rawMerchant.trim(), normalizedKey, category_id, ruleAmount)
+            .run();
+        }
       }
 
       // Back-apply to every other matching transaction in the scope.
-      //   - Pass-through merchants: only re-categorize transactions with
-      //     the SAME amount. So $325 Venmo → Daycare doesn't touch other
-      //     Venmo charges.
-      //   - Normal merchants: re-categorize every match by merchant name,
-      //     same as before.
+      //   • Entity-keyed: indexed match on (user_id, merchant_entity_id)
+      //     and (when set) counterparty_entity_id. Replaces the prior
+      //     LIKE-on-uppercased-merchant scan with an O(log n) lookup.
+      //   • Pattern-keyed: fall back to the legacy LIKE scan.
       const scope = await getHouseholdReadScope(user.id, env);
       const sc = householdScopeSql(scope, "user_id");
-      const likePattern = `%${normalizedKey}%`;
-      if (isPassThrough && ruleAmount !== null) {
-        await ledger
-          .prepare(
-            `UPDATE transactions SET category_id = ?,
-               ai_confidence = 'high',
-               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-             WHERE ${sc.whereClause} AND id != ?
-               AND amount_cents = ?
-               AND (UPPER(merchant_name) LIKE ? OR UPPER(name) LIKE ?)`,
-          )
-          .bind(category_id, ...sc.binds, id, ruleAmount, likePattern, likePattern)
-          .run();
+
+      if (useEntityKey) {
+        if (counterpartyEntityId) {
+          await ledger
+            .prepare(
+              `UPDATE transactions SET category_id = ?,
+                 ai_confidence = 'high',
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               WHERE ${sc.whereClause} AND id != ?
+                 AND merchant_entity_id     = ?
+                 AND counterparty_entity_id = ?`,
+            )
+            .bind(category_id, ...sc.binds, id, entityId, counterpartyEntityId)
+            .run();
+        } else {
+          await ledger
+            .prepare(
+              `UPDATE transactions SET category_id = ?,
+                 ai_confidence = 'high',
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               WHERE ${sc.whereClause} AND id != ?
+                 AND merchant_entity_id = ?`,
+            )
+            .bind(category_id, ...sc.binds, id, entityId)
+            .run();
+        }
       } else {
-        await ledger
-          .prepare(
-            `UPDATE transactions SET category_id = ?,
-               ai_confidence = 'high',
-               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-             WHERE ${sc.whereClause} AND id != ?
-               AND (UPPER(merchant_name) LIKE ? OR UPPER(name) LIKE ?)`,
-          )
-          .bind(category_id, ...sc.binds, id, likePattern, likePattern)
-          .run();
+        const likePattern = `%${normalizedKey}%`;
+        if (isPassThrough && ruleAmount !== null) {
+          await ledger
+            .prepare(
+              `UPDATE transactions SET category_id = ?,
+                 ai_confidence = 'high',
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               WHERE ${sc.whereClause} AND id != ?
+                 AND amount_cents = ?
+                 AND (UPPER(merchant_name) LIKE ? OR UPPER(name) LIKE ?)`,
+            )
+            .bind(category_id, ...sc.binds, id, ruleAmount, likePattern, likePattern)
+            .run();
+        } else {
+          await ledger
+            .prepare(
+              `UPDATE transactions SET category_id = ?,
+                 ai_confidence = 'high',
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               WHERE ${sc.whereClause} AND id != ?
+                 AND (UPPER(merchant_name) LIKE ? OR UPPER(name) LIKE ?)`,
+            )
+            .bind(category_id, ...sc.binds, id, likePattern, likePattern)
+            .run();
+        }
       }
     } catch {
       // Rule creation is best-effort — don't fail the user's category
@@ -1544,15 +1637,24 @@ export async function bulkUpdateTransactionCategory(ids: string[], category_id: 
   // rule here — that's intentional. But we DO bump ai_confidence='high'
   // on these rows when assigning a real category (the user confirmed
   // by selecting), so the low-confidence affordance disappears.
+  //
+  // Scope matches the read scope used by /app/transactions (household-
+  // expanded). The page lets a household member see partner-owned rows
+  // in the bulk-select list; without the household scope here those
+  // updates would silently no-op. RLS is enforced at the household-
+  // membership level — non-members can't reach the rows in the first
+  // place because the page filters reads by household.
   const placeholders = ids.map(() => "?").join(",");
+  const scope = await getHouseholdReadScope(user.id, env);
+  const sc = householdScopeSql(scope, "user_id");
   try {
     await ledger
       .prepare(
         `UPDATE transactions SET category_id = ?,
            ai_confidence = CASE WHEN ? IS NOT NULL THEN 'high' ELSE ai_confidence END
-         WHERE id IN (${placeholders}) AND user_id = ?`,
+         WHERE id IN (${placeholders}) AND ${sc.whereClause}`,
       )
-      .bind(category_id, category_id, ...ids, user.id)
+      .bind(category_id, category_id, ...ids, ...sc.binds)
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };
@@ -1880,48 +1982,45 @@ export async function applyCategorizationRules() {
   const scope = await getHouseholdReadScope(user.id, env);
   const sc = householdScopeSql(scope, "user_id");
 
-  // Read every rule visible to this scope — household rules if in one,
-  // plus the caller's own solo (household_id IS NULL) rules.
-  const rulesRes = householdId
-    ? await core
-        .prepare(
-          `SELECT id, pattern, match_type, category_id FROM category_rules
-           WHERE household_id = ? OR (household_id IS NULL AND user_id = ?)`,
-        )
-        .bind(householdId, user.id)
-        .all<{ id: string; pattern: string; match_type: string; category_id: string }>()
-    : await core
-        .prepare("SELECT id, pattern, match_type, category_id FROM category_rules WHERE user_id = ?")
-        .bind(user.id)
-        .all<{ id: string; pattern: string; match_type: string; category_id: string }>();
+  // Uses the SAME shared matchRule logic that Plaid sync uses (entity-keyed
+  // passes first, then pattern-keyed). The previous implementation was a
+  // divergent fork that ignored pattern_normalized, ignored amount_cents,
+  // and used `'startsWith'` as the match-type literal — none of which
+  // matched what sync writes. That meant a user clicking "Apply rules"
+  // got fundamentally different results from a sync, and a stale legacy
+  // `(VENMO → Daycare)` rule could blanket every Venmo charge here even
+  // though sync correctly skipped it. Single source of truth now.
+  const rules = await loadRulesForScope(core, user.id, householdId);
 
   const uncatRes = await ledger
     .prepare(
-      `SELECT id, name, merchant_name FROM transactions
+      `SELECT id, name, merchant_name, amount_cents,
+              merchant_entity_id, counterparty_entity_id
+       FROM transactions
        WHERE ${sc.whereClause} AND category_id IS NULL`,
     )
     .bind(...sc.binds)
-    .all<{ id: string; name: string; merchant_name: string | null }>();
+    .all<{
+      id: string; name: string; merchant_name: string | null; amount_cents: number;
+      merchant_entity_id: string | null; counterparty_entity_id: string | null;
+    }>();
 
-  const rules = rulesRes.results ?? [];
   const uncategorized = uncatRes.results ?? [];
 
   if (!rules.length || !uncategorized.length) return { applied: 0 };
 
   const updates: { id: string; category_id: string }[] = [];
   for (const txn of uncategorized) {
-    const label = (txn.merchant_name || txn.name || "").toLowerCase();
-    for (const rule of rules) {
-      const pattern = rule.pattern.toLowerCase();
-      const matches =
-        rule.match_type === "exact" ? label === pattern :
-        rule.match_type === "startsWith" ? label.startsWith(pattern) :
-        label.includes(pattern);
-      if (matches) {
-        updates.push({ id: txn.id, category_id: rule.category_id });
-        break;
-      }
-    }
+    const hit = matchRule(
+      {
+        rawMerchant:          txn.merchant_name ?? txn.name ?? "",
+        amountCents:          txn.amount_cents,
+        entityId:             txn.merchant_entity_id,
+        counterpartyEntityId: txn.counterparty_entity_id,
+      },
+      rules,
+    );
+    if (hit) updates.push({ id: txn.id, category_id: hit.categoryId });
   }
 
   // Batch updates: one UPDATE per distinct category, scoped to the

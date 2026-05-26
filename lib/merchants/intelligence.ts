@@ -31,17 +31,22 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 
 export interface MerchantIntelligence {
-  id:                   string;
-  cleanMerchantName:    string | null;
-  logoUrl:              string | null;
-  brandLogoUrl:         string | null;
-  website:              string | null;
-  categoryHint:         string | null;
-  categoryHintDetail:   string | null;
-  mcc:                  string | null;
-  counterpartyName:     string | null;
-  counterpartyType:     string | null;
-  enrichStatus:         "pending" | "ok" | "failed" | "disabled";
+  id:                     string;
+  cleanMerchantName:      string | null;
+  logoUrl:                string | null;
+  brandLogoUrl:           string | null;
+  website:                string | null;
+  categoryHint:           string | null;
+  categoryHintDetail:     string | null;
+  mcc:                    string | null;
+  counterpartyName:       string | null;
+  counterpartyType:       string | null;
+  /** Plaid Enrich stable merchant entity id. Migration 0024 — preferred
+   *  rule key when present. Null until Enrich runs for this merchant. */
+  entityId:               string | null;
+  /** Pass-through merchants only (Venmo + recipient). Migration 0024. */
+  counterpartyEntityId:   string | null;
+  enrichStatus:           "pending" | "ok" | "failed" | "disabled";
 }
 
 /** Stable, collision-resistant id for a raw description. */
@@ -81,13 +86,16 @@ export async function lookupMerchant(
     mcc: string | null;
     counterparty_name: string | null;
     counterparty_type: string | null;
+    entity_id: string | null;
+    counterparty_entity_id: string | null;
     enrich_status: "pending" | "ok" | "failed" | "disabled";
   };
   const row = await env.DB_CACHE
     .prepare(
       `SELECT id, clean_merchant_name, logo_url, brand_logo_url, website,
               category_hint, category_hint_detail, mcc,
-              counterparty_name, counterparty_type, enrich_status
+              counterparty_name, counterparty_type,
+              entity_id, counterparty_entity_id, enrich_status
        FROM merchant_intelligence WHERE id = ? LIMIT 1`,
     )
     .bind(id)
@@ -112,6 +120,8 @@ export async function lookupMerchant(
     mcc:                 row.mcc,
     counterpartyName:    row.counterparty_name,
     counterpartyType:    row.counterparty_type,
+    entityId:            row.entity_id,
+    counterpartyEntityId: row.counterparty_entity_id,
     enrichStatus:        row.enrich_status,
   };
 }
@@ -152,13 +162,16 @@ export async function lookupMany(
     mcc: string | null;
     counterparty_name: string | null;
     counterparty_type: string | null;
+    entity_id: string | null;
+    counterparty_entity_id: string | null;
     enrich_status: "pending" | "ok" | "failed" | "disabled";
   };
   const { results } = await env.DB_CACHE
     .prepare(
       `SELECT id, clean_merchant_name, logo_url, brand_logo_url, website,
               category_hint, category_hint_detail, mcc,
-              counterparty_name, counterparty_type, enrich_status
+              counterparty_name, counterparty_type,
+              entity_id, counterparty_entity_id, enrich_status
        FROM merchant_intelligence WHERE id IN (${ph})`,
     )
     .bind(...uniqueIds)
@@ -167,17 +180,19 @@ export async function lookupMany(
   const byId = new Map<string, MerchantIntelligence>();
   for (const row of results ?? []) {
     byId.set(row.id, {
-      id:                  row.id,
-      cleanMerchantName:   row.clean_merchant_name,
-      logoUrl:             row.logo_url,
-      brandLogoUrl:        row.brand_logo_url,
-      website:             row.website,
-      categoryHint:        row.category_hint,
-      categoryHintDetail:  row.category_hint_detail,
-      mcc:                 row.mcc,
-      counterpartyName:    row.counterparty_name,
-      counterpartyType:    row.counterparty_type,
-      enrichStatus:        row.enrich_status,
+      id:                   row.id,
+      cleanMerchantName:    row.clean_merchant_name,
+      logoUrl:              row.logo_url,
+      brandLogoUrl:         row.brand_logo_url,
+      website:              row.website,
+      categoryHint:         row.category_hint,
+      categoryHintDetail:   row.category_hint_detail,
+      mcc:                  row.mcc,
+      counterpartyName:     row.counterparty_name,
+      counterpartyType:     row.counterparty_type,
+      entityId:             row.entity_id,
+      counterpartyEntityId: row.counterparty_entity_id,
+      enrichStatus:         row.enrich_status,
     });
   }
   for (const { desc, id } of validIds) {

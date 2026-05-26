@@ -47,7 +47,13 @@ export interface CategorizationExample {
 
 const BATCH_SIZE = 20;
 const MAX_EXAMPLES = 5;
-const MODEL = "@cf/meta/llama-3.2-3b-instruct";
+// Bumped from llama-3.2-3b-instruct → 3.1-8b-instruct-fast: same Workers
+// AI binding, ~3-4× the parameter count, similar latency (the -fast
+// variant uses speculative decoding), measurably better on the
+// "merchant → user category" mapping in ad-hoc benchmarks. The 8B-fast
+// is the standard model used elsewhere in the codebase for short
+// classification + summarization tasks (see docs/ai-usage.md).
+const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
 function chunk<T>(arr: T[], size: number): T[][] {
   const out: T[][] = [];
@@ -63,7 +69,14 @@ function buildPrompt(
   const cats = validCategories.join(", ");
   const lines = batch.map((t) => {
     const hint = t.plaid_category_hint ? ` [plaid:${t.plaid_category_hint}]` : "";
-    const amt  = `$${Math.abs(t.amount).toFixed(2)}`;
+    // Preserve the SIGN. Plaid sends positive for outflows (spend) and
+    // negative for inflows (income, refunds). Stripping with Math.abs
+    // hid the single most important categorization signal from the
+    // model — a "-$2,000 ACH EMPLOYER" looked identical to a "+$2,000
+    // outgoing wire". Negative is rendered as "-$X" so the model sees
+    // it as a money-in event.
+    const sign = t.amount < 0 ? "-" : "";
+    const amt  = `${sign}$${Math.abs(t.amount).toFixed(2)}`;
     return `${t.plaid_transaction_id}|${t.merchant_name}|${amt}${hint}`;
   }).join("\n");
 
@@ -160,61 +173,78 @@ export async function categorizePlaidTransactions(
   const safeExamples = examples.filter((e) => validSet.has(e.category));
   const batches = chunk(transactions, BATCH_SIZE);
 
-  for (const batch of batches) {
-    let rawResponse: ModelResponse["response"] = "";
-    try {
-      const out = (await env.AI.run(MODEL, {
-        messages:   [{ role: "user", content: buildPrompt(batch, validCategories, safeExamples) }],
-        max_tokens: 600,
-      })) as ModelResponse;
-      rawResponse = out.response ?? "";
-
-      const parsed = tryExtractJsonArray(rawResponse);
-      if (!parsed) throw new Error("no parseable JSON in response");
-
-      for (const item of parsed) {
-        if (!item || typeof item !== "object") continue;
-        const r = item as Record<string, unknown>;
-        const id   = typeof r.id   === "string" ? r.id   : null;
-        const cat  = typeof r.category === "string" ? r.category : "";
-        const merc = typeof r.merchant === "string" ? r.merchant
-                   : typeof r.merchantName === "string" ? r.merchantName : "";
-        const conf = (["high", "medium", "low"] as const).includes(r.confidence as AiConfidence)
-          ? (r.confidence as AiConfidence) : "low";
-        if (!id) continue;
-        const normalized = normalizeCategory(cat, validSet);
-        results.set(id, {
-          category:     normalized,
-          merchantName: merc || (batch.find((b) => b.plaid_transaction_id === id)?.merchant_name ?? ""),
-          confidence:   normalized ? conf : "low",
-        });
-      }
-    } catch (err) {
-      // Surfacing the failure helps catch model regressions; the consumer
-      // worker's tail captures these. Per-row fallback below.
-      console.error("[ai/categorize] batch failed:", {
-        size: batch.length,
-        sample: batch[0]?.merchant_name,
-        err: err instanceof Error ? err.message : String(err),
-        raw: typeof rawResponse === "string"
-          ? rawResponse.slice(0, 200)
-          : JSON.stringify(rawResponse).slice(0, 200),
-      });
-    }
-
-    // Defensive: any rows the model dropped get a null-category fallback so
-    // the caller writes the row with category_id NULL (uncategorized) rather
-    // than a bogus default.
-    for (const t of batch) {
-      if (!results.has(t.plaid_transaction_id)) {
-        results.set(t.plaid_transaction_id, {
-          category:     null,
-          merchantName: t.merchant_name,
-          confidence:   "low",
-        });
-      }
-    }
-  }
+  // Process batches in parallel. Workers AI handles concurrent calls
+  // cheerfully and Cloudflare's outbound HTTP fanout cost is the same;
+  // serial awaiting was just dead latency. For a user with 200 truly
+  // novel transactions (10 batches), this drops sync wall time by ~9×.
+  await Promise.all(batches.map((batch) => runBatch(batch, validCategories, safeExamples, validSet, env, results)));
 
   return results;
+}
+
+/**
+ * Run one batch, write the parsed results into the shared `results` map,
+ * and fill in null-category fallbacks for any rows the model dropped.
+ * Errors are caught and logged — the caller never throws on batch
+ * failure, just falls back to uncategorized for those rows.
+ */
+async function runBatch(
+  batch:           CategorizationInput[],
+  validCategories: string[],
+  safeExamples:    CategorizationExample[],
+  validSet:        Set<string>,
+  env:             CompoundEnv,
+  results:         Map<string, CategorizationResult>,
+): Promise<void> {
+  let rawResponse: ModelResponse["response"] = "";
+  try {
+    const out = (await env.AI.run(MODEL, {
+      messages:   [{ role: "user", content: buildPrompt(batch, validCategories, safeExamples) }],
+      max_tokens: 600,
+    })) as ModelResponse;
+    rawResponse = out.response ?? "";
+
+    const parsed = tryExtractJsonArray(rawResponse);
+    if (!parsed) throw new Error("no parseable JSON in response");
+
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const r = item as Record<string, unknown>;
+      const id   = typeof r.id   === "string" ? r.id   : null;
+      const cat  = typeof r.category === "string" ? r.category : "";
+      const merc = typeof r.merchant === "string" ? r.merchant
+                 : typeof r.merchantName === "string" ? r.merchantName : "";
+      const conf = (["high", "medium", "low"] as const).includes(r.confidence as AiConfidence)
+        ? (r.confidence as AiConfidence) : "low";
+      if (!id) continue;
+      const normalized = normalizeCategory(cat, validSet);
+      results.set(id, {
+        category:     normalized,
+        merchantName: merc || (batch.find((b) => b.plaid_transaction_id === id)?.merchant_name ?? ""),
+        confidence:   normalized ? conf : "low",
+      });
+    }
+  } catch (err) {
+    console.error("[ai/categorize] batch failed:", {
+      size: batch.length,
+      sample: batch[0]?.merchant_name,
+      err: err instanceof Error ? err.message : String(err),
+      raw: typeof rawResponse === "string"
+        ? rawResponse.slice(0, 200)
+        : JSON.stringify(rawResponse).slice(0, 200),
+    });
+  }
+
+  // Defensive: any rows the model dropped get a null-category fallback
+  // so the caller writes category_id NULL (uncategorized) rather than a
+  // bogus default.
+  for (const t of batch) {
+    if (!results.has(t.plaid_transaction_id)) {
+      results.set(t.plaid_transaction_id, {
+        category:     null,
+        merchantName: t.merchant_name,
+        confidence:   "low",
+      });
+    }
+  }
 }

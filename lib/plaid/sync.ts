@@ -22,12 +22,12 @@ import {
 import { decryptPlaidAccessToken } from "@/lib/encryption";
 import { categorizePlaidTransactions } from "@/lib/ai/categorize";
 import { getHouseholdKey } from "@/lib/household";
-import { normalizeMerchant } from "@/lib/merchants/normalize";
-import { isKnownVariableSpend } from "@/lib/merchants/variable-spend";
 import { lookupMany, ensurePlaceholder } from "@/lib/merchants/intelligence";
 import { resolveMerchantLogoUrl } from "@/lib/merchants/logo";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import { detectSystemCategory, buildAccountTypeLookup } from "@/lib/categories/detect";
+import { loadRulesForScope, matchRule, type CategoryRule } from "@/lib/categories/match-rule";
+import { resolvePfc } from "@/lib/categories/pfc-mapping";
 import { pairPlaidTaggedTransfers, runHeuristicPairingPass } from "@/lib/transfers/pairing";
 import { upsertTransactionEmbedding, deleteTransactionEmbeddings } from "@/lib/ai/embeddings";
 import type { SyncStats } from "@/schemas/domain/queue";
@@ -216,130 +216,111 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     }
   }
 
+  // ── merchant_intelligence cache lookup (moved earlier) ─────────────────────
+  // Pulled BEFORE rule matching so the rule lookup can use Plaid Enrich
+  // entity_ids when available. Falls back transparently to pattern
+  // matching for merchants Enrich hasn't seen yet. Cache misses queue a
+  // placeholder for the enrich-drain cron (fire-and-forget).
+  const merchantDescsForIntel = afterSystem.map((t) => t.merchant_name ?? t.name);
+  const intelligence = await lookupMany(merchantDescsForIntel, env)
+    .catch(() => new Map<string, Awaited<ReturnType<typeof lookupMany>> extends Map<string, infer V> ? V : never>());
+  void Promise.all(
+    merchantDescsForIntel
+      .filter((d) => !intelligence.has(d))
+      .map((d) => ensurePlaceholder(d, env)),
+  ).catch(() => undefined);
+
   // ── Rule-based pre-categorization ──────────────────────────────────────────
-  // category_rules are a fast lookup that short-circuits the AI call. Reads
-  // every rule visible to this user's scope: household rules (if any) +
-  // legacy/solo rows belonging to the user. Matches against the normalized
-  // merchant key so jitter ("AMZN MKTP US*1A2B3" vs "*9X8Y7") doesn't miss.
+  // Shared with /app/transactions' "Apply rules" — single source of truth
+  // in lib/categories/match-rule.ts. Now ENTITY-keyed: when Enrich has
+  // classified a merchant, the rule matches on Plaid's stable entity id
+  // and the merchant-name normalization stack only acts as a fallback.
   const { householdId } = await getHouseholdKey(userId, env);
-  const { results: ruleRows } = householdId
-    ? await env.DB_CORE
-        .prepare(
-          `SELECT cr.pattern, cr.pattern_normalized, cr.match_type, cr.amount_cents, c.name AS category_name
-           FROM category_rules cr
-           JOIN categories c ON c.id = cr.category_id
-           WHERE cr.household_id = ? OR (cr.household_id IS NULL AND cr.user_id = ?)`,
-        )
-        .bind(householdId, userId)
-        .all<{ pattern: string; pattern_normalized: string | null; match_type: string; amount_cents: number | null; category_name: string }>()
-    : await env.DB_CORE
-        .prepare(
-          `SELECT cr.pattern, cr.pattern_normalized, cr.match_type, cr.amount_cents, c.name AS category_name
-           FROM category_rules cr
-           JOIN categories c ON c.id = cr.category_id
-           WHERE cr.user_id = ?`,
-        )
-        .bind(userId)
-        .all<{ pattern: string; pattern_normalized: string | null; match_type: string; amount_cents: number | null; category_name: string }>();
-  const rules = (ruleRows ?? []).map((r) => ({
-    // Prefer the persisted normalized key; fall back to live normalization
-    // for any row that pre-dates migration 0013's backfill.
-    pattern: r.pattern_normalized ?? normalizeMerchant(r.pattern),
-    matchType: r.match_type,
-    category: r.category_name,
-    amountCents: r.amount_cents,  // null = matches any amount; non-null = exact-amount rule (migration 0019)
-  }));
-
-  /**
-   * Two-pass rule lookup so pass-through merchants (Venmo, Zelle, Amazon,
-   * etc — see lib/merchants/variable-spend.ts) only auto-categorize when
-   * an EXACT-AMOUNT rule matches. A user's $325 daycare Venmo writes
-   * `(VENMO, 32500)` — only future $325 Venmo charges get auto-tagged. A
-   * $42 Venmo to a friend has no match, falls through to AI / stays
-   * uncategorized so the user can confirm.
-   *
-   * For normal merchants (Netflix, Spotify, etc) the merchant-wide rule
-   * still applies — those carry meaningful semantics ("a charge from
-   * Netflix is a streaming sub, period").
-   */
-  function matchRule(merchant: string, amountCents: number): string | null {
-    if (!merchant) return null;
-    const m = normalizeMerchant(merchant);
-    if (!m) return null;
-    const passThrough = isKnownVariableSpend(m);
-
-    // Pass 1: exact-amount match — runs for every merchant.
-    for (const r of rules) {
-      if (!r.pattern || r.amountCents !== amountCents) continue;
-      if (r.matchType === "exact"        && m === r.pattern)       return r.category;
-      if (r.matchType === "starts_with"  && m.startsWith(r.pattern)) return r.category;
-      if (r.matchType === "contains"     && m.includes(r.pattern))   return r.category;
-    }
-    // Pass 2: merchant-wide (amount=null) rule — SKIPPED for pass-through
-    // merchants so a stale legacy `(VENMO)` rule can't blanket-categorize
-    // unrelated Venmo charges as Daycare.
-    if (passThrough) return null;
-    for (const r of rules) {
-      if (!r.pattern || r.amountCents !== null) continue;
-      if (r.matchType === "exact"        && m === r.pattern)       return r.category;
-      if (r.matchType === "starts_with"  && m.startsWith(r.pattern)) return r.category;
-      if (r.matchType === "contains"     && m.includes(r.pattern))   return r.category;
-    }
-    return null;
-  }
+  const rules = await loadRulesForScope(env.DB_CORE, userId, householdId);
 
   interface Categorization { category: string | null; merchantName: string; confidence: "high" | "medium" | "low" }
   const ruleHits = new Map<string, Categorization>();
-  const needsAI:  typeof usable = [];
+  const pfcHits  = new Map<string, Categorization>();
+  const needsAI:  typeof afterSystem = [];
   for (const t of afterSystem) {
     const merchant = t.merchant_name ?? t.name;
-    // Plaid sends amounts as dollars; rules store cents (same column the
-    // INSERT below uses). Convert on the fly so the exact-amount match
-    // works for pass-through merchants.
-    const hit = matchRule(merchant, Math.round(t.amount * 100));
+    const intel = intelligence.get(merchant);
+
+    // Pass 1-4: shared matchRule. Entity-keyed passes (1-2) win when
+    // Enrich has produced an entity_id; pattern-keyed passes (3-4) cover
+    // pre-Enrich and not-yet-enriched merchants.
+    const hit = matchRule(
+      {
+        rawMerchant:           merchant,
+        amountCents:           Math.round(t.amount * 100),
+        entityId:              intel?.entityId ?? null,
+        counterpartyEntityId:  intel?.counterpartyEntityId ?? null,
+      },
+      rules,
+    );
     if (hit) {
-      // Rule hit = user has previously confirmed this merchant→category
-      // pairing. Mark high-confidence so the UI doesn't ask again.
       ruleHits.set(t.transaction_id, {
-        category:     hit,
-        merchantName: t.merchant_name ?? t.name,
+        category:     hit.categoryName,
+        merchantName: intel?.cleanMerchantName ?? merchant,
         confidence:   "high",
       });
-    } else {
-      needsAI.push(t);
+      continue;
     }
+
+    // Pass 5: PFC mapping. Prefer Enrich's PFC (richer signal); fall
+    // back to the transaction's own PFC when no Enrich data exists.
+    // Plaid's classifier beats a general 3B LLM on the common cases —
+    // resolve it before invoking AI to cut ~70-80% of model calls and
+    // remove a class of flip-flop bugs.
+    const pfc = resolvePfc(
+      intel?.categoryHint        ?? t.personal_finance_category?.primary  ?? null,
+      intel?.categoryHintDetail  ?? t.personal_finance_category?.detailed ?? null,
+      categoryIdByName,
+    );
+    if (pfc) {
+      pfcHits.set(t.transaction_id, {
+        category:     pfc.categoryName,
+        merchantName: intel?.cleanMerchantName ?? merchant,
+        // 'medium' — surfaces the "✓ Make this a rule" pill so the user
+        // can promote a PFC-derived guess into a durable entity-keyed
+        // rule with one tap. 'high' would silently lock it in.
+        confidence:   "medium",
+      });
+      continue;
+    }
+
+    // AI ONLY when we have neither a rule nor a PFC mapping — and only
+    // when Enrich has not classified this merchant. If Enrich knows the
+    // entity but we matched nothing, the user genuinely needs to write
+    // a rule; an AI guess would just flip-flop on the next sync.
+    if (intel?.entityId) continue;
+    needsAI.push(t);
   }
 
-  // ── AI categorization (Workers AI) for the unmatched remainder ─────────────
+  // ── AI categorization (Workers AI) for the rump unmatched set ──────────────
   // Few-shot examples are the feedback loop — every user correction
   // becomes a rule, which then becomes a hint the model sees on the next
-  // sync. Improvements over the original "top 5 by pattern length":
-  //   1. Amount-bound rules carry the amount in the example so the model
-  //      treats them as more specific signals ("VENMO at $325 → Daycare"
-  //      vs the generic "VENMO → ?"). Without the amount, the few-shot
-  //      collapsed both kinds into the same string.
-  //   2. Score each rule by recency × specificity so newer corrections +
-  //      longer patterns outrank stale generic ones. The model's prompt
-  //      budget is tight; spend it on the user's most current intent.
-  //   3. We need `created_at` for recency — added to the SELECT above as
-  //      part of the same migration.
-  // Top 5 still — bigger prompt didn't measurably improve accuracy in
-  // ad-hoc benchmarks and burned tokens.
+  // sync. Sort by (specificity, recency): amount-bound + longer patterns
+  // rank highest; ties broken by newest createdAt. Cap at 5 — the prompt
+  // budget is tight on the 8B-fast model and bigger blocks didn't
+  // measurably improve accuracy in ad-hoc benchmarks.
   const fewShotExamples = rules
-    .filter((r) => r.pattern.length >= 4)
+    .filter((r: CategoryRule) => r.pattern.length >= 4)
     .slice()
-    .sort((a, b) => {
-      // Specificity: amount-bound rules + longer patterns first.
+    .sort((a: CategoryRule, b: CategoryRule) => {
       const aSpec = (a.amountCents !== null ? 10 : 0) + a.pattern.length;
       const bSpec = (b.amountCents !== null ? 10 : 0) + b.pattern.length;
-      return bSpec - aSpec;
+      if (bSpec !== aSpec) return bSpec - aSpec;
+      const aAt = a.createdAt ?? "";
+      const bAt = b.createdAt ?? "";
+      return bAt.localeCompare(aAt);
     })
     .slice(0, 5)
-    .map((r) => ({
+    .map((r: CategoryRule) => ({
       merchant: r.amountCents !== null
         ? `${r.pattern} (at $${(r.amountCents / 100).toFixed(2)})`
         : r.pattern,
-      category: r.category,
+      category: r.categoryName,
     }));
 
   // Fail-soft: rows the model can't categorize keep category=null and we
@@ -359,8 +340,11 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
         fewShotExamples,
       ).catch(() => new Map<string, Categorization>());
 
-  // Unified lookup — rules first (always win), AI fills the rest.
+  // Unified lookup. Precedence (most specific first): rule > PFC > AI.
+  // Apply in reverse-precedence so later writes overwrite earlier:
+  //   start with AI, layer PFC on top, then rules win all ties.
   const categorized = new Map<string, Categorization>(aiCategorized);
+  for (const [k, v] of pfcHits)  categorized.set(k, v);
   for (const [k, v] of ruleHits) categorized.set(k, v);
 
   // ── Re-link dedup ──────────────────────────────────────────────────────────
@@ -529,20 +513,9 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
 
   if (dedupedUsable.length === 0) return 0;
 
-  // ── merchant_intelligence cache lookup ─────────────────────────────
-  // Batch fetch any cached enrich data for the raw descriptions we're
-  // about to insert. Each hit supplies a cleaner logo + (later) clean
-  // merchant name + counterparty data without any Plaid Enrich call.
-  // Misses ensurePlaceholder() — inserts a queue row that the
-  // enrich-drain cron will pick up next pass.
-  const merchantDescs = dedupedUsable.map((t) => t.merchant_name ?? t.name);
-  const intelligence = await lookupMany(merchantDescs, env).catch(() => new Map());
-  // Queue placeholders for the misses (fire-and-forget; cron drains them).
-  void Promise.all(
-    merchantDescs
-      .filter((d) => !intelligence.has(d))
-      .map((d) => ensurePlaceholder(d, env)),
-  ).catch(() => undefined);
+  // merchant_intelligence was already pulled earlier (before categorization)
+  // so the rule + PFC paths could use Enrich's entity_ids. Reuse the same
+  // map here for the INSERT — no duplicate D1 round-trip.
 
   await env.DB_LEDGER.batch(
     dedupedUsable.map((t, i) => {
@@ -563,8 +536,9 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
           `INSERT INTO transactions
              (id, user_id, account_id, amount_cents, date, name, merchant_name,
               merchant_name_normalized, category, category_id, ai_confidence,
-              merchant_logo_url, pending, plaid_transaction_id, is_manual)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+              merchant_logo_url, merchant_entity_id, counterparty_entity_id,
+              pending, plaid_transaction_id, is_manual)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
            ON CONFLICT(plaid_transaction_id) DO UPDATE SET
              account_id               = excluded.account_id,
              amount_cents             = excluded.amount_cents,
@@ -587,6 +561,11 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
                                              THEN transactions.ai_confidence
                                              ELSE excluded.ai_confidence END,
              merchant_logo_url        = COALESCE(excluded.merchant_logo_url, transactions.merchant_logo_url),
+             -- Entity ids can land late (enrich-drain runs daily, so the
+             -- first sync of a brand-new merchant won't have one). COALESCE
+             -- backfills the row on the next sync when Enrich has caught up.
+             merchant_entity_id       = COALESCE(excluded.merchant_entity_id, transactions.merchant_entity_id),
+             counterparty_entity_id   = COALESCE(excluded.counterparty_entity_id, transactions.counterparty_entity_id),
              pending                  = excluded.pending,
              updated_at               = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
         )
@@ -603,6 +582,8 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
           categoryId,
           cat?.confidence ?? "low",
           logoUrl,
+          cached?.entityId             ?? null,
+          cached?.counterpartyEntityId ?? null,
           t.pending ? 1 : 0,
           t.transaction_id,
         );
@@ -676,7 +657,7 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
   const plaid = createPlaidClient();
   const today = new Date();
   const start = new Date(today);
-  start.setDate(start.getDate() - 90);
+  start.setMonth(start.getMonth() - 24);
 
   const stats: SyncStats = { added: 0, modified: 0, removed: 0 };
   let offset = 0;

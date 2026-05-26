@@ -347,21 +347,33 @@ CREATE INDEX IF NOT EXISTS idx_net_worth_user_month ON net_worth_snapshots(user_
 -- the merchant name. `pattern` is kept verbatim for the UI to display
 -- back to the user.
 CREATE TABLE IF NOT EXISTS category_rules (
-  id                 TEXT PRIMARY KEY,
-  user_id            TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-  household_id       TEXT,
-  pattern            TEXT NOT NULL,
-  pattern_normalized TEXT,
-  match_type         TEXT NOT NULL DEFAULT 'contains'
-                       CHECK (match_type IN ('contains','startsWith','exact')),
-  category_id        TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
-  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  id                     TEXT PRIMARY KEY,
+  user_id                TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  household_id           TEXT,
+  pattern                TEXT NOT NULL,
+  pattern_normalized     TEXT,
+  match_type             TEXT NOT NULL DEFAULT 'contains'
+                           CHECK (match_type IN ('contains','startsWith','exact')),
+  category_id            TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+  amount_cents           INTEGER,                              -- migration 0019; null = "any amount"
+  entity_id              TEXT,                                 -- migration 0024; Plaid Enrich entity (preferred key)
+  counterparty_entity_id TEXT,                                 -- migration 0024; pairs with entity_id for pass-throughs
+  created_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_category_rules_user_id ON category_rules(user_id);
 CREATE INDEX IF NOT EXISTS idx_category_rules_household
   ON category_rules(household_id) WHERE household_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_category_rules_scope_pattern
   ON category_rules (COALESCE(household_id, user_id), pattern_normalized);
+-- Entity-keyed lookup (migration 0024). Two indexes — one drives the
+-- read path; one enforces uniqueness on the (scope, entity, counterparty)
+-- tuple so a re-write upserts cleanly.
+CREATE INDEX IF NOT EXISTS idx_category_rules_scope_entity
+  ON category_rules (COALESCE(household_id, user_id), entity_id, COALESCE(counterparty_entity_id, ''))
+  WHERE entity_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_category_rules_scope_entity_unique
+  ON category_rules (COALESCE(household_id, user_id), entity_id, COALESCE(counterparty_entity_id, ''))
+  WHERE entity_id IS NOT NULL;
 
 -- ── transaction_splits ──────────────────────────────────────────────────────
 -- Note: transaction_id references transactions in compound-ledger (cross-DB).

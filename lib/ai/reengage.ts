@@ -57,18 +57,28 @@ async function snapshot(userId: string, env: CompoundEnv): Promise<UserSnapshot>
     const transferIds = await getTransferCategoryIds(userId, env);
     const xSc = transferExclusionClause(transferIds);
 
-    // Top spending category this month.
+    // Top spending category this month. Grouped by category_id (FK to
+    // categories) — the legacy `category` text column on transactions is
+    // a stale AI-derived guess that diverges from the user's real
+    // category once they correct it. Joining gives us the canonical name.
     const topRow = await env.DB_LEDGER
       .prepare(
-        `SELECT category, SUM(amount_cents) AS total_cents
+        `SELECT category_id, SUM(amount_cents) AS total_cents
          FROM transactions
-         WHERE ${txnSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0${xSc.sql}
-         GROUP BY category
+         WHERE ${txnSc.whereClause} AND date >= ? AND date <= ?
+           AND amount_cents > 0 AND category_id IS NOT NULL${xSc.sql}
+         GROUP BY category_id
          ORDER BY total_cents DESC
          LIMIT 1`,
       )
       .bind(...txnSc.binds, monthStart, monthEnd, ...xSc.binds)
-      .first<{ category: string | null; total_cents: number }>();
+      .first<{ category_id: string; total_cents: number }>();
+    const topCategoryName = topRow?.category_id
+      ? (await env.DB_CORE
+          .prepare("SELECT name FROM categories WHERE id = ? LIMIT 1")
+          .bind(topRow.category_id)
+          .first<{ name: string }>())?.name ?? null
+      : null;
 
     // How many household budgets are over for the current month.
     const budgets = await env.DB_CORE
@@ -92,8 +102,8 @@ async function snapshot(userId: string, env: CompoundEnv): Promise<UserSnapshot>
     }
 
     return {
-      topCategory: topRow?.category
-        ? { name: topRow.category, amountCents: topRow.total_cents }
+      topCategory: topCategoryName
+        ? { name: topCategoryName, amountCents: topRow!.total_cents }
         : null,
       // unusualSpend left null for now — needs prior-month comparison
       // already implemented in spending-summary.ts; punt for first cut.

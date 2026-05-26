@@ -78,6 +78,7 @@ export type AuditAction =
   | "plaid.sync_job_completed"
   | "plaid.sync_job_failed"
   | "plaid.reconciliation"
+  | "plaid.history_backfill"
   // Profile / settings
   | "profile.update"
   | "profile.avatar.update"

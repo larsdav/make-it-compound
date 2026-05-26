@@ -61,6 +61,13 @@ export interface EnrichResultItem {
     mcc?:                  string;
     counterpartyName?:     string;
     counterpartyType?:     string;
+    /** Plaid's stable merchant entity id. Cross-Item, cross-description.
+     *  This is the value the categorization rules key on (migration 0024). */
+    entityId?:             string;
+    /** For pass-through merchants (Venmo, Zelle, Cash App, PayPal) this
+     *  is the actual recipient's entity id. Lets a rule say "Venmo +
+     *  Daycare LLC → Childcare" without binding to a specific amount. */
+    counterpartyEntityId?: string;
   };
 }
 
@@ -140,19 +147,26 @@ export async function enrichBatch(
         const r = byId.get(t.id);
         if (!r) { out.push({ id: t.id, ok: false, error: "no_response_item" }); continue; }
         const e = r.enrichments;
+        // First counterparty is the most relevant for categorization
+        // (Plaid orders by confidence). Capture both its name AND its
+        // entity_id — the entity_id is the stable rule key, the name is
+        // for the UI badge.
+        const cp = e?.counterparties?.[0];
         out.push({
           id: t.id,
           ok: true,
           data: {
-            cleanMerchantName:   e?.merchant_name ?? undefined,
-            logoUrl:             e?.logo_url ?? undefined,
-            brandLogoUrl:        e?.brand_logo_url ?? undefined,
-            website:             e?.website ?? undefined,
-            categoryHint:        e?.personal_finance_category?.primary ?? undefined,
-            categoryHintDetail:  e?.personal_finance_category?.detailed ?? undefined,
-            mcc:                 e?.mcc ?? undefined,
-            counterpartyName:    e?.counterparties?.[0]?.name ?? undefined,
-            counterpartyType:    e?.counterparties?.[0]?.type ?? undefined,
+            cleanMerchantName:    e?.merchant_name ?? undefined,
+            logoUrl:              e?.logo_url ?? undefined,
+            brandLogoUrl:         e?.brand_logo_url ?? undefined,
+            website:              e?.website ?? undefined,
+            categoryHint:         e?.personal_finance_category?.primary ?? undefined,
+            categoryHintDetail:   e?.personal_finance_category?.detailed ?? undefined,
+            mcc:                  e?.mcc ?? undefined,
+            counterpartyName:     cp?.name ?? undefined,
+            counterpartyType:     cp?.type ?? undefined,
+            entityId:             e?.entity_id ?? undefined,
+            counterpartyEntityId: cp?.entity_id ?? undefined,
           },
         });
       }
@@ -170,11 +184,12 @@ interface PlaidEnrichResponseTxn {
   id: string;
   enrichments?: {
     merchant_name?: string;
+    entity_id?:     string;
     logo_url?:      string;
     brand_logo_url?: string;
     website?:       string;
     mcc?:           string;
     personal_finance_category?: { primary?: string; detailed?: string };
-    counterparties?: Array<{ name?: string; type?: string }>;
+    counterparties?: Array<{ name?: string; type?: string; entity_id?: string }>;
   };
 }

@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS transactions (
   category                 TEXT, -- Workers AI category (separate from category_id)
   ai_confidence            TEXT CHECK (ai_confidence IN ('high','medium','low')),
   merchant_logo_url        TEXT,                         -- Plaid logo_url or Clearbit-style fallback
+  merchant_entity_id       TEXT,                         -- Plaid Enrich entity (migration 0024) — preferred rule key
+  counterparty_entity_id   TEXT,                         -- Plaid Enrich counterparty (migration 0024) — for pass-throughs
   name                     TEXT NOT NULL,
   pending                  INTEGER NOT NULL DEFAULT 0,
   notes                    TEXT,
@@ -42,6 +44,13 @@ CREATE INDEX IF NOT EXISTS idx_transactions_pending
 
 CREATE INDEX IF NOT EXISTS idx_transactions_plaid_id
   ON transactions(plaid_transaction_id) WHERE plaid_transaction_id IS NOT NULL;
+
+-- Entity-id back-apply lookup (migration 0024). Lets the "user changes
+-- category → propagate to every other transaction from this merchant"
+-- path use an indexed equality match instead of LIKE on UPPER(merchant_name).
+CREATE INDEX IF NOT EXISTS idx_transactions_user_entity
+  ON transactions(user_id, merchant_entity_id)
+  WHERE merchant_entity_id IS NOT NULL;
 
 -- ── FTS5 full-text-search index ──────────────────────────────────────────
 -- D1 supports SQLite's FTS5 virtual-table type. transactions_fts holds the
