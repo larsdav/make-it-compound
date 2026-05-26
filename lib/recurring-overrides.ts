@@ -227,10 +227,17 @@ export async function setRecurringFrequency(
 
   const existingIds = await findOverrideRowIds(userId, merchantKey, env);
   if (existingIds.length > 0) {
-    const ph = existingIds.map(() => "?").join(",");
-    // Flip kind=exclude → force_include so the row doesn't get filtered
-    // out of the subscriptions page after the user just set a frequency.
-    // 'force_include' is idempotent for already-force_include rows.
+    // Consolidate: at one point in history the lib could write a row
+    // with a non-normalized merchant_key ("Native Deodorant") AND a
+    // separate row with the normalized form ("NATIVE DEODORANT") because
+    // findOverrideRowIds didn't yet match across normalization. Result:
+    // two rows for the same logical merchant, and getRecurringOverridesForUser
+    // would arbitrarily pick whichever the SQL returned first — leaving the
+    // user with a "save then refresh" that appears to do nothing.
+    //
+    // Fix: UPDATE the first row authoritatively, DELETE the rest. The DB
+    // converges to one canonical row per (scope, normalized_merchant).
+    const [keepId, ...dropIds] = existingIds;
     await env.DB_CORE
       .prepare(
         `UPDATE recurring_overrides SET
@@ -238,10 +245,19 @@ export async function setRecurringFrequency(
            frequency_days   = ?,
            merchant_key     = ?,
            kind             = 'force_include'
-         WHERE id IN (${ph})`,
+         WHERE id = ?`,
       )
-      .bind(months, days, merchantKey, ...existingIds)
+      .bind(months, days, merchantKey, keepId)
       .run();
+    if (dropIds.length > 0) {
+      const dropPh = dropIds.map(() => "?").join(",");
+      await env.DB_CORE
+        .prepare(`DELETE FROM recurring_overrides WHERE id IN (${dropPh})`)
+        .bind(...dropIds)
+        .run();
+      console.log(`[recurring-overrides] consolidated ${dropIds.length} duplicate row(s) for ${merchantKey}`);
+    }
+    console.log(`[recurring-overrides] UPDATE ok merchant=${merchantKey} months=${months} days=${days} keepId=${keepId}`);
     return;
   }
 
