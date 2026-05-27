@@ -15,6 +15,7 @@
  */
 
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 
 export interface RequestUser {
@@ -27,14 +28,30 @@ export interface RequestUser {
  * caller is unauthenticated.
  */
 export async function getRequestUser(): Promise<RequestUser | null> {
-  const h = await headers();
-  const id    = h.get("x-mic-user-id");
-  const email = h.get("x-mic-user-email");
-  if (id) return { id, email: email ?? "" };
+  // headers() throws "outside a request scope" in jest + any non-request
+  // context. Treat that the same as missing headers and fall through to
+  // the Supabase path.
+  try {
+    const h = await headers();
+    const id    = h.get("x-mic-user-id");
+    const email = h.get("x-mic-user-email");
+    if (id) return { id, email: email ?? "" };
+  } catch { /* fall through */ }
 
   // Fallback — middleware didn't fire or didn't stamp headers.
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return null;
   return { id: user.id, email: user.email ?? "" };
+}
+
+/**
+ * Like `getRequestUser` but redirects to /auth/sign-in when there is no
+ * authenticated user. Use from Server Actions and protected pages where
+ * an unauthenticated caller is always an error.
+ */
+export async function requireRequestUser(): Promise<RequestUser> {
+  const user = await getRequestUser();
+  if (!user) redirect("/auth/sign-in");
+  return user;
 }

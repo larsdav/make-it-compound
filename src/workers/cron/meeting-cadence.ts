@@ -1,26 +1,26 @@
 /**
- * Daily meeting-cadence cron — runs inside runDailyCron.
+ * Hourly meeting-cadence cron — wired as "0 * * * *" on the consumer
+ * worker (see wrangler.consumer.jsonc + src/workers/queue-consumer.ts).
  *
- * For every (coach, client) with a `next_session_at` within the next
- * 24 hours, fires the existing session-brief endpoint via the main
- * worker, then emails the rendered brief to the coach. Dedup via
- * `last_brief_sent_at` — once a brief has gone out for a given
- * `next_session_at`, the row is updated so the next cron tick won't
- * re-send.
+ * For every (coach, client) with a `next_session_at` in the next 24
+ * hours (but not already past), builds the pre-session brief, emails
+ * the rendered content to the coach, and stamps `last_brief_sent_at`
+ * so future ticks don't re-send. Hourly cadence keeps the email
+ * landing within ~1 hour of the 24h-before mark.
  *
  * Bounded at 200 sessions/run to keep the worker CPU budget intact.
- * If a coach's brief endpoint fails (rate-limited, AI down, etc.), we
- * skip and try again next day — never block the rest of the cron.
+ * Transient failures (rate-limit, AI down, Resend 5xx) leave
+ * last_brief_sent_at untouched so the next tick retries.
  */
 
 import type { D1Database } from "@cloudflare/workers-types";
+import type { CompoundEnv } from "@/lib/db/env";
+import { buildSessionBrief, renderBriefHtml, type Brief } from "@/lib/coach/session-brief";
 
 interface CadenceCronEnv {
   DB_SESSIONS: D1Database;
   DB_CORE:     D1Database;
   RESEND_API_KEY?: string;
-  MAIN_APP?: { fetch: (req: Request) => Promise<Response> };
-  // Fallback if MAIN_APP service binding is absent (dev).
   NEXT_PUBLIC_SITE_URL?: string;
 }
 
@@ -38,6 +38,7 @@ interface CadenceRow {
 export async function runMeetingCadenceCron(env: CadenceCronEnv): Promise<void> {
   try {
     const now = new Date();
+    const nowISO = now.toISOString();
     const horizon = new Date(now.getTime() + LOOKAHEAD_HOURS * 3_600_000).toISOString();
 
     const { results } = await env.DB_SESSIONS
@@ -46,18 +47,17 @@ export async function runMeetingCadenceCron(env: CadenceCronEnv): Promise<void> 
          FROM coach_meeting_cadences
          WHERE cadence != 'off'
            AND next_session_at IS NOT NULL
+           AND next_session_at >  ?
            AND next_session_at <= ?
            AND (last_brief_sent_at IS NULL OR last_brief_sent_at < next_session_at)
          ORDER BY next_session_at ASC
          LIMIT ?`,
       )
-      .bind(horizon, MAX_BRIEFS_PER_RUN)
+      .bind(nowISO, horizon, MAX_BRIEFS_PER_RUN)
       .all<CadenceRow>();
 
     if (!results || results.length === 0) return;
 
-    // Lazy import — admin client is only needed when there's at least one
-    // brief to send, and keeps the cron worker startup cheap.
     const { createAdminClient } = await import("@/lib/auth/admin");
     let admin: ReturnType<typeof createAdminClient> | null = null;
     try { admin = createAdminClient(); } catch { /* missing env → skip sends */ }
@@ -65,8 +65,6 @@ export async function runMeetingCadenceCron(env: CadenceCronEnv): Promise<void> 
     for (const row of results) {
       try {
         const sent = await sendBriefEmail(env, admin, row);
-        // Only stamp last_brief_sent_at on a successful (or-intentionally-skipped)
-        // send. A Resend 4xx returns false so we retry next day.
         if (sent) {
           await env.DB_SESSIONS
             .prepare(
@@ -79,7 +77,6 @@ export async function runMeetingCadenceCron(env: CadenceCronEnv): Promise<void> 
         }
       } catch (err) {
         console.error("[meeting-cadence] failed for", row.id, err instanceof Error ? err.message : err);
-        // Continue with next row.
       }
     }
   } catch (err) {
@@ -89,27 +86,24 @@ export async function runMeetingCadenceCron(env: CadenceCronEnv): Promise<void> 
 
 /**
  * Returns true when the row should be marked sent (either the email went
- * out, OR we deliberately skipped because email is disabled in this env
- * — no point retrying tomorrow when the config hasn't changed). Returns
- * false on transient failures so the cron re-tries on the next tick.
+ * out, OR we deliberately skipped because email is disabled in this env).
+ * Returns false on transient failures so the cron re-tries next tick.
  */
 async function sendBriefEmail(
   env: CadenceCronEnv,
   admin: ReturnType<typeof import("@/lib/auth/admin").createAdminClient> | null,
   row: CadenceRow,
 ): Promise<boolean> {
-  if (!env.RESEND_API_KEY) return true;  // Email disabled in this env — don't retry forever.
-  if (!admin)              return true;  // Admin client unavailable — same.
+  if (!env.RESEND_API_KEY) return true;
+  if (!admin)              return true;
 
-  // Resolve coach email via Supabase auth.
   const userRes = await admin.auth.admin.getUserById(row.coach_id).catch(() => null);
   const coachEmail = userRes?.data?.user?.email;
   if (!coachEmail) {
     console.warn("[meeting-cadence] no email for coach", row.coach_id);
-    return false;  // Coach may have deleted account; try again tomorrow in case it's a transient lookup failure.
+    return false;
   }
 
-  // Pull coach + client display names for the email template.
   const [coachRow, clientRow] = await Promise.all([
     env.DB_CORE
       .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
@@ -121,11 +115,24 @@ async function sendBriefEmail(
       .first<{ full_name: string | null }>(),
   ]);
 
+  let brief: Brief | null = null;
+  try {
+    brief = await buildSessionBrief(row.client_id, env as unknown as CompoundEnv);
+  } catch (err) {
+    console.error("[meeting-cadence] buildSessionBrief failed for", row.client_id, err instanceof Error ? err.message : err);
+    // Fall through — still send an email with the link so the coach has
+    // something the morning of the session.
+  }
+
   const sessionAt = new Date(row.next_session_at).toLocaleString("en-US", { dateStyle: "long", timeStyle: "short" });
   const coachName  = coachRow?.full_name ?? "Coach";
   const clientName = clientRow?.full_name ?? "your client";
   const subject = `Pre-session brief for ${clientName}`;
   const briefUrl = `${env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com"}/coach/clients/${encodeURIComponent(row.client_id)}`;
+
+  const briefBlock = brief
+    ? renderBriefHtml(brief)
+    : `<p style="color:#a00;">(Brief content unavailable — open the dashboard for the full view.)</p>`;
 
   const res = await fetch("https://api.resend.com/emails", {
     method:  "POST",
@@ -138,8 +145,11 @@ async function sendBriefEmail(
       to:   [coachEmail],
       subject,
       html: `<p>Hi ${escapeHtml(coachName)},</p>
-             <p>Your next session with <strong>${escapeHtml(clientName)}</strong> is scheduled for <strong>${escapeHtml(sessionAt)}</strong>.</p>
-             <p><a href="${briefUrl}">Open the pre-session brief →</a></p>
+             <p>Your next session with <strong>${escapeHtml(clientName)}</strong> is scheduled for <strong>${escapeHtml(sessionAt)}</strong>. Here's the pre-session brief:</p>
+             <hr style="border:none;border-top:1px solid #eee;margin:16px 0;">
+             ${briefBlock}
+             <hr style="border:none;border-top:1px solid #eee;margin:16px 0;">
+             <p><a href="${briefUrl}">Open the live dashboard →</a></p>
              <p style="color:#888;font-size:12px;">— Compound</p>`,
     }),
   }).catch((err) => {

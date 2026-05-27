@@ -3,6 +3,24 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { invitesRedeemQuerySchema } from "@/schemas/api";
 
+interface InviteRow {
+  id: string;
+  email: string;
+  expires_at: string;
+  redeemed_at: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  household_size: number | null;
+  invited_by: string | null;
+}
+
+function isInviteRedeemable(invite: InviteRow | null, userEmail: string | undefined): invite is InviteRow {
+  if (!invite) return false;
+  if (invite.redeemed_at) return false;
+  if (new Date(invite.expires_at) <= new Date()) return false;
+  return invite.email.toLowerCase() === userEmail?.toLowerCase();
+}
+
 /**
  * Marks an invite as redeemed for the currently-signed-in user.
  * Reached via the magic-link callback's `next` param after a user clicks
@@ -33,23 +51,9 @@ export async function GET(request: NextRequest) {
        FROM invites WHERE token = ? LIMIT 1`,
     )
     .bind(token)
-    .first<{
-      id: string;
-      email: string;
-      expires_at: string;
-      redeemed_at: string | null;
-      first_name: string | null;
-      last_name: string | null;
-      household_size: number | null;
-      invited_by: string | null;
-    }>();
+    .first<InviteRow>();
 
-  if (
-    invite &&
-    !invite.redeemed_at &&
-    new Date(invite.expires_at) > new Date() &&
-    invite.email.toLowerCase() === user.email?.toLowerCase()
-  ) {
+  if (isInviteRedeemable(invite, user.email)) {
     const fullName = [invite.first_name, invite.last_name].filter(Boolean).join(" ") || null;
     const now = new Date().toISOString();
 

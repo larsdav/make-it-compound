@@ -76,7 +76,7 @@ export async function getTransferCategoryIds(
   env:    CompoundEnv,
 ): Promise<string[]> {
   const { results } = await env.DB_CORE
-    .prepare("SELECT id FROM categories WHERE user_id = ? AND kind = 'transfer'")
+    .prepare("SELECT id FROM categories WHERE user_id = ? AND kind = 'transfer' LIMIT 50")
     .bind(userId)
     .all<{ id: string }>();
   return (results ?? []).map((r) => r.id);
@@ -119,7 +119,7 @@ export async function getRewardCategoryIds(
   env:    CompoundEnv,
 ): Promise<string[]> {
   const { results } = await env.DB_CORE
-    .prepare("SELECT id FROM categories WHERE user_id = ? AND kind = 'reward'")
+    .prepare("SELECT id FROM categories WHERE user_id = ? AND kind = 'reward' LIMIT 50")
     .bind(userId)
     .all<{ id: string }>();
   return (results ?? []).map((r) => r.id);

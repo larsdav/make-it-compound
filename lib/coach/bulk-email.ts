@@ -14,6 +14,7 @@
 import type { Ai } from "@cloudflare/workers-types";
 import { trackedSend, htmlToText } from "@/lib/email";
 import { createAdminClient } from "@/lib/auth/admin";
+import { escapeHtml } from "@/lib/html";
 import type { CohortMember } from "@/lib/coach/cohorts";
 
 export const BULK_SEND_MAX_RECIPIENTS = 30;
@@ -120,12 +121,6 @@ function renderHtml(input: {
     </div>
   </div>
 </body></html>`;
-}
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;").replace(/'/g, "&#039;");
 }
 
 export async function sendBulkCohortEmail(input: BulkSendInput): Promise<BulkSendResult> {

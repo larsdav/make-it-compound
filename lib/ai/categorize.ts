@@ -109,29 +109,27 @@ interface ModelResponse {
   response?: string | unknown[] | Record<string, unknown>;
 }
 
-function tryExtractJsonArray(raw: unknown): unknown[] | null {
-  // 0) Already a parsed array from Workers AI — return as-is.
-  if (Array.isArray(raw)) return raw;
-  // 0a) Parsed object with a `results`/`output`/`response` field.
-  if (raw && typeof raw === "object") {
-    for (const key of ["results", "output", "response", "data"] as const) {
-      const v = (raw as Record<string, unknown>)[key];
-      if (Array.isArray(v)) return v;
-    }
-    return null;
+/** Workers AI sometimes pre-parses model JSON. If `raw` is an object,
+ *  look for an array under one of the keys the model commonly uses. */
+function extractArrayFromObject(raw: object): unknown[] | null {
+  for (const key of ["results", "output", "response", "data"] as const) {
+    const v = (raw as Record<string, unknown>)[key];
+    if (Array.isArray(v)) return v;
   }
-  if (typeof raw !== "string") return null;
-  // 1) Naive — the whole response is a JSON array.
+  return null;
+}
+
+/** Try to parse a JSON array out of a raw string response. Tries three
+ *  shapes in order: bare array, embedded `[...]`, line-delimited objects. */
+function extractArrayFromString(raw: string): unknown[] | null {
   const trimmed = raw.trim();
   if (trimmed.startsWith("[")) {
     try { return JSON.parse(trimmed) as unknown[]; } catch { /* fall through */ }
   }
-  // 2) Find the first `[ ... ]` (greedy to last `]`).
   const m = raw.match(/\[[\s\S]*\]/);
   if (m) {
     try { return JSON.parse(m[0]) as unknown[]; } catch { /* fall through */ }
   }
-  // 3) Per-line JSON objects (model output one-per-line, no array wrap).
   const objects: unknown[] = [];
   for (const line of raw.split(/\r?\n/)) {
     const o = line.trim();
@@ -140,6 +138,13 @@ function tryExtractJsonArray(raw: unknown): unknown[] | null {
     }
   }
   return objects.length > 0 ? objects : null;
+}
+
+function tryExtractJsonArray(raw: unknown): unknown[] | null {
+  if (Array.isArray(raw))                       return raw;
+  if (raw && typeof raw === "object")           return extractArrayFromObject(raw);
+  if (typeof raw === "string")                  return extractArrayFromString(raw);
+  return null;
 }
 
 function normalizeCategory(raw: string, validSet: Set<string>): string | null {

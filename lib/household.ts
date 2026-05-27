@@ -346,7 +346,7 @@ export async function getHouseholdReadScope(
   }
 
   const members = await env.DB_CORE
-    .prepare("SELECT id FROM profiles WHERE household_id = ?")
+    .prepare("SELECT id FROM profiles WHERE household_id = ? LIMIT 20")
     .bind(profile.household_id)
     .all<{ id: string }>();
   const ids = (members.results ?? []).map((r) => r.id);
@@ -434,7 +434,7 @@ export async function getHouseholdUserIds(
   // Owners + members both have profiles.household_id set, so one
   // filter is sufficient.
   const members = await env.DB_CORE
-    .prepare("SELECT id FROM profiles WHERE household_id = ?")
+    .prepare("SELECT id FROM profiles WHERE household_id = ? LIMIT 20")
     .bind(profile.household_id)
     .all<{ id: string }>();
 

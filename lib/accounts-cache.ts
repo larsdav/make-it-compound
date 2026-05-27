@@ -32,7 +32,7 @@ export async function getAccountsLiteForUser(
   }
 
   const { results } = await env.DB_CORE
-    .prepare("SELECT id, name, mask FROM accounts WHERE user_id = ? ORDER BY name")
+    .prepare("SELECT id, name, mask FROM accounts WHERE user_id = ? ORDER BY name LIMIT 200")
     .bind(userId)
     .all<{ id: string; name: string; mask: string | null }>();
 

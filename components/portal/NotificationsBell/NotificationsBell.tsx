@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useEffect, useMemo, useOptimistic, useRef, useState } from "react";
+import { startTransition, useEffect, useMemo, useOptimistic, useReducer, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { Notification } from "@/lib/types/db";
@@ -16,6 +16,41 @@ interface Props {
   initialNotifications: Notification[];
   initialUnread:        number;
 }
+
+// Realtime deltas tracked since the component mounted. Three orthogonal
+// pieces — newly arrived, marked-read, dismissed — collapsed into one
+// reducer so the dispatch sites read uniformly and the dedup guards
+// (return same state if the id is already present) live in one place.
+interface WsState {
+  added:     Notification[];
+  readIds:   ReadonlySet<string>;
+  dismissed: ReadonlySet<string>;
+}
+type WsAction =
+  | { type: "added";         n: Notification }
+  | { type: "read";          id: string }
+  | { type: "dismissed";     id: string }
+  | { type: "dismissedMany"; ids: string[] };
+
+function wsReducer(state: WsState, action: WsAction): WsState {
+  switch (action.type) {
+    case "added":
+      if (state.added.some((x) => x.id === action.n.id)) return state;
+      return { ...state, added: [action.n, ...state.added] };
+    case "read":
+      if (state.readIds.has(action.id)) return state;
+      return { ...state, readIds: new Set(state.readIds).add(action.id) };
+    case "dismissed":
+      if (state.dismissed.has(action.id)) return state;
+      return { ...state, dismissed: new Set(state.dismissed).add(action.id) };
+    case "dismissedMany": {
+      const next = new Set(state.dismissed);
+      for (const id of action.ids) next.add(id);
+      return { ...state, dismissed: next };
+    }
+  }
+}
+const INITIAL_WS: WsState = { added: [], readIds: new Set(), dismissed: new Set() };
 
 /**
  * Header bell — shows the unread count, opens a dropdown panel of recent
@@ -36,42 +71,28 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
   // Live deltas pushed over the WebSocket since this component mounted.
   // The final list is derived from props + deltas via useMemo — no
   // prop-to-state sync, so router.refresh() flows through cleanly.
-  const [wsAdded,     setWsAdded]     = useState<Notification[]>([]);
-  const [wsReadIds,   setWsReadIds]   = useState<ReadonlySet<string>>(() => new Set());
-  const [wsDismissed, setWsDismissed] = useState<ReadonlySet<string>>(() => new Set());
+  const [ws, dispatchWs] = useReducer(wsReducer, INITIAL_WS);
 
   useNotificationStream({
-    onNotification: (n) => {
-      setWsAdded((curr) => (curr.some((x) => x.id === n.id) ? curr : [n, ...curr]));
-    },
-    onMarkRead: (id) => {
-      setWsReadIds((curr) => {
-        if (curr.has(id)) return curr;
-        const next = new Set(curr); next.add(id); return next;
-      });
-    },
-    onDismiss: (id) => {
-      setWsDismissed((curr) => {
-        if (curr.has(id)) return curr;
-        const next = new Set(curr); next.add(id); return next;
-      });
-    },
+    onNotification: (n)  => dispatchWs({ type: "added",     n }),
+    onMarkRead:     (id) => dispatchWs({ type: "read",      id }),
+    onDismiss:      (id) => dispatchWs({ type: "dismissed", id }),
   });
 
   const live = useMemo<Notification[]>(() => {
     const seen = new Set<string>();
     const out: Notification[] = [];
-    for (const n of wsAdded) {
-      if (wsDismissed.has(n.id)) continue;
+    for (const n of ws.added) {
+      if (ws.dismissed.has(n.id)) continue;
       seen.add(n.id);
-      out.push(wsReadIds.has(n.id) && !n.read_at ? { ...n, read_at: new Date().toISOString() } : n);
+      out.push(ws.readIds.has(n.id) && !n.read_at ? { ...n, read_at: new Date().toISOString() } : n);
     }
     for (const n of initialNotifications) {
-      if (seen.has(n.id) || wsDismissed.has(n.id)) continue;
-      out.push(wsReadIds.has(n.id) && !n.read_at ? { ...n, read_at: new Date().toISOString() } : n);
+      if (seen.has(n.id) || ws.dismissed.has(n.id)) continue;
+      out.push(ws.readIds.has(n.id) && !n.read_at ? { ...n, read_at: new Date().toISOString() } : n);
     }
     return out.slice(0, 50);
-  }, [initialNotifications, wsAdded, wsReadIds, wsDismissed]);
+  }, [initialNotifications, ws]);
 
   const [items, removeOptimistically] = useOptimistic(
     live,
@@ -99,12 +120,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
   async function handleClearAll() {
     // Optimistically wipe the list — drop every current id into the dismissed
     // set so the merged `live` array empties immediately.
-    const ids = items.map((n) => n.id);
-    setWsDismissed((curr) => {
-      const next = new Set(curr);
-      for (const id of ids) next.add(id);
-      return next;
-    });
+    dispatchWs({ type: "dismissedMany", ids: items.map((n) => n.id) });
     await dismissAllNotifications();
     router.refresh();
   }

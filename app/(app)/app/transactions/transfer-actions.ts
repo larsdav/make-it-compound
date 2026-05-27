@@ -7,8 +7,7 @@
  */
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
-import { createClient } from "@/lib/auth/server";
+import { z } from "zod";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { ensureSystemCategories } from "@/lib/categories/system";
@@ -19,19 +18,15 @@ import {
   markAsTransferManual,
 } from "@/lib/transfers/pairing";
 import { toUserMessage } from "@/lib/errors";
+import { requireRequestUser } from "@/lib/auth/request-user";
 
-async function getUser() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
-  return user;
-}
+const uuidSchema = z.string().uuid();
 
 export async function confirmTransferPair(pairId: string) {
-  if (typeof pairId !== "string" || !/^[0-9a-f-]{36}$/i.test(pairId)) {
+  if (!uuidSchema.safeParse(pairId).success) {
     return { error: "Invalid pair id" };
   }
-  const user = await getUser();
+  const user = await requireRequestUser();
   const env = await getEnvAsync();
   let pair: { outflow_txn_id: string | null; inflow_txn_id: string | null } | null = null;
   try {
@@ -56,10 +51,10 @@ export async function confirmTransferPair(pairId: string) {
 }
 
 export async function rejectTransferPair(pairId: string) {
-  if (typeof pairId !== "string" || !/^[0-9a-f-]{36}$/i.test(pairId)) {
+  if (!uuidSchema.safeParse(pairId).success) {
     return { error: "Invalid pair id" };
   }
-  const user = await getUser();
+  const user = await requireRequestUser();
   const env = await getEnvAsync();
   let pair: { outflow_txn_id: string | null; inflow_txn_id: string | null } | null = null;
   try {
@@ -81,10 +76,10 @@ export async function rejectTransferPair(pairId: string) {
 }
 
 export async function unlinkTransferPair(pairId: string) {
-  if (typeof pairId !== "string" || !/^[0-9a-f-]{36}$/i.test(pairId)) {
+  if (!uuidSchema.safeParse(pairId).success) {
     return { error: "Invalid pair id" };
   }
-  const user = await getUser();
+  const user = await requireRequestUser();
   const env = await getEnvAsync();
   let pair: { outflow_txn_id: string | null; inflow_txn_id: string | null } | null = null;
   try {
@@ -107,10 +102,10 @@ export async function unlinkTransferPair(pairId: string) {
 }
 
 export async function markTransactionAsTransfer(txnId: string) {
-  if (typeof txnId !== "string" || !/^[0-9a-f-]{36}$/i.test(txnId)) {
+  if (!uuidSchema.safeParse(txnId).success) {
     return { error: "Invalid transaction id" };
   }
-  const user = await getUser();
+  const user = await requireRequestUser();
   const env = await getEnvAsync();
   try {
     const { accountTransferId } = await ensureSystemCategories(user.id, env);

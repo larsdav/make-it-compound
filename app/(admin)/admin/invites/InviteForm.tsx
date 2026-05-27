@@ -1,8 +1,8 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { validateEmail, validateHouseholdSize } from "@/lib/validation";
+import { validateEmail, validateHouseholdSize } from "@/lib/form-validation";
 
 type Status = "idle" | "loading" | "success" | "error";
 

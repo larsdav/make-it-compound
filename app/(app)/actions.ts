@@ -1,8 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
-import { createClient } from "@/lib/auth/server";
 import { createAdminClient } from "@/lib/auth/admin";
 import { z } from "zod";
 import { getEnvAsync } from "@/lib/cf-context";
@@ -20,13 +18,8 @@ import { resolveManualCategoryId } from "@/lib/transfers/auto-tag";
 import { normalizeMerchant, isUsableRuleKey } from "@/lib/merchants/normalize";
 import { isKnownVariableSpend } from "@/lib/merchants/variable-spend";
 import { loadRulesForScope, matchRule } from "@/lib/categories/match-rule";
-
-async function getUser() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
-  return { supabase, user };
-}
+import { requireRequestUser } from "@/lib/auth/request-user";
+import { uuid as uuidSchema } from "@/schemas/primitives";
 
 // Resolve the bindings once per call. Done as a separate helper so we don't
 // pay the cost on calls that exit early on validation errors.
@@ -49,7 +42,7 @@ export async function updateProfile(input: {
   monthly_income: string;
 }) {
   if (!profileSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core } = await getDbs();
 
   try {
@@ -84,7 +77,7 @@ export async function updateProfile(input: {
  * wants to clear it before finishing every step.
  */
 export async function dismissGettingStarted(): Promise<void> {
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core } = await getDbs();
   await core
     .prepare("UPDATE profiles SET getting_started_dismissed = 1 WHERE id = ?")
@@ -102,7 +95,7 @@ const hintKeySchema = z.string().regex(/^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/, "Inva
 
 export async function dismissHint(hintKey: string): Promise<void> {
   if (!hintKeySchema.safeParse(hintKey).success) return;
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core } = await getDbs();
   await core
     .prepare("INSERT OR IGNORE INTO user_hint_dismissals (user_id, hint_key) VALUES (?, ?)")
@@ -135,7 +128,7 @@ export async function upsertBudgets(
   items: { category_id: string; month: string; amount_cents: number }[]
 ) {
   if (!z.array(budgetItemSchema).safeParse(items).success) return { error: "Invalid budget data" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
 
@@ -207,7 +200,7 @@ export async function upsertBudgets(
 
 export async function copyLastMonthBudget(currentMonthStart: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(currentMonthStart)) return { error: "Invalid month" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
   const scope = sharedResourceWhere(householdId, user.id);
@@ -264,7 +257,7 @@ export async function coverFromCategory(input: {
   if (input.from_category_id === input.to_category_id) {
     return { error: "Source and destination must differ." };
   }
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
   const scope = sharedResourceWhere(householdId, user.id);
@@ -356,8 +349,8 @@ export async function coverFromCategory(input: {
 }
 
 export async function deleteBudget(id: string) {
-  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
-  const { user } = await getUser();
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
+  const user = await requireRequestUser();
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
   const scope = sharedResourceWhere(householdId, user.id);
@@ -390,7 +383,7 @@ const roundupSchema = z.object({
 
 export async function applyRoundupToGoal(input: { goal_id: string; amount_cents: number }) {
   if (!roundupSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
   const scope = sharedResourceWhere(householdId, user.id);
@@ -468,7 +461,7 @@ const goalSchema = z.object({
 
 export async function createGoal(input: GoalInput) {
   if (!goalSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
 
@@ -513,9 +506,9 @@ export async function createGoal(input: GoalInput) {
 }
 
 export async function updateGoal(id: string, input: GoalInput) {
-  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
   if (!goalSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
   const scope = sharedResourceWhere(householdId, user.id);
@@ -568,8 +561,8 @@ export async function updateGoal(id: string, input: GoalInput) {
 }
 
 export async function deleteGoal(id: string) {
-  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
-  const { user } = await getUser();
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
+  const user = await requireRequestUser();
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
   const scope = sharedResourceWhere(householdId, user.id);
@@ -622,7 +615,7 @@ const debtSchema = z.object({
 
 export async function createDebt(input: DebtInput) {
   if (!debtSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
 
@@ -670,9 +663,9 @@ export async function createDebt(input: DebtInput) {
 }
 
 export async function updateDebt(id: string, input: DebtInput) {
-  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
   if (!debtSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
   const scope = sharedResourceWhere(householdId, user.id);
@@ -729,8 +722,8 @@ export async function updateDebt(id: string, input: DebtInput) {
 }
 
 export async function deleteDebt(id: string) {
-  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
-  const { user } = await getUser();
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
+  const user = await requireRequestUser();
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
   const scope = sharedResourceWhere(householdId, user.id);
@@ -759,9 +752,9 @@ export async function deleteDebt(id: string) {
 // ── Transactions ─────────────────────────────────────────────────────────────
 
 export async function updateTransactionCategory(id: string, category_id: string | null) {
-  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
-  if (category_id !== null && !z.string().uuid().safeParse(category_id).success) return { error: "Invalid category" };
-  const { user } = await getUser();
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
+  if (category_id !== null && !uuidSchema.safeParse(category_id).success) return { error: "Invalid category" };
+  const user = await requireRequestUser();
   const { ledger, core, env } = await getDbs();
 
   let rawMerchant = "";
@@ -995,9 +988,9 @@ export async function updateTransactionCategory(id: string, category_id: string 
 }
 
 export async function updateTransactionNote(id: string, notes: string) {
-  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
   if (!z.string().max(500).safeParse(notes).success) return { error: "Note too long" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { ledger } = await getDbs();
 
   try {
@@ -1027,7 +1020,7 @@ const netWorthSnapshotSchema = z.object({
 export async function upsertNetWorthSnapshot(net_worth_cents: number, assets_cents: number, debts_cents: number) {
   const parsed = netWorthSnapshotSchema.safeParse({ net_worth_cents, assets_cents, debts_cents });
   if (!parsed.success) return { error: "Invalid snapshot values" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core } = await getDbs();
 
   const now = new Date();
@@ -1077,7 +1070,7 @@ const accountSchema = z.object({
 
 export async function createAccount(input: AccountInput) {
   if (!accountSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core } = await getDbs();
 
   try {
@@ -1122,12 +1115,12 @@ export async function createAccount(input: AccountInput) {
  * name ("Credit Card" / "Credit Card") and the user wants to disambiguate.
  */
 export async function renameAccount(id: string, name: string) {
-  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
   const trimmed = name.trim();
   if (!trimmed) return { error: "Name is required" };
   if (trimmed.length > 100) return { error: "Name must be 100 characters or fewer" };
 
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core } = await getDbs();
 
   let updated;
@@ -1162,9 +1155,9 @@ export async function renameAccount(id: string, name: string) {
 }
 
 export async function updateAccount(id: string, input: AccountInput) {
-  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
   if (!accountSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core } = await getDbs();
 
   let updated;
@@ -1215,8 +1208,8 @@ export async function updateAccount(id: string, input: AccountInput) {
 }
 
 export async function deleteAccount(id: string) {
-  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
-  const { user } = await getUser();
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
+  const user = await requireRequestUser();
   const { core } = await getDbs();
 
   const account = await core
@@ -1281,7 +1274,7 @@ export async function upsertHolding(input: HoldingInput) {
   const shares = parseFloat(input.shares || "0");
   if (!(shares > 0)) return { error: "Shares must be greater than zero" };
 
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core, ledger, env } = await getDbs();
 
   // Confirm account belongs to user.
@@ -1347,8 +1340,8 @@ export async function upsertHolding(input: HoldingInput) {
 }
 
 export async function deleteHolding(id: string) {
-  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
-  const { user } = await getUser();
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
+  const user = await requireRequestUser();
   const { ledger, env } = await getDbs();
   // Capture account_id BEFORE delete so we can recompute its balance after.
   const row = await ledger
@@ -1515,7 +1508,7 @@ const categorySchema = z.object({
 
 export async function createCategory(input: CategoryInput) {
   if (!categorySchema.safeParse(input).success) return { error: "Invalid input" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core } = await getDbs();
 
   const max = await core
@@ -1552,9 +1545,9 @@ export async function createCategory(input: CategoryInput) {
 }
 
 export async function updateCategory(id: string, input: CategoryInput) {
-  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
   if (!categorySchema.safeParse(input).success) return { error: "Invalid input" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core } = await getDbs();
 
   try {
@@ -1576,8 +1569,8 @@ export async function updateCategory(id: string, input: CategoryInput) {
 }
 
 export async function archiveCategory(id: string, archive: boolean) {
-  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
-  const { user } = await getUser();
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
+  const user = await requireRequestUser();
   const { core } = await getDbs();
 
   try {
@@ -1619,10 +1612,10 @@ const transactionInputSchema = z.object({
 
 export async function createTransaction(input: TransactionInput) {
   if (!transactionInputSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { ledger, env } = await getDbs();
 
-  if (!input.account_id || !z.string().uuid().safeParse(input.account_id).success) {
+  if (!input.account_id || !uuidSchema.safeParse(input.account_id).success) {
     return { error: "Pick an account before saving the transaction." };
   }
 
@@ -1679,8 +1672,8 @@ export async function createTransaction(input: TransactionInput) {
 }
 
 export async function deleteTransaction(id: string) {
-  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
-  const { user } = await getUser();
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
+  const user = await requireRequestUser();
   const { ledger } = await getDbs();
 
   let res;
@@ -1718,8 +1711,8 @@ export async function deleteTransaction(id: string) {
  * needs to pick anything).
  */
 export async function confirmAiCategoryAsRule(id: string): Promise<{ ok: true } | { error: string }> {
-  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
-  const { user } = await getUser();
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
+  const user = await requireRequestUser();
   const { ledger } = await getDbs();
   const txn = await ledger
     .prepare("SELECT category_id, merchant_name, name FROM transactions WHERE id = ? AND user_id = ? LIMIT 1")
@@ -1735,8 +1728,8 @@ export async function confirmAiCategoryAsRule(id: string): Promise<{ ok: true } 
 
 export async function bulkUpdateTransactionCategory(ids: string[], category_id: string | null) {
   if (!z.array(z.string().uuid()).min(1).safeParse(ids).success) return { error: "Invalid ids" };
-  if (category_id !== null && !z.string().uuid().safeParse(category_id).success) return { error: "Invalid category" };
-  const { user } = await getUser();
+  if (category_id !== null && !uuidSchema.safeParse(category_id).success) return { error: "Invalid category" };
+  const user = await requireRequestUser();
   const { ledger, core, env } = await getDbs();
 
   // Scope matches the read scope used by /app/transactions (household-
@@ -1848,7 +1841,7 @@ export async function bulkUpdateTransactionCategory(ids: string[], category_id: 
 
 export async function bulkDeleteTransactions(ids: string[]) {
   if (!z.array(z.string().uuid()).min(1).safeParse(ids).success) return { error: "Invalid ids" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { ledger } = await getDbs();
 
   const placeholders = ids.map(() => "?").join(",");
@@ -1873,10 +1866,10 @@ export async function bulkDeleteTransactions(ids: string[]) {
 // ── Coaching Notes (admin only) ───────────────────────────────────────────────
 
 export async function updateCoachingNotes(clientId: string, notes: string) {
-  if (!z.string().uuid().safeParse(clientId).success) return { error: "Invalid id" };
+  if (!uuidSchema.safeParse(clientId).success) return { error: "Invalid id" };
   if (!z.string().max(10000).safeParse(notes).success) return { error: "Notes too long" };
 
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core } = await getDbs();
 
   const profile = await core
@@ -1902,9 +1895,9 @@ export async function updateCoachingNotes(clientId: string, notes: string) {
 // ── Summary Email ─────────────────────────────────────────────────────────────
 
 export async function sendSummaryEmail(clientId: string) {
-  if (!z.string().uuid().safeParse(clientId).success) return { error: "Invalid id" };
+  if (!uuidSchema.safeParse(clientId).success) return { error: "Invalid id" };
 
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core, ledger } = await getDbs();
 
   const adminProfile = await core
@@ -2091,7 +2084,7 @@ const ruleSchema = z.object({
 
 export async function createCategoryRule(input: RuleInput) {
   if (!ruleSchema.safeParse(input).success) return { error: "Invalid input" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core, env } = await getDbs();
 
   const normalized = normalizeMerchant(input.pattern);
@@ -2124,8 +2117,8 @@ export async function createCategoryRule(input: RuleInput) {
 }
 
 export async function deleteCategoryRule(id: string) {
-  if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
-  const { user } = await getUser();
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
+  const user = await requireRequestUser();
   const { core, env } = await getDbs();
   try {
     // Members can delete rules belonging to their household OR rules
@@ -2154,7 +2147,7 @@ export async function deleteCategoryRule(id: string) {
 }
 
 export async function applyCategorizationRules() {
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core, ledger, env } = await getDbs();
 
   const { householdId } = await getHouseholdKey(user.id, env);
@@ -2237,8 +2230,8 @@ export async function applyCategorizationRules() {
 // ── Budget Rollover ───────────────────────────────────────────────────────────
 
 export async function toggleBudgetRollover(budgetId: string, rollover: boolean) {
-  if (!z.string().uuid().safeParse(budgetId).success) return { error: "Invalid id" };
-  const { user } = await getUser();
+  if (!uuidSchema.safeParse(budgetId).success) return { error: "Invalid id" };
+  const user = await requireRequestUser();
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
   const scope = sharedResourceWhere(householdId, user.id);
@@ -2265,10 +2258,10 @@ const splitSchema = z.object({
 });
 
 export async function splitTransaction(transactionId: string, splits: SplitInput[]) {
-  if (!z.string().uuid().safeParse(transactionId).success) return { error: "Invalid id" };
+  if (!uuidSchema.safeParse(transactionId).success) return { error: "Invalid id" };
   if (!z.array(splitSchema).min(2).safeParse(splits).success) return { error: "Invalid splits" };
 
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core, ledger } = await getDbs();
 
   const txn = await ledger
@@ -2319,8 +2312,8 @@ export async function splitTransaction(transactionId: string, splits: SplitInput
 }
 
 export async function unsplitTransaction(transactionId: string) {
-  if (!z.string().uuid().safeParse(transactionId).success) return { error: "Invalid id" };
-  const { user } = await getUser();
+  if (!uuidSchema.safeParse(transactionId).success) return { error: "Invalid id" };
+  const user = await requireRequestUser();
   const { core } = await getDbs();
 
   try {
@@ -2350,7 +2343,7 @@ export async function importTransactions(rows: CsvRow[]) {
   })).min(1).max(500).safeParse(rows);
   if (!parsed.success) return { error: "Invalid import data" };
 
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core, ledger } = await getDbs();
   const env = await getEnvAsync();
 
@@ -2433,7 +2426,7 @@ export async function importTransactions(rows: CsvRow[]) {
 // ── Admin: client management ──────────────────────────────────────────────────
 
 async function requireAdmin() {
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { core } = await getDbs();
   const profile = await core
     .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
@@ -2467,7 +2460,7 @@ export async function adminUpdateClient(
     monthly_income_cents?: number | null;
   }
 ) {
-  if (!z.string().uuid().safeParse(clientId).success) return { error: "Invalid client id" };
+  if (!uuidSchema.safeParse(clientId).success) return { error: "Invalid client id" };
   const parsed = adminClientSchema.safeParse(input);
   if (!parsed.success) return { error: "Invalid input" };
 
@@ -2499,7 +2492,7 @@ export async function adminUpdateClient(
 }
 
 export async function adminDeleteClient(clientId: string) {
-  if (!z.string().uuid().safeParse(clientId).success) return { error: "Invalid client id" };
+  if (!uuidSchema.safeParse(clientId).success) return { error: "Invalid client id" };
 
   const { user: adminUser } = await requireAdmin();
   const admin = createAdminClient();
@@ -2544,7 +2537,7 @@ const merchantKeySchema  = z.string().min(1).max(200);
 export async function setRecurringOverride(merchantKey: string, kind: "exclude" | "force_include") {
   if (!merchantKeySchema.safeParse(merchantKey).success) return { error: "Invalid merchant" };
   if (!overrideKindSchema.safeParse(kind).success) return { error: "Invalid kind" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { env } = await getDbs();
   try {
     await setOverrideDb(user.id, merchantKey, kind, env);
@@ -2592,7 +2585,7 @@ export async function setRecurringFrequency(
       return { error: "Frequency must be 1-365 days" };
     }
   }
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { env } = await getDbs();
   try {
     await setFrequencyDb(user.id, merchantKey, frequency, env);
@@ -2637,7 +2630,7 @@ export async function setRecurringExpectedAmount(
       }
     }
   }
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { env } = await getDbs();
   try {
     await setExpectedAmountDb(user.id, merchantKey, value, env);
@@ -2661,7 +2654,7 @@ export async function setRecurringExpectedAmount(
 
 export async function clearRecurringOverride(merchantKey: string) {
   if (!merchantKeySchema.safeParse(merchantKey).success) return { error: "Invalid merchant" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { env } = await getDbs();
   try {
     await clearOverrideDb(user.id, merchantKey, env);
@@ -2700,7 +2693,7 @@ export async function snoozeStaleSubscription(
   frequencyDays:   number | null,
 ) {
   if (!merchantKey?.trim()) return { error: "Missing merchant" };
-  const { user } = await getUser();
+  const user = await requireRequestUser();
   const { env }  = await getDbs();
   await setStaleSnoozedDb(user.id, merchantKey, frequencyMonths, frequencyDays, env);
   await invalidateRecurringCaches(user.id, env);
@@ -2722,8 +2715,8 @@ export async function getBudgetCategoryTransactions(
   monthStart: string,
   monthEnd: string,
 ): Promise<{ data: { id: string; date: string; name: string; merchant_name: string | null; amount_cents: number }[]; error?: string }> {
-  if (!z.string().uuid().safeParse(categoryId).success) return { data: [], error: "Invalid category" };
-  const { user } = await getUser();
+  if (!uuidSchema.safeParse(categoryId).success) return { data: [], error: "Invalid category" };
+  const user = await requireRequestUser();
   const { env } = await getDbs();
   const scope = await getHouseholdReadScope(user.id, env);
   const sc = householdScopeSql(scope, "user_id");

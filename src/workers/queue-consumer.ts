@@ -29,6 +29,7 @@ import type {
   DurableObjectNamespace,
 } from "@cloudflare/workers-types";
 import { runDailyCron } from "./cron/daily";
+import { runMeetingCadenceCron } from "./cron/meeting-cadence";
 import { runStaleItemDetector } from "./cron/stale-items";
 import { runWeeklyScoreCron } from "./cron/weekly-score";
 import { runNudgeCron } from "./cron/nudge";
@@ -277,6 +278,13 @@ const consumerWorker = {
             console.error(`[consumer/scheduled] process failed ${res.status}: ${await res.text()}`);
           }
         })());
+        return;
+      case "0 * * * *":
+        // Hourly — fires the pre-session brief email for any (coach, client)
+        // whose next_session_at is in the next 24 hours and hasn't been
+        // briefed yet. Hourly granularity keeps the brief landing within ~1h
+        // of the 24h mark instead of "sometime in the day after 02:00 UTC".
+        ctx.waitUntil(runMeetingCadenceCron(env));
         return;
       case "*/30 * * * *":
         // Self-healing for the webhook-driven Plaid pipeline — see

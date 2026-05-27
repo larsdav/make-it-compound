@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -7,7 +7,7 @@ import { updateProfile } from "@/app/(app)/actions";
 import { setOnboardingStep, completeOnboarding, saveOnboardingAnswers } from "./actions";
 import type { BiggestStress, EmergencyFund } from "@/schemas/domain/lifecycle";
 import { STRESS_VALUES, EMERGENCY_FUND_VALUES } from "@/schemas/domain/lifecycle";
-import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/validation";
+import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/form-validation";
 import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 
 interface Props {

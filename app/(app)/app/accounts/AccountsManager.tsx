@@ -1,10 +1,10 @@
-"use client";
+﻿"use client";
 
 import { startTransition, useOptimistic, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createAccount, updateAccount, deleteAccount, renameAccount, type AccountInput } from "@/app/(app)/actions";
-import { validateRequired, validateAmount, validateMask, hasErrors } from "@/lib/validation";
+import { validateRequired, validateAmount, validateMask, hasErrors } from "@/lib/form-validation";
 import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 import { Sparkline } from "@/components/app/Sparkline";
 import { InvestmentHoldings } from "@/components/app/InvestmentHoldings";

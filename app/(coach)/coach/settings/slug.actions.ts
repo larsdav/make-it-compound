@@ -10,17 +10,17 @@
 
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
-import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { claimSlug as claim, releaseSlug as release } from "@/lib/coach/slug";
 import { rateLimit } from "@/lib/rate-limit";
 import { auditAction } from "@/lib/audit";
+import { getRequestUser } from "@/lib/auth/request-user";
+import { getClientIp } from "@/lib/request";
 
 type Result = { ok: true; slug?: string } | { ok: false; error: string };
 
 async function getCoachOrFail(): Promise<{ ok: true; coachId: string } | { ok: false; error: string }> {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getRequestUser();
   if (!user) return { ok: false, error: "Not signed in" };
 
   const env = await getEnvAsync();
@@ -39,7 +39,7 @@ export async function claimSlug(rawSlug: string): Promise<Result> {
   if (!auth.ok) return auth;
 
   // Rate-limit per IP to discourage slug-squatting / enumeration.
-  const ip = (await headers()).get("cf-connecting-ip") ?? "unknown";
+  const ip = getClientIp(await headers());
   const rl = rateLimit(`coach-slug:${ip}`, 5, 60 * 60 * 1000);
   if (!rl.allowed) return { ok: false, error: "Too many attempts — wait an hour and try again" };
 

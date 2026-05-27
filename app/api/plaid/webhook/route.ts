@@ -26,21 +26,12 @@ import { plaidVerificationKeySchema } from "@/schemas/plaid";
 import { plaidWebhookEnvelopeSchema } from "@/schemas/api";
 import { recordWebhookEvent } from "@/lib/queue/webhook-events";
 import { getEnvAsync } from "@/lib/cf-context";
+import { sha256Hex } from "@/lib/crypto";
+import { getClientIp } from "@/lib/request";
 
 function getIp(req: NextRequest): string | null {
-  return (
-    req.headers.get("cf-connecting-ip") ??
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    null
-  );
-}
-
-/** SHA-256 of the raw body bytes, hex-encoded. Used as the idempotency key. */
-async function sha256Hex(body: string): Promise<string> {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
-  return Array.from(new Uint8Array(buf))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+  const ip = getClientIp(req.headers);
+  return ip === "unknown" ? null : ip;
 }
 
 /**

@@ -1,19 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { z } from "zod";
-import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { getHouseholdKey } from "@/lib/household";
-
-async function getUser() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
-  return user;
-}
+import { requireRequestUser } from "@/lib/auth/request-user";
 
 const createSchema = z.object({
   kind:         z.enum(["expense", "income"]),
@@ -28,7 +20,7 @@ export async function createPlannedEvent(input: z.infer<typeof createSchema>) {
   const parsed = createSchema.safeParse(input);
   if (!parsed.success) return { error: "Invalid input" };
 
-  const user = await getUser();
+  const user = await requireRequestUser();
   const env = await getEnvAsync();
   const { householdId } = await getHouseholdKey(user.id, env);
 
@@ -71,7 +63,7 @@ export async function createPlannedEvent(input: z.infer<typeof createSchema>) {
 export async function deletePlannedEvent(id: string) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
 
-  const user = await getUser();
+  const user = await requireRequestUser();
   const env = await getEnvAsync();
   const { householdId } = await getHouseholdKey(user.id, env);
 

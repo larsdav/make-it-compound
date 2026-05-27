@@ -26,6 +26,23 @@ export interface ActiveSessionRow {
   revoked_at:     string | null;
 }
 
+// Order matters — Edge/Opera/Brave all advertise Chrome too, so the
+// derivative-browser matchers must run before Chrome's catch-all.
+const OS_MATCHERS: Array<[RegExp, string]> = [
+  [/Windows NT 10/i,      "Windows"],
+  [/Mac OS X|Macintosh/i, "macOS"],
+  [/iPhone|iPad|iPod/i,   "iOS"],
+  [/Android/i,            "Android"],
+  [/Linux/i,              "Linux"],
+];
+const BROWSER_MATCHERS: Array<[RegExp, string]> = [
+  [/Edg\//i,        "Edge"],
+  [/OPR\/|Opera/i,  "Opera"],
+  [/Firefox\//i,    "Firefox"],
+  [/Chrome\//i,     "Chrome"],
+  [/Safari\//i,     "Safari"],
+];
+
 /**
  * Parse a User-Agent header into a short "Browser on OS" label. Best-effort
  * — falls back to "Unknown device" so the UI always has something to show.
@@ -35,24 +52,8 @@ export interface ActiveSessionRow {
  */
 export function deriveDeviceLabel(ua: string | null | undefined): string {
   if (!ua) return "Unknown device";
-  const u = ua;
-
-  // OS
-  let os = "Unknown OS";
-  if      (/Windows NT 10/i.test(u))      os = "Windows";
-  else if (/Mac OS X|Macintosh/i.test(u)) os = "macOS";
-  else if (/iPhone|iPad|iPod/i.test(u))   os = "iOS";
-  else if (/Android/i.test(u))            os = "Android";
-  else if (/Linux/i.test(u))              os = "Linux";
-
-  // Browser — order matters (Edge/Opera/Brave all advertise Chrome too).
-  let browser = "Unknown browser";
-  if      (/Edg\//i.test(u))                browser = "Edge";
-  else if (/OPR\/|Opera/i.test(u))          browser = "Opera";
-  else if (/Firefox\//i.test(u))            browser = "Firefox";
-  else if (/Chrome\//i.test(u))             browser = "Chrome";
-  else if (/Safari\//i.test(u))             browser = "Safari";
-
+  const os      = OS_MATCHERS     .find(([re]) => re.test(ua))?.[1] ?? "Unknown OS";
+  const browser = BROWSER_MATCHERS.find(([re]) => re.test(ua))?.[1] ?? "Unknown browser";
   return `${browser} on ${os}`;
 }
 

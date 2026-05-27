@@ -2,6 +2,7 @@ import { Resend } from "resend";
 import { SITE_NAME, SITE_URL } from "@/lib/constants";
 import { getEnvAsync } from "@/lib/cf-context";
 import { currentPeriodMonth } from "@/lib/admin/metrics";
+import { escapeHtml } from "@/lib/html";
 
 export async function createResendClient() {
   // Prefer the Cloudflare context env — secrets land there on the Workers
@@ -600,16 +601,6 @@ export async function sendClientAcceptedInvitationEmail(input: {
     "Open coach dashboard",
     `invite-accepted/${input.coachEmail}/${new Date().toISOString().slice(0, 10)}`,
   );
-}
-
-// Minimal escaping for user-supplied text injected into the HTML emails above.
-function escapeHtml(s: string): string {
-  return s
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll("\"", "&quot;")
-    .replaceAll("'", "&#039;");
 }
 
 // ── Onboarding + Plaid + activity emails ────────────────────────────────────

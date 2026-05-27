@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { startTransition, useOptimistic, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -8,7 +8,7 @@ import {
   createDebt, updateDebt, deleteDebt,
   type GoalInput, type DebtInput,
 } from "@/app/(app)/actions";
-import { validateRequired, validateAmount, validateApr, hasErrors } from "@/lib/validation";
+import { validateRequired, validateAmount, validateApr, hasErrors } from "@/lib/form-validation";
 
 function celebrate(name: string) {
   // Lightweight CSS particle burst — no library needed.

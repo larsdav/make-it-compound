@@ -44,28 +44,33 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ enqueued: 0, items: [], reason: "no_active_items" });
   }
 
-  const enqueued: Array<{ plaidItemId: string; jobId: string | null; alreadyQueued: boolean }> = [];
-  for (const item of items) {
-    await env.DB_CORE
-      .prepare(
-        `UPDATE plaid_items SET cursor = NULL,
-           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ?`,
-      )
-      .bind(item.id)
-      .run();
+  // Batch the cursor resets into a single D1 transaction — N round-trips
+  // collapse to one. The enqueueSync calls are independent and run in
+  // parallel so the response time scales with the slowest, not the sum.
+  await env.DB_CORE.batch(
+    items.map((item) =>
+      env.DB_CORE
+        .prepare(
+          `UPDATE plaid_items SET cursor = NULL,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE id = ?`,
+        )
+        .bind(item.id),
+    ),
+  );
 
+  const enqueued = await Promise.all(items.map(async (item) => {
     const res = await enqueueSync({
       plaidItemId: item.item_id,
-      userId: targetUserId,
-      trigger: "manual",
+      userId:      targetUserId,
+      trigger:     "manual",
     });
-    enqueued.push({
-      plaidItemId: item.item_id,
-      jobId: res.jobId,
+    return {
+      plaidItemId:   item.item_id,
+      jobId:         res.jobId,
       alreadyQueued: !res.enqueued,
-    });
-  }
+    };
+  }));
 
   await env.DB_AUDIT
     .prepare(

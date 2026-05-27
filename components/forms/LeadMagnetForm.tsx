@@ -1,9 +1,9 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { validateEmail, validateRequired } from "@/lib/validation";
+import { validateEmail, validateRequired } from "@/lib/form-validation";
 
 declare global {
   interface Window {

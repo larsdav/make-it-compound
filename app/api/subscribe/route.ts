@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { validateBody } from "@/lib/validate";
 import { subscribeRequestSchema } from "@/schemas/api";
 import { rateLimit } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/request";
 
 /**
  * POST /api/subscribe — intentionally PUBLIC (newsletter capture from the
@@ -14,10 +15,7 @@ import { rateLimit } from "@/lib/rate-limit";
  * segments from the very first touch.
  */
 export async function POST(request: NextRequest) {
-  const ip =
-    request.headers.get("cf-connecting-ip") ??
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    "unknown";
+  const ip = getClientIp(request.headers);
   // 10 requests per IP per 15 minutes — generous for a real user, kills bots.
   const ipLimit = rateLimit(`subscribe:ip:${ip}`, 10, 15 * 60 * 1000);
   if (!ipLimit.allowed) {

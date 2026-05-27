@@ -129,6 +129,7 @@
     "crons": [
       "0 2 * * *",         // daily archive + cost monitoring (runDailyCron)
       "0 9 * * *",         // 09:00 dispatcher (trial emails always, plus weekday-keyed work)
+      "0 * * * *",         // hourly — pre-session brief emails (~24h before session)
       "*/30 * * * *",      // reconcile (self-heal Plaid pipeline)
       "*/5 * * * *",       // drain data_exports queue
       "*/2 * * * *"        // drain transactions_sync_queue
@@ -244,6 +245,7 @@
         "crons": [
           "0 2 * * *",
           "0 9 * * *",
+          "0 * * * *",
           "*/30 * * * *",
           "*/5 * * * *",
           "*/2 * * * *"

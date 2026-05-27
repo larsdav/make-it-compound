@@ -1,10 +1,10 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { updateProfile } from "@/app/(app)/actions";
-import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/validation";
+import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/form-validation";
 
 interface Props {
   fullName: string | null;

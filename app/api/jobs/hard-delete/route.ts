@@ -23,6 +23,10 @@ import { findDueDeletions, hardDeleteUser } from "@/lib/lifecycle/deletion";
 
 const DEFAULT_MAX = 50;
 const MAX_CAP     = 200;
+// Bounded concurrency. hardDeleteUser touches D1 + Supabase admin + Plaid;
+// going wide-open risks rate limits and worker CPU starvation. 5 at a
+// time still cuts wall-clock 5× over the serial loop.
+const DELETE_CONCURRENCY = 5;
 
 export async function POST(req: NextRequest) {
   const auth = verifyJobsTrigger(req.headers.get("authorization"));
@@ -44,14 +48,20 @@ export async function POST(req: NextRequest) {
     let failed    = 0;
     const errors: { userId: string; error: string }[] = [];
 
-    for (const userId of userIds) {
-      try {
-        await hardDeleteUser(userId);
-        succeeded++;
-      } catch (err) {
-        failed++;
-        errors.push({ userId, error: err instanceof Error ? err.message : "unknown" });
-        console.error(`[jobs/hard-delete] ${userId} failed:`, err instanceof Error ? err.message : err);
+    for (let i = 0; i < userIds.length; i += DELETE_CONCURRENCY) {
+      const chunk = userIds.slice(i, i + DELETE_CONCURRENCY);
+      const settled = await Promise.allSettled(chunk.map((id) => hardDeleteUser(id)));
+      for (let j = 0; j < settled.length; j++) {
+        const r = settled[j]!;
+        const userId = chunk[j]!;
+        if (r.status === "fulfilled") {
+          succeeded++;
+        } else {
+          failed++;
+          const message = r.reason instanceof Error ? r.reason.message : "unknown";
+          errors.push({ userId, error: message });
+          console.error(`[jobs/hard-delete] ${userId} failed:`, message);
+        }
       }
     }
 

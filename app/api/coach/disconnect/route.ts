@@ -12,6 +12,7 @@
  */
 
 import { NextResponse } from "next/server";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { getApiUser } from "@/lib/auth/api-user";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
@@ -49,31 +50,43 @@ export async function POST() {
     return NextResponse.json({ error: "Could not disconnect. Please try again." }, { status: 500 });
   }
 
-  void auditAction({
-    userId:       user.id,
-    action:       "coach.disconnected",
-    resourceType: "coach_connection",
-    resourceId:   connection.id,
-    success:      true,
-    metadata:     { coach_id: connection.coach_id },
+  // Audit + email side effects must survive the response. Without
+  // ctx.waitUntil the Workers runtime kills floating promises the
+  // moment the JSON response resolves — the audit log entry and the
+  // both-sides notification emails would silently drop.
+  const cfCtx = await getCloudflareContext({ async: true });
+  const sideEffects = (async () => {
+    await auditAction({
+      userId:       user.id,
+      action:       "coach.disconnected",
+      resourceType: "coach_connection",
+      resourceId:   connection.id,
+      success:      true,
+      metadata:     { coach_id: connection.coach_id },
+    });
+
+    const [coachProfile, customerProfile, { data: coachUser }] = await Promise.all([
+      env.DB_CORE.prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+        .bind(connection.coach_id).first<{ full_name: string | null }>(),
+      env.DB_CORE.prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+        .bind(user.id).first<{ full_name: string | null }>(),
+      admin.auth.admin.getUserById(connection.coach_id),
+    ]);
+
+    const customerEmail = user.email ?? null;
+    const coachEmail    = coachUser?.user?.email ?? null;
+    const coachName     = coachProfile?.full_name ?? "your coach";
+    const customerName  = customerProfile?.full_name ?? customerEmail ?? "A client";
+
+    await Promise.all([
+      customerEmail ? sendCoachDisconnectedEmail(customerEmail, coachName,    "customer").catch(() => undefined) : null,
+      coachEmail    ? sendCoachDisconnectedEmail(coachEmail,    customerName, "coach"   ).catch(() => undefined) : null,
+    ]);
+  })().catch((err) => {
+    console.error("[coach/disconnect] side effects failed:", err instanceof Error ? err.message : err);
   });
 
-  // Email both sides best-effort.
-  const [coachProfile, customerProfile, { data: coachUser }] = await Promise.all([
-    env.DB_CORE.prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
-      .bind(connection.coach_id).first<{ full_name: string | null }>(),
-    env.DB_CORE.prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
-      .bind(user.id).first<{ full_name: string | null }>(),
-    admin.auth.admin.getUserById(connection.coach_id),
-  ]);
-
-  const customerEmail = user.email ?? null;
-  const coachEmail    = coachUser?.user?.email ?? null;
-  const coachName     = coachProfile?.full_name ?? "your coach";
-  const customerName  = customerProfile?.full_name ?? customerEmail ?? "A client";
-
-  if (customerEmail) void sendCoachDisconnectedEmail(customerEmail, coachName, "customer").catch(() => undefined);
-  if (coachEmail)    void sendCoachDisconnectedEmail(coachEmail, customerName, "coach").catch(() => undefined);
+  if (cfCtx.ctx?.waitUntil) cfCtx.ctx.waitUntil(sideEffects);
 
   return NextResponse.json({ ok: true });
 }

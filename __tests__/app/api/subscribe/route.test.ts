@@ -87,13 +87,13 @@ describe("POST /api/subscribe", () => {
   it("calls the consumer tag endpoint for audience=consumer", async () => {
     fetchMock.mockResponseOnce(JSON.stringify({ subscription: {} }), { status: 200 });
     await callRoute({ email: "test@example.com", audience: "consumer" });
-    expect(fetchMock.mock.calls[0][0]).toContain("/tags/222222/subscribe");
+    expect(fetchMock.mock.calls[0]![0]).toContain("/tags/222222/subscribe");
   });
 
   it("calls the coach tag endpoint for audience=coach", async () => {
     fetchMock.mockResponseOnce(JSON.stringify({ subscription: {} }), { status: 200 });
     await callRoute({ email: "coach@example.com", audience: "coach" });
-    expect(fetchMock.mock.calls[0][0]).toContain("/tags/111111/subscribe");
+    expect(fetchMock.mock.calls[0]![0]).toContain("/tags/111111/subscribe");
   });
 
   it.each([

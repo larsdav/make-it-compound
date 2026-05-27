@@ -51,7 +51,7 @@ function buildPrompt(input: InsightInput): string {
     .map((c) => `${c.category}: $${Math.round(c.dollars)}`)
     .join(", ") || "no transaction data yet";
 
-  const stressBlurb: Record<string, string> = {
+  const stressBlurb: Record<BiggestStress, string> = {
     not_enough_month:  "they feel like there's not enough month at the end of the money",
     credit_card_debt:  "they're carrying credit card debt they want to pay down",
     no_emergency_fund: "they don't yet have an emergency fund",
@@ -101,7 +101,7 @@ export async function generateInsight(
  * UX honest — never a blank screen.
  */
 export function fallbackInsight(stress: BiggestStress | null | undefined): InsightResult {
-  const text: Record<string, string> = {
+  const text: Record<BiggestStress, string> = {
     not_enough_month:  "The first month is about getting visibility — once your transactions roll in, you'll see exactly where every dollar goes. From there we can start tightening the leaky spots together.",
     credit_card_debt:  "Paying down credit card debt is a guaranteed return — every extra dollar saves you 18-25% in interest. We'll find that extra dollar this month.",
     no_emergency_fund: "A starter $1,000 emergency fund changes everything — it stops one bad month from becoming a debt spiral. We'll get you there over the next few weeks.",
@@ -109,7 +109,7 @@ export function fallbackInsight(stress: BiggestStress | null | undefined): Insig
     just_curious:      "Knowing where the money goes is step one. Next month you'll have a full picture and the start of real patterns to act on.",
   };
   return {
-    insight: text[stress ?? "just_curious"] ?? text.just_curious!,
+    insight: text[stress ?? "just_curious"],
     insightType: stressToType(stress),
   };
 }
