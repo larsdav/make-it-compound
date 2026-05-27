@@ -24,6 +24,7 @@ export const FOOTER_RESOURCE_LINKS = [
   { label: "Debt Payoff Calculator",         href: "/resources/debt-payoff-calculator" },
   { label: "Rent vs. Buy Calculator",        href: "/resources/rent-vs-buy" },
   { label: "APR, APY & Loan Cost Calculator", href: "/resources/loan-calculators" },
+  { label: "Retirement Projection Calculator", href: "/tools/retirement-calculator" },
   { label: "Investment Starter Guide",       href: "/resources/investment-starter-guide.pdf" },
   { label: "Retirement Checklist",           href: "/resources/retirement-readiness-checklist.pdf" },
   { label: "Credit Score Roadmap",           href: "/resources/credit-score-roadmap.pdf" },

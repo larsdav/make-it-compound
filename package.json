@@ -22,7 +22,11 @@
     "maintenance:on": "wrangler kv key put --binding=KV_CACHE --remote --preview false \"app:maintenance:active\" \"true\"",
     "maintenance:off": "wrangler kv key delete --binding=KV_CACHE --remote --preview false \"app:maintenance:active\"",
     "migrate:export": "tsx scripts/migrate-supabase-to-cloudflare.ts",
-    "migrate:apply": "node scripts/apply-migrations.mjs"
+    "migrate:apply": "node scripts/apply-migrations.mjs",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:debug": "playwright test --debug",
+    "seed:e2e": "tsx e2e/seed-d1.ts"
   },
   "dependencies": {
     "@marsidev/react-turnstile": "^1.5.2",
@@ -55,6 +59,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260519.1",
     "@next/bundle-analyzer": "^16.2.6",
+    "@playwright/test": "^1.60.0",
     "@sanity/vision": "^5.25.1",
     "@tailwindcss/postcss": "^4",
     "@testing-library/jest-dom": "^6.9.1",
