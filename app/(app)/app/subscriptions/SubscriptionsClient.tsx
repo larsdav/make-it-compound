@@ -391,6 +391,15 @@ export default function SubscriptionsClient({
             {subscriptions.map(sub => {
               const isManual = forceIncludedSet.has(sub.merchant);
               const isBusy = busyMerchant === sub.merchant && pending;
+              const showStrip =
+                sub.stale ||
+                (!sub.stale && !sub.seenThisMonth && sub.frequencyMonths === 1 && !sub.frequencyDays) ||
+                isManual ||
+                sub.frequencyMonths > 1 ||
+                !!sub.frequencyDays ||
+                (!!sub.priceChange && !sub.stale) ||
+                sub.expectedCents !== null ||
+                (sub.amountOutOfBand && !sub.stale);
               return (
                 <div key={sub.merchant} className="px-3 sm:px-5 py-3">
                   {/* Top row: icon + name + amount — always single line */}
@@ -427,8 +436,8 @@ export default function SubscriptionsClient({
                     </div>
                   </div>
 
-                  {/* Bottom row: badges + controls — scrolls horizontally on mobile rather than wrapping */}
-                  <div className="mt-2 ml-12 flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
+                  {/* Bottom row: badges + controls — only rendered when there's something to show */}
+                  {showStrip && <div className="mt-2 ml-12 flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
                     {/* Status badges */}
                     {sub.stale && (
                       <>
@@ -512,7 +521,7 @@ export default function SubscriptionsClient({
                     >
                       {isBusy ? "…" : isManual ? "Undo" : "Not a sub"}
                     </button>
-                  </div>
+                  </div>}
                   {editingAmount === sub.merchant && (
                     <AmountEditor
                       sub={sub}
