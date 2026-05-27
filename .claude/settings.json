@@ -118,7 +118,9 @@
       "mcp__plugin_supabase_supabase__list_tables",
       "mcp__plugin_supabase_supabase__list_migrations",
       "Read(//c/Users/micro/.claude/**)",
-      "mcp__plugin_supabase_supabase__execute_sql"
+      "mcp__plugin_supabase_supabase__execute_sql",
+      "mcp__plugin_cloudflare_cloudflare-observability__workers_list",
+      "mcp__plugin_cloudflare_cloudflare-observability__query_worker_observability"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",
