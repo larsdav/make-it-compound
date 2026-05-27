@@ -87,9 +87,11 @@ const optionalSchema = z.object({
   NEXT_PUBLIC_TEACHABLE_URL:        httpsOrLocalhost.optional(),
   NEXT_PUBLIC_YOUTUBE_CHANNEL_ID:   z.string().optional(),
 
-  // ConvertKit (newsletter)
-  CONVERTKIT_API_KEY:               z.string().optional(),
-  NEXT_PUBLIC_CONVERTKIT_FORM_ID:   z.string().optional(),
+  // ConvertKit (newsletter). Tag IDs are numeric strings from the CK dashboard.
+  // Coaches segment → audience:coach tag; consumers → audience:consumer tag.
+  CONVERTKIT_API_KEY:                   z.string().optional(),
+  CONVERTKIT_TAG_ID_AUDIENCE_COACH:     z.string().regex(/^\d+$/, "Must be a numeric tag ID.").optional(),
+  CONVERTKIT_TAG_ID_AUDIENCE_CONSUMER:  z.string().regex(/^\d+$/, "Must be a numeric tag ID.").optional(),
 
   // Background jobs (cron trigger shared secret)
   JOBS_TRIGGER_SECRET: z.string().min(32, "JOBS_TRIGGER_SECRET must be at least 32 chars.").optional(),

@@ -44,7 +44,7 @@ export default function LeadMagnetForm() {
       const res = await fetch("/api/subscribe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, firstName }),
+        body: JSON.stringify({ email, firstName, audience: "consumer", signupSource: "lead_magnet" }),
       });
 
       if (!res.ok) {

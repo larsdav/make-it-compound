@@ -16,7 +16,9 @@ import { email, uuid, shortText, householdSize } from "@/schemas/primitives";
 
 export const subscribeRequestSchema = z.object({
   email,
-  firstName: z.string().trim().max(60).optional(),
+  firstName:    z.string().trim().max(60).optional(),
+  audience:     z.enum(["coach", "consumer"]),
+  signupSource: z.string().trim().max(100).optional(),
 });
 
 export type SubscribeRequest = z.infer<typeof subscribeRequestSchema>;

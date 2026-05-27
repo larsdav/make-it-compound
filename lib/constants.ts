@@ -40,10 +40,6 @@ export const SOCIAL_LINKS = {
   tiktok: process.env.NEXT_PUBLIC_TIKTOK_URL ?? "",
 } as const;
 
-export const EXTERNAL_LINKS = {
-  convertkitFormId: process.env.NEXT_PUBLIC_CONVERTKIT_FORM_ID ?? "",
-};
-
 export const BRAND_COLORS = {
   green: "#085041",
   gold: "#EF9F27",
