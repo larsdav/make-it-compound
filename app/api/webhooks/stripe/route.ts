@@ -29,6 +29,18 @@ import {
 } from "@/lib/email";
 import type { SubscriptionStatus } from "@/lib/types/db";
 
+/**
+ * Read `current_period_end` from either the SubscriptionItem (modern SDK)
+ * or the Subscription itself (older SDK) — Stripe moved this field across
+ * versions and we accept both shapes.
+ */
+function readPeriodEndSec(sub: Stripe.Subscription): number | null {
+  const item = sub.items?.data?.[0] as (Stripe.SubscriptionItem & { current_period_end?: number }) | undefined;
+  const fromItem = item?.current_period_end;
+  const fromSub  = (sub as Stripe.Subscription & { current_period_end?: number }).current_period_end;
+  return fromItem ?? fromSub ?? null;
+}
+
 function statusFromStripe(s: Stripe.Subscription.Status): SubscriptionStatus {
   switch (s) {
     case "trialing":           return "trialing";
@@ -81,9 +93,7 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
     return;
   }
 
-  const item                = sub.items?.data?.[0];
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const currentPeriodEndSec = (item as any)?.current_period_end ?? (sub as any).current_period_end;
+  const currentPeriodEndSec = readPeriodEndSec(sub);
   const currentPeriodEndsAt = currentPeriodEndSec ? new Date(currentPeriodEndSec * 1000).toISOString() : null;
   const trialEndsAt         = sub.trial_end   ? new Date(sub.trial_end   * 1000).toISOString() : null;
   const cancelledAt         = sub.canceled_at ? new Date(sub.canceled_at * 1000).toISOString() : null;
@@ -280,9 +290,7 @@ async function upsertCoachSubscription(
   }
 
   const status      = statusFromStripe(sub.status);
-  const item        = sub.items?.data?.[0];
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const periodEnd   = (item as any)?.current_period_end ?? (sub as any).current_period_end;
+  const periodEnd   = readPeriodEndSec(sub);
   const trialEnd    = sub.trial_end   ? new Date(sub.trial_end   * 1000).toISOString() : null;
   const cancelledAt = sub.canceled_at ? new Date(sub.canceled_at * 1000).toISOString() : null;
   const limit       = clientLimitForPlan(coachPlan);

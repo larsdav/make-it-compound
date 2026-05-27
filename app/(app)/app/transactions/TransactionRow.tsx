@@ -229,7 +229,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
           <p className="text-sm font-medium text-brand-black dark:text-white truncate">
             {displayName(t)}
           </p>
-          <div className="flex items-center gap-2 mt-0.5">
+          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
             {cat && (
               <span
                 className="text-xs font-medium px-1.5 py-0.5 rounded-md"

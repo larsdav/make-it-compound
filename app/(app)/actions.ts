@@ -1336,6 +1336,7 @@ export async function upsertHolding(input: HoldingInput) {
     metadata:     { holding_symbol: symbol },
   });
   revalidatePath("/app/accounts");
+  revalidatePath("/app/retirement");
   return {};
 }
 
@@ -1359,6 +1360,7 @@ export async function deleteHolding(id: string) {
   await recomputeInvestmentBalance(user.id, row.account_id, env);
   await invalidateAccountsForUser(user.id, env);
   revalidatePath("/app/accounts");
+  revalidatePath("/app/retirement");
   return {};
 }
 

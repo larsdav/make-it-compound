@@ -7,6 +7,7 @@
  */
 
 import { useMemo, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 
 interface Coach {
@@ -88,11 +89,12 @@ export default function CoachDirectory({
           <li key={c.id} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
             <div className="flex items-start gap-4 mb-3">
               {c.avatarUrl ? (
-                // Plain <img> for R2-served bytes — next/image needs config.
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
+                <Image
                   src={c.avatarUrl}
-                  alt=""
+                  alt={`${c.firstName} ${c.lastInitial}.`}
+                  width={48}
+                  height={48}
+                  unoptimized
                   className="w-12 h-12 rounded-full object-cover shrink-0 bg-stone-100"
                 />
               ) : (

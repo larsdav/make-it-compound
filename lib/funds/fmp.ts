@@ -95,7 +95,7 @@ export async function fetchSymbolMetrics(
       const quoteJson = (await quoteRes.json().catch(() => null)) as YahooQuoteResponse | null;
       const result = quoteJson?.quoteResponse?.result?.[0];
       if (result) {
-        let series: Array<{ date: string; close: number }> = [];
+        const series: Array<{ date: string; close: number }> = [];
         if (chartOk) {
           const chartJson = (await chartRes.json().catch(() => null)) as YahooChartResponse | null;
           const chart = chartJson?.chart?.result?.[0];

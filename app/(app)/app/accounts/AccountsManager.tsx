@@ -7,8 +7,8 @@ import { createAccount, updateAccount, deleteAccount, renameAccount, type Accoun
 import { validateRequired, validateAmount, validateMask, hasErrors } from "@/lib/form-validation";
 import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 import { Sparkline } from "@/components/app/Sparkline";
-import { InvestmentHoldings } from "@/components/app/InvestmentHoldings";
 import { fmtRelativeTime } from "@/lib/format";
+import Link from "next/link";
 
 type Account = {
   id: string;
@@ -502,7 +502,7 @@ export default function AccountsManager({
                                 <button
                                   onClick={() => { setRenameId(a.id); setRenameValue(a.name); }}
                                   disabled={deletingId === a.id}
-                                  className="p-1 text-slate-400 dark:text-slate-500 hover:text-brand-green rounded opacity-0 group-hover:opacity-100 focus:opacity-100 focus-within:opacity-100 transition-opacity disabled:opacity-30"
+                                  className="p-1 text-slate-400 dark:text-slate-500 hover:text-brand-green rounded opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity disabled:opacity-30"
                                   aria-label={`Rename ${a.name}`}
                                   title="Rename"
                                 >
@@ -603,7 +603,14 @@ export default function AccountsManager({
                     </div>
                   )}
                   {a.type === "investment" && renameId !== a.id && editId !== a.id && (
-                    <InvestmentHoldings accountId={a.id} />
+                    <div className="mt-3 pt-3 border-t border-stone-200 dark:border-gray-700">
+                      <Link
+                        href="/app/retirement"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-green hover:text-brand-green/80 transition-colors"
+                      >
+                        View holdings &amp; projection →
+                      </Link>
+                    </div>
                   )}
                 </div>
               ))}
@@ -680,7 +687,7 @@ export default function AccountsManager({
                   {investmentCount === 0 ? "Add an investment account" : "Add another investment account"}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-                  Track 401k, IRA, brokerage, or HSA accounts — add holdings on the account row and the balance auto-updates from live prices. Multiple IRAs / HSAs are fine; we'll suffix the name (#2, #3) so they're easy to tell apart.
+                  Track 401k, IRA, brokerage, or HSA accounts — add holdings on the Retirement page and the balance auto-updates from live prices. Multiple IRAs / HSAs are fine; we&apos;ll suffix the name (#2, #3) so they&apos;re easy to tell apart.
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {TILES.map((tile) => (

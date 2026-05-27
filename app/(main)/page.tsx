@@ -114,7 +114,6 @@ function HeroSection() {
             <p className="mt-4 text-xs text-white/50">7-day free trial · no credit card required</p>
           </div>
 
-          {/* [PLACEHOLDER: coach dashboard screenshot] */}
           <div className="relative">
             <div className="relative rounded-3xl overflow-hidden aspect-[16/10] bg-gradient-to-br from-white/10 to-white/5 border border-white/15 shadow-2xl">
               <Image

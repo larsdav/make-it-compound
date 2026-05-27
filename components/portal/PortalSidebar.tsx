@@ -47,6 +47,7 @@ const NAV: NavItem[] = [
   { label: "Reports",      href: "/app/reports",      icon: ReportIcon,   section: "planning" },
   { label: "Analytics",    href: "/app/analytics",    icon: ChartIcon,    section: "planning" },
   { label: "Forecast",     href: "/app/forecast",     icon: ForecastIcon, section: "planning" },
+  { label: "Retirement",   href: "/app/retirement",   icon: ChartIcon,    section: "planning" },
   { label: "Subscriptions",href: "/app/subscriptions",icon: RepeatIcon,   section: "planning" },
 
   { label: "Tax Summary",  href: "/app/taxes",        icon: TaxIcon,      section: "taxes" },
@@ -121,6 +122,30 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
   const role: NavRole = isAdmin ? "admin" : isCoach ? "coach" : "customer";
   const items = visibleFor(role);
   const showSwitcher = isCoach || isAdmin;
+
+  // Collapsible section state. A section renders if it's in openSections OR
+  // contains the active route (so navigating never hides the current page).
+  // Persisted in localStorage so state survives page reloads.
+  const [openSections, setOpenSections] = useState<Set<NavSection>>(new Set);
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("mic-sidebar-open-sections");
+      if (stored) setOpenSections(new Set(JSON.parse(stored) as NavSection[]));
+    } catch { /* noop */ }
+  }, []);
+
+  function toggleSection(section: NavSection) {
+    setOpenSections(prev => {
+      const next = new Set(prev);
+      if (next.has(section)) next.delete(section); else next.add(section);
+      try { localStorage.setItem("mic-sidebar-open-sections", JSON.stringify([...next])); } catch { /* noop */ }
+      return next;
+    });
+  }
+
+  function isSectionOpen(section: NavSection, sectionItems: NavItem[]) {
+    return openSections.has(section) || sectionItems.some(i => isActiveRoute(pathname, i.href));
+  }
 
   // Derive context from pathname so the switcher stays in sync with navigation.
   // Admins see three contexts (client / coach / admin); coaches see two.
@@ -217,19 +242,34 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
         {grouped.map(({ section, items: sectionItems }, idx) => {
           const isStaff = section === "staff";
           const label = (isStaff && showSwitcher) ? "" : isStaff ? (isAdmin ? "Admin" : "Coach") : SECTION_LABELS[section];
+          // Sections with a label can be collapsed when the sidebar is expanded.
+          const canCollapse = !!label && !collapsed;
+          const sectionOpen = !canCollapse || isSectionOpen(section, sectionItems);
           return (
             <div
               key={section}
               className={`${idx > 0 ? "mt-3 pt-3 border-t border-stone-100 dark:border-gray-800" : ""} ${collapsed ? "px-2" : "px-3"}`}
             >
-              {/* Section label — hidden when collapsed */}
+              {/* Section label — toggle button when expanded, hidden when collapsed */}
               {label && !collapsed && (
-                <p className="px-3 pb-1 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+                <button
+                  type="button"
+                  onClick={() => toggleSection(section)}
+                  aria-expanded={sectionOpen}
+                  className="w-full flex items-center justify-between px-3 pb-1.5 pt-0.5 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest hover:text-slate-500 dark:hover:text-slate-400 transition-colors group/sec"
+                >
                   {label}
-                </p>
+                  <svg
+                    aria-hidden="true"
+                    className={`w-3 h-3 transition-transform duration-200 ${sectionOpen ? "rotate-180" : ""}`}
+                    fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
               )}
 
-              <div className="space-y-0.5">
+              {sectionOpen && <div className="space-y-0.5">
                 {sectionItems.map(({ label: itemLabel, href, icon: Icon }) => {
                   const active = isActiveRoute(pathname, href);
 
@@ -275,7 +315,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                     </Link>
                   );
                 })}
-              </div>
+              </div>}
             </div>
           );
         })}
@@ -355,8 +395,11 @@ export default function PortalSidebar({
   const drawerRef = useRef<HTMLDivElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
 
-  // Restore collapsed state from localStorage after mount to avoid hydration mismatch.
+  // Restore collapsed state from localStorage after mount. The cascading re-render
+  // is intentional — we can't read localStorage during SSR without a hydration
+  // mismatch, and a cookie round-trip just for sidebar width isn't worth it.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (localStorage.getItem("mic-sidebar-collapsed") === "true") setCollapsed(true);
   }, []);
 

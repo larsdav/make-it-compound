@@ -455,7 +455,7 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   // (date, amount, merchant) tuples on those sibling rows. Skipped
   // entirely for solo users (no household siblings) so the perf cost is
   // zero in the common case.
-  let householdSiblingKeys = new Set<string>();
+  const householdSiblingKeys = new Set<string>();
   try {
     const profile = await env.DB_CORE
       .prepare("SELECT household_id FROM profiles WHERE id = ? LIMIT 1")

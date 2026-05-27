@@ -10,10 +10,8 @@
  * Display only — billing math always uses Stripe as the source of truth.
  */
 
-// [PLACEHOLDER: finalize price] — $10–15/month range; $12 used until decided
 export const PRICE_MONTHLY_USD = 12;
 
-// [PLACEHOLDER: finalize price] — $99/year, ≈ 30% off the monthly equivalent
 export const PRICE_ANNUAL_USD  = 99;
 
 export const PRICE_ANNUAL_SAVINGS_PCT = Math.round(

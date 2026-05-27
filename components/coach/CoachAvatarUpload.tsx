@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
@@ -60,10 +61,12 @@ export default function CoachAvatarUpload({ currentKey, displayName }: Props) {
   return (
     <div className="flex items-center gap-4">
       {avatarUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
+        <Image
           src={avatarUrl}
           alt={`${displayName || "Coach"} directory photo`}
+          width={64}
+          height={64}
+          unoptimized
           className="w-16 h-16 rounded-full object-cover bg-stone-100 dark:bg-gray-800"
         />
       ) : (

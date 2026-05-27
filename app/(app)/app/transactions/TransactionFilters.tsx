@@ -118,7 +118,7 @@ export default function TransactionFilters({
           <input
             ref={searchRef}
             type="search"
-            placeholder="Search by meaning, not just keywords… (press / to focus)"
+            placeholder="Search transactions…"
             value={search}
             onChange={(e) => {
               const v = e.target.value;

@@ -83,16 +83,17 @@ export default async function AppLayout({
               : null
           }
         />
-        <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 pt-14 pb-16 lg:pt-0 lg:pb-0 relative flex flex-col outline-none">
+        <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 pt-14 pb-[calc(4rem+env(safe-area-inset-bottom,0px))] lg:pt-0 lg:pb-0 relative flex flex-col outline-none">
           {/* Re-auth banner — only renders when the user has Plaid items
               in needs_reauth state. Reads from cached plaid_items.status,
               never hits Plaid directly. */}
           <ReauthBanner userId={user.id} />
 
-          {/* Floating sync indicator + notifications bell. The bell hydrates
-              with the user's recent notifications + unread count; Realtime
-              keeps it live (see NotificationsBellMount). */}
-          <div className="absolute top-2 right-4 z-30 lg:top-4 lg:right-6 flex items-center gap-1">
+          {/* Notifications bell — fixed on mobile so it sits inside the
+              top bar (z-50 clears the top bar's z-40); absolute on desktop
+              where the sidebar leaves room. right-[104px] on mobile keeps
+              it clear of the ThemeToggle (86px + 16px padding = 102px). */}
+          <div className="fixed top-[10px] right-[104px] z-50 flex items-center gap-1 lg:absolute lg:top-4 lg:right-6 lg:z-30">
             <NotificationsBellMount userId={user.id} />
           </div>
           <div className="flex-1">{children}</div>

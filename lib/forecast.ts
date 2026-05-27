@@ -186,6 +186,7 @@ export async function getGoalContributions(
       WHERE ${sc.whereClause}
         AND c.contributed_at >= ?
         AND g.status = 'active'
+        AND g.target_date IS NOT NULL
       GROUP BY c.goal_id, g.name
       HAVING COUNT(*) >= 2`,
   ).bind(...sc.binds, cutoff).all<{ goalId: string; goalName: string; n: number; total: number }>();
