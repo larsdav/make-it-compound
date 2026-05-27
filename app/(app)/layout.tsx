@@ -10,14 +10,17 @@ import NotificationsBellMount from "@/components/portal/NotificationsBell";
 
 /**
  * Speculation Rules — tells supporting browsers (Chrome/Edge 121+) to
- * prerender in-app routes on hover/focus intent. Cuts perceived navigation
- * latency to roughly zero on the second click anywhere inside the portal.
- * `eagerness: "moderate"` triggers after ~200 ms of hover; the browser caps
- * concurrent prerenders so this doesn't fan out across the whole sidebar.
- * Marketing routes are excluded — only `/app/*` matches.
+ * prefetch in-app routes on hover/focus intent. Cuts perceived navigation
+ * latency by getting the document bytes warm before the click.
+ *
+ * `prefetch` (not `prerender`) — prerender commits a hidden render context
+ * that, under Next 16's RSC streaming, has leaked into the active document
+ * for /app/* routes (orphan transaction rows appearing at body level on
+ * unrelated pages). Prefetch warms the network cache without rendering, so
+ * it sidesteps the leak while keeping most of the perf win.
  */
 const SPECULATION_RULES = JSON.stringify({
-  prerender: [
+  prefetch: [
     {
       where: { href_matches: "/app/*" },
       eagerness: "moderate",
