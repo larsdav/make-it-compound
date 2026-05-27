@@ -144,7 +144,6 @@ export interface CostMetrics {
   // Coaches
   coachesApproved: number;
   coachesAtClientLimit: number;
-  pendingCoachApplications: number;
   /** Coaches approved 30+ days ago with zero active clients. */
   coachActivationGap: number;
   /** Count of coaches per client-count bucket, ordered. */
@@ -174,7 +173,6 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
     outliersRows,
     orphansRow,
     coachesApprovedRow,
-    coachesPendingRow,
     coachSubsRows,
     cachedSize,
     // New queries:
@@ -229,11 +227,6 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
     env.DB_CORE
       .prepare(
         "SELECT COUNT(*) AS n FROM coach_profiles WHERE application_status = 'approved'",
-      )
-      .first<{ n: number }>(),
-    env.DB_CORE
-      .prepare(
-        "SELECT COUNT(*) AS n FROM coach_profiles WHERE application_status = 'pending'",
       )
       .first<{ n: number }>(),
     env.DB_CORE
@@ -459,7 +452,6 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
     trialsConvertedThisMonth: trialsConvertedRow?.n  ?? 0,
     coachesApproved,
     coachesAtClientLimit: coachIdsAtLimit.length,
-    pendingCoachApplications: coachesPendingRow?.n ?? 0,
     coachActivationGap: coachGapRow?.n ?? 0,
     coachDistribution,
     mrrGrowth,

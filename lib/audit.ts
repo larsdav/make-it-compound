@@ -133,9 +133,7 @@ export type AuditAction =
   | "admin.plaid_orphan.resolve"
   | "cost_alert.fired"
   // Compound for Coaches
-  | "coach.application_submitted"
-  | "coach.application_approved"
-  | "coach.application_rejected"
+  | "coach.signup"
   | "coach.invitation_sent"
   | "coach.invitation_resent"
   | "coach.invitation_accepted"

@@ -1,14 +1,12 @@
 /**
  * Tests for app/(main)/coaches/apply/actions.ts → submitCoachApplyForm.
  *
- * The key invariant after the 2026-05-25 pivot: every signup is
- * auto-approved. No admin-review gate.
+ * Every signup is auto-approved — no application fields, no admin review gate.
  */
 
 const mockSubmit  = jest.fn();
 const mockApprove = jest.fn();
 const mockSendApproved = jest.fn();
-const mockSendAdminNotice = jest.fn();
 const mockAudit   = jest.fn();
 const mockRateLimit = jest.fn();
 
@@ -18,8 +16,7 @@ jest.mock("@/lib/coach/applications", () => ({
 }));
 
 jest.mock("@/lib/email", () => ({
-  sendCoachApprovedEmail:          (...a: unknown[]) => mockSendApproved(...a),
-  sendCoachApplicationAdminNotice: (...a: unknown[]) => mockSendAdminNotice(...a),
+  sendCoachApprovedEmail: (...a: unknown[]) => mockSendApproved(...a),
 }));
 
 jest.mock("@/lib/audit", () => ({ auditAction: (...a: unknown[]) => mockAudit(...a) }));
@@ -37,10 +34,6 @@ function buildFormData(overrides: Record<string, string> = {}): FormData {
   const fd = new FormData();
   fd.set("email",                "newcoach@example.com");
   fd.set("fullName",             "Casey Coach");
-  fd.set("website",              "");
-  fd.set("background",           "I have ten years of experience working with families on debt payoff plans.");
-  fd.set("motivation",           "I want to walk into every session already knowing where my clients stand.");
-  fd.set("existingClientCount",  "12");
   fd.set("acceptTerms",          "on");
   fd.set("acceptPrivacy",        "on");
   fd.set("acceptCoachAgreement", "on");
@@ -59,9 +52,7 @@ beforeEach(() => {
   mockRateLimit.mockReturnValue({ allowed: true });
   mockSubmit.mockResolvedValue({ ok: true, userId: "u-new" });
   mockApprove.mockResolvedValue({ ok: true, connectionCode: "MIC-ABC123" });
-  // Both email helpers return promises — the action calls .catch() on them.
   mockSendApproved.mockResolvedValue(undefined);
-  mockSendAdminNotice.mockResolvedValue(undefined);
 });
 
 describe("submitCoachApplyForm — self-serve auto-approve", () => {
@@ -78,15 +69,22 @@ describe("submitCoachApplyForm — self-serve auto-approve", () => {
     });
   });
 
-  it("writes both submitted + approved audit entries with self_serve metadata", async () => {
+  it("writes a coach.signup audit entry with connection_code metadata", async () => {
     await submitCoachApplyForm(buildFormData());
 
     const actions = mockAudit.mock.calls.map((c) => c[0].action);
-    expect(actions).toContain("coach.application_submitted");
-    expect(actions).toContain("coach.application_approved");
+    expect(actions).toContain("coach.signup");
 
-    const approvedCall = mockAudit.mock.calls.find((c) => c[0].action === "coach.application_approved");
-    expect(approvedCall?.[0].metadata).toMatchObject({ self_serve: true, connection_code: "MIC-ABC123" });
+    const signupCall = mockAudit.mock.calls.find((c) => c[0].action === "coach.signup");
+    expect(signupCall?.[0].metadata).toMatchObject({ connection_code: "MIC-ABC123" });
+  });
+
+  it("does not write application_submitted or application_approved audit entries", async () => {
+    await submitCoachApplyForm(buildFormData());
+
+    const actions = mockAudit.mock.calls.map((c) => c[0].action);
+    expect(actions).not.toContain("coach.application_submitted");
+    expect(actions).not.toContain("coach.application_approved");
   });
 
   it("propagates submit failure without calling approve", async () => {
@@ -128,7 +126,7 @@ describe("submitCoachApplyForm — self-serve auto-approve", () => {
     },
   );
 
-  it("writes the three legal-acceptance audit entries with the current version + surface=coach_apply", async () => {
+  it("writes the three legal-acceptance audit entries with the current version + surface=coach_signup", async () => {
     await submitCoachApplyForm(buildFormData());
 
     const calls = mockAudit.mock.calls.map((c) => c[0]);
@@ -142,7 +140,7 @@ describe("submitCoachApplyForm — self-serve auto-approve", () => {
     for (const entry of [termsEntry, privEntry, coachEntry]) {
       expect(entry.userId).toBe("u-new");
       expect(entry.resourceType).toBe("profile");
-      expect(entry.metadata.surface).toBe("coach_apply");
+      expect(entry.metadata.surface).toBe("coach_signup");
       expect(typeof entry.metadata.version).toBe("string");
       expect(typeof entry.metadata.accepted_at).toBe("string");
     }
@@ -156,5 +154,14 @@ describe("submitCoachApplyForm — self-serve auto-approve", () => {
     expect(typeof passed.acceptance.privacyVersion).toBe("string");
     expect(typeof passed.acceptance.coachAgreementVersion).toBe("string");
     expect(typeof passed.acceptance.acceptedAt).toBe("string");
+  });
+
+  it("does not pass background, motivation, or existingClientCount to submitCoachApplication", async () => {
+    await submitCoachApplyForm(buildFormData());
+    const passed = mockSubmit.mock.calls[0]?.[0];
+    expect(passed.background).toBeUndefined();
+    expect(passed.motivation).toBeUndefined();
+    expect(passed.existingClientCount).toBeUndefined();
+    expect(passed.website).toBeUndefined();
   });
 });

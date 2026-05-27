@@ -444,10 +444,6 @@ export function sendCoachDisconnectedEmail(
 // ── Compound for Coaches emails ──────────────────────────────────────────────
 
 /**
- * Sent immediately after a coach submits at /coaches/apply. Reassures them
- * that someone will review and gives the rough timeline (1-3 days).
- */
-/**
  * Coach-initiated "check in" email to a client who's gone quiet. Triggered
  * manually from the coach dashboard's per-row Nudge button. Tone: warm,
  * concrete, no pitch — the goal is to get them back into the app, not to
@@ -474,52 +470,8 @@ export async function sendCoachNudgeEmail(input: {
   );
 }
 
-export async function sendCoachApplicationReceivedEmail(email: string, applicantName: string): Promise<void> {
-  await billingEmail(
-    email,
-    `We received your Compound for Coaches application`,
-    `Thanks, ${applicantName.split(" ")[0]}`,
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">We've received your application to join Compound for Coaches. We review applications within 1-3 business days and will email you the next step as soon as a decision is made.</p>
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">In the meantime, take a look at our coaching philosophy and the kind of support we expect each coach to provide to their clients.</p>`,
-    `${SITE_URL}/for-coaches`,
-    "Read the coaching philosophy",
-  );
-}
-
 /**
- * Sent to ADMIN_EMAIL whenever a new application lands so they don't have
- * to refresh /admin/applications to know about it.
- */
-export async function sendCoachApplicationAdminNotice(input: {
-  adminEmail:    string;
-  applicantName: string;
-  applicantEmail: string;
-  background:    string;
-  motivation:    string;
-}): Promise<void> {
-  await trackedSend({
-    to:      input.adminEmail,
-    subject: `[Coach application] ${input.applicantName} (${input.applicantEmail})`,
-    html: `
-<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:32px 16px">
-  <div style="max-width:640px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.06)">
-    <div style="background:#085041;padding:20px 28px"><span style="font-size:16px;font-weight:700;color:#fff">Make It <span style="color:#EF9F27">Compound</span> · admin</span></div>
-    <div style="padding:24px 28px">
-      <h1 style="margin:0 0 8px;font-size:18px;color:#1A1A18">New coach application</h1>
-      <p style="margin:0 0 12px;font-size:13px;color:#475569"><strong>${input.applicantName}</strong> &lt;${input.applicantEmail}&gt;</p>
-      <h2 style="margin:16px 0 4px;font-size:13px;color:#1A1A18;text-transform:uppercase;letter-spacing:.05em">Background</h2>
-      <p style="margin:0 0 12px;font-size:13px;color:#475569;white-space:pre-wrap">${escapeHtml(input.background)}</p>
-      <h2 style="margin:16px 0 4px;font-size:13px;color:#1A1A18;text-transform:uppercase;letter-spacing:.05em">Why they want to join</h2>
-      <p style="margin:0 0 12px;font-size:13px;color:#475569;white-space:pre-wrap">${escapeHtml(input.motivation)}</p>
-      <p style="margin:16px 0 0;font-size:13px;color:#475569"><a href="${SITE_URL}/admin/applications" style="color:#085041">Open admin queue →</a></p>
-    </div>
-  </div>
-</body></html>`.trim(),
-  });
-}
-
-/**
- * Sent after admin approves a coach. The CTA points at /coach/onboarding
+ * Sent immediately after a coach signs up. The CTA points at /coach/onboarding
  * where they select a plan.
  */
 export async function sendCoachApprovedEmail(input: {
@@ -531,7 +483,7 @@ export async function sendCoachApprovedEmail(input: {
     input.email,
     `Welcome to Compound for Coaches`,
     `You're in, ${input.coachName.split(" ")[0]}`,
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your application is approved. Compound for Coaches gives you a live view of every client's budget and transactions — so every session starts with facts, not guesses.</p>
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Compound for Coaches gives you a live view of every client's budget and transactions — so every session starts with facts, not guesses.</p>
      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6"><strong>Your coach code:</strong> <code style="background:#FAF8F4;padding:3px 6px;border-radius:4px;color:#085041">${input.connectionCode}</code></p>
      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Pick a plan to unlock your dashboard:</p>
      <ul style="margin:0 0 16px;padding-left:20px;font-size:14px;color:#475569;line-height:1.6">
@@ -568,24 +520,6 @@ export async function sendCoachActivationReminderEmail(input: {
      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your plan covers your own Compound app — so you can run the tool on your own money while you onboard your first client.</p>`,
     `${SITE_URL}/coach/onboarding`,
     "Choose your plan",
-  );
-}
-
-export async function sendCoachRejectedEmail(input: {
-  email:     string;
-  coachName: string;
-  reason:    string;
-}): Promise<void> {
-  await billingEmail(
-    input.email,
-    `Your Compound for Coaches application`,
-    `Thanks for applying, ${input.coachName.split(" ")[0]}`,
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">We've reviewed your application and won't be able to approve it at this time.</p>
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6"><strong>Note from our team:</strong></p>
-     <blockquote style="margin:0 0 16px;padding:12px 16px;border-left:3px solid #EF9F27;background:#FAF8F4;font-size:14px;color:#475569;font-style:italic">${escapeHtml(input.reason)}</blockquote>
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">You're welcome to reapply once your situation has changed — we'd love to hear from you again.</p>`,
-    `${SITE_URL}/coaches/apply`,
-    "Reapply later",
   );
 }
 

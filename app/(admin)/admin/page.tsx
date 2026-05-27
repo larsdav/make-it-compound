@@ -328,11 +328,6 @@ export default async function AdminOverviewPage() {
       <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
         <div className="flex items-baseline justify-between mb-4">
           <h2 className="text-sm font-bold text-brand-black dark:text-white">Compound for Coaches</h2>
-          {metrics.pendingCoachApplications > 0 && (
-            <Link href="/admin/applications" className="text-xs font-semibold text-rose-700 underline">
-              {metrics.pendingCoachApplications} pending →
-            </Link>
-          )}
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
@@ -389,10 +384,9 @@ export default async function AdminOverviewPage() {
 
       <PlaidBackfillButton />
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-10">
-        <QuickLink href="/admin/clients"        label="My clients"       description="Customers connected via your coach code" />
-        <QuickLink href="/admin/coaches"        label="Coaches"          description="All coaches on the platform" />
-        <QuickLink href="/admin/applications"   label="Applications"     description="Pending coach applications" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-10">
+        <QuickLink href="/admin/clients" label="My clients" description="Customers connected via your coach code" />
+        <QuickLink href="/admin/coaches" label="Coaches"    description="All coaches on the platform" />
       </div>
 
       <section>

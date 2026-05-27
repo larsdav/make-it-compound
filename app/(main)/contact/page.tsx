@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/contact" },
   title: "Contact & FAQ",
   description:
-    "Questions about Compound? Apply to join as a coach, email us, or follow along on social.",
+    "Questions about Compound? Sign up as a coach, email us, or follow along on social.",
 };
 
 // ─── Contact options ──────────────────────────────────────────────────────────
@@ -168,7 +168,7 @@ export default function Contact() {
       <PageHero
         eyebrow="Contact"
         headline="Got a question? We'd love to hear from you."
-        subtitle="Whether you're applying as a coach, evaluating Compound for your practice, or just trying it for yourself — get in touch."
+        subtitle="Whether you're signing up as a coach, evaluating Compound for your practice, or just trying it for yourself — get in touch."
       />
 
       {/* ── Contact options ── */}

@@ -27,7 +27,6 @@ const SECONDARY_NAV = [
   { label: "Invites",          href: "/admin/invites" },
   { label: "Audit log",        href: "/admin/audit" },
   { label: "Orphaned items",   href: "/admin/orphaned-items" },
-  { label: "Coach applications", href: "/admin/applications" },
 ];
 
 interface NavContentProps {
