@@ -6,6 +6,7 @@ import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import { ThemeProvider } from "@/components/portal/ThemeProvider";
+import IdleWatcher from "@/components/portal/IdleWatcher";
 
 /**
  * /coach/* gate.
@@ -71,6 +72,7 @@ export default async function CoachLayout({ children }: { children: React.ReactN
 
   return (
     <ThemeProvider>
+      <IdleWatcher />
       <div className="min-h-screen flex bg-stone-50 dark:bg-gray-950">
         <PortalSidebar
           isAdmin={profile.role === "admin"}

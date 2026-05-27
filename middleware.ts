@@ -6,6 +6,7 @@ import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { gateForApp, isPathAlwaysAllowed } from "@/schemas/domain/subscription";
 import { verifyAccessTokenFast } from "@/lib/auth/jwt-fast";
 import { buildCsp } from "@/lib/csp";
+import { timingSafeEqualStr } from "@/lib/crypto";
 
 /**
  * Runs on every request matched by `config.matcher` below.
@@ -154,7 +155,7 @@ export async function middleware(request: NextRequest) {
         // then set the cookie so subsequent requests pass through silently.
         const expected = process.env.MAINTENANCE_BYPASS_TOKEN;
         const presented = request.nextUrl.searchParams.get(BYPASS_PARAM);
-        if (expected && presented && presented === expected) {
+        if (expected && presented && timingSafeEqualStr(presented, expected)) {
           // Strip the query param so the URL bar stays clean.
           const cleanUrl = request.nextUrl.clone();
           cleanUrl.searchParams.delete(BYPASS_PARAM);
@@ -343,18 +344,19 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(redirectUrl);
   }
 
-  // ── Idle session timeout ────────────────────────────────────────────────
-  // 30-min inactivity timeout on top of Supabase JWT expiry — required for
-  // SOC2 CC6.1. The check is gated by SESSION_TIMEOUT_SECRET; if unset
-  // (dev/test), the check is bypassed. Refreshes the activity cookie on
-  // every authenticated portal request.
+  // ── Idle session timeout + absolute session lifetime ───────────────────
+  // 120-min inactivity timeout + 12h absolute cap on top of Supabase JWT
+  // expiry — required for SOC2 CC6.1. The check is gated by
+  // SESSION_TIMEOUT_SECRET; if unset (dev/test), the check is bypassed.
+  // Refreshes the activity cookie on every authenticated portal request
+  // while preserving the original issued-at timestamp.
   {
     const { checkAndRefreshActivity, ACTIVITY_COOKIE_NAME, COOKIE_MAX_AGE_S } = await import("@/lib/session-timeout");
     const activityResult = await checkAndRefreshActivity(
       request.cookies.get(ACTIVITY_COOKIE_NAME)?.value,
       process.env.SESSION_TIMEOUT_SECRET,
     );
-    if (!activityResult.valid && activityResult.reason === "expired") {
+    if (!activityResult.valid && (activityResult.reason === "expired" || activityResult.reason === "max_session")) {
       const redirectUrl = request.nextUrl.clone();
       redirectUrl.pathname = "/auth/sign-in";
       redirectUrl.searchParams.set("next", pathname);

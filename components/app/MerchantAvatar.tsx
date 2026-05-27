@@ -19,10 +19,9 @@ const SIZE_CLASSES: Record<NonNullable<Props["size"]>, string> = {
 
 /**
  * Avatar for a transaction or recurring bill. Renders the merchant logo
- * when available; on load failure (broken Clearbit lookup, expired
- * Plaid CDN URL, offline image), silently falls back to the category
- * emoji on a tinted background — the same UI that previously rendered
- * unconditionally.
+ * when available; on load failure (expired Plaid CDN URL, offline image),
+ * silently falls back to the category emoji on a tinted background — the
+ * same UI that previously rendered unconditionally.
  *
  * Client component because the `onError` handler that drives the
  * fallback needs to run in the browser.
@@ -48,7 +47,7 @@ export default function MerchantAvatar({ logoUrl, icon, color, size = "sm" }: Pr
       className={`${sizeCls} rounded-xl overflow-hidden shrink-0 bg-white dark:bg-gray-800 ring-1 ring-stone-100 dark:ring-gray-700 flex items-center justify-center`}
       aria-hidden
     >
-      {/* eslint-disable-next-line @next/next/no-img-element -- Clearbit/Plaid CDN; bypassing next/image avoids domain-allowlist churn */}
+      {/* eslint-disable-next-line @next/next/no-img-element -- Plaid CDN; bypassing next/image avoids domain-allowlist churn */}
       <img
         src={logoUrl}
         alt=""

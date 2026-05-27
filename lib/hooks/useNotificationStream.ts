@@ -48,6 +48,18 @@ export function useNotificationStream(cb: Callbacks): void {
           closed = true;
           return;
         }
+        // 401 = session expired / signed out. Don't reconnect — the next
+        // request would just 401 again. Tell other tabs and let the user's
+        // next navigation hit middleware and redirect to sign-in.
+        if (res.status === 401) {
+          closed = true;
+          try {
+            const bc = new BroadcastChannel("mic-auth");
+            bc.postMessage({ type: "logout" });
+            bc.close();
+          } catch { /* noop */ }
+          return;
+        }
         if (!res.ok) throw new Error(`token fetch ${res.status}`);
         const { token, wsUrl } = await res.json() as TokenResponse;
 

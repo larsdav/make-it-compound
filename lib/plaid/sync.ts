@@ -594,7 +594,7 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
       //      hasn't yet processed (placeholder row still pending). Daily
       //      drain at 02:00 UTC catches up; on the next sync after drain
       //      the row's cached logoUrl wins via this precedence.
-      // The legacy Clearbit-guess path (lib/merchants/logo.ts) was retired
+      // The legacy domain-guess path (lib/merchants/logo.ts) was retired
       // once Enrich went live — Enrich's coverage made the guessing layer
       // dead weight and the failed-guess 404s polluted the browser console.
       const desc      = t.merchant_name ?? t.name;

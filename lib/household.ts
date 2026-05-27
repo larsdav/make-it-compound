@@ -17,6 +17,7 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { trackedSend } from "@/lib/email";
 import { SITE_URL } from "@/lib/constants";
+import { sha256Hex } from "@/lib/crypto";
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -208,6 +209,7 @@ export async function createHouseholdInvitation(
   }
 
   const token     = crypto.randomUUID().replace(/-/g, "");
+  const tokenHash = await sha256Hex(token);
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
   const inviteId  = crypto.randomUUID();
 
@@ -217,7 +219,7 @@ export async function createHouseholdInvitation(
          (id, household_id, invited_email, invited_by, token, expires_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
     )
-    .bind(inviteId, householdId, invitedEmail.toLowerCase(), ownerId, token, expiresAt)
+    .bind(inviteId, householdId, invitedEmail.toLowerCase(), ownerId, tokenHash, expiresAt)
     .run();
 
   const inviteUrl = `${SITE_URL}/signup?household_invite=${token}`;
@@ -258,13 +260,14 @@ export async function redeemHouseholdInvitation(
   userId: string,
   env:    CompoundEnv,
 ): Promise<InviteResult> {
+  const tokenHash = await sha256Hex(token);
   const inv = await env.DB_CORE
     .prepare(
       `SELECT id, household_id, invited_by, expires_at, accepted_at
        FROM household_invitations
        WHERE token = ? LIMIT 1`,
     )
-    .bind(token)
+    .bind(tokenHash)
     .first<{ id: string; household_id: string; invited_by: string; expires_at: string; accepted_at: string | null }>();
 
   if (!inv) return { ok: false, reason: "Invalid invitation token." };

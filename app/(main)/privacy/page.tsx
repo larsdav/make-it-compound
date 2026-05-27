@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "How Make It Compound collects, uses, and protects your personal information — including financial data in the client portal.",
 };
 
-const LAST_UPDATED = "May 22, 2026";
+const LAST_UPDATED = "May 27, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Privacy() {
@@ -309,6 +309,22 @@ export default function Privacy() {
               portal — we do not use it for credit decisions, marketing profiling, or
               any purpose other than powering your personal financial dashboard.
             </p>
+            <p>
+              <strong>Your rights as an authorized third party under CFPB §1033 (Personal
+              Financial Data Rights):</strong> When you connect a bank account via Plaid,
+              you are authorizing Make It Compound as a third party to receive a
+              limited set of your financial data from your bank. You may revoke that
+              authorization at any time from the Accounts page in your portal or
+              directly at <a href="https://my.plaid.com" target="_blank" rel="noopener noreferrer">my.plaid.com</a>;
+              revocation stops further data retrieval immediately and revokes the
+              Plaid access token on our side. We collect only the data described
+              above, use it only for the dashboard and coaching purposes described
+              in Section 3, do not retain it longer than necessary, and do not
+              re-sell or otherwise monetize it. To request deletion of bank-derived
+              data we hold about you, use the self-serve account deletion in
+              <em> Settings &rarr; Data &amp; privacy</em> or email{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+            </p>
 
             {/* 6. Email Marketing */}
             <h2>6. Email Marketing</h2>
@@ -459,7 +475,8 @@ export default function Privacy() {
             {/* 9. Your Rights and Data Deletion */}
             <h2>9. Your Rights and Data Deletion</h2>
             <p>
-              Depending on your location, you may have the right to:
+              Regardless of where you live, you can exercise the following
+              rights with respect to the information we hold about you:
             </p>
             <ul>
               <li>Access the personal information we hold about you</li>
@@ -486,16 +503,191 @@ export default function Privacy() {
             <p>
               To make any other privacy request, email us at{" "}
               <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>. We will
-              respond within a reasonable timeframe.
+              verify the request by matching the email address against the
+              authenticated account on file and respond within 45 days (we may
+              extend once by an additional 45 days where reasonably necessary,
+              with notice). You may authorize an agent to act on your behalf;
+              we will require the agent to provide signed written permission
+              from you and may ask you to verify your identity directly.
+
             </p>
 
-            {/* 10. Children's Privacy */}
-            <h2>10. Children&apos;s Privacy</h2>
+            <h3>9.1 California residents (CCPA / CPRA)</h3>
             <p>
-              Make It Compound is not directed at children under the age of 13. We do
-              not knowingly collect personal information from children. If you believe
-              a child under 13 has provided us with personal information, please
-              contact us immediately and we will take steps to delete that information.
+              California residents have the following rights under the
+              California Consumer Privacy Act, as amended by the California
+              Privacy Rights Act:
+            </p>
+            <ul>
+              <li>
+                <strong>Right to know.</strong> The categories and specific
+                pieces of personal information we have collected, the
+                categories of sources, the business or commercial purpose for
+                collecting it, and the categories of third parties with whom
+                we share it. These are disclosed in Sections 2, 3, 5, 7, and
+                8 above.
+              </li>
+              <li>
+                <strong>Right to delete</strong> personal information we have
+                collected from you, subject to legal-retention exceptions.
+              </li>
+              <li>
+                <strong>Right to correct</strong> inaccurate personal
+                information we maintain about you.
+              </li>
+              <li>
+                <strong>Right to opt out of sale or sharing.</strong> We do
+                not sell personal information and do not share it for
+                cross-context behavioral advertising as those terms are
+                defined under California law. This right has no operative
+                effect for us, but we honor it by policy. Our footer link
+                titled &ldquo;Do Not Sell or Share My Personal Information&rdquo; reflects
+                this commitment.
+              </li>
+              <li>
+                <strong>Right to limit use of sensitive personal information.</strong>{" "}
+                We use sensitive personal information (including financial
+                account information) only for the purposes described in
+                Section 3 and as permitted by CPRA &sect;7027(m). We do not
+                use it to infer characteristics about you.
+              </li>
+              <li>
+                <strong>Right to non-discrimination.</strong> We will not
+                deny services, charge different prices, or provide a
+                different level of quality because you exercise a CCPA
+                right.
+              </li>
+            </ul>
+            <p>
+              <strong>Categories collected in the prior 12 months</strong>{" "}
+              (as defined by Cal. Civ. Code &sect;1798.140): identifiers
+              (name, email, IP); commercial information (subscription
+              transactions); internet/network activity; geolocation
+              (approximate, from IP); financial information (bank-account
+              metadata and transactions, via Plaid); inferences (budget
+              categories derived from transactions). We have not sold or
+              shared (as those terms are defined) any of these categories in
+              the last 12 months and do not knowingly collect personal
+              information from anyone under 16 for sale or share.
+            </p>
+
+            <h3>9.2 Other U.S. state privacy rights</h3>
+            <p>
+              Residents of states with comprehensive privacy laws &mdash;
+              including <strong>Virginia, Colorado, Connecticut, Utah,
+              Texas, Oregon, Montana, Delaware, Iowa, New Hampshire, New
+              Jersey, Tennessee, Minnesota</strong>, and others &mdash; have
+              substantially similar rights to those described above:
+              access, deletion, correction, portability, opt-out of targeted
+              advertising and sale (n/a for us, as noted), and the right to
+              appeal a denied request. To exercise any state privacy right,
+              email{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> with
+              the subject line &ldquo;Privacy Request &mdash; [state].&rdquo;
+              If we deny your request, you may appeal by replying within 60
+              days; we will respond to the appeal within 45 days and, if we
+              deny it, will provide contact information for your state
+              attorney general.
+            </p>
+
+            <h3>9.3 EU, UK, and Swiss residents (GDPR / UK GDPR)</h3>
+            <p>
+              If you are in the EU, UK, or Switzerland and we process your
+              personal data, we do so on the following lawful bases (Art. 6
+              GDPR):
+            </p>
+            <ul>
+              <li>
+                <strong>Contract (Art. 6(1)(b)).</strong> Processing
+                necessary to deliver Compound or Compound for Coaches once
+                you sign up — including authentication, syncing the
+                financial data you connect, and providing coach-visibility
+                where applicable.
+              </li>
+              <li>
+                <strong>Consent (Art. 6(1)(a)).</strong> Marketing emails,
+                lead-magnet sign-ups, and the use of non-essential cookies.
+                You can withdraw consent at any time without affecting the
+                lawfulness of processing before withdrawal.
+              </li>
+              <li>
+                <strong>Legitimate interests (Art. 6(1)(f)).</strong>{" "}
+                Operating, securing, and improving the service; detecting
+                fraud and abuse; managing customer support. We balance
+                these interests against your rights and freedoms and you
+                may object via{" "}
+                <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+              </li>
+              <li>
+                <strong>Legal obligation (Art. 6(1)(c)).</strong>{" "}
+                Tax/accounting recordkeeping, responding to lawful requests
+                from authorities, and retaining bounce/complaint records
+                for sender-reputation purposes.
+              </li>
+            </ul>
+            <p>
+              You also have the rights of <strong>access, rectification,
+              erasure, restriction, portability, and objection</strong>{" "}
+              under Articles 15&ndash;22, plus the right to lodge a complaint
+              with a supervisory authority (in the UK, the Information
+              Commissioner&apos;s Office). Cross-border transfers of personal
+              data from the EU/UK to the United States rely on the EU&ndash;US
+              Data Privacy Framework where applicable and on Standard
+              Contractual Clauses with our sub-processors otherwise. We have
+              not appointed an EU/UK representative under Art. 27 because
+              our offering is not directed at EU/UK residents; if you
+              believe an Art. 27 representative is required for our
+              processing of your data, please contact us and we will assess
+              and respond.
+            </p>
+
+            <h3>9.4 Financial data &mdash; GLBA &amp; state financial-privacy laws</h3>
+            <p>
+              Some of the information we collect through the client portal
+              is &ldquo;nonpublic personal information&rdquo; as that term is
+              defined in the Gramm-Leach-Bliley Act (GLBA). Make It Compound
+              is not itself a &ldquo;financial institution&rdquo; under GLBA;
+              we are a coaching and software provider that receives this
+              information at your direction via Plaid (Section 5). We do
+              not <strong>disclose</strong> nonpublic personal information
+              to any non-affiliated third party except (a) to service
+              providers that process the data on our behalf under
+              confidentiality obligations (listed in Section 7), (b) as
+              necessary to provide a product or service you requested, (c)
+              with your consent, or (d) as required by law. State financial
+              privacy laws (including California Financial Information
+              Privacy Act and, where applicable, New York DFS Cybersecurity
+              Regulation 23 NYCRR Part 500 and Vermont&apos;s GLBA
+              implementation) inform our practices for residents of those
+              states.
+            </p>
+
+            {/* 10. Minors' Privacy */}
+            <h2>10. Minors&apos; Privacy</h2>
+            <p>
+              Make It Compound and the Compound app are intended for adults
+              age 18 and over. We do not knowingly collect personal
+              information from anyone under 13 (per the Children&apos;s
+              Online Privacy Protection Act &mdash; &ldquo;COPPA&rdquo;) and
+              do not knowingly create accounts for anyone under 18. If a
+              parent or guardian believes a child has provided us with
+              personal information, please contact{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> and we
+              will delete the information promptly.
+            </p>
+            <p>
+              <strong>Family-share and teen-summary features.</strong> Some
+              optional features (for example, a teen budget summary shared
+              from a parent&apos;s account) may surface limited information
+              about a minor in a child&apos;s household. These features are
+              opt-in by the account holder, do not create an independent
+              account for the minor, do not target advertising to the
+              minor, and do not enable the minor to log in. To the extent
+              California&apos;s Age-Appropriate Design Code Act (AADC) or
+              similar state laws apply to data we receive about minors
+              between 13 and 17, we apply heightened privacy defaults
+              consistent with those laws and do not profile minors except
+              as necessary to provide the requested feature.
             </p>
 
             {/* 11. Changes */}
@@ -570,12 +762,17 @@ export default function Privacy() {
 
             <h2>12. Changes to This Policy</h2>
             <p>
-              We may update this Privacy Policy from time to time to reflect changes
-              in our practices or applicable law. When we do, we will revise the
-              &ldquo;Last updated&rdquo; date at the top of this page. For material
-              changes affecting client portal users, we will notify you by email.
-              Continued use of the site or portal after any changes constitutes your
-              acceptance of the updated policy.
+              We may update this Privacy Policy from time to time to reflect
+              changes in our practices or applicable law. When we do, we
+              will revise the &ldquo;Last updated&rdquo; date at the top of
+              this page. For <strong>material</strong> changes affecting how
+              we collect, use, or share your financial data, we will notify
+              affected portal users by email <strong>at least 30 days
+              before</strong> the change takes effect and, where required
+              by applicable law, will obtain your affirmative consent before
+              the new processing begins. Continued use after a non-material
+              update constitutes acceptance; for material changes, your
+              continued use after the notice period constitutes acceptance.
             </p>
 
             {/* 12. Contact */}

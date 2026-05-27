@@ -7,6 +7,7 @@ import { getBrandingForClient } from "@/lib/coach/branding";
 import { ThemeProvider } from "@/components/portal/ThemeProvider";
 import ReauthBanner from "@/components/portal/ReauthBanner";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
+import IdleWatcher from "@/components/portal/IdleWatcher";
 
 /**
  * Speculation Rules — tells supporting browsers (Chrome/Edge 121+) to
@@ -62,6 +63,7 @@ export default async function AppLayout({
 
   return (
     <ThemeProvider>
+      <IdleWatcher />
       {/* Speculation Rules — opt-in prerender of in-app navigation targets.
           See SPECULATION_RULES const above. Renders as a plain inline JSON
           script; non-supporting browsers ignore the unknown script type. */}

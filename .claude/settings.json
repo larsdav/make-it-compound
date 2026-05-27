@@ -107,7 +107,9 @@
       "mcp__claude_ai_Cloudflare_Developer_Platform__r2_buckets_list",
       "mcp__claude_ai_Cloudflare_Developer_Platform__d1_database_query",
       "mcp__claude_ai_Cloudflare_Developer_Platform__workers_list",
-      "mcp__claude_ai_Cloudflare_Developer_Platform__kv_namespaces_list"
+      "mcp__claude_ai_Cloudflare_Developer_Platform__kv_namespaces_list",
+      "mcp__plugin_resend_resend__list-api-keys",
+      "mcp__plugin_resend_resend__list-webhooks"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",

@@ -112,6 +112,13 @@ export default function AdminSidebar({ userEmail }: { userEmail: string }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   async function signOut() {
+    // Tell other tabs to bail BEFORE we hit the server so they unmount
+    // sensitive UI right away rather than after their next navigation.
+    try {
+      const bc = new BroadcastChannel("mic-auth");
+      bc.postMessage({ type: "logout" });
+      bc.close();
+    } catch { /* noop */ }
     await fetch("/api/auth/sign-out", { method: "POST" });
     window.location.href = "/auth/sign-in";
   }

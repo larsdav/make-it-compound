@@ -4,6 +4,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import { ThemeProvider } from "@/components/portal/ThemeProvider";
+import IdleWatcher from "@/components/portal/IdleWatcher";
 
 export default async function AdminLayout({
   children,
@@ -33,6 +34,7 @@ export default async function AdminLayout({
 
   return (
     <ThemeProvider>
+      <IdleWatcher />
       <div className="min-h-screen flex bg-stone-50 dark:bg-gray-950">
         <PortalSidebar
           isAdmin

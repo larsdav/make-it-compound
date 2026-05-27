@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 import { TERMS_VERSION, COACH_AGREEMENT_VERSION } from "@/lib/legal/versions";
 
-const LAST_UPDATED = "May 26, 2026";
+const LAST_UPDATED = "May 27, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Terms() {
@@ -246,6 +246,48 @@ export default function Terms() {
               <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
             </p>
 
+            <h3>8.1 Your content &mdash; ownership and license to us</h3>
+            <p>
+              You retain all ownership rights in the content you submit to
+              or generate through the Site or portal, including manually-
+              entered transactions, budgets, goals, profile fields,
+              messages, session-note content authored by you, and any
+              content you upload or import (collectively, <strong>&ldquo;Your
+              Content&rdquo;</strong>). You grant Make It Compound a
+              worldwide, non-exclusive, royalty-free, fully paid-up
+              license to <strong>host, store, reproduce, display,
+              transmit, and create derivative works of</strong> Your
+              Content solely as necessary to (a) operate, secure, and
+              improve the Site, portal, and our services for you and any
+              users you have authorized (for example, a connected coach or
+              household member), (b) generate aggregated or de-identified
+              data that does not identify you, and (c) comply with law.
+              This license terminates when Your Content is deleted from
+              our systems, except for: (i) backup copies retained for a
+              reasonable period for disaster-recovery purposes; (ii)
+              aggregated or de-identified data; and (iii) records we are
+              required to retain by law.
+            </p>
+            <p>
+              You represent and warrant that Your Content does not
+              infringe any third party&apos;s rights and that you have
+              all rights necessary to grant the license above.
+            </p>
+            <p>
+              <strong>DMCA / copyright complaints.</strong> If you believe
+              content on the Site infringes a copyright you own or
+              control, send a notice that complies with 17 U.S.C.
+              &sect;512(c) to{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> with
+              the subject line &ldquo;DMCA Notice.&rdquo; The notice must
+              identify the copyrighted work, the allegedly infringing
+              material (with a URL or sufficient detail to locate it),
+              your contact information, a good-faith statement that the
+              use is not authorized, a statement under penalty of perjury
+              that the information is accurate and you are authorized to
+              act, and your physical or electronic signature.
+            </p>
+
             {/* 10. Email List */}
             <h2>9. Email List</h2>
             <p>
@@ -287,30 +329,70 @@ export default function Terms() {
             </p>
 
             {/* 10b. Compound app subscription (consumer billing) */}
-            <h2>10b. Compound App Subscription</h2>
+            <h2>10b. Compound App Subscription &mdash; Automatic Renewal</h2>
             <p>
-              The Compound budgeting app at <code>/app</code> is offered on a
-              paid subscription with a free trial. Current trial length and
-              pricing are displayed on the pricing page; you authorize all
-              charges through Stripe (our payment processor) at signup or
-              when you upgrade from trial. Subscription details:
+              <strong>Please read this section carefully.</strong> The
+              Compound budgeting app at <code>/app</code> and the Compound
+              for Coaches platform are sold on{" "}
+              <strong>automatically renewing subscriptions</strong>. By
+              clicking &ldquo;Subscribe,&rdquo; &ldquo;Start trial,&rdquo;
+              or an equivalent button at checkout, you authorize Make It
+              Compound, through our payment processor Stripe, to charge
+              your selected payment method on a recurring basis at the
+              price and cadence (monthly or annual) shown on the pricing
+              page until you cancel.
             </p>
+
+            <h3>Pricing, trial, and renewal cadence</h3>
+            <p>
+              The current price, billing cadence, and any introductory
+              trial length are displayed on the{" "}
+              <Link href="/pricing">pricing page</Link> and on the checkout
+              screen before you confirm. Monthly plans renew every month on
+              the same day; annual plans renew every twelve months on the
+              same day. If you started on a free trial, your paid
+              subscription begins automatically at the end of the trial at
+              the price shown at signup.
+            </p>
+
+            <h3>How to cancel &mdash; one click, online</h3>
+            <p>
+              You can cancel your subscription at any time, online,
+              <strong> without contacting support</strong>: open the app,
+              go to <em>Settings &rarr; Billing</em>, and click
+              &ldquo;Cancel subscription.&rdquo; Cancellation takes effect
+              at the end of the current paid period; you retain access
+              through that date and are not charged again. You may also
+              email us at{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> to
+              request cancellation in writing.
+            </p>
+
+            <h3>Renewal reminders</h3>
+            <p>
+              For <strong>annual subscriptions</strong>, we will send you a
+              renewal reminder email between <strong>15 and 45 days</strong>{" "}
+              before each automatic renewal. The reminder will identify
+              the subscription, the renewal date and amount, and the
+              one-click cancellation link. For monthly subscriptions, we
+              do not send a per-cycle reminder, but every monthly charge
+              is followed by an emailed receipt that includes the same
+              cancellation link.
+            </p>
+
+            <h3>Other terms</h3>
             <ul>
               <li>
-                Plans renew automatically until cancelled. You can cancel
-                from <em>Settings &rarr; Billing</em> at any time;
-                cancellation takes effect at the end of the current paid
-                period, and you retain access through that date.
-              </li>
-              <li>
                 Subscription fees are non-refundable except where required
-                by law.
+                by law (including California Civil Code &sect;1671 et seq.
+                where applicable).
               </li>
               <li>
                 If a coach has paid for the Compound for Coaches platform
                 while you are connected to them, your Compound app
                 subscription is included for the duration of their
-                subscription — you do not pay separately while connected.
+                subscription &mdash; you are not separately charged the
+                consumer fee while connected.
               </li>
               <li>
                 Failed payments enter a brief grace period during which
@@ -318,16 +400,56 @@ export default function Terms() {
                 is marked past-due and portal access is restricted to the
                 billing page until payment succeeds.
               </li>
+              <li>
+                If we change the price of an existing subscription, we
+                will notify you by email at least <strong>30 days</strong>{" "}
+                before the new price takes effect; the new price will
+                apply only to renewals occurring after the notice period
+                ends and you may cancel before then to avoid the price
+                change.
+              </li>
             </ul>
+            <p className="text-sm text-slate-600">
+              <strong>California, New York, Oregon, North Carolina, and
+              other jurisdictions with automatic-renewal laws:</strong>{" "}
+              The disclosures in this Section 10b, together with the
+              checkout-page summary you confirmed at signup and your
+              emailed receipt, are intended to comply with the applicable
+              automatic-renewal-law conspicuous-disclosure, acknowledgement,
+              easy-cancellation, and renewal-reminder requirements
+              (including California Bus. &amp; Prof. Code &sect;17602 and
+              N.Y. Gen. Bus. Law &sect;527-a).
+            </p>
 
             {/* 12. Limitation of Liability */}
-            <h2>11. Limitation of Liability</h2>
+            <h2>11. Disclaimer of Warranties &amp; Limitation of Liability</h2>
+
+            <h3>11.1 Disclaimer of warranties</h3>
             <p>
-              To the fullest extent permitted by law, Make It Compound and its owner
-              shall not be liable for any indirect, incidental, special, consequential,
-              or punitive damages arising out of or related to your use of this Site,
-              the client portal, our courses, or our coaching services — including but
-              not limited to:
+              The Site, the client portal, our courses, and our coaching
+              services are provided <strong>&ldquo;as is&rdquo; and
+              &ldquo;as available&rdquo;</strong> without warranties of
+              any kind, whether express, implied, or statutory. To the
+              maximum extent permitted by law, Make It Compound disclaims
+              all implied warranties, including warranties of
+              merchantability, fitness for a particular purpose, title,
+              and non-infringement. We make no warranty that the Site or
+              portal will be error-free, uninterrupted, secure, or free
+              of harmful components, or that any financial data displayed
+              in the portal will be complete, accurate, or current.
+            </p>
+
+            <h3>11.2 Exclusion of indirect damages</h3>
+            <p>
+              To the fullest extent permitted by law, Make It Compound
+              and its owners, officers, employees, and contractors shall
+              not be liable for any{" "}
+              <strong>indirect, incidental, special, consequential,
+              exemplary, or punitive damages</strong>, or for any loss of
+              profits, revenue, data, goodwill, or business opportunity,
+              arising out of or related to your use of the Site, the
+              portal, our courses, or our coaching services &mdash;
+              including but not limited to:
             </p>
             <ul>
               <li>Financial losses resulting from decisions made based on our content or guidance</li>
@@ -335,25 +457,148 @@ export default function Terms() {
               <li>Interruption or unavailability of the portal or bank connection services</li>
               <li>Unauthorized access to your account due to actions outside our reasonable control</li>
             </ul>
+
+            <h3>11.3 Aggregate liability cap</h3>
             <p>
-              In all cases, our total liability to you shall not exceed the total fees
-              you have paid to Make It Compound in the <strong>three months</strong>{" "}
-              preceding the claim.
-            </p>
-            <p>
-              You use this Site, the portal, and our services at your own risk. We make
-              no warranty that the Site or portal will be error-free, uninterrupted, or
-              free of harmful components.
+              Subject to Section 11.4 below, our total cumulative liability
+              arising out of or related to your use of the Site, Compound,
+              Compound for Coaches, our courses, or our coaching services
+              shall not exceed the greater of (i) the total fees you have
+              paid to Make It Compound in the{" "}
+              <strong>twelve (12) months</strong> preceding the event
+              giving rise to the claim, or (ii) <strong>USD&nbsp;$100</strong>.
             </p>
 
-            {/* 13. Governing Law */}
-            <h2>12. Governing Law</h2>
-
+            <h3>11.4 Carve-outs</h3>
             <p>
-              Any disputes arising from these Terms or your use of the Site shall be
-              resolved through good-faith negotiation. If negotiation fails, disputes
-              shall be subject to the exclusive jurisdiction of the courts located in
-              Minnesota.
+              The exclusions and limitations in Sections 11.2 and 11.3 do{" "}
+              <strong>not</strong> apply to: (a) liability arising from
+              our gross negligence or willful misconduct; (b) our
+              indemnification obligations expressly set forth in these
+              Terms; (c) liability that cannot be limited or excluded
+              under applicable law (including consumer-protection
+              statutes, product-liability law, or laws governing
+              fraudulent misrepresentation); or (d) your obligation to
+              pay fees due to us.
+            </p>
+
+            <h3>11.5 Allocation of risk</h3>
+            <p>
+              You acknowledge that the pricing of our services reflects
+              the allocation of risk set out in this Section 11 and that
+              the limitations and exclusions are a fundamental basis of
+              the bargain between you and us. The limitations and
+              exclusions in this Section 11 will apply even if a limited
+              remedy fails of its essential purpose.
+            </p>
+
+            {/* 13. Governing Law / Disputes */}
+            <h2>12. Governing Law &amp; Dispute Resolution</h2>
+
+            <h3>12.1 Governing law</h3>
+            <p>
+              These Terms and any dispute arising out of or related to
+              these Terms, the Site, the portal, or our services are
+              governed by the laws of the State of{" "}
+              <strong>Minnesota</strong>, without regard to its conflict-
+              of-laws principles. The U.N. Convention on Contracts for the
+              International Sale of Goods does not apply.
+            </p>
+
+            <h3>12.2 Informal dispute resolution first</h3>
+            <p>
+              Before filing a claim, you agree to attempt to resolve the
+              dispute informally by emailing{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> with
+              a description of the dispute and the relief sought. We will
+              attempt in good faith to resolve the matter within thirty
+              (30) days. If the dispute is not resolved within that period,
+              either party may proceed under Section 12.3.
+            </p>
+
+            <h3>12.3 Binding individual arbitration</h3>
+            <p>
+              <strong>Please read this Section carefully. It affects your
+              legal rights, including your right to file a lawsuit in
+              court.</strong>{" "}
+              Except for the carve-outs in Section 12.6, you and Make It
+              Compound agree that any dispute, claim, or controversy
+              arising out of or related to these Terms or our services
+              will be resolved by{" "}
+              <strong>binding individual arbitration</strong>{" "}
+              administered by the American Arbitration Association
+              (&ldquo;AAA&rdquo;) under its Consumer Arbitration Rules,
+              as modified by these Terms. The arbitration will be conducted
+              by a single arbitrator. The seat of arbitration is
+              Minneapolis, Minnesota; you may elect to attend the hearing
+              by video, telephone, or, if the amount in controversy is
+              under $10,000, on the basis of written submissions only.
+              The arbitrator may award the same individual relief
+              available in court, including injunctive relief tailored to
+              you. Judgment on the award may be entered in any court of
+              competent jurisdiction. The Federal Arbitration Act governs
+              the interpretation and enforcement of this Section.
+            </p>
+
+            <h3>12.4 Class-action &amp; jury-trial waiver</h3>
+            <p>
+              <strong>You and Make It Compound agree that each may bring
+              claims against the other only on an individual basis and
+              not as a plaintiff or class member in any class,
+              consolidated, or representative action.</strong>{" "}
+              The arbitrator may not consolidate more than one
+              person&apos;s claims and may not preside over any form of
+              class proceeding. <strong>You and Make It Compound waive
+              the right to a trial by jury.</strong>{" "}
+              If this class-action waiver is found unenforceable as to a
+              particular claim, that claim (and only that claim) will be
+              severed from arbitration and brought in the courts
+              identified in Section 12.7; the remainder of this Section
+              12 will remain in force.
+            </p>
+
+            <h3>12.5 30-day right to opt out of arbitration</h3>
+            <p>
+              You may opt out of the arbitration agreement and
+              class-action waiver in Sections 12.3 and 12.4 by emailing{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>{" "}
+              with the subject line &ldquo;Arbitration Opt-Out&rdquo; and
+              your account email within <strong>30 days</strong> of first
+              accepting these Terms (or of a material amendment to this
+              Section 12). Opting out has no effect on any other provision
+              of these Terms.
+            </p>
+
+            <h3>12.6 Carve-outs</h3>
+            <p>
+              Notwithstanding Sections 12.3 and 12.4, either party may:
+              (a) bring an individual action in <strong>small-claims
+              court</strong> for any dispute within that court&apos;s
+              jurisdiction, so long as the action remains in that court
+              and on an individual basis; (b) seek injunctive or other
+              equitable relief in court to prevent actual or threatened
+              infringement, misappropriation, or violation of intellectual
+              property or confidentiality rights; and (c) participate in a
+              public-enforcement action where a private waiver of that
+              right is unenforceable under applicable law.
+            </p>
+
+            <h3>12.7 Forum for non-arbitrable claims</h3>
+            <p>
+              Any claim that, under Section 12.6 or applicable law, is not
+              subject to arbitration shall be brought exclusively in the
+              state or federal courts located in <strong>Hennepin County,
+              Minnesota</strong>, and you consent to personal jurisdiction
+              and venue there.
+            </p>
+
+            <h3>12.8 One-year limitations period</h3>
+            <p>
+              To the extent permitted by applicable law, any claim
+              arising out of or related to these Terms or our services
+              must be filed within <strong>one (1) year</strong> after
+              the cause of action accrues; otherwise the claim is
+              permanently barred.
             </p>
 
             {/* 13. Coach Agreement — the legally binding terms a coach accepts at signup */}
@@ -478,25 +723,37 @@ export default function Terms() {
               platform.
             </p>
 
-            <h3>13.3 Client data — our role as data processor</h3>
+            <h3>13.3 Client data &mdash; joint roles</h3>
             <p>
-              For client data displayed in your dashboard, you act as the
-              <em> data controller </em>in relation to your coaching
-              engagement with that client (your agreement with the client
-              defines your obligations to them); Make It Compound acts as a
-              <em> data processor </em>handling that data on your behalf to
-              the extent it is surfaced to you through the platform. We will
-              process client data only as needed to provide the platform,
-              comply with law, and protect platform security. We will not
-              sell, license, or use client data for advertising. Our security
-              practices for that data are described in our{" "}
-              <a href="/privacy">Privacy Policy</a>. If your jurisdiction
-              requires a formal Data Processing Agreement or BAA-style
-              addendum for the client data you handle through the platform,
-              contact{" "}
+              Make It Compound and the coach act as{" "}
+              <strong>independent controllers</strong> with respect to
+              client data accessed through the platform, each for the
+              purposes for which it determines the means of processing
+              (subject, where GDPR or UK GDPR applies, to a joint-controller
+              analysis under Art. 26): Make It Compound determines the
+              means and purposes of operating the platform itself, including
+              authentication, sync, storage, and security; the coach
+              determines the means and purposes of the coaching engagement
+              and how client data is interpreted, recorded in session
+              notes, and used in coach-authored content (action items,
+              messages, goal proposals).
+            </p>
+            <p>
+              Make It Compound collects client data directly from each
+              client under the consents and lawful bases described in our{" "}
+              <a href="/privacy">Privacy Policy</a>, and provides the
+              coach with view access subject to the client&apos;s
+              affirmative connection. We will process client data only as
+              needed to provide the platform, comply with law, and protect
+              platform security; we will not sell, license, or use client
+              data for advertising. Where your professional regulator or
+              applicable law (including GDPR Art. 28 or a U.S. state
+              privacy law) requires a formal Data Processing Agreement,
+              Business Associate Addendum, or joint-controller arrangement
+              for the client data you handle through the platform, email{" "}
               <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> to
-              request one — this Coach Agreement does not by itself
-              constitute that addendum.
+              request one &mdash; this Coach Agreement is not, by itself,
+              that addendum.
             </p>
 
             <h3>13.4 Subscription, billing, and client limits</h3>
@@ -554,8 +811,129 @@ export default function Terms() {
               coach access until you do.
             </p>
 
-            {/* 14. Changes to These Terms */}
-            <h2>14. Changes to These Terms</h2>
+            <h3>13.8 Acceptance and acceptance record</h3>
+            <p>
+              <strong>
+                By clicking &ldquo;I agree,&rdquo; &ldquo;Sign Up as a
+                Coach,&rdquo; or an equivalent button at <code>/coaches/apply</code>{" "}
+                (or in any later in-app re-acceptance flow), you confirm
+                that you have read, understood, and agree to be bound by
+                this Coach Agreement, version{" "}
+                <span className="font-mono">{COACH_AGREEMENT_VERSION}</span>,
+                together with the rest of these Terms and the{" "}
+                <Link href="/privacy">Privacy Policy</Link>.
+              </strong>{" "}
+              We record the version identifier, your account identifier,
+              the timestamp, and the IP address from which acceptance was
+              submitted as evidence of your assent.
+            </p>
+
+            {/* 14. Miscellaneous */}
+            <h2>14. General Provisions</h2>
+
+            <h3>14.1 Entire agreement</h3>
+            <p>
+              These Terms (together with the Privacy Policy, Cookie
+              Policy, and any order form, checkout-page disclosures, or
+              additional terms expressly referenced) constitute the
+              entire agreement between you and Make It Compound regarding
+              the Site and our services and supersede all prior
+              agreements and understandings.
+            </p>
+
+            <h3>14.2 Severability</h3>
+            <p>
+              If any provision of these Terms is held invalid, illegal, or
+              unenforceable, the remaining provisions remain in full force
+              and effect, and the invalid provision will be modified only
+              to the minimum extent necessary to render it enforceable
+              while preserving its intent.
+            </p>
+
+            <h3>14.3 No waiver</h3>
+            <p>
+              Our failure to enforce any provision of these Terms is not a
+              waiver of our right to enforce it later. A waiver of any
+              breach is not a waiver of any subsequent breach.
+            </p>
+
+            <h3>14.4 Assignment</h3>
+            <p>
+              You may not assign or transfer these Terms or any of your
+              rights or obligations under them without our prior written
+              consent. Make It Compound may assign these Terms, in whole
+              or in part, to an affiliate or to a successor in connection
+              with a merger, acquisition, financing, corporate
+              reorganization, or sale of substantially all of its assets,
+              on notice to you. These Terms bind and benefit the parties
+              and their respective successors and permitted assigns.
+            </p>
+
+            <h3>14.5 Force majeure</h3>
+            <p>
+              Neither party will be liable for any failure or delay in
+              performance to the extent caused by events beyond its
+              reasonable control, including acts of God, war, terrorism,
+              civil unrest, labor disputes, government action, internet
+              or telecommunications outages, third-party service-provider
+              failures (including Plaid, Stripe, Supabase, or Cloudflare),
+              cyber-attacks, or natural disasters. This Section does not
+              excuse your obligation to pay fees due.
+            </p>
+
+            <h3>14.6 Notices</h3>
+            <p>
+              We may give you notice by email to the address associated
+              with your account, by in-app message, or by posting on the
+              Site. You consent to receive notices from us electronically.
+              Notices to us must be sent by email to{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> and
+              are deemed delivered when we acknowledge receipt.
+            </p>
+
+            <h3>14.7 Electronic signatures &amp; records (E-SIGN / UETA)</h3>
+            <p>
+              You consent to the use of electronic records and electronic
+              signatures in connection with these Terms and our services
+              under the U.S. Electronic Signatures in Global and National
+              Commerce Act and the Uniform Electronic Transactions Act
+              (UETA). You may withdraw this consent by closing your
+              account, but doing so will end your ability to use our
+              services. You may obtain a paper copy of any electronic
+              record by emailing us at{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>; we
+              may charge a reasonable fee for paper copies.
+            </p>
+
+            <h3>14.8 Export and sanctions</h3>
+            <p>
+              You represent that you are not located in a country subject
+              to a U.S. Government embargo or designated as a
+              terrorist-supporting country, and that you are not on any
+              U.S. Government list of prohibited or restricted parties.
+              You will not use the Site or our services in violation of
+              U.S. export-control or sanctions laws.
+            </p>
+
+            <h3>14.9 Survival</h3>
+            <p>
+              The following Sections survive termination of these Terms:
+              5 (Financial Data and Portal Content), 8 (Intellectual
+              Property) including any license granted to us under 8.1, 11
+              (Disclaimer &amp; Limitation of Liability), 12 (Governing
+              Law &amp; Dispute Resolution), 13.6 (indemnification by
+              coaches), and 14 (General Provisions).
+            </p>
+
+            <h3>14.10 Headings &amp; interpretation</h3>
+            <p>
+              Section headings are for convenience and do not affect
+              interpretation. &ldquo;Including&rdquo; means &ldquo;including
+              without limitation.&rdquo;
+            </p>
+
+            {/* 15. Changes to These Terms */}
+            <h2>15. Changes to These Terms</h2>
             <p>
               We may update these Terms &amp; Conditions at any time. When we do, we
               will revise the &ldquo;Last updated&rdquo; date at the top of this page.
@@ -564,8 +942,8 @@ export default function Terms() {
               are posted constitutes your acceptance of the updated Terms.
             </p>
 
-            {/* 15. Contact */}
-            <h2>15. Contact Us</h2>
+            {/* 16. Contact */}
+            <h2>16. Contact Us</h2>
             <p>
               If you have questions about these Terms &amp; Conditions, please contact us:
             </p>

@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS transactions (
   -- that diverged from the FK once users started correcting categories.
   ai_confidence            TEXT CHECK (ai_confidence IN ('high','medium','low')),
   category_source          TEXT CHECK (category_source IN ('system','rule','pfc','ai','user') OR category_source IS NULL),
-  merchant_logo_url        TEXT,                         -- Plaid logo_url or Clearbit-style fallback
+  merchant_logo_url        TEXT,                         -- From Plaid Enrich's merchant_intelligence cache or Plaid transaction logo_url
   merchant_entity_id       TEXT,                         -- Plaid Enrich entity (migration 0024) — preferred rule key
   counterparty_entity_id   TEXT,                         -- Plaid Enrich counterparty (migration 0024) — for pass-throughs
   name                     TEXT NOT NULL,
