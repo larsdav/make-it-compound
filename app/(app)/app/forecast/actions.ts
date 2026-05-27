@@ -55,7 +55,13 @@ export async function createPlannedEvent(input: z.infer<typeof createSchema>) {
     resourceType: "planned_event",
     resourceId:   id,
     success:      true,
-    metadata:     { kind: parsed.data.kind, amount_cents: parsed.data.amountCents },
+    metadata:     {
+      kind:         parsed.data.kind,
+      label:        parsed.data.label,
+      amount_cents: parsed.data.amountCents,
+      occurs_on:    parsed.data.occursOn,
+      recurrence:   parsed.data.recurrence,
+    },
   });
 
   revalidatePath("/app/forecast");
@@ -68,6 +74,14 @@ export async function deletePlannedEvent(id: string) {
   const user = await getUser();
   const env = await getEnvAsync();
   const { householdId } = await getHouseholdKey(user.id, env);
+
+  const event = await env.DB_CORE.prepare(
+    `SELECT kind, label, amount_cents FROM planned_cashflow_events
+      WHERE id = ?
+        AND (user_id = ? OR (household_id IS NOT NULL AND household_id = ?))
+      LIMIT 1`,
+  ).bind(id, user.id, householdId)
+   .first<{ kind: string; label: string; amount_cents: number }>();
 
   // Scope by user_id OR household_id so household members can delete each
   // other's planned events — same shared-resource pattern as goals.
@@ -87,6 +101,7 @@ export async function deletePlannedEvent(id: string) {
     resourceType: "planned_event",
     resourceId:   id,
     success:      true,
+    metadata:     event ? { kind: event.kind, label: event.label, amount_cents: event.amount_cents } : undefined,
   });
 
   revalidatePath("/app/forecast");

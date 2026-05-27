@@ -56,9 +56,7 @@ export async function POST(request: NextRequest) {
         api_key:    apiKey,
         email,
         first_name: firstName ?? "",
-        fields: {
-          signup_source: signupSource ?? "",
-        },
+        ...(signupSource && { fields: { signup_source: signupSource } }),
       }),
     }
   );

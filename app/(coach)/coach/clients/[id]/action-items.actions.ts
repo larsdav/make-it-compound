@@ -66,6 +66,7 @@ export async function createActionItem(input: {
     resourceType: "coach_action_item",
     resourceId:   res.id,
     success:      true,
+    metadata:     { client_id: input.customerId, title: input.title, due_date: input.dueDate ?? null },
   });
   void logCoachAccess({
     coachId:    auth.coachId,
@@ -104,6 +105,11 @@ export async function updateActionItem(input: {
     resourceType: "coach_action_item",
     resourceId:   input.itemId,
     success:      true,
+    metadata:     {
+      client_id: input.customerId,
+      ...(input.title    !== undefined && { title:    input.title }),
+      ...(input.dueDate  !== undefined && { due_date: input.dueDate }),
+    },
   });
 
   revalidatePath(`/coach/clients/${input.customerId}`);
@@ -125,6 +131,7 @@ export async function dismissActionItem(input: {
     resourceType: "coach_action_item",
     resourceId:   input.itemId,
     success:      true,
+    metadata:     { client_id: input.customerId },
   });
 
   revalidatePath(`/coach/clients/${input.customerId}`);
@@ -147,6 +154,7 @@ export async function setActionItemStatusByCoach(input: {
     resourceType: "coach_action_item",
     resourceId:   input.itemId,
     success:      true,
+    metadata:     { client_id: input.customerId },
   });
 
   revalidatePath(`/coach/clients/${input.customerId}`);

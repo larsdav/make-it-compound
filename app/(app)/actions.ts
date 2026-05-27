@@ -472,6 +472,7 @@ export async function createGoal(input: GoalInput) {
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
 
+  const goalId = crypto.randomUUID();
   try {
     await core
       .prepare(
@@ -480,7 +481,7 @@ export async function createGoal(input: GoalInput) {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
       )
       .bind(
-        crypto.randomUUID(),
+        goalId,
         user.id,
         householdId,
         input.name,
@@ -494,6 +495,19 @@ export async function createGoal(input: GoalInput) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  void auditAction({
+    userId:       user.id,
+    action:       "goal.create",
+    resourceType: "goal",
+    resourceId:   goalId,
+    success:      true,
+    metadata:     {
+      name:               input.name,
+      type:               input.type,
+      target_amount_cents: Math.round(parseFloat(input.target_amount || "0") * 100),
+      target_date:        input.target_date || null,
+    },
+  });
   revalidatePath("/app/goals");
   return {};
 }
@@ -536,6 +550,19 @@ export async function updateGoal(id: string, input: GoalInput) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  void auditAction({
+    userId:       user.id,
+    action:       "goal.update",
+    resourceType: "goal",
+    resourceId:   id,
+    success:      true,
+    metadata:     {
+      name:                input.name,
+      type:                input.type,
+      target_amount_cents: Math.round(parseFloat(input.target_amount || "0") * 100),
+      target_date:         input.target_date || null,
+    },
+  });
   revalidatePath("/app/goals");
   return {};
 }
@@ -558,6 +585,13 @@ export async function deleteGoal(id: string) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  void auditAction({
+    userId:       user.id,
+    action:       "goal.delete",
+    resourceType: "goal",
+    resourceId:   id,
+    success:      true,
+  });
   revalidatePath("/app/goals");
   return {};
 }
@@ -592,6 +626,7 @@ export async function createDebt(input: DebtInput) {
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
 
+  const debtId = crypto.randomUUID();
   try {
     await core
       .prepare(
@@ -601,7 +636,7 @@ export async function createDebt(input: DebtInput) {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
-        crypto.randomUUID(),
+        debtId,
         user.id,
         householdId,
         input.name,
@@ -617,6 +652,19 @@ export async function createDebt(input: DebtInput) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  void auditAction({
+    userId:       user.id,
+    action:       "debt.create",
+    resourceType: "debt",
+    resourceId:   debtId,
+    success:      true,
+    metadata:     {
+      name:            input.name,
+      type:            input.type,
+      balance_cents:   Math.round(parseFloat(input.balance || "0") * 100),
+      payoff_strategy: input.payoff_strategy || "avalanche",
+    },
+  });
   revalidatePath("/app/goals");
   return {};
 }
@@ -663,6 +711,19 @@ export async function updateDebt(id: string, input: DebtInput) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  void auditAction({
+    userId:       user.id,
+    action:       "debt.update",
+    resourceType: "debt",
+    resourceId:   id,
+    success:      true,
+    metadata:     {
+      name:            input.name,
+      type:            input.type,
+      balance_cents:   Math.round(parseFloat(input.balance || "0") * 100),
+      payoff_strategy: input.payoff_strategy || "avalanche",
+    },
+  });
   revalidatePath("/app/goals");
   return {};
 }
@@ -684,6 +745,13 @@ export async function deleteDebt(id: string) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  void auditAction({
+    userId:       user.id,
+    action:       "debt.delete",
+    resourceType: "debt",
+    resourceId:   id,
+    success:      true,
+  });
   revalidatePath("/app/goals");
   return {};
 }
@@ -1035,7 +1103,13 @@ export async function createAccount(input: AccountInput) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
-  void auditAction({ userId: user.id, action: "account.create", resourceType: "account", success: true });
+  void auditAction({
+    userId:       user.id,
+    action:       "account.create",
+    resourceType: "account",
+    success:      true,
+    metadata:     { name: input.name, type: input.type, subtype: input.subtype },
+  });
   await invalidateAccountsForUser(user.id, await getEnvAsync());
   revalidatePath("/app/accounts");
   return {};
@@ -1127,7 +1201,14 @@ export async function updateAccount(id: string, input: AccountInput) {
     void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "account" });
     return { error: "Account not found." };
   }
-  void auditAction({ userId: user.id, action: "account.update", resourceType: "account", resourceId: id, success: true });
+  void auditAction({
+    userId:       user.id,
+    action:       "account.update",
+    resourceType: "account",
+    resourceId:   id,
+    success:      true,
+    metadata:     { name: input.name, type: input.type, subtype: input.subtype },
+  });
   await invalidateAccountsForUser(user.id, await getEnvAsync());
   revalidatePath("/app/accounts");
   return {};
@@ -1137,6 +1218,11 @@ export async function deleteAccount(id: string) {
   if (!z.string().uuid().safeParse(id).success) return { error: "Invalid id" };
   const { user } = await getUser();
   const { core } = await getDbs();
+
+  const account = await core
+    .prepare("SELECT name, type, subtype FROM accounts WHERE id = ? AND user_id = ? LIMIT 1")
+    .bind(id, user.id)
+    .first<{ name: string; type: string; subtype: string | null }>();
 
   let res;
   try {
@@ -1152,7 +1238,14 @@ export async function deleteAccount(id: string) {
     void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "account" });
     return { error: "Account not found." };
   }
-  void auditAction({ userId: user.id, action: "account.delete", resourceType: "account", resourceId: id, success: true });
+  void auditAction({
+    userId:       user.id,
+    action:       "account.delete",
+    resourceType: "account",
+    resourceId:   id,
+    success:      true,
+    metadata:     account ? { name: account.name, type: account.type, subtype: account.subtype } : undefined,
+  });
   await invalidateAccountsForUser(user.id, await getEnvAsync());
   revalidatePath("/app/accounts");
   return {};

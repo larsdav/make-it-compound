@@ -92,6 +92,7 @@ export async function nudgeClient(
     resourceType: "client",
     resourceId:   customerId,
     success:      true,
+    metadata:     { days_inactive: daysInactive },
   });
 
   revalidatePath("/coach");

@@ -33,10 +33,11 @@ export async function confirmTransferPair(pairId: string) {
   }
   const user = await getUser();
   const env = await getEnvAsync();
+  let pair: { outflow_txn_id: string | null; inflow_txn_id: string | null } | null = null;
   try {
     const { accountTransferId } = await ensureSystemCategories(user.id, env);
-    const ok = await confirmPair(pairId, user.id, accountTransferId, env);
-    if (!ok) return { error: "Pair not found or already handled" };
+    pair = await confirmPair(pairId, user.id, accountTransferId, env);
+    if (!pair) return { error: "Pair not found or already handled" };
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -45,6 +46,7 @@ export async function confirmTransferPair(pairId: string) {
     action:       "transfer.pair_confirmed",
     resourceType: "transfer_pair",
     resourceId:   pairId,
+    metadata:     { outflow_txn_id: pair.outflow_txn_id, inflow_txn_id: pair.inflow_txn_id },
     success:      true,
   });
   revalidatePath("/app/transactions");
@@ -59,9 +61,10 @@ export async function rejectTransferPair(pairId: string) {
   }
   const user = await getUser();
   const env = await getEnvAsync();
+  let pair: { outflow_txn_id: string | null; inflow_txn_id: string | null } | null = null;
   try {
-    const ok = await rejectPair(pairId, user.id, env);
-    if (!ok) return { error: "Pair not found or already handled" };
+    pair = await rejectPair(pairId, user.id, env);
+    if (!pair) return { error: "Pair not found or already handled" };
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -70,6 +73,7 @@ export async function rejectTransferPair(pairId: string) {
     action:       "transfer.pair_rejected",
     resourceType: "transfer_pair",
     resourceId:   pairId,
+    metadata:     { outflow_txn_id: pair.outflow_txn_id, inflow_txn_id: pair.inflow_txn_id },
     success:      true,
   });
   revalidatePath("/app/transactions");
@@ -82,9 +86,10 @@ export async function unlinkTransferPair(pairId: string) {
   }
   const user = await getUser();
   const env = await getEnvAsync();
+  let pair: { outflow_txn_id: string | null; inflow_txn_id: string | null } | null = null;
   try {
-    const ok = await unlinkPair(pairId, user.id, env);
-    if (!ok) return { error: "Pair not found" };
+    pair = await unlinkPair(pairId, user.id, env);
+    if (!pair) return { error: "Pair not found" };
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -93,6 +98,7 @@ export async function unlinkTransferPair(pairId: string) {
     action:       "transfer.pair_unlinked",
     resourceType: "transfer_pair",
     resourceId:   pairId,
+    metadata:     { outflow_txn_id: pair.outflow_txn_id, inflow_txn_id: pair.inflow_txn_id },
     success:      true,
   });
   revalidatePath("/app/transactions");

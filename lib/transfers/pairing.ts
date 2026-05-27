@@ -376,7 +376,7 @@ export async function confirmPair(
   userId:            string,
   accountTransferId: string,
   env:               CompoundEnv,
-): Promise<boolean> {
+): Promise<{ outflow_txn_id: string | null; inflow_txn_id: string | null } | null> {
   const pair = await env.DB_LEDGER
     .prepare(
       `SELECT id, outflow_txn_id, inflow_txn_id
@@ -386,7 +386,7 @@ export async function confirmPair(
     )
     .bind(pairId, userId)
     .first<{ id: string; outflow_txn_id: string | null; inflow_txn_id: string | null }>();
-  if (!pair) return false;
+  if (!pair) return null;
 
   const now = new Date().toISOString();
   const stmts = [
@@ -419,7 +419,7 @@ export async function confirmPair(
     );
   }
   await env.DB_LEDGER.batch(stmts);
-  return true;
+  return { outflow_txn_id: pair.outflow_txn_id, inflow_txn_id: pair.inflow_txn_id };
 }
 
 /**
@@ -430,16 +430,27 @@ export async function rejectPair(
   pairId: string,
   userId: string,
   env:    CompoundEnv,
-): Promise<boolean> {
-  const res = await env.DB_LEDGER
+): Promise<{ outflow_txn_id: string | null; inflow_txn_id: string | null } | null> {
+  const pair = await env.DB_LEDGER
+    .prepare(
+      `SELECT id, outflow_txn_id, inflow_txn_id
+       FROM transfer_pairs
+       WHERE id = ? AND user_id = ? AND status = 'suggested'
+       LIMIT 1`,
+    )
+    .bind(pairId, userId)
+    .first<{ id: string; outflow_txn_id: string | null; inflow_txn_id: string | null }>();
+  if (!pair) return null;
+
+  await env.DB_LEDGER
     .prepare(
       `UPDATE transfer_pairs
        SET status = 'rejected'
-       WHERE id = ? AND user_id = ? AND status = 'suggested'`,
+       WHERE id = ? AND user_id = ?`,
     )
     .bind(pairId, userId)
     .run();
-  return (res.meta?.changes ?? 0) > 0;
+  return { outflow_txn_id: pair.outflow_txn_id, inflow_txn_id: pair.inflow_txn_id };
 }
 
 /**
@@ -451,7 +462,7 @@ export async function unlinkPair(
   pairId: string,
   userId: string,
   env:    CompoundEnv,
-): Promise<boolean> {
+): Promise<{ outflow_txn_id: string | null; inflow_txn_id: string | null } | null> {
   const pair = await env.DB_LEDGER
     .prepare(
       `SELECT id, outflow_txn_id, inflow_txn_id
@@ -461,7 +472,7 @@ export async function unlinkPair(
     )
     .bind(pairId, userId)
     .first<{ id: string; outflow_txn_id: string | null; inflow_txn_id: string | null }>();
-  if (!pair) return false;
+  if (!pair) return null;
 
   const stmts = [
     env.DB_LEDGER.prepare(`DELETE FROM transfer_pairs WHERE id = ? AND user_id = ?`).bind(pairId, userId),
@@ -487,7 +498,7 @@ export async function unlinkPair(
     );
   }
   await env.DB_LEDGER.batch(stmts);
-  return true;
+  return { outflow_txn_id: pair.outflow_txn_id, inflow_txn_id: pair.inflow_txn_id };
 }
 
 /**

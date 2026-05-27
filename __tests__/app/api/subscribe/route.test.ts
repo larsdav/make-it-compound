@@ -96,17 +96,12 @@ describe("POST /api/subscribe", () => {
     expect(fetchMock.mock.calls[0][0]).toContain("/tags/111111/subscribe");
   });
 
-  it("returns 200 on successful consumer subscription", async () => {
+  it.each([
+    { audience: "consumer" as const, email: "test@example.com",  extra: { firstName: "Jane" } },
+    { audience: "coach"    as const, email: "coach@example.com", extra: { signupSource: "blog" } },
+  ])("returns 200 on successful $audience subscription", async ({ email, audience, extra }) => {
     fetchMock.mockResponseOnce(JSON.stringify({ subscription: {} }), { status: 200 });
-    const res = await callRoute({ email: "test@example.com", firstName: "Jane", audience: "consumer" });
-    expect(res.status).toBe(200);
-    const data = await res.json();
-    expect(data.success).toBe(true);
-  });
-
-  it("returns 200 on successful coach subscription", async () => {
-    fetchMock.mockResponseOnce(JSON.stringify({ subscription: {} }), { status: 200 });
-    const res = await callRoute({ email: "coach@example.com", audience: "coach", signupSource: "blog" });
+    const res = await callRoute({ email, audience, ...extra });
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.success).toBe(true);

@@ -39,6 +39,7 @@ export async function sendCoachMessage(input: {
     resourceType: "client",
     resourceId:   input.customerId,
     success:      true,
+    metadata:     { message_id: res.id },
   });
   void logCoachAccess({
     coachId: user.id, customerId: input.customerId, action: "message.send", metadata: { message_id: res.id },
