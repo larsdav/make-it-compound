@@ -17,7 +17,7 @@
 
 import { rateLimit } from "@/lib/rate-limit";
 import { writeAuditWithContext, type ResourceType } from "@/lib/audit";
-import { createResendClient } from "@/lib/email";
+import { trackedSend } from "@/lib/email";
 import { SITE_NAME } from "@/lib/constants";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -70,16 +70,14 @@ async function recordAndAlert(ctx: AnomalyContext): Promise<void> {
   if (!adminEmail) return;
 
   try {
-    const resend = await createResendClient();
-    const fromDomain = process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
     const subject = `[${SITE_NAME}] Security alert: ${ctx.kind}`;
 
     const rows = Object.entries(ctx.detail)
       .map(([k, v]) => `<tr><td style="padding:4px 8px;color:#64748b;white-space:nowrap">${k}</td><td style="padding:4px 8px;font-family:monospace;color:#1e293b">${String(v)}</td></tr>`)
       .join("");
 
-    await resend.emails.send({
-      from: `${SITE_NAME} Security <${fromDomain}>`,
+    await trackedSend({
+      from: `${SITE_NAME} Security <${process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com"}>`,
       to: adminEmail,
       subject,
       html: `

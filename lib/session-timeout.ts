@@ -25,6 +25,8 @@
  * client JS but rides along on first-party navigation.
  */
 
+import { timingSafeEqualStr } from "@/lib/crypto";
+
 const COOKIE_NAME      = "mic-activity";
 // 2 hours — SOC2 CC6.1 accepts up to 60 min idle for low-risk surfaces
 // and longer for typical-use surfaces with secondary controls. Compound
@@ -92,7 +94,7 @@ export async function checkAndRefreshActivity(
   }
 
   const expected = await hmac(secret, `${issuedPart}.${tsPart}`);
-  if (expected !== sigPart) return { valid: false, reason: "bad_signature" };
+  if (!timingSafeEqualStr(expected, sigPart)) return { valid: false, reason: "bad_signature" };
 
   const now = Date.now();
   if (now - ts > IDLE_TIMEOUT_MS) {

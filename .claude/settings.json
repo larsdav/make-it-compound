@@ -109,7 +109,16 @@
       "mcp__claude_ai_Cloudflare_Developer_Platform__workers_list",
       "mcp__claude_ai_Cloudflare_Developer_Platform__kv_namespaces_list",
       "mcp__plugin_resend_resend__list-api-keys",
-      "mcp__plugin_resend_resend__list-webhooks"
+      "mcp__plugin_resend_resend__list-webhooks",
+      "mcp__plugin_stripe_stripe__get_stripe_account_info",
+      "mcp__plugin_stripe_stripe__list_products",
+      "mcp__plugin_stripe_stripe__list_prices",
+      "mcp__plugin_supabase_supabase__list_projects",
+      "mcp__plugin_supabase_supabase__get_advisors",
+      "mcp__plugin_supabase_supabase__list_tables",
+      "mcp__plugin_supabase_supabase__list_migrations",
+      "Read(//c/Users/micro/.claude/**)",
+      "mcp__plugin_supabase_supabase__execute_sql"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",

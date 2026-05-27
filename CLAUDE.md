@@ -267,7 +267,7 @@ The marketing site drives coach applications first and self-serve signups second
 - Supabase handles magic link generation, delivery, and session management
 - After clicking magic link → lands on `/app/dashboard`
 - If new user → redirected through `/app/onboarding` first
-- Sessions expire after 30 minutes of inactivity
+- Sessions expire after 120 minutes of inactivity (sliding) with a hard 12-hour absolute lifetime cap — enforced by middleware via the HMAC-signed `mic-activity` cookie (`<issued>.<last_active>.<sig>`). A client-side `IdleWatcher` mounted in every portal layout shows a "you're about to be signed out" toast 1 minute before idle expiry and force-logs-out the tab if no activity. Logout broadcasts on a `BroadcastChannel('mic-auth')` so other open tabs unmount sensitive UI immediately
 - Refresh token rotation enabled — old tokens invalidated after use
 - Logout invalidates session server-side, not just client-side cookie
 - All `/app/*` routes protected via middleware — unauthenticated requests redirect to login

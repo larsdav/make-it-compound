@@ -8,7 +8,7 @@
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
-import { createResendClient } from "@/lib/email";
+import { trackedSend } from "@/lib/email";
 import { SITE_NAME } from "@/lib/constants";
 import { markEventDeadLetter, getWebhookEvent } from "@/lib/queue/webhook-events";
 
@@ -129,10 +129,8 @@ export async function alertAdminDeadLetter(failedWebhookId: string): Promise<{ s
 </html>`.trim();
 
   try {
-    const resend     = await createResendClient();
-    const fromDomain = process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
-    await resend.emails.send({
-      from:    `${SITE_NAME} Alerts <${fromDomain}>`,
+    await trackedSend({
+      from:    `${SITE_NAME} Alerts <${process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com"}>`,
       to:      recipient,
       subject,
       html,

@@ -58,6 +58,7 @@ interface TrackedSendInput {
   /** Resend attachment list — currently only the data-export uses this. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   attachments?: Array<{ filename: string; content: string | any }>;
+  idempotencyKey?: string;
 }
 
 /**
@@ -72,15 +73,18 @@ export async function trackedSend(input: TrackedSendInput): Promise<void> {
   const fromDomain = input.from ?? process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
   const text       = input.text ?? htmlToText(input.html);
 
-  const { error } = await resend.emails.send({
-    from:        fromDomain.includes("<") ? fromDomain : `${SITE_NAME} <${fromDomain}>`,
-    to:          input.to,
-    subject:     input.subject,
-    html:        input.html,
-    text,
-    headers:     input.headers,
-    attachments: input.attachments,
-  });
+  const { error } = await resend.emails.send(
+    {
+      from:        fromDomain.includes("<") ? fromDomain : `${SITE_NAME} <${fromDomain}>`,
+      to:          input.to,
+      subject:     input.subject,
+      html:        input.html,
+      text,
+      headers:     input.headers,
+      attachments: input.attachments,
+    },
+    input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined,
+  );
   if (error) throw new Error(`Email send failed: ${error.message}`);
   await trackEmailSend();
 }
@@ -170,9 +174,12 @@ export async function sendInviteEmail(
 ) {
   const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
 
+  let inviteToken: string | null = null;
+  try { inviteToken = new URL(inviteUrl).searchParams.get("invite"); } catch { /* relative URL */ }
   await trackedSend({
     to: email,
     subject: `You've been invited to ${SITE_NAME}`,
+    idempotencyKey: inviteToken ? `invite/${inviteToken}` : `invite/${email}/${new Date().toISOString().slice(0, 10)}`,
     html: `
 <!DOCTYPE html>
 <html>
@@ -231,6 +238,7 @@ export async function sendDeletionScheduledEmail(
   await trackedSend({
     to:      email,
     subject: `Your ${SITE_NAME} account is scheduled for deletion`,
+    idempotencyKey: `deletion-scheduled/${email}/${scheduledAt.slice(0, 10)}`,
     html: `
 <!DOCTYPE html>
 <html>
@@ -282,6 +290,7 @@ export async function sendDeletionCompletedEmail(email: string): Promise<void> {
   await trackedSend({
     to:      email,
     subject: `Your ${SITE_NAME} account has been deleted`,
+    idempotencyKey: `deletion-completed/${email}/${new Date().toISOString().slice(0, 10)}`,
     html: `
 <!DOCTYPE html>
 <html>
@@ -323,10 +332,12 @@ function billingEmail(
   bodyHtml: string,
   ctaHref: string,
   ctaLabel: string,
+  idempotencyKey?: string,
 ): Promise<void> {
   return trackedSend({
     to:      email,
     subject,
+    idempotencyKey,
     html: `
 <!DOCTYPE html><html><body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:40px 16px">
   <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
@@ -357,6 +368,7 @@ export function sendTrialEndingEmail(email: string, trialEndIso: string | null):
     `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your 7-day free trial ends on <strong>${dateStr}</strong>. Add a payment method to keep your account active and avoid losing access to your budget and connected accounts.</p>`,
     `${SITE_URL}/app/settings/billing`,
     "Add payment method",
+    `trial-ending/${email}/${trialEndIso?.slice(0, 7) ?? new Date().toISOString().slice(0, 7)}`,
   );
 }
 
@@ -368,6 +380,7 @@ export function sendPaymentFailedEmail(email: string): Promise<void> {
     `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your most recent payment didn't go through. Update your payment method to keep access to your account.</p>`,
     `${SITE_URL}/app/settings/billing`,
     "Update payment method",
+    `payment-failed/${email}/${new Date().toISOString().slice(0, 7)}`,
   );
 }
 
@@ -379,6 +392,7 @@ export function sendSubscriptionCancelledEmail(email: string): Promise<void> {
     `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your subscription has been cancelled. Your data is still safe — if you'd like to come back, you can resubscribe any time.</p>`,
     `${SITE_URL}/pricing`,
     "Resubscribe",
+    `sub-cancelled/${email}/${new Date().toISOString().slice(0, 7)}`,
   );
 }
 
@@ -390,6 +404,7 @@ export function sendSubscriptionRenewedEmail(email: string): Promise<void> {
     `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Thanks for sticking with us — your subscription has renewed for another period.</p>`,
     `${SITE_URL}/app`,
     "Open dashboard",
+    `sub-renewed/${email}/${new Date().toISOString().slice(0, 7)}`,
   );
 }
 
@@ -414,6 +429,7 @@ export function sendCoachConnectedEmail(
     body,
     side === "customer" ? `${SITE_URL}/app/settings/coach` : `${SITE_URL}/coach`,
     side === "customer" ? "Manage coach" : "View clients",
+    `coach-connected/${side}/${email}/${new Date().toISOString().slice(0, 10)}`,
   );
 }
 
@@ -438,6 +454,7 @@ export function sendCoachDisconnectedEmail(
     body,
     `${SITE_URL}/app/settings/coach`,
     "Open settings",
+    `coach-disconnected/${side}/${email}/${new Date().toISOString().slice(0, 10)}`,
   );
 }
 
@@ -467,6 +484,7 @@ export async function sendCoachNudgeEmail(input: {
      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Take five minutes to scroll through your dashboard. I'll see what you see, and we can talk about it next session.</p>`,
     `${SITE_URL}/app`,
     "Open Compound",
+    `coach-nudge/${input.clientEmail}/${new Date().toISOString().slice(0, 10)}`,
   );
 }
 
@@ -493,6 +511,7 @@ export async function sendCoachApprovedEmail(input: {
      </ul>`,
     `${SITE_URL}/coach/onboarding`,
     "Choose your plan",
+    `coach-approved/${input.email}`,
   );
 }
 
@@ -520,6 +539,7 @@ export async function sendCoachActivationReminderEmail(input: {
      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your plan covers your own Compound app — so you can run the tool on your own money while you onboard your first client.</p>`,
     `${SITE_URL}/coach/onboarding`,
     "Choose your plan",
+    `coach-activation-reminder/${input.email}`,
   );
 }
 
@@ -537,9 +557,12 @@ export async function sendClientInvitationEmail(input: {
     ? `<blockquote style="margin:12px 0 16px;padding:12px 16px;border-left:3px solid #EF9F27;background:#FAF8F4;font-size:14px;color:#475569;font-style:italic">${escapeHtml(input.personalMessage)}</blockquote>`
     : "";
 
+  let coachInviteToken: string | null = null;
+  try { coachInviteToken = new URL(input.inviteUrl).searchParams.get("invite"); } catch { /* relative URL */ }
   await trackedSend({
     to:      input.toEmail,
     subject: `${input.coachName} invited you to Compound`,
+    idempotencyKey: coachInviteToken ? `coach-invite/${coachInviteToken}` : `coach-invite/${input.toEmail}/${new Date().toISOString().slice(0, 10)}`,
     html: `
 <!DOCTYPE html><html><body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:32px 16px">
   <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
@@ -575,6 +598,7 @@ export async function sendClientAcceptedInvitationEmail(input: {
     `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">${escapeHtml(input.clientName)} accepted your invitation and is now connected to you in Compound. Their data will populate in your coach dashboard as they connect their bank and set up their budget.</p>`,
     `${SITE_URL}/coach`,
     "Open coach dashboard",
+    `invite-accepted/${input.coachEmail}/${new Date().toISOString().slice(0, 10)}`,
   );
 }
 
@@ -609,6 +633,7 @@ export function sendWelcomeEmail(email: string, firstName: string | null): Promi
      </ul>`,
     `${SITE_URL}/app`,
     "Open Compound",
+    `welcome/${email}`,
   );
 }
 
@@ -630,6 +655,7 @@ export function sendBankConnectionSuccessEmail(input: {
      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your bank credentials are never sent to or stored by Compound — Plaid handles the connection. You can disconnect any time from your Accounts page.</p>`,
     `${SITE_URL}/app/accounts`,
     "View accounts",
+    `bank-connected/${input.email}/${new Date().toISOString().slice(0, 10)}`,
   );
 }
 
@@ -650,6 +676,7 @@ export function sendBankReauthRequiredEmail(input: {
      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Reconnecting takes ~30 seconds and won't lose any of your data.</p>`,
     `${SITE_URL}/app/accounts`,
     "Reconnect now",
+    `bank-reauth/${input.email}/${new Date().toISOString().slice(0, 7)}`,
   );
 }
 
@@ -676,6 +703,7 @@ export function sendUnusualActivityEmail(input: {
      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">If this was you, no action is needed. If it wasn't, sign in and review your account access log immediately — and change your sign-in email if you suspect compromise.</p>`,
     `${SITE_URL}/app/settings`,
     "Review account activity",
+    `unusual-activity/${input.email}/${new Date().toISOString().slice(0, 10)}`,
   );
 }
 
@@ -708,6 +736,7 @@ export async function sendDataExportEmail(
   await trackedSend({
     to:      email,
     subject: `Your ${SITE_NAME} data export`,
+    idempotencyKey: `data-export/${email}/${new Date().toISOString().slice(0, 10)}`,
     html: `
 <!DOCTYPE html>
 <html>

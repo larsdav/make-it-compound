@@ -62,7 +62,6 @@ const NAV: NavItem[] = [
   { label: "Outreach",        href: "/coach/outreach",        icon: InviteIcon, section: "staff", roles: ["coach", "admin"] },
   { label: "Invite Clients",  href: "/coach/invite",          icon: InviteIcon, section: "staff", roles: ["coach"] },
   { label: "Coach Settings",  href: "/coach/settings",        icon: GearIcon,   section: "staff", roles: ["coach"] },
-  { label: "Coach Billing",   href: "/coach/settings?tab=billing",icon: BillIcon,   section: "staff", roles: ["coach"] },
   { label: "Admin Dashboard", href: "/admin",                 icon: ShieldIcon, section: "staff", roles: ["admin"] },
   { label: "My Clients",      href: "/admin/clients",         icon: CoachIcon,  section: "staff", roles: ["admin"] },
   { label: "Coaches",         href: "/admin/coaches",         icon: CoachIcon,  section: "staff", roles: ["admin"] },
