@@ -291,25 +291,34 @@ export async function recordHeuristicPairs(
 
 /**
  * Pair Plaid-tagged transfers. Run after upsertTransactions: any txns whose
- * category_id was set to the user's "Account transfer" system category get
- * matched against each other, with high-confidence auto-confirmation when a
- * unique pair is found. Excludes anything already in a transfer_pair.
+ * category_id was set to a transfer system category (account transfer OR
+ * credit-card payment) get matched against each other, with high-confidence
+ * auto-confirmation when a unique pair is found. Excludes anything already
+ * in a transfer_pair.
+ *
+ * Accepts a single id or an array — passing both `accountTransferId` and
+ * `ccPaymentId` is the production caller (a CC payment is the same shape
+ * as a depository-to-depository transfer for pairing purposes: opposite-
+ * signed amounts within a few days across different accounts).
  */
 export async function pairPlaidTaggedTransfers(
-  userId:            string,
-  accountTransferId: string,
-  env:               CompoundEnv,
-  opts:              { sinceDate?: string; limit?: number } = {},
+  userId:           string,
+  transferCategoryIds: string | string[],
+  env:              CompoundEnv,
+  opts:             { sinceDate?: string; limit?: number } = {},
 ): Promise<{ recorded: number }> {
+  const ids = Array.isArray(transferCategoryIds) ? transferCategoryIds : [transferCategoryIds];
+  if (ids.length === 0) return { recorded: 0 };
   const since = opts.sinceDate ?? defaultSinceDate(14);
   const limit = opts.limit ?? 50;
+  const placeholders = ids.map(() => "?").join(",");
   const { results: rows } = await env.DB_LEDGER
     .prepare(
       `SELECT t.id, t.account_id, t.amount_cents, t.date, t.name, t.merchant_name,
               t.merchant_entity_id, t.counterparty_entity_id
        FROM transactions t
        WHERE t.user_id = ?
-         AND t.category_id = ?
+         AND t.category_id IN (${placeholders})
          AND t.date >= ?
          AND NOT EXISTS (
            SELECT 1 FROM transfer_pairs p
@@ -319,7 +328,7 @@ export async function pairPlaidTaggedTransfers(
        ORDER BY t.date DESC, t.id DESC
        LIMIT 2000`,
     )
-    .bind(userId, accountTransferId, since)
+    .bind(userId, ...ids, since)
     .all<UnpairedTxn>();
 
   const candidates = matchPairs(rows ?? [], limit);

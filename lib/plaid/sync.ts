@@ -823,15 +823,16 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
  * Run both transfer-pairing passes for a user. Exported so the daily cron
  * can call it directly on a user-by-user basis for the retry path.
  *
- * Pass 1: pair Plaid-tagged transfers (both legs have category_id =
- *         accountTransferId) — auto-confirmed at high confidence.
+ * Pass 1: pair Plaid-tagged transfers — both account-to-account moves
+ *         (accountTransferId) AND credit-card payments (ccPaymentId).
+ *         Auto-confirmed at high confidence when a unique pair is found.
  * Pass 2: heuristic pairing across remaining un-tagged transactions —
  *         inserted as 'suggested' for user review.
  */
 export async function runPairingForUser(userId: string, envArg?: CompoundEnv): Promise<void> {
   const env = await resolveEnv(envArg);
-  const { accountTransferId } = await ensureSystemCategories(userId, env);
-  await pairPlaidTaggedTransfers(userId, accountTransferId, env);
+  const { accountTransferId, ccPaymentId } = await ensureSystemCategories(userId, env);
+  await pairPlaidTaggedTransfers(userId, [accountTransferId, ccPaymentId], env);
   await runHeuristicPairingPass(userId, env);
 }
 
