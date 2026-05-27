@@ -29,6 +29,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
+import { enrichBatch, type EnrichRequestItem } from "@/lib/plaid/enrich";
 
 export interface MerchantIntelligence {
   id:                     string;
@@ -222,6 +223,202 @@ export async function lookupMany(
  * Safe to call even when we don't know the row is a miss; the
  * INSERT OR IGNORE handles re-runs without bumping the row state back.
  */
+/**
+ * Synchronous(-ish) cache fill for misses during sync.
+ *
+ * Calls Plaid Enrich inline for any input descriptions not already in the
+ * cache (or sitting in 'disabled'/'pending' status with no real data) and
+ * writes the results back so subsequent sync logic in the same request
+ * benefits — most importantly, round-2 system-category detection and the
+ * PFC fallback in lib/plaid/sync.ts.
+ *
+ * Cost shape: $2 per 1000 Plaid Enrich calls. `maxInlineCalls` is a hard
+ * per-call cap so a first-sync with hundreds of new merchants can't
+ * surprise-bill the account. Misses beyond the cap fall through to the
+ * standard placeholder + drain cron path (same as before this helper
+ * existed).
+ *
+ * No-op when:
+ *   - `PLAID_ENRICH_ENABLED` is not "true" (still inserts disabled placeholders
+ *     so demand is tracked + the drain cron picks them up later)
+ *   - There are no descriptions to look up
+ *   - All descriptions are already in `existing` with non-disabled/non-pending status
+ *
+ * Returns the merged map (existing cache hits + freshly-enriched rows).
+ */
+export interface FillContext {
+  /** Per-description amount in cents (positive=outflow / negative=inflow), used to
+   *  hint Plaid Enrich's direction. Missing entries default to OUTFLOW $1. */
+  amountByDesc?: Map<string, number>;
+  /** Most recent date YYYY-MM-DD per description, for the enrich `date_posted`
+   *  field. Missing entries default to today. */
+  dateByDesc?:   Map<string, string>;
+}
+
+export async function lookupManyWithInlineFill(
+  rawDescriptions: string[],
+  env:             CompoundEnv,
+  opts:            { maxInlineCalls?: number; context?: FillContext } = {},
+): Promise<Map<string, MerchantIntelligence>> {
+  const maxInline = opts.maxInlineCalls ?? 50;
+  const out = await lookupMany(rawDescriptions, env);
+
+  // Identify misses + stale rows (disabled/pending with no real data).
+  // A row in 'ok' status has been enriched — even if the fields are
+  // sparse, Enrich already gave us its best answer. Don't re-call.
+  const needFill = new Set<string>();
+  for (const desc of rawDescriptions) {
+    const cur = out.get(desc);
+    if (!cur || cur.enrichStatus === "disabled" || cur.enrichStatus === "pending") {
+      needFill.add(desc);
+    }
+  }
+
+  // When enrich is disabled, just track demand via placeholders so the
+  // drain cron picks them up when the flag flips. Skip the API call.
+  if (env.PLAID_ENRICH_ENABLED !== "true") {
+    await Promise.all(Array.from(needFill).map((d) => ensurePlaceholder(d, env)));
+    return out;
+  }
+
+  if (needFill.size === 0) return out;
+
+  // Cap inline cost. Anything beyond the cap still gets a placeholder so
+  // the drain cron picks it up on the next run.
+  const allMisses = Array.from(needFill);
+  const inline    = allMisses.slice(0, maxInline);
+  const overflow  = allMisses.slice(maxInline);
+  await Promise.all(overflow.map((d) => ensurePlaceholder(d, env)));
+
+  // Compute ids for the inline batch + ensure placeholder rows exist
+  // (Enrich result UPDATEs need an existing row to land on).
+  const idForDesc = new Map<string, string>();
+  await Promise.all(
+    inline.map(async (desc) => {
+      const id = await merchantIdFor(desc);
+      if (id) idForDesc.set(desc, id);
+      await ensurePlaceholder(desc, env);
+    }),
+  );
+
+  const today = new Date().toISOString().slice(0, 10);
+  const requests: EnrichRequestItem[] = inline
+    .filter((desc) => idForDesc.has(desc))
+    .map((desc) => {
+      const amountCents = opts.context?.amountByDesc?.get(desc);
+      const amountMajor = amountCents != null ? Math.abs(amountCents) / 100 : 1.0;
+      const direction: "INFLOW" | "OUTFLOW" =
+        amountCents != null && amountCents < 0 ? "INFLOW" : "OUTFLOW";
+      return {
+        id:                 idForDesc.get(desc)!,
+        description:        desc,
+        amount_major_units: amountMajor,
+        date_posted:        opts.context?.dateByDesc?.get(desc) ?? today,
+        direction,
+        iso_currency_code:  "USD",
+      };
+    });
+  if (requests.length === 0) return out;
+
+  let responses: Awaited<ReturnType<typeof enrichBatch>>;
+  try {
+    responses = await enrichBatch(requests, env);
+  } catch (err) {
+    console.warn(
+      "[merchant-intelligence] inline enrich failed:",
+      err instanceof Error ? err.message : err,
+    );
+    return out;
+  }
+  if (responses.length === 0) return out;
+
+  const descById = new Map<string, string>();
+  for (const [desc, id] of idForDesc) descById.set(id, desc);
+
+  const writes: Array<ReturnType<CompoundEnv["DB_CACHE"]["prepare"]>> = [];
+  for (const r of responses) {
+    const desc = descById.get(r.id);
+    if (!desc) continue;
+    if (r.ok && r.data) {
+      const d = r.data;
+      writes.push(
+        env.DB_CACHE
+          .prepare(
+            `UPDATE merchant_intelligence SET
+               clean_merchant_name    = ?,
+               logo_url               = ?,
+               brand_logo_url         = ?,
+               website                = ?,
+               category_hint          = ?,
+               category_hint_detail   = ?,
+               mcc                    = ?,
+               counterparty_name      = ?,
+               counterparty_type      = ?,
+               entity_id              = ?,
+               counterparty_entity_id = ?,
+               enrich_status          = 'ok',
+               enrich_error           = NULL,
+               enriched_at            = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+               updated_at             = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE id = ?`,
+          )
+          .bind(
+            d.cleanMerchantName     ?? null,
+            d.logoUrl               ?? null,
+            d.brandLogoUrl          ?? null,
+            d.website               ?? null,
+            d.categoryHint          ?? null,
+            d.categoryHintDetail    ?? null,
+            d.mcc                   ?? null,
+            d.counterpartyName      ?? null,
+            d.counterpartyType      ?? null,
+            d.entityId              ?? null,
+            d.counterpartyEntityId  ?? null,
+            r.id,
+          ),
+      );
+      // Reflect into the returned map so the caller sees the new data
+      // without a re-query.
+      out.set(desc, {
+        id:                   r.id,
+        cleanMerchantName:    d.cleanMerchantName    ?? null,
+        logoUrl:              d.logoUrl              ?? null,
+        brandLogoUrl:         d.brandLogoUrl         ?? null,
+        website:              d.website              ?? null,
+        categoryHint:         d.categoryHint         ?? null,
+        categoryHintDetail:   d.categoryHintDetail   ?? null,
+        mcc:                  d.mcc                  ?? null,
+        counterpartyName:     d.counterpartyName     ?? null,
+        counterpartyType:     d.counterpartyType     ?? null,
+        entityId:             d.entityId             ?? null,
+        counterpartyEntityId: d.counterpartyEntityId ?? null,
+        enrichStatus:         "ok",
+      });
+    } else {
+      writes.push(
+        env.DB_CACHE
+          .prepare(
+            `UPDATE merchant_intelligence SET
+               enrich_status = 'failed',
+               enrich_error  = ?,
+               updated_at    = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE id = ?`,
+          )
+          .bind(r.error ?? "unknown", r.id),
+      );
+    }
+  }
+  if (writes.length > 0) {
+    await env.DB_CACHE.batch(writes).catch((err) => {
+      console.warn(
+        "[merchant-intelligence] inline enrich write failed:",
+        err instanceof Error ? err.message : err,
+      );
+    });
+  }
+  return out;
+}
+
 export async function ensurePlaceholder(
   rawDescription: string,
   env:            CompoundEnv,

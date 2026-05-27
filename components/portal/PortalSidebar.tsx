@@ -64,6 +64,13 @@ const NAV: NavItem[] = [
   { label: "Coach Settings",  href: "/coach/settings",        icon: GearIcon,   section: "staff", roles: ["coach"] },
   { label: "Coach Billing",   href: "/coach/settings?tab=billing",icon: BillIcon,   section: "staff", roles: ["coach"] },
   { label: "Admin Dashboard", href: "/admin",                 icon: ShieldIcon, section: "staff", roles: ["admin"] },
+  { label: "My Clients",      href: "/admin/clients",         icon: CoachIcon,  section: "staff", roles: ["admin"] },
+  { label: "Coaches",         href: "/admin/coaches",         icon: CoachIcon,  section: "staff", roles: ["admin"] },
+  { label: "All Users",       href: "/admin/users",           icon: ListIcon,   section: "staff", roles: ["admin"] },
+  { label: "Subscriptions",   href: "/admin/subscriptions",   icon: RepeatIcon, section: "staff", roles: ["admin"] },
+  { label: "Invites",         href: "/admin/invites",         icon: InviteIcon, section: "staff", roles: ["admin"] },
+  { label: "Audit Log",       href: "/admin/audit",           icon: ReportIcon, section: "staff", roles: ["admin"] },
+  { label: "Orphaned Items",  href: "/admin/orphaned-items",  icon: BankIcon,   section: "staff", roles: ["admin"] },
 ];
 
 /** Active when the path matches exactly OR is a descendant (with root carve-outs). */
@@ -76,7 +83,14 @@ function isActiveRoute(pathname: string, href: string): boolean {
 }
 
 function visibleFor(role: NavRole): NavItem[] {
-  return NAV.filter((item) => !item.roles || item.roles.includes(role));
+  // Admin can access every coach route via admin-bypass, so surface coach
+  // items in the nav too. Otherwise standard role match.
+  return NAV.filter((item) => {
+    if (!item.roles) return true;
+    if (item.roles.includes(role)) return true;
+    if (role === "admin" && item.roles.includes("coach")) return true;
+    return false;
+  });
 }
 
 // Simple tooltip that appears to the right of an icon in collapsed mode.
@@ -110,12 +124,24 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
   const showSwitcher = isCoach || isAdmin;
 
   // Derive context from pathname so the switcher stays in sync with navigation.
-  const navContext: "client" | "staff" =
-    pathname.startsWith("/coach") || pathname.startsWith("/admin") ? "staff" : "client";
+  // Admins see three contexts (client / coach / admin); coaches see two.
+  type NavContext = "client" | "coach" | "admin";
+  const navContext: NavContext = pathname.startsWith("/admin")
+    ? "admin"
+    : pathname.startsWith("/coach")
+      ? "coach"
+      : "client";
 
-  // Show only the items that belong to the active context.
+  // Show only the items that belong to the active context. In staff sections,
+  // separate coach-path items from admin-path items by URL prefix so the
+  // Coaching pill never includes /admin links and vice versa.
   const contextItems = showSwitcher
-    ? items.filter((i) => (navContext === "staff" ? i.section === "staff" : i.section !== "staff"))
+    ? items.filter((i) => {
+        if (navContext === "client") return i.section !== "staff";
+        if (i.section !== "staff") return false;
+        if (navContext === "admin") return i.href.startsWith("/admin");
+        return i.href.startsWith("/coach");
+      })
     : items;
 
   // Group items by section preserving SECTION_ORDER. Empty sections drop out.
@@ -128,77 +154,65 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
       <nav aria-label="Portal navigation" className="flex-1 py-4 overflow-y-auto overflow-x-hidden">
 
         {/* ── Context switcher (coaches + admins only) ── */}
-        {showSwitcher && (
-          collapsed ? (
+        {showSwitcher && (() => {
+          const tabs: { ctx: NavContext; href: string; label: string; icon: () => React.ReactElement }[] = [
+            { ctx: "client", href: "/app",    label: "My Finances", icon: HomeIcon   },
+            ...(isCoach || isAdmin ? [{ ctx: "coach" as const, href: "/coach", label: "Coaching", icon: CoachIcon }] : []),
+            ...(isAdmin            ? [{ ctx: "admin" as const, href: "/admin", label: "Admin",    icon: ShieldIcon }] : []),
+          ];
+          return collapsed ? (
             // Icon-only switcher in collapsed mode
             <div className="flex flex-col items-center gap-1 mb-4 px-2">
-              <div className="relative group/tip w-full">
-                <Link
-                  href="/app"
-                  prefetch={false}
-                  onClick={onNavigate}
-                  aria-label="My Finances"
-                  className={`flex items-center justify-center h-9 w-9 mx-auto rounded-xl transition-all ${
-                    navContext === "client"
-                      ? "bg-stone-200 dark:bg-gray-700 text-brand-black dark:text-white"
-                      : "text-slate-400 dark:text-slate-500 hover:bg-stone-100 dark:hover:bg-gray-800"
-                  }`}
-                >
-                  <HomeIcon />
-                </Link>
-                <Tooltip label="My Finances" />
-              </div>
-              <div className="relative group/tip w-full">
-                <Link
-                  href={isAdmin ? "/admin" : "/coach"}
-                  prefetch={false}
-                  onClick={onNavigate}
-                  aria-label={isAdmin ? "Admin" : "Coaching"}
-                  className={`flex items-center justify-center h-9 w-9 mx-auto rounded-xl transition-all ${
-                    navContext === "staff"
-                      ? "bg-amber-100 dark:bg-gray-700 text-brand-gold"
-                      : "text-slate-400 dark:text-slate-500 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
-                  }`}
-                >
-                  {isAdmin ? <ShieldIcon /> : <CoachIcon />}
-                </Link>
-                <Tooltip label={isAdmin ? "Admin" : "Coaching"} />
-              </div>
+              {tabs.map(({ ctx, href, label, icon: Icon }) => {
+                const active = navContext === ctx;
+                const isStaff = ctx !== "client";
+                const cls = isStaff
+                  ? active ? "bg-amber-100 dark:bg-gray-700 text-brand-gold" : "text-slate-400 dark:text-slate-500 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
+                  : active ? "bg-stone-200 dark:bg-gray-700 text-brand-black dark:text-white" : "text-slate-400 dark:text-slate-500 hover:bg-stone-100 dark:hover:bg-gray-800";
+                return (
+                  <div key={ctx} className="relative group/tip w-full">
+                    <Link
+                      href={href}
+                      prefetch={false}
+                      onClick={onNavigate}
+                      aria-label={label}
+                      className={`flex items-center justify-center h-9 w-9 mx-auto rounded-xl transition-all ${cls}`}
+                    >
+                      <Icon />
+                    </Link>
+                    <Tooltip label={label} />
+                  </div>
+                );
+              })}
             </div>
           ) : (
             // Full-width pill switcher in expanded mode
             <div className="flex rounded-xl bg-stone-100 dark:bg-gray-800 p-1 mb-4 mx-3" role="tablist" aria-label="Navigation context">
-              <Link
-                href="/app"
-                prefetch={false}
-                onClick={onNavigate}
-                role="tab"
-                aria-selected={navContext === "client"}
-                className={`flex-1 text-center text-xs font-semibold py-1.5 rounded-lg transition-all ${
-                  navContext === "client"
-                    ? "bg-white dark:bg-gray-700 text-brand-black dark:text-white shadow-sm"
-                    : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300"
-                }`}
-              >
-                My Finances
-              </Link>
-              <Link
-                href={isAdmin ? "/admin" : "/coach"}
-                prefetch={false}
-                onClick={onNavigate}
-                role="tab"
-                aria-selected={navContext === "staff"}
-                className={`flex-1 text-center text-xs font-semibold py-1.5 rounded-lg transition-all ${
-                  navContext === "staff"
+              {tabs.map(({ ctx, href, label }) => {
+                const active = navContext === ctx;
+                const isStaff = ctx !== "client";
+                const cls = active
+                  ? isStaff
                     ? "bg-white dark:bg-gray-700 text-brand-gold shadow-sm"
-                    : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300"
-                }`}
-              >
-                {isAdmin ? "Admin" : "Coaching"}
-              </Link>
+                    : "bg-white dark:bg-gray-700 text-brand-black dark:text-white shadow-sm"
+                  : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300";
+                return (
+                  <Link
+                    key={ctx}
+                    href={href}
+                    prefetch={false}
+                    onClick={onNavigate}
+                    role="tab"
+                    aria-selected={active}
+                    className={`flex-1 text-center text-xs font-semibold py-1.5 rounded-lg transition-all ${cls}`}
+                  >
+                    {label}
+                  </Link>
+                );
+              })}
             </div>
-          )
-        )}
+          );
+        })()}
 
         {/* ── Nav sections ── */}
         {grouped.map(({ section, items: sectionItems }, idx) => {

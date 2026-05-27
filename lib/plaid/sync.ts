@@ -22,7 +22,7 @@ import {
 import { decryptPlaidAccessToken } from "@/lib/encryption";
 import { categorizePlaidTransactions } from "@/lib/ai/categorize";
 import { getHouseholdKey } from "@/lib/household";
-import { lookupMany, ensurePlaceholder } from "@/lib/merchants/intelligence";
+import { lookupManyWithInlineFill } from "@/lib/merchants/intelligence";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import { detectSystemCategory, buildAccountTypeLookup } from "@/lib/categories/detect";
 import { loadRulesForScope, matchRule, type CategoryRule } from "@/lib/categories/match-rule";
@@ -215,19 +215,30 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     }
   }
 
-  // ── merchant_intelligence cache lookup (moved earlier) ─────────────────────
+  // ── merchant_intelligence cache lookup + bounded inline-fill ───────────────
   // Pulled BEFORE rule matching so the rule lookup can use Plaid Enrich
-  // entity_ids when available. Falls back transparently to pattern
-  // matching for merchants Enrich hasn't seen yet. Cache misses queue a
-  // placeholder for the enrich-drain cron (fire-and-forget).
+  // entity_ids when available. Cache misses are filled inline (up to a
+  // per-sync cap) so this sync's later steps — round-2 system detection,
+  // PFC fallback, entity-keyed rules — get Enrich data on the FIRST
+  // sighting instead of waiting up to 24h for the drain cron.
+  //
+  // Bounded at 50 Enrich calls per sync = $0.10 worst case. Misses beyond
+  // the cap still get a placeholder so the drain cron handles the tail.
   const merchantDescsForIntel = afterSystem.map((t) => t.merchant_name ?? t.name);
-  const intelligence = await lookupMany(merchantDescsForIntel, env)
-    .catch(() => new Map<string, Awaited<ReturnType<typeof lookupMany>> extends Map<string, infer V> ? V : never>());
-  void Promise.all(
-    merchantDescsForIntel
-      .filter((d) => !intelligence.has(d))
-      .map((d) => ensurePlaceholder(d, env)),
-  ).catch(() => undefined);
+  // Per-description amount + date hints so Enrich gets the actual
+  // direction/date instead of a sentinel — fewer mis-classified incomes.
+  const amountByDesc = new Map<string, number>();
+  const dateByDesc   = new Map<string, string>();
+  for (const t of afterSystem) {
+    const desc = t.merchant_name ?? t.name;
+    if (!amountByDesc.has(desc)) amountByDesc.set(desc, Math.round(t.amount * 100));
+    const prevDate = dateByDesc.get(desc);
+    if (!prevDate || t.date > prevDate) dateByDesc.set(desc, t.date);
+  }
+  const intelligence = await lookupManyWithInlineFill(merchantDescsForIntel, env, {
+    maxInlineCalls: 50,
+    context: { amountByDesc, dateByDesc },
+  }).catch(() => new Map<string, Awaited<ReturnType<typeof lookupManyWithInlineFill>> extends Map<string, infer V> ? V : never>());
 
   // ── System-category detection: round 2 using Enrich's PFC ──────────────────
   // Some banks (smaller credit unions, a few neobanks) don't populate

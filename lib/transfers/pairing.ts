@@ -151,6 +151,7 @@ export async function findHeuristicPairs(
        WHERE t.user_id = ?
          AND t.date >= ?
          AND t.is_manual = 0
+         AND t.pending = 0
          AND NOT EXISTS (
            SELECT 1 FROM transfer_pairs p
            WHERE (p.outflow_txn_id = t.id OR p.inflow_txn_id = t.id)
@@ -320,6 +321,7 @@ export async function pairPlaidTaggedTransfers(
        WHERE t.user_id = ?
          AND t.category_id IN (${placeholders})
          AND t.date >= ?
+         AND t.pending = 0
          AND NOT EXISTS (
            SELECT 1 FROM transfer_pairs p
            WHERE (p.outflow_txn_id = t.id OR p.inflow_txn_id = t.id)
