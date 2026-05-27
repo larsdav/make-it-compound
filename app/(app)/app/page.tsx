@@ -466,11 +466,8 @@ export default async function AppDashboard() {
           budgets, and goals.
         </p>
         <div className="flex flex-wrap justify-center gap-3">
-          <Link href="/app/onboarding" className="inline-block bg-brand-green text-white font-semibold px-7 py-3 rounded-xl hover:bg-emerald-800 transition-colors text-sm">
-            Get started →
-          </Link>
-          <Link href="/app/accounts" className="inline-block border border-brand-green text-brand-green font-semibold px-7 py-3 rounded-xl hover:bg-brand-green/5 transition-colors text-sm">
-            Add accounts
+          <Link href="/app/accounts" className="inline-block bg-brand-green text-white font-semibold px-7 py-3 rounded-xl hover:bg-emerald-800 transition-colors text-sm">
+            Connect a bank →
           </Link>
         </div>
       </div>
