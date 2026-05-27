@@ -229,6 +229,45 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
       .map((d) => ensurePlaceholder(d, env)),
   ).catch(() => undefined);
 
+  // ── System-category detection: round 2 using Enrich's PFC ──────────────────
+  // Some banks (smaller credit unions, a few neobanks) don't populate
+  // `personal_finance_category` on raw transactions — round 1 missed them.
+  // Plaid Enrich fills the gap with its own PFC. Re-run the system
+  // detector for any row where Enrich provided a categoryHint the raw
+  // transaction didn't have. Catches CC payments + intra-account
+  // transfers on no-PFC items so the budget exclusion fires at sync time
+  // instead of waiting for the heuristic pairing pass.
+  const afterSystemRound2: typeof afterSystem = [];
+  for (const t of afterSystem) {
+    const intel = intelligence.get(t.merchant_name ?? t.name);
+    const rawPrimary  = t.personal_finance_category?.primary  ?? null;
+    const rawDetailed = t.personal_finance_category?.detailed ?? null;
+    const enrichPrimary  = intel?.categoryHint       ?? null;
+    const enrichDetailed = intel?.categoryHintDetail ?? null;
+    // Only worth re-running when Enrich gives us a signal the raw txn lacked.
+    if (!enrichPrimary || (rawPrimary && rawPrimary === enrichPrimary)) {
+      afterSystemRound2.push(t);
+      continue;
+    }
+    const matchedCategoryId = detectSystemCategory(
+      {
+        plaid_transaction_id: t.transaction_id,
+        account_id:           t.account_id,
+        merchant_name:        t.merchant_name ?? t.name,
+        raw_name:             t.name,
+        plaid_pfc_primary:    enrichPrimary  ?? rawPrimary,
+        plaid_pfc_detailed:   enrichDetailed ?? rawDetailed,
+      },
+      accountTypeMap.get(t.account_id),
+      systemIds,
+    );
+    if (matchedCategoryId) {
+      systemHits.set(t.transaction_id, matchedCategoryId);
+    } else {
+      afterSystemRound2.push(t);
+    }
+  }
+
   // ── Rule-based pre-categorization ──────────────────────────────────────────
   // Shared with /app/transactions' "Apply rules" — single source of truth
   // in lib/categories/match-rule.ts. Now ENTITY-keyed: when Enrich has
@@ -249,8 +288,8 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   }
   const ruleHits = new Map<string, Categorization>();
   const pfcHits  = new Map<string, Categorization>();
-  const needsAI:  typeof afterSystem = [];
-  for (const t of afterSystem) {
+  const needsAI:  typeof afterSystemRound2 = [];
+  for (const t of afterSystemRound2) {
     const merchant = t.merchant_name ?? t.name;
     const intel = intelligence.get(merchant);
 
