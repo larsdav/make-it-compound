@@ -99,15 +99,9 @@ export default async function Blog() {
           {posts.length === 0 ? (
             <div className="text-center py-24 max-w-md mx-auto">
               <p className="text-2xl font-bold text-brand-black mb-3">New posts coming soon.</p>
-              <p className="text-slate-500 mb-8 leading-relaxed">
-                In the meantime, grab the free Family Budget Starter Kit — it&apos;s the same framework I use with coaching clients.
+              <p className="text-slate-500 leading-relaxed">
+                Check back soon — we&apos;re working on fresh content for coaches and families.
               </p>
-              <Link
-                href="/free-budget-kit"
-                className="inline-block bg-brand-gold text-brand-black font-bold px-7 py-3.5 rounded-2xl hover:bg-amber-400 transition-colors text-sm"
-              >
-                Get the Free Kit →
-              </Link>
             </div>
           ) : (
             <>
@@ -171,27 +165,6 @@ export default async function Blog() {
                   </div>
                 </div>
               </Link>
-
-              {/* ── Lead magnet band ── */}
-              <div className="bg-brand-green rounded-3xl p-8 lg:p-10 mb-16 flex flex-col sm:flex-row sm:items-center justify-between gap-6">
-                <div>
-                  <p className="text-brand-gold font-bold text-xs uppercase tracking-wider mb-1">
-                    Free Download
-                  </p>
-                  <h3 className="text-xl font-bold text-white leading-snug">
-                    The Family Budget Starter Kit
-                  </h3>
-                  <p className="text-white/70 text-sm mt-1">
-                    The exact framework I use with coaching clients. Free.
-                  </p>
-                </div>
-                <Link
-                  href="/free-budget-kit"
-                  className="shrink-0 inline-block bg-brand-gold text-brand-black font-bold px-7 py-3.5 rounded-xl hover:bg-amber-400 transition-colors text-sm whitespace-nowrap"
-                >
-                  Get the Kit →
-                </Link>
-              </div>
 
               {/* ── Post grid ── */}
               {rest.length > 0 && (

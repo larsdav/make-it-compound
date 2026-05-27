@@ -219,10 +219,10 @@ export default function Terms() {
             {/* 8. Free Resources */}
             <h2>7. Free Resources</h2>
             <p>
-              Free downloads, including the Family Budget Starter Kit and any other
-              templates, guides, or checklists offered on this Site, are provided for
-              your personal, non-commercial use only. You may not resell, redistribute,
-              or publish these materials as your own without our written permission.
+              Free downloads, including any templates, guides, or checklists offered on
+              this Site, are provided for your personal, non-commercial use only. You may
+              not resell, redistribute, or publish these materials as your own without our
+              written permission.
             </p>
             <p>
               Free resources are provided &ldquo;as is.&rdquo; While we strive for

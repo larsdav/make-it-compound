@@ -17,7 +17,6 @@ export const NAV_LINKS = [
 ];
 
 export const FOOTER_RESOURCE_LINKS = [
-  { label: "Free Family Budget Starter Kit", href: "/free-budget-kit" },
   { label: "Coach Client Intake Template",   href: "/resources/coach-client-intake.pdf" },
   { label: "First Coaching Session Agenda",  href: "/resources/coach-first-session-agenda.pdf" },
   { label: "Compound vs Mint / YNAB / Monarch", href: "/resources/compound-vs-alternatives.pdf" },

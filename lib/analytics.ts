@@ -9,7 +9,6 @@ const CTA_DESTINATIONS: Record<string, string> = {
   "/signup": "signup",
   "/pricing": "pricing",
   "/for-coaches": "for_coaches",
-  "/free-budget-kit": "free_budget_kit",
   "/resources": "resources",
 };
 

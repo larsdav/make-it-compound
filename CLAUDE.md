@@ -984,6 +984,19 @@ The coach platform is the second product on this codebase. It shares
 infrastructure (auth, Supabase, Stripe, Plaid) with the consumer app but
 runs entirely separate billing, RLS surfaces, and user role logic.
 
+> **Planned — Pro-tier "covers connected clients" perk (not yet implemented).**
+> `coach_subscriptions.covers_client_subscriptions` exists (default 0) but is
+> currently unread. Phase 1 plan: when a coach is on the Pro plan, flip the
+> column to 1 in the Stripe webhook, then have `gateForApp` grant `/app`
+> access to any user with an active `coach_connections` row whose coach has
+> `covers_client_subscriptions = 1`. Surface "Your coach covers your
+> subscription" on `/app/settings/billing` for those clients (same bundled-
+> state panel pattern as the coach's own billing page). Pro pays ~$1.80/mo
+> Plaid per covered client; 30 clients = $54 cost vs $199 revenue (~73%
+> margin), still healthy. Per-seat metered billing for Starter/Growth
+> coaches is deferred until a real coach asks — premature without pricing
+> data from live customers.
+
 ### Subscription tiers + Stripe price IDs
 
 | Plan    | Price/mo | Client cap   | Env var |

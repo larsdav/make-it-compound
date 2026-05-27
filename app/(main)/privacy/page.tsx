@@ -74,11 +74,6 @@ export default function Privacy() {
             </p>
             <ul>
               <li>
-                <strong>Download a free resource</strong> — When you request the
-                Family Budget Starter Kit or other lead magnets, we collect your
-                first name and email address.
-              </li>
-              <li>
                 <strong>Subscribe to our newsletter</strong> — We collect your
                 email address and, optionally, your first name.
               </li>
@@ -156,7 +151,6 @@ export default function Privacy() {
             <h2>3. How We Use Your Information</h2>
             <p>We use the information we collect to:</p>
             <ul>
-              <li>Deliver the Family Budget Starter Kit and other free resources you requested</li>
               <li>Send our email newsletter with financial tips and updates (ConvertKit)</li>
               <li>Respond to your questions and inquiries</li>
               <li>Operate, maintain, and improve our services</li>

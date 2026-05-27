@@ -309,10 +309,7 @@ function CoachesPanel() {
 function AnyonePanel() {
   return (
     <>
-      {/* Featured budget kit (was the page-wide hero band before) */}
-      <FeaturedBudgetKit />
-
-      {/* Existing tools grid */}
+      {/* Tools grid */}
       <section className="py-20 lg:py-28 bg-brand-cream dark:bg-gray-950">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="mb-12">
@@ -331,85 +328,6 @@ function AnyonePanel() {
         </div>
       </section>
     </>
-  );
-}
-
-function FeaturedBudgetKit() {
-  const kitIncludes = [
-    "Zero-based budget template (Google Sheets + Excel)",
-    "Monthly expense tracker with automatic totals",
-    "Debt payoff planner — avalanche and snowball methods",
-    "Emergency fund savings goal tracker",
-  ];
-  return (
-    <section className="bg-brand-green py-16 lg:py-20">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-14 items-center">
-          <div>
-            <span className="inline-block bg-brand-gold text-brand-black text-xs font-bold px-4 py-1.5 rounded-full uppercase tracking-wider mb-5">
-              Featured Free Download
-            </span>
-            <h2 className="text-3xl lg:text-4xl font-bold text-white leading-tight mb-4">
-              The Family Budget Starter Kit
-            </h2>
-            <p className="text-white/75 leading-relaxed mb-6">
-              The exact budgeting framework Compound is built on — all in one free download you can use on your own or hand to a client.
-            </p>
-            <ul className="space-y-2.5 mb-8">
-              {kitIncludes.map((item) => (
-                <li key={item} className="flex items-start gap-2.5 text-sm text-white/80">
-                  <svg className="w-4 h-4 text-brand-gold shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" />
-                  </svg>
-                  {item}
-                </li>
-              ))}
-            </ul>
-            <Link
-              href="/free-budget-kit"
-              className="inline-flex items-center gap-2 bg-brand-gold text-brand-black font-bold px-7 py-4 rounded-xl hover:bg-amber-400 transition-colors text-sm min-h-[44px]"
-            >
-              Download Free Kit →
-            </Link>
-            <p className="text-white/40 text-xs mt-3">No spam. Unsubscribe any time.</p>
-          </div>
-
-          <div className="flex items-center justify-center">
-            <div className="w-full max-w-sm">
-              <div className="bg-white rounded-2xl shadow-xl p-7 relative">
-                <div className="absolute -top-3 -right-3 bg-brand-gold text-brand-black text-xs font-bold px-3 py-1 rounded-full shadow">
-                  FREE
-                </div>
-                <div className="w-8 h-1 bg-brand-gold rounded-full mb-4" />
-                <p className="text-xs font-bold text-brand-black uppercase tracking-widest mb-1">
-                  Make It Compound
-                </p>
-                <p className="text-base font-bold text-brand-black leading-snug mb-5">
-                  Family Budget Starter Kit
-                </p>
-                <div className="space-y-2">
-                  {["Housing", "Groceries", "Transportation", "Savings", "Investing"].map(
-                    (row, i) => (
-                      <div key={row} className="flex items-center gap-2">
-                        <span className="text-xs text-slate-400 w-24 shrink-0">{row}</span>
-                        <div className="h-2 rounded-full bg-brand-green-light flex-1" />
-                        <div
-                          className="h-2 rounded-full bg-brand-gold/50 shrink-0"
-                          style={{ width: `${44 - i * 6}px` }}
-                        />
-                      </div>
-                    )
-                  )}
-                </div>
-              </div>
-              <p className="text-white/40 text-xs text-center mt-4">
-                Instant download · Works in Google Sheets &amp; Excel
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
   );
 }
 
@@ -498,22 +416,14 @@ function DualCtaBand() {
             <p className="text-brand-gold text-xs font-bold uppercase tracking-widest mb-2">For anyone</p>
             <h3 className="text-xl font-bold text-white mb-3">Take Control of Your Own Money</h3>
             <p className="text-white/75 text-sm leading-relaxed mb-6">
-              Grab the Family Budget Starter Kit, or start a 7-day free trial of the full Compound app.
+              Start a free trial of Compound — the budgeting app built to help families build real wealth.
             </p>
-            <div className="flex flex-col sm:flex-row gap-3">
-              <Link
-                href="/free-budget-kit"
-                className="inline-block bg-white text-brand-green font-bold px-5 py-3 rounded-xl hover:bg-stone-100 transition-colors text-sm min-h-[44px] text-center"
-              >
-                Free Kit
-              </Link>
-              <Link
-                href="/signup"
-                className="inline-block bg-white/10 border border-white/30 text-white font-bold px-5 py-3 rounded-xl hover:bg-white/20 transition-colors text-sm min-h-[44px] text-center"
-              >
-                Try Compound Free
-              </Link>
-            </div>
+            <Link
+              href="/signup"
+              className="inline-block bg-brand-gold text-brand-black font-bold px-5 py-3 rounded-xl hover:bg-amber-400 transition-colors text-sm min-h-[44px] text-center"
+            >
+              Try Compound Free
+            </Link>
           </div>
         </div>
       </div>

@@ -58,15 +58,6 @@ export default function NotFound() {
             Back to Home
           </Link>
 
-          {/* Secondary link */}
-          <p className="mt-6">
-            <Link
-              href="/free-budget-kit"
-              className="text-brand-green text-sm hover:text-brand-gold transition-colors"
-            >
-              Or grab the free Family Budget Starter Kit while you&apos;re here →
-            </Link>
-          </p>
         </div>
       </div>
 

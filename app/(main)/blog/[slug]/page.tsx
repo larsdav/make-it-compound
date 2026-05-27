@@ -6,8 +6,6 @@ import { PortableText, type PortableTextComponents } from "@portabletext/react";
 import { client, urlFor } from "@/lib/sanity";
 import Avatar from "@/components/ui/Avatar";
 import Button from "@/components/ui/Button";
-import LeadMagnetCard from "@/components/marketing/LeadMagnetCard";
-import LeadMagnetInline from "@/components/marketing/LeadMagnetInline";
 import ShareButtons from "@/components/blog/ShareButtons";
 import JsonLd from "@/components/seo/JsonLd";
 import TableOfContents, { type TocEntry } from "@/components/blog/TableOfContents";
@@ -187,8 +185,6 @@ export default async function BlogPost({
   const related = await getRelatedPosts(post._id, categoryTitles);
 
   const bodyArr = (post.body ?? []) as Parameters<typeof PortableText>[0]["value"];
-  const firstChunk = Array.isArray(bodyArr) ? bodyArr.slice(0, 3) : [];
-  const restChunk = Array.isArray(bodyArr) ? bodyArr.slice(3) : bodyArr;
   const hasBody = Array.isArray(bodyArr) ? bodyArr.length > 0 : !!bodyArr;
   const toc = Array.isArray(post.body) ? extractToc(post.body) : [];
 
@@ -352,17 +348,9 @@ export default async function BlogPost({
               )}
 
               {hasBody ? (
-                <>
-                  <div className="prose prose-lg prose-slate max-w-none prose-headings:font-bold prose-headings:text-brand-black prose-a:text-brand-green prose-a:no-underline hover:prose-a:underline">
-                    <PortableText value={firstChunk} components={portableTextComponents} />
-                  </div>
-
-                  <LeadMagnetInline />
-
-                  <div className="prose prose-lg prose-slate max-w-none prose-headings:font-bold prose-headings:text-brand-black prose-a:text-brand-green prose-a:no-underline hover:prose-a:underline">
-                    <PortableText value={restChunk} components={portableTextComponents} />
-                  </div>
-                </>
+                <div className="prose prose-lg prose-slate max-w-none prose-headings:font-bold prose-headings:text-brand-black prose-a:text-brand-green prose-a:no-underline hover:prose-a:underline">
+                  <PortableText value={bodyArr} components={portableTextComponents} />
+                </div>
               ) : (
                 <p className="text-slate-400 italic">This post has no body content yet.</p>
               )}
@@ -406,9 +394,6 @@ export default async function BlogPost({
             <aside className="hidden lg:flex flex-col gap-6">
               {/* Table of contents */}
               <TableOfContents entries={toc} />
-
-              {/* Lead magnet */}
-              <LeadMagnetCard />
 
               {/* Related posts */}
               {related.length > 0 && (
