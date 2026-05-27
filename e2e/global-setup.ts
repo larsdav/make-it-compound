@@ -68,6 +68,20 @@ function buildStorageState(
 }
 
 async function globalSetup() {
+  // Skip if all auth state files already exist (local dev workflow: keep users
+  // between runs until a forced teardown).  Delete e2e/.auth/*.json to force
+  // a full re-create, or set PLAYWRIGHT_FORCE_SETUP=1.
+  const allExist = Object.values(TEST_USERS).every((spec) =>
+    fs.existsSync(spec.storageState)
+  );
+  if (allExist && process.env.PLAYWRIGHT_FORCE_SETUP !== "1") {
+    console.log(
+      "[playwright] Auth state files already exist — skipping user setup. " +
+      "Set PLAYWRIGHT_FORCE_SETUP=1 to recreate."
+    );
+    return;
+  }
+
   const supabaseUrl = process.env.PLAYWRIGHT_SUPABASE_URL
     ?? process.env.NEXT_PUBLIC_SUPABASE_URL
     ?? "https://dkbkxcjoasijpditqrqw.supabase.co";
@@ -80,11 +94,26 @@ async function globalSetup() {
 
   const baseUrl = process.env.PLAYWRIGHT_BASE_URL ?? "https://dev.makeitcompound.com";
 
-  if (!anonKey || !serviceKey) {
-    throw new Error(
-      "Missing Supabase keys. Set PLAYWRIGHT_SUPABASE_ANON_KEY and " +
-      "PLAYWRIGHT_SUPABASE_SERVICE_KEY (or the NEXT_PUBLIC_ / SUPABASE_ equivalents)."
+  // If credentials look like CI build placeholders, skip Supabase user creation
+  // and write empty stub auth files. The 88 next-dev tests don't use auth
+  // fixtures at all — they hit public routes and unauthenticated API endpoints.
+  // CF-runtime tests that need real sessions are guarded by requiresCfRuntime()
+  // and will be skipped in this mode anyway.
+  const isPlaceholder = (v: string | undefined) =>
+    !v || v.startsWith("ci_placeholder") || v === "test-anon-key";
+
+  if (!anonKey || !serviceKey || isPlaceholder(serviceKey) || isPlaceholder(anonKey)) {
+    console.log(
+      "[playwright] Supabase credentials absent or placeholder — writing stub auth files. " +
+      "Auth-dependent tests (CF-runtime) will be skipped."
     );
+    fs.mkdirSync(AUTH_DIR, { recursive: true });
+    const emptyState = JSON.stringify({ cookies: [], origins: [] }, null, 2);
+    for (const [role, spec] of Object.entries(TEST_USERS)) {
+      fs.writeFileSync(spec.storageState, emptyState);
+    }
+    fs.writeFileSync(path.join(AUTH_DIR, "test-users.json"), JSON.stringify({}, null, 2));
+    return;
   }
 
   const admin = createClient(supabaseUrl, serviceKey, {

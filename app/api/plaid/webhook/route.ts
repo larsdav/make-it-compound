@@ -91,7 +91,9 @@ export async function POST(req: NextRequest) {
   // ── 1. Signature verification ───────────────────────────────────────────────
   const verification = await verifyPlaidSignature(req, rawBody);
   if (!verification.valid) {
-    void detectPlaidWebhookTamper({ ip, userAgent, reason: verification.reason });
+    if (process.env.NODE_ENV === "production") {
+      void detectPlaidWebhookTamper({ ip, userAgent, reason: verification.reason });
+    }
     return NextResponse.json({ error: "Invalid webhook signature" }, { status: 400 });
   }
 

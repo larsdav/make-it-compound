@@ -1,60 +1,107 @@
 /**
  * Public page smoke tests — no auth required.
  *
- * Checks that marketing pages render without throwing and contain the key
- * headings that define the page's purpose.  These tests run against the
- * deployed dev environment and are intentionally lightweight (no visual
- * regression, no interaction) so they stay fast and stable.
+ * Checks that marketing pages load without throwing and contain the key
+ * copy / headings that define the page's purpose.  These run against
+ * next dev (no CF bindings needed).
  */
 
 import { test, expect } from "@playwright/test";
 
-test.describe("Marketing pages", () => {
-  test("home page loads and has coach-first headline", async ({ page }) => {
+test.describe("Home page", () => {
+  test("loads with coach-first headline", async ({ page }) => {
     await page.goto("/");
-    await expect(page).toHaveTitle(/Make It Compound/i);
-    // Hero heading is the first H1 on the coach-first home page
-    const h1 = page.locator("h1").first();
-    await expect(h1).toBeVisible();
+    await expect(page).toHaveTitle(/Compound.*coaches|coaches.*Compound/i);
+    await expect(page.locator("h1")).toContainText(
+      "Your clients' real numbers — live, in one dashboard."
+    );
   });
 
-  test("/pricing loads and shows coach tiers", async ({ page }) => {
+  test("has a primary CTA linking to /coaches/apply", async ({ page }) => {
+    await page.goto("/");
+    const applyLinks = page.getByRole("link", { name: /apply|sign up as a coach/i });
+    await expect(applyLinks.first()).toBeVisible();
+    const href = await applyLinks.first().getAttribute("href");
+    expect(href).toMatch(/coaches\/apply/);
+  });
+
+  test("pricing section is visible on the page", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("link", { name: /pricing/i }).first().click();
+    // Either scrolled in-page to #pricing or navigated to /pricing
+    const url = page.url();
+    const hasPricingInPage =
+      (await page.getByText(/\$49|Starter/i).count()) > 0;
+    expect(url.includes("pricing") || hasPricingInPage).toBe(true);
+  });
+});
+
+test.describe("Marketing pages", () => {
+  test("/pricing loads and shows all three coach tiers", async ({ page }) => {
     await page.goto("/pricing");
     await expect(page).not.toHaveURL(/sign-in/);
-    // Starter / Growth / Pro tier names should appear
     await expect(page.getByText(/Starter/i).first()).toBeVisible();
     await expect(page.getByText(/Growth/i).first()).toBeVisible();
     await expect(page.getByText(/Pro/i).first()).toBeVisible();
+    // Individual plan is the secondary option
+    await expect(page.getByText(/\$12|individual/i).first()).toBeVisible();
   });
 
-  test("/about loads", async ({ page }) => {
+  test("/about loads with an h1", async ({ page }) => {
     await page.goto("/about");
     await expect(page).not.toHaveURL(/sign-in/);
     await expect(page.locator("h1").first()).toBeVisible();
   });
 
-  test("/for-coaches loads", async ({ page }) => {
+  test("/for-coaches loads with an h1", async ({ page }) => {
     await page.goto("/for-coaches");
     await expect(page).not.toHaveURL(/sign-in/);
     await expect(page.locator("h1").first()).toBeVisible();
   });
 
-  test("/coaches/apply loads the application form", async ({ page }) => {
+  test("/coaches/apply shows the application form", async ({ page }) => {
     await page.goto("/coaches/apply");
     await expect(page).not.toHaveURL(/sign-in/);
-    // The form should have at minimum a submit button
     await expect(page.locator("form")).toBeVisible();
-  });
-
-  test("/auth/sign-in loads the login page", async ({ page }) => {
-    await page.goto("/auth/sign-in");
-    await expect(page).toHaveURL(/sign-in/);
-    // Email input field
+    // Email field is present
     await expect(page.locator("input[type=email]")).toBeVisible();
   });
 
-  test("404 page renders for unknown route", async ({ page }) => {
-    const response = await page.goto("/this-route-definitely-does-not-exist");
+  test("/contact loads", async ({ page }) => {
+    await page.goto("/contact");
+    await expect(page).not.toHaveURL(/sign-in/);
+    await expect(page.locator("h1, h2").first()).toBeVisible();
+  });
+});
+
+test.describe("Auth pages", () => {
+  test("/auth/sign-in shows the magic-link form", async ({ page }) => {
+    await page.goto("/auth/sign-in");
+    await expect(page).toHaveURL(/sign-in/);
+    await expect(page.locator("input[type=email]")).toBeVisible();
+    // Submit button
+    await expect(page.getByRole("button", { name: /send|sign in|magic/i })).toBeVisible();
+  });
+
+  test("/auth/sign-in does not redirect authenticated-looking requests", async ({ page }) => {
+    // Just confirm the page itself renders (not a loop or 500)
+    await page.goto("/auth/sign-in");
+    await expect(page).not.toHaveURL(/500|error/i);
+    await expect(page.locator("input[type=email]")).toBeVisible();
+  });
+});
+
+test.describe("Error pages", () => {
+  test("404 page renders for an unknown route", async ({ page }) => {
+    const response = await page.goto("/this-route-definitely-does-not-exist-xyz");
     expect(response?.status()).toBe(404);
+    // The not-found.tsx shows "404" as large text
+    await expect(page.getByText("404")).toBeVisible();
+    await expect(page.getByText(/page.*hasn.*t compounded|not found/i)).toBeVisible();
+  });
+
+  test("404 page has a link back to home", async ({ page }) => {
+    await page.goto("/nonexistent-page-abc123");
+    await expect(page.getByRole("link", { name: /home|back/i }).first()).toBeVisible();
   });
 });

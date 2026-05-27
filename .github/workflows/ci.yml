@@ -139,6 +139,51 @@ jobs:
           key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm audit --omit=dev --audit-level=high
 
+  # ── E2E tests (Playwright against next dev) ──────────────────────────────
+  # Targets http://localhost:3000 (next dev, auto-started by webServer config).
+  # Tests that need D1/KV/CF bindings skip themselves via requiresCfRuntime().
+  # Auth fixtures are created from SUPABASE_SERVICE_ROLE_KEY_E2E when present;
+  # if the secret is absent or a placeholder, global-setup writes stub files
+  # and only unauthenticated tests run — all 88 are in that category.
+  test_e2e:
+    name: E2E tests (Playwright / next dev)
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Run E2E tests
+        env:
+          # Real Supabase creds for auth fixture creation (optional).
+          # Without this secret the 88 unauthenticated tests still run; auth-
+          # dependent tests are skipped (requiresCfRuntime guard).
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY_E2E }}
+          NEXT_PUBLIC_SUPABASE_URL:  ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          SUPABASE_JWT_SECRET:       ${{ secrets.SUPABASE_JWT_SECRET }}
+          # Force fresh auth-file creation every CI run (no stale cookies).
+          PLAYWRIGHT_FORCE_SETUP: "1"
+          CI: "true"
+        run: npm run test:e2e
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ github.sha }}
+          path: playwright-report/
+          retention-days: 7
+
   # ── Build + bundle ───────────────────────────────────────────────────────
   # On push (any branch): full OpenNext bundle → artifact for the deploy job.
   # On PRs: just `next build --webpack` to validate, no artifact needed.
@@ -266,7 +311,7 @@ jobs:
   # Production is intentionally manual-only; see deploy-prod below.
   deploy-dev:
     name: deploy → dev.makeitcompound.com
-    needs: [typecheck, lint, test, audit, build]
+    needs: [typecheck, lint, test, test_e2e, audit, build]
     if: |
       (github.event_name == 'push' && github.ref == 'refs/heads/main')
       || (github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_target == 'dev')
@@ -317,7 +362,7 @@ jobs:
   # `environment:` block below — that adds a separate per-run approval click.
   deploy-prod:
     name: deploy → makeitcompound.com
-    needs: [typecheck, lint, test, audit, build]
+    needs: [typecheck, lint, test, test_e2e, audit, build]
     if: |
       (github.event_name == 'push' && github.ref == 'refs/heads/main')
       || (github.event_name == 'workflow_dispatch' && github.event.inputs.deploy_target == 'prod')

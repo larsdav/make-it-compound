@@ -37,6 +37,7 @@ function wranglerArgs(sql: string): string[] {
 
 function d1(sql: string) {
   const [bin, ...argv] = wranglerArgs(sql);
+  if (!bin) throw new Error("wranglerArgs returned an empty arg list");
   try {
     execFileSync("npx", [bin, ...argv], { stdio: "pipe" });
   } catch (e: unknown) {

@@ -14,8 +14,16 @@ import { createClient } from "@supabase/supabase-js";
 import { AUTH_DIR } from "./config";
 
 async function globalTeardown() {
-  if (process.env.PLAYWRIGHT_SKIP_TEARDOWN === "1") {
-    console.log("[playwright] Teardown skipped (PLAYWRIGHT_SKIP_TEARDOWN=1).");
+  // In local dev, keep test users around so you don't have to re-run seed-d1
+  // after every test invocation.  Set PLAYWRIGHT_FORCE_TEARDOWN=1 to override,
+  // or run in CI (where it always tears down).
+  const inCI = Boolean(process.env.CI);
+  const forceClean = process.env.PLAYWRIGHT_FORCE_TEARDOWN === "1";
+  if (!inCI && !forceClean) {
+    console.log(
+      "[playwright] Teardown skipped in local dev. " +
+      "Set PLAYWRIGHT_FORCE_TEARDOWN=1 to clean up test users."
+    );
     return;
   }
 
