@@ -803,6 +803,16 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
     const e = err as { response?: { data?: { error_code?: string } } };
     if (e?.response?.data?.error_code === "PRODUCT_NOT_READY") {
       console.log(`[plaid/initialSync] ${plaidItemId} not ready yet — will retry on next webhook`);
+      // Stamp last_synced_at so the UI shows "Last synced" rather than
+      // "Sync pending…" indefinitely. cursor stays null so the next run
+      // (via webhook or reconciliation) still uses initialSync / transactionsGet.
+      const env = await resolveEnv(envArg);
+      await env.DB_CORE
+        .prepare(
+          `UPDATE plaid_items SET last_synced_at = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE item_id = ?`,
+        )
+        .bind(new Date().toISOString(), plaidItemId)
+        .run();
       return stats;
     }
     const info = classifyPlaidError(err);
