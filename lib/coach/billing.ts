@@ -101,12 +101,33 @@ export async function createCoachCheckoutSession(input: {
     .first<{ stripe_customer_id: string | null }>();
 
   let customerId = existingSub?.stripe_customer_id ?? undefined;
+  if (customerId) {
+    try {
+      const existing = await stripe.customers.retrieve(customerId);
+      if ((existing as { deleted?: boolean }).deleted) customerId = undefined;
+    } catch (err) {
+      const code = (err as { code?: string; statusCode?: number })?.code;
+      const status = (err as { statusCode?: number })?.statusCode;
+      if (code === "resource_missing" || status === 404) {
+        customerId = undefined;
+      } else {
+        throw err;
+      }
+    }
+  }
   if (!customerId) {
     const customer = await stripe.customers.create({
       email: input.coachEmail,
       metadata: { coach_id: input.coachId, subscription_kind: "coach" },
     });
     customerId = customer.id;
+    // Clear the stale id so the webhook can rebind to the new customer on first event.
+    if (existingSub) {
+      await env.DB_CORE
+        .prepare("UPDATE coach_subscriptions SET stripe_customer_id = ? WHERE coach_id = ?")
+        .bind(customerId, input.coachId)
+        .run();
+    }
   }
 
   const session = await stripe.checkout.sessions.create({
@@ -139,11 +160,20 @@ export async function createCoachPortalSession(input: {
   if (!data?.stripe_customer_id) return { url: null, error: "No Stripe customer for this coach" };
 
   const stripe = getStripe();
-  const session = await stripe.billingPortal.sessions.create({
-    customer: data.stripe_customer_id,
-    return_url: input.returnUrl,
-  });
-  return { url: session.url };
+  try {
+    const session = await stripe.billingPortal.sessions.create({
+      customer: data.stripe_customer_id,
+      return_url: input.returnUrl,
+    });
+    return { url: session.url };
+  } catch (err) {
+    const code = (err as { code?: string; statusCode?: number })?.code;
+    const status = (err as { statusCode?: number })?.statusCode;
+    if (code === "resource_missing" || status === 404) {
+      return { url: null, error: "Stripe customer no longer exists — please choose a plan to start a new subscription." };
+    }
+    throw err;
+  }
 }
 
 /** Client-limit-for-plan re-export so callers don't need two imports. */

@@ -32,13 +32,19 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const parsed = BodySchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return NextResponse.json({ ok: false, error: "invalid_plan" }, { status: 400 });
 
-  const result = await createCoachCheckoutSession({
-    coachId:    user.id,
-    coachEmail: user.email ?? "",
-    plan:       parsed.data.plan,
-    successUrl: `${SITE_URL}/coach?welcome=true`,
-    cancelUrl:  `${SITE_URL}/coach/onboarding`,
-  });
+  let result: { url: string | null; error?: string };
+  try {
+    result = await createCoachCheckoutSession({
+      coachId:    user.id,
+      coachEmail: user.email ?? "",
+      plan:       parsed.data.plan,
+      successUrl: `${SITE_URL}/coach?welcome=true`,
+      cancelUrl:  `${SITE_URL}/coach/onboarding`,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "checkout_failed";
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  }
   if (!result.url) return NextResponse.json({ ok: false, error: result.error ?? "checkout_failed" }, { status: 500 });
 
   void auditAction({

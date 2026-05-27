@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
+import { getAppBundlingState } from "@/lib/coach/bundling";
 import BillingPortalButton from "./BillingPortalButton";
 import CheckoutButtons from "./CheckoutButtons";
 import { AnnualUpsellBanner } from "@/components/app/AnnualUpsellBanner";
@@ -36,7 +38,7 @@ export default async function BillingPage({
   if (!user) redirect("/login");
 
   const env = await getEnvAsync();
-  const [sub, annualDismissed] = await Promise.all([
+  const [sub, annualDismissed, bundling] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT plan, status, trial_ends_at, current_period_ends_at, stripe_customer_id
@@ -51,7 +53,55 @@ export default async function BillingPage({
         stripe_customer_id: string | null;
       }>(),
     env.KV_CACHE.get(`annual_upsell_dismissed:${user.id}`).catch(() => null),
+    getAppBundlingState(user.id),
   ]);
+
+  // Bundled state: /app access comes from this user's coach subscription, so
+  // there's nothing to manage here. Direct them to /coach/settings/billing
+  // (the single billing surface) and offer the individual plan only as a
+  // graceful downgrade path if they ever cancel the coach plan.
+  if (bundling.bundled) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
+        <div>
+          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
+          <h1 className="text-2xl font-bold text-brand-black dark:text-white">Billing &amp; subscription</h1>
+        </div>
+
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">
+            Included with your Make It Compound coaching plan
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-5">
+            Your Compound app access is bundled with your
+            {bundling.planLabel ? ` ${bundling.planLabel} ` : " "}
+            coaching subscription — there&apos;s nothing separate to pay for here.
+            Manage your payment method, invoices, and plan in one place.
+          </p>
+          <Link
+            href="/coach/settings/billing"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-green text-white text-sm font-medium hover:bg-brand-green/90 transition-colors"
+          >
+            Go to coach billing →
+          </Link>
+        </div>
+
+        <div className="bg-stone-50 dark:bg-gray-800/40 border border-stone-200 dark:border-gray-700 rounded-2xl p-6">
+          <h3 className="text-sm font-semibold text-brand-black dark:text-white mb-1">
+            Just need Compound on its own?
+          </h3>
+          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            If you ever cancel your coaching plan, you can keep using Compound on the
+            individual plan.{" "}
+            <Link href="/pricing" className="text-brand-green font-medium hover:underline">
+              See pricing
+            </Link>
+            .
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   // Show the upsell banner only to monthly subscribers who haven't dismissed.
   const showAnnualUpsell =

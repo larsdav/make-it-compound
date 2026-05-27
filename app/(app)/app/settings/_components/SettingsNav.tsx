@@ -21,8 +21,9 @@ const ITEMS: Item[] = [
   { href: "/app/settings/data",          label: "Data & privacy", match: "prefix" },
 ];
 
-export default function SettingsNav() {
+export default function SettingsNav({ hideBilling = false }: { hideBilling?: boolean } = {}) {
   const pathname = usePathname();
+  const items = hideBilling ? ITEMS.filter((i) => i.href !== "/app/settings/billing") : ITEMS;
 
   function isActive(item: Item): boolean {
     if (item.match === "exact") return pathname === item.href;
@@ -37,7 +38,7 @@ export default function SettingsNav() {
         className="hidden lg:block w-56 flex-shrink-0 sticky top-6 self-start"
       >
         <ul className="space-y-1">
-          {ITEMS.map((item) => {
+          {items.map((item) => {
             const active = isActive(item);
             return (
               <li key={item.href}>
@@ -64,7 +65,7 @@ export default function SettingsNav() {
         className="lg:hidden -mx-4 sm:-mx-6 mb-2 overflow-x-auto"
       >
         <ul className="flex gap-1 px-4 sm:px-6 whitespace-nowrap">
-          {ITEMS.map((item) => {
+          {items.map((item) => {
             const active = isActive(item);
             return (
               <li key={item.href}>

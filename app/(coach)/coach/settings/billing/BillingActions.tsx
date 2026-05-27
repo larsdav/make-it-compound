@@ -18,6 +18,12 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
 
+  async function parseJsonSafe(res: Response): Promise<{ ok?: boolean; url?: string; error?: string }> {
+    const text = await res.text();
+    if (!text) return {};
+    try { return JSON.parse(text); } catch { return {}; }
+  }
+
   async function openCheckout(plan: CoachSubscriptionPlan) {
     setBusy(plan);
     setError("");
@@ -27,8 +33,10 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ plan }),
       });
-      const data = await res.json();
-      if (!data.ok || !data.url) throw new Error(data.error ?? "Checkout failed");
+      const data = await parseJsonSafe(res);
+      if (!res.ok || !data.ok || !data.url) {
+        throw new Error(data.error ?? (res.status === 404 ? "Coach access required" : `Checkout failed (${res.status})`));
+      }
       window.location.assign(data.url);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Checkout failed");
@@ -41,8 +49,10 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
     setError("");
     try {
       const res = await fetch("/api/coach/stripe/portal", { method: "POST" });
-      const data = await res.json();
-      if (!data.ok || !data.url) throw new Error(data.error ?? "Portal failed");
+      const data = await parseJsonSafe(res);
+      if (!res.ok || !data.ok || !data.url) {
+        throw new Error(data.error ?? (res.status === 404 ? "Coach access required" : `Portal failed (${res.status})`));
+      }
       window.location.assign(data.url);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Portal failed");
