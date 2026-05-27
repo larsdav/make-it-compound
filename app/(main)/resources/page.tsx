@@ -498,7 +498,7 @@ function DualCtaBand() {
             <p className="text-brand-gold text-xs font-bold uppercase tracking-widest mb-2">For anyone</p>
             <h3 className="text-xl font-bold text-white mb-3">Take Control of Your Own Money</h3>
             <p className="text-white/75 text-sm leading-relaxed mb-6">
-              Grab the Family Budget Starter Kit, or start a 14-day free trial of the full Compound app.
+              Grab the Family Budget Starter Kit, or start a 7-day free trial of the full Compound app.
             </p>
             <div className="flex flex-col sm:flex-row gap-3">
               <Link

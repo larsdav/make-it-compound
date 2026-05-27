@@ -447,7 +447,7 @@ export default async function BlogPost({
                   Put what you just read into practice.
                 </h3>
                 <p className="text-sm text-slate-600 leading-relaxed mb-4">
-                  Start a 14-day free trial of Compound — connect your bank, build a real budget, and watch your numbers come to life.
+                  Start a 7-day free trial of Compound — connect your bank, build a real budget, and watch your numbers come to life.
                 </p>
                 <Button href="/signup" variant="secondary" size="sm" className="w-full">
                   Try Compound Free

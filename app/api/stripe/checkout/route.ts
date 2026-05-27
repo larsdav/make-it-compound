@@ -77,6 +77,7 @@ export async function POST(req: NextRequest) {
       // Pass our internal user_id and plan tag through to the eventual
       // subscription so the webhook handler can correlate.
       subscription_data: {
+        trial_period_days: 7,
         metadata: {
           mic_user_id: user.id,
           mic_plan:    plan,

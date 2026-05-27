@@ -19,14 +19,12 @@ import { ThemeProvider } from "@/components/portal/ThemeProvider";
  *
  * Whitelisted paths that should be reachable WITHOUT an active subscription
  * (so the coach can pay or read their own status):
- *   • /coach/onboarding      — plan selection
- *   • /coach/settings        — profile editing
- *   • /coach/settings/billing — Stripe checkout / portal
+ *   • /coach/onboarding — plan selection
+ *   • /coach/settings   — profile + billing tabs (billing tab has the Stripe checkout)
  */
 const SUBSCRIPTION_OPTIONAL_PATHS = [
   "/coach/onboarding",
   "/coach/settings",
-  "/coach/settings/billing",
 ];
 
 export default async function CoachLayout({ children }: { children: React.ReactNode }) {

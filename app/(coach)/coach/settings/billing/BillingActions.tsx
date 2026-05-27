@@ -59,7 +59,9 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
             <div
               key={p.id}
               className={`rounded-2xl p-5 border-2 ${
-                isCurrent ? "border-brand-green bg-brand-green-light" : "border-stone-200 bg-white"
+                isCurrent
+                  ? "border-brand-green bg-brand-green-light dark:bg-brand-green/10"
+                  : "border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-900"
               }`}
             >
               <h3 className="font-bold text-lg">{p.name}</h3>
@@ -82,7 +84,7 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
           <button
             onClick={openPortal}
             disabled={busy === "portal"}
-            className="px-5 py-2.5 rounded-lg bg-stone-100 text-brand-black font-semibold text-sm hover:bg-stone-200 disabled:opacity-60"
+            className="px-5 py-2.5 rounded-lg bg-stone-100 dark:bg-gray-800 text-brand-black dark:text-white font-semibold text-sm hover:bg-stone-200 dark:hover:bg-gray-700 disabled:opacity-60"
           >
             {busy === "portal" ? "Opening portal…" : "Manage billing on Stripe →"}
           </button>

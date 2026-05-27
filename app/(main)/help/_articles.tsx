@@ -371,7 +371,7 @@ export const ARTICLES: HelpArticle[] = [
         </p>
         <h3>The Free Trial</h3>
         <p>
-          Every new account gets a 14-day free trial automatically — no credit
+          Every new account gets a 7-day free trial automatically — no credit
           card required to start. The trial gives you full access to every
           feature. We&apos;ll send a reminder a few days before it ends so you
           can decide whether to subscribe.

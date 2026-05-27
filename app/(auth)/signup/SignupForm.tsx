@@ -56,7 +56,7 @@ export default function SignupForm() {
         </div>
         <p className="font-semibold text-brand-black mb-1">Check your inbox</p>
         <p className="text-sm text-slate-600 leading-relaxed">
-          We sent you a sign-up link. Click it to finish setting up your free 14-day trial.
+          We sent you a sign-up link. Click it to finish setting up your free 7-day trial.
         </p>
       </div>
     );
@@ -104,7 +104,7 @@ export default function SignupForm() {
       </button>
 
       <p className="text-xs text-slate-500 text-center">
-        14 days free · no credit card required
+        7 days free · no credit card required
       </p>
     </form>
   );

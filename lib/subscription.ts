@@ -1,7 +1,7 @@
 /**
  * Subscription helpers — server-side only.
  *
- *   • ensureSubscription(userId) — idempotently creates a 14-day free trial
+ *   • ensureSubscription(userId) — idempotently creates a 7-day free trial
  *     row if the user has no subscription.
  *   • getSubscription(userId)    — D1 read of the current row.
  *   • gateForApp(subscription)   — pure function (re-exported from

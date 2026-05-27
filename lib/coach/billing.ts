@@ -42,10 +42,10 @@ export function coachPlanForPriceId(priceId: string | null | undefined): CoachSu
 }
 
 export interface CoachSubscriptionState {
-  hasActive:     boolean;
-  status:        SubscriptionStatus | null;
-  plan:          CoachSubscriptionPlan | null;
-  clientLimit:   number;
+  hasActive:           boolean;
+  status:              SubscriptionStatus | null;
+  plan:                CoachSubscriptionPlan | null;
+  clientLimit:         number;
   currentPeriodEndsAt: string | null;
 }
 
@@ -116,6 +116,7 @@ export async function createCoachCheckoutSession(input: {
     success_url: input.successUrl,
     cancel_url:  input.cancelUrl,
     subscription_data: {
+      trial_period_days: 7,
       metadata: { coach_id: input.coachId, subscription_kind: "coach", plan: input.plan },
     },
     metadata: { coach_id: input.coachId, subscription_kind: "coach", plan: input.plan },

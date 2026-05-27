@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
@@ -182,11 +183,24 @@ export async function completeOnboarding() {
 
   revalidatePath("/app");
   revalidatePath("/app/onboarding");
-  // Server-side redirect. router.push() from the client after a server
-  // action races the middleware's onboarding gate read — the new
-  // onboarding_completed_at hasn't propagated to the next RSC render yet
-  // and middleware redirects back to /app/onboarding. Letting Next perform
-  // the redirect from the action itself avoids that race.
+
+  // Set a short-lived cookie so the middleware's onboarding gate doesn't
+  // send the user back to /app/onboarding if the D1 write hasn't propagated
+  // to the read replica by the time the next request arrives (D1 eventual
+  // consistency). 60 s is plenty — the cookie is cleared on the next
+  // successful profile read in middleware once the replica catches up.
+  const cookieStore = await cookies();
+  cookieStore.set("mic-onboarding-done", "1", {
+    path:     "/",
+    httpOnly: true,
+    secure:   true,
+    sameSite: "lax",
+    maxAge:   60,
+  });
+
+  // Server-side redirect so the browser follows the redirect before the
+  // client code after `await completeOnboarding()` can fire router.refresh()
+  // (which would re-render the onboarding page at step 0).
   redirect("/app");
 }
 

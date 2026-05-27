@@ -127,7 +127,7 @@ type EmailQueueMessage =
   | { type: "mid_month_nudge"; userId: string; subject: string; body: string; unsubToken: string }
   | { type: "win_of_week"; userId: string; firstName: string; subject: string; winTitle: string; winNarrative: string; unsubToken: string }
   | { type: "monthly_report"; userId: string; firstName: string; subject: string; report: unknown; unsubToken: string }
-  | { type: "trial_email"; userId: string; firstName: string; subject: string; stage: "day_11" | "day_13" | "day_14" };
+  | { type: "trial_email"; userId: string; firstName: string; subject: string; stage: "day_4" | "day_6" | "day_7" };
 
 // ── Top-level worker ─────────────────────────────────────────────────────────
 
@@ -648,13 +648,13 @@ ${footerHtml}
         ),
       };
     case "trial_email": {
-      const ctaUrl = msg.stage === "day_14" ? `${siteUrl}/app/settings/billing` : `${siteUrl}/pricing`;
-      const ctaLabel = msg.stage === "day_14" ? "Reactivate" : "Choose your plan";
-      const body = msg.stage === "day_11"
+      const ctaUrl = msg.stage === "day_7" ? `${siteUrl}/app/settings/billing` : `${siteUrl}/pricing`;
+      const ctaLabel = msg.stage === "day_7" ? "Reactivate" : "Choose your plan";
+      const body = msg.stage === "day_4"
         ? `Three days left in your free trial. Pick a plan and keep your budget rolling.`
-        : msg.stage === "day_13"
+        : msg.stage === "day_6"
         ? `Tomorrow your trial ends. Don't lose your budget data.`
-        : `Your 14 days are up. Your data is safe — reactivate in 30 seconds.`;
+        : `Your 7-day trial is up. Your data is safe — reactivate in 30 seconds.`;
       return {
         subject: msg.subject,
         html: wrap(`<p>Hey ${escapeHtml(msg.firstName)},</p><p>${body}</p><p><a href="${ctaUrl}" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">${ctaLabel}</a></p>`),

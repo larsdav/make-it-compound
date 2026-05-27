@@ -105,12 +105,13 @@ function HeroSection() {
             </p>
             <div className="flex flex-col sm:flex-row gap-3">
               <Button href="/coaches/apply" variant="primary" size="lg">
-                Sign Up as a Coach
+                Start Free Trial
               </Button>
               <Button href="#how-it-works" variant="ghost" size="lg" className="!text-white !border-white/30 hover:!bg-white/10">
                 See How It Works
               </Button>
             </div>
+            <p className="mt-4 text-xs text-white/50">7-day free trial · no credit card required</p>
           </div>
 
           {/* [PLACEHOLDER: coach dashboard screenshot] */}
@@ -407,7 +408,9 @@ function PricingSection() {
           ))}
         </div>
 
-        <p className="mt-10 text-center text-sm text-slate-500 max-w-2xl mx-auto">
+        <p className="mt-6 text-center text-xs text-slate-500">7-day free trial on every plan · no credit card required · cancel any time</p>
+
+        <p className="mt-4 text-center text-sm text-slate-500 max-w-2xl mx-auto">
           Your subscription covers your own Compound app — no separate
           consumer plan needed. Clients pay <strong>${PRICE_MONTHLY_USD}/mo</strong> (or
           <strong> ${PRICE_ANNUAL_USD}/yr</strong>) for the app, or you can roll
@@ -524,11 +527,11 @@ function FinalCtaSection() {
           Stop coaching from spreadsheets.
         </h2>
         <p className="text-white/80 text-lg mb-10 leading-relaxed">
-          Sign up for Compound for Coaches. Two minutes to your dashboard.
+          Sign up for Compound for Coaches. Two minutes to your dashboard. 7 days free.
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <Button href="/coaches/apply" variant="primary" size="lg">
-            Sign Up as a Coach
+            Start Free Trial
           </Button>
           <Button href="/signup" variant="ghost" size="lg" className="!text-white !border-white/30 hover:!bg-white/10">
             Try It as an Individual

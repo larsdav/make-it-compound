@@ -19,9 +19,8 @@ export default function CoachApplyPage() {
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Compound for Coaches</p>
           <h1 className="text-3xl lg:text-5xl font-bold text-brand-black leading-tight">Sign Up as a Coach</h1>
           <p className="mt-4 text-base text-slate-600 leading-relaxed">
-            Tell us about your practice and you&apos;re in. We use this info to populate your directory profile and to
-            understand who&apos;s building on Compound — no waiting list, no approval window. Pick a plan and start
-            inviting clients today.
+            Tell us about your practice and you&apos;re in. No waiting list, no approval window — pick a plan, get
+            7 days free, and start inviting clients today.
           </p>
         </header>
         <ApplyForm />

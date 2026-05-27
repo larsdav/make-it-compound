@@ -65,7 +65,7 @@ export default function RentVsBuyPage() {
           </h2>
           <p className="text-white/75 text-lg leading-relaxed mb-8">
             Track every dollar, see how much you&apos;re paying in interest each year, and project
-            your cash flow 12 weeks out. Free for 14 days, no credit card.
+            your cash flow 12 weeks out. Free for 7 days, no credit card.
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link

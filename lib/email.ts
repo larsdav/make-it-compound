@@ -354,7 +354,7 @@ export function sendTrialEndingEmail(email: string, trialEndIso: string | null):
     email,
     `Your ${SITE_NAME} trial ends ${dateStr}`,
     "Your free trial is ending soon",
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your 14-day free trial ends on <strong>${dateStr}</strong>. Add a payment method to keep your account active and avoid losing access to your budget and connected accounts.</p>`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your 7-day free trial ends on <strong>${dateStr}</strong>. Add a payment method to keep your account active and avoid losing access to your budget and connected accounts.</p>`,
     `${SITE_URL}/app/settings/billing`,
     "Add payment method",
   );

@@ -494,9 +494,15 @@ export async function middleware(request: NextRequest) {
     // Coaches bypass the customer wizard once they have an active coach
     // subscription (Compound is bundled). Coaches without a subscription land
     // at /coach/onboarding (plan selection) first.
+    //
+    // mic-onboarding-done is a 60 s cookie set by completeOnboarding() to
+    // bridge the window where D1 replication lag might make the middleware
+    // read a stale onboarding_completed_at = null from a read replica.
+    const onboardingDoneCookie = request.cookies.has("mic-onboarding-done");
     if (
       isAppRoute &&
       !profile?.onboarding_completed_at &&
+      !onboardingDoneCookie &&
       !isOnboardingRoute
     ) {
       const isCoachOrAdmin = profile?.role === "coach" || profile?.role === "admin";

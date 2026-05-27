@@ -151,7 +151,7 @@ export default async function CoachDashboardPage() {
       {limit.pct >= 0.8 && limit.limit > 0 && (
         <div className="mb-6 bg-amber-50 border border-amber-200 rounded-2xl p-4 text-sm text-amber-900">
           You&apos;ve used {limit.active} of {limit.limit} client slots ({Math.round(limit.pct * 100)}%).{" "}
-          <Link href="/coach/settings/billing" className="underline font-semibold">Upgrade plan</Link>
+          <Link href="/coach/settings?tab=billing" className="underline font-semibold">Upgrade plan</Link>
         </div>
       )}
 

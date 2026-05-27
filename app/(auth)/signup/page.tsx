@@ -5,7 +5,7 @@ import SignupForm from "./SignupForm";
 
 export const metadata: Metadata = {
   title: "Sign up",
-  description: "Create your Make It Compound account — 14-day free trial, no credit card required.",
+  description: "Create your Make It Compound account — 7-day free trial, no credit card required.",
 };
 
 // Cookies for the invite-token round-trip (mic_invite_token,
@@ -81,7 +81,7 @@ export default async function SignupPage({
         <p className="text-sm text-slate-600 leading-relaxed mb-6">
           {invitePreview && !invitePreview.invalid
             ? <>{invitePreview.coachName} invited you to Compound. Set up your free account to connect.</>
-            : <>Track your money in one place. 14 days free, then $12/month or $108/year.</>
+            : <>Track your money in one place. 7 days free, then $12/month or $108/year.</>
           }
         </p>
 

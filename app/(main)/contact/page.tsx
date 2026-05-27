@@ -136,7 +136,7 @@ const faqs = [
   {
     question: "Can I use Compound just for myself?",
     answer:
-      "Yes. Compound is a complete budgeting app on its own — start a 14-day free trial at $12/month. The coach features are entirely separate.",
+      "Yes. Compound is a complete budgeting app on its own — start a 7-day free trial at $12/month. The coach features are entirely separate.",
   },
   {
     question: "Is my financial data secure?",

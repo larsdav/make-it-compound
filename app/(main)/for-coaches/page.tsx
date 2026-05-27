@@ -47,7 +47,7 @@ export default function ForCoachesPage() {
               href="/coaches/apply"
               className="px-8 py-4 rounded-xl bg-brand-green text-white font-bold text-sm hover:bg-brand-green/85"
             >
-              Sign Up as a Coach
+              Start Free Trial
             </Link>
             <Link
               href="#pricing"
@@ -56,6 +56,7 @@ export default function ForCoachesPage() {
               See Pricing
             </Link>
           </div>
+          <p className="mt-4 text-xs text-slate-500">7-day free trial · no credit card required · cancel any time</p>
         </div>
       </section>
 
@@ -137,7 +138,7 @@ export default function ForCoachesPage() {
       <section id="pricing" className="bg-white">
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
           <h2 className="text-3xl lg:text-4xl font-bold text-center mb-2">Coach Plans</h2>
-          <p className="text-sm text-slate-500 text-center mb-12">Cancel any time. All plans include unlimited sessions and notes.</p>
+          <p className="text-sm text-slate-500 text-center mb-12">7-day free trial on every plan · cancel any time · all plans include unlimited sessions and notes</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {PLAN_TIERS.map((tier) => (
               <div
@@ -199,8 +200,9 @@ export default function ForCoachesPage() {
             href="/coaches/apply"
             className="inline-block px-10 py-5 rounded-xl bg-brand-green text-white font-bold text-base hover:bg-brand-green/85"
           >
-            Sign Up as a Coach
+            Start Your Free Trial
           </Link>
+          <p className="mt-4 text-xs text-slate-500">7 days free · no credit card required</p>
         </div>
       </section>
     </main>

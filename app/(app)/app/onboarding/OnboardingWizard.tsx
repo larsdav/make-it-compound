@@ -101,8 +101,12 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
       setServerError(result.error);
       return;
     }
+    // completeOnboarding() calls redirect("/app") server-side when onboarding
+    // is newly completed — the browser follows that redirect automatically.
+    // We only reach here on the early-return path (already completed).
+    // Do NOT call router.refresh() here — it would re-render the onboarding
+    // page (resetting to step 0) while the navigation to /app is in flight.
     router.push("/app");
-    router.refresh();
   }
 
   const progressPct = Math.round((step / (STEPS.length - 1)) * 100);

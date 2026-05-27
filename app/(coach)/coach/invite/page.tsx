@@ -39,7 +39,7 @@ export default async function CoachInvitePage() {
         <p className="text-sm text-slate-500 mt-2">
           You&apos;re using {limit.active} of {limit.limit} slots on your current plan.
           {" "}
-          <Link href="/coach/settings/billing" className="underline">Upgrade →</Link>
+          <Link href="/coach/settings?tab=billing" className="underline">Upgrade →</Link>
         </p>
       </header>
 

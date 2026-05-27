@@ -133,6 +133,21 @@ async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice) {
   const periodEnd = (invoice as unknown as { period_end?: number }).period_end;
   if (!periodEnd) return;
 
+  const periodEndIso = new Date(periodEnd * 1000).toISOString();
+
+  // Update whichever subscription table owns this stripe_subscription_id.
+  // coach_subscriptions and subscriptions are separate tables — both need
+  // to handle invoice.payment_succeeded to flip trialing → active.
+  await env.DB_CORE
+    .prepare(
+      `UPDATE coach_subscriptions
+       SET status = 'active', current_period_ends_at = ?,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE stripe_subscription_id = ?`,
+    )
+    .bind(periodEndIso, stripeSubId)
+    .run();
+
   await env.DB_CORE
     .prepare(
       `UPDATE subscriptions
@@ -140,7 +155,7 @@ async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice) {
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
        WHERE stripe_subscription_id = ?`,
     )
-    .bind(new Date(periodEnd * 1000).toISOString(), stripeSubId)
+    .bind(periodEndIso, stripeSubId)
     .run();
 }
 

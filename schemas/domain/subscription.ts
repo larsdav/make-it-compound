@@ -55,7 +55,7 @@ export type SubscriptionRecord = z.infer<typeof subscriptionSchema>;
 
 // ── Trial constants ───────────────────────────────────────────────────────────
 
-export const TRIAL_DAYS                = 14;
+export const TRIAL_DAYS                = 7;
 export const TRIAL_REMINDER_DAYS_BEFORE = 3;
 
 // ── Middleware gate ──────────────────────────────────────────────────────────

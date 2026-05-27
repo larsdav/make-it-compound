@@ -132,7 +132,7 @@ export default async function PublicCoachLandingPage({
         </h2>
         <p className="text-sm text-slate-600 dark:text-slate-300 mb-5 leading-relaxed">
           Sign up for Compound and your coach will be connected automatically — no codes to copy,
-          no extra steps. Free 14-day trial, $12/month after.
+          no extra steps. Free 7-day trial, $12/month after.
         </p>
         <div className="flex flex-col sm:flex-row gap-3">
           <Link
