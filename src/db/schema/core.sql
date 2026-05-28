@@ -509,22 +509,8 @@ CREATE TABLE IF NOT EXISTS transactions_sync_queue (
 CREATE INDEX IF NOT EXISTS idx_tsq_status_scheduled ON transactions_sync_queue(status, scheduled_at);
 CREATE INDEX IF NOT EXISTS idx_tsq_plaid_item       ON transactions_sync_queue(plaid_item_id, status);
 
--- ── failed_webhooks ────────────────────────────────────────────────────────
--- Dead-letter holding pen. Phase 5 replaces with Queue retry policy.
-CREATE TABLE IF NOT EXISTS failed_webhooks (
-  id                TEXT PRIMARY KEY,
-  webhook_event_id  TEXT,
-  source            TEXT NOT NULL,
-  payload_hash      TEXT,
-  raw_payload       TEXT NOT NULL,
-  attempts          INTEGER NOT NULL DEFAULT 0,
-  last_error        TEXT,
-  failed_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  admin_notified    INTEGER NOT NULL DEFAULT 0,
-  admin_notified_at TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_failed_webhooks_notified
-  ON failed_webhooks(admin_notified, failed_at) WHERE admin_notified = 0;
+-- failed_webhooks moved to compound-audit (migrations 0050 + 0050b, 2026-05-28).
+-- Webhook concerns belong with webhook_events / email_events to preserve core's 10 GB budget.
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Retention & Engagement features (Prompt 1 of 3 — 2026-05-20)

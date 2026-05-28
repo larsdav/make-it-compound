@@ -57,6 +57,7 @@ export type CoachConnectionRecord = z.infer<typeof coachConnectionSchema>;
 /** Body for POST /api/coach/connect (customer connects to a coach). */
 export const connectCoachInputSchema = z.object({
   code: coachConnectionCodeSchema,
+  captchaToken: z.string().max(2048).optional(),
 });
 
 export type ConnectCoachInput = z.infer<typeof connectCoachInputSchema>;

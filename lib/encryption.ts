@@ -132,6 +132,22 @@ export function isEncrypted(value: string): boolean {
 export const encryptPlaidAccessToken = (v: string) => encrypt(v, "plaid_access_token");
 export const decryptPlaidAccessToken = (v: string) => decrypt(v, "plaid_access_token");
 
+/**
+ * Decrypt a Plaid access token that may be stored in either of two formats:
+ *   • New (since /api/plaid/exchange refactor): `enc:v1:...` stored directly.
+ *   • Legacy: hex-encoded UTF-8 wrapping of the `enc:v1:...` string.
+ * Detection is by leading `enc:v1:` prefix — never a valid hex string.
+ *
+ * Consolidates a snippet that was duplicated in lib/plaid/sync.ts and
+ * lib/plaid/revoke.ts. If a new storage format is added, update here once.
+ */
+export function decryptStoredPlaidAccessToken(raw: string): string {
+  const encrypted = raw.startsWith("enc:v1:")
+    ? raw
+    : Buffer.from(raw, "hex").toString("utf8");
+  return decryptPlaidAccessToken(encrypted);
+}
+
 export const encryptPlaidCursor = (v: string) => encrypt(v, "plaid_cursor");
 export const decryptPlaidCursor = (v: string) => decrypt(v, "plaid_cursor");
 

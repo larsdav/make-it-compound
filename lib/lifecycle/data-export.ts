@@ -259,11 +259,14 @@ export async function generateExport(userId: string, format: DataExportFormat): 
     }
   } catch (err) {
     // Don't fail the export if the archive read errors — the user still
-    // gets the hot-window data, and we log so ops can investigate.
+    // gets the hot-window data. Flag it explicitly so the recipient
+    // (and the email) knows older history may be missing instead of
+    // silently shipping a "complete" export with a truncated dataset.
     console.error(
       "[data-export] archive read failed:",
       err instanceof Error ? err.message : err,
     );
+    rowCounts["archive_load_failed"] = 1;
   }
 
   const bytes = format === "json"

@@ -34,7 +34,7 @@ export async function moveToDeadLetter(input: MoveToDeadLetterInput): Promise<{ 
   const id = crypto.randomUUID();
 
   try {
-    await env.DB_CORE
+    await env.DB_AUDIT
       .prepare(
         `INSERT INTO failed_webhooks
            (id, webhook_event_id, source, payload_hash, raw_payload, attempts, last_error)
@@ -70,7 +70,7 @@ export async function moveToDeadLetter(input: MoveToDeadLetterInput): Promise<{ 
 export async function alertAdminDeadLetter(failedWebhookId: string): Promise<{ sent: boolean; reason?: string }> {
   const env = await getEnvAsync();
 
-  const failed = await env.DB_CORE
+  const failed = await env.DB_AUDIT
     .prepare(
       `SELECT id, source, payload_hash, attempts, last_error, failed_at,
               admin_notified, webhook_event_id
@@ -91,7 +91,7 @@ export async function alertAdminDeadLetter(failedWebhookId: string): Promise<{ s
   if (!failed) return { sent: false, reason: "not_found" };
   if (failed.admin_notified === 1) return { sent: false, reason: "already_notified" };
 
-  const recipient = process.env.ADMIN_ALERT_EMAIL;
+  const recipient = env.ADMIN_ALERT_EMAIL;
   if (!recipient) return { sent: false, reason: "no_admin_email_configured" };
 
   // Pull the underlying webhook event for context (type/code/item).
@@ -130,7 +130,7 @@ export async function alertAdminDeadLetter(failedWebhookId: string): Promise<{ s
 
   try {
     await trackedSend({
-      from:    `${SITE_NAME} Alerts <${process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com"}>`,
+      from:    `${SITE_NAME} Alerts <${env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com"}>`,
       to:      recipient,
       subject,
       html,
@@ -140,7 +140,7 @@ export async function alertAdminDeadLetter(failedWebhookId: string): Promise<{ s
   }
 
   // Mark as notified so a duplicate retry doesn't re-email.
-  await env.DB_CORE
+  await env.DB_AUDIT
     .prepare(
       "UPDATE failed_webhooks SET admin_notified = 1, admin_notified_at = ? WHERE id = ?",
     )

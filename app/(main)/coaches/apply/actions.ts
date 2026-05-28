@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { rateLimitKv } from "@/lib/rate-limit";
 import { getEnvAsync } from "@/lib/cf-context";
+import { verifyTurnstileToken } from "@/lib/turnstile";
 import { submitCoachApplication, approveCoachApplication } from "@/lib/coach/applications";
 import { sendCoachApprovedEmail } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
@@ -26,6 +27,7 @@ const SignupSchema = z.object({
   acceptTerms:          acceptedFlag,
   acceptPrivacy:        acceptedFlag,
   acceptCoachAgreement: acceptedFlag,
+  captchaToken:         z.string().max(2048).optional(),
 });
 
 export type CoachApplyResult =
@@ -51,9 +53,15 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
     acceptTerms:          formData.get("acceptTerms"),
     acceptPrivacy:        formData.get("acceptPrivacy"),
     acceptCoachAgreement: formData.get("acceptCoachAgreement"),
+    captchaToken:         formData.get("captchaToken") ?? undefined,
   });
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid form input." };
+  }
+
+  const captcha = await verifyTurnstileToken(parsed.data.captchaToken, env.TURNSTILE_SECRET_KEY, ip);
+  if (!captcha.ok) {
+    return { ok: false, error: captcha.error };
   }
 
   // Per-email cap: 1 signup per email per week. Protects NAT'd networks

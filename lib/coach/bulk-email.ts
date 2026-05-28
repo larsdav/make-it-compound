@@ -83,11 +83,21 @@ Rewrite the base message as 2-3 short paragraphs that:
 
 Output ONLY the rewritten paragraphs.`;
 
+  // Bound the AI call so one slow request can't blow the worker CPU budget.
+  // Falls back to the literal template on timeout — same fallback path the
+  // catch branch uses for any other failure.
+  const AI_TIMEOUT_MS = 5000;
   try {
-    const out = (await ai.run(AI_MODEL, {
+    const aiCall = ai.run(AI_MODEL, {
       messages:   [{ role: "user", content: prompt }],
       max_tokens: 280,
-    }, aiRunGatewayOpts("coach_bulk_email", 0))) as { response?: string };
+    }, aiRunGatewayOpts("coach_bulk_email", 0)) as Promise<{ response?: string }>;
+    const out = await Promise.race([
+      aiCall,
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error("ai_timeout")), AI_TIMEOUT_MS),
+      ),
+    ]);
     const text = (out.response ?? "").trim();
     if (!text || text.length < 20) return { greeting, body: literal };
     return { greeting, body: text };

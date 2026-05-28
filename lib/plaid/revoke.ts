@@ -21,7 +21,7 @@
 
 import { getEnvAsync } from "@/lib/cf-context";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
-import { decryptPlaidAccessToken } from "@/lib/encryption";
+import { decryptStoredPlaidAccessToken } from "@/lib/encryption";
 import { auditAction } from "@/lib/audit";
 
 export interface RevokeAllResult {
@@ -85,14 +85,7 @@ export async function revokeAllUserPlaidItems(
 
     if (plaidClient) {
       try {
-        // Two formats supported (same as lib/plaid/sync.ts loadItem):
-        //   • Legacy hex-wrapped UTF-8 of "enc:v1:..."
-        //   • New: "enc:v1:..." stored directly
-        const raw = item.access_token_encrypted as unknown as string;
-        const encrypted = raw.startsWith("enc:v1:")
-          ? raw
-          : Buffer.from(raw, "hex").toString("utf8");
-        const accessToken = decryptPlaidAccessToken(encrypted);
+        const accessToken = decryptStoredPlaidAccessToken(item.access_token_encrypted);
         await callPlaid(() => plaidClient!.itemRemove({ access_token: accessToken }));
         plaidRevoked = true;
         revoked++;

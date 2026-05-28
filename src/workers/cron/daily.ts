@@ -36,7 +36,6 @@ interface DailyCronEnv {
   DB_CACHE: D1Database;
   KV_CACHE: KVNamespace;
   R2: R2Bucket;
-  VECTORIZE: VectorizeIndex;
   // Per-user fan-out queue. Bill reminders, transfer pairing, and coach
   // activation reminders all enqueue one message per affected user and
   // are processed by handleFanoutBatch in the consumer worker.
@@ -62,7 +61,6 @@ interface DailyCronEnv {
 const D1_WARN_GB = 8;
 const D1_AUTO_SHARD_GB = 9.5;
 const D1_LIMIT_BYTES = 10 * 1024 * 1024 * 1024;
-const VECTORIZE_WARN = 4_500_000;
 const AUDIT_RETENTION_DAYS = 90;
 
 // D1 binds at most 100 parameters per statement. Chunk every IN(...) DELETE
@@ -141,7 +139,6 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     archiveOldAuditLogs(env),
     archiveOldCoachAccessLog(env),
     archiveOldTransactions(env),
-    checkVectorizeQuota(env),
     cleanupNotifications(env),
     checkCostThresholds(env),
     notifyUpcomingBills(env),
@@ -864,19 +861,3 @@ async function archiveOneUserMonth(
   return rows.length;
 }
 
-// ── Vectorize quota ─────────────────────────────────────────────────────────
-
-async function checkVectorizeQuota(env: DailyCronEnv): Promise<void> {
-  try {
-    const stats = await env.VECTORIZE.describe();
-    if (stats.vectorsCount > VECTORIZE_WARN) {
-      await env.KV_CACHE.put(
-        `alert:vectorize_quota:${new Date().toISOString().slice(0, 10)}`,
-        JSON.stringify({ vectorsCount: stats.vectorsCount, threshold: VECTORIZE_WARN }),
-        { expirationTtl: 60 * 60 * 24 * 7 },
-      );
-    }
-  } catch (err) {
-    console.error("[daily-cron] vectorize check failed:", err instanceof Error ? err.message : err);
-  }
-}

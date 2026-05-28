@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Turnstile } from "@marsidev/react-turnstile";
 import { submitCoachApplyForm, type CoachApplyResult } from "./actions";
 
 type Status = "idle" | "submitting" | "submitted" | "error";
@@ -50,12 +51,21 @@ function Checkbox(props: {
 export default function ApplyForm() {
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError]   = useState<string>("");
+  const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+  const [captchaToken, setCaptchaToken] = useState<string | null>(() =>
+    !siteKey ? "dev" : null,
+  );
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!captchaToken) return;
     setStatus("submitting");
     setError("");
-    const result: CoachApplyResult = await submitCoachApplyForm(new FormData(e.currentTarget));
+    const fd = new FormData(e.currentTarget);
+    if (siteKey && captchaToken && captchaToken !== "dev") {
+      fd.set("captchaToken", captchaToken);
+    }
+    const result: CoachApplyResult = await submitCoachApplyForm(fd);
     if (result.ok) setStatus("submitted");
     else { setError(result.error); setStatus("error"); }
   }
@@ -134,9 +144,18 @@ export default function ApplyForm() {
         </p>
       )}
 
+      {siteKey && (
+        <Turnstile
+          siteKey={siteKey}
+          onSuccess={(token) => setCaptchaToken(token)}
+          onExpire={() => setCaptchaToken(null)}
+          options={{ theme: "light" }}
+        />
+      )}
+
       <button
         type="submit"
-        disabled={status === "submitting"}
+        disabled={status === "submitting" || !captchaToken}
         className="w-full px-6 py-4 rounded-xl bg-brand-green text-white font-bold text-sm hover:bg-brand-green/85 disabled:opacity-60"
       >
         {status === "submitting" ? "Creating account…" : "Create My Coach Account"}

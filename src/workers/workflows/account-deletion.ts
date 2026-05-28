@@ -46,6 +46,11 @@ const STEP_CONFIG: WorkflowStepConfig = {
     delay:   "10 seconds",
     backoff: "exponential",
   },
+  // Cap each step well below the default 5-min worker budget so a hung
+  // Plaid call doesn't burn 15 min (5 min × 3 retries) per stuck user.
+  // 60s is plenty for any single deletion step — the longest is Plaid
+  // revocation, which through callPlaid is bounded to ~10s × items.
+  timeout: "60 seconds",
 };
 
 interface LookupResult { exists: boolean; email: string | null }

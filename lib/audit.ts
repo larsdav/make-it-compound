@@ -439,8 +439,17 @@ export async function verifyAuditChain(limit = 10_000): Promise<{ ok: boolean; b
       prev_hash: string; row_hash: string;
     }>();
 
+  // Two concurrent inserts can share the same prev_hash, producing a
+  // branching DAG rather than a single linear chain (read-then-write is
+  // not serializable on D1). A row is intact iff:
+  //   1. row_hash = SHA256(canonical_payload + prev_hash)   — per-row link
+  //   2. prev_hash matches some earlier row's row_hash, or is the genesis
+  //      — the chain points at something real, not a fabricated parent.
+  //
+  // Tampering with any historical row breaks rule 1 on that row and rule 2
+  // on every descendant.
   const broken: string[] = [];
-  let expectedPrev = GENESIS_HASH;
+  const knownHashes = new Set<string>([GENESIS_HASH]);
   for (const row of results) {
     const recomputed = await computeRowHash(
       {
@@ -455,9 +464,15 @@ export async function verifyAuditChain(limit = 10_000): Promise<{ ok: boolean; b
       },
       row.prev_hash,
     );
-    if (recomputed !== row.row_hash) broken.push(row.id);
-    if (row.prev_hash !== expectedPrev) broken.push(row.id);
-    expectedPrev = row.row_hash;
+    if (recomputed !== row.row_hash) {
+      broken.push(row.id);
+    } else if (!knownHashes.has(row.prev_hash)) {
+      // prev_hash refers to a row that doesn't exist in the scanned window —
+      // either tampering, or the window started mid-chain. Caller can re-run
+      // with a larger limit to disambiguate.
+      broken.push(row.id);
+    }
+    knownHashes.add(row.row_hash);
   }
   return { ok: broken.length === 0, broken };
 }

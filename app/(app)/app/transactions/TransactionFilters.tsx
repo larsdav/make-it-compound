@@ -143,13 +143,6 @@ export default function TransactionFilters({
             }}
             className="w-full pl-10 pr-14 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 bg-stone-50 dark:bg-gray-800 text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent transition"
           />
-          <span
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-[9px] font-semibold text-slate-400 dark:text-slate-500 cursor-help select-none"
-            title="Semantic AI search — finds transactions by meaning, not just exact words"
-            aria-label="AI-powered semantic search"
-          >
-            AI ⓘ
-          </span>
         </div>
       </div>
 

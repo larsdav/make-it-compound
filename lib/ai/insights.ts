@@ -85,7 +85,7 @@ export async function generateInsight(
     const out = (await env.AI.run(MODEL, {
       messages: [{ role: "user", content: buildPrompt(input) }],
       max_tokens: 160,
-    }, aiRunGatewayOpts("insights", 60 * 60 * 24))) as { response?: string };
+    }, aiRunGatewayOpts("insights", 60 * 60 * 24 * 7))) as { response?: string };
 
     const text = (out.response ?? "").trim();
     if (!text) return null;

@@ -39,7 +39,7 @@ export async function narrateAnomaly(
     const out = (await env.AI.run(MODEL, {
       messages: [{ role: "user", content: prompt }],
       max_tokens: 60,
-    }, aiRunGatewayOpts("anomaly_narration", 60 * 60))) as { response?: string };
+    }, aiRunGatewayOpts("anomaly_narration", 60 * 60 * 24 * 7))) as { response?: string };
     const text = (out.response ?? "").trim();
     return text || fallback;
   } catch {

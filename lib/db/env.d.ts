@@ -71,6 +71,15 @@ export interface CompoundEnv {
   DB_SESSIONS_ID: string;
   NEXT_PUBLIC_SUPABASE_URL: string;
   NEXT_PUBLIC_SUPABASE_ANON_KEY: string;
+  /** Admin alerts (cost thresholds, webhook silence, dead-lettered events). */
+  ADMIN_ALERT_EMAIL?: string;
+  /** Consumer worker base URL — main worker pushes to its NotificationHub DO. */
+  CONSUMER_WORKER_URL?: string;
+  /** Shared secret for cross-worker callbacks (cron, notification push, account-deletion step). */
+  JOBS_TRIGGER_SECRET?: string;
+  /** From-address override for transactional emails. Defaults to noreply@makeitcompound.com. */
+  RESEND_FROM_EMAIL?: string;
+  NEXT_PUBLIC_SITE_URL?: string;
 
   ASSETS: Fetcher;
 
@@ -105,4 +114,10 @@ export interface CompoundEnv {
   STRIPE_COACH_STARTER_PRICE_ID: string;
   STRIPE_COACH_GROWTH_PRICE_ID: string;
   STRIPE_COACH_PRO_PRICE_ID: string;
+  /** Cloudflare Turnstile secret key. Verifies tokens issued by the
+   *  NEXT_PUBLIC_TURNSTILE_SITE_KEY widget. When unset, server-side
+   *  verification is skipped (dev / preview). Supabase-routed forms
+   *  (sign-in, signup) verify via Supabase's built-in support and do
+   *  not read this secret. */
+  TURNSTILE_SECRET_KEY?: string;
 }

@@ -183,13 +183,14 @@ describe("hardDeleteUser", () => {
     expect(sendDeletionCompletedEmail).toHaveBeenCalledWith("a@b.co");
   });
 
-  it("continues local delete even when Plaid revocation reports failures", async () => {
+  it("aborts before deleting auth user when Plaid revocation reports failures", async () => {
+    // Critical safety contract: a partially-revoked Plaid set must NOT
+    // lead to the Supabase auth-user delete. Otherwise we orphan rows
+    // and Plaid keeps billing for a user that no longer exists.
     authUser = { id: "user-1", email: "a@b.co" };
     mockRevoke.mockResolvedValueOnce({ attempted: 1, revoked: 0, failed: 1 });
-    const r = await hardDeleteUser("user-1");
-    expect(r.ok).toBe(true);
-    expect(r.plaidItemsFailed).toBe(1);
-    expect(mockDeleteUser).toHaveBeenCalled();
+    await expect(hardDeleteUser("user-1")).rejects.toThrow(/Plaid item\(s\) failed to revoke/);
+    expect(mockDeleteUser).not.toHaveBeenCalled();
   });
 
   it("throws when deleteUser fails with a non-idempotent error", async () => {

@@ -20,11 +20,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { unauthorized, notFound, rateLimited, badRequest } from "@/lib/api-error";
+import { unauthorized, notFound, rateLimited, badRequest, serverError } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
 import { assertCoachAccess } from "@/lib/coach/access";
 import { listSessionNotes } from "@/lib/coach/session-notes";
 import { auditAction } from "@/lib/audit";
+import { renderHtmlToPdf } from "@/lib/pdf/render";
+import { renderComplianceExportHtml } from "@/lib/pdf/templates";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -107,17 +109,29 @@ export async function GET(
     metadata:     { window_start: start, window_end: end, notes: notes.length, accesses: accessLog.length },
   });
 
-  return NextResponse.json(
-    {
-      clientName:  clientRow?.full_name ?? null,
-      coachName:   coachRow?.full_name ?? null,
-      rangeStart:  start,
-      rangeEnd:    end,
-      notes,
-      accessLog,
-    },
-    { headers: { "Cache-Control": "no-store" } },
-  );
+  const html = renderComplianceExportHtml({
+    clientName: clientRow?.full_name ?? null,
+    coachName:  coachRow?.full_name ?? null,
+    rangeStart: start,
+    rangeEnd:   end,
+    notes,
+    accessLog,
+  });
+
+  try {
+    const pdf = await renderHtmlToPdf(env, html, { format: "Letter" });
+    const safeName = (clientRow?.full_name ?? "client").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "client";
+    return new NextResponse(pdf as unknown as BodyInit, {
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="compliance-${safeName}-${start}-to-${end}.pdf"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (e) {
+    console.error("[compliance-export] render failed:", e instanceof Error ? e.message : e);
+    return serverError("Could not generate PDF.");
+  }
 }
 
 function safeJsonParse(s: string): Record<string, unknown> | null {

@@ -153,22 +153,9 @@ export async function revokePlaidForUser(userId: string): Promise<{ revoked: num
   return { revoked: r.revoked, failed: r.failed };
 }
 
-/** Step 3: delete the user's transaction embeddings from Vectorize. Best-effort. */
-export async function deleteUserVectorizeEmbeddings(userId: string): Promise<{ count: number }> {
-  try {
-    const env = await getEnvAsync();
-    const { results } = await env.DB_LEDGER
-      .prepare("SELECT id FROM transactions WHERE user_id = ?")
-      .bind(userId)
-      .all<{ id: string }>();
-    const ids = (results ?? []).map((r) => r.id);
-    if (ids.length === 0) return { count: 0 };
-    const { deleteTransactionEmbeddings } = await import("@/lib/ai/embeddings");
-    await deleteTransactionEmbeddings(ids, env).catch(() => undefined);
-    return { count: ids.length };
-  } catch {
-    return { count: 0 };
-  }
+/** Step 3: no-op — transaction Vectorize pipeline removed. */
+export async function deleteUserVectorizeEmbeddings(_userId: string): Promise<{ count: number }> {
+  return { count: 0 };
 }
 
 /** Step 4: sign out every session. Idempotent. */
@@ -177,18 +164,33 @@ export async function signOutUserSessions(userId: string): Promise<void> {
   await admin.auth.admin.signOut(userId, "global").catch(() => {});
 }
 
-/** Step 5: delete user-owned rows across D1 dbs. compound-core cascade does the bulk. */
+/** Step 5: delete user-owned rows across D1 dbs. compound-core cascade does the bulk.
+ *
+ *  Throws on any per-DB failure so the calling Workflow step's retry kicks in.
+ *  A previous version used Promise.allSettled + a swallowing try/catch, which
+ *  let the workflow proceed to delete the Supabase auth user while ledger /
+ *  sessions rows were still present — silent data leak with no audit trail.
+ */
 export async function deleteUserD1Rows(userId: string): Promise<void> {
   const env = await getEnvAsync();
-  try {
-    await Promise.allSettled([
-      env.DB_CORE.prepare("DELETE FROM profiles WHERE id = ?").bind(userId).run(),
-      env.DB_LEDGER.prepare("DELETE FROM transactions WHERE user_id = ?").bind(userId).run(),
-      env.DB_SESSIONS.prepare("DELETE FROM session_notes WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run(),
-      env.DB_SESSIONS.prepare("DELETE FROM client_invitations WHERE coach_id = ? OR accepted_by_user_id = ?").bind(userId, userId).run(),
-    ]);
-  } catch (err) {
-    console.error("[deletion] D1 wipe failed:", err instanceof Error ? err.message : err);
+  const ops: Array<{ label: string; run: () => Promise<unknown> }> = [
+    { label: "core.profiles",            run: () => env.DB_CORE.prepare("DELETE FROM profiles WHERE id = ?").bind(userId).run() },
+    { label: "ledger.transactions",      run: () => env.DB_LEDGER.prepare("DELETE FROM transactions WHERE user_id = ?").bind(userId).run() },
+    { label: "sessions.session_notes",   run: () => env.DB_SESSIONS.prepare("DELETE FROM session_notes WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run() },
+    { label: "sessions.client_invitations", run: () => env.DB_SESSIONS.prepare("DELETE FROM client_invitations WHERE coach_id = ? OR accepted_by_user_id = ?").bind(userId, userId).run() },
+  ];
+
+  const results = await Promise.allSettled(ops.map((o) => o.run()));
+  const failures = results
+    .map((r, i) => ({ r, label: ops[i]!.label }))
+    .filter((x): x is { r: PromiseRejectedResult; label: string } => x.r.status === "rejected");
+
+  if (failures.length > 0) {
+    const summary = failures
+      .map(({ label, r }) => `${label}: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`)
+      .join("; ");
+    console.error("[deletion] D1 wipe failed:", summary);
+    throw new Error(`deleteUserD1Rows failed: ${summary}`);
   }
 }
 
@@ -249,9 +251,12 @@ export interface HardDeleteResult {
 }
 
 /**
- * Sequential wrapper used by admin tooling and the legacy code path. Calls
- * the same step functions the AccountDeletionWorkflow drives, in order, with
- * no per-step durability. Prefer the workflow path for production cron use.
+ * Sequential wrapper used by admin tooling. Each step throws on failure so
+ * a partial revocation or DB wipe never reaches the auth-user delete (which
+ * would orphan rows + leave Plaid billing for a user that no longer exists).
+ *
+ * Prefer the AccountDeletionWorkflow path for production cron use — it has
+ * per-step durable retry. This wrapper is for ad-hoc ops only.
  */
 export async function hardDeleteUser(userId: string): Promise<HardDeleteResult> {
   const lookup = await lookupAuthUserForDeletion(userId);
@@ -260,6 +265,16 @@ export async function hardDeleteUser(userId: string): Promise<HardDeleteResult> 
   }
 
   const revoke = await revokePlaidForUser(userId);
+  if (revoke.failed > 0) {
+    // Stop before touching Supabase identity — any failed Plaid revocation
+    // means we'd be deleting the user record while Plaid keeps billing for
+    // their Items. Caller can re-run; revokeAllUserPlaidItems is idempotent
+    // (already-disconnected items are skipped).
+    throw new Error(
+      `hardDeleteUser aborted: ${revoke.failed} Plaid item(s) failed to revoke for user ${userId}. ` +
+      `Resolve at /admin/orphaned-items and rerun.`,
+    );
+  }
   await deleteUserVectorizeEmbeddings(userId);
   await signOutUserSessions(userId);
   await deleteUserD1Rows(userId);

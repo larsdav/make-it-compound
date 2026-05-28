@@ -54,7 +54,7 @@ export async function narrateForecastWeek(
     const out = (await env.AI.run(MODEL, {
       messages:   [{ role: "user", content: prompt }],
       max_tokens: 80,
-    }, aiRunGatewayOpts("forecast_narrative", 60 * 60 * 24))) as { response?: string };
+    }, aiRunGatewayOpts("forecast_narrative", 60 * 60 * 24 * 7))) as { response?: string };
     const text = (out.response ?? "").trim();
     const result = text || fallback(ctx);
     await env.KV_CACHE.put(cacheKey, result, { expirationTtl: TTL_SECONDS });

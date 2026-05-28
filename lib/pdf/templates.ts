@@ -1,0 +1,373 @@
+/**
+ * HTML templates for server-rendered PDFs.
+ *
+ * Each function returns a self-contained HTML document (head + body + inline
+ * CSS) that Browser Rendering will turn into a PDF. Brand colors live in
+ * BRAND_CSS so all PDFs share the same look.
+ *
+ * Server-side only. Never insert user-provided strings into the HTML without
+ * escapeHtml().
+ */
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+const BRAND_CSS = `
+  :root {
+    --brand-green: #085041;
+    --brand-black: #1e1e18;
+    --ink-soft:    #3c3c32;
+    --ink-mute:    #78786e;
+    --paper-soft:  #f5f5f0;
+    --line:        #e5e5dc;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    font-size: 10pt;
+    color: var(--brand-black);
+    line-height: 1.4;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .band {
+    background: var(--brand-green);
+    color: #fff;
+    border-radius: 8px;
+    padding: 16px 20px;
+    margin-bottom: 18px;
+  }
+  .band .eyebrow {
+    font-size: 7pt;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    opacity: 0.85;
+  }
+  .band h1 {
+    font-size: 18pt;
+    font-weight: 700;
+    margin: 4px 0 2px;
+    line-height: 1.15;
+  }
+  .band .sub {
+    font-size: 9pt;
+    opacity: 0.9;
+  }
+  .band .right {
+    float: right;
+    text-align: right;
+    font-size: 11pt;
+    font-weight: 700;
+  }
+  .stats {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 18px;
+  }
+  .stat {
+    flex: 1;
+    background: var(--paper-soft);
+    border-radius: 6px;
+    padding: 10px 12px;
+  }
+  .stat .label {
+    font-size: 7pt;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink-mute);
+    font-weight: 700;
+  }
+  .stat .value {
+    font-size: 13pt;
+    font-weight: 700;
+    margin-top: 4px;
+  }
+  h2 {
+    font-size: 11pt;
+    font-weight: 700;
+    margin: 18px 0 8px;
+    color: var(--brand-black);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9pt;
+  }
+  thead th {
+    text-align: left;
+    background: var(--paper-soft);
+    color: var(--ink-mute);
+    font-size: 7pt;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    font-weight: 700;
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  tbody td {
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--line);
+    color: var(--ink-soft);
+  }
+  tbody tr:nth-child(even) td { background: #fafaf7; }
+  .right { text-align: right; }
+  .muted { color: var(--ink-mute); }
+  .footer {
+    position: fixed;
+    bottom: 8px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 7pt;
+    color: var(--ink-mute);
+  }
+  .note {
+    margin: 10px 0;
+    padding-left: 8px;
+    border-left: 2px solid var(--line);
+  }
+  .note .date {
+    font-size: 8pt;
+    font-weight: 700;
+    color: var(--ink-soft);
+    margin-bottom: 2px;
+  }
+  .note .body {
+    font-size: 9pt;
+    color: var(--ink-soft);
+    white-space: pre-wrap;
+  }
+  .badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 7pt;
+    font-weight: 700;
+    background: var(--paper-soft);
+    color: var(--ink-mute);
+  }
+  .badge.on-track { background: #d8f0e6; color: #085041; }
+  .badge.off-track { background: #fde6e6; color: #b91c1c; }
+  .badge.achieved { background: #085041; color: #fff; }
+`;
+
+function fmtCents(cents: number, maxDigits = 0): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: maxDigits,
+  }).format(cents / 100);
+}
+
+function page(title: string, body: string, footer?: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>${escapeHtml(title)}</title>
+<style>${BRAND_CSS}</style>
+</head>
+<body>
+${body}
+${footer ? `<div class="footer">${escapeHtml(footer)}</div>` : ""}
+</body>
+</html>`;
+}
+
+// ─── Transaction monthly report ──────────────────────────────────────────────
+
+export interface TransactionsMonthlyPdfInput {
+  month: string;                                // "2026-05"
+  monthLabel: string;                           // "May 2026"
+  totalIncomeCents: number;
+  totalSpendCents:  number;
+  transactions: Array<{
+    date: string;
+    merchantOrName: string;
+    categoryName: string;
+    accountLabel: string;                       // "Checking ····1234" or "—"
+    amountCents: number;                        // Plaid convention: positive = outflow
+  }>;
+}
+
+export function renderTransactionsMonthlyHtml(input: TransactionsMonthlyPdfInput): string {
+  const net = input.totalIncomeCents - input.totalSpendCents;
+  const today = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+  const rows = input.transactions.map((t) => {
+    const isIncome = t.amountCents < 0;
+    const amount = isIncome
+      ? `+${fmtCents(Math.abs(t.amountCents), 2)}`
+      : fmtCents(t.amountCents, 2);
+    return `<tr>
+      <td>${escapeHtml(t.date)}</td>
+      <td>${escapeHtml(t.merchantOrName)}</td>
+      <td>${escapeHtml(t.categoryName)}</td>
+      <td>${escapeHtml(t.accountLabel)}</td>
+      <td class="right">${amount}</td>
+    </tr>`;
+  }).join("");
+
+  const body = `
+    <div class="band">
+      <div class="right">${escapeHtml(today)}</div>
+      <div class="eyebrow">MAKE IT COMPOUND · MONTHLY REPORT</div>
+      <h1>${escapeHtml(input.monthLabel)}</h1>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="label">Income</div><div class="value">${fmtCents(input.totalIncomeCents)}</div></div>
+      <div class="stat"><div class="label">Expenses</div><div class="value">${fmtCents(input.totalSpendCents)}</div></div>
+      <div class="stat"><div class="label">Net</div><div class="value">${fmtCents(net)}</div></div>
+    </div>
+    <h2>Transactions</h2>
+    <table>
+      <thead><tr>
+        <th>Date</th><th>Merchant</th><th>Category</th><th>Account</th><th class="right">Amount</th>
+      </tr></thead>
+      <tbody>${rows || `<tr><td colspan="5" class="muted">No transactions in this month.</td></tr>`}</tbody>
+    </table>
+  `;
+
+  return page(
+    `Monthly Report · ${input.monthLabel}`,
+    body,
+    `Make It Compound · makeitcompound.com`,
+  );
+}
+
+// ─── Coach client snapshot ───────────────────────────────────────────────────
+
+export interface ClientSnapshotPdfInput {
+  clientName: string;
+  totalAssetsCents: number;
+  totalDebtCents:   number;
+  totalBudgetedCents: number;
+  accounts: Array<{ name: string; subtype: string; balanceCents: number }>;
+  goals: Array<{
+    name: string;
+    emoji: string | null;
+    currentCents: number;
+    targetCents: number;
+    pct: number;
+    onTrack: boolean | null;
+  }>;
+}
+
+export function renderClientSnapshotHtml(input: ClientSnapshotPdfInput): string {
+  const netWorth = input.totalAssetsCents - input.totalDebtCents;
+  const today = new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+
+  const goalRows = input.goals.map((g) => {
+    const status = g.pct >= 100
+      ? `<span class="badge achieved">achieved</span>`
+      : g.onTrack === false
+      ? `<span class="badge off-track">off track</span>`
+      : g.onTrack === true
+      ? `<span class="badge on-track">on track</span>`
+      : `<span class="badge">active</span>`;
+    return `<tr>
+      <td>${g.emoji ? escapeHtml(g.emoji) + " " : ""}${escapeHtml(g.name)}</td>
+      <td>${fmtCents(g.currentCents)} / ${fmtCents(g.targetCents)}</td>
+      <td>${Math.round(g.pct)}%</td>
+      <td>${status}</td>
+    </tr>`;
+  }).join("");
+
+  const accountRows = input.accounts.map((a) => `<tr>
+    <td>${escapeHtml(a.name)}</td>
+    <td class="muted">${escapeHtml(a.subtype)}</td>
+    <td class="right">${fmtCents(a.balanceCents)}</td>
+  </tr>`).join("");
+
+  const body = `
+    <div class="band">
+      <div class="right">Net Worth: ${fmtCents(netWorth)}</div>
+      <div class="eyebrow">COMPOUND · FINANCIAL SNAPSHOT</div>
+      <h1>${escapeHtml(input.clientName)}</h1>
+      <div class="sub">${escapeHtml(today)}</div>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="label">Assets</div><div class="value">${fmtCents(input.totalAssetsCents)}</div></div>
+      <div class="stat"><div class="label">Debt</div><div class="value">${fmtCents(input.totalDebtCents)}</div></div>
+      <div class="stat"><div class="label">Budget / mo</div><div class="value">${fmtCents(input.totalBudgetedCents)}</div></div>
+    </div>
+    ${input.goals.length > 0 ? `
+      <h2>Savings goals</h2>
+      <table>
+        <thead><tr><th>Goal</th><th>Saved / target</th><th>Progress</th><th>Status</th></tr></thead>
+        <tbody>${goalRows}</tbody>
+      </table>
+    ` : ""}
+    ${input.accounts.length > 0 ? `
+      <h2>Accounts</h2>
+      <table>
+        <thead><tr><th>Account</th><th>Type</th><th class="right">Balance</th></tr></thead>
+        <tbody>${accountRows}</tbody>
+      </table>
+    ` : ""}
+  `;
+
+  return page(
+    `Snapshot · ${input.clientName}`,
+    body,
+    `Generated by Compound · makeitcompound.com · Read-only data shared by the client with their coach.`,
+  );
+}
+
+// ─── Compliance export ───────────────────────────────────────────────────────
+
+export interface CompliancePdfInput {
+  clientName: string | null;
+  coachName:  string | null;
+  rangeStart: string;
+  rangeEnd:   string;
+  notes: Array<{ sessionDate: string; createdAt: string; note: string }>;
+  accessLog: Array<{ action: string; createdAt: string; metadata: Record<string, unknown> | null }>;
+}
+
+export function renderComplianceExportHtml(input: CompliancePdfInput): string {
+  const notesHtml = input.notes.length === 0
+    ? `<p class="muted"><em>No session notes in this window.</em></p>`
+    : input.notes.map((n) => `
+        <div class="note">
+          <div class="date">${escapeHtml(n.sessionDate)}</div>
+          <div class="body">${escapeHtml(n.note)}</div>
+        </div>
+      `).join("");
+
+  const accessRows = input.accessLog.length === 0
+    ? `<tr><td colspan="3" class="muted">No access events in this window.</td></tr>`
+    : input.accessLog.map((e) => `<tr>
+        <td>${escapeHtml(new Date(e.createdAt).toLocaleString("en-US", { timeZone: "UTC" }))}</td>
+        <td>${escapeHtml(e.action)}</td>
+        <td class="muted">${e.metadata ? escapeHtml(JSON.stringify(e.metadata)) : "—"}</td>
+      </tr>`).join("");
+
+  const body = `
+    <div class="band">
+      <div class="eyebrow">COMPOUND · COMPLIANCE EXPORT</div>
+      <h1>${escapeHtml(input.clientName ?? "Client")}</h1>
+      <div class="sub">Coach: ${escapeHtml(input.coachName ?? "—")} · Window: ${escapeHtml(input.rangeStart)} → ${escapeHtml(input.rangeEnd)}</div>
+    </div>
+    <h2>Session notes</h2>
+    ${notesHtml}
+    <h2>Access log</h2>
+    <table>
+      <thead><tr><th>When (UTC)</th><th>Action</th><th>Notes</th></tr></thead>
+      <tbody>${accessRows}</tbody>
+    </table>
+  `;
+
+  return page(
+    `Compliance export · ${input.clientName ?? "Client"}`,
+    body,
+    `Compound compliance export · generated ${new Date().toISOString()}`,
+  );
+}

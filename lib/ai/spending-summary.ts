@@ -99,7 +99,7 @@ Total spend: $${current.total.toFixed(0)} this month vs $${previous.total.toFixe
     const out = (await env.AI.run(MODEL, {
       messages: [{ role: "user", content: prompt }],
       max_tokens: 150,
-    }, aiRunGatewayOpts("spending_summary", 60 * 60 * 24))) as { response?: string };
+    }, aiRunGatewayOpts("spending_summary", 60 * 60 * 24 * 7))) as { response?: string };
 
     const summary = (out.response ?? "").trim();
     if (!summary) return null;

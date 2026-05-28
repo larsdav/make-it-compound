@@ -357,9 +357,7 @@ export default async function TransactionsPage({
             month={activeMonth}
             categories={allCategories}
             accounts={decryptedAccounts.map(a => ({ id: a.id, name: a.name, mask: a.mask }))}
-            transactions={txns}
-            totalIncome={totalIncome}
-            totalSpend={totalSpend}
+            hasTransactions={txns.length > 0}
           />
         </div>
       </div>

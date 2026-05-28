@@ -18,6 +18,8 @@ import type { Json, Notification, NotificationType } from "@/lib/types/db";
 
 const RECENT_LIMIT = 50;
 
+let warnedMissingConsumerConfig = false;
+
 export interface NotifyInput {
   userId: string;
   type: NotificationType;
@@ -100,9 +102,18 @@ export async function notify(input: NotifyInput): Promise<string | null> {
  * used by the cron jobs (`JOBS_TRIGGER_SECRET`).
  */
 async function pushToConsumer(payload: { userId: string; notification: Notification }): Promise<void> {
-  const consumerUrl = process.env.CONSUMER_WORKER_URL;
-  const secret = process.env.JOBS_TRIGGER_SECRET;
-  if (!consumerUrl || !secret) return; // not configured (dev), skip silently
+  const env = await getEnvAsync();
+  const consumerUrl = env.CONSUMER_WORKER_URL;
+  const secret = env.JOBS_TRIGGER_SECRET;
+  if (!consumerUrl || !secret) {
+    // process.env was unreliable on Workers — we now read from the CF binding env.
+    // Loud-once warn so a missing var is visible without spamming logs.
+    if (!warnedMissingConsumerConfig) {
+      warnedMissingConsumerConfig = true;
+      console.warn("[notifications] CONSUMER_WORKER_URL or JOBS_TRIGGER_SECRET missing — live push disabled");
+    }
+    return;
+  }
 
   const res = await fetch(`${consumerUrl.replace(/\/$/, "")}/__notify-internal`, {
     method: "POST",

@@ -31,7 +31,7 @@ import {
   getWebhookEvent,
 } from "@/lib/queue/webhook-events";
 import { moveToDeadLetter, MAX_WEBHOOK_ATTEMPTS } from "@/lib/queue/dead-letter";
-import { getEnvAsync } from "@/lib/cf-context";
+import { getEnvAsync, waitUntil } from "@/lib/cf-context";
 import type { TransactionsSyncJob } from "@/lib/types/db";
 import type { SyncStats } from "@/schemas/domain/queue";
 
@@ -106,17 +106,21 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
       await markEventProcessed(job.webhook_event_id);
     }
 
-    // Fire-and-forget spending-anomaly check. Compares this month vs the
-    // user's 3-month average and notifies on any category ≥25% above. The
-    // detector swallows its own errors so sync success is never impacted.
+    // Fire-and-forget spending-anomaly check + live UI invalidation. Routed
+    // through waitUntil so they survive the worker drain returning — a bare
+    // `void promise` is killed by the runtime at response teardown.
     if (job.user_id) {
-      const { detectAndNotifySpendingAnomalies } = await import("@/lib/anomaly-spending");
-      void detectAndNotifySpendingAnomalies(job.user_id);
-
-      // Live UI nudge — tells the user's open tabs to refresh transactions /
-      // accounts / plaid_items views without a manual reload. Fire-and-forget.
-      const { pushInvalidate } = await import("@/lib/realtime");
-      void pushInvalidate(job.user_id, ["transactions", "accounts", "plaid_items"]);
+      const userId = job.user_id;
+      waitUntil(
+        import("@/lib/anomaly-spending")
+          .then((m) => m.detectAndNotifySpendingAnomalies(userId))
+          .catch((err) => console.error("[worker] anomaly check failed:", err instanceof Error ? err.message : err)),
+      );
+      waitUntil(
+        import("@/lib/realtime")
+          .then((m) => m.pushInvalidate(userId, ["transactions", "accounts", "plaid_items"]))
+          .catch((err) => console.error("[worker] realtime push failed:", err instanceof Error ? err.message : err)),
+      );
     }
 
     return "completed";

@@ -395,25 +395,27 @@ async function alreadyProcessed(eventId: string): Promise<boolean> {
 
 async function recordProcessed(event: Stripe.Event, rawBody: string): Promise<void> {
   const env = await getEnvAsync();
-  try {
-    await env.DB_AUDIT
-      .prepare(
-        `INSERT INTO webhook_events
-           (id, source, payload_hash, webhook_type, raw_payload, status, processed_at)
-         VALUES (?, 'stripe', ?, ?, ?, 'processed', ?)
-         ON CONFLICT (source, payload_hash) DO NOTHING`,
-      )
-      .bind(
-        crypto.randomUUID(),
-        event.id,
-        event.type,
-        rawBody,
-        new Date().toISOString(),
-      )
-      .run();
-  } catch (err) {
-    console.error("[stripe/webhook] recordProcessed failed:", err instanceof Error ? err.message : err);
-  }
+  // Throws on D1 failure. Side effects with their own dedup keys (subscription
+  // upserts, gate-cache invalidation) are idempotent and already committed by
+  // the time we get here — but emails like sendSubscriptionRenewedEmail have
+  // no per-event idempotency, so a dropped recordProcessed must surface as a
+  // 500 and let Stripe retry the whole envelope rather than silently allow
+  // the next replay to send a duplicate renewal email.
+  await env.DB_AUDIT
+    .prepare(
+      `INSERT INTO webhook_events
+         (id, source, payload_hash, webhook_type, raw_payload, status, processed_at)
+       VALUES (?, 'stripe', ?, ?, ?, 'processed', ?)
+       ON CONFLICT (source, payload_hash) DO NOTHING`,
+    )
+    .bind(
+      crypto.randomUUID(),
+      event.id,
+      event.type,
+      rawBody,
+      new Date().toISOString(),
+    )
+    .run();
 }
 
 // â”€â”€ Route handler â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -486,7 +488,9 @@ export async function POST(req: NextRequest) {
 
     // Mirror to the Cloudflare Queue last — purely an observer. A queue
     // send failure here must not undo the state changes already applied
-    // and recorded above, hence best-effort + caught.
+    // and recorded above, hence best-effort + caught. Logged with the
+    // event id so a missing downstream consumer is reconcilable from
+    // Workers tail against the webhook_events table.
     try {
       const env = await getEnvAsync();
       await env.STRIPE_QUEUE.send({
@@ -496,7 +500,10 @@ export async function POST(req: NextRequest) {
         receivedAt: new Date().toISOString(),
       });
     } catch (err) {
-      console.error("[stripe/webhook] CF Queue send failed:", err instanceof Error ? err.message : err);
+      console.error(
+        `[stripe/webhook] queue_mirror_failed event_id=${event.id} type=${event.type}:`,
+        err instanceof Error ? err.message : err,
+      );
     }
 
     void writeAuditLog(req, {

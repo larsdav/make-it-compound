@@ -20,6 +20,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { validateBody } from "@/lib/validate";
 import { connectCoachInputSchema } from "@/schemas/domain/coach";
 import { rateLimitKv } from "@/lib/rate-limit";
+import { verifyTurnstileToken } from "@/lib/turnstile";
 import { writeAuditLog, auditAction } from "@/lib/audit";
 import { sendCoachConnectedEmail } from "@/lib/email";
 import { apiError, unauthorized, badRequest, notFound, rateLimited, serverError } from "@/lib/api-error";
@@ -41,10 +42,15 @@ export async function POST(req: NextRequest) {
 
   const parsed = await validateBody(req, connectCoachInputSchema);
   if (!parsed.ok) return parsed.response;
-  const { code } = parsed.data;
+  const { code, captchaToken } = parsed.data;
 
   const env = await getEnvAsync();
   const admin = createAdminClient();
+
+  const captcha = await verifyTurnstileToken(captchaToken, env.TURNSTILE_SECRET_KEY, getIp(req));
+  if (!captcha.ok) {
+    return badRequest(captcha.error);
+  }
 
   // Resolve code → coach.
   const coach = await env.DB_CORE

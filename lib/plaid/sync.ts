@@ -19,7 +19,7 @@ import {
   classifyPlaidError,
   type PlaidErrorInfo,
 } from "@/lib/plaid";
-import { decryptPlaidAccessToken } from "@/lib/encryption";
+import { decryptStoredPlaidAccessToken } from "@/lib/encryption";
 import { categorizePlaidTransactions } from "@/lib/ai/categorize";
 import { getHouseholdKey } from "@/lib/household";
 import { lookupManyWithInlineFill } from "@/lib/merchants/intelligence";
@@ -28,7 +28,6 @@ import { detectSystemCategory, buildAccountTypeLookup } from "@/lib/categories/d
 import { loadRulesForScope, matchRule, type CategoryRule } from "@/lib/categories/match-rule";
 import { resolvePfc } from "@/lib/categories/pfc-mapping";
 import { pairPlaidTaggedTransfers, runHeuristicPairingPass } from "@/lib/transfers/pairing";
-import { upsertTransactionEmbedding, deleteTransactionEmbeddings } from "@/lib/ai/embeddings";
 import type { SyncStats } from "@/schemas/domain/queue";
 
 interface PlaidTx {
@@ -88,17 +87,7 @@ async function loadItem(plaidItemId: string, envArg?: CompoundEnv): Promise<{ it
     .first<PlaidItemRow>();
   if (!data) return null;
 
-  // Two storage formats are supported:
-  //   • Legacy: hex-encoded UTF-8 wrapping of the `enc:v1:...` string.
-  //   • New:    the `enc:v1:...` string stored directly (what
-  //             /api/plaid/exchange writes).
-  // Detect by leading prefix — `enc:v1:` is never valid hex, so anything
-  // starting with that is in the new format.
-  const raw = data.access_token_encrypted;
-  const encrypted = raw.startsWith("enc:v1:")
-    ? raw
-    : Buffer.from(raw, "hex").toString("utf8");
-  const accessToken = decryptPlaidAccessToken(encrypted);
+  const accessToken = decryptStoredPlaidAccessToken(data.access_token_encrypted);
   return { item: data, accessToken };
 }
 
@@ -556,20 +545,23 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     console.log(`[plaid/sync] re-link dedup: skipped ${usable.length - dedupedUsable.length} duplicate transactions for user=${userId} (${pendingPromotions.length} promoted from pending)`);
   }
 
-  // Apply pending promotions before the main insert batch. Bounded by the
-  // batch size (~500) so a single UPDATE-per-row loop is fine here; not
-  // worth packing into env.DB_LEDGER.batch().
-  for (const p of pendingPromotions) {
-    await env.DB_LEDGER
-      .prepare(
-        `UPDATE transactions
-           SET pending = 0,
-               plaid_transaction_id = ?,
-               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ? AND user_id = ?`,
-      )
-      .bind(p.newPlaidId, p.existingId, userId)
-      .run();
+  // Apply pending promotions before the main insert batch. Packed into a
+  // single D1 batch — a 500-page sync was previously serialising 500 D1
+  // round-trips here (≈2-5s of avoidable wall time on the hot path).
+  if (pendingPromotions.length > 0) {
+    await env.DB_LEDGER.batch(
+      pendingPromotions.map((p) =>
+        env.DB_LEDGER
+          .prepare(
+            `UPDATE transactions
+               SET pending = 0,
+                   plaid_transaction_id = ?,
+                   updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE id = ? AND user_id = ?`,
+          )
+          .bind(p.newPlaidId, p.existingId, userId),
+      ),
+    );
   }
 
   // Generate stable D1 row ids up-front so the embedding upsert (after the
@@ -673,27 +665,6 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     }),
   );
 
-  // ── Vectorize embedding upsert (async, non-blocking) ─────────────────────
-  // The sync return value doesn't depend on embeddings landing; a Vectorize
-  // outage must never delay a Plaid sync. Errors logged and dropped.
-  for (let i = 0; i < dedupedUsable.length; i++) {
-    const t = dedupedUsable[i]!;
-    const cat = categorized.get(t.transaction_id);
-    void upsertTransactionEmbedding(
-      {
-        transactionId: rowIds[i]!,
-        userId,
-        merchant: cat?.merchantName ?? t.merchant_name ?? t.name,
-        category: cat?.category ?? "Other",
-        amount: t.amount,
-        date: t.date,
-      },
-      env,
-    ).catch((err) =>
-      console.error("[plaid/sync] vectorize upsert failed:", err instanceof Error ? err.message : err),
-    );
-  }
-
   return dedupedUsable.length;
 }
 
@@ -702,17 +673,6 @@ async function deleteTransactions(userId: string, plaidTxIds: string[], envArg?:
   const env = await resolveEnv(envArg);
   const ph = plaidTxIds.map(() => "?").join(",");
 
-  // Grab our internal ids first so we can also delete the matching
-  // Vectorize embeddings (vector ids are transactions.id, not plaid_id).
-  const { results } = await env.DB_LEDGER
-    .prepare(
-      `SELECT id FROM transactions
-       WHERE user_id = ? AND plaid_transaction_id IN (${ph})`,
-    )
-    .bind(userId, ...plaidTxIds)
-    .all<{ id: string }>();
-  const internalIds = (results ?? []).map((r) => r.id);
-
   const res = await env.DB_LEDGER
     .prepare(
       `DELETE FROM transactions
@@ -720,12 +680,6 @@ async function deleteTransactions(userId: string, plaidTxIds: string[], envArg?:
     )
     .bind(userId, ...plaidTxIds)
     .run();
-
-  if (internalIds.length > 0) {
-    void deleteTransactionEmbeddings(internalIds, env).catch((err) =>
-      console.error("[plaid/sync] vectorize delete failed:", err instanceof Error ? err.message : err),
-    );
-  }
 
   return res.meta?.changes ?? 0;
 }
@@ -864,23 +818,39 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
 
       cursor = data.next_cursor;
 
-      const env = await resolveEnv(envArg);
-      await env.DB_CORE
+      // Persist the cursor after every page so a mid-loop crash resumes
+      // from the right place — but DO NOT stamp last_synced_at here, or
+      // a partial-page failure leaves the item looking fresh and the
+      // reconciliation 6h staleness gate never re-enqueues the tail.
+      // last_synced_at is stamped once after the loop drains successfully.
+      const envPage = await resolveEnv(envArg);
+      await envPage.DB_CORE
         .prepare(
           `UPDATE plaid_items SET
-             cursor         = ?,
-             status         = 'active',
-             last_synced_at = ?,
-             last_error     = NULL,
-             last_error_at  = NULL,
-             updated_at     = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             cursor     = ?,
+             status     = 'active',
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
            WHERE item_id = ?`,
         )
-        .bind(cursor, new Date().toISOString(), plaidItemId)
+        .bind(cursor, plaidItemId)
         .run();
 
       if (!data.has_more) break;
     }
+
+    // All pages drained — now mark the sync as complete.
+    const env = await resolveEnv(envArg);
+    await env.DB_CORE
+      .prepare(
+        `UPDATE plaid_items SET
+           last_synced_at = ?,
+           last_error     = NULL,
+           last_error_at  = NULL,
+           updated_at     = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE item_id = ?`,
+      )
+      .bind(new Date().toISOString(), plaidItemId)
+      .run();
 
     // Pair newly-ingested transfers (see initialSync for rationale).
     void runPairingForUser(item.user_id, envArg).catch((err) =>
@@ -929,11 +899,13 @@ async function applyAccountBalances(
   const env = await resolveEnv(envArg);
   const now = new Date().toISOString();
 
-  let updated = 0;
-  for (const b of balances) {
+  // Packed into a single D1 batch so a paginated sync doesn't serialize
+  // one round-trip per (page × account). Typical Plaid Item has 3-5
+  // accounts; 10-page sync was previously 30-50 sequential UPDATEs.
+  const stmts = balances.map((b) => {
     const current = b.balances.current ?? 0;
     const available = b.balances.available ?? null;
-    const res = await env.DB_CORE
+    return env.DB_CORE
       .prepare(
         `UPDATE accounts SET
            current_balance_cents   = ?,
@@ -948,11 +920,10 @@ async function applyAccountBalances(
         now,
         userId,
         b.account_id,
-      )
-      .run();
-    updated += res.meta?.changes ?? 0;
-  }
-  return updated;
+      );
+  });
+  const results = await env.DB_CORE.batch(stmts);
+  return results.reduce((sum, r) => sum + (r.meta?.changes ?? 0), 0);
 }
 
 // ── refreshAccountBalances ───────────────────────────────────────────────────

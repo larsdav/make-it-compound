@@ -18,22 +18,16 @@ export { summarizeSessionNote } from "./session-summary";
 
 export {
   generateEmbedding,
-  upsertTransactionEmbedding,
-  deleteTransactionEmbeddings,
   indexSanityContent,
   deleteSanityContent,
   searchContent,
 } from "./embeddings";
 export type {
-  TransactionEmbeddingInput,
   ContentEmbeddingInput,
   ContentSearchResult,
   ContentType,
   ContentTier,
 } from "./embeddings";
-
-export { searchTransactions } from "./transaction-search";
-export type { TransactionSearchResult } from "./transaction-search";
 
 export { generateReengagementEmail } from "./reengage";
 export type { ReengageCopy } from "./reengage";

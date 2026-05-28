@@ -16,6 +16,7 @@
 
 import { getEnvAsync } from "@/lib/cf-context";
 import { enqueueSync, failJob } from "@/lib/queue/sync-queue";
+import { trackedSend } from "@/lib/email";
 
 /** Item is considered stale this many minutes after its last successful sync. */
 export const STALE_SYNC_THRESHOLD_MIN = 360; // 6 hours
@@ -23,27 +24,35 @@ export const STALE_SYNC_THRESHOLD_MIN = 360; // 6 hours
 export const STUCK_JOB_THRESHOLD_MIN  = 15;
 /** Webhook event stuck in non-terminal state this long is re-enqueued. */
 export const STUCK_EVENT_THRESHOLD_MIN = 30;
+/** Alert when no Plaid webhook has landed in this many minutes. Set high
+ *  enough that quiet overnight windows don't false-positive; the reconcile
+ *  cron itself self-heals stale items at 6h, so this is purely an early
+ *  warning that the webhook *path* is dead. */
+export const WEBHOOK_SILENCE_THRESHOLD_MIN = 180; // 3 hours
 
 export interface ReconciliationResult {
   staleItemsEnqueued:     number;
   stuckJobsReset:         number;
   stuckEventsReenqueued:  number;
+  webhookSilenceAlerted:  boolean;
   durationMs:             number;
 }
 
 export async function runReconciliation(): Promise<ReconciliationResult> {
   const start = Date.now();
 
-  const [staleItemsEnqueued, stuckJobsReset, stuckEventsReenqueued] = await Promise.all([
+  const [staleItemsEnqueued, stuckJobsReset, stuckEventsReenqueued, webhookSilenceAlerted] = await Promise.all([
     reconcileStaleItems(),
     resetStuckJobs(),
     reenqueueStuckEvents(),
+    checkPlaidWebhookSilence(),
   ]);
 
   return {
     staleItemsEnqueued,
     stuckJobsReset,
     stuckEventsReenqueued,
+    webhookSilenceAlerted,
     durationMs: Date.now() - start,
   };
 }
@@ -77,19 +86,19 @@ async function reconcileStaleItems(): Promise<number> {
 
   if (items.length === 0) return 0;
 
-  // For each stale item, attempt to enqueue. enqueueSync() coalesces if a
-  // pending/processing job already exists for the item, so this is safe.
-  let enqueued = 0;
-  for (const item of items) {
-    const result = await enqueueSync({
-      plaidItemId: item.item_id,
-      userId:      item.user_id,
-      trigger:     "reconciliation",
-    }).catch(() => ({ enqueued: false }));
-    if (result.enqueued) enqueued++;
-  }
-
-  return enqueued;
+  // enqueueSync() coalesces if a pending/processing job already exists for
+  // the item, so parallelism is safe. Sequential awaits previously made 100
+  // stale items into 100 serial D1 round-trips.
+  const results = await Promise.all(
+    items.map((item) =>
+      enqueueSync({
+        plaidItemId: item.item_id,
+        userId:      item.user_id,
+        trigger:     "reconciliation",
+      }).catch(() => ({ enqueued: false })),
+    ),
+  );
+  return results.filter((r) => r.enqueued).length;
 }
 
 // ── Stuck jobs ───────────────────────────────────────────────────────────────
@@ -124,12 +133,12 @@ async function resetStuckJobs(): Promise<number> {
   }
   if (stuck.length === 0) return 0;
 
-  let reset = 0;
-  for (const job of stuck) {
-    await failJob(job.id, "stuck_in_processing_reset_by_reconciliation").catch(() => 0);
-    reset++;
-  }
-  return reset;
+  await Promise.all(
+    stuck.map((job) =>
+      failJob(job.id, "stuck_in_processing_reset_by_reconciliation").catch(() => 0),
+    ),
+  );
+  return stuck.length;
 }
 
 // ── Stuck webhook events ─────────────────────────────────────────────────────
@@ -162,16 +171,127 @@ async function reenqueueStuckEvents(): Promise<number> {
   }
   if (stuck.length === 0) return 0;
 
-  let reenqueued = 0;
-  for (const event of stuck) {
-    if (!event.item_id) continue;
-    const result = await enqueueSync({
-      plaidItemId:    event.item_id,
-      trigger:        "reconciliation",
-      webhookEventId: event.id,
-    }).catch(() => ({ enqueued: false }));
-    if (result.enqueued) reenqueued++;
+  const results = await Promise.all(
+    stuck
+      .filter((e): e is { id: string; item_id: string } => !!e.item_id)
+      .map((event) =>
+        enqueueSync({
+          plaidItemId:    event.item_id,
+          trigger:        "reconciliation",
+          webhookEventId: event.id,
+        }).catch(() => ({ enqueued: false })),
+      ),
+  );
+  return results.filter((r) => r.enqueued).length;
+}
+
+// ── Plaid webhook silence detector ───────────────────────────────────────────
+
+/**
+ * Alert if Plaid hasn't delivered any webhook in WEBHOOK_SILENCE_THRESHOLD_MIN.
+ *
+ * Why this matters: Plaid pushes SYNC_UPDATES_AVAILABLE roughly every time it
+ * detects new transactions at the bank (≈ every 4–6h per item across the
+ * whole population). Total silence across all active items for 3h is the
+ * first signal that our webhook endpoint, signature verification, or DNS is
+ * broken — long before any individual item trips the 6h staleness gate.
+ *
+ * Suppressed when there are no active Plaid items (no traffic expected).
+ *
+ * Dedup: a KV key `alert:webhook_silence:plaid` with 24h TTL prevents the
+ * alert from re-firing every 30 min during a sustained outage. When webhooks
+ * resume, the next check sees recent activity and the key naturally expires.
+ *
+ * Returns true iff an alert was sent on this invocation.
+ */
+async function checkPlaidWebhookSilence(): Promise<boolean> {
+  const env = await getEnvAsync();
+
+  const activeItems = await env.DB_CORE
+    .prepare("SELECT COUNT(*) AS n FROM plaid_items WHERE status = 'active'")
+    .first<{ n: number }>()
+    .catch(() => null);
+  if (!activeItems || (activeItems.n ?? 0) === 0) return false;
+
+  const latest = await env.DB_AUDIT
+    .prepare(
+      "SELECT received_at FROM webhook_events " +
+      "WHERE source = 'plaid' ORDER BY received_at DESC LIMIT 1",
+    )
+    .first<{ received_at: string }>()
+    .catch(() => null);
+
+  const cutoffMs = Date.now() - WEBHOOK_SILENCE_THRESHOLD_MIN * 60_000;
+  const latestMs = latest ? Date.parse(latest.received_at) : 0;
+  if (latestMs >= cutoffMs) return false;
+
+  const kv = env.KV_CACHE;
+  const dedupKey = "alert:webhook_silence:plaid";
+  if (kv) {
+    // Fail closed: a KV read failure during a CF partial outage previously
+    // returned null, which let the alert re-fire every 30 min for the full
+    // outage window. Treating an unreadable dedup key as "already fired"
+    // means we miss the FIRST alert in that exact failure mode, but never
+    // spam the admin inbox while we can't reliably dedupe.
+    let alreadyFired: string | null = null;
+    let dedupReadable = true;
+    try {
+      alreadyFired = await kv.get(dedupKey);
+    } catch (err) {
+      dedupReadable = false;
+      console.warn("[reconciliation] webhook-silence dedup KV read failed:", err instanceof Error ? err.message : err);
+    }
+    if (alreadyFired || !dedupReadable) return false;
   }
 
-  return reenqueued;
+  const recipient = env.ADMIN_ALERT_EMAIL;
+  if (!recipient) {
+    console.warn("[reconciliation] webhook silence detected but ADMIN_ALERT_EMAIL not set");
+    return false;
+  }
+
+  const silenceMin = latest
+    ? Math.round((Date.now() - latestMs) / 60_000)
+    : null;
+  const lastSeenText = latest
+    ? `${silenceMin} min ago (${latest.received_at})`
+    : "never (no Plaid webhooks ever recorded)";
+  const activeCount = activeItems.n ?? 0;
+
+  const subject = `[alert] No Plaid webhooks in ${silenceMin ?? "any"} min`;
+  const html = `
+<div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#1A1A18">
+  <h2 style="color:#b91c1c;margin:0 0 12px">Plaid webhook silence</h2>
+  <p style="font-size:14px;line-height:1.6;color:#475569">
+    No Plaid webhook has landed in <strong>${WEBHOOK_SILENCE_THRESHOLD_MIN} min</strong>,
+    but <strong>${activeCount.toLocaleString()}</strong> active Plaid Item(s) should
+    be producing traffic. Most likely the webhook endpoint, signature verification,
+    or DNS is broken — investigate before the 6h stale-item self-heal kicks in.
+  </p>
+  <table style="width:100%;font-size:13px;border-collapse:collapse;margin:16px 0">
+    <tr><td style="padding:4px 0;color:#6b7280">Last webhook</td><td style="padding:4px 0">${lastSeenText}</td></tr>
+    <tr><td style="padding:4px 0;color:#6b7280">Active items</td><td style="padding:4px 0">${activeCount.toLocaleString()}</td></tr>
+    <tr><td style="padding:4px 0;color:#6b7280">Threshold</td><td style="padding:4px 0">${WEBHOOK_SILENCE_THRESHOLD_MIN} min</td></tr>
+  </table>
+  <p style="font-size:12px;color:#9ca3af;border-top:1px solid #e2e8f0;padding-top:12px;margin-top:24px">
+    Check: <code>wrangler tail</code> on the main worker for /api/plaid/webhook POSTs,
+    the Plaid Dashboard → Team Settings → Webhooks for recent delivery failures,
+    and recent rows in <code>webhook_events</code> for status='failed'.
+    This alert re-fires at most once per 24h.
+  </p>
+</div>`.trim();
+
+  try {
+    await trackedSend({ to: recipient, subject, html });
+  } catch (err) {
+    console.error("[reconciliation] webhook silence email failed:", err instanceof Error ? err.message : err);
+    return false;
+  }
+
+  if (kv) {
+    await kv
+      .put(dedupKey, new Date().toISOString(), { expirationTtl: 24 * 60 * 60 })
+      .catch(() => undefined);
+  }
+  return true;
 }
