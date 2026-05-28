@@ -134,15 +134,23 @@ let cachedSentry: SentryShape | null | undefined;
 function requireSentry(): SentryShape | null {
   if (cachedSentry !== undefined) return cachedSentry;
   cachedSentry = null;
+  // Browser: skip entirely — @sentry/nextjs is loaded by instrumentation-
+  // client.ts at boot and pulling either SDK in here causes webpack to drag
+  // node:async_hooks into the client bundle via @sentry/cloudflare.
+  if (typeof window !== "undefined") return null;
+  // webpackIgnore + computed specifier keeps webpack from statically
+  // analysing the dynamic import. Server-only code paths (Workers + Node)
+  // resolve the module at runtime via the platform loader.
   void (async () => {
-    // Try Cloudflare SDK first — workers runtime is the dominant emitter.
+    const cf  = "@sentry/cloudflare";
+    const nxt = "@sentry/nextjs";
     try {
-      const mod = await import("@sentry/cloudflare");
+      const mod = await import(/* webpackIgnore: true */ cf);
       cachedSentry = mod as unknown as SentryShape;
       return;
     } catch { /* not bundled in this runtime — try Next.js */ }
     try {
-      const mod = await import("@sentry/nextjs");
+      const mod = await import(/* webpackIgnore: true */ nxt);
       cachedSentry = mod as unknown as SentryShape;
     } catch { /* neither available — stay null */ }
   })();
