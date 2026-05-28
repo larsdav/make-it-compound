@@ -49,7 +49,8 @@ export async function runMeetingCadenceCron(env: CadenceCronEnv): Promise<void> 
            AND next_session_at IS NOT NULL
            AND next_session_at >  ?
            AND next_session_at <= ?
-           AND (last_brief_sent_at IS NULL OR last_brief_sent_at < next_session_at)
+           AND (last_brief_sent_at IS NULL
+                OR last_brief_sent_at < datetime(next_session_at, '-25 hours'))
          ORDER BY next_session_at ASC
          LIMIT ?`,
       )

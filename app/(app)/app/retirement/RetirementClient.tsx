@@ -401,8 +401,8 @@ function AddHoldingForm({
       void (async () => {
         setSearching(true);
         try {
-          const j = await fetch(`/api/funds/search?q=${encodeURIComponent(query)}`).then((r) => r.json());
-          if (!cancelled) setResults(j.results ?? []);
+          const j = (await fetch(`/api/funds/search?q=${encodeURIComponent(query)}`).then((r) => r.json())) as { results?: unknown[] };
+          if (!cancelled) setResults((j.results ?? []) as Parameters<typeof setResults>[0]);
         } catch {
           if (!cancelled) setResults([]);
         } finally {

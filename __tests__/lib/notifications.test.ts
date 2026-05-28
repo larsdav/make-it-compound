@@ -13,6 +13,9 @@ const env = createMockEnv();
 jest.mock("@/lib/cf-context", () => ({
   getEnv:      () => env,
   getEnvAsync: () => Promise.resolve(env),
+  // No real Cloudflare context inside Jest — fall through to a plain
+  // `.catch` swallow so the fire-and-forget push doesn't crash the test.
+  waitUntil:   (p: Promise<unknown>) => { void p.catch(() => undefined); },
 }));
 
 // Record every (sql, bindings) pair so tests can assert scoping.

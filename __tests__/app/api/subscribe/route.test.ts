@@ -103,7 +103,7 @@ describe("POST /api/subscribe", () => {
     fetchMock.mockResponseOnce(JSON.stringify({ subscription: {} }), { status: 200 });
     const res = await callRoute({ email, audience, ...extra });
     expect(res.status).toBe(200);
-    const data = await res.json();
+    const data = await res.json() as { success: boolean };
     expect(data.success).toBe(true);
   });
 

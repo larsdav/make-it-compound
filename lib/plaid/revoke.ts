@@ -25,9 +25,10 @@ import { decryptPlaidAccessToken } from "@/lib/encryption";
 import { auditAction } from "@/lib/audit";
 
 export interface RevokeAllResult {
-  attempted: number;
-  revoked:   number;
-  failed:    number;
+  attempted:   number;
+  revoked:     number;
+  failed:      number;
+  skippedDev:  number;
 }
 
 /**
@@ -50,7 +51,7 @@ export async function revokeAllUserPlaidItems(
     .all<{ id: string; item_id: string; access_token_encrypted: string }>();
 
   if (!items || items.length === 0) {
-    return { attempted: 0, revoked: 0, failed: 0 };
+    return { attempted: 0, revoked: 0, failed: 0, skippedDev: 0 };
   }
 
   let plaidClient: ReturnType<typeof createPlaidClient> | null = null;
@@ -61,8 +62,23 @@ export async function revokeAllUserPlaidItems(
     plaidClient = null;
   }
 
-  let revoked = 0;
-  let failed  = 0;
+  // Loud guard: in production a missing Plaid client means we're flipping
+  // status locally without actually telling Plaid to stop billing. The old
+  // code counted these as `revoked++` which masked the misconfiguration in
+  // every audit + summary. Log the failure mode so on-call can spot it.
+  const isProd = !!(env as unknown as { PLAID_ENV?: string }).PLAID_ENV
+    && (env as unknown as { PLAID_ENV?: string }).PLAID_ENV === "production";
+  if (!plaidClient && isProd) {
+    console.error(
+      "[plaid/revoke] PROD revocation requested but Plaid client unavailable —",
+      "items will be flipped locally, but Plaid will keep billing.",
+      "user_id:", userId, "items:", items.length,
+    );
+  }
+
+  let revoked    = 0;
+  let failed     = 0;
+  let skippedDev = 0;
 
   for (const item of items) {
     let plaidRevoked = false;
@@ -93,8 +109,9 @@ export async function revokeAllUserPlaidItems(
         });
       }
     } else {
-      // No Plaid client available — treat as a local-only disconnect.
-      revoked++;
+      // No Plaid client — local-only disconnect. Don't count toward
+      // `revoked` because the Plaid API was never actually called.
+      skippedDev++;
     }
 
     // Local disconnect regardless of Plaid outcome.
@@ -118,5 +135,5 @@ export async function revokeAllUserPlaidItems(
     }
   }
 
-  return { attempted: items.length, revoked, failed };
+  return { attempted: items.length, revoked, failed, skippedDev };
 }

@@ -13,7 +13,7 @@
  * future bug in id resolution can never widen access.
  */
 
-import { getEnvAsync } from "@/lib/cf-context";
+import { getEnvAsync, waitUntil } from "@/lib/cf-context";
 import type { Json, Notification, NotificationType } from "@/lib/types/db";
 
 const RECENT_LIMIT = 50;
@@ -65,24 +65,27 @@ export async function notify(input: NotifyInput): Promise<string | null> {
       .run();
 
     // Live-push to any open WebSocket on the consumer worker's
-    // NotificationHub DO. Fire-and-forget — a delivery hiccup falls back
-    // to the next polled bell refresh.
-    void pushToConsumer({
-      userId: input.userId,
-      notification: {
-        id,
-        user_id: input.userId,
-        type: input.type,
-        title: input.title,
-        body: input.body ?? null,
-        action_url: input.actionUrl ?? null,
-        metadata: input.metadata ?? null,
-        read_at: null,
-        dismissed_at: null,
-        created_at: createdAt,
-      },
-    }).catch((err) =>
-      console.error("[notifications] push failed:", err instanceof Error ? err.message : err),
+    // NotificationHub DO. Routed through ctx.waitUntil — on Workers a
+    // bare `void promise` is killed at response teardown, which silently
+    // dropped the push for nearly every notify() call.
+    waitUntil(
+      pushToConsumer({
+        userId: input.userId,
+        notification: {
+          id,
+          user_id: input.userId,
+          type: input.type,
+          title: input.title,
+          body: input.body ?? null,
+          action_url: input.actionUrl ?? null,
+          metadata: input.metadata ?? null,
+          read_at: null,
+          dismissed_at: null,
+          created_at: createdAt,
+        },
+      }).catch((err) =>
+        console.error("[notifications] push failed:", err instanceof Error ? err.message : err),
+      ),
     );
     return id;
   } catch (err) {

@@ -34,10 +34,23 @@ interface ArchivedRow {
 }
 
 async function loadFromArchive(r2: R2Bucket, userId: string, month: string): Promise<ArchivedRow[]> {
-  const key = `archives/transactions/${userId}/${month}.ndjson`;
-  const obj = await r2.get(key);
+  // Probe gzipped key first (current archive format), fall back to legacy
+  // uncompressed key for objects written before the gzip rollout. Both
+  // resolve to NDJSON on read because the gzip variant carries
+  // Content-Encoding: gzip and R2's body stream auto-decompresses when
+  // consumed via `.text()`.
+  const gzKey = `archives/transactions/${userId}/${month}.ndjson.gz`;
+  const rawKey = `archives/transactions/${userId}/${month}.ndjson`;
+  let obj = await r2.get(gzKey);
+  if (!obj) obj = await r2.get(rawKey);
   if (!obj) return [];
-  const text = await obj.text();
+  const text = obj.httpMetadata?.contentEncoding === "gzip"
+    ? await new Response(
+        // Workers + DOM types for these streams disagree at the edges; the
+        // runtime contract is correct (R2 body → DecompressionStream → text).
+        (obj.body as unknown as ReadableStream).pipeThrough(new DecompressionStream("gzip") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>) as unknown as ReadableStream,
+      ).text()
+    : await obj.text();
   const out: ArchivedRow[] = [];
   for (const line of text.split("\n")) {
     if (!line) continue;
@@ -63,7 +76,12 @@ export async function GET(req: NextRequest) {
 
   const [year, mon] = month.split("-").map(Number) as [number, number];
   const monthStart = `${year}-${String(mon).padStart(2, "0")}-01`;
-  const monthEnd = new Date(year, mon, 0).toISOString().split("T")[0]!;
+  // Build the last-day-of-month in UTC. The previous `new Date(year, mon, 0)`
+  // constructed a local-time Date, then `.toISOString()` re-emitted it in
+  // UTC — on negative-offset hosts (Windows test runners) this shifted the
+  // boundary forward a day and cut off the last day's transactions. Workers
+  // happen to run in UTC so the bug only surfaced in tests.
+  const monthEnd = new Date(Date.UTC(year, mon, 0)).toISOString().split("T")[0]!;
 
   const env = await getEnvAsync();
 
@@ -147,11 +165,19 @@ export async function GET(req: NextRequest) {
       ...txns.map((t) => {
         const catName = t.category_id ? catMap.get(t.category_id) ?? "" : "";
         const acct = accMap.get(t.account_id) ?? null;
-        const amount = (t.amount_cents / 100).toFixed(2);
+        // Plaid stores positive amount_cents for outflows (spend) and
+        // negative for inflows (income). Standard accounting CSV
+        // convention: spend negative, income positive — so flip the sign.
+        // The old code did `t.amount_cents < 0 ? amount : -amount` but
+        // `amount.toFixed(2)` already preserves sign, so income rows
+        // (negative cents) ended up output as "-10.00" instead of "10.00",
+        // making every single row negative.
+        const absAmount = (Math.abs(t.amount_cents) / 100).toFixed(2);
+        const signedAmount = t.amount_cents > 0 ? `-${absAmount}` : absAmount;
         return [
           t.date,
           t.merchant_name ?? t.name,
-          t.amount_cents < 0 ? amount : `-${amount}`,
+          signedAmount,
           catName,
           acct ? `${acct.name}${acct.mask ? ` ····${decryptAccountMask(acct.mask)}` : ""}` : "",
           t.pending === 1 ? "Yes" : "No",

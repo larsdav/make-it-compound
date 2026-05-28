@@ -126,8 +126,8 @@ export function RetirementCalculatorClient({
       const fetched: Record<string, CachedHit | null> = {};
       for (const r of need) {
         try {
-          const j = await fetch(`/api/public/funds/search?q=${encodeURIComponent(r.symbol)}`).then((res) => res.json());
-          const hit = (j.results ?? []).find((h: CachedHit) => h.symbol === r.symbol) ?? null;
+          const j = (await fetch(`/api/public/funds/search?q=${encodeURIComponent(r.symbol)}`).then((res) => res.json())) as { results?: CachedHit[] };
+          const hit = (j.results ?? []).find((h) => h.symbol === r.symbol) ?? null;
           fetched[r.symbol] = hit;
         } catch {
           fetched[r.symbol] = null;
@@ -408,7 +408,7 @@ function FundRow({
     const handle = setTimeout(() => {
       void (async () => {
         try {
-          const j = await fetch(`/api/public/funds/search?q=${encodeURIComponent(query)}`).then((r) => r.json());
+          const j = (await fetch(`/api/public/funds/search?q=${encodeURIComponent(query)}`).then((r) => r.json())) as { results?: Parameters<typeof setResults>[0] };
           if (!cancelled) setResults(j.results ?? []);
         } catch {
           if (!cancelled) setResults([]);

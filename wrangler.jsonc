@@ -17,10 +17,6 @@
 	},
 	"services": [
 		{
-			"binding": "WORKER_SELF_REFERENCE",
-			"service": "make-it-compound"
-		},
-		{
 			// Direct RPC into the consumer worker. Used by lib/realtime.ts
 			// to push live-UI invalidations into the user's NotificationHub
 			// DO without an HTTP round-trip. Falls back to fetch() on
@@ -107,6 +103,18 @@
 				"binding": "FANOUT_QUEUE",
 				"queue": "compound-fanout-queue",
 				"remote": true
+			},
+			{
+				// Wake signal for transactions_sync_queue work. enqueueSync()
+				// writes the authoritative row to compound-core's D1 table
+				// (dedup + retry + cursor tracking) and then sends a best-
+				// effort message here so the consumer drains immediately
+				// instead of waiting for the */30 backstop cron. The payload
+				// is tiny — just { jobId } — because the consumer re-reads
+				// the row from D1 to get current status.
+				"binding": "SYNC_TRIGGER_QUEUE",
+				"queue":   "compound-sync-trigger-queue",
+				"remote":  true
 			}
 		]
 	},
@@ -136,6 +144,18 @@
 		"binding": "FLAGS",
 		"app_id": "3eaec252-0aa7-4e46-afeb-0351901efdac"
 	}],
+	// Cloudflare Workflows — cross-worker binding. The class lives on
+	// make-it-compound-consumer (see wrangler.consumer.jsonc); the main worker
+	// only needs the binding so /api/jobs/hard-delete can call
+	// env.WORKFLOW_ACCOUNT_DELETION.create({ id, params: { userId } }).
+	"workflows": [
+		{
+			"binding":     "WORKFLOW_ACCOUNT_DELETION",
+			"name":        "account-deletion",
+			"class_name":  "AccountDeletionWorkflow",
+			"script_name": "make-it-compound-consumer"
+		}
+	],
 	// Cloudflare Analytics Engine — product-event sink. See lib/analytics/track.ts.
 	// Dataset doesn't need to exist beforehand; first writeDataPoint creates it.
 	"analytics_engine_datasets": [
@@ -259,10 +279,6 @@
 			},
 			"services": [
 				{
-					"binding": "WORKER_SELF_REFERENCE",
-					"service": "make-it-compound-dev"
-				},
-				{
 					"binding": "CONSUMER",
 					"service": "make-it-compound-consumer-dev"
 				}
@@ -311,10 +327,11 @@
 			// make-it-compound-consumer-dev (see wrangler.consumer.jsonc).
 			"queues": {
 				"producers": [
-					{ "binding": "PLAID_QUEUE",  "queue": "compound-plaid-queue-dev",  "remote": true },
-					{ "binding": "STRIPE_QUEUE", "queue": "compound-stripe-queue-dev", "remote": true },
-					{ "binding": "EMAIL_QUEUE",  "queue": "compound-email-queue-dev",  "remote": true },
-					{ "binding": "FANOUT_QUEUE", "queue": "compound-fanout-queue-dev", "remote": true }
+					{ "binding": "PLAID_QUEUE",        "queue": "compound-plaid-queue-dev",         "remote": true },
+					{ "binding": "STRIPE_QUEUE",       "queue": "compound-stripe-queue-dev",        "remote": true },
+					{ "binding": "EMAIL_QUEUE",        "queue": "compound-email-queue-dev",         "remote": true },
+					{ "binding": "FANOUT_QUEUE",       "queue": "compound-fanout-queue-dev",        "remote": true },
+					{ "binding": "SYNC_TRIGGER_QUEUE", "queue": "compound-sync-trigger-queue-dev", "remote": true }
 				]
 			},
 			"r2_buckets": [
@@ -332,6 +349,14 @@
 				"binding": "FLAGS",
 				"app_id": "80a6f9f6-2877-407c-b1d6-3dd74ea6c433",
 			}],
+			"workflows": [
+				{
+					"binding":     "WORKFLOW_ACCOUNT_DELETION",
+					"name":        "account-deletion-dev",
+					"class_name":  "AccountDeletionWorkflow",
+					"script_name": "make-it-compound-consumer-dev"
+				}
+			],
 			"analytics_engine_datasets": [
 				{ "binding": "ANALYTICS", "dataset": "compound_events_dev" }
 			],

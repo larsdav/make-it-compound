@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import PortalSidebar from "@/components/portal/PortalSidebar";
@@ -41,8 +42,43 @@ export default async function AppLayout({
   // Null for everyone whose coach isn't on Pro (or isn't connected).
   const coachBranding = await getBrandingForClient(user.id).catch(() => null);
 
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
+
   return (
     <ThemeProvider>
+      {/* Speculation Rules — prerender the top sidebar destinations the
+          moment the user signals intent (eager). Cuts navigation latency
+          to ~0 on supported Chromium browsers; falls back to normal nav
+          everywhere else. Same-origin only, GET only, no third-party cost.
+          Eager budget is 2 concurrent prerenders; we list the four most
+          common targets in priority order. */}
+      <script
+        type="speculationrules"
+        nonce={nonce}
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify({
+            prerender: [
+              {
+                source: "list",
+                urls: [
+                  "/app",
+                  "/app/transactions",
+                  "/app/budget",
+                  "/app/accounts",
+                ],
+                eagerness: "moderate",
+              },
+            ],
+            prefetch: [
+              {
+                source: "document",
+                where: { href_matches: "/app/*" },
+                eagerness: "moderate",
+              },
+            ],
+          }),
+        }}
+      />
       <IdleWatcher />
       <TimezoneSync storedTimezone={profile?.preferred_timezone ?? null} />
       <div className="min-h-screen flex bg-brand-cream dark:bg-gray-950">

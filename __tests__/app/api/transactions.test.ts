@@ -61,9 +61,9 @@ describe("GET /api/transactions", () => {
     const { GET } = await import("@/app/api/transactions/route");
     const res = await GET(new NextRequest("http://localhost/api/transactions?limit=10"));
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await res.json() as { transactions: Array<{ merchantName: string }>; nextCursor: string | null };
     expect(body.transactions).toHaveLength(1);
-    expect(body.transactions[0].merchantName).toBe("Coffee");
+    expect(body.transactions[0]!.merchantName).toBe("Coffee");
     expect(body.nextCursor).toBeNull();
   });
 

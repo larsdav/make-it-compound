@@ -95,7 +95,7 @@ describe("GET /api/public/funds/search — cache-only response shape", () => {
     const { GET } = await import("@/app/api/public/funds/search/route");
     const res = await GET(makeReq({ q: "VTSAX" }));
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await res.json() as { cacheOnly: boolean; results: Array<Record<string, unknown>> };
     expect(body.cacheOnly).toBe(true);
     expect(body.results).toHaveLength(1);
     expect(body.results[0]).toEqual({
@@ -114,7 +114,7 @@ describe("GET /api/public/funds/search — cache-only response shape", () => {
     const { GET } = await import("@/app/api/public/funds/search/route");
     const res = await GET(makeReq({ q: "OBSCURETICKER" }));
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await res.json() as { cacheOnly: boolean; results: unknown[] };
     expect(body.cacheOnly).toBe(true);
     expect(body.results).toEqual([]);
   });

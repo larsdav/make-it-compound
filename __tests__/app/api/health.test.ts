@@ -73,7 +73,7 @@ describe("GET /api/health — authorised + healthy", () => {
     const { GET } = await import("@/app/api/health/route");
     const res = await GET(makeReq({ token: SECRET }));
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await res.json() as { status: string; timestamp: string };
     expect(body.status).toBe("ok");
     expect(typeof body.timestamp).toBe("string");
     expect(Object.keys(body).sort()).toEqual(["status", "timestamp"]);
@@ -87,7 +87,7 @@ describe("GET /api/health — degraded paths", () => {
     const { GET } = await import("@/app/api/health/route");
     const res = await GET(makeReq({ token: SECRET }));
     expect(res.status).toBe(503);
-    expect((await res.json()).status).toBe("degraded");
+    expect((await res.json() as { status: string }).status).toBe("degraded");
   });
 
   it("returns 503 when D1 probe throws — no internal detail leaks", async () => {
@@ -96,7 +96,7 @@ describe("GET /api/health — degraded paths", () => {
     const { GET } = await import("@/app/api/health/route");
     const res = await GET(makeReq({ token: SECRET }));
     expect(res.status).toBe(503);
-    const body = await res.json();
+    const body = await res.json() as { status: string };
     expect(body.status).toBe("degraded");
     const text = JSON.stringify(body);
     expect(text).not.toContain("connection refused");

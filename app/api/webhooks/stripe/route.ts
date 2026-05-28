@@ -150,12 +150,20 @@ async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice) {
   // Update whichever subscription table owns this stripe_subscription_id.
   // coach_subscriptions and subscriptions are separate tables — both need
   // to handle invoice.payment_succeeded to flip trialing → active.
+  //
+  // Exclude `cancelled` rows from the flip: a catchup invoice arriving
+  // for a subscription the user already cancelled (final-period billing,
+  // a delayed retry, etc.) must NOT resurrect them as `active`. Stripe's
+  // own cancel-at-period-end semantics already keep them in a useful
+  // state until period_end; reviving a hard-cancel here would corrupt
+  // gating + send the user back into the app for a period they didn't
+  // intend to pay for.
   await env.DB_CORE
     .prepare(
       `UPDATE coach_subscriptions
        SET status = 'active', current_period_ends_at = ?,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE stripe_subscription_id = ?`,
+       WHERE stripe_subscription_id = ? AND status != 'cancelled'`,
     )
     .bind(periodEndIso, stripeSubId)
     .run();
@@ -165,7 +173,7 @@ async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice) {
       `UPDATE subscriptions
        SET status = 'active', current_period_ends_at = ?,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE stripe_subscription_id = ?`,
+       WHERE stripe_subscription_id = ? AND status != 'cancelled'`,
     )
     .bind(periodEndIso, stripeSubId)
     .run();
@@ -426,21 +434,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ received: true, duplicate: true });
   }
 
-  // Mirror to the Cloudflare Queue (consumer worker uses this for observability
-  // + future async work). Best-effort — inline handling below still runs the
-  // canonical state transitions. Phase 7 cutover moves them to the consumer.
-  try {
-    const env = await getEnvAsync();
-    await env.STRIPE_QUEUE.send({
-      eventId:    event.id,
-      eventType:  event.type,
-      rawPayload: rawBody,
-      receivedAt: new Date().toISOString(),
-    });
-  } catch (err) {
-    console.error("[stripe/webhook] CF Queue send failed:", err instanceof Error ? err.message : err);
-  }
-
+  // Order is deliberately: HANDLE → RECORD → MIRROR.
+  //   • Handle first so any thrown error short-circuits BEFORE we mark the
+  //     event processed (the previous order let a thrown handler land
+  //     between mirror + recordProcessed, marking the event processed
+  //     without state actually being applied — replay would not catch it).
+  //   • Mirror last so that the Cloudflare Queue is a downstream observer,
+  //     not a precondition for canonical state.
   try {
     switch (event.type) {
       case "customer.subscription.created":
@@ -483,6 +483,22 @@ export async function POST(req: NextRequest) {
     }
 
     await recordProcessed(event, rawBody);
+
+    // Mirror to the Cloudflare Queue last — purely an observer. A queue
+    // send failure here must not undo the state changes already applied
+    // and recorded above, hence best-effort + caught.
+    try {
+      const env = await getEnvAsync();
+      await env.STRIPE_QUEUE.send({
+        eventId:    event.id,
+        eventType:  event.type,
+        rawPayload: rawBody,
+        receivedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.error("[stripe/webhook] CF Queue send failed:", err instanceof Error ? err.message : err);
+    }
+
     void writeAuditLog(req, {
       userId:       null,
       action:       "subscription.updated",

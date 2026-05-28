@@ -58,14 +58,18 @@
   ],
   "queues": {
     "producers": [
-      { "binding": "PLAID_QUEUE",  "queue": "compound-plaid-queue" },
-      { "binding": "STRIPE_QUEUE", "queue": "compound-stripe-queue" },
-      { "binding": "EMAIL_QUEUE",  "queue": "compound-email-queue" },
+      { "binding": "PLAID_QUEUE",        "queue": "compound-plaid-queue" },
+      { "binding": "STRIPE_QUEUE",       "queue": "compound-stripe-queue" },
+      { "binding": "EMAIL_QUEUE",        "queue": "compound-email-queue" },
       // Per-user fan-out for daily-cron tasks that used to run as a
       // sequential 500-user inner loop inside runDailyCron. Producers
       // are the cron itself (src/workers/cron/daily.ts); consumer is
       // handleFanoutBatch in queue-consumer.ts.
-      { "binding": "FANOUT_QUEUE", "queue": "compound-fanout-queue" }
+      { "binding": "FANOUT_QUEUE",       "queue": "compound-fanout-queue" },
+      // Re-declared here so the consumer worker can also enqueue wake
+      // signals (e.g. the */30 backstop cron could re-trigger one if it
+      // finds work — not used yet but the binding is free to declare).
+      { "binding": "SYNC_TRIGGER_QUEUE", "queue": "compound-sync-trigger-queue" }
     ],
     "consumers": [
       {
@@ -93,6 +97,17 @@
         "queue": "compound-fanout-queue",
         "max_batch_size": 25,
         "max_batch_timeout": 5,
+        "max_retries": 3
+      },
+      {
+        // Wake-signal queue. Each message is a tiny { jobId } payload;
+        // the handler dispatches ONE call to /api/jobs/process per batch
+        // (not per message) so a webhook storm that enqueues 100 syncs
+        // collapses into a few drain cycles. Big batch size + short
+        // timeout keeps wake-up latency low while bounding overhead.
+        "queue": "compound-sync-trigger-queue",
+        "max_batch_size": 50,
+        "max_batch_timeout": 2,
         "max_retries": 3
       }
     ]
@@ -126,6 +141,19 @@
     { "tag": "v1", "new_sqlite_classes": ["NotificationHub"] }
   ],
 
+  // Cloudflare Workflows — durable multi-step executions. Class is exported
+  // from src/workers/workflows/account-deletion.ts (re-exported through the
+  // consumer entry). The main worker binds to this same workflow via
+  // `script_name` in wrangler.jsonc so /api/jobs/hard-delete can create()
+  // instances without hosting the class itself.
+  "workflows": [
+    {
+      "binding":    "WORKFLOW_ACCOUNT_DELETION",
+      "name":       "account-deletion",
+      "class_name": "AccountDeletionWorkflow"
+    }
+  ],
+
   // Realistic CPU budget. Default Workers Paid limit is 30s; we trim to
   // 10s on the consumer worker because the longest legitimate task
   // (Plaid sync inside a queue message) finishes well under that. Anything
@@ -144,9 +172,13 @@
       "0 2 * * *",         // daily archive + cost monitoring (runDailyCron)
       "0 9 * * *",         // 09:00 dispatcher (trial emails always, plus weekday-keyed work)
       "0 * * * *",         // hourly — pre-session brief emails (~24h before session)
-      "*/30 * * * *",      // reconcile (self-heal Plaid pipeline)
-      "*/5 * * * *",       // drain data_exports queue
-      "*/2 * * * *"        // drain transactions_sync_queue
+      "*/30 * * * *",      // reconcile (self-heal Plaid pipeline) + sync backstop
+      "*/5 * * * *"        // drain data_exports queue
+      // Old "*/2 * * * *" sync drain retired — enqueueSync now sends a
+      // best-effort message to compound-sync-trigger-queue so the
+      // consumer drains within seconds. The */30 reconcile cron above
+      // is the safety net: it re-claims stuck `processing` rows and
+      // re-fires drains for any pending jobs the queue dropped.
     ]
   },
   // Observability — logs stay at 100% (queue consumers + crons benefit from
@@ -178,7 +210,11 @@
     "PLAID_COST_PER_ITEM":         "0.30",
     // Gates lib/plaid/investments.syncInvestmentHoldings (consumer worker
     // runs the queue handler for HOLDINGS:*UPDATE webhook events).
-    "PLAID_INVESTMENTS_ENABLED": "true",
+    // DISABLED — Holdings/Projection UI is paused (see CLAUDE.md). Mirrors
+    // the same flip on the main worker (wrangler.jsonc) so a new Plaid
+    // Link doesn't request the product AND existing items don't bill the
+    // monthly Holdings fee for data we don't render.
+    "PLAID_INVESTMENTS_ENABLED": "false",
     "NEXT_PUBLIC_SITE_URL": "https://makeitcompound.com",
   },
   // ── Dev environment ────────────────────────────────────────────────────
@@ -209,16 +245,18 @@
       ],
       "queues": {
         "producers": [
-          { "binding": "PLAID_QUEUE",  "queue": "compound-plaid-queue-dev" },
-          { "binding": "STRIPE_QUEUE", "queue": "compound-stripe-queue-dev" },
-          { "binding": "EMAIL_QUEUE",  "queue": "compound-email-queue-dev" },
-          { "binding": "FANOUT_QUEUE", "queue": "compound-fanout-queue-dev" }
+          { "binding": "PLAID_QUEUE",        "queue": "compound-plaid-queue-dev" },
+          { "binding": "STRIPE_QUEUE",       "queue": "compound-stripe-queue-dev" },
+          { "binding": "EMAIL_QUEUE",        "queue": "compound-email-queue-dev" },
+          { "binding": "FANOUT_QUEUE",       "queue": "compound-fanout-queue-dev" },
+          { "binding": "SYNC_TRIGGER_QUEUE", "queue": "compound-sync-trigger-queue-dev" }
         ],
         "consumers": [
-          { "queue": "compound-plaid-queue-dev",  "max_batch_size": 10, "max_batch_timeout": 5,  "max_retries": 3 },
-          { "queue": "compound-stripe-queue-dev", "max_batch_size": 10, "max_batch_timeout": 5,  "max_retries": 3 },
-          { "queue": "compound-email-queue-dev",  "max_batch_size": 25, "max_batch_timeout": 10, "max_retries": 3 },
-          { "queue": "compound-fanout-queue-dev", "max_batch_size": 25, "max_batch_timeout": 5,  "max_retries": 3 }
+          { "queue": "compound-plaid-queue-dev",         "max_batch_size": 10, "max_batch_timeout": 5,  "max_retries": 3 },
+          { "queue": "compound-stripe-queue-dev",        "max_batch_size": 10, "max_batch_timeout": 5,  "max_retries": 3 },
+          { "queue": "compound-email-queue-dev",         "max_batch_size": 25, "max_batch_timeout": 10, "max_retries": 3 },
+          { "queue": "compound-fanout-queue-dev",        "max_batch_size": 25, "max_batch_timeout": 5,  "max_retries": 3 },
+          { "queue": "compound-sync-trigger-queue-dev",  "max_batch_size": 50, "max_batch_timeout": 2,  "max_retries": 3 }
         ]
       },
       "r2_buckets": [
@@ -245,6 +283,13 @@
       "migrations": [
         { "tag": "v1", "new_sqlite_classes": ["NotificationHub"] }
       ],
+      "workflows": [
+        {
+          "binding":    "WORKFLOW_ACCOUNT_DELETION",
+          "name":       "account-deletion-dev",
+          "class_name": "AccountDeletionWorkflow"
+        }
+      ],
       "limits": { "cpu_ms": 10000 },
       // Custom domain route — same pattern as the prod consumer
       // (consumer.makeitcompound.com), under a `dev.` subdomain. Cloudflare
@@ -263,8 +308,8 @@
           "0 9 * * *",
           "0 * * * *",
           "*/30 * * * *",
-          "*/5 * * * *",
-          "*/2 * * * *"
+          "*/5 * * * *"
+          // "*/2 * * * *" retired — see prod env comment above.
         ]
       },
       "observability": {

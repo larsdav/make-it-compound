@@ -64,8 +64,8 @@ async function budgetStatus(userId: string, env: NudgeEnv): Promise<BudgetStatus
       .bind(userId, monthStart.toISOString().slice(0, 10), ...xSc.binds)
       .first<{ total: number }>(),
     env.DB_CORE
-      .prepare("SELECT COALESCE(SUM(amount_cents), 0) AS total FROM budgets WHERE user_id = ?")
-      .bind(userId)
+      .prepare("SELECT COALESCE(SUM(amount_cents), 0) AS total FROM budgets WHERE user_id = ? AND month = ?")
+      .bind(userId, monthStart.toISOString().slice(0, 10))
       .first<{ total: number }>(),
   ]);
 

@@ -142,36 +142,47 @@ export async function sendBulkCohortEmail(input: BulkSendInput): Promise<BulkSen
     }),
   );
 
-  for (const { member, email } of emails) {
-    if (!email) {
-      result.failed.push({ clientId: member.clientId, reason: "email unavailable" });
-      continue;
-    }
-    try {
-      const prepared = await preparePerRecipient(
-        member, input.coachName, input.baseTemplate, input.ai, input.personalize,
-      );
-      const html = renderHtml({
-        greeting:  prepared.greeting,
-        body:      prepared.body,
-        coachName: input.coachName,
-        siteUrl:   input.siteUrl,
-      });
-      await trackedSend({
-        to:      email,
-        subject: input.subject,
-        html,
-        text:    htmlToText(html),
-        // Mark with a header so deliverability tooling + the resend webhook
-        // can categorize bulk sends separately from 1:1 transactional mail.
-        headers: { "X-MIC-Email-Kind": "coach-bulk" },
-      });
-      result.sent += 1;
-    } catch (err) {
-      result.failed.push({
-        clientId: member.clientId,
-        reason:   err instanceof Error ? err.message : "send failed",
-      });
+  // Process recipients in bounded-concurrency chunks. The previous serial
+  // loop did ~800ms of work per recipient (AI personalize + Resend send)
+  // and at 30 recipients was approaching the 30 s worker CPU limit, with
+  // no resume on partial failure. A chunk of 5 keeps per-recipient
+  // ordering loose but predictable and finishes a full batch in ~5 s.
+  const CHUNK = 5;
+  for (let i = 0; i < emails.length; i += CHUNK) {
+    const slice = emails.slice(i, i + CHUNK);
+    const outcomes = await Promise.all(slice.map(async ({ member, email }) => {
+      if (!email) {
+        return { ok: false as const, clientId: member.clientId, reason: "email unavailable" };
+      }
+      try {
+        const prepared = await preparePerRecipient(
+          member, input.coachName, input.baseTemplate, input.ai, input.personalize,
+        );
+        const html = renderHtml({
+          greeting:  prepared.greeting,
+          body:      prepared.body,
+          coachName: input.coachName,
+          siteUrl:   input.siteUrl,
+        });
+        await trackedSend({
+          to:      email,
+          subject: input.subject,
+          html,
+          text:    htmlToText(html),
+          headers: { "X-MIC-Email-Kind": "coach-bulk" },
+        });
+        return { ok: true as const };
+      } catch (err) {
+        return {
+          ok: false as const,
+          clientId: member.clientId,
+          reason:   err instanceof Error ? err.message : "send failed",
+        };
+      }
+    }));
+    for (const o of outcomes) {
+      if (o.ok) result.sent += 1;
+      else result.failed.push({ clientId: o.clientId, reason: o.reason });
     }
   }
   return result;

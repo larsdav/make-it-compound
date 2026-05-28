@@ -21,6 +21,7 @@ import type {
 } from "@cloudflare/workers-types";
 import { checkCostThresholds } from "./cost-alerts";
 import { runEnrichDrainCron } from "./enrich-drain";
+import type { AuditAction } from "@/lib/audit";
 // Holdings & projection feature is paused — fund metrics drain disabled so
 // we stop pulling Yahoo/FMP data in the background. Restore the import +
 // the Promise.allSettled entry below when the feature is brought back.
@@ -68,6 +69,34 @@ const AUDIT_RETENTION_DAYS = 90;
 // at 80 to leave headroom for any other bound values on the same statement.
 const D1_DELETE_CHUNK = 80;
 
+/**
+ * Gzip-compress a UTF-8 string and write it to R2 with the right
+ * Content-Encoding header. NDJSON archives compress 8–12× — meaningful as
+ * archive prefixes accumulate over years. Reading back: any HTTP client
+ * that respects Content-Encoding will auto-decompress; the export
+ * fallback in lib/transactions/archive-fallback.ts calls
+ * stream.pipeThrough(new DecompressionStream("gzip")) explicitly.
+ */
+async function putGzippedNdjson(
+  bucket: R2Bucket,
+  key:    string,
+  body:   string,
+  customMetadata?: Record<string, string>,
+): Promise<void> {
+  const encoded = new TextEncoder().encode(body);
+  const gzStream = new Response(encoded).body!.pipeThrough(
+    new CompressionStream("gzip"),
+  );
+  const gz = new Uint8Array(await new Response(gzStream).arrayBuffer());
+  await bucket.put(key, gz, {
+    httpMetadata: {
+      contentType:     "application/x-ndjson",
+      contentEncoding: "gzip",
+    },
+    ...(customMetadata ? { customMetadata } : {}),
+  });
+}
+
 async function deleteByIdsChunked(
   db: D1Database,
   table: string,
@@ -95,10 +124,20 @@ const TRANSACTION_HOT_WINDOW_MONTHS = 24;
 const TRANSACTION_ARCHIVE_MAX_GROUPS = 200;
 
 export async function runDailyCron(env: DailyCronEnv): Promise<void> {
+  // Stamp a run id into audit_log so we can prove the cron actually fired,
+  // distinguish runs in postmortems, and tie sub-task outcomes together.
+  // Writes go straight to DB_AUDIT — the consumer worker doesn't run inside
+  // a Next.js context, so writeAuditLog()'s getEnvAsync() path isn't safe.
+  const runId    = crypto.randomUUID();
+  const startedAt = new Date().toISOString();
+  await writeCronAudit(env, runId, "cron.daily.started", { startedAt }).catch(
+    (err) => console.error("[daily-cron] audit start failed:", err instanceof Error ? err.message : err),
+  );
+
   // checkD1Sizes runs first because checkCostThresholds reads its KV output
   // (`metrics:dbSizeBytes`) to decide whether to fire the D1 size alert.
   await checkD1Sizes(env);
-  await Promise.allSettled([
+  const results = await Promise.allSettled([
     archiveOldAuditLogs(env),
     archiveOldCoachAccessLog(env),
     archiveOldTransactions(env),
@@ -109,8 +148,87 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     notifyCoachesWithoutSubscription(env),
     retryTransferPairing(env),
     runEnrichDrainCron(env as unknown as import("@/lib/db/env").CompoundEnv),
+    refreshD1QueryPlanner(env),
     // runFundMetricsDrainCron(env as unknown as import("@/lib/db/env").CompoundEnv), // paused with holdings feature
   ]);
+
+  const fulfilled = results.filter((r) => r.status === "fulfilled").length;
+  const rejected  = results.length - fulfilled;
+  const finishedAt = new Date().toISOString();
+  const action: AuditAction = rejected > 0 ? "cron.daily.failed" : "cron.daily.completed";
+  await writeCronAudit(env, runId, action, {
+    startedAt,
+    finishedAt,
+    durationMs: Date.parse(finishedAt) - Date.parse(startedAt),
+    tasksFulfilled: fulfilled,
+    tasksRejected:  rejected,
+  }).catch((err) => console.error("[daily-cron] audit end failed:", err instanceof Error ? err.message : err));
+}
+
+/**
+ * Write a single audit_log row from the consumer-worker cron context.
+ * Bypasses lib/audit.ts because that module relies on the Next.js
+ * Cloudflare-context accessor, which isn't available here. prev_hash /
+ * row_hash are left NULL — the chain verifier (verifyAuditChain) skips
+ * NULL-hashed rows, so cron entries don't break integrity proofs.
+ */
+async function writeCronAudit(
+  env:      DailyCronEnv,
+  runId:    string,
+  action:   AuditAction,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  await env.DB_AUDIT
+    .prepare(
+      `INSERT INTO audit_log
+         (id, user_id, action, resource_type, resource_id,
+          ip_address, user_agent, success, metadata, created_at)
+       VALUES (?, NULL, ?, 'cron_run', ?, NULL, NULL, ?, ?, ?)`,
+    )
+    .bind(
+      crypto.randomUUID(),
+      action,
+      runId,
+      action === "cron.daily.failed" ? 0 : 1,
+      JSON.stringify(metadata),
+      new Date().toISOString(),
+    )
+    .run();
+}
+
+// ── D1 ANALYZE (weekly query-planner refresh) ──────────────────────────────
+//
+// SQLite's planner relies on sqlite_stat1 to pick efficient index paths.
+// On D1 those stats go stale as tables grow + archive — without periodic
+// ANALYZE, the planner can fall back to full scans on indexed columns.
+// Running ANALYZE rewrites the stats; queries against the largest tables
+// (transactions, audit_log, webhook_events) speed up measurably.
+//
+// Runs only on Sundays to keep the daily cron CPU budget free, and uses
+// PRAGMA analysis_limit to bound work on big tables.
+
+async function refreshD1QueryPlanner(env: DailyCronEnv): Promise<void> {
+  const today = new Date();
+  if (today.getUTCDay() !== 0) return; // Sundays only
+
+  const targets: Array<{ name: string; db: D1Database }> = [
+    { name: "core",     db: env.DB_CORE },
+    { name: "ledger",   db: env.DB_LEDGER },
+    { name: "audit",    db: env.DB_AUDIT },
+    { name: "sessions", db: env.DB_SESSIONS },
+    { name: "cache",    db: env.DB_CACHE },
+    { name: "notifs",   db: env.DB_NOTIFS },
+  ];
+  for (const { name, db } of targets) {
+    try {
+      // analysis_limit caps per-index sampling so ANALYZE on a multi-GB
+      // ledger doesn't blow the worker CPU budget.
+      await db.exec("PRAGMA analysis_limit=1000; ANALYZE;");
+      console.log(`[daily-cron] ANALYZE ${name} ok`);
+    } catch (err) {
+      console.error(`[daily-cron] ANALYZE ${name} failed:`, err instanceof Error ? err.message : err);
+    }
+  }
 }
 
 // ── Transfer pairing retry ──────────────────────────────────────────────────
@@ -382,30 +500,39 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
   const cutoffISO = cutoff.toISOString();
 
   // Loop in batches of 1000 — D1 quotas favour many small statements.
+  // Each iteration is wrapped in try/catch so a transient R2 failure on
+  // one batch doesn't abort the entire daily cron task (the catch in the
+  // parent `runDailyCron` would let other tasks continue, but until this
+  // function returned we'd lose observability of which batch failed).
   for (let i = 0; i < 50; i++) {
-    const { results } = await env.DB_AUDIT
-      .prepare(
-        `SELECT id, user_id, action, target_user_id, metadata, resource_type,
-                resource_id, ip_address, user_agent, success, created_at
-         FROM audit_log
-         WHERE created_at < ?
-         ORDER BY created_at ASC
-         LIMIT 1000`,
-      )
-      .bind(cutoffISO)
-      .all<Record<string, unknown>>();
-    if (!results || results.length === 0) break;
+    try {
+      const { results } = await env.DB_AUDIT
+        .prepare(
+          `SELECT id, user_id, action, target_user_id, metadata, resource_type,
+                  resource_id, ip_address, user_agent, success, created_at
+           FROM audit_log
+           WHERE created_at < ?
+           ORDER BY created_at ASC
+           LIMIT 1000`,
+        )
+        .bind(cutoffISO)
+        .all<Record<string, unknown>>();
+      if (!results || results.length === 0) break;
 
-    const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
-    const now = new Date();
-    const key = `archives/audit/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/audit-${Date.now()}-${i}.ndjson`;
-    await env.R2.put(key, ndjson, {
-      httpMetadata: { contentType: "application/x-ndjson" },
-    });
+      const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
+      const now = new Date();
+      const key = `archives/audit/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/audit-${Date.now()}-${i}.ndjson.gz`;
+      await putGzippedNdjson(env.R2, key, ndjson);
 
-    await deleteByIdsChunked(env.DB_AUDIT, "audit_log", results.map((r) => r.id as string));
+      await deleteByIdsChunked(env.DB_AUDIT, "audit_log", results.map((r) => r.id as string));
 
-    if (results.length < 1000) break;
+      if (results.length < 1000) break;
+    } catch (err) {
+      console.error("[archiveOldAuditLogs] batch", i, "failed:", err instanceof Error ? err.message : err);
+      // Bail to avoid an infinite retry loop on the same poison batch; the
+      // next cron tick re-tries from scratch with whatever rows remain.
+      break;
+    }
   }
 
   // Archive only PROCESSED webhook_events older than the cutoff. Failed,
@@ -429,10 +556,8 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
 
     const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
     const now = new Date();
-    const key = `archives/webhooks/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/webhooks-${Date.now()}-${i}.ndjson`;
-    await env.R2.put(key, ndjson, {
-      httpMetadata: { contentType: "application/x-ndjson" },
-    });
+    const key = `archives/webhooks/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/webhooks-${Date.now()}-${i}.ndjson.gz`;
+    await putGzippedNdjson(env.R2, key, ndjson);
 
     await deleteByIdsChunked(env.DB_AUDIT, "webhook_events", results.map((r) => r.id as string));
 
@@ -486,10 +611,8 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
 
     const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
     const now = new Date();
-    const key = `archives/email-events/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/email-events-${Date.now()}-${i}.ndjson`;
-    await env.R2.put(key, ndjson, {
-      httpMetadata: { contentType: "application/x-ndjson" },
-    });
+    const key = `archives/email-events/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/email-events-${Date.now()}-${i}.ndjson.gz`;
+    await putGzippedNdjson(env.R2, key, ndjson);
 
     await deleteByIdsChunked(env.DB_AUDIT, "email_events", results.map((r) => r.id as string));
 
@@ -526,10 +649,8 @@ async function archiveOldCoachAccessLog(env: DailyCronEnv): Promise<void> {
 
     const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
     const now = new Date();
-    const key = `archives/coach-access/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/coach-access-${Date.now()}-${i}.ndjson`;
-    await env.R2.put(key, ndjson, {
-      httpMetadata: { contentType: "application/x-ndjson" },
-    });
+    const key = `archives/coach-access/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/coach-access-${Date.now()}-${i}.ndjson.gz`;
+    await putGzippedNdjson(env.R2, key, ndjson);
 
     await deleteByIdsChunked(env.DB_CORE, "coach_access_log", results.map((r) => r.id as string));
 
@@ -688,18 +809,18 @@ async function archiveOneUserMonth(
 
   if (!rows || rows.length === 0) return 0;
 
-  // 1. Write to R2 as NDJSON. Key is deterministic — re-running overwrites
-  //    cleanly, and a half-finished archive is recovered on the next tick.
+  // 1. Write to R2 as gzipped NDJSON. Key is deterministic — re-running
+  //    overwrites cleanly, and a half-finished archive is recovered on the
+  //    next tick. Both `.ndjson` (legacy uncompressed) and `.ndjson.gz`
+  //    (current) are written to deterministic keys; the read-side fallback
+  //    in lib/transactions/archive-fallback.ts probes for .gz first.
   const ndjson = rows.map((r) => JSON.stringify(r)).join("\n");
-  const key = `archives/transactions/${userId}/${month}.ndjson`;
-  await env.R2.put(key, ndjson, {
-    httpMetadata: { contentType: "application/x-ndjson" },
-    customMetadata: {
-      userId,
-      month,
-      rowCount: String(rows.length),
-      archivedAt: new Date().toISOString(),
-    },
+  const key = `archives/transactions/${userId}/${month}.ndjson.gz`;
+  await putGzippedNdjson(env.R2, key, ndjson, {
+    userId,
+    month,
+    rowCount: String(rows.length),
+    archivedAt: new Date().toISOString(),
   });
 
   // 2. Compute per-category summary. Plaid sign convention: positive =

@@ -44,10 +44,10 @@ function InviteRow({ inv }: { inv: Invite }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id: inv.id }),
     });
-    const data = await res.json().catch(() => ({}));
+    const data = (await res.json().catch(() => ({}))) as { error?: string; inviteUrl?: string; expiresAt?: string; emailSent?: boolean };
     setResending(false);
     if (!res.ok) { setError(data.error ?? "Failed to resend."); return; }
-    setResult({ url: data.inviteUrl, expires: data.expiresAt, emailSent: data.emailSent ?? false });
+    setResult({ url: data.inviteUrl ?? "", expires: data.expiresAt ?? "", emailSent: data.emailSent ?? false });
     router.refresh();
   }
 

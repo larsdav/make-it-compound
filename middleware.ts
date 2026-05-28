@@ -332,6 +332,10 @@ export async function middleware(request: NextRequest) {
   }
 
   if (!isAppRoute && !isAdminRoute && !isCoachRoute) {
+    // Marketing + public routes get a per-request CSP nonce stamped below,
+    // so we MUST NOT let the CF edge cache the HTML — otherwise every
+    // visitor in the cache window would share one nonce, defeating the
+    // CSP. If we want HTML caching back, switch to hash-based CSP first.
     return applyNonceCsp(response, nonce);
   }
 

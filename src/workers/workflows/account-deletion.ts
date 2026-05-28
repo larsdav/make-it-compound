@@ -1,0 +1,128 @@
+/**
+ * AccountDeletionWorkflow
+ *
+ * Cloudflare Workflow that drives the final hard-delete sequence for a user
+ * whose 7-day soft-delete grace period has expired.
+ *
+ * Why a workflow:
+ *   • Per-step durable retry with exponential backoff — a transient Plaid
+ *     5xx or Supabase admin timeout no longer kills the run.
+ *   • Resumable across worker restarts / deploys. Mid-deletion crashes pick
+ *     up where they left off instead of leaving the user half-deleted with
+ *     a live Plaid token still billing.
+ *   • Each step is a small idempotent helper on the main worker — failure
+ *     of one step is bounded.
+ *
+ * Architecture: lives on the consumer worker so the main worker (OpenNext)
+ * doesn't have to host a custom class. Each step is a fetch() into the main
+ * worker's /api/internal/account-deletion/step dispatcher via the MAIN_APP
+ * service binding. The dispatcher runs the actual deletion helper.
+ *
+ * Triggered from /api/jobs/hard-delete (main worker) via the
+ * WORKFLOW_ACCOUNT_DELETION binding. Instance ids are stable per (user, day)
+ * so the hourly cron's create() calls dedupe naturally.
+ */
+
+import {
+  WorkflowEntrypoint,
+  type WorkflowEvent,
+  type WorkflowStep,
+  type WorkflowStepConfig,
+} from "cloudflare:workers";
+import type { Fetcher } from "@cloudflare/workers-types";
+
+export interface AccountDeletionParams {
+  userId: string;
+}
+
+interface AccountDeletionWorkflowEnv {
+  MAIN_APP: Fetcher;
+  JOBS_TRIGGER_SECRET: string;
+}
+
+const STEP_CONFIG: WorkflowStepConfig = {
+  retries: {
+    limit:   3,
+    delay:   "10 seconds",
+    backoff: "exponential",
+  },
+};
+
+interface LookupResult { exists: boolean; email: string | null }
+interface RevokeResult { revoked: number; failed: number }
+interface AuthResult   { idempotent: boolean }
+interface OkResult     { ok: true }
+
+export class AccountDeletionWorkflow extends WorkflowEntrypoint<AccountDeletionWorkflowEnv, AccountDeletionParams> {
+  async run(event: WorkflowEvent<AccountDeletionParams>, step: WorkflowStep) {
+    const { userId } = event.payload;
+
+    const lookup = await step.do<LookupResult>("lookup-user", STEP_CONFIG, async () =>
+      callStep<LookupResult>(this.env, "lookup", { userId }),
+    );
+
+    if (!lookup.exists) {
+      return { ok: true, reason: "user_not_found" as const, userId };
+    }
+    const email = lookup.email;
+
+    const revoke = await step.do<RevokeResult>("revoke-plaid", STEP_CONFIG, async () =>
+      callStep<RevokeResult>(this.env, "revoke-plaid", { userId }),
+    );
+
+    await step.do<OkResult>("delete-embeddings", STEP_CONFIG, async () => {
+      await callStep(this.env, "delete-embeddings", { userId });
+      return { ok: true as const };
+    });
+
+    await step.do<OkResult>("sign-out", STEP_CONFIG, async () =>
+      callStep<OkResult>(this.env, "sign-out", { userId }),
+    );
+
+    await step.do<OkResult>("delete-d1", STEP_CONFIG, async () =>
+      callStep<OkResult>(this.env, "delete-d1", { userId }),
+    );
+
+    const auth = await step.do<AuthResult>("delete-auth", STEP_CONFIG, async () =>
+      callStep<AuthResult>(this.env, "delete-auth", { userId, email }),
+    );
+
+    await step.do<OkResult>("send-email", STEP_CONFIG, async () =>
+      callStep<OkResult>(this.env, "send-email", { userId, email }),
+    );
+
+    return {
+      ok:                true,
+      userId,
+      plaidItemsRevoked: revoke.revoked,
+      plaidItemsFailed:  revoke.failed,
+      idempotent:        auth.idempotent,
+    };
+  }
+}
+
+async function callStep<T>(
+  env: AccountDeletionWorkflowEnv,
+  step: string,
+  payload: Record<string, unknown>,
+): Promise<T> {
+  if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
+    throw new Error(`account-deletion step ${step} missing bindings (MAIN_APP or JOBS_TRIGGER_SECRET)`);
+  }
+  const res = await env.MAIN_APP.fetch(
+    "https://make-it-compound/api/internal/account-deletion/step",
+    {
+      method:  "POST",
+      headers: {
+        Authorization:  `Bearer ${env.JOBS_TRIGGER_SECRET}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ step, ...payload }),
+    },
+  );
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`account-deletion step ${step} failed: ${res.status} ${text}`);
+  }
+  return (await res.json()) as T;
+}

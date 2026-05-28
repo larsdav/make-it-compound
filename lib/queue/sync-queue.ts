@@ -1,9 +1,23 @@
 /**
- * transactions_sync_queue helpers — D1 edition (bridge layer).
+ * transactions_sync_queue helpers.
  *
- * NOTE: This table is a temporary bridge. Phase 5 replaces it with
- * Cloudflare Queues (compound-plaid-queue). Keep the API stable so
- * the cutover only touches this file.
+ * D1 is still the authoritative store — dedup (`status IN
+ * pending|processing`), retry tracking (`attempts`, `last_error`,
+ * exponential `rescheduleJob`), cursor lineage (`cursor_before/after`),
+ * and admin diagnostics all live on the row. CF Queues do NOT replace
+ * the table.
+ *
+ * What CF Queues DO replace: the every-2-min polling cron. After
+ * `enqueueSync` writes the row, it sends a best-effort `{ jobId }`
+ * message to `SYNC_TRIGGER_QUEUE`. The consumer drains a batch by
+ * invoking the existing /api/jobs/process endpoint (same code path the
+ * old cron used). Wake-up latency drops from ~2 min to seconds; D1
+ * dedup logic is untouched.
+ *
+ * If the queue send fails, enqueueSync still returns success — the
+ * 30-min reconcile cron picks up any pending rows the queue dropped,
+ * so a dead queue degrades to "up to 30 min" latency rather than data
+ * loss.
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
@@ -100,6 +114,18 @@ export async function enqueueSync(input: EnqueueSyncInput): Promise<{
   } catch (err) {
     throw new Error(`enqueueSync failed: ${err instanceof Error ? err.message : String(err)}`);
   }
+
+  // Best-effort wake signal. Never throw — D1 is authoritative; the */30
+  // reconcile cron is the backstop. delaySeconds > 0 jobs skip the
+  // immediate wake because the consumer would just re-defer them.
+  if (env.SYNC_TRIGGER_QUEUE && !input.delaySeconds) {
+    try {
+      await env.SYNC_TRIGGER_QUEUE.send({ jobId: id, plaidItemId: input.plaidItemId });
+    } catch (err) {
+      console.warn("[enqueueSync] wake-signal send failed:", err instanceof Error ? err.message : err);
+    }
+  }
+
   return { enqueued: true, jobId: id };
 }
 

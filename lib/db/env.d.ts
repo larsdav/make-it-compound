@@ -1,6 +1,8 @@
 // Type-only declaration of the Cloudflare Worker environment bindings.
 // Mirrors wrangler.jsonc — keep them in sync.
 
+/// <reference types="@cloudflare/workers-types" />
+
 import type {
   D1Database,
   KVNamespace,
@@ -11,6 +13,7 @@ import type {
   Fetcher,
   AnalyticsEngineDataset,
   ImagesBinding,
+  Workflow,
 } from "@cloudflare/workers-types";
 
 export interface CompoundEnv {
@@ -34,6 +37,10 @@ export interface CompoundEnv {
   PLAID_QUEUE: Queue<unknown>;
   STRIPE_QUEUE: Queue<unknown>;
   EMAIL_QUEUE: Queue<unknown>;
+  // Optional — wake signal for transactions_sync_queue work. May be absent
+  // in test env / older deploys, in which case enqueueSync() falls back to
+  // relying on the */30 backstop cron alone.
+  SYNC_TRIGGER_QUEUE?: Queue<unknown>;
 
   // R2
   R2: R2Bucket;
@@ -50,6 +57,11 @@ export interface CompoundEnv {
   // Cloudflare Analytics Engine — product event sink (lib/analytics/track.ts)
   ANALYTICS: AnalyticsEngineDataset;
 
+  // Cloudflare Workflows. Account-deletion workflow class is hosted on the
+  // consumer worker; this is a cross-worker binding (script_name in wrangler).
+  // Triggered from /api/jobs/hard-delete.
+  WORKFLOW_ACCOUNT_DELETION: Workflow;
+
   // Plain vars (from wrangler.jsonc [vars])
   AI_GATEWAY_URL: string;
   CLOUDFLARE_ACCOUNT_ID: string;
@@ -60,8 +72,6 @@ export interface CompoundEnv {
   NEXT_PUBLIC_SUPABASE_URL: string;
   NEXT_PUBLIC_SUPABASE_ANON_KEY: string;
 
-  // Self-reference + assets (pre-existing)
-  WORKER_SELF_REFERENCE: Fetcher;
   ASSETS: Fetcher;
 
   // Secrets (set via `wrangler secret put`)

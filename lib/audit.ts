@@ -132,6 +132,11 @@ export type AuditAction =
   | "admin.feature_flag.delete"
   | "admin.plaid_orphan.resolve"
   | "cost_alert.fired"
+  // Cron lifecycle — written by the consumer worker's scheduled handler so we
+  // can prove the daily cron actually ran (and which sub-tasks succeeded).
+  | "cron.daily.started"
+  | "cron.daily.completed"
+  | "cron.daily.failed"
   // Compound for Coaches
   | "coach.signup"
   | "coach.invitation_sent"
@@ -201,7 +206,8 @@ export type ResourceType =
   | "recurring_override"
   | "transfer_pair"
   | "coach_action_item"
-  | "planned_event";
+  | "planned_event"
+  | "cron_run";
 
 export interface AuditEntry {
   userId: string | null;

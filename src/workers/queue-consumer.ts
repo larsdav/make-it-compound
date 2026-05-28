@@ -41,6 +41,7 @@ import type { FanoutQueueMessage } from "@/schemas/domain/fanout-queue";
 import { jwtVerify } from "jose";
 
 export { NotificationHub } from "./notification-hub";
+export { AccountDeletionWorkflow } from "./workflows/account-deletion";
 
 interface ConsumerEnv {
   DB_CORE: D1Database;
@@ -55,6 +56,7 @@ interface ConsumerEnv {
   STRIPE_QUEUE: Queue<unknown>;
   EMAIL_QUEUE: Queue<unknown>;
   FANOUT_QUEUE: Queue<unknown>;
+  SYNC_TRIGGER_QUEUE?: Queue<unknown>;
   R2: R2Bucket;
   AI: Ai;
   VECTORIZE: VectorizeIndex;
@@ -132,6 +134,15 @@ type EmailQueueMessage =
   | { type: "monthly_report"; userId: string; firstName: string; subject: string; report: unknown; unsubToken: string }
   | { type: "trial_email"; userId: string; firstName: string; subject: string; stage: "day_4" | "day_6" | "day_7" };
 
+// Wake-signal payload emitted by lib/queue/sync-queue.enqueueSync. The
+// handler doesn't actually need to read the fields — one call to
+// /api/jobs/process drains everything pending in the D1 table — but we
+// type them so the wire format is documented.
+interface SyncTriggerQueueMessage {
+  jobId: string;
+  plaidItemId: string;
+}
+
 // ── Top-level worker ─────────────────────────────────────────────────────────
 
 const consumerWorker = {
@@ -182,6 +193,10 @@ const consumerWorker = {
       case "compound-fanout-queue":
       case "compound-fanout-queue-dev":
         await handleFanoutBatch(batch as MessageBatch<FanoutQueueMessage>, env);
+        return;
+      case "compound-sync-trigger-queue":
+      case "compound-sync-trigger-queue-dev":
+        await handleSyncTriggerBatch(batch as MessageBatch<SyncTriggerQueueMessage>, env);
         return;
       default:
         // Unknown queue name — ack everything so we don't dead-letter
@@ -266,25 +281,9 @@ const consumerWorker = {
           }
         })());
         return;
-      case "*/2 * * * *":
-        // Drain transactions_sync_queue (D1 table). Reconcile + initial-link
-        // exchanges write to this table — without a cron to call
-        // /api/jobs/process the jobs sit there forever. Plaid webhooks go
-        // through PLAID_QUEUE separately and are unaffected.
-        ctx.waitUntil((async () => {
-          if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
-            console.warn("[consumer/scheduled] process skipped — MAIN_APP binding or JOBS_TRIGGER_SECRET missing");
-            return;
-          }
-          const res = await env.MAIN_APP.fetch("https://make-it-compound/api/jobs/process?max=20", {
-            method:  "POST",
-            headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
-          });
-          if (!res.ok) {
-            console.error(`[consumer/scheduled] process failed ${res.status}: ${await res.text()}`);
-          }
-        })());
-        return;
+      // "*/2 * * * *" retired — wake signal now flows through
+      // compound-sync-trigger-queue. See handleSyncTriggerBatch + the
+      // CLAUDE.md note. The */30 reconcile cron remains as the backstop.
       case "0 * * * *":
         // Hourly — fires the pre-session brief email for any (coach, client)
         // whose next_session_at is in the next 24 hours and hasn't been
@@ -783,5 +782,46 @@ async function writeAudit(
     });
   } catch {
     /* never block on audit */
+  }
+}
+
+// ── Sync-trigger queue consumer ──────────────────────────────────────────────
+//
+// The producer (lib/queue/sync-queue.enqueueSync) writes the authoritative
+// row to D1 first, then sends a tiny { jobId, plaidItemId } payload here as
+// a wake signal. The handler doesn't need to read any individual message —
+// one call to /api/jobs/process drains every claimable row in the D1 table,
+// so a 50-message batch collapses to a single drain cycle.
+//
+// Batch-level retry: if the drain HTTP call fails, retry the whole batch so
+// the next attempt re-fires the drain. Individual messages are otherwise
+// always acked because their payload is informational — no message-specific
+// work is lost if a sibling fails.
+
+async function handleSyncTriggerBatch(
+  batch: MessageBatch<SyncTriggerQueueMessage>,
+  env:   ConsumerEnv,
+): Promise<void> {
+  if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
+    console.warn("[sync-trigger-consumer] MAIN_APP or JOBS_TRIGGER_SECRET missing — acking batch without drain");
+    for (const m of batch.messages) m.ack();
+    return;
+  }
+
+  try {
+    const res = await env.MAIN_APP.fetch("https://make-it-compound/api/jobs/process?max=20", {
+      method:  "POST",
+      headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
+    });
+    if (!res.ok) {
+      console.error(`[sync-trigger-consumer] drain failed ${res.status}: ${await res.text()}`);
+      // Retry the whole batch — CF exponential backoff handles the cadence.
+      for (const m of batch.messages) m.retry();
+      return;
+    }
+    for (const m of batch.messages) m.ack();
+  } catch (err) {
+    console.error("[sync-trigger-consumer] drain threw:", err instanceof Error ? err.message : err);
+    for (const m of batch.messages) m.retry();
   }
 }

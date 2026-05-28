@@ -116,14 +116,19 @@ export async function scoreOneUser(
   const budgetWhereSql = householdId
     ? "(b.household_id = ? OR (b.household_id IS NULL AND b.user_id = ?))"
     : "b.user_id = ?";
+  // Filter budgets to the month of scoreDate. Without this we'd sum every
+  // historical month a user has ever budgeted, blowing up the "monthly
+  // budgeted" figure by N months and making the score unreliable after
+  // month 1.
+  const budgetMonth = `${scoreDate.slice(0, 7)}-01`;
   const budgetsRes = await env.DB_CORE
     .prepare(
       `SELECT b.category_id, SUM(b.amount_cents) AS amount_cents, MAX(c.name) AS name
        FROM budgets b LEFT JOIN categories c ON c.id = b.category_id
-       WHERE ${budgetWhereSql}
+       WHERE ${budgetWhereSql} AND b.month = ?
        GROUP BY b.category_id`,
     )
-    .bind(...budgetScope.binds)
+    .bind(...budgetScope.binds, budgetMonth)
     .all<{ category_id: string; amount_cents: number; name: string | null }>();
   const monthlyBudgeted = (budgetsRes.results ?? []).reduce((s, r) => s + r.amount_cents, 0);
   const budgetedCents = Math.round(monthlyBudgeted / 4);

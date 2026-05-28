@@ -190,10 +190,22 @@ async function loadAllArchivedTransactions(
   // history has ~60 monthly objects, so one page is almost always enough.
   do {
     const listing: Awaited<ReturnType<R2Bucket["list"]>> = await r2.list({ prefix, cursor });
-    for (const obj of listing.objects) {
+    // Fetch every object in this page in parallel. Sequentially awaiting
+    // each r2.get() turned a 5-year export (~60 monthly archives) into
+    // tens of seconds of wall-clock on a single worker request.
+    const texts = await Promise.all(listing.objects.map(async (obj) => {
       const fetched = await r2.get(obj.key);
-      if (!fetched) continue;
-      const text = await fetched.text();
+      if (!fetched) return null;
+      // .gz objects carry Content-Encoding: gzip; decompress explicitly.
+      // Legacy .ndjson rows (pre-gzip rollout) come back as plain text.
+      return fetched.httpMetadata?.contentEncoding === "gzip"
+        ? await new Response(
+            (fetched.body as unknown as ReadableStream).pipeThrough(new DecompressionStream("gzip") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>) as unknown as ReadableStream,
+          ).text()
+        : await fetched.text();
+    }));
+    for (const text of texts) {
+      if (!text) continue;
       for (const line of text.split("\n")) {
         if (!line) continue;
         try { out.push(JSON.parse(line) as Record<string, unknown>); }
@@ -329,42 +341,46 @@ type ExportOutcome = "completed" | "failed" | "dead_letter";
  */
 async function claimNextExportJob(): Promise<DataExport | null> {
   const env = await getEnvAsync();
-  // Find a pending row.
-  const candidate = await env.DB_CORE
-    .prepare(
-      `SELECT id FROM data_exports
-       WHERE status = 'pending'
-       ORDER BY requested_at ASC
-       LIMIT 1`,
-    )
-    .first<{ id: string }>();
-  if (!candidate) return null;
+  // Bounded retry loop. Previously this function recursed unconditionally
+  // on a lost claim — under sustained contention that could blow the stack
+  // (and made the failure mode harder to reason about). Bound the attempts
+  // to a small number so a transient race resolves on the next cron tick.
+  const MAX_ATTEMPTS = 5;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const candidate = await env.DB_CORE
+      .prepare(
+        `SELECT id FROM data_exports
+         WHERE status = 'pending'
+         ORDER BY requested_at ASC
+         LIMIT 1`,
+      )
+      .first<{ id: string }>();
+    if (!candidate) return null;
 
-  // Try to claim it. If another worker beat us, changes === 0 and we recurse.
-  const claim = await env.DB_CORE
-    .prepare(
-      `UPDATE data_exports
-       SET status = 'processing',
-           started_at = ?,
-           attempts = attempts + 1
-       WHERE id = ? AND status = 'pending'`,
-    )
-    .bind(new Date().toISOString(), candidate.id)
-    .run();
+    const claim = await env.DB_CORE
+      .prepare(
+        `UPDATE data_exports
+         SET status = 'processing',
+             started_at = ?,
+             attempts = attempts + 1
+         WHERE id = ? AND status = 'pending'`,
+      )
+      .bind(new Date().toISOString(), candidate.id)
+      .run();
 
-  if ((claim.meta?.changes ?? 0) === 0) {
-    return claimNextExportJob();
+    if ((claim.meta?.changes ?? 0) === 0) continue;
+
+    return env.DB_CORE
+      .prepare(
+        `SELECT id, user_id, format, status, requested_at, started_at,
+                completed_at, attempts, last_error, row_counts,
+                recipient_email, file_url, file_size_bytes
+         FROM data_exports WHERE id = ? LIMIT 1`,
+      )
+      .bind(candidate.id)
+      .first<DataExport>();
   }
-
-  return env.DB_CORE
-    .prepare(
-      `SELECT id, user_id, format, status, requested_at, started_at,
-              completed_at, attempts, last_error, row_counts,
-              recipient_email, file_url, file_size_bytes
-       FROM data_exports WHERE id = ? LIMIT 1`,
-    )
-    .bind(candidate.id)
-    .first<DataExport>();
+  return null;
 }
 
 async function processOneExport(job: DataExport): Promise<ExportOutcome> {

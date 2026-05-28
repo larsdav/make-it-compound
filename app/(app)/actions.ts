@@ -315,18 +315,27 @@ export async function coverFromCategory(input: {
     // the audit insert is a separate sequential write — done outside
     // the try block below so a failed audit insert doesn't abort a
     // completed budget move (audit is non-load-bearing).
-    await core.batch([
+    // Conditional UPDATE on the source guards against the read-modify-write
+    // race: two concurrent calls (double-click, two tabs, two household
+    // members) could both pass the pre-flight `fromRow.amount_cents >= ...`
+    // check above and both subtract, driving the budget negative. The
+    // `AND amount_cents >= ?` clause makes the decrement atomic — D1 only
+    // applies it if the row still has enough at the moment of write.
+    const results = await core.batch([
       core
         .prepare(`UPDATE budgets SET amount_cents = amount_cents - ?,
                     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                  WHERE id = ?`)
-        .bind(input.amount_cents, fromRow.id),
+                  WHERE id = ? AND amount_cents >= ?`)
+        .bind(input.amount_cents, fromRow.id, input.amount_cents),
       core
         .prepare(`UPDATE budgets SET amount_cents = amount_cents + ?,
                     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
                   WHERE id = ?`)
         .bind(input.amount_cents, toRow.id),
     ]);
+    if ((results[0]?.meta?.changes ?? 0) !== 1) {
+      return { error: "Source category doesn't have enough budgeted." };
+    }
   } catch (err) {
     return { error: toUserMessage(err) };
   }

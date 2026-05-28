@@ -48,7 +48,7 @@ export default function InviteForm() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, first_name, last_name, household_size }),
     });
-    const data = await res.json().catch(() => ({}));
+    const data = (await res.json().catch(() => ({}))) as { error?: string; inviteUrl?: string; emailSent?: boolean };
 
     if (!res.ok) {
       setErrorMsg(data.error ?? "Couldn't create invite.");
@@ -56,7 +56,7 @@ export default function InviteForm() {
       return;
     }
 
-    setResult({ inviteUrl: data.inviteUrl, emailSent: data.emailSent ?? false });
+    setResult({ inviteUrl: data.inviteUrl ?? "", emailSent: data.emailSent ?? false });
     setStatus("success");
     form.reset();
     setFieldErrors({ email: null, household_size: null });

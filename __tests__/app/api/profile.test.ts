@@ -54,7 +54,7 @@ describe("GET /api/profile", () => {
     const { GET } = await import("@/app/api/profile/route");
     const res = await GET();
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await res.json() as { fullName: string; avatarUrl: string; email: string; notificationPrefs: Record<string, unknown> };
     expect(body.fullName).toBe("Test User");
     expect(body.avatarUrl).toBe("/api/r2/avatars/abc.webp");
     expect(body.email).toBe("a@test.com");
