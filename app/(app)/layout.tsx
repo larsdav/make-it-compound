@@ -1,5 +1,4 @@
 import { redirect } from "next/navigation";
-import Script from "next/script";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import PortalSidebar from "@/components/portal/PortalSidebar";
@@ -8,26 +7,6 @@ import { ThemeProvider } from "@/components/portal/ThemeProvider";
 import ReauthBanner from "@/components/portal/ReauthBanner";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import IdleWatcher from "@/components/portal/IdleWatcher";
-
-/**
- * Speculation Rules — tells supporting browsers (Chrome/Edge 121+) to
- * prefetch in-app routes on hover/focus intent. Cuts perceived navigation
- * latency by getting the document bytes warm before the click.
- *
- * `prefetch` (not `prerender`) — prerender commits a hidden render context
- * that, under Next 16's RSC streaming, has leaked into the active document
- * for /app/* routes (orphan transaction rows appearing at body level on
- * unrelated pages). Prefetch warms the network cache without rendering, so
- * it sidesteps the leak while keeping most of the perf win.
- */
-const SPECULATION_RULES = JSON.stringify({
-  prefetch: [
-    {
-      where: { href_matches: "/app/*" },
-      eagerness: "moderate",
-    },
-  ],
-});
 
 export default async function AppLayout({
   children,
@@ -64,12 +43,6 @@ export default async function AppLayout({
   return (
     <ThemeProvider>
       <IdleWatcher />
-      {/* Speculation Rules — opt-in prerender of in-app navigation targets.
-          See SPECULATION_RULES const above. Renders as a plain inline JSON
-          script; non-supporting browsers ignore the unknown script type. */}
-      <Script id="mic-speculation-rules" type="speculationrules">
-        {SPECULATION_RULES}
-      </Script>
       <div className="min-h-screen flex bg-brand-cream dark:bg-gray-950">
         <PortalSidebar
           isAdmin={profile?.role === "admin"}
