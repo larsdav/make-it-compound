@@ -34,7 +34,7 @@ test.describe("Orphan transaction list — Speculation Rules leak", () => {
 
   for (const path of NON_TX_PAGES) {
     test(`${path} renders no transaction rows even after hovering the Transactions link`, async ({ page }) => {
-      requiresCfRuntime(test);
+      requiresCfRuntime();
 
       await page.goto(path);
       await expect(page).not.toHaveURL(/sign-in|pricing|billing/);
@@ -56,7 +56,7 @@ test.describe("Orphan transaction list — Speculation Rules leak", () => {
   }
 
   test("/app/transactions IS allowed to render transaction rows (sanity check)", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     await page.goto("/app/transactions");
     await expect(page).not.toHaveURL(/sign-in|pricing|billing/);
     // No assertion on count — a freshly-seeded test user may have zero

@@ -130,6 +130,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
   useEffect(() => {
     try {
       const stored = localStorage.getItem("mic-sidebar-open-sections");
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       if (stored) setOpenSections(new Set(JSON.parse(stored) as NavSection[]));
     } catch { /* noop */ }
   }, []);

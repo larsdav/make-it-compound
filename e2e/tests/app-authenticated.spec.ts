@@ -25,49 +25,49 @@ test.describe("Active consumer — app access", () => {
   test.use({ storageState: TEST_USERS.consumer.storageState });
 
   test("can reach /app without a redirect", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     const res = await page.goto("/app");
     expect(res?.status()).toBe(200);
     await expect(page).not.toHaveURL(/sign-in|pricing|billing/);
   });
 
   test("/app renders the main app UI (sidebar or dashboard content)", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     await page.goto("/app");
     // Either the empty-state welcome or the loaded dashboard — both have a heading
     await expect(page.locator("h1, h2, nav").first()).toBeVisible();
   });
 
   test("/app/transactions loads without a 500", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     const res = await page.goto("/app/transactions");
     expect(res?.status()).not.toBe(500);
     await expect(page).not.toHaveURL(/sign-in/);
   });
 
   test("/app/budget loads without a 500", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     const res = await page.goto("/app/budget");
     expect(res?.status()).not.toBe(500);
     await expect(page).not.toHaveURL(/sign-in/);
   });
 
   test("/app/goals loads without a 500", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     const res = await page.goto("/app/goals");
     expect(res?.status()).not.toBe(500);
     await expect(page).not.toHaveURL(/sign-in/);
   });
 
   test("/app/accounts loads without a 500", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     const res = await page.goto("/app/accounts");
     expect(res?.status()).not.toBe(500);
     await expect(page).not.toHaveURL(/sign-in/);
   });
 
   test("/app/settings loads without a 500", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     const res = await page.goto("/app/settings");
     expect(res?.status()).not.toBe(500);
     await expect(page).not.toHaveURL(/sign-in/);
@@ -82,7 +82,7 @@ test.describe("Consumer — role boundary (404 guard)", () => {
   test.use({ storageState: TEST_USERS.consumer.storageState });
 
   test("/coach returns 404 for an authenticated consumer (not sign-in redirect)", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     const res = await page.goto("/coach");
     expect(res?.status()).toBe(404);
     // Must not redirect to sign-in — that would reveal the route exists
@@ -90,28 +90,28 @@ test.describe("Consumer — role boundary (404 guard)", () => {
   });
 
   test("/coach/settings returns 404 for an authenticated consumer", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     const res = await page.goto("/coach/settings");
     expect(res?.status()).toBe(404);
     await expect(page).not.toHaveURL(/sign-in/);
   });
 
   test("/coach/invite returns 404 for an authenticated consumer", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     const res = await page.goto("/coach/invite");
     expect(res?.status()).toBe(404);
     await expect(page).not.toHaveURL(/sign-in/);
   });
 
   test("/admin returns 404 for an authenticated consumer", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     const res = await page.goto("/admin");
     expect(res?.status()).toBe(404);
     await expect(page).not.toHaveURL(/sign-in/);
   });
 
   test("/admin/users returns 404 for an authenticated consumer", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     const res = await page.goto("/admin/users");
     expect(res?.status()).toBe(404);
     await expect(page).not.toHaveURL(/sign-in/);
@@ -126,26 +126,26 @@ test.describe("Cancelled user — subscription gate", () => {
   test.use({ storageState: TEST_USERS.cancelled.storageState });
 
   test("/app redirects to /app/settings/billing (not /pricing)", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     await page.goto("/app");
     await expect(page).toHaveURL(/app\/settings\/billing/);
   });
 
   test("/app/transactions also redirects to /app/settings/billing", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     await page.goto("/app/transactions");
     await expect(page).toHaveURL(/app\/settings\/billing/);
   });
 
   test("/app/settings/billing is reachable for a cancelled user (always-allowed path)", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     const res = await page.goto("/app/settings/billing");
     expect(res?.status()).toBe(200);
     await expect(page).toHaveURL(/app\/settings\/billing/);
   });
 
   test("/app/onboarding is reachable for a cancelled user (always-allowed path)", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     const res = await page.goto("/app/onboarding");
     // Must be reachable — gateForApp explicitly allows onboarding for recovery
     expect(res?.status()).toBe(200);
@@ -159,21 +159,21 @@ test.describe("Coach — platform access", () => {
   test.use({ storageState: TEST_USERS.coach.storageState });
 
   test("can reach /coach dashboard", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     const res = await page.goto("/coach");
     expect(res?.status()).toBe(200);
     await expect(page).not.toHaveURL(/sign-in|pricing/);
   });
 
   test("can reach /coach/settings", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     const res = await page.goto("/coach/settings");
     expect(res?.status()).toBe(200);
     await expect(page).not.toHaveURL(/sign-in/);
   });
 
   test("coach can also access the consumer app (/app is bundled)", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     const res = await page.goto("/app");
     expect(res?.status()).toBe(200);
     await expect(page).not.toHaveURL(/sign-in|pricing|billing/);

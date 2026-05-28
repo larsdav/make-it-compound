@@ -43,6 +43,7 @@ export default async function GoalsPage() {
     apr_basis_points: number;
     min_payment_cents: number;
     payoff_strategy: string;
+    account_id: string | null;
   };
   type AccountRow = { id: string; name: string; mask: string | null; current_balance_cents: number | null };
 
@@ -73,7 +74,7 @@ export default async function GoalsPage() {
     env.DB_CORE
       .prepare(
         `SELECT id, user_id, name, type, balance_cents, original_balance_cents,
-                apr_basis_points, min_payment_cents, payoff_strategy
+                apr_basis_points, min_payment_cents, payoff_strategy, account_id
          FROM debts WHERE ${debtScope.sql}
          ORDER BY apr_basis_points DESC`,
       )

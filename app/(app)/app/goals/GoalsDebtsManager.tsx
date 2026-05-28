@@ -51,6 +51,7 @@ type Goal = {
   id: string; user_id?: string; name: string; type: string;
   target_amount_cents: number; current_amount_cents: number;
   target_date: string | null; status: string;
+  account_id: string | null;
   accounts: { name: string } | null;
 };
 
@@ -59,6 +60,7 @@ type Debt = {
   balance_cents: number; original_balance_cents: number;
   apr_basis_points: number; min_payment_cents: number;
   payoff_strategy: string;
+  account_id: string | null;
 };
 
 type Account = { id: string; name: string; mask: string | null; current_balance_cents: number | null };
@@ -166,7 +168,7 @@ function GoalFormCard({
             id={`${formId}-account`}
             name="account_id"
             form={formId}
-            defaultValue=""
+            defaultValue={initial?.account_id ?? ""}
             className={inputCls}
             onChange={(e) => {
               // Auto-fill "Current amount saved" with the account's current
@@ -312,6 +314,7 @@ function DebtFormCard({
             id={`${formId}-account`}
             name="account_id"
             form={formId}
+            defaultValue={initial?.account_id ?? ""}
             className={inputCls}
             onChange={(e) => {
               // Auto-fill "Current balance" from the linked account. Plaid

@@ -21,6 +21,15 @@ const eslintConfig = defineConfig([
       }],
     },
   },
+  {
+    // Playwright fixtures destructure a `use` parameter that the
+    // react-hooks plugin misreads as the React `use()` hook. The e2e
+    // tree is not React — turn the hook rules off there.
+    files: ["e2e/**/*.ts"],
+    rules: {
+      "react-hooks/rules-of-hooks": "off",
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     ".next/**",

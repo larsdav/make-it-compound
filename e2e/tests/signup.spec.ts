@@ -72,7 +72,7 @@ test.describe("/signup — invite token format handling", () => {
   });
 
   test("valid-format token that does not exist shows an error (CF runtime only)", async ({ page }) => {
-    requiresCfRuntime(test);
+    requiresCfRuntime();
     // A properly-formatted but non-existent 64-char hex token triggers the DB
     // lookup path and should surface an "Invitation not found" error inline.
     const fakeToken = "a".repeat(64);

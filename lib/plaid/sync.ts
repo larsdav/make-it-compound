@@ -759,6 +759,16 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
       const txs = data.transactions as unknown as PlaidTx[];
       stats.added += await upsertTransactions(item.user_id, txs, envArg);
 
+      // Piggyback a balance refresh — /transactions/get returns the same
+      // accounts[] shape that /accounts/balance/get does, so we update
+      // local cached balances on every sync at no extra Plaid cost.
+      // Done on every page so the freshest values win.
+      await applyAccountBalances(
+        item.user_id,
+        data.accounts as unknown as PlaidAccountBalance[],
+        envArg,
+      );
+
       offset += txs.length;
       if (offset >= data.total_transactions || txs.length === 0) break;
     }
@@ -840,6 +850,17 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
       stats.modified += await upsertTransactions(item.user_id, data.modified as unknown as PlaidTx[], envArg);
       stats.removed  += await deleteTransactions(item.user_id, data.removed.map((r) => r.transaction_id), envArg);
 
+      // Piggyback a balance refresh — /transactions/sync returns an
+      // accounts[] payload with current/available balances on every
+      // page. Updating local cached balances here means a user who
+      // doesn't click "Refresh" still sees fresh balances after any
+      // webhook-driven sync.
+      await applyAccountBalances(
+        item.user_id,
+        data.accounts as unknown as PlaidAccountBalance[],
+        envArg,
+      );
+
       cursor = data.next_cursor;
 
       const env = await resolveEnv(envArg);
@@ -890,6 +911,49 @@ export async function runPairingForUser(userId: string, envArg?: CompoundEnv): P
   await runHeuristicPairingPass(userId, env);
 }
 
+// ── applyAccountBalances ─────────────────────────────────────────────────────
+
+/**
+ * Apply a list of Plaid account balances to the local `accounts` table.
+ * Shared by refreshAccountBalances (explicit /accounts/balance/get call)
+ * and the transactions-sync paths, which receive an `accounts[]` array
+ * alongside transaction deltas at no extra Plaid cost.
+ */
+async function applyAccountBalances(
+  userId: string,
+  balances: PlaidAccountBalance[],
+  envArg?: CompoundEnv,
+): Promise<number> {
+  if (balances.length === 0) return 0;
+  const env = await resolveEnv(envArg);
+  const now = new Date().toISOString();
+
+  let updated = 0;
+  for (const b of balances) {
+    const current = b.balances.current ?? 0;
+    const available = b.balances.available ?? null;
+    const res = await env.DB_CORE
+      .prepare(
+        `UPDATE accounts SET
+           current_balance_cents   = ?,
+           available_balance_cents = ?,
+           balance_updated_at      = ?,
+           updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE user_id = ? AND plaid_account_id = ?`,
+      )
+      .bind(
+        Math.round(current * 100),
+        available === null ? null : Math.round(available * 100),
+        now,
+        userId,
+        b.account_id,
+      )
+      .run();
+    updated += res.meta?.changes ?? 0;
+  }
+  return updated;
+}
+
 // ── refreshAccountBalances ───────────────────────────────────────────────────
 
 export async function refreshAccountBalances(plaidItemId: string, envArg?: CompoundEnv): Promise<{
@@ -905,34 +969,8 @@ export async function refreshAccountBalances(plaidItemId: string, envArg?: Compo
       plaid.accountsBalanceGet({ access_token: accessToken })
     );
 
-    const env = await resolveEnv(envArg);
-    const now = new Date().toISOString();
     const balances = data.accounts as unknown as PlaidAccountBalance[];
-
-    let updated = 0;
-    for (const b of balances) {
-      const current = b.balances.current ?? 0;
-      const available = b.balances.available ?? null;
-      const res = await env.DB_CORE
-        .prepare(
-          `UPDATE accounts SET
-             current_balance_cents   = ?,
-             available_balance_cents = ?,
-             balance_updated_at      = ?,
-             updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-           WHERE user_id = ? AND plaid_account_id = ?`,
-        )
-        .bind(
-          Math.round(current * 100),
-          available === null ? null : Math.round(available * 100),
-          now,
-          item.user_id,
-          b.account_id,
-        )
-        .run();
-      updated += res.meta?.changes ?? 0;
-    }
-
+    const updated = await applyAccountBalances(item.user_id, balances, envArg);
     return { accountsUpdated: updated };
   } catch (err) {
     const info = classifyPlaidError(err);
