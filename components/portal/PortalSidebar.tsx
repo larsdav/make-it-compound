@@ -47,7 +47,7 @@ const NAV: NavItem[] = [
   { label: "Reports",      href: "/app/reports",      icon: ReportIcon,   section: "planning" },
   { label: "Analytics",    href: "/app/analytics",    icon: ChartIcon,    section: "planning" },
   { label: "Forecast",     href: "/app/forecast",     icon: ForecastIcon, section: "planning" },
-  { label: "Retirement",   href: "/app/retirement",   icon: ChartIcon,    section: "planning" },
+  // { label: "Retirement",   href: "/app/retirement",   icon: ChartIcon,    section: "planning" }, // disabled — holdings/projection feature paused
   { label: "Subscriptions",href: "/app/subscriptions",icon: RepeatIcon,   section: "planning" },
 
   { label: "Tax Summary",  href: "/app/taxes",        icon: TaxIcon,      section: "taxes" },

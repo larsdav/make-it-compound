@@ -8,7 +8,7 @@ import { validateRequired, validateAmount, validateMask, hasErrors } from "@/lib
 import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 import { Sparkline } from "@/components/app/Sparkline";
 import { fmtRelativeTime } from "@/lib/format";
-import Link from "next/link";
+// import Link from "next/link"; // only used by paused holdings/projection link
 
 type Account = {
   id: string;
@@ -602,6 +602,7 @@ export default function AccountsManager({
                       )}
                     </div>
                   )}
+                  {/* Holdings & projection link disabled — feature paused.
                   {a.type === "investment" && renameId !== a.id && editId !== a.id && (
                     <div className="mt-3 pt-3 border-t border-stone-200 dark:border-gray-700">
                       <Link
@@ -612,6 +613,7 @@ export default function AccountsManager({
                       </Link>
                     </div>
                   )}
+                  */}
                 </div>
               ))}
             </div>
@@ -687,7 +689,7 @@ export default function AccountsManager({
                   {investmentCount === 0 ? "Add an investment account" : "Add another investment account"}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-                  Track 401k, IRA, brokerage, or HSA accounts — add holdings on the Retirement page and the balance auto-updates from live prices. Multiple IRAs / HSAs are fine; we&apos;ll suffix the name (#2, #3) so they&apos;re easy to tell apart.
+                  Track 401k, IRA, brokerage, or HSA accounts so net worth stays complete. Multiple IRAs / HSAs are fine; we&apos;ll suffix the name (#2, #3) so they&apos;re easy to tell apart.
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {TILES.map((tile) => (

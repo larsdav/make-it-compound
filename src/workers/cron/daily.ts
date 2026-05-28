@@ -21,7 +21,10 @@ import type {
 } from "@cloudflare/workers-types";
 import { checkCostThresholds } from "./cost-alerts";
 import { runEnrichDrainCron } from "./enrich-drain";
-import { runFundMetricsDrainCron } from "./fund-metrics-drain";
+// Holdings & projection feature is paused — fund metrics drain disabled so
+// we stop pulling Yahoo/FMP data in the background. Restore the import +
+// the Promise.allSettled entry below when the feature is brought back.
+// import { runFundMetricsDrainCron } from "./fund-metrics-drain";
 
 interface DailyCronEnv {
   DB_CORE: D1Database;
@@ -83,7 +86,7 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     notifyCoachesWithoutSubscription(env),
     retryTransferPairing(env),
     runEnrichDrainCron(env as unknown as import("@/lib/db/env").CompoundEnv),
-    runFundMetricsDrainCron(env as unknown as import("@/lib/db/env").CompoundEnv),
+    // runFundMetricsDrainCron(env as unknown as import("@/lib/db/env").CompoundEnv), // paused with holdings feature
   ]);
 }
 
