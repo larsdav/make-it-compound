@@ -117,6 +117,12 @@ const PRIMARY_TO_NAME: Record<string, string> = {
   // them.
 };
 
+// Income-bucket category names — must only apply to inflows (amount_cents < 0).
+// Plaid PFC occasionally tags ordinary merchant charges (e.g. an Anthropic
+// $20/mo subscription on a credit card) as primary=INCOME, which would
+// otherwise mis-bucket a real expense into Other Income.
+const INCOME_TARGET_NAMES = new Set(["Paycheck", "Other Income"]);
+
 /**
  * Resolve a Plaid PFC pair to a user category id.
  *
@@ -124,17 +130,28 @@ const PRIMARY_TO_NAME: Record<string, string> = {
  * caller (sync) already has it. Returns null when:
  *   - no PFC available (caller falls through to AI)
  *   - the mapped name isn't one of the user's categories (renamed)
+ *   - the PFC says income but the amount is an outflow (or vice-versa)
  */
 export function resolvePfc(
   pfcPrimary:        string | null | undefined,
   pfcDetailed:       string | null | undefined,
   categoryIdByName:  Map<string, string>,
+  amountCents?:      number | null,
 ): { categoryId: string; categoryName: string } | null {
   const detailed = pfcDetailed?.toUpperCase() ?? "";
   const primary  = pfcPrimary?.toUpperCase() ?? "";
 
   const targetName = DETAILED_TO_NAME[detailed] ?? PRIMARY_TO_NAME[primary];
   if (!targetName) return null;
+
+  // Sign guard. Plaid convention: positive = outflow, negative = inflow.
+  // If the caller passed amountCents, refuse income mappings on outflows
+  // and refuse expense mappings on inflows — let AI take the next shot.
+  if (typeof amountCents === "number" && amountCents !== 0) {
+    const isInflow = amountCents < 0;
+    const isIncomeTarget = INCOME_TARGET_NAMES.has(targetName);
+    if (isIncomeTarget !== isInflow) return null;
+  }
 
   const id = categoryIdByName.get(targetName);
   if (!id) return null;

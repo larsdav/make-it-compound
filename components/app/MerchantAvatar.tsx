@@ -30,7 +30,15 @@ export default function MerchantAvatar({ logoUrl, icon, color, size = "sm" }: Pr
   const [broken, setBroken] = useState(false);
   const sizeCls = SIZE_CLASSES[size];
 
-  if (!logoUrl || broken) {
+  // Defensive: the legacy domain-guess path (retired when Plaid Enrich went
+  // live) stamped clearbit URLs into transactions.merchant_logo_url and
+  // merchant_intelligence rows. Those hosts aren't in the CSP img-src
+  // allowlist, so let them fall through to the emoji instead of throwing a
+  // CSP error in the console. Stored rows are scrubbed via migration but
+  // this guard keeps any stragglers quiet.
+  const usable = logoUrl && !/(^|\.)clearbit\.com\//i.test(logoUrl);
+
+  if (!usable || broken) {
     return (
       <div
         className={`${sizeCls} rounded-xl flex items-center justify-center shrink-0`}
@@ -49,7 +57,7 @@ export default function MerchantAvatar({ logoUrl, icon, color, size = "sm" }: Pr
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- Plaid CDN; bypassing next/image avoids domain-allowlist churn */}
       <img
-        src={logoUrl}
+        src={logoUrl!}
         alt=""
         loading="lazy"
         decoding="async"

@@ -28,48 +28,53 @@
 -- Entity-keyed rules (entity_id IS NOT NULL) are untouched — those are
 -- already one row per (scope, entity, counterparty) tuple by the unique
 -- index from migration 0024, no collapse needed.
+--
+-- D1 forbids explicit BEGIN/COMMIT and CREATE TEMP TABLE in user SQL, so
+-- this migration uses inline window-function subqueries. Idempotent — re-
+-- running converges to the same final state.
 
-BEGIN TRANSACTION;
-
--- Step 1: pick the surviving row per (scope, pattern_normalized) group.
--- Tie-break: latest created_at wins.
-CREATE TEMP TABLE _rule_survivors AS
-SELECT id
-FROM category_rules cr
-WHERE cr.pattern_normalized IS NOT NULL
-  AND cr.pattern_normalized NOT IN ('VENMO','ZELLE','CASH APP','PAYPAL','APPLE CASH')
-  AND cr.entity_id IS NULL
-  AND cr.created_at = (
-    SELECT MAX(cr2.created_at)
-    FROM category_rules cr2
-    WHERE cr2.pattern_normalized = cr.pattern_normalized
-      AND COALESCE(cr2.household_id, cr2.user_id) = COALESCE(cr.household_id, cr.user_id)
-      AND cr2.entity_id IS NULL
-  )
-  -- If two rows share the max created_at (ms-collision), keep the one
-  -- with the lexicographically smallest id so the survivor is deterministic.
-  AND cr.id = (
-    SELECT MIN(cr3.id)
-    FROM category_rules cr3
-    WHERE cr3.pattern_normalized = cr.pattern_normalized
-      AND COALESCE(cr3.household_id, cr3.user_id) = COALESCE(cr.household_id, cr.user_id)
-      AND cr3.entity_id IS NULL
-      AND cr3.created_at = cr.created_at
+-- Step 0: drop pattern-keyed rows whose (scope, pattern) is already covered
+-- by an entity-keyed rule with amount=NULL. Without this, step 2 would null
+-- the surviving amount and collide with the entity sibling on the unique
+-- index `(scope, pattern, COALESCE(amount, -1))`. The entity rule already
+-- preempts categorization for that merchant — the pattern row is redundant.
+DELETE FROM category_rules
+WHERE entity_id IS NULL
+  AND pattern_normalized IS NOT NULL
+  AND pattern_normalized NOT IN ('VENMO','ZELLE','CASH APP','PAYPAL','APPLE CASH')
+  AND EXISTS (
+    SELECT 1 FROM category_rules e
+    WHERE e.entity_id IS NOT NULL
+      AND e.pattern_normalized = category_rules.pattern_normalized
+      AND e.amount_cents IS NULL
+      AND COALESCE(e.household_id, e.user_id) = COALESCE(category_rules.household_id, category_rules.user_id)
   );
 
--- Step 2: delete all losers within the eligible scope.
+-- Step 1: delete losers. For each (scope, pattern_normalized) group, keep
+-- only the row with the latest created_at (and smallest id on ties).
 DELETE FROM category_rules
 WHERE pattern_normalized IS NOT NULL
   AND pattern_normalized NOT IN ('VENMO','ZELLE','CASH APP','PAYPAL','APPLE CASH')
   AND entity_id IS NULL
-  AND id NOT IN (SELECT id FROM _rule_survivors);
+  AND id NOT IN (
+    SELECT id FROM (
+      SELECT id,
+             ROW_NUMBER() OVER (
+               PARTITION BY pattern_normalized, COALESCE(household_id, user_id)
+               ORDER BY created_at DESC, id ASC
+             ) AS rn
+      FROM category_rules
+      WHERE pattern_normalized IS NOT NULL
+        AND pattern_normalized NOT IN ('VENMO','ZELLE','CASH APP','PAYPAL','APPLE CASH')
+        AND entity_id IS NULL
+    )
+    WHERE rn = 1
+  );
 
--- Step 3: null out amount_cents on the survivors so they're merchant-wide.
+-- Step 2: null amount_cents on the surviving merchant-wide rows.
 UPDATE category_rules
 SET amount_cents = NULL
-WHERE id IN (SELECT id FROM _rule_survivors)
+WHERE pattern_normalized IS NOT NULL
+  AND pattern_normalized NOT IN ('VENMO','ZELLE','CASH APP','PAYPAL','APPLE CASH')
+  AND entity_id IS NULL
   AND amount_cents IS NOT NULL;
-
-DROP TABLE _rule_survivors;
-
-COMMIT;

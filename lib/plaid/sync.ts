@@ -335,6 +335,7 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
       intel?.categoryHint        ?? t.personal_finance_category?.primary  ?? null,
       intel?.categoryHintDetail  ?? t.personal_finance_category?.detailed ?? null,
       categoryIdByName,
+      Math.round(t.amount * 100),
     );
     if (pfc) {
       pfcHits.set(t.transaction_id, {

@@ -81,3 +81,47 @@ describe("resolvePfc — null / unmapped cases", () => {
     expect(resolvePfc("INCOME", "INCOME_WAGES", userCats)).toBeNull();
   });
 });
+
+describe("resolvePfc — sign guard", () => {
+  // Plaid convention: amount_cents > 0 = outflow (expense), < 0 = inflow (income).
+  // PFC sometimes mis-tags ordinary charges (e.g. an Anthropic subscription) as
+  // primary=INCOME — the sign guard refuses income mappings on outflows so they
+  // fall through to AI instead of landing in Other Income.
+
+  it("refuses Other Income mapping when amount is positive (outflow)", () => {
+    expect(resolvePfc("INCOME", null, defaultCategories, 2000)).toBeNull();
+  });
+
+  it("refuses Paycheck mapping when amount is positive (outflow)", () => {
+    expect(resolvePfc("INCOME", "INCOME_WAGES", defaultCategories, 5000)).toBeNull();
+  });
+
+  it("allows Other Income mapping when amount is negative (inflow)", () => {
+    expect(resolvePfc("INCOME", null, defaultCategories, -2000)?.categoryName)
+      .toBe("Other Income");
+  });
+
+  it("allows Paycheck mapping when amount is negative (inflow)", () => {
+    expect(resolvePfc("INCOME", "INCOME_WAGES", defaultCategories, -150000)?.categoryName)
+      .toBe("Paycheck");
+  });
+
+  it("refuses expense mapping when amount is negative (inflow / refund)", () => {
+    // A Groceries refund shouldn't be auto-bucketed into Groceries — sign disagrees.
+    expect(resolvePfc("FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES", defaultCategories, -1500))
+      .toBeNull();
+  });
+
+  it("allows expense mapping when amount is positive (outflow)", () => {
+    expect(resolvePfc("FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES", defaultCategories, 1500)?.categoryName)
+      .toBe("Groceries");
+  });
+
+  it("skips sign guard when amount is omitted (back-compat)", () => {
+    expect(resolvePfc("INCOME", null, defaultCategories)?.categoryName).toBe("Other Income");
+  });
+
+  it("skips sign guard when amount is zero", () => {
+    expect(resolvePfc("INCOME", null, defaultCategories, 0)?.categoryName).toBe("Other Income");
+  });
+});
