@@ -18,6 +18,7 @@ import { getRecurringOverridesForUser } from "@/lib/recurring-overrides";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { isKnownVariableSpend, hasUnstableAmounts } from "@/lib/merchants/variable-spend";
+import { getMonthBoundaries } from "@/lib/month-boundaries";
 
 const TTL_SECONDS = 25 * 60 * 60;
 
@@ -164,6 +165,7 @@ export async function invalidateRecurringCaches(userId: string, env: CompoundEnv
 export async function getRecurringForUser(
   userId: string,
   env:    CompoundEnv,
+  timezone?: string | null,
 ): Promise<RecurringMerchant[]> {
   const key = await scopeKey("recurring", userId, env);
   const cached = await env.KV_CACHE.get(key);
@@ -176,7 +178,7 @@ export async function getRecurringForUser(
     }
   }
 
-  const upcoming = await computeRecurring(userId, env);
+  const upcoming = await computeRecurring(userId, env, timezone);
   await env.KV_CACHE.put(
     key,
     JSON.stringify({ upcoming, computedAt: new Date().toISOString() } satisfies RecurringPayload),
@@ -193,19 +195,24 @@ export async function getRecurringForUser(
 export async function computeRecurring(
   userId: string,
   env:    CompoundEnv,
+  timezone?: string | null,
 ): Promise<RecurringMerchant[]> {
-  const now = new Date();
-  const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
-  const monthEnd   = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+  const { monthStart, monthEnd } = getMonthBoundaries(timezone);
 
   // Last 3 prior months — that's what counts as "recurring".
+  // Prior months use the same timezone so month boundaries stay consistent.
+  const now = new Date();
+  const tz = timezone ?? "UTC";
+  const fmtCA = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit" });
+  const [curYear, curMonth] = fmtCA.format(now).split("-").map(Number) as [number, number];
   const priorMonths = Array.from({ length: 3 }, (_, i) => {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (i + 1), 1));
-    const yr = d.getUTCFullYear();
-    const mo = d.getUTCMonth() + 1;
+    const d = new Date(curYear, curMonth - 1 - (i + 1), 1);
+    const yr = d.getFullYear();
+    const mo = d.getMonth() + 1;
+    const lastDay = new Date(yr, mo, 0).getDate();
     return {
       start: `${yr}-${String(mo).padStart(2, "0")}-01`,
-      end:   new Date(Date.UTC(yr, mo, 0)).toISOString().slice(0, 10),
+      end:   `${yr}-${String(mo).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`,
     };
   });
   const earliestStart = priorMonths[priorMonths.length - 1]!.start;
@@ -352,6 +359,7 @@ interface BillsPayload {
 export async function getRecurringBillsForUser(
   userId: string,
   env:    CompoundEnv,
+  timezone?: string | null,
 ): Promise<RecurringBill[]> {
   const key = await scopeKey("bills", userId, env);
   const cached = await env.KV_CACHE.get(key);
@@ -361,7 +369,7 @@ export async function getRecurringBillsForUser(
     } catch { /* fall through */ }
   }
 
-  const bills = await computeAllRecurring(userId, env);
+  const bills = await computeAllRecurring(userId, env, timezone);
   await env.KV_CACHE.put(
     key,
     JSON.stringify({ bills, computedAt: new Date().toISOString() } satisfies BillsPayload),
@@ -373,20 +381,24 @@ export async function getRecurringBillsForUser(
 export async function computeAllRecurring(
   userId: string,
   env:    CompoundEnv,
+  timezone?: string | null,
 ): Promise<RecurringBill[]> {
-  const now = new Date();
-  const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
-  const monthEnd   = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+  const { monthStart, monthEnd } = getMonthBoundaries(timezone);
 
   // 6 prior months of history for a more reliable signal.
+  const now = new Date();
+  const tz = timezone ?? "UTC";
+  const fmtCA = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit" });
+  const [curYear, curMonth] = fmtCA.format(now).split("-").map(Number) as [number, number];
   const priorMonths = Array.from({ length: 6 }, (_, i) => {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (i + 1), 1));
-    const yr = d.getUTCFullYear();
-    const mo = d.getUTCMonth() + 1;
+    const d = new Date(curYear, curMonth - 1 - (i + 1), 1);
+    const yr = d.getFullYear();
+    const mo = d.getMonth() + 1;
+    const lastDay = new Date(yr, mo, 0).getDate();
     return {
       key:   `${yr}-${String(mo).padStart(2, "0")}`,
       start: `${yr}-${String(mo).padStart(2, "0")}-01`,
-      end:   new Date(Date.UTC(yr, mo, 0)).toISOString().slice(0, 10),
+      end:   `${yr}-${String(mo).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`,
     };
   });
   const earliestStart = priorMonths[priorMonths.length - 1]!.start;

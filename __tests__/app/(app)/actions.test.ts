@@ -119,6 +119,51 @@ describe("updateProfile", () => {
   });
 });
 
+// ── saveTimezone ─────────────────────────────────────────────────────────────
+
+describe("saveTimezone", () => {
+  it("accepts a valid IANA timezone and calls DB update", async () => {
+    setupAuthUser();
+    const { saveTimezone } = await import("@/app/(app)/actions");
+    await saveTimezone("America/New_York");
+    expect(env.DB_CORE._stmt.run).toHaveBeenCalled();
+  });
+
+  it("accepts UTC explicitly", async () => {
+    setupAuthUser();
+    const { saveTimezone } = await import("@/app/(app)/actions");
+    await saveTimezone("UTC");
+    expect(env.DB_CORE._stmt.run).toHaveBeenCalled();
+  });
+
+  it("rejects a timezone string that fails the IANA format guard", async () => {
+    setupAuthUser();
+    const { saveTimezone } = await import("@/app/(app)/actions");
+    await saveTimezone("'; DROP TABLE profiles; --");
+    expect(env.DB_CORE._stmt.run).not.toHaveBeenCalled();
+  });
+
+  it("rejects an empty string", async () => {
+    setupAuthUser();
+    const { saveTimezone } = await import("@/app/(app)/actions");
+    await saveTimezone("");
+    expect(env.DB_CORE._stmt.run).not.toHaveBeenCalled();
+  });
+
+  it("rejects a plain word without a slash (not valid IANA)", async () => {
+    setupAuthUser();
+    const { saveTimezone } = await import("@/app/(app)/actions");
+    await saveTimezone("Eastern");
+    expect(env.DB_CORE._stmt.run).not.toHaveBeenCalled();
+  });
+
+  it("redirects when not authenticated", async () => {
+    setupNoUser();
+    const { saveTimezone } = await import("@/app/(app)/actions");
+    await expect(saveTimezone("America/Chicago")).rejects.toThrow("redirect");
+  });
+});
+
 // ── upsertBudgets ────────────────────────────────────────────────────────────
 
 describe("upsertBudgets", () => {

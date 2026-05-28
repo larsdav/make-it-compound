@@ -18,6 +18,7 @@ import { FindACoachNudge } from "@/components/app/FindACoachNudge";
 import RealtimeMount from "@/components/portal/RealtimeMount";
 import { fmtDelta, fmtPct } from "@/lib/format";
 import { computeWeeklyRoundup } from "@/lib/roundup";
+import { getMonthBoundaries } from "@/lib/month-boundaries";
 import RoundupCard from "@/components/app/RoundupCard";
 import CoachActionItemsCard from "@/components/app/CoachActionItemsCard";
 import CoachGoalProposalCard from "@/components/app/CoachGoalProposalCard";
@@ -44,10 +45,34 @@ function fmtDate(iso: string) {
 export default async function AppDashboard() {
   const user = await getRequestUser();
   const userId = user?.id ?? "";
+
+  if (!userId) {
+    return null;
+  }
+
   const now = new Date();
-  const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
-  const monthEnd   = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split("T")[0]!;
-  const monthLabel = now.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const env = await getEnvAsync();
+
+  // Coach action items + goal proposals — kicked off in parallel with the
+  // big Promise.all below. Both resolve to empty arrays when the client
+  // has no active coach connection (and the cards auto-hide), so the
+  // null-coach path costs two bounded D1 queries (each covered by
+  // client_status_idx + client_status_idx, respectively).
+  const coachActionItemsPromise   = listClientActionItems(userId).catch(() => []);
+  const coachGoalProposalsPromise = listClientGoalProposals(userId).catch(() => []);
+
+  // Household read scope + timezone — fetched in parallel so no extra latency.
+  const [scope, transferIds, tzRow] = await Promise.all([
+    getHouseholdReadScope(userId, env),
+    getTransferCategoryIds(userId, env),
+    env.DB_CORE
+      .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
+      .bind(userId)
+      .first<{ preferred_timezone: string | null }>(),
+  ]);
+  const timezone = tzRow?.preferred_timezone ?? null;
+
+  const { monthStart, monthEnd, monthLabel } = getMonthBoundaries(timezone);
 
   // Last 6 months for cash flow
   const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1).toISOString().split("T")[0]!;
@@ -59,29 +84,6 @@ export default async function AppDashboard() {
   // the D1 + KV read entirely so the dashboard stays cheap.
   const isWinDay = now.getUTCDay() === 5 || now.getUTCDay() === 6;
   const winWeekStart = isWinDay ? mondayOfThisWeek(now) : null;
-
-  if (!userId) {
-    return null;
-  }
-  const env = await getEnvAsync();
-
-  // Coach action items + goal proposals — kicked off in parallel with the
-  // big Promise.all below. Both resolve to empty arrays when the client
-  // has no active coach connection (and the cards auto-hide), so the
-  // null-coach path costs two bounded D1 queries (each covered by
-  // client_status_idx + client_status_idx, respectively).
-  const coachActionItemsPromise   = listClientActionItems(userId).catch(() => []);
-  const coachGoalProposalsPromise = listClientGoalProposals(userId).catch(() => []);
-
-  // Household read scope — see lib/household.getHouseholdReadScope.
-  // The dashboard combines every household member's accounts,
-  // transactions, budgets, goals, snapshots, recurring detections, and
-  // anomaly aggregations. Mutations are still scoped to the caller via
-  // server actions, but the dashboard view is fully merged. For a user
-  // with no household, scope.userIds = [userId] — identical to the
-  // pre-household behaviour.
-  const scope    = await getHouseholdReadScope(userId, env);
-  const transferIds = await getTransferCategoryIds(userId, env);
   const xSc      = transferExclusionClause(transferIds);
   const acctSc   = householdScopeSql(scope, "user_id");
   const piSc     = householdScopeSql(scope, "user_id");
@@ -159,7 +161,7 @@ export default async function AppDashboard() {
     getCategoriesForScope(scope.userIds, env),
     // Recurring detection still per-user — it's a behavioural signal
     // about the caller's own spending pattern, not the household's.
-    getRecurringForUser(userId, env),
+    getRecurringForUser(userId, env, timezone),
     env.DB_LEDGER.prepare(
       `SELECT category_id,
               substr(date,1,7) AS month,

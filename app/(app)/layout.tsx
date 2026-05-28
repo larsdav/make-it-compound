@@ -7,6 +7,7 @@ import { ThemeProvider } from "@/components/portal/ThemeProvider";
 import ReauthBanner from "@/components/portal/ReauthBanner";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import IdleWatcher from "@/components/portal/IdleWatcher";
+import TimezoneSync from "@/components/portal/TimezoneSync";
 
 export default async function AppLayout({
   children,
@@ -25,13 +26,13 @@ export default async function AppLayout({
   // "Temporarily unavailable" HTML right after a deploy. Treat any failure
   // here as "no profile data" — the layout still renders, and downstream
   // pages do their own auth/data checks.
-  let profile: { role: string; full_name: string | null; avatar_r2_key: string | null } | null = null;
+  let profile: { role: string; full_name: string | null; avatar_r2_key: string | null; preferred_timezone: string | null } | null = null;
   try {
     const env = await getEnvAsync();
     profile = await env.DB_CORE
-      .prepare("SELECT role, full_name, avatar_r2_key FROM profiles WHERE id = ? LIMIT 1")
+      .prepare("SELECT role, full_name, avatar_r2_key, preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
       .bind(user.id)
-      .first<{ role: string; full_name: string | null; avatar_r2_key: string | null }>();
+      .first<{ role: string; full_name: string | null; avatar_r2_key: string | null; preferred_timezone: string | null }>();
   } catch (err) {
     console.error("[(app)/layout] profile lookup failed:", err instanceof Error ? err.message : err);
   }
@@ -43,6 +44,7 @@ export default async function AppLayout({
   return (
     <ThemeProvider>
       <IdleWatcher />
+      <TimezoneSync storedTimezone={profile?.preferred_timezone ?? null} />
       <div className="min-h-screen flex bg-brand-cream dark:bg-gray-950">
         <PortalSidebar
           isAdmin={profile?.role === "admin"}

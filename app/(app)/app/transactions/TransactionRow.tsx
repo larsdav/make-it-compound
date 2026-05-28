@@ -141,23 +141,38 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
       toast.error("Failed to update category");
       return;
     }
-    // Pass-through merchants (Venmo, Zelle, Cash App, PayPal, Apple Cash,
-    // Amazon, etc) bind the auto-rule to the exact transaction amount —
-    // see server-side logic in updateTransactionCategory + migration 0019.
-    // Surface that in the success toast so the user understands why a
-    // different-amount Venmo charge won't get the same category later.
+    // Single-row by default. Offer to propagate to every matching
+    // transaction (and create a future-sync rule) via a toast action so
+    // the user explicitly opts in. Pass-through merchants (Venmo, Cash App,
+    // Amazon, etc) bind the rule to the exact amount; everyone else
+    // matches on the normalized merchant.
     if (newCatId) {
-      const normalized = normalizeMerchant(t.merchant_name ?? t.name);
-      const pickedCat  = allCategories.find((c) => c.id === newCatId);
-      if (isKnownVariableSpend(normalized) && pickedCat) {
-        const amt = (t.amount_cents / 100).toLocaleString("en-US", {
-          style: "currency", currency: "USD",
+      const pickedCat = allCategories.find((c) => c.id === newCatId);
+      const merchantLabel = t.merchant_name ?? t.name;
+      if (pickedCat) {
+        toast.success(`${pickedCat.name} set for this transaction`, {
+          duration: 8000,
+          action: {
+            label: `Apply to all ${merchantLabel}`,
+            onClick: async () => {
+              const r = await updateTransactionCategory(t.id, newCatId, true);
+              if ((r as { error?: string } | null)?.error) {
+                toast.error("Couldn't apply to all");
+                return;
+              }
+              const normalized = normalizeMerchant(t.merchant_name ?? t.name);
+              if (isKnownVariableSpend(normalized)) {
+                const amt = (t.amount_cents / 100).toLocaleString("en-US", {
+                  style: "currency", currency: "USD",
+                });
+                toast.success(`Applied to other ${amt} ${merchantLabel} charges. Different amounts stay untouched.`);
+              } else {
+                toast.success(`Applied to all ${merchantLabel} transactions`);
+              }
+              router.refresh();
+            },
+          },
         });
-        const merchantLabel = t.merchant_name ?? t.name;
-        toast.success(
-          `${pickedCat.name} set — other ${amt} ${merchantLabel} charges will auto-categorize the same way. Different amounts stay untouched.`,
-          { duration: 6000 },
-        );
       }
     }
     router.refresh();

@@ -68,7 +68,11 @@ export default async function BillsPage() {
   if (!user) redirect("/auth/sign-in");
 
   const env = await getEnvAsync();
-  const allBills = await getRecurringBillsForUser(user.id, env);
+  const tzRow = await env.DB_CORE
+    .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ preferred_timezone: string | null }>();
+  const allBills = await getRecurringBillsForUser(user.id, env, tzRow?.preferred_timezone);
 
   // Calendar surface = active bills only. Stale (likely cancelled) bills
   // would otherwise litter the calendar with charges that never come.

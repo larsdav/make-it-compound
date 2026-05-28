@@ -22,7 +22,14 @@ export default async function ForecastPage() {
   if (!user) redirect("/auth/sign-in");
 
   const env = await getEnvAsync();
-  const scope = await getHouseholdReadScope(user.id, env);
+  const [scope, tzRow] = await Promise.all([
+    getHouseholdReadScope(user.id, env),
+    env.DB_CORE
+      .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
+      .bind(user.id)
+      .first<{ preferred_timezone: string | null }>(),
+  ]);
+  const timezone = tzRow?.preferred_timezone ?? null;
   const acctSc = householdScopeSql(scope, "user_id");
   const piSc   = householdScopeSql(scope, "user_id");
 
@@ -55,7 +62,7 @@ export default async function ForecastPage() {
       )
       .bind(...acctSc.binds, ...piSc.binds)
       .first<{ total: number | null }>(),
-    getRecurringBillsForUser(user.id, env),
+    getRecurringBillsForUser(user.id, env, timezone),
     getRecurringIncomeForUser(user.id, env),
     computeDiscretionary(user.id, env, scope),
     getPlannedEvents(user.id, env, scope, windowEndIso),

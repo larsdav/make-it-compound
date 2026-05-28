@@ -38,12 +38,16 @@ export default async function SubscriptionsPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/auth/sign-in");
   const env = await getEnvAsync();
+  const tzRow = await env.DB_CORE
+    .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
+    .bind(user.id)
+    .first<{ preferred_timezone: string | null }>();
 
   // Source of truth for the recurring list. Same KV-cached lib that
   // backs /app/bills + /app/forecast — guarantees the two views can't
   // drift on grouping, variable-spend filtering, or category-aware
   // threshold rules.
-  const bills = await getRecurringBillsForUser(user.id, env);
+  const bills = await getRecurringBillsForUser(user.id, env, tzRow?.preferred_timezone);
 
   // Map the RecurringBill shape onto the Subscription shape the client
   // component already expects. Adds avgCents (== per-charge typical) and

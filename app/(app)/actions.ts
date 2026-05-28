@@ -30,6 +30,20 @@ async function getDbs() {
 
 // ── Profile ──────────────────────────────────────────────────────────────────
 
+export async function saveTimezone(timezone: string): Promise<void> {
+  // Basic IANA format check — we trust the browser's Intl output, but never
+  // write an arbitrary string from the client into the DB.
+  if (!/^[A-Za-z_]+\/[A-Za-z_\/+\-]+$|^UTC$/.test(timezone)) return;
+  const user = await requireRequestUser();
+  const { core } = await getDbs();
+  await core
+    .prepare(
+      `UPDATE profiles SET preferred_timezone = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`,
+    )
+    .bind(timezone, user.id)
+    .run();
+}
+
 const profileSchema = z.object({
   full_name: z.string().max(100),
   household_size: z.string().regex(/^\d*$/),
@@ -751,7 +765,11 @@ export async function deleteDebt(id: string) {
 
 // ── Transactions ─────────────────────────────────────────────────────────────
 
-export async function updateTransactionCategory(id: string, category_id: string | null) {
+export async function updateTransactionCategory(
+  id: string,
+  category_id: string | null,
+  applyToAll: boolean = false,
+) {
   if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
   if (category_id !== null && !uuidSchema.safeParse(category_id).success) return { error: "Invalid category" };
   const user = await requireRequestUser();
@@ -819,7 +837,7 @@ export async function updateTransactionCategory(id: string, category_id: string 
   const ruleAmount    = isPassThrough && amountCents !== 0 ? amountCents : null;
   const useEntityKey  = entityId != null;
 
-  if (category_id && (useEntityKey || isUsableRuleKey(normalizedKey))) {
+  if (applyToAll && category_id && (useEntityKey || isUsableRuleKey(normalizedKey))) {
     try {
       const { householdId } = await getHouseholdKey(user.id, env);
 
@@ -1723,7 +1741,7 @@ export async function confirmAiCategoryAsRule(id: string): Promise<{ ok: true } 
   if (!txn?.category_id) return { error: "No category to confirm" };
   // Defer to the canonical path — same rule writes, same back-apply,
   // same pass-through amount-bound behavior. Idempotent for the row itself.
-  const result = await updateTransactionCategory(id, txn.category_id);
+  const result = await updateTransactionCategory(id, txn.category_id, true);
   if (result && "error" in result && result.error) return { error: result.error };
   return { ok: true };
 }
