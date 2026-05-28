@@ -19,9 +19,10 @@ import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { validateBody } from "@/lib/validate";
 import { connectCoachInputSchema } from "@/schemas/domain/coach";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimitKv } from "@/lib/rate-limit";
 import { writeAuditLog, auditAction } from "@/lib/audit";
 import { sendCoachConnectedEmail } from "@/lib/email";
+import { apiError, unauthorized, badRequest, notFound, rateLimited, serverError } from "@/lib/api-error";
 
 const HOUR_MS = 60 * 60 * 1000;
 const MAX_FAILED_PER_HOUR = 5;
@@ -36,9 +37,7 @@ function getIp(req: NextRequest): string {
 
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  if (!user) return unauthorized();
 
   const parsed = await validateBody(req, connectCoachInputSchema);
   if (!parsed.ok) return parsed.response;
@@ -59,7 +58,7 @@ export async function POST(req: NextRequest) {
 
   if (!coach) {
     // Rate-limit failed lookups by IP.
-    const limit = rateLimit(`coach-connect-fail:ip:${getIp(req)}`, MAX_FAILED_PER_HOUR, HOUR_MS);
+    const limit = await rateLimitKv(env.KV_CACHE, `coach-connect-fail:ip:${getIp(req)}`, MAX_FAILED_PER_HOUR, HOUR_MS);
     void writeAuditLog(req, {
       userId:       user.id,
       action:       "coach.code_lookup_failed",
@@ -68,16 +67,14 @@ export async function POST(req: NextRequest) {
       metadata:     { code_attempted: code, remaining: limit.remaining },
     });
     if (!limit.allowed) {
-      return NextResponse.json(
-        { error: "Too many invalid code attempts. Please try again later." },
-        { status: 429 },
-      );
+      const retryAfter = Math.max(1, Math.ceil((limit.resetAt - Date.now()) / 1000));
+      return rateLimited(retryAfter, "Too many invalid code attempts. Please try again later.");
     }
-    return NextResponse.json({ error: "That code didn't match a coach. Double-check and try again." }, { status: 404 });
+    return notFound("That code didn't match a coach. Double-check and try again.");
   }
 
   if (coach.id === user.id) {
-    return NextResponse.json({ error: "You can't connect to yourself." }, { status: 400 });
+    return badRequest("You can't connect to yourself.");
   }
 
   // Refuse if there's already an active connection (for this customer).
@@ -88,10 +85,7 @@ export async function POST(req: NextRequest) {
     .bind(user.id)
     .first<{ id: string }>();
   if (existing) {
-    return NextResponse.json(
-      { error: "You already have a coach connected. Disconnect them first." },
-      { status: 409 },
-    );
+    return apiError(409, "You already have a coach connected. Disconnect them first.", { code: "conflict" });
   }
 
   const connectionId = crypto.randomUUID();
@@ -106,7 +100,7 @@ export async function POST(req: NextRequest) {
       .bind(connectionId, user.id, coach.id, now, now)
       .run();
   } catch {
-    return NextResponse.json({ error: "Could not connect. Please try again." }, { status: 500 });
+    return serverError("Could not connect. Please try again.");
   }
   const inserted = { id: connectionId };
 

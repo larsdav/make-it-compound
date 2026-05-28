@@ -96,7 +96,12 @@ export default async function InterestPage() {
   const sc6 = householdScopeSql(scope, "user_id");
   const sc7 = householdScopeSql(scope, "user_id");
 
-  const [ytdRow, lastYearRow, monthlyRes, txnsRes, perAccountRes, lifetimeRow, perKindMonthlyRes] = await Promise.all([
+  // Profile aggregate (household income + earliest join date) and tax inputs
+  // are both independent of the ledger queries — fold into the parallel
+  // block so they don't extend TTFB.
+  const idsPh = scope.userIds.map(() => "?").join(",");
+
+  const [ytdRow, lastYearRow, monthlyRes, txnsRes, perAccountRes, lifetimeRow, perKindMonthlyRes, profileAgg, taxInputs] = await Promise.all([
     env.DB_LEDGER.prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS total
        FROM transactions
@@ -144,6 +149,15 @@ export default async function InterestPage() {
        WHERE ${sc7.whereClause} AND category_id = ? AND date >= ?
        GROUP BY ym, account_id`,
     ).bind(...sc7.binds, interestId, trailingStart).all<{ ym: string; account_id: string | null; total: number }>(),
+    env.DB_CORE
+      .prepare(
+        `SELECT COALESCE(SUM(monthly_income_cents), 0) AS income,
+                MIN(created_at) AS joined
+         FROM profiles WHERE id IN (${idsPh})`,
+      )
+      .bind(...scope.userIds)
+      .first<{ income: number; joined: string | null }>(),
+    getTaxInputs(user.id, thisYear, env),
   ]);
 
   const ytdCents       = ytdRow?.total ?? 0;
@@ -202,21 +216,8 @@ export default async function InterestPage() {
     }
   }
 
-  // Household income (monthly) + earliest profile creation — both come from
-  // profiles. One round trip serves both numbers.
-  const idsPh = scope.userIds.map(() => "?").join(",");
-  const profileAgg = await env.DB_CORE
-    .prepare(
-      `SELECT COALESCE(SUM(monthly_income_cents), 0) AS income,
-              MIN(created_at) AS joined
-       FROM profiles WHERE id IN (${idsPh})`,
-    )
-    .bind(...scope.userIds)
-    .first<{ income: number; joined: string | null }>();
   const householdMonthlyIncomeCents = profileAgg?.income ?? 0;
   const joinedAt = profileAgg?.joined ?? null;
-
-  const taxInputs = await getTaxInputs(user.id, thisYear, env);
 
   const txns = rawTxns.map(t => {
     const meta = t.account_id ? accountMap.get(t.account_id) : undefined;

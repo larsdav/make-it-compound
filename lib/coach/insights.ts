@@ -17,6 +17,15 @@ import { getEnvAsync } from "@/lib/cf-context";
 const CACHE_TTL_SECONDS = 15 * 60;
 const MAX_CLIENT_SAMPLE = 100;
 
+// Single-flight: when the cache misses, the first request takes a 60s lock
+// in KV and computes; concurrent callers spin-wait for up to 5s, then read
+// the now-populated cache. Prevents a cache-stampede on Monday-morning
+// dashboard loads from 100 coaches simultaneously triggering 100 live
+// computes.
+const LOCK_TTL_SECONDS  = 60;
+const LOCK_WAIT_MS      = 5_000;
+const LOCK_POLL_MS      = 250;
+
 export interface CoachInsights {
   generatedAt:           string;
   fromCache:             boolean;
@@ -43,7 +52,8 @@ function cacheKey(coachId: string): string {
 
 export async function getCoachInsights(coachId: string, opts: { refresh?: boolean } = {}): Promise<CoachInsights> {
   const env = await getEnvAsync();
-  const key = cacheKey(coachId);
+  const key     = cacheKey(coachId);
+  const lockKey = `${key}:lock`;
 
   if (!opts.refresh) {
     try {
@@ -57,23 +67,60 @@ export async function getCoachInsights(coachId: string, opts: { refresh?: boolea
     }
   }
 
-  const live = await computeCoachInsights(coachId);
-  try {
-    await env.KV_CACHE.put(key, JSON.stringify(live), { expirationTtl: CACHE_TTL_SECONDS });
-  } catch {
-    // KV write failure — return live data anyway.
+  // Single-flight: try to acquire the compute lock. KV has no native
+  // set-if-not-exists, so we read-then-set with a short TTL. The window
+  // between read and put is small enough that worst-case is two computes
+  // (not 100), and the second one just overwrites identical JSON.
+  if (!opts.refresh) {
+    try {
+      const holder = await env.KV_CACHE.get(lockKey);
+      if (holder) {
+        const deadline = Date.now() + LOCK_WAIT_MS;
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, LOCK_POLL_MS));
+          const cached = await env.KV_CACHE.get(key);
+          if (cached) {
+            const parsed = JSON.parse(cached) as CoachInsights;
+            return { ...parsed, fromCache: true };
+          }
+        }
+        // Lock holder didn't finish in time — fall through and compute
+        // ourselves rather than block the user further.
+      } else {
+        await env.KV_CACHE.put(lockKey, "1", { expirationTtl: LOCK_TTL_SECONDS });
+      }
+    } catch {
+      // KV failure on lock path — degrade to live compute.
+    }
   }
-  return live;
+
+  try {
+    const live = await computeCoachInsights(coachId);
+    try {
+      await env.KV_CACHE.put(key, JSON.stringify(live), { expirationTtl: CACHE_TTL_SECONDS });
+    } catch {
+      // KV write failure — return live data anyway.
+    }
+    return live;
+  } finally {
+    if (!opts.refresh) {
+      await env.KV_CACHE.delete(lockKey).catch(() => undefined);
+    }
+  }
 }
 
 async function computeCoachInsights(coachId: string): Promise<CoachInsights> {
   const env = await getEnvAsync();
 
-  // 1. Get all connected client ids (capped).
+  // 1. Get all connected client ids (capped). Deterministic ORDER BY so
+  //    a Pro coach with > MAX_CLIENT_SAMPLE clients always gets the same
+  //    sample between runs — eliminates jitter in the rollup numbers and
+  //    makes the "showing X of Y" disclosure meaningful.
   const connections = await env.DB_CORE
     .prepare(
       `SELECT customer_id FROM coach_connections
        WHERE coach_id = ? AND status = 'active'
+       ORDER BY COALESCE(accepted_at, created_at) ASC, customer_id ASC
        LIMIT ?`,
     )
     .bind(coachId, MAX_CLIENT_SAMPLE)

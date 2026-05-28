@@ -2,12 +2,31 @@
 
 import { startTransition, useEffect, useOptimistic, useState } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { createAccount, updateAccount, deleteAccount, renameAccount, type AccountInput } from "@/app/(app)/actions";
 import { validateRequired, validateAmount, validateMask, hasErrors } from "@/lib/form-validation";
-import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 import { Sparkline } from "@/components/app/Sparkline";
 import { fmtRelativeTime } from "@/lib/format";
+
+// react-plaid-link is ~490 KB minified. Keep it out of the /app/accounts
+// initial bundle so LCP isn't paying for a chunk that only fires when the
+// user clicks "Connect a bank".
+const PlaidLinkButton = dynamic(
+  () => import("@/components/plaid/PlaidLinkButton").then(m => m.PlaidLinkButton),
+  {
+    ssr: false,
+    loading: () => (
+      <button
+        type="button"
+        disabled
+        className="px-4 py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold opacity-50"
+      >
+        Connect a bank
+      </button>
+    ),
+  },
+);
 // import Link from "next/link"; // only used by paused holdings/projection link
 
 type Account = {

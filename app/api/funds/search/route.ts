@@ -20,6 +20,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { searchCachedSymbols, type FundMetricsRow } from "@/lib/funds/intelligence";
 import { searchSymbols } from "@/lib/funds/fmp";
 import { rateLimit } from "@/lib/rate-limit";
+import { unauthorized, badRequest, rateLimited } from "@/lib/api-error";
 
 const QuerySchema = z.object({
   q: z.string().min(1).max(50),
@@ -27,19 +28,17 @@ const QuerySchema = z.object({
 
 export async function GET(req: NextRequest) {
   const user = await getApiUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return unauthorized();
 
   const rl = rateLimit(`funds-search:${user.id}`, 30, 60_000);
   if (!rl.allowed) {
-    return NextResponse.json({ error: "Too many requests" }, {
-      status: 429,
-      headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) },
-    });
+    const retryAfter = Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000));
+    return rateLimited(retryAfter);
   }
 
   const parsed = QuerySchema.safeParse({ q: req.nextUrl.searchParams.get("q") ?? "" });
   if (!parsed.success) {
-    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    return badRequest("invalid_request", parsed.error.issues);
   }
 
   const env = await getEnvAsync();

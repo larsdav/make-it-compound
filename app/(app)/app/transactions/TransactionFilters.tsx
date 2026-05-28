@@ -2,6 +2,7 @@
 
 import { useState, useTransition, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import CategoryOptions from "@/components/app/CategoryOptions";
 
 interface Account {
   id: string;
@@ -242,9 +243,7 @@ export default function TransactionFilters({
           >
             <option value="">All categories</option>
             <option value="uncategorized">Uncategorized</option>
-            {categories.map(c => (
-              <option key={c.id} value={c.id}>{c.icon ? `${c.icon} ` : ""}{c.name}</option>
-            ))}
+            <CategoryOptions categories={categories} />
           </select>
         )}
 

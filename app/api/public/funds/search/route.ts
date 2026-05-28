@@ -17,6 +17,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { searchCachedSymbols } from "@/lib/funds/intelligence";
 import { rateLimit } from "@/lib/rate-limit";
 import { getClientIp } from "@/lib/request";
+import { forbidden, badRequest, rateLimited } from "@/lib/api-error";
 
 const QuerySchema = z.object({
   q: z.string().min(1).max(50),
@@ -33,30 +34,22 @@ const BOT_UA = /\b(curl|wget|python-requests|httpx|scrapy)\b|bot|spider|crawler/
 
 export async function GET(req: NextRequest) {
   const ua = req.headers.get("user-agent") ?? "";
-  if (!ua || BOT_UA.test(ua)) {
-    return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  }
+  if (!ua || BOT_UA.test(ua)) return forbidden();
 
   const ip = getClientIp(req.headers);
   // Two layers: short-window burst protection + daily budget.
   const burst = rateLimit(`pub-funds-search:burst:${ip}`, 10, 60_000);
   if (!burst.allowed) {
-    return NextResponse.json({ error: "rate_limited" }, {
-      status: 429,
-      headers: { "Retry-After": String(Math.ceil((burst.resetAt - Date.now()) / 1000)) },
-    });
+    return rateLimited(Math.max(1, Math.ceil((burst.resetAt - Date.now()) / 1000)));
   }
   const daily = rateLimit(`pub-funds-search:daily:${ip}`, 100, 24 * 60 * 60 * 1000);
   if (!daily.allowed) {
-    return NextResponse.json({ error: "rate_limited" }, {
-      status: 429,
-      headers: { "Retry-After": String(Math.ceil((daily.resetAt - Date.now()) / 1000)) },
-    });
+    return rateLimited(Math.max(1, Math.ceil((daily.resetAt - Date.now()) / 1000)));
   }
 
   const parsed = QuerySchema.safeParse({ q: req.nextUrl.searchParams.get("q") ?? "" });
   if (!parsed.success) {
-    return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    return badRequest("invalid_request", parsed.error.issues);
   }
 
   const env = await getEnvAsync();

@@ -11,6 +11,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { aiRunGatewayOpts } from "./gateway";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -33,7 +34,7 @@ Summary:`;
     const out = (await env.AI.run(MODEL, {
       messages: [{ role: "user", content: prompt }],
       max_tokens: 200,
-    })) as { response?: string };
+    }, aiRunGatewayOpts("session_summary", 0))) as { response?: string };
     const summary = (out.response ?? "").trim();
     return summary || null;
   } catch (err) {

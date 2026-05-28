@@ -107,10 +107,10 @@ export async function submitCoachApplication(
   try {
     await env.DB_CORE
       .prepare(
-        `INSERT INTO coach_profiles (id, display_name, application_status)
-         VALUES (?, ?, 'approved')`,
+        `INSERT INTO coach_profiles (id, display_name, application_status, email)
+         VALUES (?, ?, 'approved', ?)`,
       )
-      .bind(userId, input.fullName)
+      .bind(userId, input.fullName, input.email.toLowerCase())
       .run();
   } catch (err) {
     return { ok: false, error: `Account insert failed: ${err instanceof Error ? err.message : String(err)}` };

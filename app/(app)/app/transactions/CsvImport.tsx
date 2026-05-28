@@ -4,6 +4,8 @@ import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { importTransactions, type CsvRow } from "@/app/(app)/actions";
+import CategoryOptions from "@/components/app/CategoryOptions";
+import { recordRecentCategory } from "@/lib/ui/category-sort";
 
 type Category = { id: string; name: string; icon: string | null };
 type AccountOption = { id: string; name: string; mask?: string | null };
@@ -233,11 +235,11 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
                     </p>
                     <select
                       value={row.category_id}
-                      onChange={e => setRows(prev => prev.map((r, j) => j === i ? { ...r, category_id: e.target.value } : r))}
+                      onChange={e => { const v = e.target.value; setRows(prev => prev.map((r, j) => j === i ? { ...r, category_id: v } : r)); if (v) recordRecentCategory(v); }}
                       className="text-xs px-2 py-1 border border-stone-200 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-1 focus:ring-brand-green"
                     >
                       <option value="">Auto</option>
-                      {categories.filter(c => !row.is_income).map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
+                      <CategoryOptions categories={categories.filter(c => !row.is_income)} />
                     </select>
                   </div>
                 ))}

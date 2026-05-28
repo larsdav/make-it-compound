@@ -8,6 +8,7 @@ import { validateBody } from "@/lib/validate";
 import { adminInviteRequestSchema } from "@/schemas/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { sha256Hex } from "@/lib/crypto";
+import { unauthorized, forbidden, rateLimited, serverError } from "@/lib/api-error";
 
 /**
  * POST /api/admin/invite
@@ -20,9 +21,7 @@ import { sha256Hex } from "@/lib/crypto";
 export async function POST(request: NextRequest) {
   // 1. Verify caller is an admin via their authenticated session
   const user = await getApiUser();
-  if (!user) {
-    return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
-  }
+  if (!user) return unauthorized("Not authenticated");
 
   const env = await getEnvAsync();
   const profile = await env.DB_CORE
@@ -35,17 +34,15 @@ export async function POST(request: NextRequest) {
   const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
   const userEmail  = user.email?.toLowerCase();
   if (profile?.role !== "admin" || !adminEmail || userEmail !== adminEmail) {
-    return NextResponse.json({ error: "Not authorized" }, { status: 403 });
+    return forbidden("Not authorized");
   }
 
   // Cap invite throughput. Combined with the email-binding check above,
   // this caps the blast radius even if the admin's session is hijacked.
   const rl = rateLimit(`admin-invite:${user.id}`, 20, 60 * 60 * 1000);
   if (!rl.allowed) {
-    return NextResponse.json(
-      { error: "Too many invitations. Try again later." },
-      { status: 429, headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) } },
-    );
+    const retryAfter = Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000));
+    return rateLimited(retryAfter, "Too many invitations. Try again later.");
   }
 
   // 2. Validate body via shared schema
@@ -85,10 +82,8 @@ export async function POST(request: NextRequest) {
       )
       .run();
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "insert failed" },
-      { status: 500 },
-    );
+    console.error("[admin/invite] insert failed:", err instanceof Error ? err.message : err);
+    return serverError("Could not create invite.");
   }
 
   await env.DB_AUDIT

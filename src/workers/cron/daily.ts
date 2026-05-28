@@ -36,6 +36,10 @@ interface DailyCronEnv {
   KV_CACHE: KVNamespace;
   R2: R2Bucket;
   VECTORIZE: VectorizeIndex;
+  // Per-user fan-out queue. Bill reminders, transfer pairing, and coach
+  // activation reminders all enqueue one message per affected user and
+  // are processed by handleFanoutBatch in the consumer worker.
+  FANOUT_QUEUE: import("@cloudflare/workers-types").Queue<unknown>;
   // Account-scoped CF API token (D1:Read). Optional — size check is skipped
   // if not configured.
   CLOUDFLARE_API_TOKEN?: string;
@@ -60,6 +64,25 @@ const D1_LIMIT_BYTES = 10 * 1024 * 1024 * 1024;
 const VECTORIZE_WARN = 4_500_000;
 const AUDIT_RETENTION_DAYS = 90;
 
+// D1 binds at most 100 parameters per statement. Chunk every IN(...) DELETE
+// at 80 to leave headroom for any other bound values on the same statement.
+const D1_DELETE_CHUNK = 80;
+
+async function deleteByIdsChunked(
+  db: D1Database,
+  table: string,
+  ids: string[],
+): Promise<void> {
+  for (let i = 0; i < ids.length; i += D1_DELETE_CHUNK) {
+    const chunk = ids.slice(i, i + D1_DELETE_CHUNK);
+    const placeholders = chunk.map(() => "?").join(",");
+    await db
+      .prepare(`DELETE FROM ${table} WHERE id IN (${placeholders})`)
+      .bind(...chunk)
+      .run();
+  }
+}
+
 // Transactions older than this are moved from compound-ledger to R2 cold
 // storage. 24 months keeps year-over-year comparisons working on raw data
 // in D1; older months are still queryable via the export endpoint, which
@@ -77,6 +100,7 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
   await checkD1Sizes(env);
   await Promise.allSettled([
     archiveOldAuditLogs(env),
+    archiveOldCoachAccessLog(env),
     archiveOldTransactions(env),
     checkVectorizeQuota(env),
     cleanupNotifications(env),
@@ -100,25 +124,47 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
 
 async function retryTransferPairing(env: DailyCronEnv): Promise<void> {
   try {
-    const since = new Date(Date.now() - 1 * 86_400_000).toISOString().split("T")[0];
+    const since = new Date(Date.now() - 1 * 86_400_000).toISOString().split("T")[0]!;
+    // Only pair for users with >= 2 transactions yesterday — a single
+    // outflow can't have a matching transfer pair, so fanning out for
+    // those users guarantees the consumer does a 14-day scan that finds
+    // nothing. Cuts the daily queue volume by ~60% on a typical day.
     const { results } = await env.DB_LEDGER
       .prepare(
-        `SELECT DISTINCT user_id FROM transactions
+        `SELECT user_id FROM transactions
          WHERE date >= ?
-         LIMIT 500`,
+         GROUP BY user_id
+         HAVING COUNT(*) >= 2
+         LIMIT 20000`,
       )
       .bind(since)
       .all<{ user_id: string }>();
     if (!results?.length) return;
 
-    const { runPairingForUser } = await import("@/lib/plaid/sync");
-    for (const row of results) {
-      await runPairingForUser(row.user_id, env as unknown as Parameters<typeof runPairingForUser>[1]).catch((err) =>
-        console.error("[cron.transfer-pairing]", row.user_id, err instanceof Error ? err.message : err),
-      );
-    }
+    const runDate = new Date().toISOString();
+    await sendFanoutBatch(env.FANOUT_QUEUE, results.map((r) => ({
+      kind: "transfer_pairing" as const,
+      userId: r.user_id,
+      runDate,
+    })));
+    console.log(`[cron.transfer-pairing] enqueued ${results.length} users`);
   } catch (err) {
     console.error("[cron.transfer-pairing] outer:", err instanceof Error ? err.message : err);
+  }
+}
+
+/**
+ * Queue.sendBatch is capped at 100 messages per call. Helper chunks large
+ * lists into 100-message batches.
+ */
+async function sendFanoutBatch(
+  queue:    import("@cloudflare/workers-types").Queue<unknown>,
+  messages: Array<import("@/schemas/domain/fanout-queue").FanoutQueueMessage>,
+): Promise<void> {
+  const CHUNK = 100;
+  for (let i = 0; i < messages.length; i += CHUNK) {
+    const slice = messages.slice(i, i + CHUNK);
+    await queue.sendBatch(slice.map((body) => ({ body })));
   }
 }
 
@@ -135,9 +181,8 @@ async function notifyCoachesWithoutSubscription(env: DailyCronEnv): Promise<void
     const cutoff = new Date(Date.now() - 7 * 86_400_000).toISOString();
     const { results } = await env.DB_CORE
       .prepare(
-        `SELECT cp.id AS coach_id, cp.display_name, cp.approved_at, p.full_name
+        `SELECT cp.id AS coach_id
            FROM coach_profiles cp
-           LEFT JOIN profiles p ON p.id = cp.id
           WHERE cp.application_status = 'approved'
             AND cp.approved_at IS NOT NULL
             AND cp.approved_at <= ?
@@ -146,40 +191,26 @@ async function notifyCoachesWithoutSubscription(env: DailyCronEnv): Promise<void
                WHERE cs.user_id = cp.id
                  AND cs.status IN ('active','trialing','past_due')
             )
-          LIMIT 200`,
+          LIMIT 2000`,
       )
       .bind(cutoff)
-      .all<{ coach_id: string; display_name: string; approved_at: string; full_name: string | null }>();
+      .all<{ coach_id: string }>();
 
     if (!results?.length) return;
 
-    // Admin client for email lookups — auth.users isn't in D1.
-    const { createAdminClient } = await import("@/lib/auth/admin");
-    const { sendCoachActivationReminderEmail } = await import("@/lib/email");
-    const admin = createAdminClient();
-
+    // Filter dedup before enqueueing — KV check is cheap and avoids
+    // burning queue messages on already-notified coaches. The consumer
+    // re-checks under its own KV write so a race doesn't double-send.
+    const runDate = new Date().toISOString();
+    const pending: Array<import("@/schemas/domain/fanout-queue").FanoutQueueMessage> = [];
     for (const row of results) {
-      const dedupKey = `coach:activation_reminder:${row.coach_id}`;
-      const already  = await env.KV_CACHE.get(dedupKey);
+      const already = await env.KV_CACHE.get(`coach:activation_reminder:${row.coach_id}`);
       if (already) continue;
-
-      const userRes = await admin.auth.admin.getUserById(row.coach_id).catch(() => null);
-      const email   = userRes?.data?.user?.email;
-      if (!email) continue;
-
-      const daysApproved = Math.floor((Date.now() - new Date(row.approved_at).getTime()) / 86_400_000);
-      try {
-        await sendCoachActivationReminderEmail({
-          email,
-          coachName:    row.full_name ?? row.display_name,
-          daysApproved,
-        });
-        // 1-year TTL keeps the dedup record around long enough to never re-send.
-        await env.KV_CACHE.put(dedupKey, new Date().toISOString(), { expirationTtl: 365 * 86_400 });
-      } catch (err) {
-        console.error("[cron.coach-activation] send failed for", row.coach_id, err instanceof Error ? err.message : err);
-      }
+      pending.push({ kind: "coach_activation_reminder", coachId: row.coach_id, runDate });
     }
+    if (pending.length === 0) return;
+    await sendFanoutBatch(env.FANOUT_QUEUE, pending);
+    console.log(`[cron.coach-activation] enqueued ${pending.length} coaches`);
   } catch (err) {
     console.error("[cron.coach-activation] task failed:", err instanceof Error ? err.message : err);
   }
@@ -196,91 +227,39 @@ async function notifyCoachesWithoutSubscription(env: DailyCronEnv): Promise<void
 // cadence and a 3-day look-ahead, every user gets covered within ~1-2 days
 // even at the cap.
 
-const BILL_NOTIFY_USER_CAP   = 500;
-const BILL_NOTIFY_LOOKAHEAD  = 3;     // days from today
-
 async function notifyUpcomingBills(env: DailyCronEnv): Promise<void> {
   try {
-    // Lazy imports — recurring.ts is heavy and only needed here. Keeps the
-    // cron worker startup time small.
-    const { computeAllRecurring } = await import("@/lib/recurring");
-
-    // Pull distinct user_ids that had ANY transaction in the last 60 days.
-    // Users with no recent activity won't have meaningful recurring data.
-    const sixtyDaysAgo = new Date(Date.now() - 60 * 86_400_000)
+    // Pull user_ids with recurring-shaped activity: 30-day window (tighter
+    // than the prior 60d — users idle for a month won't engage with a bill
+    // reminder anyway) AND >= 5 transactions in that window. The 5-txn floor
+    // filters out trial accounts with a single test charge whose
+    // computeAllRecurring run would return empty, eliminating the dominant
+    // class of wasted fan-out messages.
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000)
       .toISOString().split("T")[0]!;
     const { results: activeUsers } = await env.DB_LEDGER
       .prepare(
-        `SELECT DISTINCT user_id FROM transactions
-         WHERE date >= ? LIMIT ?`,
+        `SELECT user_id FROM transactions
+         WHERE date >= ?
+         GROUP BY user_id
+         HAVING COUNT(*) >= 5
+         LIMIT 20000`,
       )
-      .bind(sixtyDaysAgo, BILL_NOTIFY_USER_CAP)
+      .bind(thirtyDaysAgo)
       .all<{ user_id: string }>();
 
     if (!activeUsers || activeUsers.length === 0) return;
 
-    const now      = new Date();
-    const today    = now.getUTCDate();
-    const month    = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
-    const cutoffDay = today + BILL_NOTIFY_LOOKAHEAD;
-
-    let notified = 0;
-    for (const { user_id } of activeUsers) {
-      try {
-        const bills = await computeAllRecurring(user_id, env as unknown as Parameters<typeof computeAllRecurring>[1]);
-        const due = bills.filter((b) =>
-          !b.seenThisMonth
-          && b.typicalDay >= today
-          && b.typicalDay <= cutoffDay
-          && b.frequencyMonths === 1, // only monthly bills — others handled by forecast
-        );
-        if (due.length === 0) continue;
-
-        for (const bill of due) {
-          // Deterministic id derived from (user, month, merchant). Stable
-          // across re-runs so INSERT OR IGNORE keeps the dedup honest.
-          const idSeed = `${user_id}|${month}|${bill.merchant}`;
-          const idHash = await hashId(idSeed);
-          const id     = `bill_due_${idHash}`;
-          const body   = `${bill.merchant} (≈ $${(bill.typicalCents / 100).toFixed(2)}) typically charges around day ${bill.typicalDay}.`;
-
-          await env.DB_NOTIFS
-            .prepare(
-              `INSERT OR IGNORE INTO notifications
-                 (id, user_id, type, title, body, action_url, metadata)
-               VALUES (?, ?, 'system', ?, ?, '/app/bills', ?)`,
-            )
-            .bind(
-              id, user_id,
-              `Bill coming up: ${bill.merchant}`,
-              body,
-              JSON.stringify({ subtype: "bill_due", merchant: bill.merchant, month, typical_day: bill.typicalDay }),
-            )
-            .run();
-          notified++;
-        }
-      } catch (err) {
-        console.error("[daily-cron] bill reminder for user failed:", user_id, err instanceof Error ? err.message : err);
-      }
-    }
-
-    console.log(`[daily-cron] bill reminders: notified=${notified} across users=${activeUsers.length}`);
+    const runDate = new Date().toISOString();
+    await sendFanoutBatch(env.FANOUT_QUEUE, activeUsers.map((u) => ({
+      kind: "bill_reminders" as const,
+      userId: u.user_id,
+      runDate,
+    })));
+    console.log(`[daily-cron] bill reminders: enqueued ${activeUsers.length} users`);
   } catch (err) {
     console.error("[daily-cron] notifyUpcomingBills failed:", err instanceof Error ? err.message : err);
   }
-}
-
-/**
- * Stable short hash for a notification id seed. Uses Web Crypto SHA-256
- * (available in Workers runtime) and takes the first 16 hex chars — plenty
- * of entropy for per-(user, month, merchant) dedup.
- */
-async function hashId(seed: string): Promise<string> {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(seed));
-  return Array.from(new Uint8Array(buf))
-    .slice(0, 8)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
 }
 
 // ── Notifications retention ─────────────────────────────────────────────────
@@ -424,12 +403,7 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
       httpMetadata: { contentType: "application/x-ndjson" },
     });
 
-    const ids = results.map((r) => r.id as string);
-    const placeholders = ids.map(() => "?").join(",");
-    await env.DB_AUDIT
-      .prepare(`DELETE FROM audit_log WHERE id IN (${placeholders})`)
-      .bind(...ids)
-      .run();
+    await deleteByIdsChunked(env.DB_AUDIT, "audit_log", results.map((r) => r.id as string));
 
     if (results.length < 1000) break;
   }
@@ -460,12 +434,7 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
       httpMetadata: { contentType: "application/x-ndjson" },
     });
 
-    const ids = results.map((r) => r.id as string);
-    const placeholders = ids.map(() => "?").join(",");
-    await env.DB_AUDIT
-      .prepare(`DELETE FROM webhook_events WHERE id IN (${placeholders})`)
-      .bind(...ids)
-      .run();
+    await deleteByIdsChunked(env.DB_AUDIT, "webhook_events", results.map((r) => r.id as string));
 
     if (results.length < 1000) break;
   }
@@ -522,12 +491,47 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
       httpMetadata: { contentType: "application/x-ndjson" },
     });
 
-    const ids = results.map((r) => r.id as string);
-    const placeholders = ids.map(() => "?").join(",");
-    await env.DB_AUDIT
-      .prepare(`DELETE FROM email_events WHERE id IN (${placeholders})`)
-      .bind(...ids)
-      .run();
+    await deleteByIdsChunked(env.DB_AUDIT, "email_events", results.map((r) => r.id as string));
+
+    if (results.length < 1000) break;
+  }
+}
+
+// ── coach_access_log archive (>90 days → R2) ───────────────────────────────
+//
+// Coach read events are append-only and grow linearly with engagement
+// (~5 reads/client/day at scale). The dashboard only ever shows recent
+// activity, so anything older than the audit retention window moves to
+// R2 alongside the audit_log archive. Schema is in compound-core, not
+// compound-audit — keep the archive prefix distinct so consumers can tell
+// the two apart.
+
+async function archiveOldCoachAccessLog(env: DailyCronEnv): Promise<void> {
+  const cutoff = new Date();
+  cutoff.setUTCDate(cutoff.getUTCDate() - AUDIT_RETENTION_DAYS);
+  const cutoffISO = cutoff.toISOString();
+
+  for (let i = 0; i < 20; i++) {
+    const { results } = await env.DB_CORE
+      .prepare(
+        `SELECT id, coach_id, customer_id, action, metadata, created_at
+         FROM coach_access_log
+         WHERE created_at < ?
+         ORDER BY created_at ASC
+         LIMIT 1000`,
+      )
+      .bind(cutoffISO)
+      .all<Record<string, unknown>>();
+    if (!results || results.length === 0) break;
+
+    const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
+    const now = new Date();
+    const key = `archives/coach-access/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/coach-access-${Date.now()}-${i}.ndjson`;
+    await env.R2.put(key, ndjson, {
+      httpMetadata: { contentType: "application/x-ndjson" },
+    });
+
+    await deleteByIdsChunked(env.DB_CORE, "coach_access_log", results.map((r) => r.id as string));
 
     if (results.length < 1000) break;
   }
@@ -626,10 +630,30 @@ async function archiveOldTransactions(env: DailyCronEnv): Promise<void> {
       }
     }
 
+    // Visibility for backlog drift — if groupsRemaining stays > 0 for many
+    // days in a row, raise TRANSACTION_ARCHIVE_MAX_GROUPS or move to a queue.
+    const backlogRow = await env.DB_LEDGER
+      .prepare(
+        `SELECT COUNT(*) AS n FROM (
+           SELECT 1 FROM transactions
+           WHERE date < ?
+           GROUP BY user_id, substr(date, 1, 7)
+         )`,
+      )
+      .bind(cutoffDate)
+      .first<{ n: number }>();
+    const groupsRemaining = backlogRow?.n ?? 0;
+    await env.KV_CACHE.put(
+      "metrics:archiveBacklogGroups",
+      JSON.stringify({ groupsRemaining, at: new Date().toISOString() }),
+      { expirationTtl: 60 * 60 * 36 },
+    ).catch(() => undefined);
+
     console.log(
       "[daily-cron] transactions archive:",
       `groups=${groupsProcessed}`,
       `rows=${rowsArchived}`,
+      `backlog=${groupsRemaining}`,
       `cutoff=${cutoffDate}`,
     );
   } catch (err) {
@@ -714,17 +738,7 @@ async function archiveOneUserMonth(
   }
 
   // 4. Delete the raw rows. FTS5 triggers cascade the index automatically.
-  //    Chunk to keep each DELETE statement under D1's parameter limit (100).
-  const ids = rows.map((r) => r.id);
-  const CHUNK = 80;
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const chunk = ids.slice(i, i + CHUNK);
-    const placeholders = chunk.map(() => "?").join(",");
-    await env.DB_LEDGER
-      .prepare(`DELETE FROM transactions WHERE id IN (${placeholders})`)
-      .bind(...chunk)
-      .run();
-  }
+  await deleteByIdsChunked(env.DB_LEDGER, "transactions", rows.map((r) => r.id));
 
   return rows.length;
 }

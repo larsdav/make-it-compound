@@ -64,6 +64,14 @@ export async function middleware(request: NextRequest) {
   // that need to whitelist specific paths (e.g. app/(coach)/layout.tsx)
   // depend on this being set explicitly.
   request.headers.set("x-pathname", pathname);
+  // Strip any client-supplied x-mic-profile before any branching. This header
+  // is server-stamped further down on authenticated portal requests and read
+  // via getRequestProfile() — which trusts it for role + household_id. A
+  // missed branch (auth user with no profiles row, error path, future code
+  // change) would otherwise let a crafted request impersonate role='admin' or
+  // pivot to another household's id. Deletion here makes the trust boundary
+  // not depend on every branch remembering to overwrite.
+  request.headers.delete("x-mic-profile");
 
   // ── /studio production guard ────────────────────────────────────────────
   // SECURITY: /studio is the embedded Sanity Studio. Dev-only. We return
@@ -136,21 +144,23 @@ export async function middleware(request: NextRequest) {
 
   const isHealthProbe = pathname === "/api/health" || pathname.startsWith("/api/health/");
 
-  if (!isHealthProbe) {
+  // Precise prefix match — `/coach` and `/coach/*`, NOT `/coaches/*`
+  // which is the public marketing surface (/coaches/apply).
+  const isAppOrPortalForMaintenance =
+    pathname.startsWith("/app") ||
+    pathname === "/coach" || pathname.startsWith("/coach/") ||
+    pathname.startsWith("/admin");
+
+  // Skip the KV read entirely for marketing pages — they're never gated by
+  // maintenance mode. Saves ~5-10ms per marketing request.
+  if (!isHealthProbe && isAppOrPortalForMaintenance) {
     try {
       const { getCloudflareContext } = await import("@opennextjs/cloudflare");
       const ctx = await getCloudflareContext({ async: true });
       const kv = (ctx.env as unknown as { KV_CACHE?: { get: (k: string) => Promise<string | null> } }).KV_CACHE;
       const flag = kv ? await kv.get("app:maintenance:active") : null;
 
-      // Precise prefix match — `/coach` and `/coach/*`, NOT `/coaches/*`
-      // which is the public marketing surface (/coaches/apply).
-      const isAppOrPortal =
-        pathname.startsWith("/app") ||
-        pathname === "/coach" || pathname.startsWith("/coach/") ||
-        pathname.startsWith("/admin");
-
-      if (flag && isAppOrPortal) {
+      if (flag) {
         // Bypass via query param — validate against the server-side secret,
         // then set the cookie so subsequent requests pass through silently.
         const expected = process.env.MAINTENANCE_BYPASS_TOKEN;
@@ -416,7 +426,7 @@ export async function middleware(request: NextRequest) {
     // during that window will throw "getCloudflareContext not initialized".
     // We catch it and let the request continue with null profile/sub so
     // route handlers can render — they'll do their own auth/data checks.
-    let profile:      { role: string | null; onboarding_completed_at: string | null; deletion_scheduled_at: string | null } | null = null;
+    let profile:      { role: string | null; onboarding_completed_at: string | null; deletion_scheduled_at: string | null; full_name: string | null; preferred_timezone: string | null; avatar_r2_key: string | null; household_id: string | null } | null = null;
     let subscription: { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null } | null = null;
     // coach_subscriptions row for the same user. Used by gateForApp to
     // grant /app/* access while a coach is paying for the practice
@@ -428,12 +438,24 @@ export async function middleware(request: NextRequest) {
     try {
       const { getCloudflareContext } = await import("@opennextjs/cloudflare");
       const ctx = await getCloudflareContext({ async: true });
-      const env = ctx.env as unknown as { DB_CORE: D1Database };
+      const env = ctx.env as unknown as { DB_CORE: D1Database; KV_CACHE: import("@cloudflare/workers-types").KVNamespace };
+
+      // Try the 60s KV cache for subscription gate rows first. Profile is
+      // never cached — it's used to drive header-stamped state on every
+      // request, and onboarding/deletion bits change synchronously with
+      // user action so cache invalidation is messier than it's worth.
+      const { getCachedGateRows, setCachedGateRows } = await import("@/lib/subscription");
+      const cachedGate = await getCachedGateRows(env.KV_CACHE, user.id);
 
       const reads: Promise<unknown>[] = [
         env.DB_CORE
           .prepare(
-            "SELECT role, onboarding_completed_at, deletion_scheduled_at " +
+            // Stash the full common-read profile shape on a request header
+            // (see x-mic-profile below) so /app/* pages don't re-fetch
+            // these columns. Keep the SELECT tight — anything added here
+            // ships on every authenticated portal request.
+            "SELECT role, onboarding_completed_at, deletion_scheduled_at, " +
+            "       full_name, preferred_timezone, avatar_r2_key, household_id " +
             "FROM profiles WHERE id = ? LIMIT 1",
           )
           .bind(user.id)
@@ -441,34 +463,80 @@ export async function middleware(request: NextRequest) {
             role: string | null;
             onboarding_completed_at: string | null;
             deletion_scheduled_at: string | null;
+            full_name: string | null;
+            preferred_timezone: string | null;
+            avatar_r2_key: string | null;
+            household_id: string | null;
           }>(),
-        env.DB_CORE
-          .prepare("SELECT status, trial_ends_at FROM subscriptions WHERE user_id = ? LIMIT 1")
-          .bind(user.id)
-          .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }>(),
       ];
-      if (isAppRoute) {
+
+      // Only hit D1 for sub/coachSub when the KV cache missed. The fresh
+      // values are written back to KV after the read so the next request
+      // in the 60s window short-circuits the D1 hop entirely.
+      if (!cachedGate) {
         reads.push(
           env.DB_CORE
-            .prepare("SELECT status, trial_ends_at FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
+            .prepare("SELECT status, trial_ends_at FROM subscriptions WHERE user_id = ? LIMIT 1")
             .bind(user.id)
             .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }>(),
         );
+        if (isAppRoute) {
+          reads.push(
+            env.DB_CORE
+              .prepare("SELECT status, trial_ends_at FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
+              .bind(user.id)
+              .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }>(),
+          );
+        }
       }
+
       const results = await Promise.all(reads);
       profile = results[0] as {
         role: string | null;
         onboarding_completed_at: string | null;
         deletion_scheduled_at: string | null;
+        full_name: string | null;
+        preferred_timezone: string | null;
+        avatar_r2_key: string | null;
+        household_id: string | null;
       } | null;
-      subscription = results[1] as {
-        status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
-        trial_ends_at: string | null;
-      } | null;
-      coachSubscription = (results[2] as {
-        status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
-        trial_ends_at: string | null;
-      } | null | undefined) ?? null;
+      // Stamp the profile shape on the request so server components can
+      // pick it up via getRequestProfile() and skip a per-page round-trip.
+      // Keep the payload compact — header size limit is generous but we're
+      // adding to every authenticated portal request.
+      if (profile) {
+        request.headers.set(
+          "x-mic-profile",
+          JSON.stringify({
+            r:  profile.role ?? null,
+            tz: profile.preferred_timezone ?? null,
+            fn: profile.full_name ?? null,
+            av: profile.avatar_r2_key ?? null,
+            hh: profile.household_id ?? null,
+          }),
+        );
+        response = NextResponse.next({ request });
+      }
+      if (cachedGate) {
+        subscription      = cachedGate.sub;
+        coachSubscription = cachedGate.coachSub;
+      } else {
+        subscription = (results[1] as {
+          status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
+          trial_ends_at: string | null;
+        } | null) ?? null;
+        coachSubscription = (results[2] as {
+          status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
+          trial_ends_at: string | null;
+        } | null | undefined) ?? null;
+        // Backfill the cache (fire-and-forget) so the next request hits KV.
+        // Note: when isAppRoute=false we don't read coach_subscriptions, so
+        // we store null for it; an /app/* request shortly after will repopulate.
+        void setCachedGateRows(env.KV_CACHE, user.id, {
+          sub:      subscription,
+          coachSub: isAppRoute ? coachSubscription : null,
+        });
+      }
     } catch (err) {
       // Dev-only race: OpenNext bindings not ready yet. In production this
       // shouldn't happen; if it does we'd rather log and let the page render

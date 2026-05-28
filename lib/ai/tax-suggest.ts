@@ -12,6 +12,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { aiRunGatewayOpts } from "./gateway";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -65,7 +66,7 @@ export async function suggestTaxLines(
     const out = (await env.AI.run(MODEL, {
       messages:   [{ role: "user", content: buildPrompt(categoryNames) }],
       max_tokens: 400,
-    })) as { response?: string };
+    }, aiRunGatewayOpts("tax_suggest", 60 * 60 * 24 * 30))) as { response?: string };
 
     const raw = (out.response ?? "").trim();
     const match = raw.match(/\{[\s\S]*\}/);

@@ -4,6 +4,7 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
+import { apiError, unauthorized, badRequest as apiBadRequest, rateLimited, serverError } from "@/lib/api-error";
 
 /**
  * POST /api/coach/avatar — upload + resize + persist the coach's directory
@@ -22,7 +23,7 @@ const TARGET_SIZE = 256;
 const QUALITY     = 80;
 
 function badRequest(message: string) {
-  return NextResponse.json({ error: message }, { status: 400 });
+  return apiBadRequest(message);
 }
 
 async function assertApprovedCoach(): Promise<string> {
@@ -43,14 +44,15 @@ async function assertApprovedCoach(): Promise<string> {
 export async function POST(request: NextRequest) {
   let coachId: string;
   try { coachId = await assertApprovedCoach(); }
-  catch (r) { return r instanceof Response ? r : NextResponse.json({ error: "unauthorized" }, { status: 401 }); }
+  catch (r) { return r instanceof Response ? r : unauthorized(); }
 
   // 10 uploads per coach per hour — keeps a stuck client (or a coach
   // experimenting) from chewing through IMAGES transform quota or R2
   // PUT cost. Each upload also bumps the bucket so DELETE is unaffected.
   const limit = rateLimit(`coach-avatar:${coachId}`, 10, 60 * 60 * 1000);
   if (!limit.allowed) {
-    return NextResponse.json({ error: "Too many uploads. Try again later." }, { status: 429 });
+    const retryAfter = Math.max(1, Math.ceil((limit.resetAt - Date.now()) / 1000));
+    return rateLimited(retryAfter, "Too many uploads. Try again later.");
   }
 
   const contentType = request.headers.get("content-type") ?? "";
@@ -77,7 +79,7 @@ export async function POST(request: NextRequest) {
     webpBytes = await result.response().arrayBuffer();
   } catch (err) {
     console.error("[coach-avatar] IMAGES transform failed:", err);
-    return NextResponse.json({ error: "Failed to process image" }, { status: 500 });
+    return serverError("Failed to process image");
   }
 
   const ts     = Date.now();
@@ -117,7 +119,7 @@ export async function POST(request: NextRequest) {
 export async function DELETE() {
   let coachId: string;
   try { coachId = await assertApprovedCoach(); }
-  catch (r) { return r instanceof Response ? r : NextResponse.json({ error: "unauthorized" }, { status: 401 }); }
+  catch (r) { return r instanceof Response ? r : unauthorized(); }
 
   const env = await getEnvAsync();
   const row = await env.DB_CORE

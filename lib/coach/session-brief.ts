@@ -10,6 +10,7 @@
 import type { Ai } from "@cloudflare/workers-types";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
+import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -39,7 +40,7 @@ Generate exactly 3 coaching conversation starter questions. Return as a JSON arr
     const out = (await ai.run(MODEL, {
       messages:   [{ role: "user", content: prompt }],
       max_tokens: 220,
-    })) as { response?: string };
+    }, aiRunGatewayOpts("session_brief", 60 * 60 * 4))) as { response?: string };
     const text = (out.response ?? "").trim();
     const match = text.match(/\[[\s\S]*\]/);
     if (!match) return [];

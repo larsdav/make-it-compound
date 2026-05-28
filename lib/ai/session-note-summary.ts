@@ -7,6 +7,7 @@
  */
 
 import type { Ai } from "@cloudflare/workers-types";
+import { aiRunGatewayOpts } from "./gateway";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -26,7 +27,7 @@ ${trimmed.slice(0, 4000)}`;
     const out = (await ai.run(MODEL, {
       messages:   [{ role: "user", content: prompt }],
       max_tokens: 120,
-    })) as { response?: string };
+    }, aiRunGatewayOpts("session_note_summary", 0))) as { response?: string };
     const text = (out.response ?? "").trim().replace(/^["']|["']$/g, "");
     return text || null;
   } catch (err) {

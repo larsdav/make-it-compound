@@ -14,19 +14,18 @@
 import { NextResponse } from "next/server";
 import { SignJWT } from "jose";
 import { getApiUser } from "@/lib/auth/api-user";
+import { apiError, unauthorized } from "@/lib/api-error";
 
 const TOKEN_TTL_SECONDS = 60;
 
 export async function GET() {
   const user = await getApiUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  if (!user) return unauthorized();
 
   const secret = process.env.SUPABASE_JWT_SECRET;
   const consumerUrl = process.env.CONSUMER_WORKER_URL;
   if (!secret || !consumerUrl) {
-    return NextResponse.json({ error: "Notifications not configured" }, { status: 503 });
+    return apiError(503, "Notifications not configured", { code: "unconfigured" });
   }
 
   const token = await new SignJWT({})

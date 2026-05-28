@@ -10,6 +10,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { aiRunGatewayOpts } from "./gateway";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
@@ -53,7 +54,7 @@ export async function narrateForecastWeek(
     const out = (await env.AI.run(MODEL, {
       messages:   [{ role: "user", content: prompt }],
       max_tokens: 80,
-    })) as { response?: string };
+    }, aiRunGatewayOpts("forecast_narrative", 60 * 60 * 24))) as { response?: string };
     const text = (out.response ?? "").trim();
     const result = text || fallback(ctx);
     await env.KV_CACHE.put(cacheKey, result, { expirationTtl: TTL_SECONDS });

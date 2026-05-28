@@ -13,12 +13,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { writeAuditLog } from "@/lib/audit";
 import { cancelDeletion } from "@/lib/lifecycle/deletion";
+import { apiError, unauthorized, serverError } from "@/lib/api-error";
 
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  if (!user) return unauthorized();
 
   try {
     const result = await cancelDeletion(user.id);
@@ -37,7 +36,7 @@ export async function POST(req: NextRequest) {
       const message = result.reason === "grace_period_expired"
         ? "The 7-day grace period has expired. Your account is being deleted."
         : "No deletion is currently scheduled.";
-      return NextResponse.json({ error: message }, { status });
+      return apiError(status, message, { code: result.reason });
     }
 
     return NextResponse.json({ ok: true });
@@ -50,9 +49,6 @@ export async function POST(req: NextRequest) {
       success:      false,
       metadata:     { reason: err instanceof Error ? err.message : "unknown" },
     });
-    return NextResponse.json(
-      { error: "Could not cancel deletion. Please try again or contact support." },
-      { status: 500 },
-    );
+    return serverError("Could not cancel deletion. Please try again or contact support.");
   }
 }

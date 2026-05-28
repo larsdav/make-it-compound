@@ -106,18 +106,32 @@ export async function enqueueSync(input: EnqueueSyncInput): Promise<{
 // â”€â”€ Claim â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /**
- * Atomic claim. Replaces the Postgres `claim_next_sync_job` SECURITY DEFINER
- * with a SELECT-then-conditional-UPDATE. If another worker beats us, recurse.
+ * Atomic claim via SELECT-then-conditional-UPDATE (D1/SQLite has no
+ * SELECT FOR UPDATE SKIP LOCKED). The conditional UPDATE only flips
+ * status when it's still 'pending', so concurrent workers cannot
+ * double-claim — the loser retries with a fresh candidate.
+ *
+ * `depth` bounds the contention retry. Under heavy concurrency many
+ * workers see the same head-of-queue candidate; bounded recursion
+ * prevents a pathological stampede from running up D1 reads. The 30-min
+ * reconciliation cron picks up anything left in `processing` so a
+ * dropped claim is never permanently lost.
  */
-export async function claimNextJob(): Promise<TransactionsSyncJob | null> {
+const CLAIM_MAX_DEPTH = 5;
+
+export async function claimNextJob(depth = 0): Promise<TransactionsSyncJob | null> {
+  if (depth >= CLAIM_MAX_DEPTH) return null;
   const env = await getEnvAsync();
   const now = new Date().toISOString();
 
+  // RANDOM() tiebreaker so concurrent workers don't all race for the exact
+  // same head-of-queue row. Ordering primarily by scheduled_at keeps FIFO
+  // for distinct schedules; only ties get spread.
   const candidate = await env.DB_CORE
     .prepare(
       `SELECT id FROM transactions_sync_queue
        WHERE status = 'pending' AND scheduled_at <= ?
-       ORDER BY scheduled_at ASC LIMIT 1`,
+       ORDER BY scheduled_at ASC, random() LIMIT 1`,
     )
     .bind(now)
     .first<{ id: string }>();
@@ -132,7 +146,7 @@ export async function claimNextJob(): Promise<TransactionsSyncJob | null> {
     .bind(now, candidate.id)
     .run();
   if ((claim.meta?.changes ?? 0) === 0) {
-    return claimNextJob();
+    return claimNextJob(depth + 1);
   }
 
   const row = await env.DB_CORE

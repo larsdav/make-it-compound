@@ -3,7 +3,8 @@
 import { headers } from "next/headers";
 import { z } from "zod";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimitKv } from "@/lib/rate-limit";
+import { getEnvAsync } from "@/lib/cf-context";
 import { submitCoachApplication, approveCoachApplication } from "@/lib/coach/applications";
 import { sendCoachApprovedEmail } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
@@ -38,7 +39,8 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
     headersList.get("x-forwarded-for")?.split(",")[0]?.trim() ??
     "unknown";
 
-  const ipLimit = rateLimit(`coach-apply:ip:${ip}`, 3, 24 * 60 * 60 * 1000);
+  const env = await getEnvAsync();
+  const ipLimit = await rateLimitKv(env.KV_CACHE, `coach-apply:ip:${ip}`, 3, 24 * 60 * 60 * 1000);
   if (!ipLimit.allowed) {
     return { ok: false, error: "Too many signups from this network. Try again tomorrow." };
   }
@@ -58,7 +60,7 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
   // (school, office) where the IP-only limit would lock out unrelated
   // legitimate signups, and slows targeted account-takeover attempts.
   const emailKey = parsed.data.email.toLowerCase();
-  const emailLimit = rateLimit(`coach-apply:email:${emailKey}`, 1, 7 * 24 * 60 * 60 * 1000);
+  const emailLimit = await rateLimitKv(env.KV_CACHE, `coach-apply:email:${emailKey}`, 1, 7 * 24 * 60 * 60 * 1000);
   if (!emailLimit.allowed) {
     return { ok: false, error: "An account for that email was already created. Check your inbox or sign in." };
   }

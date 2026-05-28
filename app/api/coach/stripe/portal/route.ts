@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { createCoachPortalSession } from "@/lib/coach/billing";
 import { SITE_URL } from "@/lib/constants";
+import { apiError, serverError } from "@/lib/api-error";
 
 /**
  * POST /api/coach/stripe/portal
@@ -18,9 +19,9 @@ export async function POST(): Promise<NextResponse> {
       returnUrl: `${SITE_URL}/coach/settings`,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "portal_failed";
-    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+    console.error("[coach/portal] failed:", err instanceof Error ? err.message : err);
+    return serverError("Could not open billing portal.");
   }
-  if (!result.url) return NextResponse.json({ ok: false, error: result.error ?? "portal_failed" }, { status: 500 });
+  if (!result.url) return apiError(500, result.error ?? "portal_failed", { code: "portal_failed" });
   return NextResponse.json({ ok: true, url: result.url });
 }

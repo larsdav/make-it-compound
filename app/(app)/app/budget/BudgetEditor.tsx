@@ -7,6 +7,8 @@ import { upsertBudgets, deleteBudget, copyLastMonthBudget, toggleBudgetRollover,
 import Tooltip, { InfoIcon } from "@/components/portal/Tooltip";
 import { validateAmount } from "@/lib/form-validation";
 import CoverFromCategoryModal from "./CoverFromCategoryModal";
+import CategoryOptions from "@/components/app/CategoryOptions";
+import { recordRecentCategory } from "@/lib/ui/category-sort";
 
 type BudgetRow = {
   id: string;
@@ -323,11 +325,11 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                 <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
                   <div className="flex-1">
                     <label htmlFor="add-income-cat-select" className="sr-only">Income category</label>
-                    <select id="add-income-cat-select" value={addIncomeCatId} onChange={e => { setAddIncomeCatId(e.target.value); setAddIncomeRowError(null); }}
+                    <select id="add-income-cat-select" value={addIncomeCatId} onChange={e => { setAddIncomeCatId(e.target.value); setAddIncomeRowError(null); if (e.target.value) recordRecentCategory(e.target.value); }}
                       aria-describedby={addIncomeRowError ? "add-income-row-err" : undefined}
                       className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green">
                       <option value="">Add income category…</option>
-                      {unbudgetedIncomeCats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
+                      <CategoryOptions categories={unbudgetedIncomeCats} />
                     </select>
                   </div>
                   <div className="flex gap-2">
@@ -381,11 +383,11 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
           <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
             <div className="flex-1">
               <label htmlFor="add-cat-select" className="sr-only">Category</label>
-              <select id="add-cat-select" value={addCatId} onChange={e => { setAddCatId(e.target.value); setAddRowError(null); }}
+              <select id="add-cat-select" value={addCatId} onChange={e => { setAddCatId(e.target.value); setAddRowError(null); if (e.target.value) recordRecentCategory(e.target.value); }}
                 aria-describedby={addRowError ? "add-row-err" : undefined}
                 className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green">
                 <option value="">Select a category…</option>
-                {unbudgetedCats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
+                <CategoryOptions categories={unbudgetedCats} />
               </select>
             </div>
             <div className="flex gap-2">

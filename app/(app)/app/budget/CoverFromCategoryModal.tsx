@@ -44,6 +44,9 @@ export default function CoverFromCategoryModal({
 
   if (!open) return null;
 
+  const sortedCandidates = [...fromCandidates].sort((a, b) =>
+    (a.categories?.name ?? "").localeCompare(b.categories?.name ?? "", undefined, { sensitivity: "base" }),
+  );
   const fromRow = fromCandidates.find((r) => r.category_id === fromId);
   const amountCents = Math.round(parseFloat(amount || "0") * 100);
   const overshoot = fromRow ? amountCents > fromRow.amount_cents : false;
@@ -138,7 +141,7 @@ export default function CoverFromCategoryModal({
                 onChange={(e) => setFromId(e.target.value)}
                 className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
               >
-                {fromCandidates.map((c) => (
+                {sortedCandidates.map((c) => (
                   <option key={c.category_id} value={c.category_id}>
                     {c.categories?.icon} {c.categories?.name} — {fmt(c.amount_cents)} budgeted
                   </option>

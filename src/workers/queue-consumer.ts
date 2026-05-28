@@ -36,6 +36,8 @@ import { runNudgeCron } from "./cron/nudge";
 import { runWinsCron } from "./cron/wins";
 import { runMonthlyReportCron } from "./cron/monthly-report";
 import { runTrialEmailSequence } from "./cron/trial-emails";
+import { handleFanoutBatch } from "./fanout";
+import type { FanoutQueueMessage } from "@/schemas/domain/fanout-queue";
 import { jwtVerify } from "jose";
 
 export { NotificationHub } from "./notification-hub";
@@ -52,6 +54,7 @@ interface ConsumerEnv {
   PLAID_QUEUE: Queue<unknown>;
   STRIPE_QUEUE: Queue<unknown>;
   EMAIL_QUEUE: Queue<unknown>;
+  FANOUT_QUEUE: Queue<unknown>;
   R2: R2Bucket;
   AI: Ai;
   VECTORIZE: VectorizeIndex;
@@ -175,6 +178,10 @@ const consumerWorker = {
         return;
       case "compound-email-queue":
         await handleEmailBatch(batch as MessageBatch<EmailQueueMessage>, env);
+        return;
+      case "compound-fanout-queue":
+      case "compound-fanout-queue-dev":
+        await handleFanoutBatch(batch as MessageBatch<FanoutQueueMessage>, env);
         return;
       default:
         // Unknown queue name — ack everything so we don't dead-letter

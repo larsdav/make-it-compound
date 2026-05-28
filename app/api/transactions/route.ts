@@ -10,7 +10,7 @@
  *   to          YYYY-MM-DD (inclusive)
  *   account_id  UUID — filter to one connected account
  *   category_id UUID — filter to one category (or "uncategorized" for NULL)
- *   q           free-text — matches merchant / name (LIKE prefix)
+ *   q           free-text — matches merchant / name via FTS5 (token prefix)
  *
  * Response:
  *   {
@@ -27,6 +27,25 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
+
+// FTS5 query syntax is sharp — `"`, `*`, `:`, `-`, `(`, `)`, `^` are all
+// operators. User input must be escaped before being passed to MATCH or
+// SQLite returns a syntax error. Strategy: tokenize on whitespace, drop
+// anything non-alphanumeric (preserves Unicode word characters), wrap each
+// token in double quotes (FTS5 phrase syntax), and append `*` to the last
+// token for prefix matching. Empty result → null so the caller can skip
+// the WHERE clause entirely.
+function toFtsPrefixQuery(raw: string): string | null {
+  const tokens = raw
+    .split(/\s+/)
+    .map((t) => t.replace(/[^\p{L}\p{N}]+/gu, ""))
+    .filter((t) => t.length > 0);
+  if (tokens.length === 0) return null;
+  const quoted = tokens.map((t, i) =>
+    i === tokens.length - 1 ? `"${t}"*` : `"${t}"`,
+  );
+  return quoted.join(" ");
+}
 
 const querySchema = z.object({
   limit:       z.coerce.number().int().min(1).max(100).default(50),
@@ -75,10 +94,19 @@ export async function GET(req: NextRequest) {
     wheres.push("category_id = ?"); params.push(category_id);
   }
   if (q) {
-    // Prefix match on merchant + name. FTS5 is the better long-term path
-    // (see app/transactions/search) but this works for the simple case.
-    wheres.push("(merchant_name LIKE ? OR name LIKE ?)");
-    params.push(`${q}%`, `${q}%`);
+    // FTS5 token-prefix match against transactions_fts (populated by triggers
+    // on transactions). Avoids the LIKE scan when q is combined with date /
+    // category filters — SQLite can only use one index per table, so the
+    // composite (user_id, date DESC, id DESC) was previously beating any
+    // hope of LIKE acceleration. Subquery returns the matching ids; the
+    // outer composite index still drives ordering + pagination.
+    const ftsQuery = toFtsPrefixQuery(q);
+    if (ftsQuery) {
+      wheres.push(
+        "id IN (SELECT transaction_id FROM transactions_fts WHERE user_id = ? AND transactions_fts MATCH ?)",
+      );
+      params.push(user.id, ftsQuery);
+    }
   }
 
   // Cursor pagination — keyset on (date desc, id desc). Encodes as

@@ -12,6 +12,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import type { BiggestStress } from "@/schemas/domain/lifecycle";
+import { aiRunGatewayOpts } from "./gateway";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -84,7 +85,7 @@ export async function generateInsight(
     const out = (await env.AI.run(MODEL, {
       messages: [{ role: "user", content: buildPrompt(input) }],
       max_tokens: 160,
-    })) as { response?: string };
+    }, aiRunGatewayOpts("insights", 60 * 60 * 24))) as { response?: string };
 
     const text = (out.response ?? "").trim();
     if (!text) return null;

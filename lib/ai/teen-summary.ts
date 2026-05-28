@@ -12,6 +12,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { aiRunGatewayOpts } from "./gateway";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -55,7 +56,7 @@ export async function generateTeenSummary(
     const out = (await env.AI.run(MODEL, {
       messages:   [{ role: "user", content: prompt }],
       max_tokens: 80,
-    })) as { response?: string };
+    }, aiRunGatewayOpts("teen_summary", 60 * 60 * 24 * 30))) as { response?: string };
     const text = (out.response ?? "").trim();
     const result = text || fallback(ctx);
     await env.KV_CACHE.put(cacheKey, result, { expirationTtl: 31 * 24 * 60 * 60 });

@@ -5,8 +5,11 @@
  *   POST /api/jobs/process  (cron-triggered every N minutes)
  *
  * Each call drains up to MAX_JOBS_PER_RUN items. The worker is stateless;
- * concurrent invocations are safe because claim_next_sync_job() uses
- * SELECT FOR UPDATE SKIP LOCKED.
+ * concurrent invocations are safe because claimNextJob() uses a SELECT
+ * candidate + conditional UPDATE (D1/SQLite has no SELECT FOR UPDATE SKIP
+ * LOCKED). The conditional UPDATE only flips status when it's still
+ * 'pending', so two workers can never claim the same row — the loser
+ * simply tries again on a different candidate.
  *
  * The actual Plaid traffic + DB writes live in lib/plaid/sync.ts. This
  * file just orchestrates: claim → call sync helper → record outcome.

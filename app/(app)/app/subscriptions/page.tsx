@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/auth/server";
+import { getRequestProfile } from "@/lib/auth/request-profile";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getRecurringOverridesForUser } from "@/lib/recurring-overrides";
@@ -38,16 +39,33 @@ export default async function SubscriptionsPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/auth/sign-in");
   const env = await getEnvAsync();
-  const tzRow = await env.DB_CORE
-    .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
-    .bind(user.id)
-    .first<{ preferred_timezone: string | null }>();
 
+  // Pull tz from the middleware-stamped profile header when available so
+  // we can kick off `bills` immediately. Falls back to D1 if the header
+  // isn't there.
+  const cachedProfile = await getRequestProfile();
+  const tzPromise: Promise<string | null> = cachedProfile
+    ? Promise.resolve(cachedProfile.preferredTimezone)
+    : env.DB_CORE
+        .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
+        .bind(user.id)
+        .first<{ preferred_timezone: string | null }>()
+        .then((r) => r?.preferred_timezone ?? null);
+
+  // Kick off every independent fetch up front. `bills` depends on tz, and
+  // the candidates query depends on `scope`; everything else
+  // (overrides, dismissedHints) is independent and can race the chain.
+  const scopePromise         = getHouseholdReadScope(user.id, env);
+  const overridesPromise     = getRecurringOverridesForUser(user.id, env);
+  const dismissedHintsPromise = getDismissedHints(user.id, env);
+
+  const tz = await tzPromise;
   // Source of truth for the recurring list. Same KV-cached lib that
   // backs /app/bills + /app/forecast — guarantees the two views can't
   // drift on grouping, variable-spend filtering, or category-aware
   // threshold rules.
-  const bills = await getRecurringBillsForUser(user.id, env, tzRow?.preferred_timezone);
+  const billsPromise = getRecurringBillsForUser(user.id, env, tz);
+  const bills = await billsPromise;
 
   // Map the RecurringBill shape onto the Subscription shape the client
   // component already expects. Adds avgCents (== per-charge typical) and
@@ -90,7 +108,7 @@ export default async function SubscriptionsPage() {
     return d.toISOString().slice(0, 10);
   })();
 
-  const scope = await getHouseholdReadScope(user.id, env);
+  const scope = await scopePromise;
   const txnSc = householdScopeSql(scope, "user_id");
 
   interface CandTxn { date: string; amount_cents: number; merchant_name: string | null; name: string; category_id: string | null }
@@ -145,13 +163,13 @@ export default async function SubscriptionsPage() {
     .map(({ merchant, icon, color, lastCents }) => ({ merchant, icon, color, lastCents }))
     .sort((a, b) => a.merchant.localeCompare(b.merchant));
 
-  const overrides = await getRecurringOverridesForUser(user.id, env);
+  const overrides = await overridesPromise;
   const excludedMerchants = Array.from(overrides.excludeSet).sort();
 
   // Proactive hint gating — fetch dismissed set + count actionable findings.
   // Stale wins over price-hike when both are present so the user sees the
   // more time-sensitive (= cancel-or-restore) finding first.
-  const dismissedHints = await getDismissedHints(user.id, env);
+  const dismissedHints = await dismissedHintsPromise;
   const priceHikeCount = subscriptions.filter((s) => s.priceChange && !s.stale).length;
   const staleCount     = subscriptions.filter((s) => s.stale).length;
   const showStaleHint    = staleCount > 0 && !dismissedHints.has(HINT_KEYS.staleSubscription);

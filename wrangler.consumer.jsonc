@@ -60,7 +60,12 @@
     "producers": [
       { "binding": "PLAID_QUEUE",  "queue": "compound-plaid-queue" },
       { "binding": "STRIPE_QUEUE", "queue": "compound-stripe-queue" },
-      { "binding": "EMAIL_QUEUE",  "queue": "compound-email-queue" }
+      { "binding": "EMAIL_QUEUE",  "queue": "compound-email-queue" },
+      // Per-user fan-out for daily-cron tasks that used to run as a
+      // sequential 500-user inner loop inside runDailyCron. Producers
+      // are the cron itself (src/workers/cron/daily.ts); consumer is
+      // handleFanoutBatch in queue-consumer.ts.
+      { "binding": "FANOUT_QUEUE", "queue": "compound-fanout-queue" }
     ],
     "consumers": [
       {
@@ -79,6 +84,15 @@
         "queue": "compound-email-queue",
         "max_batch_size": 25,
         "max_batch_timeout": 10,
+        "max_retries": 3
+      },
+      {
+        // Larger batches OK — each fanout message is one user's lookup
+        // + at most a handful of D1 writes. Tight 5s timeout favours
+        // freshness over throughput.
+        "queue": "compound-fanout-queue",
+        "max_batch_size": 25,
+        "max_batch_timeout": 5,
         "max_retries": 3
       }
     ]
@@ -135,8 +149,10 @@
       "*/2 * * * *"        // drain transactions_sync_queue
     ]
   },
-  // Full observability — captures invocation traces + console logs at 100%
-  // sampling. Explicit so dashboard toggles persist across deploys.
+  // Observability — logs stay at 100% (queue consumers + crons benefit from
+  // full tail coverage) but traces drop to 10% sampling and don't persist.
+  // Persisted traces multiply by every queue message + every cron tick, so
+  // they're the dominant observability cost on this worker.
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,
@@ -146,8 +162,8 @@
     },
     "traces": {
       "enabled": true,
-      "persist": true,
-      "head_sampling_rate": 1
+      "persist": false,
+      "head_sampling_rate": 0.1
     }
   },
   "vars": {
@@ -195,12 +211,14 @@
         "producers": [
           { "binding": "PLAID_QUEUE",  "queue": "compound-plaid-queue-dev" },
           { "binding": "STRIPE_QUEUE", "queue": "compound-stripe-queue-dev" },
-          { "binding": "EMAIL_QUEUE",  "queue": "compound-email-queue-dev" }
+          { "binding": "EMAIL_QUEUE",  "queue": "compound-email-queue-dev" },
+          { "binding": "FANOUT_QUEUE", "queue": "compound-fanout-queue-dev" }
         ],
         "consumers": [
           { "queue": "compound-plaid-queue-dev",  "max_batch_size": 10, "max_batch_timeout": 5,  "max_retries": 3 },
           { "queue": "compound-stripe-queue-dev", "max_batch_size": 10, "max_batch_timeout": 5,  "max_retries": 3 },
-          { "queue": "compound-email-queue-dev",  "max_batch_size": 25, "max_batch_timeout": 10, "max_retries": 3 }
+          { "queue": "compound-email-queue-dev",  "max_batch_size": 25, "max_batch_timeout": 10, "max_retries": 3 },
+          { "queue": "compound-fanout-queue-dev", "max_batch_size": 25, "max_batch_timeout": 5,  "max_retries": 3 }
         ]
       },
       "r2_buckets": [
@@ -250,10 +268,11 @@
         ]
       },
       "observability": {
+        // Dev — cheapest tier. Bump when actively debugging.
         "enabled": true,
-        "head_sampling_rate": 1,
+        "head_sampling_rate": 0.1,
         "logs":   { "enabled": true, "invocation_logs": true },
-        "traces": { "enabled": true, "persist": true, "head_sampling_rate": 1 }
+        "traces": { "enabled": true, "persist": false, "head_sampling_rate": 0.01 }
       },
       "vars": {
         "CLOUDFLARE_ACCOUNT_ID": "64aa1ee0afc40580ee580b68139fd0ed",

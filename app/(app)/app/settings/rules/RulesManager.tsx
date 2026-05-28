@@ -4,6 +4,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createCategoryRule, deleteCategoryRule, applyCategorizationRules } from "@/app/(app)/actions";
+import CategoryOptions from "@/components/app/CategoryOptions";
+import { recordRecentCategory } from "@/lib/ui/category-sort";
 
 type Rule = { id: string; pattern: string; match_type: string; category_id: string; categories: { name: string; icon: string | null; color: string } | null };
 type Category = { id: string; name: string; icon: string | null; color: string | null; is_income: boolean };
@@ -85,16 +87,14 @@ export default function RulesManager({ rules, categories }: { rules: Rule[]; cat
             <select
               id="rule-category"
               value={categoryId}
-              onChange={e => { setCategoryId(e.target.value); setAddError(null); }}
+              onChange={e => { setCategoryId(e.target.value); setAddError(null); if (e.target.value) recordRecentCategory(e.target.value); }}
               aria-required="true"
               aria-describedby={addError ? "rule-add-err" : undefined}
               aria-invalid={!!addError && !categoryId}
               className={`${inputCls} w-full`}
             >
               <option value="">Select…</option>
-              {categories.filter(c => !c.is_income).map(c => (
-                <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
-              ))}
+              <CategoryOptions categories={categories.filter(c => !c.is_income)} />
             </select>
           </div>
           <button

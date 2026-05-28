@@ -379,12 +379,10 @@ CREATE INDEX IF NOT EXISTS idx_category_rules_household
   ON category_rules(household_id) WHERE household_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_category_rules_scope_pattern
   ON category_rules (COALESCE(household_id, user_id), pattern_normalized);
--- Entity-keyed lookup (migration 0024). Two indexes — one drives the
--- read path; one enforces uniqueness on the (scope, entity, counterparty)
--- tuple so a re-write upserts cleanly.
-CREATE INDEX IF NOT EXISTS idx_category_rules_scope_entity
-  ON category_rules (COALESCE(household_id, user_id), entity_id, COALESCE(counterparty_entity_id, ''))
-  WHERE entity_id IS NOT NULL;
+-- Entity-keyed lookup (migration 0024). The unique partial index serves
+-- both the read path (entity-id rule match in lib/plaid/sync.ts) and the
+-- upsert path. A previously-paired non-unique index was dropped in
+-- migration 0049 — it duplicated this one's coverage exactly.
 CREATE UNIQUE INDEX IF NOT EXISTS idx_category_rules_scope_entity_unique
   ON category_rules (COALESCE(household_id, user_id), entity_id, COALESCE(counterparty_entity_id, ''))
   WHERE entity_id IS NOT NULL;

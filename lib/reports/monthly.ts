@@ -16,6 +16,7 @@ import { z } from "zod";
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
+import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -72,7 +73,7 @@ async function aiOneSentence(ai: Ai, prompt: string, fallback: string): Promise<
     const out = (await ai.run(MODEL, {
       messages:   [{ role: "user", content: prompt }],
       max_tokens: 80,
-    })) as { response?: string };
+    }, aiRunGatewayOpts("monthly_report", 60 * 60 * 24))) as { response?: string };
     const text = (out.response ?? "").trim().replace(/^["']|["']$/g, "");
     return text || fallback;
   } catch {

@@ -42,6 +42,7 @@ import { validateBody } from "@/lib/validate";
 import { rateLimit } from "@/lib/rate-limit";
 import { refreshAccountBalances } from "@/lib/plaid/sync";
 import { classifyPlaidError } from "@/lib/plaid";
+import { apiError, unauthorized, rateLimited } from "@/lib/api-error";
 
 const schema = z.object({
   itemId: z.string().min(1).max(200),
@@ -82,27 +83,24 @@ function envFloat(name: string, fallback: number): number {
 
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return unauthorized();
 
   // Layer 1 — IP rate limit (button-mash defense).
   const ipLimit = rateLimit(`plaid-refresh:ip:${getIp(req)}`, 5, 60_000);
   if (!ipLimit.allowed) {
-    return NextResponse.json(
-      { error: "Too many refresh attempts. Try again in a minute." },
-      { status: 429 },
-    );
+    const retryAfter = Math.max(1, Math.ceil((ipLimit.resetAt - Date.now()) / 1000));
+    return rateLimited(retryAfter, "Too many refresh attempts. Try again in a minute.");
   }
 
   // Layer 2 — per-user daily cap.
   const perUserCap = envInt("PLAID_REFRESH_DAILY_PER_USER", PER_USER_DAILY_DEFAULT);
   const userLimit = rateLimit(`plaid-refresh:user:${user.id}`, perUserCap, 24 * 60 * 60 * 1000);
   if (!userLimit.allowed) {
-    return NextResponse.json(
-      {
-        error: `You've used today's ${perUserCap} balance refreshes. Cached balances are still accurate — they refresh automatically when transactions sync.`,
-        code:  "user_daily_cap",
-      },
-      { status: 429 },
+    const retryAfter = Math.max(1, Math.ceil((userLimit.resetAt - Date.now()) / 1000));
+    return apiError(
+      429,
+      `You've used today's ${perUserCap} balance refreshes. Cached balances are still accurate — they refresh automatically when transactions sync.`,
+      { code: "user_daily_cap", headers: { "Retry-After": String(retryAfter) } },
     );
   }
 
@@ -164,12 +162,10 @@ export async function POST(req: NextRequest) {
         cap: globalCapCalls,
         capUsd: globalCapUsd,
       });
-      return NextResponse.json(
-        {
-          error: "Refresh is temporarily disabled. Cached balances are still accurate — they update automatically when transactions sync.",
-          code:  "global_daily_cap",
-        },
-        { status: 503, headers: { "Retry-After": "3600" } },
+      return apiError(
+        503,
+        "Refresh is temporarily disabled. Cached balances are still accurate — they update automatically when transactions sync.",
+        { code: "global_daily_cap", headers: { "Retry-After": "3600" } },
       );
     }
   }
@@ -189,9 +185,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, accountsUpdated: result.accountsUpdated });
   } catch (err) {
     const info = classifyPlaidError(err);
-    return NextResponse.json(
-      { error: info.userMessage, code: info.errorCode },
-      { status: info.category === "needs_reauth" ? 409 : 500 },
+    return apiError(
+      info.category === "needs_reauth" ? 409 : 500,
+      info.userMessage,
+      { code: info.errorCode },
     );
   }
 }

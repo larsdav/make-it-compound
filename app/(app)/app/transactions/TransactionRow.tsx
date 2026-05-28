@@ -12,8 +12,10 @@ import {
 } from "@/app/(app)/actions";
 import type { SplitInput } from "@/app/(app)/actions";
 import MerchantAvatar from "@/components/app/MerchantAvatar";
+import CategoryOptions from "@/components/app/CategoryOptions";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
+import { recordRecentCategory } from "@/lib/ui/category-sort";
 
 interface Category {
   id: string;
@@ -141,6 +143,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
       toast.error("Failed to update category");
       return;
     }
+    if (newCatId) recordRecentCategory(newCatId);
     // Single-row by default. Offer to propagate to every matching
     // transaction (and create a future-sync rule) via a toast action so
     // the user explicitly opts in. Payment networks (Venmo, Zelle, Cash
@@ -351,9 +354,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
               >
                 <option value="">Uncategorized</option>
-                {allCategories.map(c => (
-                  <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
-                ))}
+                <CategoryOptions categories={allCategories} />
               </select>
             </div>
 
@@ -415,13 +416,11 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                   <div className="flex gap-2 sm:contents">
                     <select
                       value={s.category_id ?? ""}
-                      onChange={e => updateSplit(i, "category_id", e.target.value)}
+                      onChange={e => { updateSplit(i, "category_id", e.target.value); if (e.target.value) recordRecentCategory(e.target.value); }}
                       className="flex-1 min-w-0 px-2 py-2 border border-stone-200 dark:border-gray-600 rounded-lg text-xs bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-green"
                     >
                       <option value="">Uncategorized</option>
-                      {allCategories.map(c => (
-                        <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
-                      ))}
+                      <CategoryOptions categories={allCategories} />
                     </select>
                     <div className="relative w-24 shrink-0">
                       <span className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 text-xs">$</span>

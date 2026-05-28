@@ -20,6 +20,7 @@ import { searchTransactions } from "@/lib/ai/transaction-search";
 import { decryptAccountMask } from "@/lib/encryption";
 import { rateLimit } from "@/lib/rate-limit";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { unauthorized, badRequest, rateLimited, serverError } from "@/lib/api-error";
 
 const BodySchema = z.object({
   query: z.string().min(1).max(200),
@@ -28,21 +29,19 @@ const BodySchema = z.object({
 
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return unauthorized();
 
   // Per-user rate limit — Vectorize queries cost AI inference + bandwidth.
   // 30/min is generous for a real user (typing-debounce ~300ms = ~3/s peak).
   const rl = rateLimit(`txn-search:${user.id}`, 30, 60_000);
   if (!rl.allowed) {
-    return NextResponse.json({ error: "Too many requests" }, {
-      status: 429,
-      headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) },
-    });
+    const retryAfter = Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000));
+    return rateLimited(retryAfter);
   }
 
   const body = BodySchema.safeParse(await req.json().catch(() => ({})));
   if (!body.success) {
-    return NextResponse.json({ error: "invalid_request", issues: body.error.issues }, { status: 400 });
+    return badRequest("invalid_request", body.error.issues);
   }
   const { query, limit } = body.data;
   const env = await getEnvAsync();
@@ -56,7 +55,7 @@ export async function POST(req: NextRequest) {
     hits = await searchTransactions(query, scope.userIds, env, limit);
   } catch (err) {
     console.error("[transactions/search] vectorize failed:", err instanceof Error ? err.message : err);
-    return NextResponse.json({ error: "search_failed" }, { status: 500 });
+    return serverError("Search failed.");
   }
 
   if (hits.length === 0) {

@@ -151,6 +151,7 @@ export async function ensureHousehold(
       )
       .bind(id, userId),
   ]);
+  await invalidateHouseholdScopeCache([userId], env);
   return id;
 }
 
@@ -288,6 +289,17 @@ export async function redeemHouseholdInvitation(
       .bind(inv.household_id, userId),
   ]);
 
+  // Bust the scope cache for the new member AND every existing member —
+  // they all need to see the larger household on their next page render.
+  const { results: members } = await env.DB_CORE
+    .prepare("SELECT id FROM profiles WHERE household_id = ?")
+    .bind(inv.household_id)
+    .all<{ id: string }>();
+  await invalidateHouseholdScopeCache(
+    (members ?? []).map((m) => m.id),
+    env,
+  );
+
   return { ok: true };
 }
 
@@ -297,10 +309,23 @@ export async function removeHouseholdMember(
   householdId: string,
   env:         CompoundEnv,
 ): Promise<void> {
+  // Snapshot membership BEFORE the update so we can invalidate every
+  // affected user's scope cache — the removed member AND everyone who
+  // remains (their household just shrunk).
+  const { results: before } = await env.DB_CORE
+    .prepare("SELECT id FROM profiles WHERE household_id = ?")
+    .bind(householdId)
+    .all<{ id: string }>();
+
   await env.DB_CORE
     .prepare("UPDATE profiles SET household_id = NULL, household_role = 'member' WHERE id = ? AND household_id = ?")
     .bind(memberId, householdId)
     .run();
+
+  await invalidateHouseholdScopeCache(
+    (before ?? []).map((m) => m.id),
+    env,
+  );
 }
 
 /**
@@ -326,10 +351,31 @@ export interface HouseholdReadScope {
   ownerId:  string | null;
 }
 
+// 5 min TTL — household membership changes are rare (joins/leaves/transfers
+// are user-initiated events that go through explicit mutation paths, all of
+// which call invalidateHouseholdScopeCache). The TTL is the safety net for
+// "what if invalidation is missed on some path we haven't found yet" — a
+// stale scope at worst hides a newly-joined member's data for 5 min.
+const SCOPE_CACHE_TTL_S = 5 * 60;
+
+function scopeCacheKey(userId: string): string {
+  return `household:scope:${userId}`;
+}
+
 export async function getHouseholdReadScope(
   userId: string,
   env:    CompoundEnv,
 ): Promise<HouseholdReadScope> {
+  const cacheKey = scopeCacheKey(userId);
+  const cached = await env.KV_CACHE.get(cacheKey).catch(() => null);
+  if (cached) {
+    try {
+      return JSON.parse(cached) as HouseholdReadScope;
+    } catch {
+      // malformed — fall through and recompute
+    }
+  }
+
   const profile = await env.DB_CORE
     .prepare(
       `SELECT p.household_id, h.owner_id
@@ -341,20 +387,40 @@ export async function getHouseholdReadScope(
     .bind(userId)
     .first<{ household_id: string | null; owner_id: string | null }>();
 
+  let scope: HouseholdReadScope;
   if (!profile?.household_id) {
-    return { userIds: [userId], isShared: false, ownerId: null };
+    scope = { userIds: [userId], isShared: false, ownerId: null };
+  } else {
+    const members = await env.DB_CORE
+      .prepare("SELECT id FROM profiles WHERE household_id = ? LIMIT 20")
+      .bind(profile.household_id)
+      .all<{ id: string }>();
+    const ids = (members.results ?? []).map((r) => r.id);
+    // Defensive — always include the caller even if a stale view leaves
+    // them out of the membership list. Avoids a "you can't see your own
+    // data" failure mode if anything else is wrong.
+    if (!ids.includes(userId)) ids.push(userId);
+    scope = { userIds: ids, isShared: ids.length > 1, ownerId: profile.owner_id };
   }
 
-  const members = await env.DB_CORE
-    .prepare("SELECT id FROM profiles WHERE household_id = ? LIMIT 20")
-    .bind(profile.household_id)
-    .all<{ id: string }>();
-  const ids = (members.results ?? []).map((r) => r.id);
-  // Defensive — always include the caller even if a stale view leaves
-  // them out of the membership list. Avoids a "you can't see your own
-  // data" failure mode if anything else is wrong.
-  if (!ids.includes(userId)) ids.push(userId);
-  return { userIds: ids, isShared: ids.length > 1, ownerId: profile.owner_id };
+  await env.KV_CACHE.put(cacheKey, JSON.stringify(scope), { expirationTtl: SCOPE_CACHE_TTL_S })
+    .catch(() => undefined);
+  return scope;
+}
+
+/**
+ * Bust the cached scope for every affected user. Call from any mutation
+ * that changes household membership: create, accept invite, remove member,
+ * transfer ownership. Cheap — KV deletes are fire-and-forget.
+ */
+export async function invalidateHouseholdScopeCache(
+  userIds: string[],
+  env:     CompoundEnv,
+): Promise<void> {
+  if (userIds.length === 0) return;
+  await Promise.all(
+    userIds.map((id) => env.KV_CACHE.delete(scopeCacheKey(id)).catch(() => undefined)),
+  );
 }
 
 /** Build a `WHERE … IN (?, ?, ?)` clause + bind list from a scope. */

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
+import { getRequestProfile } from "@/lib/auth/request-profile";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getRecurringBillsForUser, type RecurringBill } from "@/lib/recurring";
 import { fmtCents } from "@/lib/format";
@@ -68,11 +69,17 @@ export default async function BillsPage() {
   if (!user) redirect("/auth/sign-in");
 
   const env = await getEnvAsync();
-  const tzRow = await env.DB_CORE
-    .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
-    .bind(user.id)
-    .first<{ preferred_timezone: string | null }>();
-  const allBills = await getRecurringBillsForUser(user.id, env, tzRow?.preferred_timezone);
+  // Timezone comes from the middleware-stamped profile header — saves a
+  // D1 round-trip. Falls back to a direct read if the header isn't set
+  // (e.g. an internal redirect that bypassed middleware).
+  const cachedProfile = await getRequestProfile();
+  const tz = cachedProfile
+    ? cachedProfile.preferredTimezone
+    : (await env.DB_CORE
+        .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
+        .bind(user.id)
+        .first<{ preferred_timezone: string | null }>())?.preferred_timezone ?? null;
+  const allBills = await getRecurringBillsForUser(user.id, env, tz);
 
   // Calendar surface = active bills only. Stale (likely cancelled) bills
   // would otherwise litter the calendar with charges that never come.

@@ -39,6 +39,77 @@ export interface EnsureSubscriptionResult {
   created: boolean;
 }
 
+// ── Subscription-gate KV cache ───────────────────────────────────────────
+//
+// Middleware reads both `subscriptions` and `coach_subscriptions` on every
+// authenticated portal request to call gateForApp(). At ~100 page loads /
+// user / day, 10k MAU = 2M D1 reads/day just for gating. Cache the gate
+// inputs for 60s; invalidate explicitly on every write (Stripe webhook
+// branches + billing helpers). The cache key is keyed only to userId, so
+// rolling over a row to a fresh subscription_id still hits the same key.
+
+export type GateRow = {
+  status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
+  trial_ends_at: string | null;
+} | null;
+
+export interface GateCacheShape {
+  sub:      GateRow;
+  coachSub: GateRow;
+}
+
+const GATE_CACHE_PREFIX = "sub-gate:";
+const GATE_CACHE_TTL    = 60; // seconds — short, so eventual consistency is fine
+
+function gateCacheKey(userId: string): string {
+  return `${GATE_CACHE_PREFIX}${userId}`;
+}
+
+import type { KVNamespace } from "@cloudflare/workers-types";
+
+export async function getCachedGateRows(
+  kv:     KVNamespace,
+  userId: string,
+): Promise<GateCacheShape | null> {
+  try {
+    const raw = await kv.get(gateCacheKey(userId));
+    if (!raw) return null;
+    return JSON.parse(raw) as GateCacheShape;
+  } catch {
+    return null;
+  }
+}
+
+export async function setCachedGateRows(
+  kv:    KVNamespace,
+  userId: string,
+  rows:  GateCacheShape,
+): Promise<void> {
+  try {
+    await kv.put(gateCacheKey(userId), JSON.stringify(rows), {
+      expirationTtl: GATE_CACHE_TTL,
+    });
+  } catch {
+    // Cache write failure is non-fatal — middleware just hits D1 next time.
+  }
+}
+
+/**
+ * Drop the cached gate for a user. Call from every code path that writes
+ * subscriptions OR coach_subscriptions. Stripe webhooks, billing helpers,
+ * trial bootstrap, manual admin overrides — all must call this.
+ */
+export async function invalidateGateCache(
+  kv:     KVNamespace,
+  userId: string,
+): Promise<void> {
+  try {
+    await kv.delete(gateCacheKey(userId));
+  } catch {
+    // Non-fatal — stale entry will TTL out in <60s.
+  }
+}
+
 const SELECT_COLS =
   "id, user_id, stripe_customer_id, stripe_subscription_id, plan, status, " +
   "trial_ends_at, current_period_ends_at, cancelled_at, created_at, updated_at";
@@ -74,6 +145,9 @@ export async function ensureSubscription(userId: string): Promise<EnsureSubscrip
     [userId],
   );
   if (!row) throw new Error("ensureSubscription: insert and refetch both failed");
+  // Drop any stale "no subscription" gate-cache entry from before the trial
+  // bootstrap so the next middleware pass sees the trialing row.
+  await invalidateGateCache(env.KV_CACHE, userId);
   return { subscription: row, created: row.id === id };
 }
 

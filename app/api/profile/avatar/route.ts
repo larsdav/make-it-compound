@@ -3,6 +3,7 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
+import { unauthorized, badRequest as apiBadRequest, serverError } from "@/lib/api-error";
 
 /**
  * POST /api/profile/avatar — upload + resize + persist user avatar.
@@ -25,13 +26,13 @@ const TARGET_SIZE = 128;
 const QUALITY     = 80;
 
 function badRequest(message: string) {
-  return NextResponse.json({ error: message }, { status: 400 });
+  return apiBadRequest(message);
 }
 
 export async function POST(request: NextRequest) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return unauthorized();
 
   const contentType = request.headers.get("content-type") ?? "";
   if (!contentType.startsWith("multipart/form-data")) {
@@ -62,7 +63,7 @@ export async function POST(request: NextRequest) {
     webpBytes = await result.response().arrayBuffer();
   } catch (err) {
     console.error("[avatar] IMAGES transform failed:", err);
-    return NextResponse.json({ error: "Failed to process image" }, { status: 500 });
+    return serverError("Failed to process image");
   }
 
   // Write the new object. Timestamp suffix is our cache-bust mechanism.
@@ -109,7 +110,7 @@ export async function POST(request: NextRequest) {
 export async function DELETE() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return unauthorized();
 
   const env = await getEnvAsync();
   const row = await env.DB_CORE

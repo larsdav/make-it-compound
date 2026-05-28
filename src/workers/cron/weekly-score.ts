@@ -21,6 +21,7 @@ import {
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
+import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 
 interface WeeklyScoreEnv {
   DB_CORE:   D1Database;
@@ -52,7 +53,7 @@ async function generateNarrative(
     const out = (await ai.run(MODEL, {
       messages:   [{ role: "user", content: prompt }],
       max_tokens: 100,
-    })) as { response?: string };
+    }, aiRunGatewayOpts("weekly_score", 60 * 60 * 24))) as { response?: string };
     const text = (out.response ?? "").trim();
     return text || fallbackNarrative(score);
   } catch {

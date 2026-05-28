@@ -48,7 +48,28 @@ export default async function AccountsPage() {
   const scope = await getHouseholdReadScope(user.id, env);
   const accountsScope    = householdScopeSql(scope, "user_id");
   const plaidItemsScope  = householdScopeSql(scope, "user_id");
-  const [{ results: accounts }, { results: plaidItems }] = await Promise.all([
+  const txnScope         = householdScopeSql(scope, "user_id");
+
+  // Capture time once. Date.now() is intentional here — server components
+  // on Cloudflare workers are not cached; each invocation IS a fresh render
+  // and time is part of the request input.
+  // eslint-disable-next-line react-hooks/purity -- server component
+  const nowMs = Date.now();
+  const thirtyDaysAgoIso = new Date(nowMs - 29 * 86400000).toISOString().split("T")[0]!;
+  const todayIso = new Date(nowMs).toISOString().split("T")[0]!;
+
+  // Profile name lookup runs in parallel with the data queries. Other
+  // household members' display names label shared rows; the current user
+  // is omitted.
+  const otherIds = scope.isShared ? scope.userIds.filter((id) => id !== user.id) : [];
+  const profilesPromise = otherIds.length > 0
+    ? env.DB_CORE
+        .prepare(`SELECT id, full_name FROM profiles WHERE id IN (${otherIds.map(() => "?").join(",")})`)
+        .bind(...otherIds)
+        .all<{ id: string; full_name: string | null }>()
+    : Promise.resolve({ results: [] as { id: string; full_name: string | null }[] });
+
+  const [{ results: accounts }, { results: plaidItems }, { results: txnRows }, { results: profiles }] = await Promise.all([
     env.DB_CORE
       .prepare(
         // Hide accounts whose Plaid Item is disconnected — when the user
@@ -79,54 +100,22 @@ export default async function AccountsPage() {
       )
       .bind(...plaidItemsScope.binds)
       .all<PlaidItemRow>(),
+    env.DB_LEDGER
+      .prepare(
+        `SELECT account_id, date, SUM(amount_cents) AS amt
+         FROM transactions
+         WHERE ${txnScope.whereClause} AND date >= ? AND date <= ?
+         GROUP BY account_id, date`,
+      )
+      .bind(...txnScope.binds, thirtyDaysAgoIso, todayIso)
+      .all<{ account_id: string; date: string; amt: number }>(),
+    profilesPromise,
   ]);
 
-  // Build a name lookup for the household so we can label shared rows
-  // with the owning user's display name. The current user is omitted
-  // (their own rows don't need a label). A missing entry falls back to
-  // "Family member" in the UI.
   const memberNames: Record<string, string> = {};
-  if (scope.isShared) {
-    const otherIds = scope.userIds.filter((id) => id !== user.id);
-    if (otherIds.length > 0) {
-      const placeholders = otherIds.map(() => "?").join(",");
-      const { results: profiles } = await env.DB_CORE
-        .prepare(`SELECT id, full_name FROM profiles WHERE id IN (${placeholders})`)
-        .bind(...otherIds)
-        .all<{ id: string; full_name: string | null }>();
-      for (const p of profiles ?? []) {
-        if (p.full_name) memberNames[p.id] = p.full_name;
-      }
-    }
+  for (const p of profiles ?? []) {
+    if (p.full_name) memberNames[p.id] = p.full_name;
   }
-
-  // ── 30-day per-account balance series for sparklines ──
-  // Reconstruct daily ending balance from current balance + cumulative
-  // forward-walked txns. amount_cents > 0 = spend (reduces balance);
-  // amount_cents < 0 = income (raises balance). So balance at end of
-  // day D = current_balance + Σ(amount_cents where date > D).
-  //
-  // Date.now() is intentional here — server components on Cloudflare
-  // workers are not cached; each invocation IS a fresh render and time
-  // is part of the request input. The react-hooks/purity rule exists
-  // to prevent client-side render-loop flicker; it doesn't apply on
-  // the server. Capture once at the top to keep the rest pure.
-  // eslint-disable-next-line react-hooks/purity -- server component, see above
-  const nowMs = Date.now();
-  // eslint-disable-next-line react-hooks/purity -- server component, see above
-  const thirtyDaysAgoIso = new Date(nowMs - 29 * 86400000).toISOString().split("T")[0]!;
-  // eslint-disable-next-line react-hooks/purity -- server component, see above
-  const todayIso = new Date(nowMs).toISOString().split("T")[0]!;
-  const txnScope = householdScopeSql(scope, "user_id");
-  const { results: txnRows } = await env.DB_LEDGER
-    .prepare(
-      `SELECT account_id, date, SUM(amount_cents) AS amt
-       FROM transactions
-       WHERE ${txnScope.whereClause} AND date >= ? AND date <= ?
-       GROUP BY account_id, date`,
-    )
-    .bind(...txnScope.binds, thirtyDaysAgoIso, todayIso)
-    .all<{ account_id: string; date: string; amt: number }>();
 
   // dateSeries: ordered list of YYYY-MM-DD across the 30-day window.
   const dateSeries: string[] = [];

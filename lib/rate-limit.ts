@@ -51,3 +51,63 @@ export function rateLimit(key: string, limit: number, windowMs: number): RateLim
   const allowed = existing.count <= limit;
   return { allowed, remaining: Math.max(0, limit - existing.count), resetAt: existing.resetAt };
 }
+
+/**
+ * KV-backed rate limiter — survives across edge isolates.
+ *
+ * Use this for auth-adjacent limits where the per-isolate `rateLimit()`
+ * is exploitable (magic-link issuance, coach connect-code lookups,
+ * coach-application submits, anything that gates spam or brute-force).
+ *
+ * KV has eventual consistency (~60s cross-region), which is fine for
+ * limit enforcement: a small over-count window is acceptable when the
+ * alternative is a free pass per colo. Read-modify-write is non-atomic;
+ * concurrent bumps in the same window may undercount slightly but never
+ * overcount.
+ *
+ * Key prefix is fixed to avoid collisions with other KV consumers.
+ */
+import type { KVNamespace } from "@cloudflare/workers-types";
+
+interface KvWindow {
+  count:   number;
+  resetAt: number;
+}
+
+const KV_PREFIX = "rl:";
+
+export async function rateLimitKv(
+  kv:       KVNamespace,
+  key:      string,
+  limit:    number,
+  windowMs: number,
+): Promise<RateLimitResult> {
+  const now    = Date.now();
+  const fullKey = `${KV_PREFIX}${key}`;
+
+  const raw = await kv.get(fullKey);
+  let win: KvWindow | null = null;
+  if (raw) {
+    try { win = JSON.parse(raw) as KvWindow; } catch { win = null; }
+  }
+
+  if (!win || win.resetAt <= now) {
+    const next: KvWindow = { count: 1, resetAt: now + windowMs };
+    // expirationTtl is whole seconds — round up so the entry outlives the
+    // window even on sub-second clocks.
+    await kv.put(fullKey, JSON.stringify(next), {
+      expirationTtl: Math.max(60, Math.ceil(windowMs / 1000) + 5),
+    });
+    return { allowed: true, remaining: limit - 1, resetAt: next.resetAt };
+  }
+
+  win.count += 1;
+  await kv.put(fullKey, JSON.stringify(win), {
+    expirationTtl: Math.max(60, Math.ceil((win.resetAt - now) / 1000) + 5),
+  });
+  return {
+    allowed:   win.count <= limit,
+    remaining: Math.max(0, limit - win.count),
+    resetAt:   win.resetAt,
+  };
+}

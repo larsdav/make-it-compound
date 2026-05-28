@@ -7,6 +7,7 @@ import { validateQuery } from "@/lib/validate";
 import { transactionExportQuerySchema } from "@/schemas/api";
 import type { R2Bucket } from "@cloudflare/workers-types";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { unauthorized, serverError } from "@/lib/api-error";
 
 // Months at or before this cutoff have been moved to R2 by the nightly
 // archive job. Keep in sync with TRANSACTION_HOT_WINDOW_MONTHS in
@@ -54,7 +55,7 @@ async function loadFromArchive(r2: R2Bucket, userId: string, month: string): Pro
 
 export async function GET(req: NextRequest) {
   const user = await getApiUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return unauthorized();
 
   const parsed = validateQuery(req.nextUrl.searchParams, transactionExportQuerySchema);
   if (!parsed.ok) return parsed.response;
@@ -109,7 +110,7 @@ export async function GET(req: NextRequest) {
       txns = perUser.flat();
     }
   } catch {
-    return NextResponse.json({ error: "Could not load transactions." }, { status: 500 });
+    return serverError("Could not load transactions.");
   }
 
   // Cross-DB hydrate: categories + accounts from compound-core — both queries
@@ -168,6 +169,6 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch {
-    return NextResponse.json({ error: "Failed to generate CSV export." }, { status: 500 });
+    return serverError("Failed to generate CSV export.");
   }
 }

@@ -11,6 +11,7 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { lookupMany } from "@/lib/funds/intelligence";
+import { unauthorized, badRequest } from "@/lib/api-error";
 
 const QuerySchema = z.object({
   account_id: z.string().uuid(),
@@ -18,12 +19,12 @@ const QuerySchema = z.object({
 
 export async function GET(req: NextRequest) {
   const user = await getApiUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return unauthorized();
 
   const parsed = QuerySchema.safeParse({
     account_id: req.nextUrl.searchParams.get("account_id") ?? "",
   });
-  if (!parsed.success) return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  if (!parsed.success) return badRequest("invalid_request", parsed.error.issues);
 
   const env = await getEnvAsync();
 

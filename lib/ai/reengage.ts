@@ -15,6 +15,7 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { aiRunGatewayOpts } from "./gateway";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -155,7 +156,7 @@ Return JSON ONLY (no prose):
     const out = (await env.AI.run(MODEL, {
       messages: [{ role: "user", content: prompt }],
       max_tokens: 120,
-    })) as { response?: string };
+    }, aiRunGatewayOpts("reengage", 60 * 60 * 24 * 7))) as { response?: string };
     const raw = out.response ?? "";
     const match = raw.match(/\{[\s\S]*\}/);
     if (!match) throw new Error("no JSON in model output");

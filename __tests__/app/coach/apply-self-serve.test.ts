@@ -20,7 +20,13 @@ jest.mock("@/lib/email", () => ({
 }));
 
 jest.mock("@/lib/audit", () => ({ auditAction: (...a: unknown[]) => mockAudit(...a) }));
-jest.mock("@/lib/rate-limit", () => ({ rateLimit: (...a: unknown[]) => mockRateLimit(...a) }));
+jest.mock("@/lib/rate-limit", () => ({
+  rateLimit:   (...a: unknown[]) => mockRateLimit(...a),
+  rateLimitKv: (_kv: unknown, ...a: unknown[]) => mockRateLimit(...a),
+}));
+jest.mock("@/lib/cf-context", () => ({
+  getEnvAsync: async () => ({ KV_CACHE: {} }),
+}));
 
 jest.mock("next/headers", () => ({
   headers: async () => ({

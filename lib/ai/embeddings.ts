@@ -11,6 +11,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { aiRunGatewayOpts } from "./gateway";
 
 const EMBEDDING_MODEL = "@cf/baai/bge-base-en-v1.5";
 
@@ -20,7 +21,11 @@ interface EmbeddingModelResponse {
 
 /** Generate a 768-dim embedding for arbitrary text. */
 export async function generateEmbedding(text: string, env: CompoundEnv): Promise<number[]> {
-  const out = (await env.AI.run(EMBEDDING_MODEL, { text: [text] })) as EmbeddingModelResponse;
+  const out = (await env.AI.run(
+    EMBEDDING_MODEL,
+    { text: [text] },
+    aiRunGatewayOpts("embed", 60 * 60 * 24 * 30),
+  )) as EmbeddingModelResponse;
   const vec = out.data?.[0];
   if (!vec || vec.length !== 768) {
     throw new Error(`Expected 768-dim embedding, got ${vec?.length ?? "none"}`);

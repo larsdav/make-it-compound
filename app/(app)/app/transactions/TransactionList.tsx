@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import TransactionRow from "./TransactionRow";
+import CategoryOptions from "@/components/app/CategoryOptions";
+import { recordRecentCategory } from "@/lib/ui/category-sort";
 import {
   createTransaction,
   bulkUpdateTransactionCategory,
@@ -333,13 +335,11 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
               <select
                 id="add-txn-category"
                 value={addForm.category_id}
-                onChange={e => setAddForm(f => ({ ...f, category_id: e.target.value }))}
+                onChange={e => { setAddForm(f => ({ ...f, category_id: e.target.value })); if (e.target.value) recordRecentCategory(e.target.value); }}
                 className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
               >
                 <option value="">Uncategorized</option>
-                {allCategories.map(c => (
-                  <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
-                ))}
+                <CategoryOptions categories={allCategories} />
               </select>
             </div>
             {accounts.length > 0 && (
@@ -401,13 +401,11 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
           <div className="flex-1 min-w-0 flex flex-wrap items-center gap-2">
             <select
               value={bulkCategoryId}
-              onChange={e => setBulkCategoryId(e.target.value)}
+              onChange={e => { setBulkCategoryId(e.target.value); if (e.target.value) recordRecentCategory(e.target.value); }}
               className="flex-1 min-w-36 px-3 py-1.5 bg-white/10 border border-white/20 rounded-xl text-sm text-white focus:outline-none focus:ring-2 focus:ring-brand-gold"
             >
               <option value="">Uncategorized</option>
-              {allCategories.map(c => (
-                <option key={c.id} value={c.id} className="text-brand-black bg-white">{c.icon} {c.name}</option>
-              ))}
+              <CategoryOptions categories={allCategories} optionClassName="text-brand-black bg-white" />
             </select>
             <button
               type="button"

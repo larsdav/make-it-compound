@@ -128,23 +128,48 @@ export default async function TransactionsPage({
   // Accounts + categories come from KV-cached helpers (10min and 1hr TTLs).
   // Two round-trips replaced by KV reads on the hot path.
   const recurringScope = householdScopeSql(scope, "user_id");
-  // Display-name lookup for household-shared transaction rows. Members
-  // other than the caller get a "Shared from X" badge in the UI.
-  const memberNames: Record<string, string> = {};
-  if (scope.isShared) {
-    const otherIds = scope.userIds.filter((id) => id !== userId);
-    if (otherIds.length > 0) {
-      const placeholders = otherIds.map(() => "?").join(",");
-      const { results: profiles } = await env.DB_CORE
-        .prepare(`SELECT id, full_name FROM profiles WHERE id IN (${placeholders})`)
+
+  // All independent reads fan out in parallel. Profiles (household name
+  // labels) and transfer_pairs (suggested-transfer badge) used to run
+  // sequentially around the big Promise.all; folding them in shaves two
+  // round-trips off TTFB.
+  const otherIds = scope.isShared ? scope.userIds.filter((id) => id !== userId) : [];
+  const profilesPromise = otherIds.length > 0
+    ? env.DB_CORE
+        .prepare(`SELECT id, full_name FROM profiles WHERE id IN (${otherIds.map(() => "?").join(",")})`)
         .bind(...otherIds)
-        .all<{ id: string; full_name: string | null }>();
-      for (const p of profiles ?? []) {
-        if (p.full_name) memberNames[p.id] = p.full_name;
-      }
-    }
-  }
-  const [accountsLite, cachedCategories, txnsRes, recurringRes, dismissedHints] = await Promise.all([
+        .all<{ id: string; full_name: string | null }>()
+    : Promise.resolve({ results: [] as { id: string; full_name: string | null }[] });
+
+  const transferPairsPromise = scope.userIds.length > 0
+    ? env.DB_LEDGER
+        .prepare(
+          `SELECT outflow_txn_id, inflow_txn_id FROM transfer_pairs
+           WHERE user_id IN (${scope.userIds.map(() => "?").join(",")}) AND status = 'suggested'`,
+        )
+        .bind(...scope.userIds)
+        .all<{ outflow_txn_id: string | null; inflow_txn_id: string | null }>()
+    : Promise.resolve({ results: [] as { outflow_txn_id: string | null; inflow_txn_id: string | null }[] });
+
+  const monthsPromise = env.DB_LEDGER
+    .prepare(
+      `SELECT DISTINCT substr(date, 1, 7) AS month
+       FROM transactions WHERE ${txnScope.whereClause}
+       ORDER BY month DESC LIMIT 24`,
+    )
+    .bind(...txnScope.binds)
+    .all<{ month: string }>();
+
+  const [
+    accountsLite,
+    cachedCategories,
+    txnsRes,
+    recurringRes,
+    dismissedHints,
+    profilesRes,
+    transferPairsRes,
+    monthsRes,
+  ] = await Promise.all([
     getAccountsLiteForScope(scope.userIds, env),
     getCategoriesForScope(scope.userIds, env),
     env.DB_LEDGER
@@ -169,30 +194,28 @@ export default async function TransactionsPage({
       .bind(...recurringScope.binds, threeMonthsAgo)
       .all<{ name: string; merchant_name: string | null; amount_cents: number; date: string }>(),
     getDismissedHints(userId, env).catch(() => new Set<string>()),
+    profilesPromise,
+    transferPairsPromise,
+    monthsPromise,
   ]);
 
   const allCategories = cachedCategories;
   const recurringData = recurringRes.results ?? [];
 
-  // Suggested-transfer hint: pull every txn id that's part of a pending
+  // Display-name lookup for household-shared transaction rows. Members
+  // other than the caller get a "Shared from X" badge in the UI.
+  const memberNames: Record<string, string> = {};
+  for (const p of profilesRes.results ?? []) {
+    if (p.full_name) memberNames[p.id] = p.full_name;
+  }
+
+  // Suggested-transfer hint: every txn id that's part of a pending
   // (status='suggested') transfer_pair row for any user in the scope.
   // Powers the inline "Looks like a transfer" badge on TransactionRow.
-  // Confirmed pairs are already tagged with the transfer category, so
-  // they get the normal category badge — no inline hint needed.
   const suggestedTransferIds = new Set<string>();
-  if (scope.userIds.length > 0) {
-    const userPh = scope.userIds.map(() => "?").join(",");
-    const { results: pairRows } = await env.DB_LEDGER
-      .prepare(
-        `SELECT outflow_txn_id, inflow_txn_id FROM transfer_pairs
-         WHERE user_id IN (${userPh}) AND status = 'suggested'`,
-      )
-      .bind(...scope.userIds)
-      .all<{ outflow_txn_id: string | null; inflow_txn_id: string | null }>();
-    for (const p of pairRows ?? []) {
-      if (p.outflow_txn_id) suggestedTransferIds.add(p.outflow_txn_id);
-      if (p.inflow_txn_id)  suggestedTransferIds.add(p.inflow_txn_id);
-    }
+  for (const p of transferPairsRes.results ?? []) {
+    if (p.outflow_txn_id) suggestedTransferIds.add(p.outflow_txn_id);
+    if (p.inflow_txn_id)  suggestedTransferIds.add(p.inflow_txn_id);
   }
 
   // Hydrate join shapes the rendering code expects.
@@ -248,14 +271,6 @@ export default async function TransactionsPage({
   // middle month due to bank-side gaps, that empty month doesn't appear.
   // The current month is always included even when empty so the user
   // can land on it after a fresh signup with no syncs yet.
-  const monthsRes = await env.DB_LEDGER
-    .prepare(
-      `SELECT DISTINCT substr(date, 1, 7) AS month
-       FROM transactions WHERE ${txnScope.whereClause}
-       ORDER BY month DESC LIMIT 24`,
-    )
-    .bind(...txnScope.binds)
-    .all<{ month: string }>();
   const monthValues = new Set<string>((monthsRes.results ?? []).map((r) => r.month));
   monthValues.add(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`);
   const months = Array.from(monthValues)

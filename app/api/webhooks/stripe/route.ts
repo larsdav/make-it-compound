@@ -132,6 +132,8 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
     console.error("[stripe/webhook] subscription upsert failed:", err instanceof Error ? err.message : err);
     throw err;
   }
+  const { invalidateGateCache } = await import("@/lib/subscription");
+  await invalidateGateCache(env.KV_CACHE, userId);
 }
 
 async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice) {
@@ -167,6 +169,30 @@ async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice) {
     )
     .bind(periodEndIso, stripeSubId)
     .run();
+
+  await invalidateCacheByStripeSubId(env, stripeSubId);
+}
+
+/**
+ * Resolve the user_id for whichever subscription table owns this
+ * stripe_subscription_id and drop the cached gate row. Two-table lookup
+ * because subscription kind isn't passed in to invoice handlers.
+ */
+async function invalidateCacheByStripeSubId(
+  env:         Awaited<ReturnType<typeof getEnvAsync>>,
+  stripeSubId: string,
+): Promise<void> {
+  const { invalidateGateCache } = await import("@/lib/subscription");
+  const consumerRow = await env.DB_CORE
+    .prepare("SELECT user_id FROM subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
+    .bind(stripeSubId)
+    .first<{ user_id: string }>();
+  if (consumerRow?.user_id) await invalidateGateCache(env.KV_CACHE, consumerRow.user_id);
+  const coachRow = await env.DB_CORE
+    .prepare("SELECT coach_id FROM coach_subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
+    .bind(stripeSubId)
+    .first<{ coach_id: string }>();
+  if (coachRow?.coach_id) await invalidateGateCache(env.KV_CACHE, coachRow.coach_id);
 }
 
 async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
@@ -189,6 +215,8 @@ async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
     )
     .bind(stripeSubId)
     .run();
+
+  await invalidateCacheByStripeSubId(env, stripeSubId);
 
   if (subRow?.user_id) {
     const { data: userRes } = await admin.auth.admin.getUserById(subRow.user_id);
@@ -213,6 +241,7 @@ async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
       )
       .bind(new Date().toISOString(), sub.id)
       .run();
+    await invalidateCacheByStripeSubId(env, sub.id);
     return;
   }
 
@@ -225,6 +254,8 @@ async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
     )
     .bind(new Date().toISOString(), sub.id)
     .run();
+
+  await invalidateCacheByStripeSubId(env, sub.id);
 
   const subRow = await env.DB_CORE
     .prepare("SELECT user_id FROM subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
@@ -326,6 +357,8 @@ async function upsertCoachSubscription(
       cancelledAt,
     )
     .run();
+  const { invalidateGateCache } = await import("@/lib/subscription");
+  await invalidateGateCache(env.KV_CACHE, coachId);
 
   // Keep coach_profiles.client_limit in lockstep.
   await env.DB_CORE

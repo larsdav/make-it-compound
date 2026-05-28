@@ -3,6 +3,7 @@ import { validateBody } from "@/lib/validate";
 import { subscribeRequestSchema } from "@/schemas/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { getClientIp } from "@/lib/request";
+import { apiError, rateLimited } from "@/lib/api-error";
 
 /**
  * POST /api/subscribe — intentionally PUBLIC (newsletter capture from the
@@ -19,7 +20,8 @@ export async function POST(request: NextRequest) {
   // 10 requests per IP per 15 minutes — generous for a real user, kills bots.
   const ipLimit = rateLimit(`subscribe:ip:${ip}`, 10, 15 * 60 * 1000);
   if (!ipLimit.allowed) {
-    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+    const retryAfter = Math.max(1, Math.ceil((ipLimit.resetAt - Date.now()) / 1000));
+    return rateLimited(retryAfter);
   }
 
   const parsed = await validateBody(request, subscribeRequestSchema);
@@ -42,7 +44,7 @@ export async function POST(request: NextRequest) {
 
   if (!apiKey || !tagId) {
     console.error(`[subscribe] ConvertKit env vars not configured for audience="${audience}"`);
-    return NextResponse.json({ error: "Service temporarily unavailable" }, { status: 503 });
+    return apiError(503, "Service temporarily unavailable", { code: "unconfigured" });
   }
 
   const ckRes = await fetch(
@@ -63,7 +65,7 @@ export async function POST(request: NextRequest) {
     // Log only the status code — not the response body which may contain
     // API-internal details or reflect user input back.
     console.error(`[subscribe] ConvertKit responded ${ckRes.status}`);
-    return NextResponse.json({ error: "Subscription failed, please try again" }, { status: 502 });
+    return apiError(502, "Subscription failed, please try again", { code: "upstream_failed" });
   }
 
   return NextResponse.json({ success: true });

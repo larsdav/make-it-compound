@@ -16,6 +16,7 @@ import { trackedSend, htmlToText } from "@/lib/email";
 import { createAdminClient } from "@/lib/auth/admin";
 import { escapeHtml } from "@/lib/html";
 import type { CohortMember } from "@/lib/coach/cohorts";
+import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 
 export const BULK_SEND_MAX_RECIPIENTS = 30;
 export const BULK_TEMPLATE_MAX_LENGTH = 2_000;
@@ -86,7 +87,7 @@ Output ONLY the rewritten paragraphs.`;
     const out = (await ai.run(AI_MODEL, {
       messages:   [{ role: "user", content: prompt }],
       max_tokens: 280,
-    })) as { response?: string };
+    }, aiRunGatewayOpts("coach_bulk_email", 0))) as { response?: string };
     const text = (out.response ?? "").trim();
     if (!text || text.length < 20) return { greeting, body: literal };
     return { greeting, body: text };

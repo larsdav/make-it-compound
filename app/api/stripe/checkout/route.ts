@@ -20,6 +20,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getStripe } from "@/lib/stripe";
 import { validateBody } from "@/lib/validate";
+import { apiError, unauthorized, serverError } from "@/lib/api-error";
 
 const bodySchema = z.object({
   plan: z.enum(["monthly", "annual"]),
@@ -31,9 +32,7 @@ function appUrl(): string {
 
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
-  if (!user || !user.email) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  if (!user || !user.email) return unauthorized();
 
   const parsed = await validateBody(req, bodySchema);
   if (!parsed.ok) return parsed.response;
@@ -44,7 +43,7 @@ export async function POST(req: NextRequest) {
     : process.env.STRIPE_ANNUAL_PRICE_ID;
   if (!priceId) {
     console.error("[stripe/checkout] missing price ID env var for plan:", plan);
-    return NextResponse.json({ error: "Billing not configured" }, { status: 503 });
+    return apiError(503, "Billing not configured", { code: "billing_unconfigured" });
   }
 
   // Reuse the Stripe customer if we already created one for this user.
@@ -59,7 +58,7 @@ export async function POST(req: NextRequest) {
     stripe = getStripe();
   } catch (err) {
     console.error("[stripe/checkout] init failed:", err instanceof Error ? err.message : err);
-    return NextResponse.json({ error: "Billing not configured" }, { status: 503 });
+    return apiError(503, "Billing not configured", { code: "billing_unconfigured" });
   }
 
   try {
@@ -90,12 +89,12 @@ export async function POST(req: NextRequest) {
     });
 
     if (!session.url) {
-      return NextResponse.json({ error: "Checkout session has no URL" }, { status: 500 });
+      return serverError("Checkout session has no URL");
     }
 
     return NextResponse.json({ url: session.url });
   } catch (err) {
     console.error("[stripe/checkout] failed:", err instanceof Error ? err.message : err);
-    return NextResponse.json({ error: "Could not start checkout. Please try again." }, { status: 500 });
+    return serverError("Could not start checkout. Please try again.");
   }
 }

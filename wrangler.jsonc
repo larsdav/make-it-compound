@@ -19,6 +19,15 @@
 		{
 			"binding": "WORKER_SELF_REFERENCE",
 			"service": "make-it-compound"
+		},
+		{
+			// Direct RPC into the consumer worker. Used by lib/realtime.ts
+			// to push live-UI invalidations into the user's NotificationHub
+			// DO without an HTTP round-trip. Falls back to fetch() on
+			// CONSUMER_WORKER_URL when the binding isn't present (e.g. dev
+			// worker handlers that haven't redeployed yet).
+			"binding": "CONSUMER",
+			"service": "make-it-compound-consumer"
 		}
 	],
 	// D1 uses LOCAL bindings in dev (schema seeded via `npm run seed:local`).
@@ -93,6 +102,11 @@
 				"binding": "EMAIL_QUEUE",
 				"queue": "compound-email-queue",
 				"remote": true
+			},
+			{
+				"binding": "FANOUT_QUEUE",
+				"queue": "compound-fanout-queue",
+				"remote": true
 			}
 		]
 	},
@@ -134,9 +148,10 @@
 	"images": {
 		"binding": "IMAGES"
 	},
-	// Full observability — captures invocation traces + console logs at 100%
-	// sampling. Explicitly declared here so dashboard-side toggles aren't
-	// reverted on the next deploy.
+	// Observability — logs stay at 100% (cheap, used for tail debugging)
+	// but traces drop to 10% sampling and DON'T persist. Persisted traces
+	// scale linearly with invocations and are the most expensive observability
+	// tier; head sampling alone gives enough signal for performance work.
 	"observability": {
 		"enabled": true,
 		"head_sampling_rate": 1,
@@ -146,8 +161,8 @@
 		},
 		"traces": {
 			"enabled": true,
-			"persist": true,
-			"head_sampling_rate": 1
+			"persist": false,
+			"head_sampling_rate": 0.1
 		}
 	},
 	// Realistic CPU budget. Default Workers Paid limit is 30s. We cap at
@@ -211,7 +226,10 @@
 		// Plaid Investments Holdings. Gates lib/plaid/investments.syncInvestmentHoldings
 		// + the HOLDINGS:*UPDATE webhook → /investments/holdings/get flow.
 		// ~$0.18 per connected investment account/mo.
-		"PLAID_INVESTMENTS_ENABLED": "true"
+		// DISABLED — the Holdings/Projection UI is paused (see top of CLAUDE.md);
+		// keeping this on bills $0.18/investment-account/mo for data that has no
+		// surface to render it. Flip back to "true" when the feature ships.
+		"PLAID_INVESTMENTS_ENABLED": "false"
 	},
 	// ── Dev environment ────────────────────────────────────────────────────
 	// Deploy: `npm run deploy:dev` (wraps `wrangler deploy --env dev`).
@@ -243,6 +261,10 @@
 				{
 					"binding": "WORKER_SELF_REFERENCE",
 					"service": "make-it-compound-dev"
+				},
+				{
+					"binding": "CONSUMER",
+					"service": "make-it-compound-consumer-dev"
 				}
 			],
 			"d1_databases": [
@@ -291,7 +313,8 @@
 				"producers": [
 					{ "binding": "PLAID_QUEUE",  "queue": "compound-plaid-queue-dev",  "remote": true },
 					{ "binding": "STRIPE_QUEUE", "queue": "compound-stripe-queue-dev", "remote": true },
-					{ "binding": "EMAIL_QUEUE",  "queue": "compound-email-queue-dev",  "remote": true }
+					{ "binding": "EMAIL_QUEUE",  "queue": "compound-email-queue-dev",  "remote": true },
+					{ "binding": "FANOUT_QUEUE", "queue": "compound-fanout-queue-dev", "remote": true }
 				]
 			},
 			"r2_buckets": [
@@ -316,13 +339,17 @@
 				"binding": "IMAGES"
 			},
 			"observability": {
+				// Dev — cheap. Traces sampled at 1% and not persisted. Bump
+				// when actively debugging a dev-only repro.
 				"enabled": true,
-				"head_sampling_rate": 1,
+				"head_sampling_rate": 0.1,
 				"logs": { "enabled": true, "invocation_logs": true },
-				"traces": { "enabled": true, "persist": true, "head_sampling_rate": 1 }
+				"traces": { "enabled": true, "persist": false, "head_sampling_rate": 0.01 }
 			},
 			"limits": { "cpu_ms": 15000 },
-			"placement": { "mode": "smart" },
+			// Smart placement is unnecessary in dev (no production latency
+			// budget) and adds a per-invocation fee at scale.
+			"placement": { "mode": "off" },
 			"vars": {
 				// Public values mirror prod where they're not env-specific.
 				// Things that NEED to differ in dev (Supabase project, Stripe

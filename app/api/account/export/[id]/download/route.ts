@@ -17,6 +17,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
+import { apiError, unauthorized } from "@/lib/api-error";
 
 const TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -28,7 +29,7 @@ export async function GET(
   const user = await getApiUser();
   if (!user) {
     // 401, not 404 — we want the browser to surface the sign-in flow.
-    return NextResponse.json({ error: "Sign in to download" }, { status: 401 });
+    return unauthorized("Sign in to download");
   }
 
   const env = await getEnvAsync();
@@ -53,29 +54,20 @@ export async function GET(
   if (!row) return new NextResponse(null, { status: 404 });
 
   if (row.status !== "completed" || !row.file_url || !row.completed_at) {
-    return NextResponse.json(
-      { error: "Export is not ready yet." },
-      { status: 409 },
-    );
+    return apiError(409, "Export is not ready yet.", { code: "not_ready" });
   }
 
   // TTL check — completed_at + 7 days.
   const completedMs = new Date(row.completed_at).getTime();
   if (Date.now() - completedMs > TTL_MS) {
-    return NextResponse.json(
-      { error: "This download link has expired. Request a new export from your settings." },
-      { status: 410 },
-    );
+    return apiError(410, "This download link has expired. Request a new export from your settings.", { code: "expired" });
   }
 
   const obj = await env.R2.get(row.file_url);
   if (!obj) {
     // R2 object missing — the file_url is correct but the bytes are gone.
     // Shouldn't happen unless a lifecycle rule removed them earlier than TTL.
-    return NextResponse.json(
-      { error: "The export file is no longer available. Request a new export." },
-      { status: 410 },
-    );
+    return apiError(410, "The export file is no longer available. Request a new export.", { code: "gone" });
   }
 
   void auditAction({

@@ -15,6 +15,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { aiRunGatewayOpts } from "./gateway";
 
 export type AiConfidence = "high" | "medium" | "low";
 
@@ -206,7 +207,7 @@ async function runBatch(
     const out = (await env.AI.run(MODEL, {
       messages:   [{ role: "user", content: buildPrompt(batch, validCategories, safeExamples) }],
       max_tokens: 600,
-    })) as ModelResponse;
+    }, aiRunGatewayOpts("categorize", 60 * 60 * 24 * 7))) as ModelResponse;
     rawResponse = out.response ?? "";
 
     const parsed = tryExtractJsonArray(rawResponse);

@@ -18,10 +18,11 @@ import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { sendCoachDisconnectedEmail } from "@/lib/email";
+import { unauthorized, notFound, serverError } from "@/lib/api-error";
 
 export async function POST() {
   const user = await getApiUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return unauthorized();
 
   const env = await getEnvAsync();
   const admin = createAdminClient();
@@ -34,9 +35,7 @@ export async function POST() {
     .bind(user.id)
     .first<{ id: string; coach_id: string }>();
 
-  if (!connection) {
-    return NextResponse.json({ error: "No active coach connection." }, { status: 404 });
-  }
+  if (!connection) return notFound("No active coach connection.");
 
   const updateRes = await env.DB_CORE
     .prepare(
@@ -46,9 +45,7 @@ export async function POST() {
     .bind(new Date().toISOString(), connection.id)
     .run();
 
-  if (!updateRes.success) {
-    return NextResponse.json({ error: "Could not disconnect. Please try again." }, { status: 500 });
-  }
+  if (!updateRes.success) return serverError("Could not disconnect. Please try again.");
 
   // Audit + email side effects must survive the response. Without
   // ctx.waitUntil the Workers runtime kills floating promises the

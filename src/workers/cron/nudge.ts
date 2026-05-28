@@ -13,6 +13,7 @@ import type { D1Database, Queue, Ai } from "@cloudflare/workers-types";
 import { signUnsubToken } from "@/lib/unsub-token";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
+import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 
 interface NudgeEnv {
   DB_CORE:     D1Database;
@@ -92,7 +93,7 @@ async function generateSubject(ai: Ai, firstName: string, status: BudgetStatus):
     const out = (await ai.run(MODEL, {
       messages:   [{ role: "user", content: prompt }],
       max_tokens: 40,
-    })) as { response?: string };
+    }, aiRunGatewayOpts("nudge", 60 * 60 * 24))) as { response?: string };
     const text = (out.response ?? "").trim().replace(/^["']|["']$/g, "");
     if (text && !BANNED_SUBJECTS.test(text)) return text.slice(0, 70);
   } catch { /* fall through */ }
