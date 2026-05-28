@@ -7,11 +7,17 @@ import { auditAction } from "@/lib/audit";
 import { getHouseholdKey } from "@/lib/household";
 import { requireRequestUser } from "@/lib/auth/request-user";
 
+// 2026-02-30 passes a regex; reject impossible dates by round-tripping.
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((s) => {
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}, "Not a real calendar date");
+
 const createSchema = z.object({
   kind:         z.enum(["expense", "income"]),
   label:        z.string().trim().min(1).max(80),
   amountCents:  z.number().int().positive().max(100_000_000), // $1M cap
-  occursOn:     z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  occursOn:     isoDate,
   recurrence:   z.enum(["none", "monthly"]).default("none"),
   note:         z.string().trim().max(280).optional().nullable(),
 });

@@ -49,7 +49,6 @@ interface DailyCronEnv {
   ADMIN_ALERT_EMAIL?: string;
   RESEND_API_KEY?: string;
   // Cache-drain crons. Both no-op without their respective API key set.
-  PLAID_ENRICH_ENABLED?: string;
   PLAID_CLIENT_ID?: string;
   PLAID_SECRET?: string;
   FMP_API_KEY?: string;

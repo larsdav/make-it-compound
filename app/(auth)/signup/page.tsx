@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getEnvAsync } from "@/lib/cf-context";
+import { sha256Hex } from "@/lib/crypto";
 import SignupForm from "./SignupForm";
 
 export const metadata: Metadata = {
@@ -24,12 +25,14 @@ interface InvitePreview {
 async function previewInvite(token: string): Promise<InvitePreview | null> {
   const env = await getEnvAsync();
   // client_invitations lives in compound-sessions; coach_profiles in compound-core.
+  // `token` column stores the SHA-256 hash; URL carries the raw value.
+  const tokenHash = await sha256Hex(token);
   const invitation = await env.DB_SESSIONS
     .prepare(
       "SELECT coach_id, invited_email, personal_message, status, expires_at " +
       "FROM client_invitations WHERE token = ? LIMIT 1",
     )
-    .bind(token)
+    .bind(tokenHash)
     .first<{
       coach_id: string;
       invited_email: string;

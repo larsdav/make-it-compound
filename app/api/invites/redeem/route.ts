@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { invitesRedeemQuerySchema } from "@/schemas/api";
+import { sha256Hex } from "@/lib/crypto";
 
 interface InviteRow {
   id: string;
@@ -44,13 +45,15 @@ export async function GET(request: NextRequest) {
   }
 
   const env = await getEnvAsync();
+  // `invites.token` stores the SHA-256 hash; the URL carries the raw value.
+  const tokenHash = await sha256Hex(token);
   const invite = await env.DB_CORE
     .prepare(
       `SELECT id, email, expires_at, redeemed_at, first_name, last_name,
               household_size, invited_by
        FROM invites WHERE token = ? LIMIT 1`,
     )
-    .bind(token)
+    .bind(tokenHash)
     .first<InviteRow>();
 
   if (isInviteRedeemable(invite, user.email)) {

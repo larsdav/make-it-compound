@@ -61,7 +61,9 @@ export async function POST(request: NextRequest) {
   if (!(file instanceof File))   return badRequest("Missing 'image' field");
   if (file.size === 0)           return badRequest("Empty file");
   if (file.size > MAX_BYTES)     return badRequest("Image is too large (8 MB max)");
-  if (!ALLOWED.has(file.type))   return badRequest("Unsupported image type");
+  // Strip ;charset / ;boundary suffix before checking, normalize to lowercase.
+  const baseType = file.type.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (!ALLOWED.has(baseType))    return badRequest("Unsupported image type");
 
   const env = await getEnvAsync();
 

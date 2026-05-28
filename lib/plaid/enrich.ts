@@ -6,16 +6,6 @@
  * merchant_intelligence cache layer (lib/merchants/intelligence.ts) to
  * fill cache misses asynchronously.
  *
- * Status
- * ──────
- * This module ships with the API contract + retry + telemetry shape in
- * place but the actual fetch is gated on `PLAID_ENRICH_ENABLED === "true"`.
- * In every environment without that env var set, `enrichBatch` is a
- * no-op that returns an empty array — the cache layer still serves
- * hits from D1, just doesn't populate new rows. Flip the env var when
- * the Plaid Enrich product is licensed for the account and the unit
- * cost is acceptable.
- *
  * Plaid Enrich endpoint reference (as of 2026-05-26):
  *   POST /transactions/enrich
  *   Auth: client_id + secret (sandbox/development/production env-keyed)
@@ -76,29 +66,29 @@ export interface EnrichResultItem {
  * preserving order. Failures are per-item; an entire batch never fails
  * — caller can rely on the array length matching the input.
  *
- * No-ops with an empty result set when `PLAID_ENRICH_ENABLED !== "true"`
- * or when credentials are missing. The cache layer treats absent
- * results as "still pending" and tries again on the next sync.
+ * No-ops with an empty result set when credentials are missing. The
+ * cache layer treats absent results as "still pending" and tries again
+ * on the next sync.
  */
 export async function enrichBatch(
   items: EnrichRequestItem[],
   env:   CompoundEnv,
 ): Promise<EnrichResultItem[]> {
   if (items.length === 0) return [];
-  if (env.PLAID_ENRICH_ENABLED !== "true") return [];
 
   const clientId = env.PLAID_CLIENT_ID;
   const secret   = env.PLAID_SECRET;
   if (!clientId || !secret) {
-    console.warn("[plaid-enrich] credentials missing despite PLAID_ENRICH_ENABLED=true; skipping");
+    console.warn("[plaid-enrich] credentials missing; skipping");
     return [];
   }
 
-  // Plaid environment URL — production by default; sandbox/development
-  // share the same client_id but different endpoint hosts. The codebase
-  // already runs against production-plaid for Transactions, so reuse
-  // that. If you flip to sandbox for testing, change the base url here.
-  const base = "https://production.plaid.com";
+  // Route to the right Plaid host per PLAID_ENV so sandbox stays free.
+  const plaidEnv = env.PLAID_ENV ?? "sandbox";
+  const base =
+    plaidEnv === "production"  ? "https://production.plaid.com"  :
+    plaidEnv === "development" ? "https://development.plaid.com" :
+                                 "https://sandbox.plaid.com";
 
   const out: EnrichResultItem[] = [];
 

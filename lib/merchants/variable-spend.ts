@@ -61,6 +61,33 @@ export function isKnownVariableSpend(normalizedMerchant: string): boolean {
 }
 
 /**
+ * Payment-network merchants — the wire, not the purchase. A single
+ * "VENMO" string covers rent, daycare, friend repayments, and gifts.
+ * Categorizing one of these merchant-wide would blanket-tag every
+ * unrelated charge from the same network, so the rule-write + match
+ * paths bind to (merchant, amount) for this set only.
+ *
+ * Distinct from the broader VARIABLE_SPEND_MERCHANTS list, which also
+ * includes retailers (Amazon, Walmart, etc). Retailers are excluded
+ * from recurring-detection but SHOULD get a single merchant-wide
+ * category rule — a "Walmart → Groceries" rule that catches every
+ * Walmart charge is what the user expects from "Apply to all".
+ */
+const PAYMENT_NETWORK_MERCHANTS = new Set<string>([
+  "PAYPAL",
+  "VENMO",
+  "ZELLE",
+  "CASH APP",
+  "APPLE CASH",
+]);
+
+/** True when the merchant is a money-movement wire whose category depends on amount. */
+export function isPaymentNetwork(normalizedMerchant: string): boolean {
+  if (!normalizedMerchant) return false;
+  return PAYMENT_NETWORK_MERCHANTS.has(normalizedMerchant);
+}
+
+/**
  * Amount-variance gate as a backstop for merchants not on the explicit list.
  *
  * Replaces the original max/min > 4 spread heuristic, which silently

@@ -22,21 +22,15 @@ to avoid coordination risk.
 - ✅ Schemas applied to all four
 - ✅ `DB_CACHE` + `DB_NOTIFS` bindings on main worker + consumer worker, prod + dev
 - ✅ `CompoundEnv` extended in `lib/db/env.d.ts`
-- ✅ `lib/plaid/enrich.ts` — Plaid Enrich client (gated on `PLAID_ENRICH_ENABLED`)
+- ✅ `lib/plaid/enrich.ts` — Plaid Enrich client (live in prod; sandbox URL in dev)
 - ✅ `lib/merchants/intelligence.ts` — cache lookup + queue placeholder
 - ✅ `src/workers/cron/enrich-drain.ts` — drain pending rows (capped at `DAILY_ENRICH_BUDGET = 250/day`)
 - ✅ Plaid sync consults the cache + prefers cached `logoUrl`
 
 ## Still TODO
 
-### Plaid Enrich live cutover (when account is licensed)
-1. `wrangler secret put PLAID_ENRICH_ENABLED` → `"true"` on **both** workers (main + consumer), both envs
-2. Wire `runEnrichDrainCron` into `queue-consumer.ts` daily cron dispatcher (currently scaffolded but not invoked):
-   ```ts
-   if (dayOfWeek >= 0) jobs.push(runEnrichDrainCron(env));  // daily
-   ```
-3. Verify first enrich-drain pass via `wrangler tail` — expect `[enrich-drain] processed N rows`
-4. Admin dashboard tile: count of `merchant_intelligence` rows by status + last 7 days of enrich audit
+### Plaid Enrich follow-ups
+1. Admin dashboard tile: count of `merchant_intelligence` rows by status + last 7 days of enrich audit
 
 ### `notifications` cutover (compound-core → compound-notifs)
 Goal: shrink compound-core's growth and put notifications next to R2-archive lifecycle infra.

@@ -16,7 +16,7 @@ import { invalidateRecurringCaches } from "@/lib/recurring";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import { resolveManualCategoryId } from "@/lib/transfers/auto-tag";
 import { normalizeMerchant, isUsableRuleKey } from "@/lib/merchants/normalize";
-import { isKnownVariableSpend } from "@/lib/merchants/variable-spend";
+import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
 import { loadRulesForScope, matchRule } from "@/lib/categories/match-rule";
 import { requireRequestUser } from "@/lib/auth/request-user";
 import { uuid as uuidSchema } from "@/schemas/primitives";
@@ -45,9 +45,9 @@ export async function saveTimezone(timezone: string): Promise<void> {
 }
 
 const profileSchema = z.object({
-  full_name: z.string().max(100),
-  household_size: z.string().regex(/^\d*$/),
-  monthly_income: z.string().regex(/^\d*\.?\d{0,2}$/),
+  full_name: z.string().max(100, "Name must be 100 characters or fewer"),
+  household_size: z.string().regex(/^\d*$/, "Household size must be a number"),
+  monthly_income: z.string().regex(/^\d*\.?\d{0,2}$/, "Income must be a number with up to 2 decimals"),
 });
 
 export async function updateProfile(input: {
@@ -55,7 +55,16 @@ export async function updateProfile(input: {
   household_size: string;
   monthly_income: string;
 }) {
-  if (!profileSchema.safeParse(input).success) return { error: "Invalid input" };
+  const parsed = profileSchema.safeParse(input);
+  if (!parsed.success) {
+    const fieldErrors: Partial<Record<keyof typeof input, string>> = {};
+    for (const issue of parsed.error.issues) {
+      const key = issue.path[0] as keyof typeof input | undefined;
+      if (key && !fieldErrors[key]) fieldErrors[key] = issue.message;
+    }
+    const first = Object.values(fieldErrors)[0] ?? "Invalid input";
+    return { error: first, fieldErrors };
+  }
   const user = await requireRequestUser();
   const { core } = await getDbs();
 
@@ -829,12 +838,14 @@ export async function updateTransactionCategory(
   //      row picks up entity_id and the pattern rule becomes unreachable
   //      (which is fine — it stays as audit history).
   const normalizedKey = normalizeMerchant(rawMerchant);
-  const isPassThrough = isKnownVariableSpend(normalizedKey);
-  // Bind to the exact amount (including negatives — refunds + credits)
-  // so future same-amount charges from this pass-through merchant match.
-  // Excluding negatives here was the root cause of refund rows looping
-  // back to the AI's guess on every resync.
-  const ruleAmount    = isPassThrough && amountCents !== 0 ? amountCents : null;
+  // Only payment-network wires (Venmo, Zelle, Cash App, PayPal, Apple
+  // Cash) bind to amount — there a single merchant string covers rent,
+  // daycare, gifts, and reimbursements, so the amount is the only thing
+  // that distinguishes them. Retailers (Amazon, Walmart…) and ordinary
+  // merchants get one merchant-wide rule. Avoids exploding category_rules
+  // with one row per amount the user has ever seen at Walmart.
+  const isWire        = isPaymentNetwork(normalizedKey);
+  const ruleAmount    = isWire && amountCents !== 0 ? amountCents : null;
   const useEntityKey  = entityId != null;
 
   if (applyToAll && category_id && (useEntityKey || isUsableRuleKey(normalizedKey))) {
@@ -961,7 +972,7 @@ export async function updateTransactionCategory(
         }
       } else {
         const likePattern = `%${normalizedKey}%`;
-        if (isPassThrough && ruleAmount !== null) {
+        if (isWire && ruleAmount !== null) {
           await ledger
             .prepare(
               `UPDATE transactions SET category_id = ?,
@@ -1278,7 +1289,7 @@ export type HoldingInput = {
 
 const holdingSchema = z.object({
   account_id: z.string().uuid(),
-  symbol:     z.string().min(1).max(20).regex(/^[A-Za-z0-9.\-^]+$/),
+  symbol:     z.string().min(1).max(20).regex(/^[A-Za-z0-9.\-]+$/),
   shares:     z.string().regex(/^\d*\.?\d{0,8}$/),
   cost_basis: z.string().regex(/^-?\d*\.?\d{0,2}$/),
 });

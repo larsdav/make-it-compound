@@ -52,13 +52,13 @@
 > - **Tables moved off compound-core to free its 10 GB runway:**
 >   - `notifications` → compound-notifs (migration 0020 dropped it from core after backfill + code cutover; `lib/notifications.ts` + `notifyUpcomingBills` / `notifyCoachesWithoutSubscription` all read/write `DB_NOTIFS`).
 >   - `budget_reallocations` → compound-audit (migration 0021 creates it on audit, 0021b drops from core; `coverFromCategory` writes to `DB_AUDIT` outside the core `.batch()` with best-effort error handling because the audit insert is the ledger, not the live state).
-> - **Plaid Enrich infrastructure live, gated off.** [lib/merchants/intelligence.ts](lib/merchants/intelligence.ts) + [lib/plaid/enrich.ts](lib/plaid/enrich.ts) + [src/workers/cron/enrich-drain.ts](src/workers/cron/enrich-drain.ts) all wired in but `enrichBatch` no-ops unless `PLAID_ENRICH_ENABLED === "true"`. Plaid sync calls `lookupMany` + `ensurePlaceholder` so cache-misses queue placeholders that flip from `disabled` → `pending` the moment the flag is set. Drain cron capped at 250 rows/day ($0.50/day at $2/k).
+> - **Plaid Enrich is live in prod (no feature flag).** [lib/merchants/intelligence.ts](lib/merchants/intelligence.ts) + [lib/plaid/enrich.ts](lib/plaid/enrich.ts) + [src/workers/cron/enrich-drain.ts](src/workers/cron/enrich-drain.ts) all wired and unconditionally run. Plaid sync calls `lookupMany` + `ensurePlaceholder` so cache-misses insert `pending` rows that the drain cron picks up. Drain cron capped at 250 rows/day ($0.50/day at $2/k). Dev safely no-bills because `PLAID_ENV=sandbox` routes enrich calls to `sandbox.plaid.com` (free).
 > - **Investment holdings + 10/20/30y projection.** New `account_holdings` table in compound-ledger (migration 0023, unique on `(account_id, symbol)`) + `fund_metrics` in compound-cache (migration 0022). On any manual investment account on `/app/accounts`, the "Holdings & Projection" expander surfaces a symbol typeahead (`/api/funds/search`), per-holding Add/Edit/Remove, and a low/expected/high band per year computed from the cached CAGR + ±1σ annualized stdev. `upsertHolding` ([app/(app)/actions.ts](app/(app)/actions.ts)) calls `fetchAndStoreSymbolMetrics` inline so the projection appears on the next render instead of waiting up to 24h for the drain cron.
 > - **Market-data provider: Yahoo Finance + FMP profile fallback.** FMP retired their v3 endpoints 2025-08-31 (now 402 on `/quote` + `/historical-price-eod`); free tier no longer has the historical surface we need. Switched [lib/funds/fmp.ts](lib/funds/fmp.ts) (filename retained for git history) to Yahoo `query2.finance.yahoo.com` endpoints: `/v7/finance/quote`, `/v8/finance/chart` (10y/1d), `/v1/finance/search`. Fallback to FMP `/stable/profile` (which IS on FMP Basic free) when Yahoo returns empty — fallback yields name + price + type but no CAGR; daily cron retries Yahoo the next morning. Module requires `User-Agent` header on Yahoo calls. **Use `query2` not `query1` — `query1` 401s from Cloudflare Worker outbound IPs.**
 > - **Fund-metrics drain cron** ([src/workers/cron/fund-metrics-drain.ts](src/workers/cron/fund-metrics-drain.ts)) runs inside `runDailyCron`. 120 symbols/day budget (2 Yahoo calls each, well under any reasonable rate limit). Priority asc, oldest-first within same priority. Re-queues `ok` rows older than 7d at priority=9 for refresh.
 > - **`/api/funds/search` does NOT auto-queue placeholders.** Earlier draft inserted a `fund_metrics` row for every Yahoo /search hit, which spammed the cache (~51 rows from one typeahead session). Fixed — placeholders are only inserted when a holding is actually saved via `upsertHolding`.
 > - **`/api/funds/holdings?account_id=…`** returns the caller's holdings + cached metrics in one round-trip. `lookupMany` reads `fund_metrics`; cache misses surface as `metrics: null` so the UI can show "data fetching" without a follow-up request.
-> - **Env vars:** `FMP_API_KEY` (secret, optional — fallback path) added to `CompoundEnv` + `ConsumerEnv` + `DailyCronEnv`. `PLAID_ENRICH_ENABLED` already in env.
+> - **Env vars:** `FMP_API_KEY` (secret, optional — fallback path) added to `CompoundEnv` + `ConsumerEnv` + `DailyCronEnv`.
 > - **Memory aid:** Yahoo blocks empty UA; always send a browser-like UA. `query1` and `query2` are NOT interchangeable from CF — prefer `query2` for everything.
 >
 > **Changes since audit (2026-05-21):**
@@ -368,7 +368,7 @@ trace why a revocation happened from the audit log alone.
 | Transactions Refresh | $0.12 per successful call | ✅ (`/api/plaid/refresh-balance`, rate-limited 5/min/IP) |
 | Investments Holdings | $0.18 per connected account/month | ✅ (gated by `PLAID_INVESTMENTS_ENABLED`; `additional_consented_products`) |
 | Investments Transactions | $0.35 per connected account/month | ❌ TODO — see [lib/plaid/investments.ts](lib/plaid/investments.ts). Wires the `INVESTMENTS_TRANSACTIONS:DEFAULT_UPDATE` webhook + `/investments/transactions/get` sync to populate buy/sell/dividend rows into the main transactions table. |
-| Enrich | $2.00 per 1,000 enrich calls | ✅ (gated by `PLAID_ENRICH_ENABLED`; drain capped at 250/day) |
+| Enrich | $2.00 per 1,000 enrich calls | ✅ (drain capped at 250/day; sandbox routing keeps dev free) |
 
 A typical Plaid Link brings 3-5 accounts per Item (checking + savings + CC
 + loans). At $0.30/account, a household with one Item averaging 4 accounts
@@ -924,9 +924,6 @@ STRIPE_COACH_PRO_PRICE_ID=           # $199/mo — unlimited clients
 
 # Market data (investment projections)
 FMP_API_KEY=                         # Financial Modeling Prep key. Optional — used as fallback to Yahoo Finance via /stable/profile when Yahoo returns empty. Without it, Yahoo failures surface as "data unavailable" in the projection card. Free Basic tier (250 calls/day) is sufficient.
-
-# Plaid Enrich (scaffolded, off by default)
-PLAID_ENRICH_ENABLED=                # Set to "true" once Plaid Enrich is licensed. Until then, lib/merchants/intelligence.ts inserts placeholder rows in 'disabled' status and the drain cron is a no-op.
 
 # Monitoring
 SENTRY_DSN=

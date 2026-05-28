@@ -6,6 +6,7 @@ import { SITE_URL, INVITE_TTL_DAYS } from "@/lib/constants";
 import { sendInviteEmail } from "@/lib/email";
 import { validateBody } from "@/lib/validate";
 import { adminInviteResendRequestSchema } from "@/schemas/api";
+import { sha256Hex } from "@/lib/crypto";
 
 /**
  * POST /api/admin/invite/resend
@@ -50,12 +51,15 @@ export async function POST(request: NextRequest) {
   if (invite.redeemed_at)
     return NextResponse.json({ error: "Invite already redeemed" }, { status: 409 });
 
+  // Store SHA-256 of the token, not the raw value — see app/api/admin/invite
+  // for the full rationale. Raw token only leaves this server via the email URL.
   const token = randomBytes(32).toString("base64url");
+  const tokenHash = await sha256Hex(token);
   const expiresAt = new Date(Date.now() + INVITE_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
 
   const updateRes = await env.DB_CORE
     .prepare("UPDATE invites SET token = ?, expires_at = ? WHERE id = ?")
-    .bind(token, expiresAt, id)
+    .bind(tokenHash, expiresAt, id)
     .run();
   if (!updateRes.success)
     return NextResponse.json({ error: "update failed" }, { status: 500 });

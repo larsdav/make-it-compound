@@ -151,7 +151,7 @@ export default async function BillingPage({
           <dl className="text-sm space-y-2">
             <div className="flex justify-between">
               <dt className="text-slate-500 dark:text-slate-400">Plan</dt>
-              <dd className="text-brand-black dark:text-white font-medium capitalize">{sub.plan.replace("_", " ")}</dd>
+              <dd className="text-brand-black dark:text-white font-medium">{sub.plan.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</dd>
             </div>
             <div className="flex justify-between items-center">
               <dt className="text-slate-500 dark:text-slate-400">Status</dt>

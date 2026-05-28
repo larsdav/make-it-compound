@@ -13,7 +13,7 @@ import {
 import type { SplitInput } from "@/app/(app)/actions";
 import MerchantAvatar from "@/components/app/MerchantAvatar";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
-import { isKnownVariableSpend } from "@/lib/merchants/variable-spend";
+import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
 
 interface Category {
   id: string;
@@ -143,32 +143,36 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     }
     // Single-row by default. Offer to propagate to every matching
     // transaction (and create a future-sync rule) via a toast action so
-    // the user explicitly opts in. Pass-through merchants (Venmo, Cash App,
-    // Amazon, etc) bind the rule to the exact amount; everyone else
-    // matches on the normalized merchant.
+    // the user explicitly opts in. Payment networks (Venmo, Zelle, Cash
+    // App, PayPal, Apple Cash) bind to the exact amount — the merchant
+    // string alone doesn't distinguish rent from gifts. Everything else
+    // (retailers + ordinary merchants) gets one merchant-wide rule.
     if (newCatId) {
       const pickedCat = allCategories.find((c) => c.id === newCatId);
       const merchantLabel = t.merchant_name ?? t.name;
       if (pickedCat) {
+        const normalized = normalizeMerchant(t.merchant_name ?? t.name);
+        const isWire = isPaymentNetwork(normalized);
+        const amt = (t.amount_cents / 100).toLocaleString("en-US", {
+          style: "currency", currency: "USD",
+        });
+        const actionLabel = isWire
+          ? `Apply to other ${amt} ${merchantLabel} charges`
+          : `Apply to all ${merchantLabel}`;
+        const successMsg = isWire
+          ? `Applied to other ${amt} ${merchantLabel} charges`
+          : `Applied to all ${merchantLabel} transactions`;
         toast.success(`${pickedCat.name} set for this transaction`, {
           duration: 8000,
           action: {
-            label: `Apply to all ${merchantLabel}`,
+            label: actionLabel,
             onClick: async () => {
               const r = await updateTransactionCategory(t.id, newCatId, true);
               if ((r as { error?: string } | null)?.error) {
                 toast.error("Couldn't apply to all");
                 return;
               }
-              const normalized = normalizeMerchant(t.merchant_name ?? t.name);
-              if (isKnownVariableSpend(normalized)) {
-                const amt = (t.amount_cents / 100).toLocaleString("en-US", {
-                  style: "currency", currency: "USD",
-                });
-                toast.success(`Applied to other ${amt} ${merchantLabel} charges. Different amounts stay untouched.`);
-              } else {
-                toast.success(`Applied to all ${merchantLabel} transactions`);
-              }
+              toast.success(successMsg);
               router.refresh();
             },
           },

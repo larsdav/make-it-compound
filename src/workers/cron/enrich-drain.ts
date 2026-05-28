@@ -8,12 +8,6 @@
  * `DAILY_ENRICH_BUDGET` rows so a backlog doesn't surprise-bill
  * the account. The remaining 'pending' rows sit until the next
  * run.
- *
- * Status until Plaid Enrich is licensed: this cron is wired but
- * `enrichBatch` is a no-op when `PLAID_ENRICH_ENABLED !== "true"`,
- * so every run drains zero rows. That's intentional — we want the
- * scaffolding live so flipping the flag is the only change needed
- * to start enriching.
  */
 
 import type { D1Database } from "@cloudflare/workers-types";
@@ -34,14 +28,6 @@ interface PendingRow {
 }
 
 export async function runEnrichDrainCron(env: CompoundEnv): Promise<void> {
-  if (env.PLAID_ENRICH_ENABLED !== "true") {
-    // Nothing to do — the cache layer is inserting placeholder rows in
-    // 'disabled' status so we can still see demand. They'll flip to
-    // 'pending' the moment the env var is set, then this cron picks
-    // them up.
-    return;
-  }
-
   const cache: D1Database = env.DB_CACHE;
   // Pull the highest-demand merchants first — rows with more hit_count
   // give the most cache-future-savings per enrich call.

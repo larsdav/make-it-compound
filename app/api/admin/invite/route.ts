@@ -7,6 +7,7 @@ import { sendInviteEmail } from "@/lib/email";
 import { validateBody } from "@/lib/validate";
 import { adminInviteRequestSchema } from "@/schemas/api";
 import { rateLimit } from "@/lib/rate-limit";
+import { sha256Hex } from "@/lib/crypto";
 
 /**
  * POST /api/admin/invite
@@ -55,8 +56,14 @@ export async function POST(request: NextRequest) {
   const lastName      = parsed.data.last_name      ?? null;
   const householdSize = parsed.data.household_size ?? null;
 
-  // 3. Generate URL-safe single-use token + insert row using service role
+  // 3. Generate URL-safe single-use token. We store the SHA-256 hash, not
+  // the raw token — a DB or audit-dump leak would otherwise hand the
+  // attacker live, redeemable invites. The raw token goes in the email URL
+  // only; redeem hashes the URL token and compares against `token` (which
+  // stores the hash, despite the column name — matches the same convention
+  // used for household_invitations.token).
   const token = randomBytes(32).toString("base64url");
+  const tokenHash = await sha256Hex(token);
   const expiresAt = new Date(Date.now() + INVITE_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
 
   try {
@@ -69,7 +76,7 @@ export async function POST(request: NextRequest) {
       .bind(
         crypto.randomUUID(),
         email,
-        token,
+        tokenHash,
         user.id,
         expiresAt,
         firstName,

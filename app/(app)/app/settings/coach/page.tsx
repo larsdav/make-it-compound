@@ -129,7 +129,7 @@ export default async function CoachSettingsPage() {
               <ul className="space-y-1.5 text-sm">
                 {recentAccess.map((log) => (
                   <li key={log.id} className="flex justify-between text-slate-600 dark:text-slate-400">
-                    <span>{log.action.replace(/_/g, " ")}</span>
+                    <span>{log.action.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</span>
                     <span className="text-xs text-slate-400">{formatDateTime(log.created_at)}</span>
                   </li>
                 ))}

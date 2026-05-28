@@ -131,16 +131,25 @@ describe("matchRule — pass 4: pattern wide", () => {
     ).toBe("Streaming");
   });
 
-  it("does NOT match a pass-through merchant via merchant-wide rule (the migration-0019 guard)", () => {
+  it("does NOT match a payment-network merchant via merchant-wide rule (the migration-0019 guard, narrowed by 0045)", () => {
     const rules = [
       rule({ pattern: "VENMO", amountCents: null, categoryId: "cat-stale", categoryName: "Daycare" }),
     ];
-    // Merchant must normalize to exactly "VENMO" so isKnownVariableSpend
-    // returns true (it does an exact-set lookup, not substring). Raw
-    // "VENMO" → "VENMO". The pass-through guard then blocks pass 4.
+    // Merchant must normalize to exactly "VENMO" so isPaymentNetwork
+    // returns true (exact-set lookup, not substring). The wire guard
+    // then blocks pass 4.
     expect(
       matchRule(input({ rawMerchant: "VENMO", amountCents: 4200 }), rules),
     ).toBeNull();
+  });
+
+  it("DOES match a retailer via merchant-wide rule (post-0045: retailers are not wires)", () => {
+    const rules = [
+      rule({ pattern: "WALMART", amountCents: null, categoryId: "cat-groc", categoryName: "Groceries" }),
+    ];
+    expect(
+      matchRule(input({ rawMerchant: "WALMART", amountCents: 4213 }), rules)?.categoryName,
+    ).toBe("Groceries");
   });
 });
 

@@ -38,8 +38,8 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
     headersList.get("x-forwarded-for")?.split(",")[0]?.trim() ??
     "unknown";
 
-  const limit = rateLimit(`coach-apply:${ip}`, 3, 24 * 60 * 60 * 1000);
-  if (!limit.allowed) {
+  const ipLimit = rateLimit(`coach-apply:ip:${ip}`, 3, 24 * 60 * 60 * 1000);
+  if (!ipLimit.allowed) {
     return { ok: false, error: "Too many signups from this network. Try again tomorrow." };
   }
 
@@ -52,6 +52,15 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
   });
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid form input." };
+  }
+
+  // Per-email cap: 1 signup per email per week. Protects NAT'd networks
+  // (school, office) where the IP-only limit would lock out unrelated
+  // legitimate signups, and slows targeted account-takeover attempts.
+  const emailKey = parsed.data.email.toLowerCase();
+  const emailLimit = rateLimit(`coach-apply:email:${emailKey}`, 1, 7 * 24 * 60 * 60 * 1000);
+  if (!emailLimit.allowed) {
+    return { ok: false, error: "An account for that email was already created. Check your inbox or sign in." };
   }
 
   const acceptedAt = new Date().toISOString();
@@ -91,7 +100,11 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
     resourceType: "coach_profile",
     resourceId:   result.userId,
     success:      true,
-    metadata:     { ip, connection_code: approval.connectionCode },
+    // Don't store the raw connection code in audit metadata — a leaked audit
+    // dump would otherwise allow connecting to coach accounts. The code is
+    // already persisted on profiles.coach_connection_code where the coach
+    // can fetch it themselves.
+    metadata:     { ip },
   });
   const auditTerms = auditAction({
     userId:       result.userId,

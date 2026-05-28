@@ -77,10 +77,9 @@ export interface CompoundEnv {
   PLAID_CLIENT_ID: string;
   PLAID_SECRET: string;
   PLAID_WEBHOOK_SECRET: string;
-  /** Set to "true" once Plaid Enrich is licensed + the implementation
-   *  is wired live. Gates the cache-miss → enrich-call path so dev/staging
-   *  without enrich access still get the cache-read path for free. */
-  PLAID_ENRICH_ENABLED?: string;
+  /** "production" | "development" | "sandbox". Routes Plaid API base URLs.
+   *  Sandbox is free; production bills per Plaid's pricing. */
+  PLAID_ENV?: string;
   /** Set to "true" to enable Plaid Investments holdings sync. Gates the
    *  HOLDINGS:DEFAULT_UPDATE webhook → /investments/holdings/get flow in
    *  lib/plaid/investments.ts. ~$0.18 per connected investment account/mo

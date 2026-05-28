@@ -16,10 +16,6 @@
  *   3. **Never block the sync.** Cache misses do NOT call Plaid
  *      synchronously; they insert a 'pending' placeholder and let the
  *      enrich-drain cron pick it up.
- *   4. **Graceful when Enrich is off.** When PLAID_ENRICH_ENABLED is
- *      false, cache rows are inserted with status='disabled'. They sit
- *      idle, get bumped on each hit (so we can tell which would benefit
- *      most), and convert to 'pending' the moment the feature flips on.
  *
  * Keying:
  *   id = first 16 hex chars of SHA-256(normalizeMerchant(rawDescription))
@@ -215,15 +211,6 @@ export async function lookupMany(
 }
 
 /**
- * Cache-miss path: INSERT a placeholder row for the next enrich pass to
- * pick up. Idempotent — re-inserting the same id is a no-op. Sets the
- * status to 'disabled' when enrich isn't licensed yet (so we still
- * track demand) or 'pending' when it is (so the cron picks it up).
- *
- * Safe to call even when we don't know the row is a miss; the
- * INSERT OR IGNORE handles re-runs without bumping the row state back.
- */
-/**
  * Synchronous(-ish) cache fill for misses during sync.
  *
  * Calls Plaid Enrich inline for any input descriptions not already in the
@@ -237,12 +224,6 @@ export async function lookupMany(
  * surprise-bill the account. Misses beyond the cap fall through to the
  * standard placeholder + drain cron path (same as before this helper
  * existed).
- *
- * No-op when:
- *   - `PLAID_ENRICH_ENABLED` is not "true" (still inserts disabled placeholders
- *     so demand is tracked + the drain cron picks them up later)
- *   - There are no descriptions to look up
- *   - All descriptions are already in `existing` with non-disabled/non-pending status
  *
  * Returns the merged map (existing cache hits + freshly-enriched rows).
  */
@@ -272,13 +253,6 @@ export async function lookupManyWithInlineFill(
     if (!cur || cur.enrichStatus === "disabled" || cur.enrichStatus === "pending") {
       needFill.add(desc);
     }
-  }
-
-  // When enrich is disabled, just track demand via placeholders so the
-  // drain cron picks them up when the flag flips. Skip the API call.
-  if (env.PLAID_ENRICH_ENABLED !== "true") {
-    await Promise.all(Array.from(needFill).map((d) => ensurePlaceholder(d, env)));
-    return out;
   }
 
   if (needFill.size === 0) return out;
@@ -427,15 +401,13 @@ export async function ensurePlaceholder(
   if (!id) return;
   const normalized = normalizeMerchant(rawDescription);
   if (!normalized) return;
-  const initialStatus = env.PLAID_ENRICH_ENABLED === "true" ? "pending" : "disabled";
-
   await env.DB_CACHE
     .prepare(
       `INSERT OR IGNORE INTO merchant_intelligence
          (id, raw_description, normalized_key, enrich_status)
-       VALUES (?, ?, ?, ?)`,
+       VALUES (?, ?, ?, 'pending')`,
     )
-    .bind(id, rawDescription.slice(0, 500), normalized, initialStatus)
+    .bind(id, rawDescription.slice(0, 500), normalized)
     .run()
     .catch((err) => {
       // Best-effort. Cache miss shouldn't fail the sync.

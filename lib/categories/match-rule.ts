@@ -15,7 +15,7 @@
 
 import type { D1Database } from "@cloudflare/workers-types";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
-import { isKnownVariableSpend } from "@/lib/merchants/variable-spend";
+import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
 
 export type MatchType = "exact" | "starts_with" | "contains";
 
@@ -134,10 +134,12 @@ export interface MatchInput {
  * Pass 3 — pattern + exact-amount match. Migration 0019 legacy path. Still
  *           needed because (a) rules written before 0024 don't have
  *           entity_id, and (b) Enrich hasn't yet run for some merchants.
- * Pass 4 — pattern-wide rule (amount=null). Skipped for pass-through
- *           merchants so a stale `(VENMO)` row can't blanket-tag
- *           unrelated charges. Non-pass-throughs (Netflix-style) keep
- *           the merchant-wide semantics.
+ * Pass 4 — pattern-wide rule (amount=null). Skipped for payment-network
+ *           merchants (Venmo / Zelle / Cash App / PayPal / Apple Cash)
+ *           so a stale `(VENMO)` row can't blanket-tag unrelated
+ *           charges. Retailers (Amazon, Walmart…) and everything else
+ *           keep merchant-wide semantics — "all Walmart = Groceries"
+ *           is what the user means by "Apply to all".
  *
  * Pre-Enrich rules keep working unchanged. Once Enrich populates
  * entity_id on incoming transactions, NEW rules write entity_id and the
@@ -165,15 +167,15 @@ export function matchRule(input: MatchInput, rules: CategoryRule[]): CategoryRul
   // before Enrich landed (or for merchants Enrich hasn't seen yet).
   const m = normalizeMerchant(input.rawMerchant);
   if (!m) return null;
-  const passThrough = isKnownVariableSpend(m);
+  const isWire = isPaymentNetwork(m);
 
   // Pass 3 — pattern + exact-amount.
   for (const r of rules) {
     if (!r.pattern || r.amountCents !== input.amountCents) continue;
     if (matches(m, r)) return r;
   }
-  // Pass 4 — pattern wide (amount=null). Skip for pass-throughs.
-  if (passThrough) return null;
+  // Pass 4 — pattern wide (amount=null). Skip for payment networks.
+  if (isWire) return null;
   for (const r of rules) {
     if (!r.pattern || r.amountCents !== null) continue;
     if (matches(m, r)) return r;

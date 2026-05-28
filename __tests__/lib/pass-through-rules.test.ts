@@ -1,17 +1,19 @@
 /**
- * Tests for the pass-through merchant rule logic introduced by
- * migration 0019. Covers:
- *   - isKnownVariableSpend correctly classifies payment apps + retailers
+ * Tests for the payment-network rule guard (migration 0019, narrowed
+ * by migration 0045). Covers:
+ *   - isKnownVariableSpend still classifies payment apps + retailers
+ *     together (its consumer is recurring-detection)
+ *   - isPaymentNetwork separates the wire-transfer set
  *   - amount-bound rule lookup hits exact-amount matches first
- *   - amount-bound rule lookup SKIPS merchant-wide rules for pass-through
- *     merchants (so a legacy `(VENMO → Daycare)` rule cannot blanket-
- *     categorize unrelated Venmo charges)
- *   - normal merchants still match merchant-wide rules with amount=null
+ *   - amount-bound rule lookup SKIPS merchant-wide rules for PAYMENT
+ *     NETWORKS only — so a legacy `(VENMO → Daycare)` row can't
+ *     blanket-tag unrelated Venmo charges
+ *   - retailers + ordinary merchants DO match merchant-wide rules
+ *     (the "Apply to all Walmart = Groceries" path)
  *
- * The matchRule logic lives inside the closure of categorizePlaidTransactions
- * in lib/plaid/sync.ts. We reproduce the same shape here for testability.
+ * Mirror of the production matcher's gate in lib/categories/match-rule.ts.
  */
-import { isKnownVariableSpend } from "@/lib/merchants/variable-spend";
+import { isKnownVariableSpend, isPaymentNetwork } from "@/lib/merchants/variable-spend";
 
 interface Rule {
   pattern:     string;        // normalized merchant key
@@ -20,11 +22,10 @@ interface Rule {
   amountCents: number | null; // null = matches any amount
 }
 
-// Same two-pass logic as lib/plaid/sync.ts matchRule.
 function matchRule(merchant: string, amountCents: number, rules: Rule[]): string | null {
   const m = merchant; // already normalized in test inputs
   if (!m) return null;
-  const passThrough = isKnownVariableSpend(m);
+  const isWire = isPaymentNetwork(m);
 
   // Pass 1 — exact-amount match
   for (const r of rules) {
@@ -33,8 +34,8 @@ function matchRule(merchant: string, amountCents: number, rules: Rule[]): string
     if (r.matchType === "starts_with" && m.startsWith(r.pattern)) return r.category;
     if (r.matchType === "contains"    && m.includes(r.pattern))   return r.category;
   }
-  // Pass 2 — merchant-wide rule (amount=null). SKIPPED for pass-through.
-  if (passThrough) return null;
+  // Pass 2 — merchant-wide rule (amount=null). SKIPPED for payment networks.
+  if (isWire) return null;
   for (const r of rules) {
     if (r.amountCents !== null) continue;
     if (r.matchType === "exact"       && m === r.pattern)        return r.category;
@@ -97,12 +98,13 @@ describe("pass-through merchant rule matching (migration 0019)", () => {
     expect(matchRule("NETFLIX", 999,  rules)).toBe("Streaming");
   });
 
-  it("retailer Amazon with no exact-amount rule does NOT hit a merchant-wide rule", () => {
-    // Amazon is a pass-through too — same protection as Venmo.
+  it("retailer Amazon DOES match a merchant-wide rule (post-0045 behavior)", () => {
+    // Retailers are no longer treated as wires — a single merchant-wide
+    // rule is what users mean when they hit "Apply to all".
     const rules: Rule[] = [
       { pattern: "AMAZON", matchType: "contains", category: "Shopping", amountCents: null },
     ];
-    expect(matchRule("AMAZON", 5099, rules)).toBeNull();
+    expect(matchRule("AMAZON", 5099, rules)).toBe("Shopping");
   });
 
   it.each([
@@ -120,5 +122,23 @@ describe("pass-through merchant rule matching (migration 0019)", () => {
     ["RANDOM CAFE", false],
   ])("isKnownVariableSpend(%s) === %s", (key, expected) => {
     expect(isKnownVariableSpend(key)).toBe(expected);
+  });
+
+  it.each([
+    ["VENMO", true],
+    ["ZELLE", true],
+    ["CASH APP", true],
+    ["PAYPAL", true],
+    ["APPLE CASH", true],
+    // Retailers are NOT payment networks — they get merchant-wide rules.
+    ["AMAZON", false],
+    ["WALMART", false],
+    ["TARGET", false],
+    ["COSTCO", false],
+    ["NETFLIX", false],
+    ["RANDOM CAFE", false],
+    ["", false],
+  ])("isPaymentNetwork(%s) === %s", (key, expected) => {
+    expect(isPaymentNetwork(key)).toBe(expected);
   });
 });

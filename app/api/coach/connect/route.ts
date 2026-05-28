@@ -116,7 +116,9 @@ export async function POST(req: NextRequest) {
     resourceType: "coach_connection",
     resourceId:   inserted.id,
     success:      true,
-    metadata:     { coach_id: coach.id, code },
+    // Don't store the raw code in metadata — it remains live + reusable until
+    // the coach rotates it. The coach_id is enough to reconstruct the link.
+    metadata:     { coach_id: coach.id },
   });
 
   // Customer + coach name/email lookup for notifications.

@@ -69,14 +69,17 @@ describe("submitCoachApplyForm — self-serve auto-approve", () => {
     });
   });
 
-  it("writes a coach.signup audit entry with connection_code metadata", async () => {
+  it("writes a coach.signup audit entry without leaking the connection code", async () => {
     await submitCoachApplyForm(buildFormData());
 
     const actions = mockAudit.mock.calls.map((c) => c[0].action);
     expect(actions).toContain("coach.signup");
 
+    // The raw connection code is intentionally NOT in audit metadata — a
+    // leaked audit dump shouldn't include live coach-connection codes.
     const signupCall = mockAudit.mock.calls.find((c) => c[0].action === "coach.signup");
-    expect(signupCall?.[0].metadata).toMatchObject({ connection_code: "MIC-ABC123" });
+    expect(signupCall?.[0].metadata).not.toHaveProperty("connection_code");
+    expect(signupCall?.[0].metadata).toMatchObject({ ip: expect.any(String) });
   });
 
   it("does not write application_submitted or application_approved audit entries", async () => {

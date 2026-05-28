@@ -9,6 +9,7 @@
 import { randomBytes } from "node:crypto";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
+import { sha256Hex } from "@/lib/crypto";
 import { enforceClientLimit } from "@/lib/coach/limits";
 import type { ClientInvitation } from "@/lib/types/db";
 
@@ -36,7 +37,11 @@ export async function createCoachInvitation(
   }
 
   const env = await getEnvAsync();
+  // Store SHA-256 of the token, not the raw value. The raw token leaves this
+  // server only via the invitation email URL; redeem hashes the URL token
+  // before looking it up. A DB leak therefore cannot be replayed as an invite.
   const token = randomBytes(32).toString("hex");
+  const tokenHash = await sha256Hex(token);
   const expiresAt = new Date(Date.now() + INVITATION_TTL_MS).toISOString();
   const id = crypto.randomUUID();
 
@@ -47,7 +52,7 @@ export async function createCoachInvitation(
            (id, coach_id, invited_email, personal_message, status, token, expires_at)
          VALUES (?, ?, ?, ?, 'pending', ?, ?)`,
       )
-      .bind(id, coachId, invitedEmail.toLowerCase(), personalMessage, token, expiresAt)
+      .bind(id, coachId, invitedEmail.toLowerCase(), personalMessage, tokenHash, expiresAt)
       .run();
   } catch {
     return { ok: false, reason: "insert_failed" };
@@ -70,12 +75,14 @@ export async function redeemInvitation(
   const env = await getEnvAsync();
   const admin = createAdminClient();
 
+  // `client_invitations.token` stores the SHA-256 hash; raw token from URL.
+  const tokenHash = await sha256Hex(token);
   const invitation = await env.DB_SESSIONS
     .prepare(
       `SELECT id, coach_id, invited_email, status, expires_at
        FROM client_invitations WHERE token = ? LIMIT 1`,
     )
-    .bind(token)
+    .bind(tokenHash)
     .first<{
       id: string;
       coach_id: string;
@@ -164,7 +171,9 @@ export async function listCoachInvitations(coachId: string): Promise<ClientInvit
   const env = await getEnvAsync();
   const { results } = await env.DB_SESSIONS
     .prepare(
-      `SELECT id, coach_id, invited_email, personal_message, status, token,
+      // Intentionally omit `token` — it's a hash, but exposing it serves no
+      // UI purpose. Resend regenerates a fresh raw token server-side.
+      `SELECT id, coach_id, invited_email, personal_message, status,
               expires_at, accepted_at, accepted_by_user_id, created_at
        FROM client_invitations
        WHERE coach_id = ?
@@ -191,6 +200,7 @@ export async function resendInvitation(
   if (!existing) return { ok: false, reason: "not_found" };
 
   const newToken = randomBytes(32).toString("hex");
+  const newTokenHash = await sha256Hex(newToken);
   const expiresAt = new Date(Date.now() + INVITATION_TTL_MS).toISOString();
   try {
     await env.DB_SESSIONS
@@ -199,7 +209,7 @@ export async function resendInvitation(
          SET status = 'pending', token = ?, expires_at = ?
          WHERE id = ?`,
       )
-      .bind(newToken, expiresAt, invitationId)
+      .bind(newTokenHash, expiresAt, invitationId)
       .run();
   } catch {
     return { ok: false, reason: "update_failed" };

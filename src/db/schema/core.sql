@@ -81,10 +81,14 @@ CREATE TABLE IF NOT EXISTS user_hint_dismissals (
 );
 
 -- ── invites ─────────────────────────────────────────────────────────────────
+-- `token` stores the SHA-256 hex hash of the raw invite token, NOT the raw
+-- value. The raw token only ever appears in the email URL; redeem hashes the
+-- URL token before comparing. Same convention used for household_invitations
+-- and client_invitations.
 CREATE TABLE IF NOT EXISTS invites (
   id             TEXT PRIMARY KEY,
   email          TEXT NOT NULL,
-  token          TEXT NOT NULL UNIQUE,
+  token          TEXT NOT NULL UNIQUE,  -- SHA-256 hex of the raw token
   invited_by     TEXT REFERENCES profiles(id) ON DELETE SET NULL,
   expires_at     TEXT NOT NULL,
   redeemed_at    TEXT,
@@ -565,12 +569,13 @@ CREATE INDEX IF NOT EXISTS idx_households_owner ON households(owner_id);
 -- ── household_invitations ─────────────────────────────────────────────────
 -- Token-based email invites sent by the household owner to a partner.
 -- Redeemed at /auth/callback when the ?household_invite= query param is set.
+-- `token` stores the SHA-256 hex hash, NOT the raw token (see invites table).
 CREATE TABLE IF NOT EXISTS household_invitations (
   id            TEXT PRIMARY KEY,
   household_id  TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
   invited_email TEXT NOT NULL,
   invited_by    TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-  token         TEXT NOT NULL UNIQUE,
+  token         TEXT NOT NULL UNIQUE,  -- SHA-256 hex of the raw token
   expires_at    TEXT NOT NULL,
   accepted_at   TEXT,
   accepted_by   TEXT REFERENCES profiles(id) ON DELETE SET NULL,

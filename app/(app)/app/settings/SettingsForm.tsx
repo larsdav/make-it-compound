@@ -54,7 +54,17 @@ export default function SettingsForm({ fullName, householdSize, monthlyIncomeCen
       monthly_income: incomeVal,
     });
     setSaving(false);
-    if (result.error) { toast.error(result.error); setServerError(result.error); return; }
+    if (result.error) {
+      // If the server flagged specific fields (defense-in-depth — the client
+      // already validated), surface those inline; otherwise show the top-level
+      // banner.
+      if ("fieldErrors" in result && result.fieldErrors) {
+        setFieldErrors((prev) => ({ ...prev, ...result.fieldErrors }));
+      }
+      toast.error(result.error);
+      setServerError(result.error);
+      return;
+    }
     toast.success("Profile saved");
     setSaved(true);
     router.refresh();

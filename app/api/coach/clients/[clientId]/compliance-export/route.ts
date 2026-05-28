@@ -28,6 +28,14 @@ import { auditAction } from "@/lib/audit";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+// 2026-02-30 passes the regex; round-trip through Date to reject impossible
+// calendar dates that would otherwise silently produce off-by-one windows.
+function isRealDate(s: string): boolean {
+  if (!DATE_RE.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
 export async function GET(
   req: NextRequest,
   ctx: { params: Promise<{ clientId: string }> },
@@ -48,8 +56,8 @@ export async function GET(
   const url = new URL(req.url);
   const start = url.searchParams.get("start");
   const end   = url.searchParams.get("end");
-  if (!start || !end || !DATE_RE.test(start) || !DATE_RE.test(end)) {
-    return badRequest("start and end must be YYYY-MM-DD");
+  if (!start || !end || !isRealDate(start) || !isRealDate(end)) {
+    return badRequest("start and end must be valid YYYY-MM-DD dates");
   }
   if (start > end) return badRequest("start must be on or before end");
 

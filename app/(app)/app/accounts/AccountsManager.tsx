@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { startTransition, useOptimistic, useState } from "react";
+import { startTransition, useEffect, useOptimistic, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createAccount, updateAccount, deleteAccount, renameAccount, type AccountInput } from "@/app/(app)/actions";
@@ -60,6 +60,31 @@ const SUBTYPE_COLOR: Record<string, string> = {
 
 function fmt(cents: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+}
+
+// Renders a timestamp formatted in the user's local timezone. The Worker SSRs
+// in UTC, so we render nothing until mount and then swap in the local-tz
+// string — avoids a visible flip from UTC → local on hydration.
+function ClientTimestamp({
+  iso,
+  mode,
+  className,
+  prefix,
+}: {
+  iso: string;
+  mode: "relative" | "full";
+  className?: string;
+  prefix?: string;
+}) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => { setMounted(true); }, []);
+  if (!mounted) return <span className={className} />;
+  const text = mode === "relative" ? fmtRelativeTime(iso) : new Date(iso).toLocaleString();
+  return (
+    <span className={className} title={mode === "relative" ? new Date(iso).toLocaleString() : undefined}>
+      {prefix ? `${prefix} ${text}` : text}
+    </span>
+  );
 }
 
 function AccountForm({
@@ -570,8 +595,8 @@ export default function AccountsManager({
                           </p>
                         )}
                         {a.last_synced_at && (
-                          <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5" title={new Date(a.last_synced_at).toLocaleString()}>
-                            Synced {fmtRelativeTime(a.last_synced_at)}
+                          <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
+                            <ClientTimestamp iso={a.last_synced_at} mode="relative" prefix="Synced" />
                           </p>
                         )}
                       </div>
@@ -829,13 +854,7 @@ function ConnectedBanksPanel({
                 {it.status === "needs_reauth" ? (
                   <span className="text-amber-600">Needs re-auth</span>
                 ) : it.last_synced_at ? (
-                  // toLocaleString() differs between the server's UTC
-                  // runtime and the user's local timezone/locale — the
-                  // string is intentionally client-resolved, so silence
-                  // the hydration warning instead of trying to match.
-                  <span suppressHydrationWarning>
-                    Last synced {new Date(it.last_synced_at).toLocaleString()}
-                  </span>
+                  <ClientTimestamp iso={it.last_synced_at} mode="full" prefix="Last synced" />
                 ) : (
                   "Sync pending…"
                 )}

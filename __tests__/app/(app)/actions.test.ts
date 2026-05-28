@@ -86,21 +86,24 @@ describe("updateProfile", () => {
     setupAuthUser();
     const { updateProfile } = await import("@/app/(app)/actions");
     const res = await updateProfile({ full_name: "a".repeat(101), household_size: "4", monthly_income: "5000" });
-    expect(res).toEqual({ error: "Invalid input" });
+    expect(res.error).toBeDefined();
+    expect(res.fieldErrors).toMatchObject({ full_name: expect.any(String) });
   });
 
   it("returns error for non-numeric household_size", async () => {
     setupAuthUser();
     const { updateProfile } = await import("@/app/(app)/actions");
     const res = await updateProfile({ full_name: "David", household_size: "abc", monthly_income: "5000" });
-    expect(res).toEqual({ error: "Invalid input" });
+    expect(res.error).toBeDefined();
+    expect(res.fieldErrors).toMatchObject({ household_size: expect.any(String) });
   });
 
   it("returns error for invalid monthly_income", async () => {
     setupAuthUser();
     const { updateProfile } = await import("@/app/(app)/actions");
     const res = await updateProfile({ full_name: "David", household_size: "2", monthly_income: "not-a-number" });
-    expect(res).toEqual({ error: "Invalid input" });
+    expect(res.error).toBeDefined();
+    expect(res.fieldErrors).toMatchObject({ monthly_income: expect.any(String) });
   });
 
   it("accepts valid input", async () => {

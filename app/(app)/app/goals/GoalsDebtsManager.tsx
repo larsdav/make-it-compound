@@ -305,7 +305,7 @@ function DebtFormCard({
         <div>
           <label htmlFor={`${formId}-type`} className={labelCls}>Type</label>
           <select id={`${formId}-type`} name="type" form={formId} defaultValue={initial?.type ?? "credit_card"} className={inputCls}>
-            {DEBT_TYPES.map(t => <option key={t} value={t} className="capitalize">{t.replace(/_/g, " ")}</option>)}
+            {DEBT_TYPES.map(t => <option key={t} value={t}>{t.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</option>)}
           </select>
         </div>
         <div>
@@ -853,13 +853,13 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                     <div>
                       <p className="font-semibold text-brand-black dark:text-white">{d.name}</p>
                       <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-xs text-slate-400 dark:text-slate-500 capitalize">{d.type.replace(/_/g, " ")}</span>
+                        <span className="text-xs text-slate-400 dark:text-slate-500">{d.type.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</span>
                         {d.apr_basis_points > 0 && (
                           <><span className="text-slate-200 dark:text-slate-700" aria-hidden="true">·</span>
                           <span className={`text-xs font-semibold ${d.apr_basis_points > 1500 ? "text-rose-600" : "text-slate-500 dark:text-slate-400"}`}>{apr}% APR</span></>
                         )}
                         <span className="text-slate-200 dark:text-slate-700" aria-hidden="true">·</span>
-                        <span className="text-xs px-1.5 py-0.5 rounded bg-stone-100 dark:bg-gray-700 text-slate-500 dark:text-slate-400 capitalize">{d.payoff_strategy}</span>
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-stone-100 dark:bg-gray-700 text-slate-500 dark:text-slate-400">{d.payoff_strategy.charAt(0).toUpperCase() + d.payoff_strategy.slice(1)}</span>
                       </div>
                     </div>
                     <div className="flex items-start gap-1">

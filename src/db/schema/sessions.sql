@@ -39,6 +39,10 @@ CREATE INDEX IF NOT EXISTS idx_session_notes_coach_date
   ON session_notes(coach_id, session_date DESC);
 
 -- ── client_invitations ──────────────────────────────────────────────────────
+-- `token` stores the SHA-256 hex hash of the raw token, NOT the raw value.
+-- Raw token only appears in the invite email URL; redeem hashes the URL token
+-- before comparing. Matches the convention used in core.sql for invites +
+-- household_invitations.
 CREATE TABLE IF NOT EXISTS client_invitations (
   id                  TEXT PRIMARY KEY,
   coach_id            TEXT NOT NULL,
@@ -46,7 +50,7 @@ CREATE TABLE IF NOT EXISTS client_invitations (
   personal_message    TEXT,
   status              TEXT NOT NULL DEFAULT 'pending'
                         CHECK (status IN ('pending','accepted','expired','revoked')),
-  token               TEXT NOT NULL UNIQUE,
+  token               TEXT NOT NULL UNIQUE,  -- SHA-256 hex of the raw token
   expires_at          TEXT NOT NULL,
   accepted_at         TEXT,
   accepted_by_user_id TEXT,
