@@ -1,24 +1,22 @@
 /**
  * Next.js instrumentation hook.
  *
- *   register()        — loads the right Sentry config per runtime
- *                       (server vs edge). @sentry/nextjs ships separate
- *                       configs because their bundles diverge.
+ *   register()        — loads runtime-specific Sentry config. Currently
+ *                       both files are no-ops because the main worker
+ *                       runs on Cloudflare Workers via OpenNext, where
+ *                       @sentry/nextjs cannot be bundled — see the
+ *                       comment block in sentry.server.config.ts.
  *
  *   onRequestError    — fires on every server-side error caught by Next's
  *                       runtime (server components, server actions, route
- *                       handlers). We:
- *                         1. log structured JSON to Workers Logs (for
- *                            `wrangler tail` + Cloudflare retention)
- *                         2. forward to Sentry via `captureRequestError`
- *                            so errors aggregate + alerting fires
+ *                       handlers). We log structured JSON to Workers Logs
+ *                       for `wrangler tail` + Cloudflare retention. No
+ *                       Sentry forward from here today (re-add when the
+ *                       main worker gets withSentry wrapping).
  *
- * PII scrubbing happens inside @sentry/nextjs's beforeSend hook (see
- * lib/sentry-config.ts). Request bodies, cookies, sensitive headers
- * are stripped before any event leaves the worker.
+ * The consumer worker has full Sentry coverage via @sentry/cloudflare's
+ * withSentry() in src/workers/queue-consumer.ts.
  */
-
-import * as Sentry from "@sentry/nextjs";
 
 export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs") {
@@ -35,11 +33,14 @@ export const onRequestError: NonNullable<
   const message = err instanceof Error ? err.message : String(err);
   const stack   = err instanceof Error ? err.stack   : undefined;
 
-  // Keep the structured log line — Workers Logs is the operational
-  // monitoring path even when Sentry is also configured.
+  // Structured log line — Workers tail is the monitoring path on the main
+  // worker. Use plain console.error here (not lib/log.ts) to avoid pulling
+  // the logger module into the early-boot instrumentation path.
   console.error(
-    "[next.onRequestError]",
     JSON.stringify({
+      lvl:        "error",
+      evt:        "next.onRequestError",
+      ts:         new Date().toISOString(),
       path:       request.path,
       method:     request.method,
       routePath:  context.routePath,
@@ -49,11 +50,4 @@ export const onRequestError: NonNullable<
       stack: stack?.split("\n").slice(0, 8).join("\n"),
     }),
   );
-
-  // Forward to Sentry via the official hook. captureRequestError handles
-  // the runtime-aware dispatch (server vs edge) internally. Next's
-  // onRequestError gives us `{ path, method }` only; Sentry's RequestInfo
-  // type wants `headers` too, so we pass an empty record — beforeSend in
-  // lib/sentry-config.ts is the PII boundary anyway.
-  Sentry.captureRequestError(err, { ...request, headers: {} }, context);
 };

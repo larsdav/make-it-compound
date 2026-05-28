@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
+import Script from "next/script";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import PortalSidebar from "@/components/portal/PortalSidebar";
@@ -54,10 +55,15 @@ export default async function AppLayout({
           to ~0 on supported Chromium browsers; falls back to normal nav
           everywhere else. Same-origin only, GET only, no third-party cost.
           Eager budget is 2 concurrent prerenders; we list the four most
-          common targets in priority order. */}
-      <script
+          common targets in priority order.
+          Uses next/script with id so React deduplicates across re-renders;
+          avoids "speculationrules inserted but ignored" warning from
+          dangerouslySetInnerHTML / innerHTML path. */}
+      <Script
+        id="speculation-rules"
         type="speculationrules"
         nonce={nonce}
+        strategy="afterInteractive"
         dangerouslySetInnerHTML={{
           __html: JSON.stringify({
             prerender: [

@@ -1,10 +1,4 @@
-// Sentry config for edge features (middleware, edge routes).
-// Hardened defaults live in lib/sentry-config.ts.
+// Edge-runtime Sentry init — intentionally a no-op.
+// See sentry.server.config.ts for the full rationale.
 
-import * as Sentry from "@sentry/nextjs";
-import { sharedSentryOptions } from "@/lib/sentry-config";
-
-Sentry.init({
-  ...sharedSentryOptions,
-  initialScope: { tags: { worker: "main" } },
-});
+export {};
