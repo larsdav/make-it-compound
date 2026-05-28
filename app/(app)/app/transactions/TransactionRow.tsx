@@ -214,10 +214,25 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
 
   return (
     <div className={`transition-colors ${expanded ? "bg-stone-50 dark:bg-gray-800" : "hover:bg-stone-50 dark:hover:bg-gray-800"}`}>
-      {/* Main row */}
-      <button
+      {/* Main row — a <div role="button"> rather than a real <button>
+          because we conditionally render the "✓ Make this a rule" button
+          inside it (and previously, nested <button> inside <button> is
+          invalid HTML, which made Chromium's parser auto-close the outer
+          button and reparent the rest of the row up to body level —
+          orphan TransactionRow markup escaping <main> on /app/transactions
+          and any page that streamed rows in via prefetch). */}
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={expanded}
         onClick={() => setExpanded(v => !v)}
-        className="w-full flex items-center gap-4 px-5 py-3.5 text-left"
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setExpanded(v => !v);
+          }
+        }}
+        className="w-full flex items-center gap-4 px-5 py-3.5 text-left cursor-pointer"
       >
         <MerchantAvatar
           logoUrl={t.merchant_logo_url ?? null}
@@ -274,7 +289,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             {showApprovePill && !pillDismissed && (
               <button
                 type="button"
-                onClick={approveAiRule}
+                onClick={(e) => { e.stopPropagation(); approveAiRule(); }}
                 disabled={saving}
                 aria-busy={saving}
                 title="Save this merchant→category mapping so future syncs auto-categorize without asking"
@@ -298,7 +313,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
           </svg>
         </div>
-      </button>
+      </div>
 
       {/* Expanded edit panel */}
       {expanded && (
