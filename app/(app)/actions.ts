@@ -2210,7 +2210,7 @@ export async function applyCategorizationRules() {
       const ph = ids.map(() => "?").join(",");
       await ledger
         .prepare(
-          `UPDATE transactions SET category_id = ?, ai_confidence = 'high', category_source = 'rule'
+          `UPDATE transactions SET category_id = ?, ai_confidence = 'high', category_source = 'user'
            WHERE id IN (${ph}) AND ${sc.whereClause}`,
         )
         .bind(category_id, ...ids, ...sc.binds)

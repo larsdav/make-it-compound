@@ -625,29 +625,23 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
              name                     = excluded.name,
              merchant_name            = excluded.merchant_name,
              merchant_name_normalized = excluded.merchant_name_normalized,
-             -- Preserve ONLY user-confirmed categories (source='user').
-             -- Everything else self-heals on resync:
-             --   • 'rule' rows re-resolve via the same matchRule; rules
-             --     edited or deleted between syncs now take effect.
-             --   • 'pfc' rows pick up better Enrich data once it lands.
-             --   • 'ai' rows get replaced once Enrich enables PFC/rule
-             --     resolution — the original Amazon-refund-flips-to-income
-             --     class of bug is the canonical case.
-             --   • 'system' rows are deterministic so preserving vs
-             --     re-resolving makes no difference.
-             -- ai_confidence + category_source move WITH category_id so
-             -- the three fields never drift out of sync. Pre-migration
-             -- rows with NULL category_source are treated as non-user
-             -- and re-resolve — same behavior as a fresh sync.
-             category_id              = CASE WHEN transactions.category_source = 'user'
-                                             THEN transactions.category_id
-                                             ELSE excluded.category_id END,
-             ai_confidence            = CASE WHEN transactions.category_source = 'user'
-                                             THEN transactions.ai_confidence
-                                             ELSE excluded.ai_confidence END,
-             category_source          = CASE WHEN transactions.category_source = 'user'
-                                             THEN transactions.category_source
-                                             ELSE excluded.category_source END,
+             -- Once a category is set, NEVER overwrite it on resync.
+             -- Plaid sends rows in the modified array liberally (pending->posted
+             -- promotion, merchant-name refinement, amount finalization)
+             -- and the previous behavior re-resolved rule/pfc/ai rows on
+             -- every modification — meaning a user's view of their
+             -- categories silently changed overnight whenever Enrich
+             -- populated new data. Stable categories beat self-healing
+             -- ones; users can re-fan via "Apply rules" if they want
+             -- updated rules to retroactively touch existing rows.
+             -- Only fill when the current row is uncategorized.
+             category_id              = COALESCE(transactions.category_id,     excluded.category_id),
+             ai_confidence            = CASE WHEN transactions.category_id IS NULL
+                                             THEN excluded.ai_confidence
+                                             ELSE transactions.ai_confidence END,
+             category_source          = CASE WHEN transactions.category_id IS NULL
+                                             THEN excluded.category_source
+                                             ELSE transactions.category_source END,
              merchant_logo_url        = COALESCE(excluded.merchant_logo_url, transactions.merchant_logo_url),
              -- Entity ids can land late (enrich-drain runs daily, so the
              -- first sync of a brand-new merchant won't have one). COALESCE
