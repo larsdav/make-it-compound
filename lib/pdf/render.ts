@@ -20,8 +20,8 @@ const REST_ENDPOINT = (accountId: string) =>
   `https://api.cloudflare.com/client/v4/accounts/${accountId}/browser-rendering/pdf`;
 
 export interface PdfRenderOptions {
-  /** Letter | A4 | etc. Defaults to "Letter". */
-  format?: "Letter" | "A4" | "Legal";
+  /** Letter | A4 | etc. Defaults to "Letter". Sent lowercase to the CF API. */
+  format?: "Letter" | "A4" | "Legal" | "letter" | "a4" | "legal";
   /** Print background colors and images. Defaults to true. */
   printBackground?: boolean;
   /** CSS margin per side (e.g. "0.5in"). Defaults to "0.4in" all sides. */
@@ -51,7 +51,7 @@ export async function renderHtmlToPdf(
   const body = {
     html,
     pdfOptions: {
-      format: options.format ?? "Letter",
+      format: (options.format ?? "letter").toLowerCase(),
       printBackground: options.printBackground ?? true,
       landscape: options.landscape ?? false,
       margin: {

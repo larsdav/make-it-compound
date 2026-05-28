@@ -66,7 +66,7 @@ export default async function AppLayout({
                   "/app/budget",
                   "/app/accounts",
                 ],
-                eagerness: "moderate",
+                eagerness: "conservative",
               },
             ],
             prefetch: [
