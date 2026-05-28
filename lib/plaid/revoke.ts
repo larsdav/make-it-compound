@@ -23,6 +23,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
 import { decryptStoredPlaidAccessToken } from "@/lib/encryption";
 import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "plaid.revoke" });
 
 export interface RevokeAllResult {
   attempted:   number;
@@ -69,11 +72,11 @@ export async function revokeAllUserPlaidItems(
   const isProd = !!(env as unknown as { PLAID_ENV?: string }).PLAID_ENV
     && (env as unknown as { PLAID_ENV?: string }).PLAID_ENV === "production";
   if (!plaidClient && isProd) {
-    console.error(
-      "[plaid/revoke] PROD revocation requested but Plaid client unavailable —",
-      "items will be flipped locally, but Plaid will keep billing.",
-      "user_id:", userId, "items:", items.length,
-    );
+    log.error("prod_revocation_no_client", {
+      userId,
+      itemCount: items.length,
+      note: "items flipped locally but Plaid will keep billing",
+    });
   }
 
   let revoked    = 0;

@@ -19,6 +19,9 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { fetchSymbolMetrics } from "@/lib/funds/fmp";
 import type { CompoundEnv } from "@/lib/db/env";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "cron.fund-metrics-drain" });
 
 const DAILY_SYMBOL_BUDGET = 120;    // 2 calls each = 240/day, free tier 250
 const REFRESH_AGE_DAYS    = 7;
@@ -41,7 +44,7 @@ export async function runFundMetricsDrainCron(env: CompoundEnv): Promise<void> {
     )
     .bind(`-${REFRESH_AGE_DAYS} days`)
     .run()
-    .catch(() => undefined);
+    .catch((err) => log.warn("refresh_pending_update_failed", { err }));
 
   // 2. Pull next batch — priority asc (1 = user-requested wins),
   //    then oldest-first within the same priority.
@@ -134,8 +137,10 @@ export async function runFundMetricsDrainCron(env: CompoundEnv): Promise<void> {
     }
   }
 
-  console.log(
-    `[fund-metrics-drain] ok=${okCount} fail=${failCount} ` +
-    `rateLimited=${rateLimitHit} of ${rows.length} attempted`,
-  );
+  log.info("drain_summary", {
+    ok: okCount,
+    fail: failCount,
+    rateLimited: rateLimitHit,
+    attempted: rows.length,
+  });
 }

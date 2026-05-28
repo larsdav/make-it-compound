@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "app.error" });
 
 export default function AppError({
   error,
@@ -10,9 +13,7 @@ export default function AppError({
   reset: () => void;
 }) {
   useEffect(() => {
-    // Log only the opaque digest — not the full error object which may contain
-    // internal paths, field names, or stack frames visible in browser devtools.
-    if (error.digest) console.error("[app error]", error.digest);
+    log.error("boundary_caught", { err: error, digest: error.digest });
   }, [error]);
 
   return (

@@ -21,6 +21,9 @@ import { ensureSubscription } from "@/lib/subscription";
 import { redeemInvitation } from "@/lib/coach/invitations";
 import { redeemHouseholdInvitation } from "@/lib/household";
 import { getEnvAsync } from "@/lib/cf-context";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "auth.callback" });
 
 const COACH_INVITE_COOKIE     = "mic_invite_token";
 const HOUSEHOLD_INVITE_COOKIE = "mic_household_invite";
@@ -67,14 +70,14 @@ export async function GET(request: NextRequest) {
     const verifierPrefix = verifierEntry?.value?.slice(0, 8) ?? "";
     const errorId = crypto.randomUUID().slice(0, 8);
     const supabaseErr = error as { status?: number; code?: string; name?: string; message?: string };
-    console.error("[auth/callback] exchangeCodeForSession failed:", {
+    log.error("exchange_code_failed", {
       errorId,
       message: supabaseErr.message,
       code:    supabaseErr.code ?? null,
       status:  supabaseErr.status ?? null,
       name:    supabaseErr.name,
       origin,
-      // Don't log the code itself — it's a one-time secret. Hash a prefix
+      // Don't log the code itself — it's a one-time secret. Log a prefix
       // so support can correlate to a Supabase log entry without exposure.
       codePrefix:  code.slice(0, 6),
       sbCookies,
@@ -135,10 +138,7 @@ export async function GET(request: NextRequest) {
         userAgent:    request.headers.get("user-agent"),
       });
     } catch (err) {
-      console.error(
-        "[auth/callback] recordSignIn failed:",
-        err instanceof Error ? err.message : err,
-      );
+      log.error("recordSignIn_failed", { err });
     }
 
     // Bootstrap a profiles row for first-time sign-ins. The old Supabase
@@ -159,10 +159,7 @@ export async function GET(request: NextRequest) {
       // before the default-seed shipped.
       const { seedDefaultCategories } = await import("@/lib/onboarding/default-categories");
       await seedDefaultCategories(user.id, env.DB_CORE).catch((err) => {
-        console.error(
-          "[auth/callback] seedDefaultCategories failed:",
-          err instanceof Error ? err.message : err,
-        );
+        log.error("seedDefaultCategories_failed", { userId: user.id, err });
       });
 
       // Seed the default merchant-rule list AFTER categories so the rules
@@ -171,10 +168,7 @@ export async function GET(request: NextRequest) {
       // round-trip.
       const { seedDefaultCategoryRules } = await import("@/lib/onboarding/default-category-rules");
       await seedDefaultCategoryRules(user.id, env.DB_CORE).catch((err) => {
-        console.error(
-          "[auth/callback] seedDefaultCategoryRules failed:",
-          err instanceof Error ? err.message : err,
-        );
+        log.error("seedDefaultCategoryRules_failed", { userId: user.id, err });
       });
 
       // Backfill the MIC-XXXXXX code for any coach or admin missing one.
@@ -211,16 +205,10 @@ export async function GET(request: NextRequest) {
           }
         }
       } catch (err) {
-        console.error(
-          "[auth/callback] backfillConnectionCode failed:",
-          err instanceof Error ? err.message : err,
-        );
+        log.error("backfillConnectionCode_failed", { userId: user.id, err });
       }
     } catch (err) {
-      console.error(
-        "[auth/callback] ensureProfile failed:",
-        err instanceof Error ? err.message : err,
-      );
+      log.error("ensureProfile_failed", { userId: user.id, err });
     }
 
     // Bootstrap a 7-day free trial for new self-serve customers. Idempotent —
@@ -232,10 +220,7 @@ export async function GET(request: NextRequest) {
     } catch (err) {
       // Don't fail auth if the subscription bootstrap fails — log it and let
       // the user through; middleware will handle the missing-row case.
-      console.error(
-        "[auth/callback] ensureSubscription failed:",
-        err instanceof Error ? err.message : err,
-      );
+      log.error("ensureSubscription_failed", { userId: user.id, err });
     }
 
     // Pre-warm the KV-backed caches the next page render will read. Fire-and-
@@ -246,9 +231,9 @@ export async function GET(request: NextRequest) {
     try {
       const env = await getEnvAsync();
       const { getAccountsLiteForUser } = await import("@/lib/accounts-cache");
-      void getAccountsLiteForUser(user.id, env).catch(() => undefined);
-    } catch {
-      /* never block auth on warmup */
+      void getAccountsLiteForUser(user.id, env).catch((err) => log.warn("accounts_warmup_failed", { userId: user.id, err }));
+    } catch (err) {
+      log.warn("accounts_warmup_setup_failed", { userId: user.id, err });
     }
 
     // Coach invitation redemption — if this user signed up via /signup?invite=
@@ -269,10 +254,7 @@ export async function GET(request: NextRequest) {
         });
       }
     } catch (err) {
-      console.error(
-        "[auth/callback] coach invite redemption failed:",
-        err instanceof Error ? err.message : err,
-      );
+      log.error("coach_invite_redemption_failed", { userId: user.id, err });
     }
 
     // Household invitation redemption — partner clicked /signup?household_invite=<token>
@@ -285,14 +267,11 @@ export async function GET(request: NextRequest) {
         const env = await getEnvAsync();
         const hResult = await redeemHouseholdInvitation(householdToken, user.id, env);
         if (!hResult.ok) {
-          console.warn("[auth/callback] household invite not redeemed:", hResult.reason);
+          log.warn("household_invite_rejected", { userId: user.id, reason: hResult.reason });
         }
       }
     } catch (err) {
-      console.error(
-        "[auth/callback] household invite redemption failed:",
-        err instanceof Error ? err.message : err,
-      );
+      log.error("household_invite_redemption_failed", { userId: user.id, err });
     }
   }
 

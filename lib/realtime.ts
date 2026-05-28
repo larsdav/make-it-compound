@@ -19,6 +19,9 @@
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "realtime" });
 
 export type InvalidateTable =
   | "transactions"
@@ -66,15 +69,12 @@ export async function pushInvalidate(
         body,
       });
       if (!res.ok && res.status !== 404) {
-        console.error("[realtime] invalidate (binding) returned", res.status);
+        log.error("invalidate_binding_non_ok", { status: res.status });
       }
       return;
     }
   } catch (err) {
-    console.error(
-      "[realtime] invalidate via binding failed, falling back to fetch:",
-      err instanceof Error ? err.message : err,
-    );
+    log.error("invalidate_binding_failed_falling_back", { err });
   }
 
   // Fallback: public fetch — same payload, same auth header.
@@ -87,12 +87,9 @@ export async function pushInvalidate(
       body,
     });
     if (!res.ok && res.status !== 404) {
-      console.error("[realtime] invalidate (fetch) returned", res.status);
+      log.error("invalidate_fetch_non_ok", { status: res.status });
     }
   } catch (err) {
-    console.error(
-      "[realtime] invalidate push failed:",
-      err instanceof Error ? err.message : err,
-    );
+    log.error("invalidate_push_failed", { err });
   }
 }

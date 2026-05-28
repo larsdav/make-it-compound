@@ -28,6 +28,9 @@
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "plaid.investments" });
 import type { CompoundEnv } from "@/lib/db/env";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
 import { decryptPlaidAccessToken } from "@/lib/encryption";
@@ -71,7 +74,7 @@ export async function syncInvestmentHoldings(
     .bind(plaidItemId)
     .first<PlaidItemRow>();
   if (!item) {
-    console.warn(`[plaid/investments] item not found: ${plaidItemId}`);
+    log.warn("item_not_found", { plaidItemId });
     return stats;
   }
   const raw = item.access_token_encrypted;
@@ -94,7 +97,7 @@ export async function syncInvestmentHoldings(
     // yet. Same as Transactions — return empty and wait for the next
     // webhook.
     if (info.errorCode === "PRODUCT_NOT_READY") {
-      console.log(`[plaid/investments] ${plaidItemId} not ready yet — will retry on next webhook`);
+      log.info("not_ready", { plaidItemId });
       return stats;
     }
     throw err;

@@ -16,6 +16,9 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "./gateway";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "ai.categorize" });
 
 export type AiConfidence = "high" | "medium" | "low";
 
@@ -231,10 +234,10 @@ async function runBatch(
       });
     }
   } catch (err) {
-    console.error("[ai/categorize] batch failed:", {
+    log.error("batch_failed", {
       size: batch.length,
       sample: batch[0]?.merchant_name,
-      err: err instanceof Error ? err.message : String(err),
+      err,
       raw: typeof rawResponse === "string"
         ? rawResponse.slice(0, 200)
         : JSON.stringify(rawResponse).slice(0, 200),

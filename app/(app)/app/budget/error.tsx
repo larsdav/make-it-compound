@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "app.budget.error" });
 
 export default function BudgetError({
   error,
@@ -10,7 +13,7 @@ export default function BudgetError({
   reset: () => void;
 }) {
   useEffect(() => {
-    if (error.digest) console.error("[budget error]", error.digest);
+    log.error("boundary_caught", { err: error, digest: error.digest });
   }, [error]);
 
   return (

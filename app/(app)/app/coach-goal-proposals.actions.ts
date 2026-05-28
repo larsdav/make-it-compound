@@ -16,6 +16,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getHouseholdKey } from "@/lib/household";
 import { getById, markAcceptedByClient, declineByClient } from "@/lib/coach/goal-proposals";
 import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "coach-goal-proposals.actions" });
 
 type Result = { ok: true; goalId?: string } | { ok: false; error: string };
 
@@ -58,7 +61,7 @@ export async function acceptGoalProposal(input: { proposalId: string }): Promise
     // to a goal id that doesn't exist; on next render the UI will show the
     // proposal as accepted with a stale goal link, which is far less bad
     // than two real goals.
-    console.error("[goal-proposal.accept] goal insert failed after claim:", goalId, err instanceof Error ? err.message : err);
+    log.error("goal_proposal.accept_insert_failed", { goalId, err });
     return { ok: false, error: err instanceof Error ? err.message : "Could not create goal" };
   }
 

@@ -5,6 +5,9 @@ import PortalSidebar from "@/components/portal/PortalSidebar";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import { ThemeProvider } from "@/components/portal/ThemeProvider";
 import IdleWatcher from "@/components/portal/IdleWatcher";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "admin.layout" });
 
 export default async function AdminLayout({
   children,
@@ -27,7 +30,7 @@ export default async function AdminLayout({
       .bind(user.id)
       .first<{ role: string; full_name: string | null; avatar_r2_key: string | null }>();
   } catch (err) {
-    console.error("[(admin)/layout] profile lookup failed:", err instanceof Error ? err.message : err);
+    log.error("profile_lookup_failed", { err });
   }
 
   if (profile?.role !== "admin") redirect("/app");

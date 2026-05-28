@@ -3,6 +3,9 @@ import { SITE_NAME, SITE_URL } from "@/lib/constants";
 import { getEnvAsync } from "@/lib/cf-context";
 import { currentPeriodMonth } from "@/lib/admin/metrics";
 import { escapeHtml } from "@/lib/html";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "email" });
 
 export async function createResendClient() {
   // Prefer the Cloudflare context env — secrets land there on the Workers
@@ -20,17 +23,14 @@ export async function createResendClient() {
       apiKey = cfKey;
       source = "cf-context";
     } catch (err) {
-      console.error(
-        "[email] getEnvAsync threw while resolving RESEND_API_KEY:",
-        err instanceof Error ? err.message : err,
-      );
+      log.error("get_env_threw_resolving_resend_key", { err });
     }
   }
   if (!apiKey) {
     // Diagnostic log so the next failure tells us exactly where the chain
     // broke instead of just "Missing RESEND_API_KEY". Doesn't log the key
     // itself — only whether it was found and via which source.
-    console.error("[email] RESEND_API_KEY lookup failed", {
+    log.error("resend_api_key_lookup_failed", {
       hasProcessEnv:  typeof process.env.RESEND_API_KEY === "string",
       processEnvLen:  process.env.RESEND_API_KEY?.length ?? 0,
       cfEnvAvailable,
@@ -158,7 +158,7 @@ async function trackEmailSend(): Promise<void> {
     .bind(month)
     .run()
     .catch((err) => {
-      console.warn("[email] trackEmailSend write failed:", err instanceof Error ? err.message : err);
+      log.warn("track_send_write_failed", { err });
     });
 
   if (cfCtx.ctx?.waitUntil) {

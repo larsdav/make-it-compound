@@ -1,5 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "auth.server" });
 
 /**
  * Server-side Supabase client — AUTH ONLY.
@@ -27,7 +30,7 @@ export async function createClient() {
               // whether the SDK actually persisted it when signInWithOtp
               // ran. Logs only the name + presence flag, never the value.
               if (name.includes("code-verifier")) {
-                console.log("[auth/server] setAll: wrote verifier cookie", {
+                log.info("verifier_cookie_set", {
                   name,
                   hasValue: Boolean(value),
                   maxAge: (options as { maxAge?: number } | undefined)?.maxAge,
@@ -42,8 +45,8 @@ export async function createClient() {
             // read-only. Middleware refreshes sessions, so swallow — but
             // log so we can see if it's failing in a Server Action
             // context (which would silently break PKCE).
-            console.error("[auth/server] setAll threw:", {
-              message: err instanceof Error ? err.message : String(err),
+            log.error("set_all_threw", {
+              err,
               cookieNames: cookiesToSet.map((c) => c.name),
             });
           }

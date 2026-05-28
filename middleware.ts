@@ -7,6 +7,9 @@ import { gateForApp, isPathAlwaysAllowed } from "@/schemas/domain/subscription";
 import { verifyAccessTokenFast } from "@/lib/auth/jwt-fast";
 import { buildCsp } from "@/lib/csp";
 import { timingSafeEqualStr } from "@/lib/crypto";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "middleware" });
 
 /**
  * Runs on every request matched by `config.matcher` below.
@@ -545,7 +548,7 @@ export async function middleware(request: NextRequest) {
       // Dev-only race: OpenNext bindings not ready yet. In production this
       // shouldn't happen; if it does we'd rather log and let the page render
       // than 500 the whole request.
-      console.error("[middleware] profile/sub lookup failed:", err instanceof Error ? err.message : err);
+      log.error("profile_sub_lookup_failed", { err });
     }
 
     // ── Scheduled-deletion gate ─────────────────────────────────────────────

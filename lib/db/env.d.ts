@@ -1,6 +1,11 @@
 // Type-only declaration of the Cloudflare Worker environment bindings.
 // Mirrors wrangler.jsonc — keep them in sync.
 
+// Required so the `cloudflare:workers` virtual module (Workflow base class +
+// runtime helpers) is in scope for src/workers/workflows/*.ts. The import-
+// style alternative isn't equivalent — Workflow types live behind a triple-
+// slash module declaration in @cloudflare/workers-types.
+// eslint-disable-next-line @typescript-eslint/triple-slash-reference
 /// <reference types="@cloudflare/workers-types" />
 
 import type {

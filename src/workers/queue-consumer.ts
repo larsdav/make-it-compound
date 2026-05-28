@@ -38,7 +38,12 @@ import { runMonthlyReportCron } from "./cron/monthly-report";
 import { runTrialEmailSequence } from "./cron/trial-emails";
 import { handleFanoutBatch } from "./fanout";
 import type { FanoutQueueMessage } from "@/schemas/domain/fanout-queue";
+import { withSentry } from "@sentry/cloudflare";
+import { beforeSend } from "@/lib/sentry-config";
 import { jwtVerify } from "jose";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "queue-consumer" });
 
 export { NotificationHub } from "./notification-hub";
 export { AccountDeletionWorkflow } from "./workflows/account-deletion";
@@ -82,6 +87,12 @@ interface ConsumerEnv {
   SUPABASE_SERVICE_ROLE_KEY: string;
   NEXT_PUBLIC_SUPABASE_URL: string;
   JOBS_TRIGGER_SECRET: string;
+
+  // Sentry — public DSN is safe to ship as a var, but it's read here so the
+  // withSentry wrapper at the bottom of this file can configure error
+  // forwarding per-environment. Empty string disables Sentry entirely.
+  NEXT_PUBLIC_SENTRY_DSN?: string;
+  ENVIRONMENT?: "production" | "dev" | "preview";
 
   // Service binding to the main worker — used by the reconciliation cron
   // to invoke /api/jobs/reconcile. Optional so a deploy without the binding
@@ -202,7 +213,7 @@ const consumerWorker = {
         // Unknown queue name — ack everything so we don't dead-letter
         // messages from a typo in wrangler config.
         for (const m of batch.messages) m.ack();
-        console.error(`[queue-consumer] unknown queue: ${batch.queue}`);
+        log.error("unknown_queue", { queue: batch.queue });
     }
   },
 
@@ -269,7 +280,7 @@ const consumerWorker = {
         // same pattern as reconcile below.
         ctx.waitUntil((async () => {
           if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
-            console.warn("[consumer/scheduled] process-exports skipped — MAIN_APP binding or JOBS_TRIGGER_SECRET missing");
+            log.warn("process_exports_skipped", { reason: "missing MAIN_APP or JOBS_TRIGGER_SECRET" });
             return;
           }
           const res = await env.MAIN_APP.fetch("https://make-it-compound/api/jobs/process-exports", {
@@ -277,7 +288,7 @@ const consumerWorker = {
             headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
           });
           if (!res.ok) {
-            console.error(`[consumer/scheduled] process-exports failed ${res.status}: ${await res.text()}`);
+            log.error("process_exports_failed", { status: res.status, body: await res.text() });
           }
         })());
         return;
@@ -299,7 +310,7 @@ const consumerWorker = {
         // doesn't resolve outside the Next.js worker context.
         ctx.waitUntil((async () => {
           if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
-            console.warn("[consumer/scheduled] reconcile skipped — MAIN_APP binding or JOBS_TRIGGER_SECRET missing");
+            log.warn("reconcile_skipped", { reason: "missing MAIN_APP or JOBS_TRIGGER_SECRET" });
             return;
           }
           const res = await env.MAIN_APP.fetch("https://make-it-compound/api/jobs/reconcile", {
@@ -307,17 +318,36 @@ const consumerWorker = {
             headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
           });
           if (!res.ok) {
-            console.error(`[consumer/scheduled] reconcile failed ${res.status}: ${await res.text()}`);
+            log.error("reconcile_failed", { status: res.status, body: await res.text() });
           }
         })());
         return;
       default:
-        console.warn(`[consumer/scheduled] unknown cron pattern: ${controller.cron}`);
+        log.warn("unknown_cron_pattern", { cron: controller.cron });
     }
   },
 };
 
-export default consumerWorker;
+// Wrap the worker with @sentry/cloudflare so unhandled errors in fetch/
+// queue/scheduled handlers get captured automatically AND so calls to
+// captureException/captureMessage from lib/log.ts route to the active
+// Sentry client inside this Workers runtime. Tagged `worker: "consumer"`
+// so Sentry's UI can filter or alert per-worker.
+export default withSentry(
+  (env: ConsumerEnv) => ({
+    dsn:              env.NEXT_PUBLIC_SENTRY_DSN ?? "",
+    enabled:         (env.NEXT_PUBLIC_SENTRY_DSN ?? "").length > 0,
+    environment:      env.ENVIRONMENT ?? "production",
+    tracesSampleRate: 0,
+    sendDefaultPii:   false,
+    enableLogs:       false,
+    beforeSend:       beforeSend as never,
+    initialScope: {
+      tags: { worker: "consumer" },
+    },
+  }),
+  consumerWorker,
+);
 
 // ── Plaid queue consumer ─────────────────────────────────────────────────────
 
@@ -330,7 +360,7 @@ async function handlePlaidBatch(
       await processPlaidWebhook(message.body, env);
       message.ack();
     } catch (err) {
-      console.error("[plaid-consumer] message failed:", err instanceof Error ? err.message : err);
+      log.error("plaid_message_failed", { err });
       message.retry();
     }
   }
@@ -476,7 +506,7 @@ async function handleStripeBatch(
       await processStripeEvent(message.body, env);
       message.ack();
     } catch (err) {
-      console.error("[stripe-consumer] message failed:", err instanceof Error ? err.message : err);
+      log.error("stripe_message_failed", { err });
       message.retry();
     }
   }
@@ -503,7 +533,7 @@ async function handleEmailBatch(
       await sendQueuedEmail(message.body, env);
       message.ack();
     } catch (err) {
-      console.error("[email-consumer] message failed:", err instanceof Error ? err.message : err);
+      log.error("email_message_failed", { err });
       message.retry();
     }
   }
@@ -520,13 +550,13 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
     recipient = await lookupUserEmail(env, msg.userId);
   }
   if (!recipient) {
-    console.warn(`[email] no recipient for ${msg.type}; skipping`);
+    log.warn("email_no_recipient", { type: msg.type });
     return;
   }
 
   const { subject, html } = await renderEmail(msg, env);
   if (!subject || !html) {
-    console.warn(`[email] no body for ${msg.type}; skipping`);
+    log.warn("email_no_body", { type: msg.type });
     return;
   }
 
@@ -552,8 +582,8 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   // Bump the monthly send counter so the admin cost dashboard sees the
   // traffic and the threshold alerter can warn before plan limits hit.
   // Fire-and-forget — never block the email send on bookkeeping.
-  void bumpEmailCounter(env).catch((e) =>
-    console.warn("[email] counter bump failed:", e instanceof Error ? e.message : e),
+  void bumpEmailCounter(env).catch((err) =>
+    log.warn("email_counter_bump_failed", { err }),
   );
 }
 
@@ -803,7 +833,7 @@ async function handleSyncTriggerBatch(
   env:   ConsumerEnv,
 ): Promise<void> {
   if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
-    console.warn("[sync-trigger-consumer] MAIN_APP or JOBS_TRIGGER_SECRET missing — acking batch without drain");
+    log.warn("sync_trigger_skipped", { reason: "missing MAIN_APP or JOBS_TRIGGER_SECRET" });
     for (const m of batch.messages) m.ack();
     return;
   }
@@ -814,14 +844,14 @@ async function handleSyncTriggerBatch(
       headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
     });
     if (!res.ok) {
-      console.error(`[sync-trigger-consumer] drain failed ${res.status}: ${await res.text()}`);
+      log.error("sync_trigger_drain_failed", { status: res.status, body: await res.text() });
       // Retry the whole batch — CF exponential backoff handles the cadence.
       for (const m of batch.messages) m.retry();
       return;
     }
     for (const m of batch.messages) m.ack();
   } catch (err) {
-    console.error("[sync-trigger-consumer] drain threw:", err instanceof Error ? err.message : err);
+    log.error("sync_trigger_drain_threw", { err });
     for (const m of batch.messages) m.retry();
   }
 }

@@ -23,6 +23,9 @@ import { rateLimit } from "@/lib/rate-limit";
 import { mondayOfWeek } from "@/lib/health-score";
 import { scoreOneUser } from "@/src/workers/cron/weekly-score";
 import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.health-score.compute" });
 
 export async function POST() {
   const user = await getApiUser();
@@ -41,7 +44,7 @@ export async function POST() {
     // CompoundEnv has all of those, narrowed cast is safe.
     await scoreOneUser(user.id, scoreDate, env as unknown as Parameters<typeof scoreOneUser>[2]);
   } catch (err) {
-    console.error("[health-score/compute] failed for", user.id, err instanceof Error ? err.message : err);
+    log.error("compute_failed", { userId: user.id, err });
     return NextResponse.json({ error: "Could not compute score — please try again." }, { status: 500 });
   }
 

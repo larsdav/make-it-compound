@@ -16,6 +16,9 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import type { CompoundEnv } from "@/lib/db/env";
 import { buildSessionBrief, renderBriefHtml, type Brief } from "@/lib/coach/session-brief";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "cron.meeting-cadence" });
 
 interface CadenceCronEnv {
   DB_SESSIONS: D1Database;
@@ -50,7 +53,7 @@ export async function runMeetingCadenceCron(env: CadenceCronEnv): Promise<void> 
            AND next_session_at >  ?
            AND next_session_at <= ?
            AND (last_brief_sent_at IS NULL
-                OR last_brief_sent_at < datetime(next_session_at, '-25 hours'))
+                OR last_brief_sent_at < strftime('%Y-%m-%dT%H:%M:%fZ', next_session_at, '-25 hours'))
          ORDER BY next_session_at ASC
          LIMIT ?`,
       )
@@ -77,11 +80,11 @@ export async function runMeetingCadenceCron(env: CadenceCronEnv): Promise<void> 
             .run();
         }
       } catch (err) {
-        console.error("[meeting-cadence] failed for", row.id, err instanceof Error ? err.message : err);
+        log.error("row_failed", { cadenceId: row.id, err });
       }
     }
   } catch (err) {
-    console.error("[meeting-cadence] cron failed:", err instanceof Error ? err.message : err);
+    log.error("cron_failed", { err });
   }
 }
 
@@ -95,13 +98,19 @@ async function sendBriefEmail(
   admin: ReturnType<typeof import("@/lib/auth/admin").createAdminClient> | null,
   row: CadenceRow,
 ): Promise<boolean> {
-  if (!env.RESEND_API_KEY) return true;
-  if (!admin)              return true;
+  if (!env.RESEND_API_KEY) {
+    log.warn("resend_key_missing", { cadenceId: row.id });
+    return false;
+  }
+  if (!admin) {
+    log.warn("admin_client_unavailable", { cadenceId: row.id });
+    return false;
+  }
 
   const userRes = await admin.auth.admin.getUserById(row.coach_id).catch(() => null);
   const coachEmail = userRes?.data?.user?.email;
   if (!coachEmail) {
-    console.warn("[meeting-cadence] no email for coach", row.coach_id);
+    log.warn("coach_email_missing", { coachId: row.coach_id });
     return false;
   }
 
@@ -120,7 +129,7 @@ async function sendBriefEmail(
   try {
     brief = await buildSessionBrief(row.client_id, env as unknown as CompoundEnv);
   } catch (err) {
-    console.error("[meeting-cadence] buildSessionBrief failed for", row.client_id, err instanceof Error ? err.message : err);
+    log.error("buildSessionBrief_failed", { clientId: row.client_id, err });
     // Fall through — still send an email with the link so the coach has
     // something the morning of the session.
   }
@@ -154,13 +163,13 @@ async function sendBriefEmail(
              <p style="color:#888;font-size:12px;">— Compound</p>`,
     }),
   }).catch((err) => {
-    console.error("[meeting-cadence] resend fetch failed:", err instanceof Error ? err.message : err);
+    log.error("resend_fetch_failed", { coachId: row.coach_id, err });
     return null;
   });
 
   if (!res) return false;
   if (!res.ok) {
-    console.error("[meeting-cadence] resend returned", res.status, "for coach", row.coach_id);
+    log.error("resend_non_ok", { coachId: row.coach_id, status: res.status });
     return false;
   }
   return true;

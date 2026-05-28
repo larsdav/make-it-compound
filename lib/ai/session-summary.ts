@@ -12,6 +12,9 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "./gateway";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "ai.session-summary" });
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -38,7 +41,7 @@ Summary:`;
     const summary = (out.response ?? "").trim();
     return summary || null;
   } catch (err) {
-    console.error("[ai/session-summary] failed:", err instanceof Error ? err.message : err);
+    log.error("failed", { err });
     return null;
   }
 }

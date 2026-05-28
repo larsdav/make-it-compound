@@ -9,6 +9,9 @@ import { verifyTurnstileToken } from "@/lib/turnstile";
 import { submitCoachApplication, approveCoachApplication } from "@/lib/coach/applications";
 import { sendCoachApprovedEmail } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "coaches.apply.actions" });
 import {
   TERMS_VERSION,
   PRIVACY_VERSION,
@@ -100,7 +103,7 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
     coachName:      parsed.data.fullName,
     connectionCode: approval.connectionCode,
   }).catch((e) =>
-    console.error("[coach-signup] welcome email failed:", e instanceof Error ? e.message : e),
+    log.error("welcome_email_failed", { err: e }),
   );
   if (cfCtx.ctx?.waitUntil) cfCtx.ctx.waitUntil(welcome);
 

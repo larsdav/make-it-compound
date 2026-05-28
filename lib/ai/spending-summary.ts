@@ -10,6 +10,9 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "./gateway";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "ai.spending-summary" });
 
 export interface SpendingByCategory {
   total: number; // dollars (not cents)
@@ -107,7 +110,7 @@ Total spend: $${current.total.toFixed(0)} this month vs $${previous.total.toFixe
     await env.KV_CACHE.put(cacheKey, summary, { expirationTtl: 86400 });
     return summary;
   } catch (err) {
-    console.error("[ai/spending-summary] failed:", err instanceof Error ? err.message : err);
+    log.error("failed", { err });
     return null;
   }
 }

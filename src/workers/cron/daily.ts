@@ -22,6 +22,9 @@ import type {
 import { checkCostThresholds } from "./cost-alerts";
 import { runEnrichDrainCron } from "./enrich-drain";
 import type { AuditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "cron.daily" });
 // Holdings & projection feature is paused — fund metrics drain disabled so
 // we stop pulling Yahoo/FMP data in the background. Restore the import +
 // the Promise.allSettled entry below when the feature is brought back.
@@ -129,7 +132,7 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
   const runId    = crypto.randomUUID();
   const startedAt = new Date().toISOString();
   await writeCronAudit(env, runId, "cron.daily.started", { startedAt }).catch(
-    (err) => console.error("[daily-cron] audit start failed:", err instanceof Error ? err.message : err),
+    (err) => log.error("audit_start_failed", { err }),
   );
 
   // checkD1Sizes runs first because checkCostThresholds reads its KV output
@@ -159,7 +162,7 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     durationMs: Date.parse(finishedAt) - Date.parse(startedAt),
     tasksFulfilled: fulfilled,
     tasksRejected:  rejected,
-  }).catch((err) => console.error("[daily-cron] audit end failed:", err instanceof Error ? err.message : err));
+  }).catch((err) => log.error("audit_end_failed", { err }));
 }
 
 /**
@@ -221,9 +224,9 @@ async function refreshD1QueryPlanner(env: DailyCronEnv): Promise<void> {
       // analysis_limit caps per-index sampling so ANALYZE on a multi-GB
       // ledger doesn't blow the worker CPU budget.
       await db.exec("PRAGMA analysis_limit=1000; ANALYZE;");
-      console.log(`[daily-cron] ANALYZE ${name} ok`);
+      log.info("analyze_ok", { db: name });
     } catch (err) {
-      console.error(`[daily-cron] ANALYZE ${name} failed:`, err instanceof Error ? err.message : err);
+      log.error("analyze_failed", { db: name, err });
     }
   }
 }
@@ -262,9 +265,9 @@ async function retryTransferPairing(env: DailyCronEnv): Promise<void> {
       userId: r.user_id,
       runDate,
     })));
-    console.log(`[cron.transfer-pairing] enqueued ${results.length} users`);
+    log.info("transfer_pairing_enqueued", { users: results.length });
   } catch (err) {
-    console.error("[cron.transfer-pairing] outer:", err instanceof Error ? err.message : err);
+    log.error("transfer_pairing_failed", { err });
   }
 }
 
@@ -325,9 +328,9 @@ async function notifyCoachesWithoutSubscription(env: DailyCronEnv): Promise<void
     }
     if (pending.length === 0) return;
     await sendFanoutBatch(env.FANOUT_QUEUE, pending);
-    console.log(`[cron.coach-activation] enqueued ${pending.length} coaches`);
+    log.info("coach_activation_enqueued", { coaches: pending.length });
   } catch (err) {
-    console.error("[cron.coach-activation] task failed:", err instanceof Error ? err.message : err);
+    log.error("coach_activation_failed", { err });
   }
 }
 
@@ -371,9 +374,9 @@ async function notifyUpcomingBills(env: DailyCronEnv): Promise<void> {
       userId: u.user_id,
       runDate,
     })));
-    console.log(`[daily-cron] bill reminders: enqueued ${activeUsers.length} users`);
+    log.info("bill_reminders_enqueued", { users: activeUsers.length });
   } catch (err) {
-    console.error("[daily-cron] notifyUpcomingBills failed:", err instanceof Error ? err.message : err);
+    log.error("notify_upcoming_bills_failed", { err });
   }
 }
 
@@ -409,13 +412,12 @@ async function cleanupNotifications(env: DailyCronEnv): Promise<void> {
       .bind(staleCutoff)
       .run();
 
-    console.log(
-      "[daily-cron] notifications cleanup:",
-      "dismissed_purged=" + (dismissed.meta?.changes ?? 0),
-      "stale_purged=" + (stale.meta?.changes ?? 0),
-    );
+    log.info("notifications_cleanup", {
+      dismissedPurged: dismissed.meta?.changes ?? 0,
+      stalePurged: stale.meta?.changes ?? 0,
+    });
   } catch (err) {
-    console.error("[daily-cron] notifications cleanup failed:", err instanceof Error ? err.message : err);
+    log.error("notifications_cleanup_failed", { err });
   }
 }
 
@@ -450,7 +452,7 @@ async function checkD1Sizes(env: DailyCronEnv): Promise<void> {
         await flagSizeWarning(env, db.name, bytes);
       }
     } catch (err) {
-      console.error(`[daily-cron] D1 size check ${db.name}:`, err instanceof Error ? err.message : err);
+      log.error("d1_size_check_failed", { db: db.name, err });
     }
   }
 
@@ -460,7 +462,7 @@ async function checkD1Sizes(env: DailyCronEnv): Promise<void> {
     "metrics:dbSizeBytes",
     JSON.stringify({ bytes: totalBytes, at: new Date().toISOString() }),
     { expirationTtl: 60 * 60 * 36 }, // 36h cushion — survives a missed cron
-  ).catch(() => undefined);
+  ).catch((err) => log.warn("kv_put_db_size_failed", { err }));
 }
 
 async function fetchD1Size(env: DailyCronEnv, databaseId: string): Promise<number> {
@@ -525,7 +527,7 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
 
       if (results.length < 1000) break;
     } catch (err) {
-      console.error("[archiveOldAuditLogs] batch", i, "failed:", err instanceof Error ? err.message : err);
+      log.error("archive_audit_batch_failed", { batch: i, err });
       // Bail to avoid an infinite retry loop on the same poison batch; the
       // next cron tick re-tries from scratch with whatever rows remain.
       break;
@@ -575,7 +577,7 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
     .bind(cutoffISO)
     .run();
   if ((flagged.meta?.changes ?? 0) > 0) {
-    console.log(`[daily-cron] flagged ${flagged.meta?.changes} stale webhook_events for review`);
+    log.info("webhook_events_flagged", { count: flagged.meta?.changes });
   }
 
   // ── email_events retention ─────────────────────────────────────────────
@@ -741,10 +743,7 @@ async function archiveOldTransactions(env: DailyCronEnv): Promise<void> {
       } catch (err) {
         // Log + skip this group — a partial failure shouldn't poison the
         // whole batch. The group will be retried on the next cron run.
-        console.error(
-          `[daily-cron] archive ${g.user_id}/${g.month} failed:`,
-          err instanceof Error ? err.message : err,
-        );
+        log.error("archive_user_month_failed", { userId: g.user_id, month: g.month, err });
       }
     }
 
@@ -765,20 +764,16 @@ async function archiveOldTransactions(env: DailyCronEnv): Promise<void> {
       "metrics:archiveBacklogGroups",
       JSON.stringify({ groupsRemaining, at: new Date().toISOString() }),
       { expirationTtl: 60 * 60 * 36 },
-    ).catch(() => undefined);
+    ).catch((err) => log.warn("kv_put_archive_backlog_failed", { err }));
 
-    console.log(
-      "[daily-cron] transactions archive:",
-      `groups=${groupsProcessed}`,
-      `rows=${rowsArchived}`,
-      `backlog=${groupsRemaining}`,
-      `cutoff=${cutoffDate}`,
-    );
+    log.info("transactions_archive", {
+      groups: groupsProcessed,
+      rows: rowsArchived,
+      backlog: groupsRemaining,
+      cutoff: cutoffDate,
+    });
   } catch (err) {
-    console.error(
-      "[daily-cron] transactions archive failed:",
-      err instanceof Error ? err.message : err,
-    );
+    log.error("transactions_archive_failed", { err });
   }
 }
 

@@ -26,6 +26,9 @@ import { assertCoachAccess } from "@/lib/coach/access";
 import { listSessionNotes } from "@/lib/coach/session-notes";
 import { auditAction } from "@/lib/audit";
 import { renderHtmlToPdf } from "@/lib/pdf/render";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.coach.clients.compliance-export" });
 import { renderComplianceExportHtml } from "@/lib/pdf/templates";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -129,7 +132,7 @@ export async function GET(
       },
     });
   } catch (e) {
-    console.error("[compliance-export] render failed:", e instanceof Error ? e.message : e);
+    log.error("render_failed", { err: e });
     return serverError("Could not generate PDF.");
   }
 }

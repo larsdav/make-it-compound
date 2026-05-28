@@ -28,6 +28,9 @@ import { recordWebhookEvent } from "@/lib/queue/webhook-events";
 import { getEnvAsync } from "@/lib/cf-context";
 import { sha256Hex } from "@/lib/crypto";
 import { getClientIp } from "@/lib/request";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.plaid.webhook" });
 
 function getIp(req: NextRequest): string | null {
   const ip = getClientIp(req.headers);
@@ -131,7 +134,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     // If we can't even store the event, we shouldn't acknowledge it —
     // Plaid will redeliver, which is the right behaviour here.
-    console.error("[plaid/webhook] failed to record event:", err instanceof Error ? err.message : err);
+    log.error("record_event_failed", { err });
     return NextResponse.json({ error: "Failed to record webhook" }, { status: 500 });
   }
 
@@ -184,7 +187,7 @@ export async function POST(req: NextRequest) {
             webhookEventId: record.eventId,
             receivedAt:     new Date().toISOString(),
           }).catch((err) => {
-            console.error("[plaid/webhook] CF Queue send failed:", err instanceof Error ? err.message : err);
+            log.error("queue_send_failed", { itemId: item_id, err });
           });
         }
         // TRANSACTIONS_REMOVED also arrives via /sync's removed[] payload
@@ -208,7 +211,7 @@ export async function POST(req: NextRequest) {
             webhookEventId: record.eventId,
             receivedAt:     new Date().toISOString(),
           }).catch((err) => {
-            console.error("[plaid/webhook] CF Queue send failed (HOLDINGS):", err instanceof Error ? err.message : err);
+            log.error("queue_send_failed_holdings", { itemId: item_id, err });
           });
         }
         break;

@@ -13,6 +13,9 @@ import {
 } from "@/lib/sessions";
 import { requireRecentMfa } from "@/lib/mfa/step-up";
 import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "settings.sessions-actions" });
 
 /** Decode the current user's session_id claim. Returns null if anything
  *  fails — callers treat null as "we don't know which one is current". */
@@ -174,7 +177,7 @@ export async function revokeAllOtherSessionsAction(): Promise<
     const admin = createAdminClient();
     await admin.auth.admin.signOut(user.id, "others");
   } catch (err) {
-    console.error("[sessions] admin.signOut('others') failed:", err);
+    log.error("admin_sign_out_others_failed", { err });
     // Don't fail — our D1 rows are revoked which is the user-visible win.
   }
 

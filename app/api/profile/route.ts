@@ -15,6 +15,9 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.profile" });
 
 interface ProfileRow {
   id:                       string;
@@ -110,7 +113,7 @@ export async function PATCH(req: NextRequest) {
       .bind(...args)
       .run();
   } catch (err) {
-    console.error("[api/profile] PATCH failed:", err instanceof Error ? err.message : err);
+    log.error("patch_failed", { err });
     return serverError();
   }
 

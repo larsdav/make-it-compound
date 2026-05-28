@@ -9,6 +9,9 @@ import ReauthBanner from "@/components/portal/ReauthBanner";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import IdleWatcher from "@/components/portal/IdleWatcher";
 import TimezoneSync from "@/components/portal/TimezoneSync";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "app.layout" });
 
 export default async function AppLayout({
   children,
@@ -35,7 +38,7 @@ export default async function AppLayout({
       .bind(user.id)
       .first<{ role: string; full_name: string | null; avatar_r2_key: string | null; preferred_timezone: string | null }>();
   } catch (err) {
-    console.error("[(app)/layout] profile lookup failed:", err instanceof Error ? err.message : err);
+    log.error("profile_lookup_failed", { err });
   }
 
   // Pro-tier coach white-label — surfaces in the client sidebar subtitle.

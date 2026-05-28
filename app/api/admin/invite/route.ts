@@ -9,6 +9,9 @@ import { adminInviteRequestSchema } from "@/schemas/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { sha256Hex } from "@/lib/crypto";
 import { unauthorized, forbidden, rateLimited, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.admin.invite" });
 
 /**
  * POST /api/admin/invite
@@ -82,7 +85,7 @@ export async function POST(request: NextRequest) {
       )
       .run();
   } catch (err) {
-    console.error("[admin/invite] insert failed:", err instanceof Error ? err.message : err);
+    log.error("insert_failed", { err });
     return serverError("Could not create invite.");
   }
 
@@ -104,7 +107,7 @@ export async function POST(request: NextRequest) {
     await sendInviteEmail(email, inviteUrl, firstName);
   } catch (emailErr) {
     // Email failure is non-fatal — admin can still share the link manually
-    console.error("[invite] email send failed:", emailErr instanceof Error ? emailErr.message : "unknown error");
+    log.error("email_send_failed", { err: emailErr });
     return NextResponse.json({ inviteUrl, expiresAt, emailSent: false });
   }
 

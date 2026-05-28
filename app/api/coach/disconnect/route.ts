@@ -19,6 +19,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { sendCoachDisconnectedEmail } from "@/lib/email";
 import { unauthorized, notFound, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.coach.disconnect" });
 
 export async function POST() {
   const user = await getApiUser();
@@ -76,11 +79,11 @@ export async function POST() {
     const customerName  = customerProfile?.full_name ?? customerEmail ?? "A client";
 
     await Promise.all([
-      customerEmail ? sendCoachDisconnectedEmail(customerEmail, coachName,    "customer").catch(() => undefined) : null,
-      coachEmail    ? sendCoachDisconnectedEmail(coachEmail,    customerName, "coach"   ).catch(() => undefined) : null,
+      customerEmail ? sendCoachDisconnectedEmail(customerEmail, coachName,    "customer").catch((err) => log.error("disconnected_email_customer_failed", { err })) : null,
+      coachEmail    ? sendCoachDisconnectedEmail(coachEmail,    customerName, "coach"   ).catch((err) => log.error("disconnected_email_coach_failed", { err })) : null,
     ]);
   })().catch((err) => {
-    console.error("[coach/disconnect] side effects failed:", err instanceof Error ? err.message : err);
+    log.error("side_effects_failed", { connectionId: connection.id, err });
   });
 
   if (cfCtx.ctx?.waitUntil) cfCtx.ctx.waitUntil(sideEffects);

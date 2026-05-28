@@ -18,6 +18,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { runReconciliation } from "@/lib/queue/reconciliation";
 import { verifyJobsTrigger } from "@/lib/queue/auth";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.jobs.reconcile" });
 
 export async function POST(req: NextRequest) {
   const auth = verifyJobsTrigger(req.headers.get("authorization"));
@@ -29,7 +32,7 @@ export async function POST(req: NextRequest) {
     const result = await runReconciliation();
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
-    console.error("[jobs/reconcile] failed:", err instanceof Error ? err.message : err);
+    log.error("reconciliation_failed", { err });
     return NextResponse.json({ error: "Reconciliation failed" }, { status: 500 });
   }
 }

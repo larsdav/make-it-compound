@@ -2,6 +2,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { enqueueSync } from "@/lib/queue/sync-queue";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.admin.plaid.backfill" });
 
 /**
  * POST /api/admin/plaid/backfill
@@ -29,7 +32,7 @@ export async function POST(request: NextRequest) {
   }
 
   let body: { userId?: string } = {};
-  try { body = (await request.json()) as { userId?: string }; } catch {}
+  try { body = (await request.json()) as { userId?: string }; } catch (err) { log.warn("body_parse_failed", { err }); }
   const targetUserId = body.userId ?? user.id;
 
   const { results: items } = await env.DB_CORE

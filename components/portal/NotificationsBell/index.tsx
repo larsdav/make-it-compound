@@ -9,6 +9,9 @@
 
 import { listNotifications, countUnread } from "@/lib/notifications";
 import NotificationsBell from "./NotificationsBell";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "components.portal.notifications-bell" });
 
 export default async function NotificationsBellMount({ userId }: { userId: string }) {
   // Soft-fail — a transient D1 hiccup must not crash the portal layout.
@@ -21,7 +24,7 @@ export default async function NotificationsBellMount({ userId }: { userId: strin
       countUnread(userId),
     ]);
   } catch (err) {
-    console.error("[NotificationsBellMount] init failed:", err instanceof Error ? err.message : err);
+    log.error("init_failed", { err });
   }
 
   return (

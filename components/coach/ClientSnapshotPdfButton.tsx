@@ -11,6 +11,9 @@
 import { useState } from "react";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "components.coach.client-snapshot-pdf-button" });
 
 interface AccountRow {
   name: string;
@@ -79,7 +82,7 @@ export default function ClientSnapshotPdfButton(props: Props) {
       triggerDownload(blob, `snapshot-${safeName}-${dateStamp}.pdf`);
       toast.success("Snapshot saved");
     } catch (err) {
-      console.error("[ClientSnapshotPdfButton] generate failed:", err);
+      log.error("pdf_generate_failed", { err });
       toast.error("Could not generate PDF");
     } finally {
       setGenerating(false);

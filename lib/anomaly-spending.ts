@@ -17,6 +17,9 @@ import { createAdminClient } from "@/lib/auth/admin";
 import { sendUnusualActivityEmail } from "@/lib/email";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "anomaly-spending" });
 
 const THRESHOLD_PERCENT = 25;
 const MIN_CURRENT_CENTS = 5000;  // $50 — ignore noise on tiny categories
@@ -116,10 +119,10 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
           await sendUnusualActivityEmail({ email, category, detail });
         }));
       } catch (err) {
-        console.error("[anomaly-spending] email send failed:", err instanceof Error ? err.message : err);
+        log.error("email_send_failed", { err });
       }
     }
   } catch (err) {
-    console.error("[anomaly-spending] detection failed:", err instanceof Error ? err.message : err);
+    log.error("detection_failed", { err });
   }
 }

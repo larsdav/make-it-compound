@@ -7,6 +7,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { assertCoachAccess } from "@/lib/coach/access";
 import { sendCoachNudgeEmail } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "coach.actions" });
 
 const NUDGE_COOLDOWN_HOURS = 168; // 7 days
 
@@ -82,7 +85,7 @@ export async function nudgeClient(
       daysInactive,
     });
   } catch (err) {
-    console.error("[coach.nudgeClient] email send failed:", err);
+    log.error("nudge_email_failed", { err });
     return { ok: false, error: "Failed to send email — try again later" };
   }
 

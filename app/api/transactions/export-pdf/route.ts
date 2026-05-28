@@ -21,6 +21,9 @@ import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { unauthorized, serverError } from "@/lib/api-error";
 import { renderHtmlToPdf } from "@/lib/pdf/render";
 import { renderTransactionsMonthlyHtml } from "@/lib/pdf/templates";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.transactions.export-pdf" });
 
 const HOT_WINDOW_MONTHS = 24;
 
@@ -176,7 +179,7 @@ export async function GET(req: NextRequest) {
       },
     });
   } catch (e) {
-    console.error("[transactions/export-pdf] render failed:", e instanceof Error ? e.message : e);
+    log.error("render_failed", { err: e });
     return serverError("Could not generate PDF.");
   }
 }

@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "app.dashboard.error" });
 
 export default function DashboardError({
   error,
@@ -10,7 +13,7 @@ export default function DashboardError({
   reset: () => void;
 }) {
   useEffect(() => {
-    if (error.digest) console.error("Dashboard error digest:", error.digest);
+    log.error("boundary_caught", { err: error, digest: error.digest });
   }, [error]);
 
   return (

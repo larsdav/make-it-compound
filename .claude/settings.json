@@ -120,7 +120,8 @@
       "Read(//c/Users/micro/.claude/**)",
       "mcp__plugin_supabase_supabase__execute_sql",
       "mcp__plugin_cloudflare_cloudflare-observability__workers_list",
-      "mcp__plugin_cloudflare_cloudflare-observability__query_worker_observability"
+      "mcp__plugin_cloudflare_cloudflare-observability__query_worker_observability",
+      "Read(//c/tmp/**)"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",

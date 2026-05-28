@@ -14,6 +14,9 @@ import { signUnsubToken } from "@/lib/unsub-token";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "cron.nudge" });
 
 interface NudgeEnv {
   DB_CORE:     D1Database;
@@ -181,9 +184,9 @@ export async function runNudgeCron(env: NudgeEnv): Promise<void> {
 
       sent++;
     } catch (err) {
-      console.error(`[nudge-cron] user=${u.user_id} failed:`, err instanceof Error ? err.message : err);
+      log.error("user_failed", { userId: u.user_id, err });
     }
   }
 
-  console.log(`[nudge-cron] enqueued ${sent} nudges`);
+  log.info("enqueued", { count: sent });
 }

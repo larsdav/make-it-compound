@@ -18,6 +18,9 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { getHouseholdKey } from "@/lib/household";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "recurring-overrides" });
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 
 export type OverrideKind = "exclude" | "force_include";
@@ -305,9 +308,9 @@ export async function setRecurringFrequency(
         .prepare(`DELETE FROM recurring_overrides WHERE id IN (${dropPh})`)
         .bind(...dropIds)
         .run();
-      console.log(`[recurring-overrides] consolidated ${dropIds.length} duplicate row(s) for ${merchantKey}`);
+      log.info("consolidated_duplicates", { merchantKey, dropped: dropIds.length });
     }
-    console.log(`[recurring-overrides] UPDATE ok merchant=${merchantKey} months=${months} days=${days} keepId=${keepId}`);
+    log.info("update_ok", { merchantKey, months, days, keepId });
     return;
   }
 

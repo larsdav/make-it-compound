@@ -27,6 +27,9 @@ import type {
   SyncJobTrigger,
 } from "@/lib/types/db";
 import type { SyncStats } from "@/schemas/domain/queue";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "queue.sync-queue" });
 
 const COLUMNS =
   "id, plaid_item_id, user_id, trigger, webhook_event_id, status, " +
@@ -122,7 +125,7 @@ export async function enqueueSync(input: EnqueueSyncInput): Promise<{
     try {
       await env.SYNC_TRIGGER_QUEUE.send({ jobId: id, plaidItemId: input.plaidItemId });
     } catch (err) {
-      console.warn("[enqueueSync] wake-signal send failed:", err instanceof Error ? err.message : err);
+      log.warn("wake_signal_send_failed", { err });
     }
   }
 

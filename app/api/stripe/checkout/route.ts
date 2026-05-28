@@ -21,6 +21,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getStripe } from "@/lib/stripe";
 import { validateBody } from "@/lib/validate";
 import { apiError, unauthorized, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.stripe.checkout" });
 
 const bodySchema = z.object({
   plan: z.enum(["monthly", "annual"]),
@@ -42,7 +45,7 @@ export async function POST(req: NextRequest) {
     ? process.env.STRIPE_MONTHLY_PRICE_ID
     : process.env.STRIPE_ANNUAL_PRICE_ID;
   if (!priceId) {
-    console.error("[stripe/checkout] missing price ID env var for plan:", plan);
+    log.error("missing_price_id_env", { plan });
     return apiError(503, "Billing not configured", { code: "billing_unconfigured" });
   }
 
@@ -57,7 +60,7 @@ export async function POST(req: NextRequest) {
   try {
     stripe = getStripe();
   } catch (err) {
-    console.error("[stripe/checkout] init failed:", err instanceof Error ? err.message : err);
+    log.error("stripe_init_failed", { err });
     return apiError(503, "Billing not configured", { code: "billing_unconfigured" });
   }
 
@@ -94,7 +97,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ url: session.url });
   } catch (err) {
-    console.error("[stripe/checkout] failed:", err instanceof Error ? err.message : err);
+    log.error("checkout_session_failed", { err });
     return serverError("Could not start checkout. Please try again.");
   }
 }

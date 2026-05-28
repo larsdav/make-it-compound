@@ -5,6 +5,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
 import { apiError, unauthorized, badRequest as apiBadRequest, rateLimited, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.coach.avatar" });
 
 /**
  * POST /api/coach/avatar — upload + resize + persist the coach's directory
@@ -78,7 +81,7 @@ export async function POST(request: NextRequest) {
       .output({ format: "image/webp", quality: QUALITY });
     webpBytes = await result.response().arrayBuffer();
   } catch (err) {
-    console.error("[coach-avatar] IMAGES transform failed:", err);
+    log.error("images_transform_failed", { coachId, err });
     return serverError("Failed to process image");
   }
 
@@ -99,7 +102,7 @@ export async function POST(request: NextRequest) {
     .run();
 
   if (previous?.avatar_r2_key && previous.avatar_r2_key !== newKey) {
-    void env.R2.delete(previous.avatar_r2_key).catch(() => undefined);
+    void env.R2.delete(previous.avatar_r2_key).catch((err) => log.warn("r2_delete_failed", { key: previous.avatar_r2_key, err }));
   }
 
   void auditAction({
@@ -127,7 +130,7 @@ export async function DELETE() {
     .bind(coachId)
     .first<{ avatar_r2_key: string | null }>();
 
-  if (row?.avatar_r2_key) void env.R2.delete(row.avatar_r2_key).catch(() => undefined);
+  if (row?.avatar_r2_key) void env.R2.delete(row.avatar_r2_key).catch((err) => log.warn("r2_delete_failed", { key: row.avatar_r2_key, err }));
 
   await env.DB_CORE
     .prepare("UPDATE coach_profiles SET avatar_r2_key = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?")

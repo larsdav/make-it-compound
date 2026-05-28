@@ -8,6 +8,9 @@ import { rateLimitKv } from "@/lib/rate-limit";
 import { detectFailedLoginBurst } from "@/lib/anomaly";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { requestMagicLinkSchema } from "@/schemas/api";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "auth.sign-in.actions" });
 
 /**
  * Self-serve signup: send a magic link to a new email. Unlike requestMagicLink
@@ -43,7 +46,7 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
   }
 
   const supabase = await createClient();
-  console.log("[signup] calling signInWithOtp", {
+  log.info("signup_otp_calling", {
     emailPrefix:   email.slice(0, 3),
     hasCaptcha:    Boolean(captchaToken),
     redirectHost:  (() => { try { return new URL(redirectTo).host; } catch { return "invalid"; } })(),
@@ -66,7 +69,7 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
       code === "over_request_rate_limit" ||
       /for security purposes/i.test(error.message ?? "");
 
-    console.error("[signup] signInWithOtp rejected:", {
+    log.error("signup_otp_rejected", {
       message: error.message,
       status,
       code,
@@ -88,7 +91,7 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
     }
     return { error: "Something went wrong. Please try again." };
   }
-  console.log("[signup] signInWithOtp accepted");
+  log.info("signup_otp_accepted");
   return {};
 }
 
@@ -142,7 +145,7 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
     .first<{ id: string }>();
 
   const supabase = await createClient();
-  console.log("[sign-in] calling signInWithOtp", {
+  log.info("signin_otp_calling", {
     emailPrefix: email.slice(0, 3),
     hasInvite:   Boolean(invite),
   });
@@ -182,7 +185,7 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
       code === "over_request_rate_limit" ||
       /for security purposes/i.test(error.message ?? "");
 
-    console.warn("[sign-in] signInWithOtp rejected:", {
+    log.warn("signin_otp_rejected", {
       message:              error.message,
       status,
       code,
@@ -212,7 +215,7 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
     }
     return { error: "Something went wrong. Please try again." };
   }
-  console.log("[sign-in] signInWithOtp accepted");
+  log.info("signin_otp_accepted");
   return {};
 }
 

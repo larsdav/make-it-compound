@@ -26,6 +26,9 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { enrichBatch, type EnrichRequestItem } from "@/lib/plaid/enrich";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "merchants.intelligence" });
 
 export interface MerchantIntelligence {
   id:                     string;
@@ -298,10 +301,7 @@ export async function lookupManyWithInlineFill(
   try {
     responses = await enrichBatch(requests, env);
   } catch (err) {
-    console.warn(
-      "[merchant-intelligence] inline enrich failed:",
-      err instanceof Error ? err.message : err,
-    );
+    log.warn("inline_enrich_failed", { err });
     return out;
   }
   if (responses.length === 0) return out;
@@ -384,10 +384,7 @@ export async function lookupManyWithInlineFill(
   }
   if (writes.length > 0) {
     await env.DB_CACHE.batch(writes).catch((err) => {
-      console.warn(
-        "[merchant-intelligence] inline enrich write failed:",
-        err instanceof Error ? err.message : err,
-      );
+      log.warn("inline_enrich_write_failed", { err });
     });
   }
   return out;
@@ -411,9 +408,6 @@ export async function ensurePlaceholder(
     .run()
     .catch((err) => {
       // Best-effort. Cache miss shouldn't fail the sync.
-      console.warn(
-        "[merchant-intelligence] ensurePlaceholder failed:",
-        err instanceof Error ? err.message : err,
-      );
+      log.warn("ensure_placeholder_failed", { err });
     });
 }

@@ -23,6 +23,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { verifyJobsTrigger } from "@/lib/queue/auth";
 import { findDueDeletions } from "@/lib/lifecycle/deletion";
 import { getEnvAsync } from "@/lib/cf-context";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.jobs.hard-delete" });
 
 const DEFAULT_MAX = 50;
 const MAX_CAP     = 200;
@@ -73,7 +76,7 @@ export async function POST(req: NextRequest) {
         failed++;
         const message = err instanceof Error ? err.message : "unknown";
         errors.push({ userId, error: message });
-        console.error(`[jobs/hard-delete] enqueue ${userId} failed:`, message);
+        log.error("enqueue_failed", { userId, err: message });
       }
     }
 
@@ -87,7 +90,7 @@ export async function POST(req: NextRequest) {
       durationMs:   Date.now() - start,
     });
   } catch (err) {
-    console.error("[jobs/hard-delete] worker failed:", err instanceof Error ? err.message : err);
+    log.error("worker_failed", { err });
     return NextResponse.json({ error: "Worker failed" }, { status: 500 });
   }
 }

@@ -17,6 +17,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { invalidateCategoriesForUser } from "@/lib/categories-cache";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.categories" });
 
 interface CategoryRow {
   id:           string;
@@ -62,7 +65,7 @@ export async function GET(req: NextRequest) {
       .all<CategoryRow>();
     return NextResponse.json({ categories: (res.results ?? []).map(serialize) });
   } catch (err) {
-    console.error("[api/categories] GET failed:", err instanceof Error ? err.message : err);
+    log.error("get_failed", { err });
     return serverError();
   }
 }
@@ -100,7 +103,7 @@ export async function POST(req: NextRequest) {
       )
       .run();
   } catch (err) {
-    console.error("[api/categories] POST failed:", err instanceof Error ? err.message : err);
+    log.error("post_failed", { err });
     return serverError();
   }
 

@@ -28,6 +28,9 @@ import { detectSystemCategory, buildAccountTypeLookup } from "@/lib/categories/d
 import { loadRulesForScope, matchRule, type CategoryRule } from "@/lib/categories/match-rule";
 import { resolvePfc } from "@/lib/categories/pfc-mapping";
 import { pairPlaidTaggedTransfers, runHeuristicPairingPass } from "@/lib/transfers/pairing";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "plaid.sync" });
 import type { SyncStats } from "@/schemas/domain/queue";
 
 interface PlaidTx {
@@ -133,8 +136,8 @@ async function markNeedsReauth(plaidItemId: string, errorMessage: string, envArg
       void sendBankReauthRequiredEmail({
         email: user.email,
         institutionName: institution,
-      }).catch((e) =>
-        console.error("[plaid/sync] reauth email failed:", e instanceof Error ? e.message : e),
+      }).catch((err) =>
+        log.error("reauth_email_failed", { err }),
       );
     }
   }
@@ -507,7 +510,7 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   } catch (err) {
     // Best-effort: if household lookup fails, fall back to single-user
     // dedup. Surfacing this would block sync for an unrelated reason.
-    console.warn("[plaid/sync] household dedup lookup failed:", err);
+    log.warn("household_dedup_lookup_failed", { err });
   }
 
   // Pending → posted promotion. Plaid's legacy /transactions/get (used on
@@ -542,7 +545,11 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     return false;
   });
   if (dedupedUsable.length < usable.length) {
-    console.log(`[plaid/sync] re-link dedup: skipped ${usable.length - dedupedUsable.length} duplicate transactions for user=${userId} (${pendingPromotions.length} promoted from pending)`);
+    log.info("relink_dedup", {
+      userId,
+      skipped: usable.length - dedupedUsable.length,
+      promoted: pendingPromotions.length,
+    });
   }
 
   // Apply pending promotions before the main insert batch. Packed into a
@@ -748,7 +755,7 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
     // different pages. Errors are non-fatal — pairing can retry from the
     // daily cron if anything throws here.
     void runPairingForUser(item.user_id, envArg).catch((err) =>
-      console.error("[plaid/initialSync] pairing pass failed:", err instanceof Error ? err.message : err),
+      log.error("initial_sync_pairing_failed", { err }),
     );
 
     return stats;
@@ -761,7 +768,7 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
     // future syncs from being enqueued.
     const e = err as { response?: { data?: { error_code?: string } } };
     if (e?.response?.data?.error_code === "PRODUCT_NOT_READY") {
-      console.log(`[plaid/initialSync] ${plaidItemId} not ready yet — will retry on next webhook`);
+      log.info("initial_sync_not_ready", { plaidItemId });
       // Stamp last_synced_at so the UI shows "Last synced" rather than
       // "Sync pending…" indefinitely. cursor stays null so the next run
       // (via webhook or reconciliation) still uses initialSync / transactionsGet.
@@ -854,7 +861,7 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
 
     // Pair newly-ingested transfers (see initialSync for rationale).
     void runPairingForUser(item.user_id, envArg).catch((err) =>
-      console.error("[plaid/incrementalSync] pairing pass failed:", err instanceof Error ? err.message : err),
+      log.error("incremental_sync_pairing_failed", { err }),
     );
 
     return stats;

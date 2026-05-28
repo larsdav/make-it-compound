@@ -42,6 +42,9 @@ import { validateBody } from "@/lib/validate";
 import { rateLimit } from "@/lib/rate-limit";
 import { refreshAccountBalances } from "@/lib/plaid/sync";
 import { classifyPlaidError } from "@/lib/plaid";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.plaid.refresh-balance" });
 import { apiError, unauthorized, rateLimited } from "@/lib/api-error";
 
 const schema = z.object({
@@ -157,11 +160,7 @@ export async function POST(req: NextRequest) {
     const counterKey = `plaid-refresh:global:${utcDateKey()}`;
     const current = parseInt((await kv.get(counterKey)) ?? "0", 10) || 0;
     if (current >= globalCapCalls) {
-      console.warn("[plaid-refresh] global daily cap hit", {
-        current,
-        cap: globalCapCalls,
-        capUsd: globalCapUsd,
-      });
+      log.warn("global_daily_cap_hit", { current, cap: globalCapCalls, capUsd: globalCapUsd });
       return apiError(
         503,
         "Refresh is temporarily disabled. Cached balances are still accurate — they update automatically when transactions sync.",

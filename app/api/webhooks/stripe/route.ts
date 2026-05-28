@@ -28,6 +28,9 @@ import {
   sendSubscriptionRenewedEmail,
 } from "@/lib/email";
 import type { SubscriptionStatus } from "@/lib/types/db";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.webhooks.stripe" });
 
 /**
  * Read `current_period_end` from either the SubscriptionItem (modern SDK)
@@ -89,7 +92,7 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
   const existingUserId = await userIdForCustomer(customerId);
   const userId         = existingUserId ?? metaUserId;
   if (!userId) {
-    console.error("[stripe/webhook] cannot resolve user_id for customer", customerId);
+    log.error("cannot_resolve_user_id", { customerId });
     return;
   }
 
@@ -129,7 +132,7 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
       )
       .run();
   } catch (err) {
-    console.error("[stripe/webhook] subscription upsert failed:", err instanceof Error ? err.message : err);
+    log.error("subscription_upsert_failed", { err });
     throw err;
   }
   const { invalidateGateCache } = await import("@/lib/subscription");
@@ -229,7 +232,7 @@ async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
   if (subRow?.user_id) {
     const { data: userRes } = await admin.auth.admin.getUserById(subRow.user_id);
     const email = userRes?.user?.email;
-    if (email) void sendPaymentFailedEmail(email).catch(() => undefined);
+    if (email) void sendPaymentFailedEmail(email).catch((err) => log.error("payment_failed_email_failed", { err }));
   }
 }
 
@@ -276,13 +279,12 @@ async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
     const { revokeAllUserPlaidItems } = await import("@/lib/plaid/revoke");
     await revokeAllUserPlaidItems(subRow.user_id, "subscription_cancelled")
       .catch((err) => {
-        console.error("[stripe/webhook] plaid revocation failed:",
-          err instanceof Error ? err.message : err);
+        log.error("plaid_revocation_failed", { err });
       });
 
     const { data: userRes } = await admin.auth.admin.getUserById(subRow.user_id);
     const email = userRes?.user?.email;
-    if (email) void sendSubscriptionCancelledEmail(email).catch(() => undefined);
+    if (email) void sendSubscriptionCancelledEmail(email).catch((err) => log.error("cancelled_email_failed", { err }));
   }
 }
 
@@ -296,7 +298,7 @@ async function handleTrialWillEnd(sub: Stripe.Subscription) {
   if (!email) return;
 
   const trialEnd = sub.trial_end ? new Date(sub.trial_end * 1000).toISOString() : null;
-  void sendTrialEndingEmail(email, trialEnd).catch(() => undefined);
+  void sendTrialEndingEmail(email, trialEnd).catch((err) => log.error("trial_ending_email_failed", { err }));
 }
 
 // â”€â”€ Coach subscription upsert â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -309,7 +311,7 @@ async function upsertCoachSubscription(
   const env = await getEnvAsync();
   const coachPlan = coachPlanForPriceId(priceId);
   if (!coachPlan) {
-    console.error("[stripe/webhook] coach price id did not resolve to a plan:", priceId);
+    log.error("coach_price_id_unknown", { priceId });
     return;
   }
 
@@ -324,7 +326,7 @@ async function upsertCoachSubscription(
     coachId = (sub.metadata?.coach_id as string | undefined) ?? null;
   }
   if (!coachId) {
-    console.error("[stripe/webhook] cannot resolve coach_id for customer", customerId);
+    log.error("cannot_resolve_coach_id", { customerId });
     return;
   }
 
@@ -428,7 +430,7 @@ export async function POST(req: NextRequest) {
   try {
     event = verifyStripeSignature(rawBody, sig);
   } catch (err) {
-    console.error("[stripe/webhook] signature verification failed:", err instanceof Error ? err.message : err);
+    log.error("signature_verification_failed", { err });
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
@@ -468,7 +470,7 @@ export async function POST(req: NextRequest) {
             if (subRow?.user_id) {
               const { data: u } = await admin.auth.admin.getUserById(subRow.user_id);
               const email = u?.user?.email;
-              if (email) void sendSubscriptionRenewedEmail(email).catch(() => undefined);
+              if (email) void sendSubscriptionRenewedEmail(email).catch((err) => log.error("renewed_email_failed", { err }));
             }
           }
         }
@@ -500,10 +502,7 @@ export async function POST(req: NextRequest) {
         receivedAt: new Date().toISOString(),
       });
     } catch (err) {
-      console.error(
-        `[stripe/webhook] queue_mirror_failed event_id=${event.id} type=${event.type}:`,
-        err instanceof Error ? err.message : err,
-      );
+      log.error("queue_mirror_failed", { eventId: event.id, eventType: event.type, err });
     }
 
     void writeAuditLog(req, {
@@ -517,7 +516,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ received: true });
   } catch (err) {
-    console.error("[stripe/webhook] handler error:", err instanceof Error ? err.message : err);
+    log.error("handler_error", { eventId: event.id, eventType: event.type, err });
     return NextResponse.json({ error: "Processing failed" }, { status: 500 });
   }
 }

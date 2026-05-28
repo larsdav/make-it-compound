@@ -13,6 +13,9 @@
 import type { D1Database, Queue, Ai, R2Bucket } from "@cloudflare/workers-types";
 import { assembleMonthlyReport, priorMonthRange, reportKey } from "@/lib/reports/monthly";
 import { signUnsubToken } from "@/lib/unsub-token";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "cron.monthly-report" });
 
 interface MonthlyReportEnv {
   DB_CORE:     D1Database;
@@ -82,8 +85,8 @@ export async function runMonthlyReportCron(env: MonthlyReportEnv): Promise<void>
 
       sent++;
     } catch (err) {
-      console.error(`[monthly-report] user=${u.user_id} failed:`, err instanceof Error ? err.message : err);
+      log.error("user_failed", { userId: u.user_id, err });
     }
   }
-  console.log(`[monthly-report] sent ${sent} reports for ${monthKey}`);
+  log.info("sent", { count: sent, monthKey });
 }

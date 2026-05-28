@@ -15,6 +15,9 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.debts" });
 
 interface DebtRow {
   id:                     string;
@@ -62,7 +65,7 @@ export async function GET() {
       .all<DebtRow>();
     return NextResponse.json({ debts: (res.results ?? []).map(serialize) });
   } catch (err) {
-    console.error("[api/debts] GET failed:", err instanceof Error ? err.message : err);
+    log.error("get_failed", { err });
     return serverError();
   }
 }
@@ -120,7 +123,7 @@ export async function POST(req: NextRequest) {
       )
       .run();
   } catch (err) {
-    console.error("[api/debts] POST failed:", err instanceof Error ? err.message : err);
+    log.error("post_failed", { err });
     return serverError();
   }
 

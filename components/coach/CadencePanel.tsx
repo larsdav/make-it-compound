@@ -72,7 +72,7 @@ export default function CadencePanel({ customerId, initialCadence, initialNextAt
         className="text-xs text-slate-500 mb-4 leading-relaxed"
         title="When next_session_at is within 24h, the daily cron auto-generates the pre-session brief and emails it to you so you walk into the session prepared."
       >
-        Set a cadence and the next session — we&apos;ll email you the pre-session brief 24h ahead.
+        Set a cadence and the next session — once the session is less than 24 hours away, we&apos;ll email you the pre-session brief (the hourly cron picks it up on the next tick).
       </p>
       <form onSubmit={submit} className="space-y-3">
         <label className="block">

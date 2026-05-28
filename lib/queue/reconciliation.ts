@@ -17,6 +17,9 @@
 import { getEnvAsync } from "@/lib/cf-context";
 import { enqueueSync, failJob } from "@/lib/queue/sync-queue";
 import { trackedSend } from "@/lib/email";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "queue.reconciliation" });
 
 /** Item is considered stale this many minutes after its last successful sync. */
 export const STALE_SYNC_THRESHOLD_MIN = 360; // 6 hours
@@ -80,7 +83,7 @@ async function reconcileStaleItems(): Promise<number> {
       .all<{ item_id: string; user_id: string; last_synced_at: string | null }>();
     items = res.results ?? [];
   } catch (err) {
-    console.error("[reconciliation] stale items query failed:", err instanceof Error ? err.message : err);
+    log.error("stale_items_query_failed", { err });
     return 0;
   }
 
@@ -128,14 +131,17 @@ async function resetStuckJobs(): Promise<number> {
       .all<{ id: string }>();
     stuck = res.results ?? [];
   } catch (err) {
-    console.error("[reconciliation] stuck jobs query failed:", err instanceof Error ? err.message : err);
+    log.error("stuck_jobs_query_failed", { err });
     return 0;
   }
   if (stuck.length === 0) return 0;
 
   await Promise.all(
     stuck.map((job) =>
-      failJob(job.id, "stuck_in_processing_reset_by_reconciliation").catch(() => 0),
+      failJob(job.id, "stuck_in_processing_reset_by_reconciliation").catch((err) => {
+        log.error("fail_job_failed_during_reset", { err, jobId: job.id });
+        return 0;
+      }),
     ),
   );
   return stuck.length;
@@ -166,7 +172,7 @@ async function reenqueueStuckEvents(): Promise<number> {
       .all<{ id: string; item_id: string | null }>();
     stuck = res.results ?? [];
   } catch (err) {
-    console.error("[reconciliation] stuck events query failed:", err instanceof Error ? err.message : err);
+    log.error("stuck_events_query_failed", { err });
     return 0;
   }
   if (stuck.length === 0) return 0;
@@ -239,14 +245,14 @@ async function checkPlaidWebhookSilence(): Promise<boolean> {
       alreadyFired = await kv.get(dedupKey);
     } catch (err) {
       dedupReadable = false;
-      console.warn("[reconciliation] webhook-silence dedup KV read failed:", err instanceof Error ? err.message : err);
+      log.warn("dedup_kv_read_failed", { err });
     }
     if (alreadyFired || !dedupReadable) return false;
   }
 
   const recipient = env.ADMIN_ALERT_EMAIL;
   if (!recipient) {
-    console.warn("[reconciliation] webhook silence detected but ADMIN_ALERT_EMAIL not set");
+    log.warn("admin_alert_email_not_set");
     return false;
   }
 
@@ -284,7 +290,7 @@ async function checkPlaidWebhookSilence(): Promise<boolean> {
   try {
     await trackedSend({ to: recipient, subject, html });
   } catch (err) {
-    console.error("[reconciliation] webhook silence email failed:", err instanceof Error ? err.message : err);
+    log.error("webhook_silence_email_failed", { err });
     return false;
   }
 

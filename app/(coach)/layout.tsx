@@ -7,6 +7,9 @@ import PortalSidebar from "@/components/portal/PortalSidebar";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import { ThemeProvider } from "@/components/portal/ThemeProvider";
 import IdleWatcher from "@/components/portal/IdleWatcher";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "coach.layout" });
 
 /**
  * /coach/* gate.
@@ -43,7 +46,7 @@ export default async function CoachLayout({ children }: { children: React.ReactN
       .bind(user.id)
       .first<{ role: string }>();
   } catch (err) {
-    console.error("[(coach)/layout] profile lookup failed:", err instanceof Error ? err.message : err);
+    log.error("profile_lookup_failed", { err });
   }
 
   if (profile?.role !== "coach" && profile?.role !== "admin") {

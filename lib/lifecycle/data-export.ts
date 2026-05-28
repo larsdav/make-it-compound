@@ -12,6 +12,9 @@ import { sendDataExportEmail } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
 import type { DataExport, DataExportFormat } from "@/lib/types/db";
 import type { R2Bucket } from "@cloudflare/workers-types";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "lifecycle.data-export" });
 
 const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com";
 const DOWNLOAD_TTL_DAYS = 7;
@@ -262,10 +265,7 @@ export async function generateExport(userId: string, format: DataExportFormat): 
     // gets the hot-window data. Flag it explicitly so the recipient
     // (and the email) knows older history may be missing instead of
     // silently shipping a "complete" export with a truncated dataset.
-    console.error(
-      "[data-export] archive read failed:",
-      err instanceof Error ? err.message : err,
-    );
+    log.error("archive_read_failed", { err });
     rowCounts["archive_load_failed"] = 1;
   }
 

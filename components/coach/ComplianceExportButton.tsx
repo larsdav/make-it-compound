@@ -11,6 +11,9 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "components.coach.compliance-export" });
 
 interface Props {
   clientId:   string;
@@ -50,7 +53,7 @@ export default function ComplianceExportButton({ clientId, clientName }: Props) 
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast.success("Compliance export saved");
     } catch (err) {
-      console.error("[ComplianceExportButton]", err);
+      log.error("compliance_export_failed", { err });
       toast.error("Export failed");
     } finally {
       setGenerating(false);

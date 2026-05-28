@@ -16,6 +16,9 @@
  */
 
 import { initialSync, incrementalSync } from "@/lib/plaid/sync";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "queue.worker" });
 
 import {
   claimNextJob,
@@ -94,7 +97,7 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
   // leaves a recoverable trace — the reconciliation job can find events
   // stuck in 'processing' and re-enqueue them.
   if (job.webhook_event_id) {
-    await markEventProcessing(job.webhook_event_id).catch(() => undefined);
+    await markEventProcessing(job.webhook_event_id).catch((err) => log.warn("mark_event_processing_failed", { jobId: job.id, webhookEventId: job.webhook_event_id, err }));
   }
 
   try {
@@ -114,12 +117,12 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
       waitUntil(
         import("@/lib/anomaly-spending")
           .then((m) => m.detectAndNotifySpendingAnomalies(userId))
-          .catch((err) => console.error("[worker] anomaly check failed:", err instanceof Error ? err.message : err)),
+          .catch((err) => log.error("anomaly_check_failed", { err })),
       );
       waitUntil(
         import("@/lib/realtime")
           .then((m) => m.pushInvalidate(userId, ["transactions", "accounts", "plaid_items"]))
-          .catch((err) => console.error("[worker] realtime push failed:", err instanceof Error ? err.message : err)),
+          .catch((err) => log.error("realtime_push_failed", { err })),
       );
     }
 

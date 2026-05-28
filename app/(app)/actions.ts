@@ -20,6 +20,9 @@ import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
 import { loadRulesForScope, matchRule } from "@/lib/categories/match-rule";
 import { requireRequestUser } from "@/lib/auth/request-user";
 import { uuid as uuidSchema } from "@/schemas/primitives";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "app.actions" });
 
 // Resolve the bindings once per call. Done as a separate helper so we don't
 // pay the cost on calls that exit early on validation errors.
@@ -356,10 +359,7 @@ export async function coverFromCategory(input: {
       )
       .run();
   } catch (err) {
-    console.warn(
-      "[coverFromCategory] budget_reallocations audit insert failed:",
-      err instanceof Error ? err.message : err,
-    );
+    log.warn("cover_from_category.audit_insert_failed", { err });
   }
 
   void auditAction({
@@ -2612,9 +2612,7 @@ export async function setRecurringFrequency(
   merchantKey: string,
   frequency:   { months: number } | { days: number } | null,
 ) {
-  // Entry log so wrangler tail catches every call. Lets us correlate a
-  // "saving doesn't stick" UI report with what the client actually sent.
-  console.log(`[recurring-freq] action received: merchant="${merchantKey}" frequency=${JSON.stringify(frequency)}`);
+  log.info("recurring_freq.received", { merchantKey, frequency });
   if (!merchantKeySchema.safeParse(merchantKey).success) return { error: "Invalid merchant" };
   if (frequency && "months" in frequency) {
     if (!Number.isInteger(frequency.months) || frequency.months < 1 || frequency.months > 36) {

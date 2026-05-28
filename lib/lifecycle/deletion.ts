@@ -17,6 +17,9 @@ import { revokeAllUserPlaidItems } from "@/lib/plaid/revoke";
 import { sendDeletionScheduledEmail, sendDeletionCompletedEmail } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
 import { DELETION_GRACE_PERIOD_MS } from "@/schemas/domain/lifecycle";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "lifecycle.deletion" });
 
 // ── scheduleDeletion ─────────────────────────────────────────────────────────
 
@@ -57,7 +60,9 @@ export async function scheduleDeletion(userId: string, email: string): Promise<S
     throw new Error(`scheduleDeletion update failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  await admin.auth.admin.signOut(userId, "global").catch(() => {});
+  await admin.auth.admin.signOut(userId, "global").catch((err) => {
+    log.warn("sign_out_failed_during_schedule", { err, userId });
+  });
 
   void auditAction({
     userId,
@@ -69,7 +74,7 @@ export async function scheduleDeletion(userId: string, email: string): Promise<S
   });
 
   void sendDeletionScheduledEmail(email, scheduledAt).catch((err) => {
-    console.error("[deletion] confirmation email failed:", err instanceof Error ? err.message : err);
+    log.error("confirmation_email_failed", { err });
   });
 
   return { ok: true, scheduledAt, alreadyScheduled: false };
@@ -161,7 +166,9 @@ export async function deleteUserVectorizeEmbeddings(_userId: string): Promise<{ 
 /** Step 4: sign out every session. Idempotent. */
 export async function signOutUserSessions(userId: string): Promise<void> {
   const admin = createAdminClient();
-  await admin.auth.admin.signOut(userId, "global").catch(() => {});
+  await admin.auth.admin.signOut(userId, "global").catch((err) => {
+    log.warn("sign_out_failed", { err, userId });
+  });
 }
 
 /** Step 5: delete user-owned rows across D1 dbs. compound-core cascade does the bulk.
@@ -189,7 +196,7 @@ export async function deleteUserD1Rows(userId: string): Promise<void> {
     const summary = failures
       .map(({ label, r }) => `${label}: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`)
       .join("; ");
-    console.error("[deletion] D1 wipe failed:", summary);
+    log.error("d1_wipe_failed", { summary });
     throw new Error(`deleteUserD1Rows failed: ${summary}`);
   }
 }
@@ -237,7 +244,7 @@ export async function deleteAuthUserAndAudit(userId: string, email: string | nul
 export async function sendDeletionCompletedNotification(email: string | null): Promise<void> {
   if (!email) return;
   await sendDeletionCompletedEmail(email).catch((err) => {
-    console.error("[deletion] completion email failed:", err instanceof Error ? err.message : err);
+    log.error("completion_email_failed", { err });
   });
 }
 

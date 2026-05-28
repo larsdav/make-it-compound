@@ -13,6 +13,9 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import type { BiggestStress } from "@/schemas/domain/lifecycle";
 import { aiRunGatewayOpts } from "./gateway";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "ai.insights" });
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -92,7 +95,7 @@ export async function generateInsight(
 
     return { insight: text, insightType: stressToType(input.biggestStress) };
   } catch (err) {
-    console.error("[ai/insights] generation failed:", err instanceof Error ? err.message : err);
+    log.error("generation_failed", { err });
     return null;
   }
 }

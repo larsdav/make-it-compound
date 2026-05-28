@@ -32,6 +32,9 @@ import {
   deleteAuthUserAndAudit,
   sendDeletionCompletedNotification,
 } from "@/lib/lifecycle/deletion";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.internal.account-deletion.step" });
 
 const BodySchema = z.object({
   step: z.enum([
@@ -98,7 +101,7 @@ export async function POST(req: NextRequest) {
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown";
-    console.error(`[account-deletion/step] ${step} ${userId} failed:`, message);
+    log.error("step_failed", { step, userId, err });
     return NextResponse.json({ error: "step_failed", step, detail: message }, { status: 500 });
   }
 }

@@ -4,4 +4,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { sharedSentryOptions } from "@/lib/sentry-config";
 
-Sentry.init(sharedSentryOptions);
+Sentry.init({
+  ...sharedSentryOptions,
+  initialScope: { tags: { worker: "main" } },
+});

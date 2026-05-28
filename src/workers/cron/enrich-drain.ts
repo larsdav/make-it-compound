@@ -13,6 +13,9 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { enrichBatch, type EnrichRequestItem } from "@/lib/plaid/enrich";
 import type { CompoundEnv } from "@/lib/db/env";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "cron.enrich-drain" });
 
 /**
  * Per-run cap. $2 / 1,000 → 250 rows = $0.50/day max. Adjust upward
@@ -228,9 +231,9 @@ export async function runEnrichDrainCron(env: CompoundEnv): Promise<void> {
       propagated += res.meta?.changes ?? 0;
     }
     if (propagated > 0) {
-      console.log(`[enrich-drain] propagated entity_ids to ${propagated} historical transactions`);
+      log.info("entity_ids_propagated", { rows: propagated });
     }
   }
 
-  console.log(`[enrich-drain] processed ${responses.length} rows in ${elapsedMs}ms`);
+  log.info("processed", { rows: responses.length, elapsedMs });
 }

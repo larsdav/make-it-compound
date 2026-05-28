@@ -4,6 +4,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
 import { unauthorized, badRequest as apiBadRequest, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.profile.avatar" });
 
 /**
  * POST /api/profile/avatar — upload + resize + persist user avatar.
@@ -62,7 +65,7 @@ export async function POST(request: NextRequest) {
       .output({ format: "image/webp", quality: QUALITY });
     webpBytes = await result.response().arrayBuffer();
   } catch (err) {
-    console.error("[avatar] IMAGES transform failed:", err);
+    log.error("images_transform_failed", { err });
     return serverError("Failed to process image");
   }
 

@@ -13,6 +13,9 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "ai.reengage" });
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { aiRunGatewayOpts } from "./gateway";
@@ -112,7 +115,7 @@ async function snapshot(userId: string, env: CompoundEnv): Promise<UserSnapshot>
       budgetStatus: { overCount },
     };
   } catch (err) {
-    console.error("[ai/reengage] snapshot failed:", err instanceof Error ? err.message : err);
+    log.error("snapshot_failed", { err });
     return { topCategory: null, unusualSpend: null, budgetStatus: null };
   }
 }

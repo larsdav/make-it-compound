@@ -18,6 +18,9 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "validate" });
 
 export interface ValidationIssue {
   path:    string;
@@ -163,7 +166,7 @@ export function validateResponse<T extends z.ZodTypeAny>(
 
   // Production fallback: return the raw value so the request still succeeds,
   // but log so an alert can be triggered.
-  console.error("[validateResponse] outgoing payload failed schema:", formatIssues(result.error));
+  log.error("response_schema_failed", { issues: formatIssues(result.error) });
   return value as z.infer<T>;
 }
 

@@ -10,6 +10,9 @@
 
 import { getEnvAsync } from "@/lib/cf-context";
 import type { CoachAction } from "@/schemas/domain/coach";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "coach.access" });
 
 export interface AssertCoachAccessResult {
   ok: boolean;
@@ -78,10 +81,7 @@ export async function logCoachAccess(input: LogCoachAccessInput): Promise<void> 
       )
       .run();
   } catch (err) {
-    console.error(
-      "[coach/access-log] write failed:",
-      err instanceof Error ? err.message : err,
-    );
+    log.error("access_log_write_failed", { err });
   }
 }
 

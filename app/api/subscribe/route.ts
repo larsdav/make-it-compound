@@ -4,6 +4,9 @@ import { subscribeRequestSchema } from "@/schemas/api";
 import { rateLimit } from "@/lib/rate-limit";
 import { getClientIp } from "@/lib/request";
 import { apiError, rateLimited } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.subscribe" });
 
 /**
  * POST /api/subscribe — intentionally PUBLIC (newsletter capture from the
@@ -43,7 +46,7 @@ export async function POST(request: NextRequest) {
     : process.env.CONVERTKIT_TAG_ID_AUDIENCE_CONSUMER;
 
   if (!apiKey || !tagId) {
-    console.error(`[subscribe] ConvertKit env vars not configured for audience="${audience}"`);
+    log.error("convertkit_unconfigured", { audience });
     return apiError(503, "Service temporarily unavailable", { code: "unconfigured" });
   }
 
@@ -64,7 +67,7 @@ export async function POST(request: NextRequest) {
   if (!ckRes.ok) {
     // Log only the status code — not the response body which may contain
     // API-internal details or reflect user input back.
-    console.error(`[subscribe] ConvertKit responded ${ckRes.status}`);
+    log.error("convertkit_upstream_failed", { status: ckRes.status });
     return apiError(502, "Subscription failed, please try again", { code: "upstream_failed" });
   }
 

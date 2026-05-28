@@ -55,7 +55,9 @@ describe("#2 coverFromCategory has atomic balance guard", () => {
 describe("#3 meeting-cadence cron dedup", () => {
   it("uses a 25-hour window so a stamped row does not re-fire", () => {
     const src = readSource("src/workers/cron/meeting-cadence.ts");
-    expect(src).toMatch(/datetime\(next_session_at,\s*'-25 hours'\)/);
+    // strftime(...) instead of bare datetime() so the dedup compares
+    // identically-formatted ISO strings on both sides.
+    expect(src).toMatch(/next_session_at,\s*'-25 hours'/);
     // And it must NOT use the old buggy `< next_session_at` predicate.
     expect(src).not.toMatch(/last_brief_sent_at < next_session_at\b/);
   });
@@ -118,8 +120,8 @@ describe("#8 revokeAllUserPlaidItems separates dev path from real revocation", (
     expect(src).toMatch(/skippedDev:\s*number/);
     // The dev branch must increment skippedDev, NOT revoked.
     expect(src).toMatch(/skippedDev\+\+/);
-    // And there must be a loud production-warning log when client missing in prod.
-    expect(src).toMatch(/PROD revocation requested but Plaid client unavailable/);
+    // And there must be a loud production-error log when client missing in prod.
+    expect(src).toMatch(/prod_revocation_no_client/);
   });
 });
 
@@ -240,6 +242,6 @@ describe("#15 archiveOldAuditLogs handles per-batch errors", () => {
     // Inspect ~3 KB after the function start.
     const body = src.slice(fnStart, fnStart + 3000);
     expect(body).toMatch(/for \(let i = 0; i < 50; i\+\+\)\s*\{\s*try\s*\{/);
-    expect(body).toMatch(/\[archiveOldAuditLogs\] batch/);
+    expect(body).toMatch(/archive_audit_batch_failed/);
   });
 });

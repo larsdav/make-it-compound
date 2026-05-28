@@ -27,6 +27,9 @@ import { encryptPlaidAccessToken, encryptAccountMask, decryptAccountMask } from 
 import type { D1PreparedStatement } from "@cloudflare/workers-types";
 import { auditAction } from "@/lib/audit";
 import { track } from "@/lib/analytics/track";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.plaid.exchange" });
 
 const BodySchema = z.object({
   publicToken:     z.string().min(10),
@@ -233,7 +236,7 @@ export async function POST(req: NextRequest) {
   }
   await env.DB_CORE.batch(stmts);
   if (repointed > 0) {
-    console.log(`[plaid/exchange] re-link: repointed ${repointed} accounts to new item ${itemRowId}`);
+    log.info("relink_repointed_accounts", { repointed, itemRowId });
   }
 
   // 5. Initial transactions sync — send to the Cloudflare Queue. The
@@ -274,7 +277,7 @@ export async function POST(req: NextRequest) {
       institutionName,
       accountCount:    accounts.length,
     }).catch((err) => {
-      console.error("[plaid/exchange] connection-success email failed:", err instanceof Error ? err.message : err);
+      log.error("connection_success_email_failed", { err });
     });
   }
 

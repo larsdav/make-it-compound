@@ -19,6 +19,9 @@ import { unauthorized, notFound, serverError, badRequest } from "@/lib/api-error
 import { assertCoachAccess } from "@/lib/coach/access";
 import { renderHtmlToPdf } from "@/lib/pdf/render";
 import { renderClientSnapshotHtml } from "@/lib/pdf/templates";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.coach.clients.snapshot-pdf" });
 
 const SnapshotSchema = z.object({
   clientName:         z.string().min(1).max(200),
@@ -74,7 +77,7 @@ export async function POST(
       },
     });
   } catch (e) {
-    console.error("[snapshot-pdf]", e instanceof Error ? e.message : e);
+    log.error("render_failed", { err: e });
     return serverError("Could not generate PDF.");
   }
 }

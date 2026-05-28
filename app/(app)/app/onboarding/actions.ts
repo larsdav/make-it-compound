@@ -168,8 +168,9 @@ export async function completeOnboarding() {
 
   if (email) {
     const { sendWelcomeEmail } = await import("@/lib/email");
-    void sendWelcomeEmail(email, firstName).catch((e) =>
-      console.error("[onboarding] welcome email failed:", e instanceof Error ? e.message : e),
+    const { logger } = await import("@/lib/log");
+    void sendWelcomeEmail(email, firstName).catch((err) =>
+      logger.error("onboarding.welcome_email_failed", { err, module: "onboarding.actions" }),
     );
   }
   const { notify } = await import("@/lib/notifications");

@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "app.transactions.error" });
 
 export default function TransactionsError({
   error,
@@ -10,7 +13,7 @@ export default function TransactionsError({
   reset: () => void;
 }) {
   useEffect(() => {
-    if (error.digest) console.error("[transactions error]", error.digest);
+    log.error("boundary_caught", { err: error, digest: error.digest });
   }, [error]);
 
   return (

@@ -24,6 +24,9 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.budget" });
 
 const monthSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
@@ -64,7 +67,7 @@ export async function GET(req: NextRequest) {
       })),
     });
   } catch (err) {
-    console.error("[api/budget] GET failed:", err instanceof Error ? err.message : err);
+    log.error("get_failed", { err });
     return serverError();
   }
 }
@@ -109,7 +112,7 @@ export async function PUT(req: NextRequest) {
       ),
     );
   } catch (err) {
-    console.error("[api/budget] PUT failed:", err instanceof Error ? err.message : err);
+    log.error("put_failed", { err });
     return serverError();
   }
 

@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/auth/client";
 import RecoveryCodesDisplay from "@/components/auth/RecoveryCodesDisplay";
 import { issueRecoveryCodesAction } from "./actions";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "auth.mfa.enroll-form" });
 
 export default function MfaEnrollForm({ next }: { next: string }) {
   const router = useRouter();
@@ -94,7 +97,7 @@ export default function MfaEnrollForm({ next }: { next: string }) {
     if (!issued.ok) {
       // Don't block the user from finishing enrollment if codes fail to
       // issue — they can regenerate from settings. Log + continue.
-      console.error("[mfa-enroll] failed to issue recovery codes:", issued.error);
+      log.error("recovery_codes_issue_failed", { reason: issued.error });
       router.replace(next);
       return;
     }

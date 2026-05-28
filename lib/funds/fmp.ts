@@ -17,6 +17,9 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "funds.fmp" });
 
 const YF_QUOTE_BASE  = "https://query2.finance.yahoo.com/v7/finance/quote";
 // Use query2 for chart too — query1 occasionally 401s from Cloudflare
@@ -112,7 +115,7 @@ export async function fetchSymbolMetrics(
             }
           }
         } else {
-          console.warn(`[funds] yahoo chart non-ok for ${sym}: ${chartRes.status}`);
+          log.warn("yahoo_chart_non_ok", { symbol: sym, status: chartRes.status });
         }
         const { cagrBps, stdevBps } = compute10yMetrics(series);
         yahooMetrics = {

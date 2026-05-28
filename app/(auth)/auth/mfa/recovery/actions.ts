@@ -8,6 +8,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { consumeRecoveryCode, deleteAllRecoveryCodes } from "@/lib/mfa/recovery-codes";
 import { stampStepUp } from "@/lib/mfa/step-up";
 import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "mfa-recovery.actions" });
 import { rateLimit } from "@/lib/rate-limit";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 
@@ -86,7 +89,7 @@ export async function redeemRecoveryCodeAction(
     // loudly and still report success so the user can try the next page.
     // The middleware re-checks AAL on every request so the user will hit
     // /auth/mfa again until the factor is actually gone.
-    console.error("[mfa-recovery] failed to delete factor:", err);
+    log.error("mfa_delete_factor_failed", { err });
   }
 
   // Retire the remaining codes — a fresh batch is issued during re-enroll.

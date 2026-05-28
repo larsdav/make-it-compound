@@ -19,6 +19,9 @@
  */
 
 import type { D1Database, Queue } from "@cloudflare/workers-types";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "cron.trial-emails" });
 
 interface TrialEmailEnv {
   DB_CORE:     D1Database;
@@ -132,7 +135,7 @@ async function sendStage(env: TrialEmailEnv, stage: Stage): Promise<number> {
 
       sent++;
     } catch (err) {
-      console.error(`[trial-emails:${stage}] user=${c.user_id} failed:`, err instanceof Error ? err.message : err);
+      log.error("user_stage_failed", { stage, userId: c.user_id, err });
     }
   }
   return sent;
@@ -144,5 +147,5 @@ export async function runTrialEmailSequence(env: TrialEmailEnv): Promise<void> {
     sendStage(env, "day_6"),
     sendStage(env, "day_7"),
   ]);
-  console.log(`[trial-emails] day_4=${d4} day_6=${d6} day_7=${d7}`);
+  log.info("sequence_complete", { day_4: d4, day_6: d6, day_7: d7 });
 }

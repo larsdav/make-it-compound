@@ -24,6 +24,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { notify } from "@/lib/notifications";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.webhooks.resend" });
 
 const REPLAY_WINDOW_SECONDS = 5 * 60;
 
@@ -138,7 +141,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       .run();
     inserted = (res.meta?.changes ?? 0) > 0;
   } catch (err) {
-    console.error("[resend/webhook] insert failed:", err instanceof Error ? err.message : String(err));
+    log.error("insert_failed", { err });
   }
 
   // Bump the monthly send counter on the first delivery of an `email.sent`
@@ -158,7 +161,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         .bind(month)
         .run();
     } catch (err) {
-      console.error("[resend/webhook] counter bump failed:", err instanceof Error ? err.message : String(err));
+      log.error("counter_bump_failed", { err });
     }
   }
 

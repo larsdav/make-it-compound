@@ -13,6 +13,9 @@
 
 import type { MessageBatch } from "@cloudflare/workers-types";
 import type { FanoutQueueMessage } from "@/schemas/domain/fanout-queue";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "fanout" });
 
 // Locally-typed env shape — narrow what we actually touch.
 interface FanoutEnv {
@@ -35,10 +38,7 @@ export async function handleFanoutBatch(
         await dispatchFanout(m.body, env);
         m.ack();
       } catch (err) {
-        console.error(
-          "[fanout-consumer]", m.body.kind, "failed:",
-          err instanceof Error ? err.message : err,
-        );
+        log.error("dispatch_failed", { kind: m.body.kind, err });
         m.retry();
       }
     }),

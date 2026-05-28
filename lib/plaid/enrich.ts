@@ -19,6 +19,9 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "plaid.enrich" });
 
 const PLAID_ENRICH_ENDPOINT = "/transactions/enrich";
 const PLAID_BATCH_MAX        = 100;
@@ -79,7 +82,7 @@ export async function enrichBatch(
   const clientId = env.PLAID_CLIENT_ID;
   const secret   = env.PLAID_SECRET;
   if (!clientId || !secret) {
-    console.warn("[plaid-enrich] credentials missing; skipping");
+    log.warn("credentials_missing");
     return [];
   }
 

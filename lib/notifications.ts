@@ -15,6 +15,9 @@
 
 import { getEnvAsync, waitUntil } from "@/lib/cf-context";
 import type { Json, Notification, NotificationType } from "@/lib/types/db";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "notifications" });
 
 const RECENT_LIMIT = 50;
 
@@ -86,12 +89,12 @@ export async function notify(input: NotifyInput): Promise<string | null> {
           created_at: createdAt,
         },
       }).catch((err) =>
-        console.error("[notifications] push failed:", err instanceof Error ? err.message : err),
+        log.error("push_failed", { err }),
       ),
     );
     return id;
   } catch (err) {
-    console.error("[notifications] threw:", err instanceof Error ? err.message : err);
+    log.error("notify_threw", { err });
     return null;
   }
 }
@@ -110,7 +113,7 @@ async function pushToConsumer(payload: { userId: string; notification: Notificat
     // Loud-once warn so a missing var is visible without spamming logs.
     if (!warnedMissingConsumerConfig) {
       warnedMissingConsumerConfig = true;
-      console.warn("[notifications] CONSUMER_WORKER_URL or JOBS_TRIGGER_SECRET missing — live push disabled");
+      log.warn("consumer_config_missing");
     }
     return;
   }
@@ -200,7 +203,7 @@ export async function markRead(userId: string, id?: string): Promise<{ ok: boole
     }
     return { ok: true };
   } catch (err) {
-    console.error("[notifications] markRead failed:", err instanceof Error ? err.message : err);
+    log.error("mark_read_failed", { err });
     return { ok: false };
   }
 }
@@ -218,7 +221,7 @@ export async function dismiss(userId: string, id: string): Promise<{ ok: boolean
       .run();
     return { ok: true };
   } catch (err) {
-    console.error("[notifications] dismiss failed:", err instanceof Error ? err.message : err);
+    log.error("dismiss_failed", { err });
     return { ok: false };
   }
 }
@@ -237,7 +240,7 @@ export async function dismissAll(userId: string): Promise<{ ok: boolean }> {
       .run();
     return { ok: true };
   } catch (err) {
-    console.error("[notifications] dismissAll failed:", err instanceof Error ? err.message : err);
+    log.error("dismiss_all_failed", { err });
     return { ok: false };
   }
 }

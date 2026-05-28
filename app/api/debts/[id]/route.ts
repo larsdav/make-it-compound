@@ -13,6 +13,9 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.debts.id" });
 import { auditAction } from "@/lib/audit";
 
 const idSchema = z.string().uuid();
@@ -86,7 +89,7 @@ export async function PATCH(
       .run();
     if ((res.meta?.changes ?? 0) === 0) return notFound("Debt not found");
   } catch (err) {
-    console.error("[api/debts/:id] PATCH failed:", err instanceof Error ? err.message : err);
+    log.error("patch_failed", { err });
     return serverError();
   }
 
@@ -115,7 +118,7 @@ export async function DELETE(
       .run();
     if ((res.meta?.changes ?? 0) === 0) return notFound("Debt not found");
   } catch (err) {
-    console.error("[api/debts/:id] DELETE failed:", err instanceof Error ? err.message : err);
+    log.error("delete_failed", { err });
     return serverError();
   }
 

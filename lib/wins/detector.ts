@@ -19,6 +19,9 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "wins.detector" });
 
 /**
  * Resolve a household scope once per detection pass so each detector
@@ -263,7 +266,7 @@ export async function detectWin(userId: string, env: WinDetectorDeps): Promise<D
       const w = await d();
       if (w) return w;
     } catch (err) {
-      console.error("[wins/detector] detector failed:", err instanceof Error ? err.message : err);
+      log.error("detector_failed", { err });
     }
   }
   return null;

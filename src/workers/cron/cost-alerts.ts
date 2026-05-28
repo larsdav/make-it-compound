@@ -22,6 +22,9 @@
  */
 
 import type { D1Database, KVNamespace } from "@cloudflare/workers-types";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "cron.cost-alerts" });
 
 export interface CostAlertEnv {
   DB_CORE:               D1Database;
@@ -233,7 +236,7 @@ async function checkEnrichFailures(env: CostAlertEnv, alerts: Alert[]): Promise<
       }),
       { expirationTtl: 24 * 60 * 60 },
     )
-    .catch(() => undefined);
+    .catch((err) => log.warn("kv_put_enrich_metrics_failed", { err }));
 
   if ((row.failed_count ?? 0) >= ENRICH_FAILURE_THRESHOLD) {
     alerts.push({
@@ -279,7 +282,7 @@ async function recordAlertFired(
 
 async function sendAlertEmail(env: CostAlertEnv, alert: Alert): Promise<void> {
   if (!env.RESEND_API_KEY || !env.ADMIN_ALERT_EMAIL) {
-    console.warn("[cost-alerts] missing RESEND_API_KEY or ADMIN_ALERT_EMAIL — skipping send");
+    log.warn("send_skipped", { reason: "missing RESEND_API_KEY or ADMIN_ALERT_EMAIL" });
     return;
   }
   const res = await fetch("https://api.resend.com/emails", {
@@ -320,9 +323,9 @@ export async function checkCostThresholds(env: CostAlertEnv): Promise<void> {
       if (await hasAlertFired(env, alert.metric, alert.threshold, month)) continue;
       await sendAlertEmail(env, alert);
       await recordAlertFired(env, alert, month);
-      console.log(`[cost-alerts] fired ${alert.metric} (threshold ${alert.threshold}, observed ${alert.observed})`);
+      log.info("alert_fired", { metric: alert.metric, threshold: alert.threshold, observed: alert.observed });
     } catch (err) {
-      console.error(`[cost-alerts] failed to deliver ${alert.metric}:`, err instanceof Error ? err.message : err);
+      log.error("alert_delivery_failed", { metric: alert.metric, err });
     }
   }
 }

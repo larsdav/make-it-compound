@@ -23,6 +23,10 @@
  * `console.log` for everyday tracing remains fine.
  */
 
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "observability" });
+
 export interface ObservabilityContext {
   /** Stable per-request id (e.g. the audit log row id). */
   requestId?: string;
@@ -52,9 +56,9 @@ export function captureException(err: unknown, context: ObservabilityContext = {
     error:     err instanceof Error ? { name: err.name, message: err.message, stack: err.stack } : { value: err },
     extra:     context.extra,
   };
-  // Single-line JSON makes this trivially parseable by log shippers / Sentry's
-  // attachLogs() integration when we wire it later.
-  console.error(safeStringify(payload));
+  // Route through the structured logger so log shippers / Sentry's
+  // attachLogs() integration see a consistent shape.
+  log.error("capture_exception", { payload: safeStringify(payload) });
 }
 
 export type LogLevel = "info" | "warn" | "error";
@@ -69,8 +73,8 @@ export function captureMessage(message: string, level: LogLevel = "info", contex
     message,
     extra:     context.extra,
   };
-  const fn = level === "error" ? console.error : level === "warn" ? console.warn : console.log;
-  fn(safeStringify(payload));
+  const fn = level === "error" ? log.error : level === "warn" ? log.warn : log.info;
+  fn("capture_message", { payload: safeStringify(payload) });
 }
 
 /**

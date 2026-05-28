@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "app.goals.error" });
 
 export default function GoalsError({
   error,
@@ -10,7 +13,7 @@ export default function GoalsError({
   reset: () => void;
 }) {
   useEffect(() => {
-    if (error.digest) console.error("[goals error]", error.digest);
+    log.error("boundary_caught", { err: error, digest: error.digest });
   }, [error]);
 
   return (

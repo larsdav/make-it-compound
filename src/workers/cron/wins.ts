@@ -11,6 +11,9 @@
 import type { D1Database, Queue } from "@cloudflare/workers-types";
 import { detectWin, mondayOfThisWeek } from "@/lib/wins/detector";
 import { signUnsubToken } from "@/lib/unsub-token";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "cron.wins" });
 
 interface WinsCronEnv {
   DB_CORE:     D1Database;
@@ -92,9 +95,9 @@ export async function runWinsCron(env: WinsCronEnv): Promise<void> {
 
       emailed++;
     } catch (err) {
-      console.error(`[wins-cron] user=${u.user_id} failed:`, err instanceof Error ? err.message : err);
+      log.error("user_failed", { userId: u.user_id, err });
     }
   }
 
-  console.log(`[wins-cron] detected=${detected} emailed=${emailed}`);
+  log.info("summary", { detected, emailed });
 }

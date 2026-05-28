@@ -16,6 +16,9 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
 import { unauthorized, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.accounts" });
 
 interface AccountRow {
   id:                  string;
@@ -54,7 +57,7 @@ export async function GET() {
       .all<AccountRow>();
     rows = res.results ?? [];
   } catch (err) {
-    console.error("[api/accounts] query failed:", err instanceof Error ? err.message : err);
+    log.error("query_failed", { err });
     return serverError();
   }
 

@@ -24,6 +24,9 @@ import { verifyTurnstileToken } from "@/lib/turnstile";
 import { writeAuditLog, auditAction } from "@/lib/audit";
 import { sendCoachConnectedEmail } from "@/lib/email";
 import { apiError, unauthorized, badRequest, notFound, rateLimited, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.coach.connect" });
 
 const HOUR_MS = 60 * 60 * 1000;
 const MAX_FAILED_PER_HOUR = 5;
@@ -137,10 +140,10 @@ export async function POST(req: NextRequest) {
   const coachName     = coach.full_name ?? "your coach";
 
   if (customerEmail) {
-    void sendCoachConnectedEmail(customerEmail, coachName, "customer").catch(() => undefined);
+    void sendCoachConnectedEmail(customerEmail, coachName, "customer").catch((err) => log.error("connected_email_customer_failed", { err }));
   }
   if (coachEmail) {
-    void sendCoachConnectedEmail(coachEmail, customerName, "coach").catch(() => undefined);
+    void sendCoachConnectedEmail(coachEmail, customerName, "coach").catch((err) => log.error("connected_email_coach_failed", { err }));
   }
 
   return NextResponse.json({ ok: true, connectionId: inserted.id, coachName });

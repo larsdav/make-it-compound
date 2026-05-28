@@ -6,6 +6,9 @@ import { createCoachCheckoutSession } from "@/lib/coach/billing";
 import { auditAction } from "@/lib/audit";
 import { SITE_URL } from "@/lib/constants";
 import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.coach.stripe.checkout" });
 
 const BodySchema = z.object({
   plan: z.enum(["starter", "growth", "pro"]),
@@ -43,7 +46,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       cancelUrl:  `${SITE_URL}/coach/onboarding`,
     });
   } catch (err) {
-    console.error("[coach/checkout] failed:", err instanceof Error ? err.message : err);
+    log.error("checkout_session_failed", { coachId: user.id, plan: parsed.data.plan, err });
     return serverError("Could not start checkout. Please try again.");
   }
   if (!result.url) return apiError(500, result.error ?? "checkout_failed", { code: "checkout_failed" });

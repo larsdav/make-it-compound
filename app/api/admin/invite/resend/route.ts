@@ -8,6 +8,9 @@ import { validateBody } from "@/lib/validate";
 import { adminInviteResendRequestSchema } from "@/schemas/api";
 import { sha256Hex } from "@/lib/crypto";
 import { apiError, unauthorized, forbidden, notFound, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.admin.invite.resend" });
 
 /**
  * POST /api/admin/invite/resend
@@ -79,7 +82,7 @@ export async function POST(request: NextRequest) {
   try {
     await sendInviteEmail(invite.email, inviteUrl, invite.first_name);
   } catch (emailErr) {
-    console.error("[invite/resend] email send failed:", emailErr instanceof Error ? emailErr.message : "unknown error");
+    log.error("email_send_failed", { err: emailErr });
     return NextResponse.json({ inviteUrl, expiresAt, email: invite.email, emailSent: false });
   }
 

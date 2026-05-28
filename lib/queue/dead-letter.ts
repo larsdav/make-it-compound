@@ -11,6 +11,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { trackedSend } from "@/lib/email";
 import { SITE_NAME } from "@/lib/constants";
 import { markEventDeadLetter, getWebhookEvent } from "@/lib/queue/webhook-events";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "queue.dead-letter" });
 
 /** Maximum delivery attempts before a webhook is dead-lettered. */
 export const MAX_WEBHOOK_ATTEMPTS = 3;
@@ -57,7 +60,7 @@ export async function moveToDeadLetter(input: MoveToDeadLetterInput): Promise<{ 
   await markEventDeadLetter(input.eventId);
 
   void alertAdminDeadLetter(id).catch((err) => {
-    console.error("[dead-letter] admin alert failed:", err instanceof Error ? err.message : err);
+    log.error("admin_alert_failed", { err });
   });
 
   return { failedWebhookId: id };

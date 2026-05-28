@@ -96,6 +96,9 @@ function ClientTimestamp({
   prefix?: string;
 }) {
   const [mounted, setMounted] = useState(false);
+  // Hydration-safe mount flag — the alternative (useSyncExternalStore) is heavier
+  // than the rule's perf concern in a render-once leaf node.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { setMounted(true); }, []);
   if (!mounted) return <span className={className} />;
   const text = mode === "relative" ? fmtRelativeTime(iso) : new Date(iso).toLocaleString();

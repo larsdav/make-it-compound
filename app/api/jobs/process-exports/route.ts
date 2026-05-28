@@ -18,6 +18,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { verifyJobsTrigger } from "@/lib/queue/auth";
 import { processNextExport } from "@/lib/lifecycle/data-export";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.jobs.process-exports" });
 
 const DEFAULT_MAX = 5;
 const MAX_CAP     = 20;
@@ -37,7 +40,7 @@ export async function POST(req: NextRequest) {
     const result = await processNextExport(max);
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
-    console.error("[jobs/process-exports] failed:", err instanceof Error ? err.message : err);
+    log.error("process_exports_failed", { err });
     return NextResponse.json({ error: "Worker failed" }, { status: 500 });
   }
 }

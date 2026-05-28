@@ -22,6 +22,9 @@ import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResour
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "cron.weekly-score" });
 
 interface WeeklyScoreEnv {
   DB_CORE:   D1Database;
@@ -226,12 +229,9 @@ export async function runWeeklyScoreCron(env: WeeklyScoreEnv): Promise<void> {
     try {
       await scoreOneUser(userId, scoreDate, env);
     } catch (err) {
-      console.error(
-        `[weekly-score] user=${userId} failed:`,
-        err instanceof Error ? err.message : err,
-      );
+      log.error("user_failed", { userId, err });
     }
   }
 
-  console.log(`[weekly-score] scored ${userIds.length} users for week ${scoreDate}`);
+  log.info("scored", { users: userIds.length, week: scoreDate });
 }

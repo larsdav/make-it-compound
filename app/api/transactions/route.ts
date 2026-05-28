@@ -27,6 +27,9 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.transactions" });
 
 // FTS5 query syntax is sharp — `"`, `*`, `:`, `-`, `(`, `)`, `^` are all
 // operators. User input must be escaped before being passed to MATCH or
@@ -137,7 +140,7 @@ export async function GET(req: NextRequest) {
       .all<TransactionRow>();
     rows = res.results ?? [];
   } catch (err) {
-    console.error("[api/transactions] query failed:", err instanceof Error ? err.message : err);
+    log.error("query_failed", { err });
     return serverError();
   }
 
