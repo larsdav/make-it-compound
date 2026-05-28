@@ -151,4 +151,14 @@ describe("emission safety", () => {
     // Either an error fallback line lands, or the call is silently skipped.
     // Both are acceptable — the contract is "do not throw".
   });
+
+  it("warn/error emit is synchronous — Sentry forward never blocks the caller", () => {
+    // The forward path is wrapped in `void (async () => …)()` so the
+    // logger call must return synchronously regardless of how slow the
+    // async dispatch turns out to be. If a future refactor accidentally
+    // awaits inside the synchronous code path, this assertion catches it
+    // because the returned value would be a Promise instead of undefined.
+    const ret = logger.error("x.fast_path", { err: new Error("boom") });
+    expect(ret).toBeUndefined();
+  });
 });

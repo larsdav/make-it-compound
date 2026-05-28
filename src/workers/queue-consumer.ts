@@ -180,6 +180,9 @@ const consumerWorker = {
     if (request.method === "POST" && url.pathname === "/__notify-internal") {
       return handleInternalPush(request, env);
     }
+    if (request.method === "POST" && url.pathname === "/__sentry-forward") {
+      return handleSentryForward(request, env);
+    }
     return new Response("not found", { status: 404 });
   },
 
@@ -340,7 +343,11 @@ export default withSentry(
     environment:      env.ENVIRONMENT ?? "production",
     tracesSampleRate: 0,
     sendDefaultPii:   false,
-    enableLogs:       false,
+    // Sentry Logs (separate ingest from Issues) — required for
+    // Sentry.logger.info/warn/error to ship under the "Logs" tab.
+    // Cost stays bounded because we only forward warn/error/info from
+    // app code (debug stays console-only).
+    enableLogs:       true,
     beforeSend:       beforeSend as never,
     initialScope: {
       tags: { worker: "consumer" },
@@ -788,6 +795,98 @@ async function handleInternalPush(request: Request, env: ConsumerEnv): Promise<R
     body: JSON.stringify(payload),
   });
   return res as unknown as Response;
+}
+
+// ── Sentry forward — receives warn/error from the main worker ────────────────
+//
+// The main worker (Next.js via OpenNext) can't bundle @sentry/nextjs because
+// its transitive @sentry/node + @opentelemetry/* deps require Node-only
+// modules (os, util, perf_hooks, ...). Instead, lib/log.ts on the main worker
+// POSTs structured errors here over the CONSUMER service binding, and we
+// re-emit them through the @sentry/cloudflare client that withSentry has
+// already initialised in THIS worker. Events get tagged `worker: "main"` so
+// the Sentry UI can still split them.
+//
+// Auth: shared JOBS_TRIGGER_SECRET. Unauthorised calls 404 (no enumerable
+// route). Body shape (validated, ignored on mismatch):
+//   { level: "warn"|"error", event: string, fields?: object,
+//     err?: { name, msg, stack? } }
+//
+// Failures here are silent — losing one error event must never cascade.
+
+interface SentryForwardBody {
+  level:  "info" | "warn" | "error";
+  event:  string;
+  fields?: Record<string, unknown>;
+  err?:    { name?: string; msg?: string; stack?: string };
+}
+
+async function handleSentryForward(request: Request, env: ConsumerEnv): Promise<Response> {
+  const secret = request.headers.get("x-jobs-secret");
+  if (!secret || secret !== env.JOBS_TRIGGER_SECRET) {
+    return new Response(null, { status: 404 });
+  }
+
+  let body: SentryForwardBody | null = null;
+  try { body = (await request.json()) as SentryForwardBody; } catch { return new Response("bad body", { status: 400 }); }
+  if (!body || (body.level !== "info" && body.level !== "warn" && body.level !== "error") || typeof body.event !== "string") {
+    return new Response("bad body", { status: 400 });
+  }
+
+  try {
+    // Sentry SDK exposes `logger` (under Logs tab — enableLogs:true above)
+    // plus the classic captureException for Errors with grouping.
+    const Sentry = await import("@sentry/cloudflare") as typeof import("@sentry/cloudflare") & {
+      logger: {
+        info:  (msg: string, attrs?: Record<string, unknown>) => void;
+        warn:  (msg: string, attrs?: Record<string, unknown>) => void;
+        error: (msg: string, attrs?: Record<string, unknown>) => void;
+      };
+      flush: (timeoutMs?: number) => Promise<boolean>;
+    };
+
+    const attrs: Record<string, unknown> = {
+      ...(body.fields ?? {}),
+      // Side-channel attribute so the Logs UI can filter by origin.
+      source_worker: "main",
+    };
+
+    // Real Error instances also fingerprint as an Issue for grouping.
+    if (body.level === "error" && body.err) {
+      const tags: Record<string, string> = { evt: body.event, source_worker: "main" };
+      const mod = body.fields && typeof body.fields.module === "string" ? body.fields.module : undefined;
+      if (mod) tags.module = mod;
+
+      const synth = new Error(body.err.msg ?? body.event);
+      synth.name  = body.err.name ?? "Error";
+      if (body.err.stack) synth.stack = body.err.stack;
+      Sentry.captureException(synth, { level: "error", tags, extra: body.fields ?? {} });
+    }
+
+    // Always also ship the log line so it appears in the Logs tab —
+    // routine warns/infos that aren't tied to an Error still show up.
+    switch (body.level) {
+      case "info":  Sentry.logger.info (body.event, attrs); break;
+      case "warn":  Sentry.logger.warn (body.event, attrs); break;
+      case "error": Sentry.logger.error(body.event, attrs); break;
+    }
+
+    // CRITICAL: Sentry Logs are batched on a flush interval. On a short-
+    // lived Worker request the isolate can terminate before the batch
+    // ships, dropping the event silently. Explicit flush awaits the
+    // network round-trip before the response returns. 2 s ceiling so a
+    // Sentry outage can't stall the forward path indefinitely. errors
+    // captured via captureException flush on a separate path and don't
+    // need this — that's why Issues appear but Logs don't.
+    await Sentry.flush(2000).catch(() => undefined);
+    console.info(`[sentry-forward] received + flushed: evt=${body.event} level=${body.level}`);
+  } catch (err) {
+    // Never let logging-of-logging fail visibly. Emit a tail line so the
+    // failure is at least observable in Cloudflare Logs.
+    log.warn("sentry_forward_failed", { evt: body.event, err: err instanceof Error ? err.message : String(err) });
+  }
+
+  return new Response(null, { status: 204 });
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────

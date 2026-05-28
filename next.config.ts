@@ -1,4 +1,10 @@
-import { withSentryConfig } from "@sentry/nextjs";
+// withSentryConfig from @sentry/nextjs is intentionally NOT used here.
+// The main worker runs on Cloudflare Workers via OpenNext, where bundling
+// @sentry/nextjs drags @sentry/node + @opentelemetry/* into the worker
+// (esbuild can't resolve their Node-only imports — os, util, perf_hooks,
+// child_process). Sentry on the main worker is re-introduced by wrapping
+// the OpenNext output with `withSentry` from @sentry/cloudflare at the
+// worker entry point — see worker-entry.mjs.
 import type { NextConfig } from "next";
 import bundleAnalyzer from "@next/bundle-analyzer";
 
@@ -141,45 +147,4 @@ const withBundleAnalyzer = bundleAnalyzer({
   openAnalyzer: false,
 });
 
-export default withSentryConfig(withBundleAnalyzer(nextConfig), {
-  // See https://www.npmjs.com/package/@sentry/webpack-plugin#options
-  org:     "make-it-compound",
-  project: "javascript-nextjs",
-
-  // Quiet build logs everywhere. Sentry's default chatter adds ~30s and
-  // shows "no auth token" warnings that aren't actionable.
-  silent: true,
-
-  // Don't phone home with build metrics. Sentry's own telemetry pings
-  // (separate from our error reporting) add three network calls per build
-  // — Node, Edge, Client — which contributed to a build timeout in CI.
-  telemetry: false,
-
-  // Source map upload only works when SENTRY_AUTH_TOKEN is set. Without
-  // it the plugin does nothing useful; opt out so we don't pay the plugin
-  // cost in CI where we don't set the token today.
-  sourcemaps: {
-    disable: !process.env.SENTRY_AUTH_TOKEN,
-  },
-
-  // Smaller, faster builds. The "wider" upload bundles extra client files
-  // for prettier stack traces but adds 30-90s to CI runs — skip it.
-  widenClientFileUpload: false,
-
-  webpack: {
-    // We're on Cloudflare Workers, not Vercel — skip Vercel cron
-    // instrumentation. (Our cron monitoring lives on the consumer worker.)
-    automaticVercelMonitors: false,
-    // Disable Sentry's React component annotation — adds wrapper code to
-    // every component and we don't use the feature.
-    reactComponentAnnotation: { enabled: false },
-    // Tree-shake Sentry debug logging out of production bundles.
-    treeshake: {
-      removeDebugLogging: true,
-    },
-  },
-
-  // tunnelRoute deliberately NOT set — adds Worker CPU on every browser
-  // request to proxy Sentry POSTs. Only worth it if ad-blockers are
-  // suppressing client errors in volume; revisit if Sentry shows a gap.
-});
+export default withBundleAnalyzer(nextConfig);

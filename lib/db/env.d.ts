@@ -88,6 +88,10 @@ export interface CompoundEnv {
 
   ASSETS: Fetcher;
 
+  /** Service binding to the consumer worker — used by lib/realtime.ts and
+   *  lib/log.ts (Sentry forward) for in-isolate RPC without DNS. */
+  CONSUMER?: Fetcher;
+
   // Secrets (set via `wrangler secret put`)
   SUPABASE_JWT_SECRET: string;
   SUPABASE_SERVICE_ROLE_KEY: string;

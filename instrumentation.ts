@@ -1,53 +1,47 @@
 /**
  * Next.js instrumentation hook.
  *
- *   register()        — loads runtime-specific Sentry config. Currently
- *                       both files are no-ops because the main worker
- *                       runs on Cloudflare Workers via OpenNext, where
- *                       @sentry/nextjs cannot be bundled — see the
- *                       comment block in sentry.server.config.ts.
+ * Sentry on the main worker is wired through lib/log.ts, which forwards
+ * warn/error events to the consumer worker over the CONSUMER service
+ * binding. The consumer worker is wrapped with @sentry/cloudflare's
+ * withSentry, so events tagged `source_worker: "main"` show up alongside
+ * consumer-emitted events in the same Sentry project.
  *
- *   onRequestError    — fires on every server-side error caught by Next's
- *                       runtime (server components, server actions, route
- *                       handlers). We log structured JSON to Workers Logs
- *                       for `wrangler tail` + Cloudflare retention. No
- *                       Sentry forward from here today (re-add when the
- *                       main worker gets withSentry wrapping).
+ * Why not init Sentry directly on the main worker:
+ *   - @sentry/nextjs (the config-file-init SDK) ships @sentry/node +
+ *     @opentelemetry/* transitively; both require Node-only modules that
+ *     esbuild can't resolve when OpenNext bundles for Workers.
+ *   - @sentry/cloudflare uses a withSentry() wrapper around the worker's
+ *     default export, but OpenNext owns that export. The forwarding path
+ *     gives us the same effective capture coverage without owning the
+ *     worker entry.
  *
- * The consumer worker has full Sentry coverage via @sentry/cloudflare's
- * withSentry() in src/workers/queue-consumer.ts.
+ * onRequestError fires on every server-side error caught by Next's
+ * runtime (server components, server actions, route handlers). We route
+ * it through logger.error → forwardToSentry → consumer's /__sentry-
+ * forward → Sentry.captureException. The structured JSON line is also
+ * emitted to Workers tail for in-context log search.
  */
 
-export async function register() {
-  if (process.env.NEXT_RUNTIME === "nodejs") {
-    await import("./sentry.server.config");
-  }
-  if (process.env.NEXT_RUNTIME === "edge") {
-    await import("./sentry.edge.config");
-  }
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "next.instrumentation" });
+
+export function register(): void {
+  // No-op. Sentry init lives on the consumer worker (withSentry around
+  // queue-consumer.ts), and main-worker emissions are forwarded over the
+  // CONSUMER service binding.
 }
 
 export const onRequestError: NonNullable<
   typeof import("next/server").NextResponse extends never ? never : ((err: unknown, request: { path: string; method: string }, context: { routerKind: string; routePath: string; routeType: string }) => void | Promise<void>)
 > = (err, request, context) => {
-  const message = err instanceof Error ? err.message : String(err);
-  const stack   = err instanceof Error ? err.stack   : undefined;
-
-  // Structured log line — Workers tail is the monitoring path on the main
-  // worker. Use plain console.error here (not lib/log.ts) to avoid pulling
-  // the logger module into the early-boot instrumentation path.
-  console.error(
-    JSON.stringify({
-      lvl:        "error",
-      evt:        "next.onRequestError",
-      ts:         new Date().toISOString(),
-      path:       request.path,
-      method:     request.method,
-      routePath:  context.routePath,
-      routeType:  context.routeType,
-      routerKind: context.routerKind,
-      message,
-      stack: stack?.split("\n").slice(0, 8).join("\n"),
-    }),
-  );
+  log.error("next.onRequestError", {
+    err,
+    path:       request.path,
+    method:     request.method,
+    routePath:  context.routePath,
+    routeType:  context.routeType,
+    routerKind: context.routerKind,
+  });
 };
