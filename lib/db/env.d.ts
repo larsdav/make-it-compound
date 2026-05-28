@@ -71,6 +71,8 @@ export interface CompoundEnv {
   HEALTH_CHECK_SECRET: string;
   CLOUDFLARE_API_TOKEN: string;
   RESEND_API_KEY: string;
+  RESEND_WEBHOOK_SECRET?: string;
+  RESEND_WEBHOOK_SECRET_PREVIOUS?: string;
   ADMIN_EMAIL: string;
   PLAID_CLIENT_ID: string;
   PLAID_SECRET: string;

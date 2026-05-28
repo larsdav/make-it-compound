@@ -83,12 +83,16 @@ function verifySvixSignature(rawBody: string, headers: Headers, secret: string):
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
+  // Read CF env first — secrets are NOT available via process.env on the
+  // Cloudflare Workers runtime; they must come from the context binding.
+  const env = await getEnvAsync();
+
   // Rotation support: accept current + previous secret. Set
   // RESEND_WEBHOOK_SECRET_PREVIOUS during the rotation window; leave it
   // unset once the new endpoint is fully cut over.
   const secrets = [
-    process.env.RESEND_WEBHOOK_SECRET,
-    process.env.RESEND_WEBHOOK_SECRET_PREVIOUS,
+    env.RESEND_WEBHOOK_SECRET,
+    env.RESEND_WEBHOOK_SECRET_PREVIOUS,
   ].filter((s): s is string => typeof s === "string" && s.length > 0);
   // No secret configured = no webhook accepted. 404 instead of 503 so the
   // route can't be enumerated.
@@ -109,8 +113,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
-
-  const env = await getEnvAsync();
   const recipient = Array.isArray(event.data?.to) ? event.data?.to[0] : event.data?.to;
 
   // Use svix-id as the row id so a duplicate webhook delivery (Svix
@@ -162,7 +164,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   // Bounce / complaint → in-app admin alert.
   if (event.type === "email.bounced" || event.type === "email.complained") {
-    const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
+    const adminEmail = env.ADMIN_EMAIL?.toLowerCase();
     if (adminEmail) {
       const admin = createAdminClient();
       const { data: { users } } = await admin.auth.admin.listUsers({ perPage: 1000 });
