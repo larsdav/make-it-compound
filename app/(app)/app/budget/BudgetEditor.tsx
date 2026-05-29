@@ -79,9 +79,11 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
   const unbudgetedCats = allCategories.filter(c => !c.is_income && !budgetedCatIds.has(c.id));
   const unbudgetedIncomeCats = allCategories.filter(c => c.is_income && !incomeBudgetedCatIds.has(c.id));
 
+  const [incomeEditMode, setIncomeEditMode] = useState(false);
   const [incomeAmounts, setIncomeAmounts] = useState<Record<string, string>>(
     Object.fromEntries(incomeBudgets.map(b => [b.category_id, (b.amount_cents / 100).toFixed(2)]))
   );
+  const [incomeSaving, setIncomeSaving] = useState(false);
   const [addIncomeCatId, setAddIncomeCatId] = useState("");
   const [addIncomeAmount, setAddIncomeAmount] = useState("");
   const [addRowError, setAddRowError] = useState<string | null>(null);
@@ -113,18 +115,28 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
         month: monthStart,
         amount_cents: Math.round(parseFloat(amounts[b.category_id] || "0") * 100),
       }));
-    const incomeItems = incomeBudgets
+    const result = await upsertBudgets(expenseItems);
+    setSaving(false);
+    if (result.error) { toast.error(result.error); setError(result.error); return; }
+    toast.success("Budget saved");
+    setEditMode(false);
+    router.refresh();
+  }
+
+  async function handleSaveIncome() {
+    setIncomeSaving(true);
+    const items = incomeBudgets
       .filter(b => incomeAmounts[b.category_id] !== undefined)
       .map(b => ({
         category_id: b.category_id,
         month: monthStart,
         amount_cents: Math.round(parseFloat(incomeAmounts[b.category_id] || "0") * 100),
       }));
-    const result = await upsertBudgets([...expenseItems, ...incomeItems]);
-    setSaving(false);
-    if (result.error) { toast.error(result.error); setError(result.error); return; }
-    toast.success("Budget saved");
-    setEditMode(false);
+    const result = await upsertBudgets(items);
+    setIncomeSaving(false);
+    if (result.error) { toast.error(result.error); return; }
+    toast.success("Income updated");
+    setIncomeEditMode(false);
     router.refresh();
   }
 
@@ -265,17 +277,51 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
           <div className="flex items-center justify-between px-6 py-3.5 bg-emerald-50 dark:bg-emerald-950/30 border-b border-emerald-100 dark:border-emerald-900/40">
             <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-widest">Income</p>
             <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-              <span className="font-semibold text-brand-green">
-                {fmt(Object.values(incomeByCat).reduce((s, v) => s + v, 0))}
-              </span>
-              <span>of {fmt(incomeBudgets.reduce((s, b) => s + b.amount_cents, 0))} expected</span>
+              {!incomeEditMode && (
+                <>
+                  <span className="font-semibold text-brand-green">
+                    {fmt(Object.values(incomeByCat).reduce((s, v) => s + v, 0))}
+                  </span>
+                  <span>of {fmt(incomeBudgets.reduce((s, b) => s + b.amount_cents, 0))} expected</span>
+                </>
+              )}
+              {incomeBudgets.length > 0 && (
+                incomeEditMode ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => { setIncomeEditMode(false); setIncomeAmounts(Object.fromEntries(incomeBudgets.map(b => [b.category_id, (b.amount_cents / 100).toFixed(2)]))); }}
+                      className="text-xs text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={handleSaveIncome}
+                      disabled={incomeSaving}
+                      className="text-xs font-semibold text-white bg-brand-green px-2.5 py-1 rounded-lg hover:bg-emerald-800 transition-colors disabled:opacity-50"
+                    >
+                      {incomeSaving ? "Saving…" : "Save"}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => setIncomeEditMode(true)}
+                    className="flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-300 transition-colors"
+                    aria-label="Edit income budgets"
+                  >
+                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                    </svg>
+                    Edit
+                  </button>
+                )
+              )}
             </div>
           </div>
           <div className="divide-y divide-stone-50 dark:divide-gray-800">
             {incomeBudgets.map(b => {
               const cat = b.categories!;
               const received = incomeByCat[b.category_id] ?? 0;
-              const budgetAmt = editMode
+              const budgetAmt = incomeEditMode
                 ? Math.round(parseFloat(incomeAmounts[b.category_id] || "0") * 100)
                 : b.amount_cents;
               const pct = budgetAmt > 0 ? Math.min((received / budgetAmt) * 100, 100) : 0;
@@ -289,7 +335,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-semibold text-brand-green">{fmt(received)}</span>
                       <span className="text-slate-300 dark:text-slate-600 text-sm">/</span>
-                      {editMode ? (
+                      {incomeEditMode ? (
                         <div className="relative w-28">
                           <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs" aria-hidden="true">$</span>
                           <input
@@ -303,7 +349,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                       ) : (
                         <span className="text-slate-500 dark:text-slate-400 text-sm">{fmt(b.amount_cents)}</span>
                       )}
-                      {editMode && (
+                      {incomeEditMode && (
                         <button onClick={() => handleDelete(b.id)} className="p-2 text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors rounded min-w-[36px] min-h-[36px] flex items-center justify-center" aria-label={`Remove ${b.categories?.name ?? "income category"} from budget`}>
                           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -312,7 +358,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                       )}
                     </div>
                   </div>
-                  {!editMode && (
+                  {!incomeEditMode && (
                     <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-1.5">
                       <div className="h-1.5 rounded-full bg-brand-green transition-all" style={{ width: `${pct}%` }} />
                     </div>
