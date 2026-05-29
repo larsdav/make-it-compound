@@ -128,7 +128,7 @@ Intent guide:
   try {
     const out = (await env.AI.run(MODEL, {
       messages: [{ role: "user", content: prompt }],
-      max_tokens: 220,
+      max_tokens: 350,
     }, aiRunGatewayOpts("financial-qa-classify", 3_600))) as { response?: string };
 
     const text = (out.response ?? "").trim();
