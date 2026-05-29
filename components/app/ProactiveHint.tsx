@@ -103,7 +103,7 @@ export default function ProactiveHint({ hintKey, title, children, learnMoreHref,
           onClick={handleDismiss}
           disabled={pending}
           aria-label="Dismiss hint"
-          className="p-1 text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 transition-colors shrink-0 -mt-0.5 -mr-1"
+          className="p-1 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300 transition-colors shrink-0 -mt-0.5 -mr-1"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />

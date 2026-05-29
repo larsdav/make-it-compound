@@ -8,8 +8,8 @@ export default function InterestLoading() {
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {[1, 2, 3].map((i) => (
-          <div key={i} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5">
-            <div className="h-3 bg-stone-100 dark:bg-gray-700 rounded w-24 mb-3" />
+          <div key={i} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5">
+            <div className="h-3 bg-stone-100 dark:bg-gray-800 rounded w-24 mb-3" />
             <div className="h-7 bg-stone-200 dark:bg-gray-600 rounded w-28" />
             <div className="h-3 bg-stone-100 dark:bg-gray-800 rounded w-20 mt-2" />
           </div>
@@ -18,7 +18,7 @@ export default function InterestLoading() {
       {/* Biggest culprit */}
       <div className="bg-stone-100 dark:bg-gray-800 rounded-2xl h-20" />
       {/* Per-account breakdown */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm">
         <div className="h-12 border-b border-stone-100 dark:border-gray-800" />
         {[1, 2, 3].map((i) => (
           <div key={i} className="px-5 py-3 border-b border-stone-50 dark:border-gray-800 last:border-0">
@@ -34,9 +34,9 @@ export default function InterestLoading() {
         ))}
       </div>
       {/* Chart */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5 h-44" />
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5 h-44" />
       {/* Recent */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm h-64" />
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm h-64" />
     </div>
   );
 }

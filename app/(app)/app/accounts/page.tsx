@@ -171,7 +171,7 @@ export default async function AccountsPage() {
           { label: "Total Assets", value: totalAssets, color: "text-brand-black dark:text-white" },
           { label: "Total Debt",   value: totalDebt,   color: "text-rose-600"   },
         ].map(({ label, value, color }) => (
-          <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-3 py-3 sm:px-5 sm:py-4 min-w-0">
+          <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-3 py-3 sm:px-5 sm:py-4 min-w-0">
             <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 mb-0.5 sm:mb-1">{label}</p>
             <p className={`text-sm sm:text-xl font-bold truncate tabular-nums ${color}`}>{fmtCentsShort(value)}<span className="hidden sm:inline">{/* full value visible on sm+ via title */}</span></p>
           </div>

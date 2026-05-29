@@ -329,7 +329,7 @@ export default async function BudgetPage({
           { label: "Spent",     value: totalSpent,    color: totalSpent > totalBudgeted ? "text-rose-600" : "text-brand-black dark:text-white" },
           { label: "Remaining", value: remaining,     color: remaining >= 0 ? "text-brand-green" : "text-rose-600" },
         ].map(({ label, value, color }) => (
-          <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-3 py-3 sm:px-5 sm:py-4">
+          <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-3 py-3 sm:px-5 sm:py-4">
             <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 mb-0.5 sm:mb-1">{label}</p>
             <p className={`text-base sm:text-xl font-bold truncate ${color}`}>{fmt(Math.abs(value))}</p>
           </div>

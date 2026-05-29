@@ -41,7 +41,7 @@ export default function TaxCategoryEditor({ categories, taxLineLabels }: Props) 
   const untagged = cats.filter((c) => c.taxLine === null);
 
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+    <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
       <button
         onClick={() => setOpen((v) => !v)}
         className="w-full flex items-center justify-between px-5 py-4 text-left"
@@ -130,7 +130,7 @@ function CategoryRow({
               ✨ Suggested: {taxLineLabels[cat.suggested]} — apply
             </button>
             <span
-              className="inline-flex items-center text-[9px] font-semibold text-slate-400 dark:text-slate-500 cursor-help"
+              className="inline-flex items-center text-[9px] font-semibold text-slate-500 dark:text-slate-400 cursor-help"
               title="AI-suggested based on your category name. You can override it with the dropdown."
               aria-label="AI suggestion — tap for details"
             >

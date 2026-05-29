@@ -275,7 +275,7 @@ export default async function TaxesPage({
 
       {/* Standard vs itemized — the most important call */}
       {fs && stdDeduction !== null ? (
-        <div className={`rounded-2xl shadow-sm overflow-hidden ${itemizedWins ? "bg-emerald-50 dark:bg-emerald-950/30" : "bg-amber-50 dark:bg-amber-950/20"}`}>
+        <div className={`rounded-2xl shadow-sm overflow-hidden ${itemizedWins ? "bg-emerald-50 dark:bg-emerald-950/30" : "bg-amber-50 dark:bg-amber-950/30"}`}>
           <div className="px-4 sm:px-5 py-4 border-b border-stone-100/60 dark:border-gray-800">
             <p className={`text-xs font-bold uppercase tracking-wider ${itemizedWins ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}>
               Best deduction strategy
@@ -374,7 +374,7 @@ export default async function TaxesPage({
             </DeductionCard>
           )}
 
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm px-4 sm:px-5 py-3.5 flex items-center justify-between">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm px-4 sm:px-5 py-3.5 flex items-center justify-between">
             <span className="text-sm font-bold text-brand-black dark:text-white">Total itemized</span>
             <span className="text-base font-bold text-brand-black dark:text-white">{fmt(itemizedTotal)}</span>
           </div>
@@ -383,7 +383,7 @@ export default async function TaxesPage({
 
       {/* Above-the-line: student loan interest */}
       {studentLoanRaw > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-4 sm:p-5">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-4 sm:p-5">
           <p className="text-xs font-bold text-sky-700 dark:text-sky-300 uppercase tracking-wider mb-1">Above-the-line adjustment</p>
           <h3 className="text-sm font-bold text-brand-black dark:text-white">Student Loan Interest (1098-E)</h3>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -401,7 +401,7 @@ export default async function TaxesPage({
 
       {/* Self-employed: Schedule C + estimated taxes */}
       {(inputs.scheduleCGrossCents || inputs.quarterlyPaidCents) && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-4 sm:p-5 space-y-3">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-4 sm:p-5 space-y-3">
           <h3 className="text-sm font-bold text-brand-black dark:text-white">Self-employed</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {inputs.scheduleCGrossCents !== null && (
@@ -435,7 +435,7 @@ export default async function TaxesPage({
 
       {/* Empty state — no inputs AND no tagged categories */}
       {!hasItemizedData && !inputs.filingStatus && Object.keys(byTaxLine).length === 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 sm:p-8 text-center space-y-3">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6 sm:p-8 text-center space-y-3">
           <div className="text-3xl">📋</div>
           <p className="text-sm text-brand-black dark:text-white font-semibold">Start your {taxYear} summary</p>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
@@ -482,7 +482,7 @@ function DeductionCard({
   children?:   React.ReactNode;
 }) {
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+    <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
       <div className="flex items-start justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-stone-100 dark:border-gray-800">
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold text-brand-black dark:text-white truncate">{title}</h3>

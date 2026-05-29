@@ -54,7 +54,7 @@ export default function RulesManager({ rules, categories }: { rules: Rule[]; cat
   return (
     <div className="space-y-6">
       {/* Add rule form */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
         <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-4">New rule</h2>
         <form onSubmit={handleAdd} className="flex flex-wrap gap-3 items-end" noValidate aria-label="New categorization rule">
           <div className="flex-1 min-w-40">
@@ -110,7 +110,7 @@ export default function RulesManager({ rules, categories }: { rules: Rule[]; cat
       </div>
 
       {/* Rules list */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-gray-800">
           <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">
             {rules.length} rule{rules.length !== 1 ? "s" : ""}
@@ -134,7 +134,7 @@ export default function RulesManager({ rules, categories }: { rules: Rule[]; cat
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-brand-black dark:text-white">
                       If name <span className="font-medium text-slate-500 dark:text-slate-400">{MATCH_LABELS[rule.match_type]}</span>{" "}
-                      <span className="font-mono bg-stone-100 dark:bg-gray-700 px-1.5 py-0.5 rounded text-brand-black dark:text-white">{rule.pattern}</span>
+                      <span className="font-mono bg-stone-100 dark:bg-gray-800 px-1.5 py-0.5 rounded text-brand-black dark:text-white">{rule.pattern}</span>
                     </p>
                   </div>
                   {cat && (

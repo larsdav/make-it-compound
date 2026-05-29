@@ -27,7 +27,7 @@ export default function CoachLoading() {
       </div>
 
       {/* Table-ish skeleton */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
         <div className="px-6 py-3 border-b border-stone-100 dark:border-gray-800">
           <div className="h-3 w-32 bg-stone-200 dark:bg-gray-800 rounded animate-pulse" />
         </div>

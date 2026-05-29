@@ -660,10 +660,10 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
         )}
 
         {goals.length === 0 && !showAddGoal ? (
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-10 text-center">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-10 text-center">
             <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🎯</div>
             <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No goals yet</p>
-            <p className="text-xs text-slate-400 dark:text-slate-500 mb-5 max-w-xs mx-auto">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-5 max-w-xs mx-auto">
               Set a savings target — emergency fund, vacation, home down payment — and track your progress month by month.
             </p>
             <button
@@ -700,14 +700,14 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
               }
 
               return (
-                <div key={g.id} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6 flex flex-col gap-4">
+                <div key={g.id} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6 flex flex-col gap-4">
                   <div className="flex items-start justify-between">
                     <div>
                       <p className="font-bold text-brand-black dark:text-white">{g.name}</p>
-                      {g.accounts && <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">{g.accounts.name}</p>}
+                      {g.accounts && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{g.accounts.name}</p>}
                     </div>
                     <div className="flex items-center gap-1">
-                      <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${GOAL_TYPE_COLOR[g.type] ?? "bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300"}`}>
+                      <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${GOAL_TYPE_COLOR[g.type] ?? "bg-stone-100 dark:bg-gray-800 text-slate-600 dark:text-slate-300"}`}>
                         {GOAL_TYPE_LABEL[g.type] ?? g.type}
                       </span>
                       <button
@@ -733,12 +733,12 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                   <div>
                     <div className="flex justify-between items-end mb-2">
                       <span className="text-2xl font-bold text-brand-black dark:text-white">{fmt(g.current_amount_cents)}</span>
-                      <span className="text-sm text-slate-400 dark:text-slate-500">of {fmt(g.target_amount_cents)}</span>
+                      <span className="text-sm text-slate-500 dark:text-slate-400">of {fmt(g.target_amount_cents)}</span>
                     </div>
-                    <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2.5" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`${g.name} progress`}>
+                    <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-2.5" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`${g.name} progress`}>
                       <div className="h-2.5 rounded-full bg-brand-green" style={{ width: `${progress}%` }} />
                     </div>
-                    <div className="flex justify-between text-xs text-slate-400 dark:text-slate-500 mt-1.5">
+                    <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mt-1.5">
                       <span>{progress}% funded</span>
                       <span>{fmt(needed)} to go</span>
                     </div>
@@ -800,10 +800,10 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
         )}
 
         {debts.length === 0 && !showAddDebt ? (
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-10 text-center">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-10 text-center">
             <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">💳</div>
             <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No debts tracked</p>
-            <p className="text-xs text-slate-400 dark:text-slate-500 mb-5 max-w-xs mx-auto">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-5 max-w-xs mx-auto">
               Add your credit cards, loans, and other debts to see your payoff timeline and choose the best strategy.
             </p>
             <button
@@ -814,7 +814,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
             </button>
           </div>
         ) : (
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none divide-y divide-stone-100 dark:divide-gray-800 overflow-hidden">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none divide-y divide-stone-100 dark:divide-gray-800 overflow-hidden">
             {debts.map(d => {
               const paid = d.original_balance_cents - d.balance_cents;
               const progress = pct(paid, d.original_balance_cents);
@@ -853,19 +853,19 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                     <div>
                       <p className="font-semibold text-brand-black dark:text-white">{d.name}</p>
                       <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-xs text-slate-400 dark:text-slate-500">{d.type.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400">{d.type.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</span>
                         {d.apr_basis_points > 0 && (
                           <><span className="text-slate-200 dark:text-slate-700" aria-hidden="true">·</span>
                           <span className={`text-xs font-semibold ${d.apr_basis_points > 1500 ? "text-rose-600" : "text-slate-500 dark:text-slate-400"}`}>{apr}% APR</span></>
                         )}
                         <span className="text-slate-200 dark:text-slate-700" aria-hidden="true">·</span>
-                        <span className="text-xs px-1.5 py-0.5 rounded bg-stone-100 dark:bg-gray-700 text-slate-500 dark:text-slate-400">{d.payoff_strategy.charAt(0).toUpperCase() + d.payoff_strategy.slice(1)}</span>
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-stone-100 dark:bg-gray-800 text-slate-500 dark:text-slate-400">{d.payoff_strategy.charAt(0).toUpperCase() + d.payoff_strategy.slice(1)}</span>
                       </div>
                     </div>
                     <div className="flex items-start gap-1">
                       <div className="text-right mr-2">
                         <p className="font-bold text-rose-600">{fmt(d.balance_cents)}</p>
-                        <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Min: {fmt(d.min_payment_cents)}/mo</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Min: {fmt(d.min_payment_cents)}/mo</p>
                       </div>
                       <button
                         onClick={() => { setEditDebtId(d.id); setShowAddDebt(false); setEditDebtErrors(BLANK_DEBT_ERRORS); }}
@@ -887,16 +887,16 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       </button>
                     </div>
                   </div>
-                  <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`${d.name} payoff progress`}>
+                  <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-2" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`${d.name} payoff progress`}>
                     <div className="h-2 rounded-full bg-rose-400" style={{ width: `${progress}%` }} />
                   </div>
-                  <div className="flex justify-between text-xs text-slate-400 dark:text-slate-500 mt-1.5">
+                  <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mt-1.5">
                     <span>{progress}% paid off</span>
                     <span>{fmt(paid)} of {fmt(d.original_balance_cents)} paid</span>
                   </div>
 
                   {projection && (
-                    <div className="mt-3 bg-rose-50 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/40 rounded-xl px-4 py-3 text-xs space-y-1.5">
+                    <div className="mt-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-100 dark:border-rose-900/40 rounded-xl px-4 py-3 text-xs space-y-1.5">
                       <p className="font-semibold text-rose-700 dark:text-rose-400 mb-1">Payoff projection · min payments only</p>
                       <div className="flex justify-between text-slate-600 dark:text-slate-300">
                         <span>Paid off in</span>
@@ -937,7 +937,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                         aria-label={`Extra monthly payment for ${d.name}`}
                         className="w-24 px-2 py-1 border border-stone-200 dark:border-gray-600 rounded-lg text-xs text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-gray-800"
                       />
-                      <span className="text-xs text-slate-400 dark:text-slate-500">extra/mo</span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">extra/mo</span>
                     </div>
                     {projectionExtra && monthsSaved !== null && interestSaved !== null && (
                       <div className="mt-2 space-y-1">

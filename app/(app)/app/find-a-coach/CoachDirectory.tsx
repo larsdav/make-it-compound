@@ -35,7 +35,7 @@ export default function CoachDirectory({
 
   if (initialCoaches.length === 0) {
     return (
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-10 text-center">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-10 text-center">
         <div className="text-4xl mb-3" aria-hidden="true">👋</div>
         <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
           We&apos;re onboarding coaches now
@@ -86,7 +86,7 @@ export default function CoachDirectory({
 
       <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {visible.map((c) => (
-          <li key={c.id} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+          <li key={c.id} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
             <div className="flex items-start gap-4 mb-3">
               {c.avatarUrl ? (
                 <Image

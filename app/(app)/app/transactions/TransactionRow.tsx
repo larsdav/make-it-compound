@@ -276,16 +276,16 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
               </span>
             )}
             {acct && (
-              <span className="text-xs text-slate-400 dark:text-slate-500">
+              <span className="text-xs text-slate-500 dark:text-slate-400">
                 {acct.name}{acct.mask ? ` ····${acct.mask}` : ""}
               </span>
             )}
             {t.pending && <span className="text-xs text-amber-600 font-medium">Pending</span>}
             {isRecurring && <span className="text-xs text-blue-500 font-medium">↻ Recurring</span>}
-            {isManual && <span className="text-xs text-slate-400 dark:text-slate-500 font-medium">Manual</span>}
+            {isManual && <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Manual</span>}
             {ownerLabel && (
               <span
-                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300"
+                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-gray-800 text-slate-600 dark:text-slate-300"
                 title="Shared from another household member — read-only for you"
               >
                 {ownerLabel}
@@ -320,7 +320,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 ✓ Make this a rule
               </button>
             )}
-            {t.notes && <span className="text-xs text-slate-400 dark:text-slate-500 italic truncate max-w-32">{t.notes}</span>}
+            {t.notes && <span className="text-xs text-slate-500 dark:text-slate-400 italic truncate max-w-32">{t.notes}</span>}
           </div>
         </div>
 
@@ -377,7 +377,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
               />
             </div>
           </div>
-          {saving && <p className="text-xs text-slate-400 dark:text-slate-500">Saving…</p>}
+          {saving && <p className="text-xs text-slate-500 dark:text-slate-400">Saving…</p>}
 
           {/* Split transaction */}
           {!splitMode ? (
@@ -385,7 +385,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
               <button
                 type="button"
                 onClick={() => { setSplits(makeSplitRows(t.amount_cents)); setSplitMode(true); }}
-                className="flex items-center gap-1.5 text-xs text-slate-400 dark:text-slate-500 hover:text-brand-green transition-colors"
+                className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-brand-green transition-colors"
               >
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
@@ -396,7 +396,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 <button
                   type="button"
                   onClick={() => onDelete(t.id)}
-                  className="text-xs text-slate-400 dark:text-slate-500 hover:text-rose-500 transition-colors"
+                  className="text-xs text-slate-500 dark:text-slate-400 hover:text-rose-500 transition-colors"
                 >
                   Delete transaction
                 </button>
@@ -471,7 +471,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                   <button
                     type="button"
                     onClick={() => setSplitMode(false)}
-                    className="text-xs text-slate-400 dark:text-slate-500 hover:text-brand-black dark:hover:text-white transition-colors px-3 py-1.5"
+                    className="text-xs text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white transition-colors px-3 py-1.5"
                   >
                     Cancel
                   </button>

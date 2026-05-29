@@ -110,7 +110,7 @@ export default function SessionBriefCard({ clientId }: Props) {
   }
 
   return (
-    <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm mb-4 overflow-hidden" aria-labelledby="session-brief-heading">
+    <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm mb-4 overflow-hidden" aria-labelledby="session-brief-heading">
       <header
         className="flex items-center justify-between p-4 sm:px-5 sm:py-4 cursor-pointer select-none border-b border-stone-100 dark:border-gray-800"
         onClick={toggleCollapse}

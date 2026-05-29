@@ -5,7 +5,7 @@ export default function RulesLoading() {
       <div>
         <div className="h-3 bg-amber-200/60 dark:bg-amber-800/30 rounded w-16 mb-1" />
         <div className="h-7 bg-stone-200 dark:bg-gray-700 rounded-lg w-56 mb-2" />
-        <div className="h-3 bg-stone-100 dark:bg-gray-700 rounded w-80" />
+        <div className="h-3 bg-stone-100 dark:bg-gray-800 rounded w-80" />
       </div>
 
       {/* Summary card */}

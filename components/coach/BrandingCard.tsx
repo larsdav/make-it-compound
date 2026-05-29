@@ -50,7 +50,7 @@ export default function BrandingCard({ isPro, initialColor, initialTagline }: Pr
   }
 
   return (
-    <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+    <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
       <header className="flex items-baseline justify-between mb-1">
         <h2 className="text-sm font-bold text-brand-black dark:text-white">White-label branding</h2>
         <span className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full ${

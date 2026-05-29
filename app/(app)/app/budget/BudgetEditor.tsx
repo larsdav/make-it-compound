@@ -212,7 +212,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
           fast paths to a working budget: copy last month or build from scratch.
           Hidden in edit mode and once any category is added. */}
       {noBudgetsYet && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-7 text-center">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-7 text-center">
           <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">📊</div>
           <p className="text-base font-semibold text-brand-black dark:text-white mb-1">No budget for {new Date(monthStart + "T12:00:00").toLocaleDateString("en-US", { month: "long" })} yet</p>
           <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 max-w-md mx-auto leading-relaxed">
@@ -226,7 +226,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
           >
             <span className="text-lg leading-none" aria-hidden="true">+</span> Build your first budget
           </button>
-          <p className="text-xs text-slate-400 dark:text-slate-500 mt-3">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-3">
             …or use <span className="font-medium">Copy last month</span> below if you already had one.
           </p>
         </div>
@@ -273,7 +273,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
 
       {/* 1. Income section */}
       {(incomeBudgets.length > 0 || unbudgetedIncomeCats.length > 0) && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
           <div className="flex items-center justify-between px-6 py-3.5 bg-emerald-50 dark:bg-emerald-950/30 border-b border-emerald-100 dark:border-emerald-900/40">
             <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-widest">Income</p>
             <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
@@ -359,7 +359,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                     </div>
                   </div>
                   {!incomeEditMode && (
-                    <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-1.5">
+                    <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-1.5">
                       <div className="h-1.5 rounded-full bg-brand-green transition-all" style={{ width: `${pct}%` }} />
                     </div>
                   )}
@@ -399,7 +399,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
       )}
 
       {/* 2. Overall remaining bar */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-4">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-4">
         <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mb-2">
           <span>{fmt(totalSpent)} of {fmt(totalBudgeted)} spent</span>
           <span className={remaining < 0 ? "text-rose-600 font-semibold" : ""}>
@@ -407,7 +407,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
           </span>
         </div>
         <div
-          className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2.5"
+          className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-2.5"
           role="progressbar"
           aria-label="Overall budget usage"
           aria-valuemin={0}
@@ -424,7 +424,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
 
       {/* 3. Add category to budget */}
       {unbudgetedCats.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-4">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-4">
           <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3" id="add-cat-label">Add category to budget</p>
           <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
             <div className="flex-1">
@@ -500,7 +500,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
         const groupBudgeted = group.rows.reduce((s, b) => s + b.amount_cents, 0);
         const groupSpent    = group.rows.reduce((s, b) => s + (spendByCat[b.category_id] ?? 0), 0);
         return (
-          <div key={group.label} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+          <div key={group.label} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
             <div className="flex items-center justify-between px-6 py-3.5 bg-stone-50 dark:bg-gray-800 border-b border-stone-100 dark:border-gray-700">
               <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">{group.label}</p>
               <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
@@ -586,12 +586,12 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                     </div>
                     {!editMode && (
                       <>
-                        <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-1.5">
+                        <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-1.5">
                           <div className={`h-1.5 rounded-full transition-all ${over ? "bg-rose-500" : "bg-brand-green"}`} style={{ width: `${pct}%` }} />
                         </div>
                         <div className="flex items-center justify-between mt-1.5">
                           <div className="flex items-center gap-2">
-                            <p className={`text-xs ${over ? "text-rose-500 font-medium" : "text-slate-400 dark:text-slate-500"}`}>
+                            <p className={`text-xs ${over ? "text-rose-500 font-medium" : "text-slate-500 dark:text-slate-400"}`}>
                               {over ? `${fmt(Math.abs(left))} over` : `${fmt(left)} left`}
                             </p>
                             {over && (
@@ -606,7 +606,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                                 <button
                                   type="button"
                                   onClick={() => toggleDrill(b.category_id)}
-                                  className="text-xs text-slate-400 dark:text-slate-500 hover:text-brand-black dark:hover:text-white underline-offset-2 hover:underline transition-colors"
+                                  className="text-xs text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white underline-offset-2 hover:underline transition-colors"
                                 >
                                   {openDrill === b.category_id ? "Hide" : "See why"}
                                 </button>
@@ -614,7 +614,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                             )}
                           </div>
                           {delta !== null && (
-                            <p className={`text-xs ${delta === 0 ? "text-slate-400 dark:text-slate-500" : delta > 0 ? "text-rose-400" : "text-emerald-500"}`}>
+                            <p className={`text-xs ${delta === 0 ? "text-slate-500 dark:text-slate-400" : delta > 0 ? "text-rose-400" : "text-emerald-500"}`}>
                               {delta === 0
                                 ? "same as last mo"
                                 : `${delta > 0 ? "+" : ""}${fmt(Math.abs(delta))} vs last mo`}
@@ -626,9 +626,9 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                         {openDrill === b.category_id && (
                           <div className="mt-3 pt-3 border-t border-stone-100 dark:border-gray-700">
                             {drillLoading[b.category_id] ? (
-                              <p className="text-xs text-slate-400 dark:text-slate-500 py-1">Loading transactions…</p>
+                              <p className="text-xs text-slate-500 dark:text-slate-400 py-1">Loading transactions…</p>
                             ) : (drillData[b.category_id] ?? []).length === 0 ? (
-                              <p className="text-xs text-slate-400 dark:text-slate-500 py-1">No transactions found.</p>
+                              <p className="text-xs text-slate-500 dark:text-slate-400 py-1">No transactions found.</p>
                             ) : (
                               <div className="space-y-0.5">
                                 {(drillData[b.category_id] ?? []).map(t => (
@@ -637,7 +637,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                                       <p className="text-xs font-medium text-brand-black dark:text-white truncate">
                                         {t.merchant_name ?? t.name}
                                       </p>
-                                      <p className="text-[10px] text-slate-400 dark:text-slate-500">{t.date}</p>
+                                      <p className="text-[10px] text-slate-500 dark:text-slate-400">{t.date}</p>
                                     </div>
                                     <p className="text-xs font-semibold text-rose-500 shrink-0 tabular-nums">{fmt(t.amount_cents)}</p>
                                   </div>

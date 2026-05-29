@@ -7,15 +7,15 @@ export default function ForecastLoading() {
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[1, 2, 3, 4].map((i) => (
-          <div key={i} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm px-5 py-4">
-            <div className="h-3 bg-stone-100 dark:bg-gray-700 rounded w-28 mb-3" />
+          <div key={i} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm px-5 py-4">
+            <div className="h-3 bg-stone-100 dark:bg-gray-800 rounded w-28 mb-3" />
             <div className="h-6 bg-stone-200 dark:bg-gray-600 rounded w-24" />
           </div>
         ))}
       </div>
       <div className="space-y-3">
         {Array.from({ length: 6 }).map((_, i) => (
-          <div key={i} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm h-24" />
+          <div key={i} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm h-24" />
         ))}
       </div>
     </div>

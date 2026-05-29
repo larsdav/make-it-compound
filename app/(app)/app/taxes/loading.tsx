@@ -12,21 +12,21 @@ export default function TaxesLoading() {
       </div>
 
       {/* Inputs panel */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm h-16" />
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm h-16" />
 
       {/* Standard vs itemized */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm h-44" />
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm h-44" />
 
       {/* Schedule A cards */}
       <div className="space-y-3">
         <div className="h-5 bg-stone-200 dark:bg-gray-700 rounded w-56" />
         {[1, 2, 3].map((i) => (
-          <div key={i} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm h-20" />
+          <div key={i} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm h-20" />
         ))}
       </div>
 
       {/* Editor */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm h-16" />
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm h-16" />
     </div>
   );
 }

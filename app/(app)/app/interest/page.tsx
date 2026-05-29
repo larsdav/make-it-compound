@@ -343,7 +343,7 @@ export default async function InterestPage() {
       />
 
       {!hasData ? (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-8 text-center">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-8 text-center">
           <p className="text-slate-400 text-sm mb-1">No interest charges detected yet.</p>
           <p className="text-xs text-slate-400">
             We watch for &ldquo;INTEREST CHARGE&rdquo; and &ldquo;FINANCE CHG&rdquo; line items on your credit and loan accounts.
@@ -366,12 +366,12 @@ export default async function InterestPage() {
                 <p className="text-xs text-rose-600/70 mt-1">vs {fmt(lastYearCents)} in {lastYear}</p>
               )}
             </div>
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5">
               <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">Projected full year</p>
               <p className="text-2xl font-bold text-brand-black dark:text-white">{fmt(projectedYearCents)}</p>
               <p className="text-xs text-slate-400 mt-1">at current monthly pace</p>
             </div>
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5">
               <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">Opportunity cost</p>
               <p className="text-2xl font-bold text-brand-green">{fmt(oppCostCents)}</p>
               <p className="text-xs text-slate-400 mt-1">if invested 10yr @ 7%</p>
@@ -379,7 +379,7 @@ export default async function InterestPage() {
           </div>
 
           {/* Lifetime + income-share line */}
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5 flex flex-wrap gap-x-8 gap-y-2 items-baseline">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5 flex flex-wrap gap-x-8 gap-y-2 items-baseline">
             <div>
               <span className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider mr-2">Lifetime</span>
               <span className="text-lg font-bold text-brand-black dark:text-white">{fmt(lifetimeCents)}</span>
@@ -396,7 +396,7 @@ export default async function InterestPage() {
 
           {/* Biggest culprit callout + inline payoff slider */}
           {topAccount && perAccountByDollars.length > 1 && (
-            <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 rounded-2xl p-5">
+            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-2xl p-5">
               <p className="text-xs font-bold text-amber-700 dark:text-amber-300 uppercase tracking-wider mb-1">Biggest interest source</p>
               <p className="text-sm text-brand-black dark:text-white">
                 <span className="font-semibold">{topAccount.name}</span>
@@ -448,7 +448,7 @@ export default async function InterestPage() {
 
           {/* Per-account breakdown (by dollars) */}
           {perAccountByDollars.length > 0 && (
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
               <h2 className="text-sm font-bold text-brand-black dark:text-white px-5 py-4 border-b border-stone-100 dark:border-gray-800">
                 By account ({thisYear})
               </h2>
@@ -502,7 +502,7 @@ export default async function InterestPage() {
 
           {/* APR-weighted ranking — avalanche-method recommendation */}
           {perAccountByApr.length > 0 && (
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
               <h2 className="text-sm font-bold text-brand-black dark:text-white px-5 py-4 border-b border-stone-100 dark:border-gray-800">
                 Pay off in this order (highest APR first)
               </h2>
@@ -565,7 +565,7 @@ export default async function InterestPage() {
           )}
 
           {/* Stacked monthly bar chart by kind */}
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-sm font-bold text-brand-black dark:text-white">Last 13 months</h2>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">
@@ -607,7 +607,7 @@ export default async function InterestPage() {
 
           {/* Recent charges */}
           {txns.length > 0 && (
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
               <h2 className="text-sm font-bold text-brand-black dark:text-white px-5 py-4 border-b border-stone-100 dark:border-gray-800">
                 Recent interest charges
               </h2>

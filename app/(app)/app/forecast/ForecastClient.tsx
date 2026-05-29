@@ -245,12 +245,12 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
               return (
                 <div
                   key={week.startDate}
-                  className={`bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden ${isPast ? "opacity-50" : ""}`}
+                  className={`bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden ${isPast ? "opacity-50" : ""}`}
                 >
                   {/* Week header — wrap-friendly on mobile */}
                   <div className="flex items-center justify-between px-4 sm:px-5 py-3 border-b border-stone-100 dark:border-gray-800 flex-wrap gap-2">
                     <div className="flex items-center gap-3 min-w-0">
-                      <span className="text-xs font-bold text-slate-400 dark:text-slate-500 w-10 sm:w-14 shrink-0">Wk {i + 1}</span>
+                      <span className="text-xs font-bold text-slate-500 dark:text-slate-400 w-10 sm:w-14 shrink-0">Wk {i + 1}</span>
                       <span className="text-sm font-medium text-brand-black dark:text-white truncate">{week.weekLabel}</span>
                     </div>
                     <div className="flex items-center gap-2 sm:gap-4 flex-wrap">
@@ -274,7 +274,7 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
 
                   {/* AI narrative + actionable CTA on low/negative weeks */}
                   {(isLow || isNegative) && (
-                    <div className="px-4 sm:px-5 py-3 bg-rose-50/50 dark:bg-rose-950/20 border-b border-rose-100 dark:border-rose-900/30">
+                    <div className="px-4 sm:px-5 py-3 bg-rose-50/50 dark:bg-rose-950/30 border-b border-rose-100 dark:border-rose-900/30">
                       {hasNarrative ? (
                         <div className="flex items-start gap-2 mb-2">
                           <p className="text-xs text-rose-900 dark:text-rose-200 leading-relaxed flex-1">
@@ -368,7 +368,7 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
                             Typical spending
                             {week.goalOutflowCents > 0 && " + goal funding"}
                           </span>
-                          <span className="text-sm font-medium text-slate-400 dark:text-slate-500 shrink-0">
+                          <span className="text-sm font-medium text-slate-500 dark:text-slate-400 shrink-0">
                             {fmt(week.discretionaryCents + week.goalOutflowCents)}
                           </span>
                         </div>
@@ -422,7 +422,7 @@ function SummaryCard({ label, value, tone, negative }: {
 }) {
   const cls = negative ? "text-rose-600" : tone === "emerald" ? "text-emerald-600" : "text-brand-black dark:text-white";
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm px-4 sm:px-5 py-3 sm:py-4">
+    <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm px-4 sm:px-5 py-3 sm:py-4">
       <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 mb-1 leading-tight">{label}</p>
       <p className={`text-base sm:text-xl font-bold ${cls}`}>{value}</p>
     </div>
@@ -536,7 +536,7 @@ function Sparkline({ rows, threshold, showBand }: {
   const [hover, setHover] = useState<number | null>(null);
 
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-4 sm:p-5">
+    <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-4 sm:p-5">
       <div className="flex items-center justify-between mb-2">
         <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">Projected balance</p>
         <p className="text-[10px] text-slate-400">12 weeks</p>
@@ -796,7 +796,7 @@ function PlanEventModal({ onClose, existing, onDelete }: {
 
 function EmptyState() {
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-8 sm:p-12 text-center">
+    <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-8 sm:p-12 text-center">
       <div className="text-4xl sm:text-5xl mb-4" aria-hidden="true">🔮</div>
       <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
         Your forecast is just getting started

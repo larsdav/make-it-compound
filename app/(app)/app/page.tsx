@@ -627,7 +627,7 @@ export default async function AppDashboard() {
 
       {/* ── Spending anomalies ── */}
       {anomalies.length > 0 && (
-        <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 rounded-2xl px-6 py-4">
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-2xl px-6 py-4">
           <div className="flex items-center gap-2 mb-3">
             <span className="text-lg">⚠️</span>
             <p className="font-semibold text-amber-800 dark:text-amber-400">Spending spike detected</p>
@@ -655,11 +655,11 @@ export default async function AppDashboard() {
 
       {/* ── Month budget bar ── */}
       {totalBudgeted > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-5">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-5">
           <div className="flex items-center justify-between mb-3">
             <div>
               <p className="font-semibold text-brand-black dark:text-white text-sm">{monthLabel} spending</p>
-              <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {fmt(totalSpent)} spent of {fmt(totalBudgeted)} budgeted
               </p>
             </div>
@@ -669,13 +669,13 @@ export default async function AppDashboard() {
               </p>
             </div>
           </div>
-          <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2.5">
+          <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-2.5">
             <div
               className={`h-2.5 rounded-full transition-all ${budgetOver ? "bg-rose-500" : "bg-brand-green"}`}
               style={{ width: `${budgetPct}%` }}
             />
           </div>
-          <div className="flex justify-between text-xs text-slate-400 dark:text-slate-500 mt-1.5">
+          <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mt-1.5">
             <span>0%</span>
             <Link href="/app/budget" className="text-brand-green font-medium hover:text-brand-gold transition-colors">
               View budget →
@@ -684,7 +684,7 @@ export default async function AppDashboard() {
           </div>
           {daysElapsed < daysInMonth && (
             <div className="mt-3 pt-3 border-t border-stone-100 dark:border-gray-800 flex items-center justify-between text-xs">
-              <span className="text-slate-400 dark:text-slate-500">Projected month-end</span>
+              <span className="text-slate-500 dark:text-slate-400">Projected month-end</span>
               <span className={`font-semibold ${projectedMonthEnd > totalBudgeted ? "text-rose-600" : "text-slate-600 dark:text-slate-300"}`}>
                 {fmt(projectedMonthEnd)}
                 {projectedMonthEnd > totalBudgeted && <span className="text-rose-500 ml-1">(over budget)</span>}
@@ -701,7 +701,7 @@ export default async function AppDashboard() {
       {(topCats.length > 0 || displayGoals.length > 0) && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {topCats.length > 0 ? (
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-5">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-5">
               <div className="flex items-center justify-between mb-5">
                 <p className="font-semibold text-brand-black dark:text-white">Top spending · {monthLabel}</p>
                 <Link href="/app/transactions" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
@@ -720,7 +720,7 @@ export default async function AppDashboard() {
                         </div>
                         <span className="text-sm font-semibold text-brand-black dark:text-white">{fmt(cat.total)}</span>
                       </div>
-                      <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-1.5">
+                      <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-1.5">
                         <div className="h-1.5 rounded-full" style={{ width: `${barPct}%`, backgroundColor: cat.color }} />
                       </div>
                     </div>
@@ -741,7 +741,7 @@ export default async function AppDashboard() {
           )}
 
           {displayGoals.length > 0 ? (
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-5">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-5">
               <div className="flex items-center justify-between mb-5">
                 <p className="font-semibold text-brand-black dark:text-white">Active goals</p>
                 <Link href="/app/goals" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
@@ -757,10 +757,10 @@ export default async function AppDashboard() {
                         <p className="text-sm font-medium text-brand-black dark:text-white">{g.name}</p>
                         <p className="text-sm font-bold text-brand-green">{p}%</p>
                       </div>
-                      <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2">
+                      <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-2">
                         <div className="h-2 rounded-full bg-brand-green" style={{ width: `${p}%` }} />
                       </div>
-                      <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">{fmt(g.current_amount_cents)} of {fmt(g.target_amount_cents)}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{fmt(g.current_amount_cents)} of {fmt(g.target_amount_cents)}</p>
                     </div>
                   );
                 })}
@@ -783,11 +783,11 @@ export default async function AppDashboard() {
 
       {/* ── Upcoming recurring ── */}
       {upcomingRecurring.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
           <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-gray-800">
             <div>
               <p className="font-semibold text-brand-black dark:text-white">Due this month</p>
-              <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Recurring bills not yet seen in {monthLabel}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Recurring bills not yet seen in {monthLabel}</p>
             </div>
             <Link href="/app/transactions" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
               Transactions →
@@ -804,7 +804,7 @@ export default async function AppDashboard() {
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-brand-black dark:text-white truncate">{item.merchant}</p>
-                  <p className="text-xs text-slate-400 dark:text-slate-500">Recurring · typically {fmt(item.typicalCents)}</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Recurring · typically {fmt(item.typicalCents)}</p>
                 </div>
                 <span className="text-xs font-medium text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full shrink-0">Pending</span>
               </div>
@@ -821,7 +821,7 @@ export default async function AppDashboard() {
 
       {/* ── Recent transactions ── */}
       {(recentTxns ?? []).length > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
           <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-gray-800">
             <p className="font-semibold text-brand-black dark:text-white">Recent transactions</p>
             <Link href="/app/transactions" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
@@ -841,7 +841,7 @@ export default async function AppDashboard() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-brand-black dark:text-white truncate">{t.merchant_name_normalized || t.merchant_name || t.name}</p>
-                    <p className="text-xs text-slate-400 dark:text-slate-500">{cat?.name ?? "Uncategorized"} · {fmtDate(t.date)}</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">{cat?.name ?? "Uncategorized"} · {fmtDate(t.date)}</p>
                   </div>
                   <p className={`text-sm font-semibold shrink-0 ${t.amount_cents < 0 ? "text-brand-green" : "text-brand-black dark:text-white"}`}>
                     {t.amount_cents < 0 ? "+" : ""}{fmt(Math.abs(t.amount_cents))}
@@ -900,10 +900,10 @@ function DashboardStatStrip({
   monthLabel: string;
 }) {
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-stone-100 dark:divide-gray-800">
+    <div className="bg-brand-green-light dark:bg-gray-900 rounded-2xl border border-brand-green/15 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-brand-green/10 dark:divide-gray-800">
       {/* Net Worth — headline */}
       <div className="px-5 py-4 sm:py-5">
-        <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500 mb-1">Net Worth</p>
+        <p className="text-[11px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-1">Net Worth</p>
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-white tabular-nums break-words">{fmt(netWorth)}</p>
           {netWorthMoMDelta !== null && netWorthMoMDelta !== 0 && (
@@ -915,12 +915,12 @@ function DashboardStatStrip({
             >
               {netWorthMoMDelta > 0 ? "▲" : "▼"} {fmtDelta(netWorthMoMDelta)}
               {netWorthMoMPct !== null && Number.isFinite(netWorthMoMPct) && (
-                <span className="text-slate-400 dark:text-slate-500">({fmtPct(netWorthMoMPct)})</span>
+                <span className="text-slate-500 dark:text-slate-400">({fmtPct(netWorthMoMPct)})</span>
               )}
             </span>
           )}
         </div>
-        <p className="text-xs text-slate-400 dark:text-slate-500 mt-1 tabular-nums">
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
           Assets {fmt(totalAssets)} · Debt {fmt(totalDebt)}
         </p>
       </div>
@@ -939,7 +939,7 @@ function DashboardStatStrip({
             }`}>
               {fmt(Math.abs(safeToSpend))}
             </p>
-            <p className="text-xs text-slate-400 dark:text-slate-500 mt-1 tabular-nums">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
               {safeToSpend >= 0
                 ? <>≈ {fmt(Math.max(0, safePerDay))}/day · {daysLeft} day{daysLeft === 1 ? "" : "s"} left</>
                 : <>Committed more than {monthLabel}&apos;s income</>}
@@ -947,18 +947,18 @@ function DashboardStatStrip({
           </>
         ) : (
           <>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500 mb-1">Safe to Spend</p>
+            <p className="text-[11px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-1">Safe to Spend</p>
             <p className="text-2xl sm:text-3xl font-bold text-slate-300 dark:text-slate-600 tabular-nums">—</p>
-            <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">No income detected this month yet</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">No income detected this month yet</p>
           </>
         )}
       </div>
 
       {/* This month's spending */}
       <div className="px-5 py-4 sm:py-5">
-        <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500 mb-1">{monthLabel} Spending</p>
+        <p className="text-[11px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-1">{monthLabel} Spending</p>
         <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-white tabular-nums">{fmt(totalSpent)}</p>
-        <p className="text-xs text-slate-400 dark:text-slate-500 mt-1 tabular-nums">
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
           {totalBudgeted > 0
             ? <>of {fmt(totalBudgeted)} · <span className={budgetOver ? "text-rose-600 dark:text-rose-400 font-semibold" : "text-brand-green font-semibold"}>{budgetOver ? `${fmt(totalSpent - totalBudgeted)} over` : `${fmt(totalBudgeted - totalSpent)} left`}</span></>
             : "No budget set"}
@@ -1053,23 +1053,23 @@ function MonthAtGlanceCard({
   const daysLeft = Math.max(0, daysInMonth - daysElapsed);
   const net = totalIncome - totalSpent;
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-5">
+    <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-5">
       <p className="font-semibold text-brand-black dark:text-white mb-4">{monthLabel} at a glance</p>
       <div className="grid grid-cols-2 gap-4 text-sm">
         <div>
-          <p className="text-xs text-slate-400 dark:text-slate-500">Spent</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Spent</p>
           <p className="text-lg font-bold text-brand-black dark:text-white">{fmt(totalSpent)}</p>
         </div>
         <div>
-          <p className="text-xs text-slate-400 dark:text-slate-500">Net so far</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Net so far</p>
           <p className={`text-lg font-bold ${net >= 0 ? "text-brand-green" : "text-rose-600"}`}>{fmt(net)}</p>
         </div>
         <div>
-          <p className="text-xs text-slate-400 dark:text-slate-500">Projected month-end</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Projected month-end</p>
           <p className="text-lg font-bold text-brand-black dark:text-white">{fmt(projectedMonthEnd)}</p>
         </div>
         <div>
-          <p className="text-xs text-slate-400 dark:text-slate-500">Days left</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Days left</p>
           <p className="text-lg font-bold text-brand-black dark:text-white">{daysLeft}</p>
         </div>
       </div>

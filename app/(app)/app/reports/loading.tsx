@@ -8,7 +8,7 @@ export default function ReportsLoading() {
       </div>
       <ul className="space-y-3">
         {[0, 1, 2].map((i) => (
-          <li key={i} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5 animate-pulse">
+          <li key={i} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5 animate-pulse">
             <div className="flex items-start justify-between gap-4">
               <div className="flex-1">
                 <div className="h-3 w-24 bg-stone-200 dark:bg-gray-700 rounded mb-2" />

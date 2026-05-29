@@ -50,7 +50,7 @@ export default function ThemeToggle({ className = "" }: { className?: string }) 
           className={`p-1.5 rounded-md transition-colors ${
             theme === opt.value
               ? "bg-white dark:bg-gray-600 text-brand-black dark:text-white shadow-sm"
-              : "text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
+              : "text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
           }`}
         >
           <span aria-hidden="true">{opt.icon}</span>

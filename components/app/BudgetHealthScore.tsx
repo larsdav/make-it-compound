@@ -59,7 +59,7 @@ export function BudgetHealthScore() {
 
   if (loading) {
     return (
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5 sm:p-6 h-full min-h-[200px] animate-pulse flex items-center gap-4 sm:gap-5">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5 sm:p-6 h-full min-h-[200px] animate-pulse flex items-center gap-4 sm:gap-5">
         <div className="h-24 w-24 sm:h-28 sm:w-28 rounded-full bg-stone-200 dark:bg-gray-700 shrink-0" />
         <div className="flex-1 min-w-0 space-y-2">
           <div className="h-3 w-24 bg-stone-200 dark:bg-gray-700 rounded" />
@@ -84,7 +84,7 @@ export function BudgetHealthScore() {
 
   return (
     <>
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5 sm:p-6 h-full flex flex-col">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5 sm:p-6 h-full flex flex-col">
         <div className="flex items-start gap-4 sm:gap-5 flex-1 min-h-0">
           <button
             type="button"
@@ -282,7 +282,7 @@ function EmptyStateWithCompute({ onComputed }: { onComputed: () => void }) {
   }
 
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5 sm:p-6 h-full min-h-[200px] flex flex-col items-center justify-center text-center">
+    <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5 sm:p-6 h-full min-h-[200px] flex flex-col items-center justify-center text-center">
       <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider mb-1">Budget health score</h2>
       <p className="text-sm text-slate-500 dark:text-slate-400 mb-4 max-w-xs">
         Your weekly score lands every Monday morning. Want it now? Calculate the current week on demand.

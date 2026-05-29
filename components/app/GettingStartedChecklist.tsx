@@ -54,7 +54,7 @@ export default function GettingStartedChecklist({ items, dismissed }: Props) {
         </form>
       </div>
 
-      <div className="h-1.5 bg-stone-100 dark:bg-gray-700 rounded-full overflow-hidden mb-4">
+      <div className="h-1.5 bg-stone-100 dark:bg-gray-800 rounded-full overflow-hidden mb-4">
         <div
           className="h-full bg-brand-green transition-all"
           style={{ width: `${pct}%` }}
@@ -88,7 +88,7 @@ export default function GettingStartedChecklist({ items, dismissed }: Props) {
                 <span
                   className={`block text-sm font-medium ${
                     item.done
-                      ? "line-through text-slate-400 dark:text-slate-500"
+                      ? "line-through text-slate-500 dark:text-slate-400"
                       : "text-brand-black dark:text-white"
                   }`}
                 >
@@ -101,7 +101,7 @@ export default function GettingStartedChecklist({ items, dismissed }: Props) {
                 )}
               </span>
               {!item.done && (
-                <span aria-hidden="true" className="text-slate-400 dark:text-slate-500 text-sm shrink-0 mt-0.5">
+                <span aria-hidden="true" className="text-slate-500 dark:text-slate-400 text-sm shrink-0 mt-0.5">
                   →
                 </span>
               )}

@@ -7,7 +7,7 @@ export default function CoachThreadLoading() {
         {Array.from({ length: 6 }).map((_, i) => (
           <div
             key={i}
-            className={`h-16 rounded-2xl ${i % 2 === 0 ? "bg-stone-100 dark:bg-gray-800 mr-16" : "bg-emerald-50 dark:bg-emerald-900/20 ml-16"}`}
+            className={`h-16 rounded-2xl ${i % 2 === 0 ? "bg-stone-100 dark:bg-gray-800 mr-16" : "bg-emerald-50 dark:bg-emerald-950/30 ml-16"}`}
           />
         ))}
       </div>

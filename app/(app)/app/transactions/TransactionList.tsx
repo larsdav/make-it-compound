@@ -271,7 +271,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
         </div>
       )}
       {showAddForm && accounts.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-5 mb-4 border border-brand-green/20">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-5 mb-4 border border-brand-green/20">
           <h3 className="text-sm font-bold text-brand-black dark:text-white mb-4">Add Transaction</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -443,12 +443,12 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
                 {formatDateHeader(date)}
               </p>
               <div className="flex-1 h-px bg-stone-200 dark:bg-gray-700" />
-              <p className="text-xs text-slate-400 dark:text-slate-500">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
                 {fmt(grouped[date]!.filter(t => t.amount_cents > 0).reduce((s, t) => s + t.amount_cents, 0))}
               </p>
             </div>
 
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-gray-800 overflow-hidden">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-gray-800 overflow-hidden">
               {grouped[date]!.map(t => (
                 <div key={t.id} className={`flex items-stretch ${selectMode ? "pr-0" : ""}`}>
                   {selectMode && (

@@ -89,12 +89,12 @@ export function FinancialChatCard() {
           <p className="text-xs font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 leading-none mb-0.5">
             Ask Compound
           </p>
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
             Questions about your finances, answered instantly
           </p>
         </div>
         <span
-          className="inline-flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-stone-100 dark:bg-gray-800 text-slate-400 dark:text-slate-500"
+          className="inline-flex items-center gap-1 text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-stone-100 dark:bg-gray-800 text-slate-500 dark:text-slate-400"
           title="Powered by Cloudflare Workers AI"
         >
           <svg className="w-2.5 h-2.5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
@@ -114,7 +114,7 @@ export function FinancialChatCard() {
         {/* Suggestion chips — only shown when the conversation is empty */}
         {messages.length === 0 && !loading && (
           <div className="space-y-1.5">
-            <p className="text-[11px] text-slate-400 dark:text-slate-500 mb-2">Try asking:</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-2">Try asking:</p>
             {SUGGESTIONS.map((s) => (
               <button
                 key={s}

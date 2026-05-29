@@ -84,7 +84,7 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
         onClick={() => setOpen(o => !o)}
         disabled={busy}
         aria-label="Bill options"
-        className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-400 dark:text-slate-500 hover:bg-stone-100 dark:hover:bg-gray-800 hover:text-slate-600 dark:hover:text-slate-300 transition-colors disabled:opacity-40"
+        className="w-7 h-7 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-gray-800 hover:text-slate-600 dark:hover:text-slate-300 transition-colors disabled:opacity-40"
       >
         <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
           <path d="M10 3a1.5 1.5 0 110 3 1.5 1.5 0 010-3zm0 5.5a1.5 1.5 0 110 3 1.5 1.5 0 010-3zm0 5.5a1.5 1.5 0 110 3 1.5 1.5 0 010-3z" />
@@ -93,7 +93,7 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
 
       {open && (
         <div className="absolute right-0 top-8 z-50 w-52 bg-white dark:bg-gray-800 border border-stone-200 dark:border-gray-700 rounded-xl shadow-lg py-1 text-sm">
-          <p className="px-3 py-1.5 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Billing frequency</p>
+          <p className="px-3 py-1.5 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">Billing frequency</p>
           {FREQUENCY_OPTIONS.map(opt => {
             const isCurrent = opt.label === currentFreqLabel(frequencyMonths, frequencyDays);
             return (

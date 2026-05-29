@@ -85,7 +85,7 @@ export default async function CoachSettingsPage() {
       {connection ? (
         <>
           {/* Current connection */}
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
             <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Connected coach</p>
             <p className="text-lg font-bold text-brand-black dark:text-white">{coachName ?? "(no name set)"}</p>
             <p className="text-xs text-slate-400 mt-1">
@@ -101,7 +101,7 @@ export default async function CoachSettingsPage() {
           </div>
 
           {/* What they can see (Section 8 transparency) */}
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
             <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">What Your Coach Can See</h2>
             <ul className="space-y-1.5 text-sm">
               {ACCESS_ITEMS.map((item) => (
@@ -121,7 +121,7 @@ export default async function CoachSettingsPage() {
           </div>
 
           {/* Recent access log */}
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
             <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Recent Coach Activity</h2>
             {recentAccess.length === 0 ? (
               <p className="text-sm text-slate-400">No activity yet.</p>
@@ -138,7 +138,7 @@ export default async function CoachSettingsPage() {
           </div>
         </>
       ) : (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
           <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Connect with a Coach</h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed mb-5">
             Working with a financial coach? Enter their connection code below. They&apos;ll get

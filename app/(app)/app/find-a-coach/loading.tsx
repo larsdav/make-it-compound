@@ -8,7 +8,7 @@ export default function FindACoachLoading() {
       </div>
       <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {[0, 1, 2, 3].map((i) => (
-          <li key={i} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 animate-pulse">
+          <li key={i} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6 animate-pulse">
             <div className="flex items-start gap-4 mb-3">
               <div className="w-12 h-12 rounded-full bg-stone-200 dark:bg-gray-700 shrink-0" />
               <div className="flex-1 space-y-2">

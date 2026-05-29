@@ -91,7 +91,7 @@ export default function MessageThread({ viewer, customerId, counterpartyName, in
   let lastDateLabel = "";
   return (
     <section
-      className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm flex flex-col h-[520px] max-h-[80vh]"
+      className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm flex flex-col h-[520px] max-h-[80vh]"
       aria-labelledby="message-thread-heading"
     >
       <header className="px-5 py-3 border-b border-stone-100 dark:border-gray-800">

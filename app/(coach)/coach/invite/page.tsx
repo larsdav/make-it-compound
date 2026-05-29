@@ -47,7 +47,7 @@ export default async function CoachInvitePage() {
         }
       />
 
-      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-10">
+      <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6 mb-10">
         <InviteForm />
       </section>
 
@@ -56,7 +56,7 @@ export default async function CoachInvitePage() {
         {pending.length === 0 ? (
           <p className="text-sm text-slate-500 italic">No pending invitations.</p>
         ) : (
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
             <table className="w-full min-w-[480px] text-sm">
               <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase text-slate-500">
@@ -88,7 +88,7 @@ export default async function CoachInvitePage() {
       {past.length > 0 && (
         <section>
           <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Past Invitations</h2>
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
             <table className="w-full min-w-[400px] text-sm">
               <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase text-slate-500">

@@ -65,7 +65,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
     <div className="space-y-8">
 
       {/* ── Cash flow bar chart ── */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6">
         <div className="flex items-center justify-between mb-5">
           <h2
             className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest cursor-help"
@@ -76,7 +76,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
           {hasYoyData && (
             <button
               onClick={() => setShowYoY(!showYoY)}
-              className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors ${showYoY ? "bg-brand-green/10 text-brand-green" : "bg-stone-100 dark:bg-gray-700 text-slate-500 dark:text-slate-400 hover:bg-stone-200 dark:hover:bg-gray-600"}`}
+              className={`text-xs font-semibold px-3 py-1.5 rounded-lg transition-colors ${showYoY ? "bg-brand-green/10 text-brand-green" : "bg-stone-100 dark:bg-gray-800 text-slate-500 dark:text-slate-400 hover:bg-stone-200 dark:hover:bg-gray-600"}`}
             >
               {showYoY ? "Hiding" : "vs."} last year
             </button>
@@ -98,7 +98,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
       </div>
 
       {/* ── Top spending categories (this month) ── */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6">
         <h2
           className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-5 cursor-help"
           title="Sum of expense transactions in the current calendar month, grouped by category and sorted highest first. Income categories (paycheck, refunds) are excluded. Top 10 shown."
@@ -106,7 +106,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
           Top spending categories · This month <span aria-hidden="true" className="text-slate-300 dark:text-slate-600 ml-1">ⓘ</span>
         </h2>
         {topCategories.length === 0 ? (
-          <p className="text-sm text-slate-400 dark:text-slate-500 text-center py-8">No expense transactions this month.</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-8">No expense transactions this month.</p>
         ) : (
           <div className="space-y-3">
             {topCategories.map(c => {
@@ -119,11 +119,11 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
                       <span className="text-sm font-medium text-brand-black dark:text-white">{c.name}</span>
                     </div>
                     <div className="flex items-center gap-3 text-sm">
-                      <span className="text-slate-400 dark:text-slate-500">{pct.toFixed(0)}%</span>
+                      <span className="text-slate-500 dark:text-slate-400">{pct.toFixed(0)}%</span>
                       <span className="font-semibold text-brand-black dark:text-white w-20 text-right">{fmt(c.total)}</span>
                     </div>
                   </div>
-                  <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2">
+                  <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-2">
                     <div className="h-2 rounded-full transition-all" style={{ width: `${pct}%`, backgroundColor: c.color || BRAND_GREEN }} />
                   </div>
                 </div>
@@ -135,7 +135,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
 
       {/* ── Month-over-month trend (top 5 categories) ── */}
       {top5Cats.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6">
           <h2
             className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-5 cursor-help"
             title="Month-by-month spend for your 5 highest-spending categories (this month's top 5, plotted backward across the last 6 months). Lets you spot which categories are creeping up over time."
@@ -159,7 +159,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
       )}
 
       {/* ── Savings rate by month ── */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6">
         <div className="flex items-start justify-between mb-5">
           <h2
             className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest cursor-help"
@@ -173,7 +173,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
                 <p className={`text-2xl font-bold ${(savingsRate[savingsRate.length - 1]!.rate ?? 0) >= 0 ? "text-brand-green" : "text-rose-600"}`}>
                   {savingsRate[savingsRate.length - 1]!.rate}%
                 </p>
-                <p className="text-xs text-slate-400 dark:text-slate-500">this month</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">this month</p>
               </>
             )}
           </div>
@@ -182,7 +182,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
         <div className="flex flex-wrap gap-3 mb-5">
           {savingsRate.map(m => (
             <div key={m.month} className="flex flex-col items-center bg-stone-50 dark:bg-gray-800 rounded-xl px-4 py-2.5 min-w-16">
-              <p className="text-xs text-slate-400 dark:text-slate-500 mb-1">{m.month}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mb-1">{m.month}</p>
               <p className={`text-sm font-bold ${
                 m.rate === null ? "text-slate-300 dark:text-slate-600" :
                 m.rate >= 20 ? "text-brand-green" :
@@ -190,7 +190,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
               }`}>
                 {m.rate === null ? "—" : `${m.rate}%`}
               </p>
-              <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 {m.rate === null ? "no income" : m.rate >= 20 ? "great" : m.rate >= 10 ? "good" : m.rate >= 0 ? "low" : "negative"}
               </p>
             </div>
@@ -216,16 +216,16 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
             </LineChart>
           </ResponsiveContainer>
         ) : (
-          <p className="text-sm text-slate-400 dark:text-slate-500 text-center py-8">No income data yet to compute savings rate.</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-8">No income data yet to compute savings rate.</p>
         )}
 
-        <p className="text-xs text-slate-400 dark:text-slate-500 mt-3">
+        <p className="text-xs text-slate-500 dark:text-slate-400 mt-3">
           Savings rate = (income − expenses) ÷ income. A rate of 20%+ is generally considered healthy.
         </p>
       </div>
 
       {/* ── Average monthly spend per category ── */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6">
         <h2
           className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-5 cursor-help"
           title="Total expense per category over the last 6 months, divided by 6 to get the monthly average. Use this to set realistic budget amounts — your actual baseline, not a guess."
@@ -233,7 +233,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
           Average monthly spend · Last 6 months <span aria-hidden="true" className="text-slate-300 dark:text-slate-600 ml-1">ⓘ</span>
         </h2>
         {avgCategories.length === 0 ? (
-          <p className="text-sm text-slate-400 dark:text-slate-500 text-center py-8">Not enough data yet.</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400 text-center py-8">Not enough data yet.</p>
         ) : (
           <ResponsiveContainer width="100%" height={280}>
             <BarChart data={avgCategories} layout="vertical" barCategoryGap="25%">

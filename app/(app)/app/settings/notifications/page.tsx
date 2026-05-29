@@ -37,7 +37,7 @@ export default async function NotificationsSettingsPage() {
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 space-y-6">
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Notifications</h2>
         <p className="text-xs text-slate-500 dark:text-slate-400 mb-5">
           Choose what lands in your inbox and in the bell. Toggles save instantly.

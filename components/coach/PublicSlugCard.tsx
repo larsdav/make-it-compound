@@ -70,7 +70,7 @@ export default function PublicSlugCard({ initialSlug, siteUrl }: Props) {
   }
 
   return (
-    <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+    <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
       <h2 className="text-sm font-bold text-brand-black dark:text-white mb-1">
         Public Page
       </h2>

@@ -7,7 +7,7 @@ export default function TransactionsLoading() {
           <div className="h-3 bg-stone-200 dark:bg-gray-700 rounded w-24" />
           <div className="h-7 bg-stone-200 dark:bg-gray-700 rounded w-52" />
         </div>
-        <div className="h-9 w-24 bg-stone-100 dark:bg-gray-700 rounded-xl" />
+        <div className="h-9 w-24 bg-stone-100 dark:bg-gray-800 rounded-xl" />
       </div>
 
       {/* Filters strip — month picker, account dropdown, search */}
@@ -36,15 +36,15 @@ export default function TransactionsLoading() {
             <div className="flex items-center gap-3 mb-3">
               <div className="h-3 bg-stone-200 dark:bg-gray-700 rounded w-28" />
               <div className="flex-1 h-px bg-stone-200 dark:bg-gray-700" />
-              <div className="h-3 bg-stone-100 dark:bg-gray-700 rounded w-16" />
+              <div className="h-3 bg-stone-100 dark:bg-gray-800 rounded w-16" />
             </div>
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-gray-800 overflow-hidden">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-gray-800 overflow-hidden">
               {[1, 2, 3].map((i) => (
                 <div key={i} className="flex items-center gap-4 px-5 py-3.5">
-                  <div className="w-9 h-9 bg-stone-100 dark:bg-gray-700 rounded-xl shrink-0" />
+                  <div className="w-9 h-9 bg-stone-100 dark:bg-gray-800 rounded-xl shrink-0" />
                   <div className="flex-1 space-y-1.5">
                     <div className="h-3.5 bg-stone-200 dark:bg-gray-700 rounded w-40" />
-                    <div className="h-3 bg-stone-100 dark:bg-gray-700 rounded w-28" />
+                    <div className="h-3 bg-stone-100 dark:bg-gray-800 rounded w-28" />
                   </div>
                   <div className="h-4 bg-stone-200 dark:bg-gray-700 rounded w-16" />
                 </div>

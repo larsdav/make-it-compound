@@ -446,7 +446,7 @@ export default async function AnalyticsPage({
           and "*9X8Y7" collapse into one Amazon row. Each row links into
           /app/transactions with a merchant search pre-applied. Delta vs
           the prior window of the same length, 🔄 badge for recurring. */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-5 sm:p-6">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3 flex-wrap mb-4">
           <div>
             <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">Top merchants</p>
@@ -498,7 +498,7 @@ export default async function AnalyticsPage({
                           <div className="flex-1 h-1 rounded-full bg-stone-100 dark:bg-gray-800">
                             <div className="h-1 rounded-full bg-brand-green" style={{ width: `${Math.min(pct, 100)}%` }} />
                           </div>
-                          <span className="text-xs text-slate-400 dark:text-slate-500 tabular-nums w-16 text-right shrink-0">
+                          <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums w-16 text-right shrink-0">
                             {m.count} {m.count === 1 ? "txn" : "txns"}
                           </span>
                           {deltaPct !== null && deltaPct !== 0 && (

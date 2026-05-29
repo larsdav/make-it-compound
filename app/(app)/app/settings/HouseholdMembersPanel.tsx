@@ -63,7 +63,7 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
   const others = memberList.filter((m) => m.id !== currentUserId);
 
   return (
-    <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+    <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6">
       <h2 className="text-lg font-bold text-brand-black dark:text-white mb-1">Household Members</h2>
       <p className="text-sm text-slate-500 dark:text-slate-400 mb-5">
         Invite your partner or spouse so you both see the same budgets, goals, and account balances.

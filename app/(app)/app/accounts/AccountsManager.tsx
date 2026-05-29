@@ -431,10 +431,10 @@ export default function AccountsManager({
       )}
 
       {accounts.length === 0 && !showAdd && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-10 text-center">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-10 text-center">
           <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🏦</div>
           <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No accounts yet</p>
-          <p className="text-xs text-slate-400 dark:text-slate-500 mb-5 max-w-xs mx-auto">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mb-5 max-w-xs mx-auto">
             Connect your bank in seconds with Plaid, or add accounts manually.
           </p>
           <div className="flex flex-col sm:flex-row gap-2 justify-center">
@@ -472,7 +472,7 @@ export default function AccountsManager({
         const groupBalance = accts.reduce((s, a) =>
           (a.type === "credit" || a.type === "loan") ? s - Math.abs(a.current_balance_cents) : s + a.current_balance_cents, 0);
         return (
-          <div key={institution} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+          <div key={institution} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-gray-800">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-brand-green/10 text-brand-green flex items-center justify-center font-bold text-sm" aria-hidden="true">
@@ -549,7 +549,7 @@ export default function AccountsManager({
                                 <button
                                   onClick={() => { setRenameId(a.id); setRenameValue(a.name); }}
                                   disabled={deletingId === a.id}
-                                  className="p-1 text-slate-400 dark:text-slate-500 hover:text-brand-green rounded opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity disabled:opacity-30"
+                                  className="p-1 text-slate-500 dark:text-slate-400 hover:text-brand-green rounded opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity disabled:opacity-30"
                                   aria-label={`Rename ${a.name}`}
                                   title="Rename"
                                 >
@@ -558,18 +558,18 @@ export default function AccountsManager({
                               )}
                             </>
                           )}
-                          {renameId !== a.id && a.mask && <p className="text-xs text-slate-400 dark:text-slate-500">····{a.mask}</p>}
+                          {renameId !== a.id && a.mask && <p className="text-xs text-slate-500 dark:text-slate-400">····{a.mask}</p>}
                           {!a.is_manual && <span className="text-xs bg-blue-50 text-blue-600 font-medium px-1.5 py-0.5 rounded">Plaid</span>}
                           {a.user_id !== currentUserId && (
                             <span
-                              className="text-xs bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300 font-medium px-1.5 py-0.5 rounded"
+                              className="text-xs bg-stone-100 dark:bg-gray-800 text-slate-600 dark:text-slate-300 font-medium px-1.5 py-0.5 rounded"
                               title="Shared from another household member — read-only for you"
                             >
                               {memberNames[a.user_id] ?? "Family member"}
                             </span>
                           )}
                         </div>
-                        <span className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full mt-1 capitalize ${SUBTYPE_COLOR[a.subtype] ?? "bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300"}`}>
+                        <span className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full mt-1 capitalize ${SUBTYPE_COLOR[a.subtype] ?? "bg-stone-100 dark:bg-gray-800 text-slate-600 dark:text-slate-300"}`}>
                           {a.subtype}
                         </span>
                       </div>
@@ -612,12 +612,12 @@ export default function AccountsManager({
                           {a.current_balance_cents < 0 ? "-" : ""}{fmt(Math.abs(a.current_balance_cents))}
                         </p>
                         {a.available_balance_cents != null && a.available_balance_cents !== a.current_balance_cents && (
-                          <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5 tabular-nums">
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                             {fmt(a.available_balance_cents)} available
                           </p>
                         )}
                         {a.last_synced_at && (
-                          <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5">
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
                             <ClientTimestamp iso={a.last_synced_at} mode="relative" prefix="Synced" />
                           </p>
                         )}
@@ -630,7 +630,7 @@ export default function AccountsManager({
                           <button
                             onClick={() => { setEditId(a.id); setEditFieldErrors({ name: null, mask: null, current_balance: null, available_balance: null }); }}
                             disabled={deletingId === a.id}
-                            className="p-2 text-slate-400 dark:text-slate-500 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
+                            className="p-2 text-slate-500 dark:text-slate-400 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                             aria-label={`Edit ${a.name}`}
                           >
                             <EditIcon />
@@ -638,7 +638,7 @@ export default function AccountsManager({
                           <button
                             onClick={() => handleDelete(a.id, a.name)}
                             disabled={deletingId === a.id}
-                            className="p-2 text-slate-400 dark:text-slate-500 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
+                            className="p-2 text-slate-500 dark:text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                             aria-label={`Delete ${a.name}`}
                           >
                             {deletingId === a.id
@@ -670,7 +670,7 @@ export default function AccountsManager({
 
       {/* Add account */}
       {showAdd ? (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-4">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-4">
           <p className="text-sm font-semibold text-brand-black dark:text-white mb-3">
             {addInitial?.type === "investment" ? "Add investment account" : "Add manual account"}
           </p>
@@ -851,7 +851,7 @@ function ConnectedBanksPanel({
   }
 
   return (
-    <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+    <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6">
       <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider mb-3">
         Connected banks
       </h2>
@@ -865,7 +865,7 @@ function ConnectedBanksPanel({
                 </p>
                 {it.user_id !== currentUserId && (
                   <span
-                    className="text-xs bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300 font-medium px-1.5 py-0.5 rounded"
+                    className="text-xs bg-stone-100 dark:bg-gray-800 text-slate-600 dark:text-slate-300 font-medium px-1.5 py-0.5 rounded"
                     title="Connected by another household member — read-only for you"
                   >
                     {memberNames[it.user_id] ?? "Family member"}
@@ -899,7 +899,7 @@ function ConnectedBanksPanel({
           </li>
         ))}
       </ul>
-      <p className="text-xs text-slate-400 dark:text-slate-500 mt-3">
+      <p className="text-xs text-slate-500 dark:text-slate-400 mt-3">
         Disconnecting revokes Compound&apos;s access at Plaid. Your historical transactions remain.
       </p>
     </section>

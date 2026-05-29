@@ -419,10 +419,10 @@ export default async function TransactionsPage({
             memberNames={memberNames}
             suggestedTransferIds={new Set()}
           />
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-10 text-center mt-4">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-10 text-center mt-4">
             <div className="w-12 h-12 rounded-2xl bg-stone-100 dark:bg-gray-800 flex items-center justify-center mx-auto mb-3 text-2xl">📋</div>
             <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No transactions yet</p>
-            <p className="text-xs text-slate-400 dark:text-slate-500 mb-4 max-w-xs mx-auto">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 max-w-xs mx-auto">
               {q || account ? "No results match your filters — try adjusting the month or search." : "Add your first transaction or change the month above."}
             </p>
             {!q && !account && (

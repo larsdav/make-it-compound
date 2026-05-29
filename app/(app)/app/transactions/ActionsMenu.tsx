@@ -56,14 +56,14 @@ export default function ActionsMenu({ month, categories, accounts, hasTransactio
 
       {open && (
         <div id="actions-menu-dropdown" role="menu" aria-label="Import and export options" className="absolute right-0 top-full mt-1.5 w-52 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl shadow-lg z-30 py-1.5 overflow-hidden">
-          <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-slate-400 dark:text-slate-500">Import</p>
+          <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500 dark:text-slate-400">Import</p>
           <div className="px-1">
             <CsvImport categories={categories} accounts={accounts} compact />
           </div>
 
           <div className="my-1.5 border-t border-stone-100 dark:border-gray-800" />
 
-          <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-slate-400 dark:text-slate-500">Export</p>
+          <p className="px-3 py-1 text-[10px] font-semibold uppercase tracking-widest text-slate-500 dark:text-slate-400">Export</p>
           <a
             href={`/api/transactions/export?month=${month}`}
             download

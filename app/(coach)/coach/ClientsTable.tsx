@@ -133,7 +133,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
               const d = daysAgo(c.lastActiveAt);
               const stale = d === null || d > 14;
               return (
-                <li key={c.customerId} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-4">
+                <li key={c.customerId} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-brand-black dark:text-white truncate">

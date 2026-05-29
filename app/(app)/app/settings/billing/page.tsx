@@ -78,7 +78,7 @@ export default async function BillingPage({
           <h1 className="text-2xl font-bold text-brand-black dark:text-white">Billing &amp; subscription</h1>
         </div>
 
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
           <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">
             Included with your Make It Compound coaching plan
           </h2>
@@ -142,7 +142,7 @@ export default async function BillingPage({
           <h1 className="text-2xl font-bold text-brand-black dark:text-white">Billing &amp; subscription</h1>
         </div>
 
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
           <div className="flex items-center justify-between mb-2">
             <h2 className="text-sm font-bold text-brand-black dark:text-white">
               Covered by your household
@@ -232,7 +232,7 @@ export default async function BillingPage({
       )}
 
       {/* Current plan */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Current Plan</h2>
         {sub ? (
           <dl className="text-sm space-y-2">
@@ -271,7 +271,7 @@ export default async function BillingPage({
       </div>
 
       {/* Action */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
         {needsCheckout ? (
           <>
             <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">

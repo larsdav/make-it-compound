@@ -75,7 +75,7 @@ export default function NotificationPrefsPanel({ initial }: Props) {
           </label>
         ))}
       </div>
-      <p className="text-xs text-slate-400 dark:text-slate-500 pt-3 border-t border-stone-100 dark:border-gray-800">
+      <p className="text-xs text-slate-500 dark:text-slate-400 pt-3 border-t border-stone-100 dark:border-gray-800">
         Magic-link sign-in emails, billing receipts, and security alerts always send, regardless of these settings — those are required to operate your account.
       </p>
     </div>

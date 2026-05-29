@@ -85,7 +85,7 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
       ) : (
         <>
           {/* Aggregate projection */}
-          <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-5">
+          <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-5">
             <div className="flex items-baseline justify-between mb-4">
               <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wide">Combined projection</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -107,7 +107,7 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
                       {fmtCents(p.low)} – {fmtCents(p.high)}
                     </p>
                     {p.unprojectable > 0 && (
-                      <p className="text-[10px] text-slate-400 dark:text-slate-500 italic mt-1">
+                      <p className="text-[10px] text-slate-500 dark:text-slate-400 italic mt-1">
                         {p.unprojectable} holding{p.unprojectable > 1 ? "s" : ""} not yet projected
                       </p>
                     )}
@@ -120,7 +120,7 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
               </p>
             )}
 
-            <p className="mt-4 text-[11px] text-slate-400 dark:text-slate-500">
+            <p className="mt-4 text-[11px] text-slate-500 dark:text-slate-400">
               Projection assumes no new contributions, no withdrawals, no rebalancing, and no tax drag.
               Past performance is not a guarantee of future returns.
             </p>
@@ -140,7 +140,7 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
 
 function EmptyAccountsCard() {
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6 text-center">
+    <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6 text-center">
       <p className="text-sm font-semibold text-brand-black dark:text-white">No investment accounts yet</p>
       <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
         Add a 401(k), IRA, brokerage, or HSA on the accounts page to start tracking holdings.
@@ -162,7 +162,7 @@ function AccountSection({ account }: { account: AccountWithHoldings }) {
     : "Investment";
 
   return (
-    <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-4 sm:p-5">
+    <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3 mb-3">
         <div className="min-w-0">
           <p className="text-sm font-bold text-brand-black dark:text-white truncate">{account.name}</p>
@@ -254,7 +254,7 @@ function HoldingCard({ holding, isPlaidManaged }: { holding: HoldingRow; isPlaid
             )}
           </p>
           {m && (
-            <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
               10y CAGR {fmtPct(m.cagr10yBps)} · vol {fmtPct(m.stdev10yBps)}
               {m.fetchStatus !== "ok" && (
                 <span className="ml-2 italic">

@@ -232,7 +232,7 @@ export default function CategoriesManager({ categories }: { categories: Category
   return (
     <div className="space-y-4">
       {/* Active categories */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
         <div className="px-6 py-4 border-b border-stone-100 dark:border-gray-800 flex items-center justify-between">
           <h2 className="text-sm font-bold text-brand-black dark:text-white">Active Categories</h2>
           <button
@@ -251,7 +251,7 @@ export default function CategoriesManager({ categories }: { categories: Category
         )}
 
         {active.length === 0 && !showForm ? (
-          <div className="px-6 py-8 text-center text-sm text-slate-400 dark:text-slate-500">
+          <div className="px-6 py-8 text-center text-sm text-slate-500 dark:text-slate-400">
             No categories yet. Add one above.
           </div>
         ) : (
@@ -272,7 +272,7 @@ export default function CategoriesManager({ categories }: { categories: Category
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-brand-black dark:text-white">{cat.name}</p>
-                      <p className="text-xs text-slate-400 dark:text-slate-500">{cat.is_income ? "Income" : "Expense"}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">{cat.is_income ? "Income" : "Expense"}</p>
                     </div>
                     <div
                       className="w-4 h-4 rounded-full shrink-0"
@@ -290,7 +290,7 @@ export default function CategoriesManager({ categories }: { categories: Category
                         type="button"
                         onClick={() => handleArchive(cat.id, true)}
                         disabled={saving}
-                        className="px-2.5 py-1.5 text-xs text-slate-400 dark:text-slate-500 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-50"
+                        className="px-2.5 py-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-50"
                       >
                         Archive
                       </button>
@@ -305,11 +305,11 @@ export default function CategoriesManager({ categories }: { categories: Category
 
       {/* Archived categories */}
       {archived.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
           <button
             type="button"
             onClick={() => setShowArchived(v => !v)}
-            className="w-full px-6 py-4 flex items-center justify-between text-sm font-bold text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+            className="w-full px-6 py-4 flex items-center justify-between text-sm font-bold text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
           >
             <span>Archived ({archived.length})</span>
             <svg

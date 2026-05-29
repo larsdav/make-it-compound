@@ -318,7 +318,7 @@ export default function SubscriptionsClient({
 
   if (subscriptions.length === 0 && excludedMerchants.length === 0 && candidates.length === 0) {
     return (
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-8 text-center">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-8 text-center">
         <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🔁</div>
         <p className="text-base font-semibold text-brand-black dark:text-white mb-1">Nothing to show yet</p>
         <p className="text-sm text-slate-500 dark:text-slate-400 mb-4 max-w-md mx-auto leading-relaxed">
@@ -326,7 +326,7 @@ export default function SubscriptionsClient({
           annual domains — and groups them here. It needs at least 3 months of transaction
           history to spot a pattern.
         </p>
-        <p className="text-xs text-slate-400 dark:text-slate-500 mb-4 max-w-md mx-auto">
+        <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 max-w-md mx-auto">
           Connect a bank account to start your history, or wait a few weeks if you just
           connected — subscriptions will appear here as soon as a rhythm emerges.
         </p>
@@ -363,7 +363,7 @@ export default function SubscriptionsClient({
             { label: "Est. monthly total",  value: fmt(totalMonthly) },
             { label: "Est. annual total",   value: fmt(totalMonthly * 12) },
           ].map(({ label, value }) => (
-            <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm px-5 py-4">
+            <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm px-5 py-4">
               <p className="text-xs text-slate-500 dark:text-slate-400 mb-1">{label}</p>
               <p className="text-xl font-bold text-brand-black dark:text-white">{value}</p>
             </div>
@@ -403,7 +403,7 @@ export default function SubscriptionsClient({
 
       {/* Subscription list */}
       {optimisticSubs.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
           <div className="divide-y divide-stone-100 dark:divide-gray-800">
             {optimisticSubs.map(sub => {
               const isManual = forceIncludedSet.has(sub.merchant);
@@ -430,7 +430,7 @@ export default function SubscriptionsClient({
 
                     {/* Name + meta */}
                     <div className="flex-1 min-w-0">
-                      <p className={`text-sm font-semibold leading-tight truncate ${sub.stale ? "text-slate-400 dark:text-slate-500 line-through decoration-1" : "text-brand-black dark:text-white"}`}>
+                      <p className={`text-sm font-semibold leading-tight truncate ${sub.stale ? "text-slate-500 dark:text-slate-400 line-through decoration-1" : "text-brand-black dark:text-white"}`}>
                         {sub.merchant}
                       </p>
                       <p className="text-[11px] text-slate-400 leading-tight mt-0.5 truncate">
@@ -440,7 +440,7 @@ export default function SubscriptionsClient({
 
                     {/* Amount — right-aligned, always visible */}
                     <div className="text-right shrink-0">
-                      <p className={`text-sm font-bold leading-tight ${sub.stale ? "text-slate-400 dark:text-slate-500" : "text-brand-black dark:text-white"}`}>
+                      <p className={`text-sm font-bold leading-tight ${sub.stale ? "text-slate-500 dark:text-slate-400" : "text-brand-black dark:text-white"}`}>
                         {fmt(monthlyEquivalent(sub))}<span className="text-[11px] font-normal text-slate-400">/mo</span>
                       </p>
                       <p className="text-[11px] text-slate-400 leading-tight mt-0.5">
@@ -458,7 +458,7 @@ export default function SubscriptionsClient({
                     {/* Status badges */}
                     {sub.stale && (
                       <>
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 rounded-full shrink-0" title="No charge in 1.5x the expected gap — likely cancelled">Possibly cancelled</span>
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full shrink-0" title="No charge in 1.5x the expected gap — likely cancelled">Possibly cancelled</span>
                         <button
                           onClick={() => snoozeStale(sub)}
                           disabled={isBusy}
@@ -470,7 +470,7 @@ export default function SubscriptionsClient({
                       </>
                     )}
                     {!sub.stale && !sub.seenThisMonth && sub.frequencyMonths === 1 && !sub.frequencyDays && (
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-600 bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 rounded-full shrink-0">Due this month</span>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-600 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full shrink-0">Due this month</span>
                     )}
                     {isManual && (
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full shrink-0">Added by you</span>
@@ -556,7 +556,7 @@ export default function SubscriptionsClient({
       )}
 
       {/* Mark merchant as subscription */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
         <div className="px-4 sm:px-6 py-4 border-b border-stone-100 dark:border-gray-800 flex items-center justify-between gap-3">
           <div>
             <p className="text-sm font-semibold text-brand-black dark:text-white">Missing a subscription?</p>
@@ -612,7 +612,7 @@ export default function SubscriptionsClient({
 
       {/* Excluded list */}
       {excludedMerchants.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
           <div className="px-4 sm:px-6 py-3 border-b border-stone-100 dark:border-gray-800">
             <p className="text-sm font-semibold text-brand-black dark:text-white">Hidden from this list</p>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Merchants you&apos;ve marked as &ldquo;not a subscription.&rdquo;</p>
