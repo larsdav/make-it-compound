@@ -15,7 +15,7 @@ import { WinOfWeekBanner } from "@/components/app/WinOfWeekBanner";
 import { mondayOfThisWeek } from "@/lib/wins/detector";
 import { BudgetHealthScore } from "@/components/app/BudgetHealthScore";
 import { SpendingInsightCard } from "@/components/app/SpendingInsightCard";
-import { FinancialChatCard } from "@/components/app/FinancialChatCard";
+// import { FinancialChatCard } from "@/components/app/FinancialChatCard";
 import { FindACoachNudge } from "@/components/app/FindACoachNudge";
 import RealtimeMount from "@/components/portal/RealtimeMount";
 import { fmtDelta, fmtPct } from "@/lib/format";
@@ -529,8 +529,8 @@ export default async function AppDashboard() {
         <SpendingInsightCard />
       </div>
 
-      {/* ── Ask Compound — AI Q&A over the user's own financial data ── */}
-      <FinancialChatCard />
+      {/* ── Ask Compound — AI Q&A (disabled) ── */}
+      {/* <FinancialChatCard /> */}
 
       {/* ── First-time round-up explainer. Fires the first time the
           round-up card has something to apply AND the user has at least

@@ -26,7 +26,11 @@ const CACHE_TTL_SEC = 6 * 60 * 60; // 6 h for stable questions
 // serve a 6-hour-old answer for "how much did I spend today".
 const RELATIVE_RE = /\b(today|yesterday|this week|this month|this year|right now|lately|recently)\b/i;
 
-export async function POST(req: Request): Promise<NextResponse> {
+// AI chat disabled — uncomment FinancialChatCard + this handler to re-enable.
+export async function POST(_req: Request): Promise<NextResponse> {
+  return NextResponse.json({ error: "Not available" }, { status: 404 });
+}
+async function _POST(req: Request): Promise<NextResponse> {
   const user = await getApiUser();
   if (!user) return unauthorized();
 
