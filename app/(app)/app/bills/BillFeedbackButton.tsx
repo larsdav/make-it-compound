@@ -92,7 +92,7 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
       </button>
 
       {open && (
-        <div className="absolute right-0 top-8 z-20 w-52 bg-white dark:bg-gray-800 border border-stone-200 dark:border-gray-700 rounded-xl shadow-lg py-1 text-sm">
+        <div className="absolute right-0 top-8 z-50 w-52 bg-white dark:bg-gray-800 border border-stone-200 dark:border-gray-700 rounded-xl shadow-lg py-1 text-sm">
           <p className="px-3 py-1.5 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">Billing frequency</p>
           {FREQUENCY_OPTIONS.map(opt => {
             const isCurrent = opt.label === currentFreqLabel(frequencyMonths, frequencyDays);

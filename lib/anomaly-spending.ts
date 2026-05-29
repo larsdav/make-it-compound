@@ -25,8 +25,8 @@ const THRESHOLD_PERCENT = 25;
 const MIN_CURRENT_CENTS = 5000;  // $50 — ignore noise on tiny categories
 const MIN_AVERAGE_CENTS = 2000;  // need a real baseline to compare against
 
-interface CategoryRow {
-  category: string;
+interface CategoryAggRow {
+  category_id: string;
   current_cents: number;
   prev_3mo_cents: number;
 }
@@ -50,35 +50,51 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
     const xSc = transferExclusionClause(transferIds);
     // The helper's "category_id" column needs to be qualified for this query.
     const xSql = xSc.sql.replace(/category_id/g, "t.category_id");
+
+    // Aggregate by category_id in DB_LEDGER. D1 has no cross-DB joins, so
+    // category names are fetched from DB_CORE in a second query below.
     const { results } = await env.DB_LEDGER
       .prepare(
         `SELECT
-           c.name AS category,
+           t.category_id,
            COALESCE(SUM(CASE WHEN t.date >= ? THEN t.amount_cents ELSE 0 END), 0) AS current_cents,
            COALESCE(SUM(CASE WHEN t.date >= ? AND t.date < ? THEN t.amount_cents ELSE 0 END), 0) AS prev_3mo_cents
          FROM transactions t
-         JOIN categories c ON c.id = t.category_id
          WHERE ${txnSc.whereClause}
            AND t.date >= ?
            AND t.amount_cents > 0
-           AND c.is_income = 0
-           AND c.kind != 'transfer'${xSql}
-         GROUP BY c.name
+           AND t.category_id IS NOT NULL${xSql}
+         GROUP BY t.category_id
          HAVING current_cents >= ? AND prev_3mo_cents >= ?`,
       )
       .bind(monthStart, threeMonthsAgo, monthStart, ...txnSc.binds, threeMonthsAgo, ...xSc.binds, MIN_CURRENT_CENTS, MIN_AVERAGE_CENTS * 3)
-      .all<CategoryRow>();
+      .all<CategoryAggRow>();
+
+    // Fetch names + metadata from DB_CORE for the matched category IDs.
+    const catIds = (results ?? []).map((r) => r.category_id);
+    const catMap = new Map<string, { name: string; is_income: number; kind: string }>();
+    if (catIds.length > 0) {
+      const ph = catIds.map(() => "?").join(",");
+      const catRows = await env.DB_CORE
+        .prepare(`SELECT id, name, is_income, kind FROM categories WHERE id IN (${ph})`)
+        .bind(...catIds)
+        .all<{ id: string; name: string; is_income: number; kind: string }>();
+      for (const c of catRows.results ?? []) catMap.set(c.id, c);
+    }
 
     const triggered: { category: string; pct: number; narration: string }[] = [];
 
     for (const row of results ?? []) {
+      const cat = catMap.get(row.category_id);
+      if (!cat || cat.is_income || cat.kind === "transfer") continue;
+
       const averageMonthly = row.prev_3mo_cents / 3;
       const pct = Math.round(((row.current_cents - averageMonthly) / averageMonthly) * 100);
       if (pct < THRESHOLD_PERCENT) continue;
 
       const body = await narrateAnomaly(
         {
-          category: row.category,
+          category: cat.name,
           percentAbove: pct,
           currentSpend: row.current_cents,
           averageSpend: averageMonthly,
@@ -92,13 +108,13 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
       await Promise.all(scope.userIds.map((memberId) => notify({
         userId: memberId,
         type:   "spending_anomaly",
-        title:  `${row.category} spending is up this month`,
+        title:  `${cat.name} spending is up this month`,
         body,
         actionUrl: "/app/transactions",
-        metadata:  { category: row.category, percentAbove: pct, currentCents: row.current_cents },
+        metadata:  { category: cat.name, percentAbove: pct, currentCents: row.current_cents },
       })));
 
-      triggered.push({ category: row.category, pct, narration: body });
+      triggered.push({ category: cat.name, pct, narration: body });
     }
 
     // Email every household member when something fired. Cheap (Resend

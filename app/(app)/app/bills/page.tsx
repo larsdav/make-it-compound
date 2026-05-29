@@ -383,7 +383,7 @@ export default async function BillsPage() {
                   {fmtCents(totalCents)} <span className="font-normal">total</span>
                 </p>
               </div>
-              <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-gray-800 overflow-hidden">
+              <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-gray-800">
                 {entries.map((e) => {
                   const bill = bills.find(b => b.merchant === e.merchant);
                   return (
