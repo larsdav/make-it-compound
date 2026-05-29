@@ -22,6 +22,8 @@ import { fmtDelta, fmtPct } from "@/lib/format";
 import { computeWeeklyRoundup } from "@/lib/roundup";
 import { getMonthBoundaries } from "@/lib/month-boundaries";
 import RoundupCard from "@/components/app/RoundupCard";
+import BudgetAlertsCard from "@/components/app/BudgetAlertsCard";
+import SpendingAnomaliesCard from "@/components/app/SpendingAnomaliesCard";
 import CoachActionItemsCard from "@/components/app/CoachActionItemsCard";
 import CoachGoalProposalCard from "@/components/app/CoachGoalProposalCard";
 import { listForClient as listClientActionItems } from "@/lib/coach/action-items";
@@ -592,63 +594,13 @@ export default async function AppDashboard() {
           goals card below. */}
 
       {/* ── Budget alerts ── */}
-      {overBudgetCategories.length > 0 && (
-        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-2xl px-5 py-4">
-          <div className="flex items-center gap-2 mb-3">
-            <svg className="w-4 h-4 text-amber-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
-            </svg>
-            <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">Budget alert</p>
-          </div>
-          <div className="space-y-2">
-            {overBudgetCategories.map(c => (
-              <div key={c.name} className="flex items-center justify-between gap-4">
-                <span className="text-sm text-amber-800 dark:text-amber-300">
-                  {c.icon} {c.name}
-                </span>
-                <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
-                  c.pct >= 1
-                    ? "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-400"
-                    : "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400"
-                }`}>
-                  {c.pct >= 1 ? "Over" : `${Math.round(c.pct * 100)}%`} · {fmt(c.spent)} / {fmt(c.limit)}
-                </span>
-              </div>
-            ))}
-          </div>
-          <Link href="/app/budget" className="inline-block mt-3 text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline">
-            View budget →
-          </Link>
-        </div>
-      )}
+      <BudgetAlertsCard alerts={overBudgetCategories} monthKey={monthStart} />
 
       {/* ── Getting-started checklist (auto-hides when all done or dismissed) ── */}
       <GettingStartedChecklist items={checklistItems} dismissed={checklistDismissed} />
 
       {/* ── Spending anomalies ── */}
-      {anomalies.length > 0 && (
-        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-2xl px-6 py-4">
-          <div className="flex items-center gap-2 mb-3">
-            <span className="text-lg">⚠️</span>
-            <p className="font-semibold text-amber-800 dark:text-amber-400">Spending spike detected</p>
-          </div>
-          <div className="space-y-2">
-            {anomalies.slice(0, 3).map(a => (
-              <div key={a.name} className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-sm">{a.icon}</span>
-                  <span className="text-sm text-amber-900 dark:text-amber-300 font-medium truncate">{a.name}</span>
-                </div>
-                <div className="flex items-center gap-2 shrink-0 text-xs">
-                  <span className="text-amber-700 dark:text-amber-400">{fmt(a.current)} this mo</span>
-                  <span className="text-amber-500 dark:text-amber-600">vs {fmt(Math.round(a.avg))} avg</span>
-                  <span className="font-bold text-rose-600">+{Math.round(a.pctOver)}%</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      <SpendingAnomaliesCard anomalies={anomalies} monthKey={monthStart} />
 
       {/* ── Charts row: net worth history + cash flow ── */}
       <DashboardCharts netWorthHistory={netWorthHistory} cashFlow={cashFlow} />

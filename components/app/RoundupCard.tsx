@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { applyRoundupToGoal } from "@/app/(app)/actions";
@@ -37,6 +37,16 @@ export default function RoundupCard({ weeklyRoundupCents, txnCount, windowStartI
   const [pending, startTransition] = useTransition();
   const [applied, setApplied] = useState(false);
 
+  // Persist dismissal per-week so a refresh doesn't bring the card back.
+  // Key includes the week-start date so it auto-resets next week.
+  const storageKey = `mic-roundup-dismissed:${windowStartIso ?? "unknown"}`;
+  const [dismissed, setDismissed] = useState(false);
+  useEffect(() => {
+    if (typeof window !== "undefined" && localStorage.getItem(storageKey) === "1") {
+      setDismissed(true);
+    }
+  }, [storageKey]);
+
   // Pick a sensible default goal: first non-completed savings/sinking
   // fund the user has. Falls back to the first active goal.
   const eligible = goals.filter((g) => g.current_amount_cents < g.target_amount_cents);
@@ -45,7 +55,7 @@ export default function RoundupCard({ weeklyRoundupCents, txnCount, windowStartI
     ?? null;
   const [goalId, setGoalId] = useState<string>(defaultGoal?.id ?? "");
 
-  if (weeklyRoundupCents <= 0 || applied || eligible.length === 0) return null;
+  if (weeklyRoundupCents <= 0 || applied || dismissed || eligible.length === 0) return null;
 
   const windowLabel = windowStartIso
     ? new Date(windowStartIso + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })
@@ -80,15 +90,28 @@ export default function RoundupCard({ weeklyRoundupCents, txnCount, windowStartI
           <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">
             ✨ Round-up this week
           </p>
-          <p className="text-2xl font-bold text-brand-black dark:text-white tabular-nums">
-            {fmt(weeklyRoundupCents)}
-          </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            If you&apos;d rounded {txnCount} purchase{txnCount === 1 ? "" : "s"} up to the next dollar
-            {windowLabel && <> since {windowLabel}</>}.
-          </p>
         </div>
+        <button
+          type="button"
+          onClick={() => {
+            localStorage.setItem(storageKey, "1");
+            setDismissed(true);
+          }}
+          aria-label="Dismiss round-up card"
+          className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1 -mr-1 -mt-1 rounded-lg shrink-0"
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
       </div>
+      <p className="text-2xl font-bold text-brand-black dark:text-white tabular-nums mb-1">
+        {fmt(weeklyRoundupCents)}
+      </p>
+      <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+        If you&apos;d rounded {txnCount} purchase{txnCount === 1 ? "" : "s"} up to the next dollar
+        {windowLabel && <> since {windowLabel}</>}.
+      </p>
       <div className="flex flex-col sm:flex-row gap-2">
         <select
           value={goalId}
