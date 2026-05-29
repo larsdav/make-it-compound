@@ -150,7 +150,7 @@ Intent guide:
       compareDateTo:   parsed.compareDateTo   ?? undefined,
     };
   } catch (err) {
-    log.error("classify_failed", { err });
+    log.error("classify_failed", { model: MODEL, err });
     // Safe fallback: top expenses for last 30 days
     return { intent: "top_spending_categories", dateFrom: last30, dateTo: t };
   }
@@ -297,7 +297,7 @@ async function runQuery(
         return [];
     }
   } catch (err) {
-    log.error("query_failed", { intent: c.intent, err });
+    log.error("query_failed", { userId, intent: c.intent, err });
     return [];
   }
 }
@@ -397,7 +397,7 @@ export async function answerFinancialQuestion(
     // not stick for 6h if the data simply hasn't synced yet.
     return { answer, intent: classified.intent, cacheable: rows.length > 0 };
   } catch (err) {
-    log.error("answer_failed", { err });
+    log.error("answer_failed", { userId, model: MODEL, err });
     return null;
   }
 }

@@ -153,7 +153,7 @@ function forwardToSentry(level: "info" | "warn" | "error", event: string, fields
         // handlers the isolate can terminate before the batch ships.
         // Wait briefly so the network round-trip lands.
         await Sentry.flush(2000).catch(() => undefined);
-        console.info(`[sentry-forward] local capture ok: evt=${event} level=${level}`);
+        console.debug(`[sentry-forward] local capture ok: evt=${event} level=${level}`);
         return;
       }
 
@@ -239,7 +239,7 @@ async function forwardViaConsumer(
     return null;
   });
   if (res && typeof (res as { status?: number }).status === "number") {
-    console.info(`[sentry-forward] consumer responded ${(res as { status: number }).status} (evt=${event})`);
+    console.debug(`[sentry-forward] consumer responded ${(res as { status: number }).status} (evt=${event})`);
   }
 }
 

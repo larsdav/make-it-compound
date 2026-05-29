@@ -216,6 +216,12 @@
     // monthly Holdings fee for data we don't render.
     "PLAID_INVESTMENTS_ENABLED": "false",
     "NEXT_PUBLIC_SITE_URL": "https://makeitcompound.com",
+    // Sentry DSN — public by design (safe to commit). Required here because
+    // Cloudflare Workers have no process.env at runtime; withSentry reads
+    // env.NEXT_PUBLIC_SENTRY_DSN from the vars object, not process.env.
+    // Without this entry the DSN is undefined and Sentry stays disabled.
+    "NEXT_PUBLIC_SENTRY_DSN": "https://bf927ebe80a9fde25483b56b98f66358@o4511429637767168.ingest.us.sentry.io/4511429641830400",
+    "ENVIRONMENT": "production",
   },
   // ── Dev environment ────────────────────────────────────────────────────
   // Deploy: `npm run consumer:deploy:dev`. Lives at
@@ -331,6 +337,7 @@
         "NEXT_PUBLIC_SITE_URL": "https://dev.makeitcompound.com",
         "PLAID_ENV": "sandbox",
         "ENVIRONMENT": "development",
+        "NEXT_PUBLIC_SENTRY_DSN": "",
         // Off in dev — sandbox investment data is fake + don't risk
         // billable calls from a sandbox environment.
         "PLAID_INVESTMENTS_ENABLED": "false"

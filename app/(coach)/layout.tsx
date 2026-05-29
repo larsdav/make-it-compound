@@ -50,7 +50,7 @@ export default async function CoachLayout({ children }: { children: React.ReactN
         .bind(user.id)
         .first<{ role: string }>();
     } catch (err) {
-      log.error("profile_lookup_failed", { err });
+      log.error("profile_lookup_failed", { userId: user.id, err });
     }
   }
 

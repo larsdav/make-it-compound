@@ -140,7 +140,7 @@ export async function GET(req: NextRequest) {
       .all<TransactionRow>();
     rows = res.results ?? [];
   } catch (err) {
-    log.error("query_failed", { err });
+    log.error("query_failed", { userId: user.id, err });
     return serverError();
   }
 

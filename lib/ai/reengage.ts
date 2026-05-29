@@ -115,7 +115,7 @@ async function snapshot(userId: string, env: CompoundEnv): Promise<UserSnapshot>
       budgetStatus: { overCount },
     };
   } catch (err) {
-    log.error("snapshot_failed", { err });
+    log.error("snapshot_failed", { userId, err });
     return { topCategory: null, unusualSpend: null, budgetStatus: null };
   }
 }

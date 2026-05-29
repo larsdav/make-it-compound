@@ -85,7 +85,7 @@ export async function nudgeClient(
       daysInactive,
     });
   } catch (err) {
-    log.error("nudge_email_failed", { err });
+    log.error("nudge_email_failed", { coachId: user.id, customerId, err });
     return { ok: false, error: "Failed to send email — try again later" };
   }
 

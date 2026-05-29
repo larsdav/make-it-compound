@@ -110,7 +110,7 @@ Total spend: $${current.total.toFixed(0)} this month vs $${previous.total.toFixe
     await env.KV_CACHE.put(cacheKey, summary, { expirationTtl: 86400 });
     return summary;
   } catch (err) {
-    log.error("failed", { err });
+    log.error("ai_run_failed", { userId, model: MODEL, err });
     return null;
   }
 }

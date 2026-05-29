@@ -364,7 +364,7 @@ export async function coverFromCategory(input: {
       )
       .run();
   } catch (err) {
-    log.warn("cover_from_category.audit_insert_failed", { err });
+    log.warn("cover_from_category.audit_insert_failed", { userId: user.id, month: input.month, err });
   }
 
   void auditAction({

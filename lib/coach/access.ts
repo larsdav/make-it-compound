@@ -81,7 +81,7 @@ export async function logCoachAccess(input: LogCoachAccessInput): Promise<void> 
       )
       .run();
   } catch (err) {
-    log.error("access_log_write_failed", { err });
+    log.error("access_log_write_failed", { coachId: input.coachId, customerId: input.customerId, action: input.action, err });
   }
 }
 

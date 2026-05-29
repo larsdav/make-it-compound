@@ -34,7 +34,7 @@ ${trimmed.slice(0, 4000)}`;
     const text = (out.response ?? "").trim().replace(/^["']|["']$/g, "");
     return text || null;
   } catch (err) {
-    log.error("failed", { err });
+    log.error("ai_run_failed", { model: MODEL, err });
     return null;
   }
 }

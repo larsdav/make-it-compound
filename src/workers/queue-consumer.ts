@@ -154,6 +154,32 @@ interface SyncTriggerQueueMessage {
   plaidItemId: string;
 }
 
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+/**
+ * Await `work`, then flush Sentry so logs/events emitted inside `work` reach
+ * Sentry before the isolate terminates.
+ *
+ * Why this is needed: the `scheduled` handler returns immediately after
+ * `ctx.waitUntil(work)`. `withSentry` flushes when the handler *returns*,
+ * which is before `work` finishes. Any `logger.warn/error` calls inside the
+ * cron task call `Sentry.flush()` themselves, but those flushes run inside
+ * fire-and-forget promises that die when the isolate ends. Wrapping the work
+ * promise with this helper ensures the flush happens *after* the cron task
+ * completes and *before* the isolate is allowed to terminate.
+ */
+async function withSentryFlush(work: Promise<unknown>): Promise<void> {
+  await work.catch(() => undefined);
+  try {
+    const Sentry = await import("@sentry/cloudflare").catch(() => null) as null | {
+      flush: (ms: number) => Promise<boolean>;
+    };
+    await Sentry?.flush(2000).catch(() => undefined);
+  } catch {
+    // Never let observability block the cron.
+  }
+}
+
 // ── Top-level worker ─────────────────────────────────────────────────────────
 
 const consumerWorker = {
@@ -235,7 +261,7 @@ const consumerWorker = {
   ): Promise<void> {
     switch (controller.cron) {
       case "0 2 * * *":
-        ctx.waitUntil(runDailyCron(env));
+        ctx.waitUntil(withSentryFlush(runDailyCron(env)));
         return;
       case "0 9 * * *": {
         // Daily 09:00 UTC dispatcher — fans out to per-weekday + per-
@@ -273,7 +299,7 @@ const consumerWorker = {
         }
         // Promise.allSettled so one failing job doesn't abort the rest.
         // ctx.waitUntil keeps the worker alive until everything resolves.
-        ctx.waitUntil(Promise.allSettled(jobs));
+        ctx.waitUntil(withSentryFlush(Promise.allSettled(jobs)));
         return;
       }
       case "*/5 * * * *":
@@ -281,7 +307,7 @@ const consumerWorker = {
         // OpenNext's getEnvAsync (Next.js context) so we call the main
         // worker's /api/jobs/process-exports route via service binding,
         // same pattern as reconcile below.
-        ctx.waitUntil((async () => {
+        ctx.waitUntil(withSentryFlush((async () => {
           if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
             log.warn("process_exports_skipped", { reason: "missing MAIN_APP or JOBS_TRIGGER_SECRET" });
             return;
@@ -293,7 +319,7 @@ const consumerWorker = {
           if (!res.ok) {
             log.error("process_exports_failed", { status: res.status, body: await res.text() });
           }
-        })());
+        })()));
         return;
       // "*/2 * * * *" retired — wake signal now flows through
       // compound-sync-trigger-queue. See handleSyncTriggerBatch + the
@@ -303,7 +329,7 @@ const consumerWorker = {
         // whose next_session_at is in the next 24 hours and hasn't been
         // briefed yet. Hourly granularity keeps the brief landing within ~1h
         // of the 24h mark instead of "sometime in the day after 02:00 UTC".
-        ctx.waitUntil(runMeetingCadenceCron(env));
+        ctx.waitUntil(withSentryFlush(runMeetingCadenceCron(env)));
         return;
       case "*/30 * * * *":
         // Self-healing for the webhook-driven Plaid pipeline — see
@@ -311,7 +337,7 @@ const consumerWorker = {
         // We call the main worker via service binding because the
         // reconciliation helpers depend on OpenNext's getEnvAsync, which
         // doesn't resolve outside the Next.js worker context.
-        ctx.waitUntil((async () => {
+        ctx.waitUntil(withSentryFlush((async () => {
           if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
             log.warn("reconcile_skipped", { reason: "missing MAIN_APP or JOBS_TRIGGER_SECRET" });
             return;
@@ -323,7 +349,7 @@ const consumerWorker = {
           if (!res.ok) {
             log.error("reconcile_failed", { status: res.status, body: await res.text() });
           }
-        })());
+        })()));
         return;
       default:
         log.warn("unknown_cron_pattern", { cron: controller.cron });

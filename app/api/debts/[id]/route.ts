@@ -89,7 +89,7 @@ export async function PATCH(
       .run();
     if ((res.meta?.changes ?? 0) === 0) return notFound("Debt not found");
   } catch (err) {
-    log.error("patch_failed", { err });
+    log.error("patch_failed", { userId: user.id, debtId: id, err });
     return serverError();
   }
 
@@ -118,7 +118,7 @@ export async function DELETE(
       .run();
     if ((res.meta?.changes ?? 0) === 0) return notFound("Debt not found");
   } catch (err) {
-    log.error("delete_failed", { err });
+    log.error("delete_failed", { userId: user.id, debtId: id, err });
     return serverError();
   }
 

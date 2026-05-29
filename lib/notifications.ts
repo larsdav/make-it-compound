@@ -89,12 +89,12 @@ export async function notify(input: NotifyInput): Promise<string | null> {
           created_at: createdAt,
         },
       }).catch((err) =>
-        log.error("push_failed", { err }),
+        log.error("push_failed", { userId: input.userId, type: input.type, err }),
       ),
     );
     return id;
   } catch (err) {
-    log.error("notify_threw", { err });
+    log.error("notify_threw", { userId: input.userId, type: input.type, err });
     return null;
   }
 }
@@ -203,7 +203,7 @@ export async function markRead(userId: string, id?: string): Promise<{ ok: boole
     }
     return { ok: true };
   } catch (err) {
-    log.error("mark_read_failed", { err });
+    log.error("mark_read_failed", { userId, notificationId: id, err });
     return { ok: false };
   }
 }
@@ -221,7 +221,7 @@ export async function dismiss(userId: string, id: string): Promise<{ ok: boolean
       .run();
     return { ok: true };
   } catch (err) {
-    log.error("dismiss_failed", { err });
+    log.error("dismiss_failed", { userId, notificationId: id, err });
     return { ok: false };
   }
 }
@@ -240,7 +240,7 @@ export async function dismissAll(userId: string): Promise<{ ok: boolean }> {
       .run();
     return { ok: true };
   } catch (err) {
-    log.error("dismiss_all_failed", { err });
+    log.error("dismiss_all_failed", { userId, err });
     return { ok: false };
   }
 }

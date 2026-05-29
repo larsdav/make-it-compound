@@ -153,7 +153,7 @@ export async function GET(request: NextRequest) {
           userAgent: request.headers.get("user-agent"),
         });
       } catch (err) {
-        log.error("recordSignIn_failed", { err });
+        log.error("recordSignIn_failed", { userId: user.id, err });
       }
 
       // Seed the default category list. Idempotent — only inserts categories

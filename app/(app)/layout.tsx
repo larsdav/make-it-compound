@@ -47,7 +47,7 @@ export default async function AppLayout({
         };
       }
     } catch (err) {
-      log.error("profile_lookup_failed", { err });
+      log.error("profile_lookup_failed", { userId: user.id, err });
     }
   }
 

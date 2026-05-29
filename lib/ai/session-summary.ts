@@ -41,7 +41,7 @@ Summary:`;
     const summary = (out.response ?? "").trim();
     return summary || null;
   } catch (err) {
-    log.error("failed", { err });
+    log.error("ai_run_failed", { model: MODEL, err });
     return null;
   }
 }

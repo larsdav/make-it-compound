@@ -122,7 +122,7 @@ export async function PATCH(
       return notFound("Transaction not found");
     }
   } catch (err) {
-    log.error("update_failed", { err });
+    log.error("update_failed", { userId: user.id, transactionId: id, err });
     return serverError();
   }
 

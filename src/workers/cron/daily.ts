@@ -132,7 +132,7 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
   const runId    = crypto.randomUUID();
   const startedAt = new Date().toISOString();
   await writeCronAudit(env, runId, "cron.daily.started", { startedAt }).catch(
-    (err) => log.error("audit_start_failed", { err }),
+    (err) => log.error("audit_start_failed", { runId, err }),
   );
 
   // checkD1Sizes runs first because checkCostThresholds reads its KV output
@@ -162,7 +162,7 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     durationMs: Date.parse(finishedAt) - Date.parse(startedAt),
     tasksFulfilled: fulfilled,
     tasksRejected:  rejected,
-  }).catch((err) => log.error("audit_end_failed", { err }));
+  }).catch((err) => log.error("audit_end_failed", { runId, err }));
 }
 
 /**

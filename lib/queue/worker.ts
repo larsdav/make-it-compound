@@ -117,12 +117,12 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
       waitUntil(
         import("@/lib/anomaly-spending")
           .then((m) => m.detectAndNotifySpendingAnomalies(userId))
-          .catch((err) => log.error("anomaly_check_failed", { err })),
+          .catch((err) => log.error("anomaly_check_failed", { userId, jobId: job.id, err })),
       );
       waitUntil(
         import("@/lib/realtime")
           .then((m) => m.pushInvalidate(userId, ["transactions", "accounts", "plaid_items"]))
-          .catch((err) => log.error("realtime_push_failed", { err })),
+          .catch((err) => log.error("realtime_push_failed", { userId, jobId: job.id, err })),
       );
     }
 

@@ -67,7 +67,7 @@ export async function GET(req: NextRequest) {
       })),
     });
   } catch (err) {
-    log.error("get_failed", { err });
+    log.error("get_failed", { userId: user.id, month: monthRaw, err });
     return serverError();
   }
 }
@@ -112,7 +112,7 @@ export async function PUT(req: NextRequest) {
       ),
     );
   } catch (err) {
-    log.error("put_failed", { err });
+    log.error("put_failed", { userId: user.id, count: items.length, err });
     return serverError();
   }
 

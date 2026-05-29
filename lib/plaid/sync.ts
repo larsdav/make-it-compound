@@ -137,7 +137,7 @@ async function markNeedsReauth(plaidItemId: string, errorMessage: string, envArg
         email: user.email,
         institutionName: institution,
       }).catch((err) =>
-        log.error("reauth_email_failed", { err }),
+        log.error("reauth_email_failed", { userId: item.user_id, plaidItemId, err }),
       );
     }
   }
@@ -755,7 +755,7 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
     // different pages. Errors are non-fatal — pairing can retry from the
     // daily cron if anything throws here.
     void runPairingForUser(item.user_id, envArg).catch((err) =>
-      log.error("initial_sync_pairing_failed", { err }),
+      log.error("initial_sync_pairing_failed", { userId: item.user_id, plaidItemId, err }),
     );
 
     return stats;
@@ -861,7 +861,7 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
 
     // Pair newly-ingested transfers (see initialSync for rationale).
     void runPairingForUser(item.user_id, envArg).catch((err) =>
-      log.error("incremental_sync_pairing_failed", { err }),
+      log.error("incremental_sync_pairing_failed", { userId: item.user_id, plaidItemId, err }),
     );
 
     return stats;

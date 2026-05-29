@@ -57,7 +57,7 @@ export async function GET() {
       .all<AccountRow>();
     rows = res.results ?? [];
   } catch (err) {
-    log.error("query_failed", { err });
+    log.error("query_failed", { userId: user.id, err });
     return serverError();
   }
 

@@ -97,7 +97,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ url: session.url });
   } catch (err) {
-    log.error("checkout_session_failed", { err });
+    log.error("checkout_session_failed", { userId: user.id, plan, err });
     return serverError("Could not start checkout. Please try again.");
   }
 }

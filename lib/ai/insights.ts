@@ -95,7 +95,7 @@ export async function generateInsight(
 
     return { insight: text, insightType: stressToType(input.biggestStress) };
   } catch (err) {
-    log.error("generation_failed", { err });
+    log.error("generation_failed", { userId: input.userId, model: MODEL, variant: input.variant, err });
     return null;
   }
 }

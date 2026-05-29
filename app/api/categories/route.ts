@@ -65,7 +65,7 @@ export async function GET(req: NextRequest) {
       .all<CategoryRow>();
     return NextResponse.json({ categories: (res.results ?? []).map(serialize) });
   } catch (err) {
-    log.error("get_failed", { err });
+    log.error("get_failed", { userId: user.id, err });
     return serverError();
   }
 }
@@ -103,7 +103,7 @@ export async function POST(req: NextRequest) {
       )
       .run();
   } catch (err) {
-    log.error("post_failed", { err });
+    log.error("post_failed", { userId: user.id, name: c.name, err });
     return serverError();
   }
 

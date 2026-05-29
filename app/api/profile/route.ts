@@ -114,7 +114,7 @@ export async function PATCH(req: NextRequest) {
       .bind(...args)
       .run();
   } catch (err) {
-    log.error("patch_failed", { err });
+    log.error("patch_failed", { userId: user.id, fields: entries.map(([k]) => k), err });
     return serverError();
   }
 
