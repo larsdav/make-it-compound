@@ -126,7 +126,10 @@
       "mcp__plugin_playwright_playwright__browser_snapshot",
       "mcp__plugin_playwright_playwright__browser_type",
       "mcp__plugin_playwright_playwright__browser_click",
-      "mcp__plugin_playwright_playwright__browser_take_screenshot"
+      "mcp__plugin_playwright_playwright__browser_take_screenshot",
+      "mcp__plugin_cloudflare_cloudflare-observability__accounts_list",
+      "mcp__plugin_cloudflare_cloudflare-observability__set_active_account",
+      "mcp__plugin_cloudflare_cloudflare-api__execute"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",

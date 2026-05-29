@@ -157,27 +157,22 @@ interface SyncTriggerQueueMessage {
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 /**
- * Await `work`, then flush Sentry so logs/events emitted inside `work` reach
- * Sentry before the isolate terminates.
+ * Await `work` so that any logger.warn/error calls emitted inside the cron
+ * task are captured before the isolate can terminate.
  *
  * Why this is needed: the `scheduled` handler returns immediately after
- * `ctx.waitUntil(work)`. `withSentry` flushes when the handler *returns*,
- * which is before `work` finishes. Any `logger.warn/error` calls inside the
- * cron task call `Sentry.flush()` themselves, but those flushes run inside
- * fire-and-forget promises that die when the isolate ends. Wrapping the work
- * promise with this helper ensures the flush happens *after* the cron task
- * completes and *before* the isolate is allowed to terminate.
+ * `ctx.waitUntil(work)`. `withSentry`'s `wrapScheduledHandler` already adds
+ * `flushAndDispose(client)` to `waitUntil` in its own `finally` block, which
+ * correctly waits for this promise to complete (via `_flushLock`) before
+ * flushing events. We must NOT call `Sentry.flush()` here — doing so creates
+ * a deadlock:
+ *   withSentryFlush waits for Sentry.flush
+ *   → client.flush waits for _flushLock.finalize() (pending > 0)
+ *   → _flushLock.finalize() waits for withSentryFlush to complete
+ *   → deadlock, worker is killed, outcome: "exception"
  */
 async function withSentryFlush(work: Promise<unknown>): Promise<void> {
   await work.catch(() => undefined);
-  try {
-    const Sentry = await import("@sentry/cloudflare").catch(() => null) as null | {
-      flush: (ms: number) => Promise<boolean>;
-    };
-    await Sentry?.flush(2000).catch(() => undefined);
-  } catch {
-    // Never let observability block the cron.
-  }
 }
 
 // ── Top-level worker ─────────────────────────────────────────────────────────
