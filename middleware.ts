@@ -67,13 +67,20 @@ export async function middleware(request: NextRequest) {
   // that need to whitelist specific paths (e.g. app/(coach)/layout.tsx)
   // depend on this being set explicitly.
   request.headers.set("x-pathname", pathname);
-  // Strip any client-supplied x-mic-profile before any branching. This header
-  // is server-stamped further down on authenticated portal requests and read
-  // via getRequestProfile() — which trusts it for role + household_id. A
-  // missed branch (auth user with no profiles row, error path, future code
-  // change) would otherwise let a crafted request impersonate role='admin' or
-  // pivot to another household's id. Deletion here makes the trust boundary
-  // not depend on every branch remembering to overwrite.
+  // Strip any client-supplied identity/profile headers before any branching.
+  // These are server-stamped further down on authenticated portal requests and
+  // read via getRequestUser() / getRequestProfile() — which trust them for the
+  // verified user id, email, role, and household_id. getRequestUser() only
+  // falls back to a real Supabase check when the header is ABSENT, so a
+  // spoofed-but-present value would be trusted verbatim. A missed branch (auth
+  // user with no profiles row, error path, an unauthenticated non-portal route
+  // that renders a server component, future code change) would otherwise let a
+  // crafted request impersonate another user or role='admin'. Deletion here
+  // makes the trust boundary not depend on every branch remembering to
+  // overwrite — the id/email/profile are re-stamped only from the verified
+  // session below.
+  request.headers.delete("x-mic-user-id");
+  request.headers.delete("x-mic-user-email");
   request.headers.delete("x-mic-profile");
 
   // ── /studio production guard ────────────────────────────────────────────
