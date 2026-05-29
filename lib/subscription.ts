@@ -56,6 +56,12 @@ export type GateRow = {
 export interface GateCacheShape {
   sub:      GateRow;
   coachSub: GateRow;
+  // Household-owner bundling inputs (see gateForApp). For owners and solo
+  // users these are null/false. Legacy cached entries predating this field
+  // deserialize with these undefined — callers must treat that as null/false
+  // (the 60s TTL flushes them shortly regardless).
+  householdOwnerSub?: GateRow;
+  isHouseholdMember?: boolean;
 }
 
 const GATE_CACHE_PREFIX = "sub-gate:";
@@ -108,6 +114,42 @@ export async function invalidateGateCache(
   } catch {
     // Non-fatal — stale entry will TTL out in <60s.
   }
+}
+
+/**
+ * Invalidate the gate cache for a user AND — if that user owns a household —
+ * every member of it. Household members ride on the owner's subscription
+ * (gateForApp household bundling), so any change to the owner's consumer sub
+ * must bust the members' cached gate rows too, or they'd see stale access for
+ * up to 60s. Call this instead of `invalidateGateCache` from every path that
+ * writes a CONSUMER `subscriptions` row (Stripe webhooks). Coach-sub writes
+ * stay on `invalidateGateCache` — coach bundling is unrelated to households.
+ */
+export async function invalidateHouseholdGateCaches(
+  env: { KV_CACHE: KVNamespace; DB_CORE: import("@cloudflare/workers-types").D1Database },
+  userId: string,
+): Promise<void> {
+  await invalidateGateCache(env.KV_CACHE, userId);
+
+  const owned = await env.DB_CORE
+    .prepare("SELECT id FROM households WHERE owner_id = ? LIMIT 1")
+    .bind(userId)
+    .first<{ id: string }>()
+    .catch(() => null);
+  if (!owned?.id) return;
+
+  const members = await env.DB_CORE
+    .prepare("SELECT id FROM profiles WHERE household_id = ? LIMIT 20")
+    .bind(owned.id)
+    .all<{ id: string }>()
+    .catch(() => null);
+
+  await Promise.all(
+    (members?.results ?? [])
+      .map((r) => r.id)
+      .filter((id) => id !== userId)
+      .map((id) => invalidateGateCache(env.KV_CACHE, id)),
+  );
 }
 
 const SELECT_COLS =

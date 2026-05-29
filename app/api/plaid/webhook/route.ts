@@ -94,6 +94,7 @@ export async function POST(req: NextRequest) {
   // ── 1. Signature verification ───────────────────────────────────────────────
   const verification = await verifyPlaidSignature(req, rawBody);
   if (!verification.valid) {
+    log.warn("signature_invalid", { reason: verification.reason, ip, userAgent });
     if (process.env.NODE_ENV === "production") {
       void detectPlaidWebhookTamper({ ip, userAgent, reason: verification.reason });
     }
@@ -105,11 +106,13 @@ export async function POST(req: NextRequest) {
   try {
     rawPayload = JSON.parse(rawBody);
   } catch {
+    log.warn("json_parse_failed", { ip, bodyLength: rawBody.length });
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
   const envelope = plaidWebhookEnvelopeSchema.safeParse(rawPayload);
   if (!envelope.success) {
+    log.warn("envelope_schema_invalid", { issues: envelope.error.issues.map((i) => i.message), ip });
     return NextResponse.json({ error: "Invalid webhook payload" }, { status: 400 });
   }
 
@@ -153,9 +156,11 @@ export async function POST(req: NextRequest) {
   });
 
   if (record.isDuplicate) {
-    // Idempotent ACK — the original delivery is the system of record.
+    log.info("webhook_duplicate", { webhookType, webhookCode, itemId: item_id, eventId: record.eventId });
     return NextResponse.json({ received: true, duplicate: true });
   }
+
+  log.info("webhook_received", { webhookType, webhookCode, itemId: item_id, eventId: record.eventId });
 
   // ── 4. Enqueue work based on webhook type ───────────────────────────────────
   // Sync only ever triggers via this branch — there is no scheduled
@@ -254,6 +259,7 @@ async function handleItemError(plaidItemId: string, errorCode: string, errorMess
   const now = new Date().toISOString();
 
   if (errorCode === "ITEM_LOGIN_REQUIRED") {
+    log.warn("item_login_required", { plaidItemId, errorCode });
     await env.DB_CORE
       .prepare(
         `UPDATE plaid_items SET
@@ -270,6 +276,7 @@ async function handleItemError(plaidItemId: string, errorCode: string, errorMess
   }
 
   // Record + leave status alone — sync attempts will retry.
+  log.warn("item_error_recorded", { plaidItemId, errorCode, errorMessage });
   await env.DB_CORE
     .prepare(
       `UPDATE plaid_items SET last_error = ?, last_error_at = ?,
@@ -281,6 +288,7 @@ async function handleItemError(plaidItemId: string, errorCode: string, errorMess
 }
 
 async function flagItemNeedsReauth(plaidItemId: string, reason: string): Promise<void> {
+  log.warn("item_needs_reauth", { plaidItemId, reason });
   const { getEnvAsync } = await import("@/lib/cf-context");
   const env = await getEnvAsync();
   const now = new Date().toISOString();

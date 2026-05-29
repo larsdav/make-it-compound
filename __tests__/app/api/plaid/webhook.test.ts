@@ -73,7 +73,14 @@ jest.mock("@/schemas/api", () => ({
   plaidWebhookEnvelopeSchema: {
     safeParse: (v: unknown) => {
       const obj = v as Record<string, unknown>;
-      if (!obj.webhook_type) return { success: false, error: "missing webhook_type" };
+      if (!obj.webhook_type) {
+        // Mirror the real Zod v4 ZodError shape — the route reads
+        // `error.issues` to log validation failures.
+        return {
+          success: false,
+          error: { issues: [{ message: "webhook_type is required" }] },
+        };
+      }
       return {
         success: true,
         data: {

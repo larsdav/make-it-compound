@@ -28,7 +28,7 @@ export interface CategoryLite {
 }
 
 function key(userId: string): string {
-  return `categories:${userId}:v1`;
+  return `categories:${userId}:v2`;
 }
 
 /**
@@ -47,10 +47,14 @@ export async function getCategoriesForUser(
   const { results } = await env.DB_CORE
     .prepare(
       `SELECT id, name, icon, color, is_income, is_archived, sort_order
-       FROM categories WHERE user_id = ?
+       FROM categories
+       WHERE user_id = ?
+          OR (household_id IS NOT NULL AND household_id = (
+               SELECT household_id FROM profiles WHERE id = ? LIMIT 1
+             ))
        ORDER BY sort_order`,
     )
-    .bind(userId)
+    .bind(userId, userId)
     .all<{
       id: string; name: string; icon: string; color: string;
       is_income: number; is_archived: number; sort_order: number;
@@ -81,6 +85,22 @@ export async function invalidateCategoriesForUser(
   env:    CompoundEnv,
 ): Promise<void> {
   await env.KV_CACHE.delete(key(userId));
+}
+
+/**
+ * Bust the KV cache for every member of a household.
+ * Call after any mutation to a household-scoped category so all members
+ * see the change on their next render.
+ */
+export async function invalidateCategoriesForHousehold(
+  householdId: string,
+  env:         CompoundEnv,
+): Promise<void> {
+  const { results } = await env.DB_CORE
+    .prepare("SELECT id FROM profiles WHERE household_id = ? LIMIT 20")
+    .bind(householdId)
+    .all<{ id: string }>();
+  await Promise.all((results ?? []).map((m) => env.KV_CACHE.delete(key(m.id))));
 }
 
 /**

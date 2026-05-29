@@ -18,6 +18,11 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { trackedSend } from "@/lib/email";
 import { SITE_URL } from "@/lib/constants";
 import { sha256Hex } from "@/lib/crypto";
+import { invalidateCategoriesForHousehold } from "@/lib/categories-cache";
+import { invalidateGateCache } from "@/lib/subscription";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "lib.household" });
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -289,6 +294,10 @@ export async function redeemHouseholdInvitation(
       .bind(inv.household_id, userId),
   ]);
 
+  // Migrate the new member's existing custom categories into the household
+  // scope so both members can use them immediately without re-creating.
+  await syncCustomCategoriesOnHouseholdJoin(userId, inv.household_id, env);
+
   // Bust the scope cache for the new member AND every existing member —
   // they all need to see the larger household on their next page render.
   const { results: members } = await env.DB_CORE
@@ -299,8 +308,89 @@ export async function redeemHouseholdInvitation(
     (members ?? []).map((m) => m.id),
     env,
   );
+  // Bust category caches for all members so the synced categories appear
+  // immediately on everyone's next render.
+  await invalidateCategoriesForHousehold(inv.household_id, env);
+
+  // Bust the new member's gate cache so they immediately pick up the owner's
+  // subscription bundling (household coverage) on their next request.
+  await invalidateGateCache(env.KV_CACHE, userId);
+
+  // Cancel the new member's own consumer Stripe subscription at period end —
+  // they're now covered by the household owner's plan and would otherwise
+  // double-pay. cancel_at_period_end lets the current paid period run out
+  // before billing stops; the Stripe webhook flips the D1 row to 'cancelled'
+  // when the period ends. Free-trial rows have no stripe_subscription_id so
+  // they're skipped. Best-effort: household join succeeds even if Stripe fails.
+  try {
+    const memberSub = await env.DB_CORE
+      .prepare(
+        "SELECT stripe_subscription_id, status FROM subscriptions WHERE user_id = ? LIMIT 1",
+      )
+      .bind(userId)
+      .first<{ stripe_subscription_id: string | null; status: string }>();
+
+    if (
+      memberSub?.stripe_subscription_id &&
+      (memberSub.status === "active" || memberSub.status === "trialing")
+    ) {
+      const { getStripe } = await import("@/lib/stripe");
+      await getStripe().subscriptions.update(memberSub.stripe_subscription_id, {
+        cancel_at_period_end: true,
+      });
+    }
+  } catch (err) {
+    log.warn("household_join_stripe_cancel_failed", { userId, err });
+  }
 
   return { ok: true };
+}
+
+/**
+ * When a new member joins a household, migrate their existing per-user
+ * custom categories into the household scope so both members can use
+ * them without re-creating them.
+ *
+ * Only non-system expense/income categories are synced. Categories whose
+ * name already exists in the household pool (case-insensitive) are left
+ * as user-scoped to avoid duplicate entries (e.g. the default "Groceries"
+ * both members have).
+ */
+async function syncCustomCategoriesOnHouseholdJoin(
+  newMemberId: string,
+  householdId: string,
+  env:         CompoundEnv,
+): Promise<void> {
+  const { results: memberCats } = await env.DB_CORE
+    .prepare(
+      `SELECT id, name FROM categories
+       WHERE user_id = ? AND kind IN ('expense','income')
+         AND household_id IS NULL`,
+    )
+    .bind(newMemberId)
+    .all<{ id: string; name: string }>();
+
+  if (!memberCats?.length) return;
+
+  const { results: existingCats } = await env.DB_CORE
+    .prepare(
+      `SELECT UPPER(TRIM(name)) AS n FROM categories WHERE household_id = ?`,
+    )
+    .bind(householdId)
+    .all<{ n: string }>();
+
+  const taken = new Set((existingCats ?? []).map((c) => c.n));
+  const toSync = memberCats.filter((c) => !taken.has(c.name.trim().toUpperCase()));
+
+  if (!toSync.length) return;
+
+  await env.DB_CORE.batch(
+    toSync.map((c) =>
+      env.DB_CORE
+        .prepare("UPDATE categories SET household_id = ? WHERE id = ?")
+        .bind(householdId, c.id),
+    ),
+  );
 }
 
 /** Remove a member from a household (owner action). */
@@ -326,6 +416,10 @@ export async function removeHouseholdMember(
     (before ?? []).map((m) => m.id),
     env,
   );
+
+  // Bust the removed member's gate cache so they immediately lose the owner's
+  // subscription bundling — re-gated on their own sub on the next request.
+  await invalidateGateCache(env.KV_CACHE, memberId);
 }
 
 /**

@@ -10,6 +10,9 @@ import {
   deleteSessionNote,
 } from "@/lib/coach/session-notes";
 import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "coach.notes.actions" });
 
 export type NoteFormState =
   | { ok: true }
@@ -72,7 +75,10 @@ export async function addSessionNote(
     note:        parsed.data.note,
     sessionDate: parsed.data.sessionDate,
   });
-  if (!result.ok) return { ok: false, error: result.error ?? "Couldn't save the note — try again." };
+  if (!result.ok) {
+    log.error("create_session_note_failed", { coachId: auth.coachId, clientId: parsed.data.clientId, reason: result.error });
+    return { ok: false, error: result.error ?? "Couldn't save the note — try again." };
+  }
 
   void logCoachAccess({
     coachId:    auth.coachId,
@@ -115,7 +121,10 @@ export async function editSessionNote(
     note:        parsed.data.note,
     sessionDate: parsed.data.sessionDate,
   });
-  if (!result.ok) return { ok: false, error: result.error ?? "Couldn't update the note — try again." };
+  if (!result.ok) {
+    log.error("update_session_note_failed", { coachId: auth.coachId, noteId: parsed.data.noteId, reason: result.error });
+    return { ok: false, error: result.error ?? "Couldn't update the note — try again." };
+  }
 
   void auditAction({
     userId:       auth.coachId,
@@ -144,7 +153,10 @@ export async function removeSessionNote(
   if (!auth.ok) return auth;
 
   const result = await deleteSessionNote(auth.coachId, parsed.data.noteId);
-  if (!result.ok) return { ok: false, error: result.error ?? "Couldn't delete the note — try again." };
+  if (!result.ok) {
+    log.error("delete_session_note_failed", { coachId: auth.coachId, noteId: parsed.data.noteId, reason: result.error });
+    return { ok: false, error: result.error ?? "Couldn't delete the note — try again." };
+  }
 
   void auditAction({
     userId:       auth.coachId,

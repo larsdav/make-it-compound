@@ -135,8 +135,9 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
     log.error("subscription_upsert_failed", { err });
     throw err;
   }
-  const { invalidateGateCache } = await import("@/lib/subscription");
-  await invalidateGateCache(env.KV_CACHE, userId);
+  // Fan out to household members — they ride on this (owner's) consumer sub.
+  const { invalidateHouseholdGateCaches } = await import("@/lib/subscription");
+  await invalidateHouseholdGateCaches(env, userId);
 }
 
 async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice) {
@@ -193,12 +194,14 @@ async function invalidateCacheByStripeSubId(
   env:         Awaited<ReturnType<typeof getEnvAsync>>,
   stripeSubId: string,
 ): Promise<void> {
-  const { invalidateGateCache } = await import("@/lib/subscription");
+  const { invalidateGateCache, invalidateHouseholdGateCaches } = await import("@/lib/subscription");
   const consumerRow = await env.DB_CORE
     .prepare("SELECT user_id FROM subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
     .bind(stripeSubId)
     .first<{ user_id: string }>();
-  if (consumerRow?.user_id) await invalidateGateCache(env.KV_CACHE, consumerRow.user_id);
+  // Consumer sub change fans out to household members (owner bundling);
+  // coach sub change does not (coach bundling is unrelated to households).
+  if (consumerRow?.user_id) await invalidateHouseholdGateCaches(env, consumerRow.user_id);
   const coachRow = await env.DB_CORE
     .prepare("SELECT coach_id FROM coach_subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
     .bind(stripeSubId)

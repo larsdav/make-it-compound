@@ -442,6 +442,13 @@ export async function middleware(request: NextRequest) {
     let coachSubscription:
       | { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }
       | null = null;
+    // Household-owner subscription + membership flag. For a non-owner member,
+    // gateForApp grants /app/* access while the owner's sub is active/trialing
+    // (household bundling). Owners and solo users leave these null/false.
+    let householdOwnerSub:
+      | { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }
+      | null = null;
+    let isHouseholdMember = false;
     try {
       const { getCloudflareContext } = await import("@opennextjs/cloudflare");
       const ctx = await getCloudflareContext({ async: true });
@@ -527,6 +534,8 @@ export async function middleware(request: NextRequest) {
       if (cachedGate) {
         subscription      = cachedGate.sub;
         coachSubscription = cachedGate.coachSub;
+        householdOwnerSub = cachedGate.householdOwnerSub ?? null;
+        isHouseholdMember = cachedGate.isHouseholdMember ?? false;
       } else {
         subscription = (results[1] as {
           status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
@@ -536,12 +545,38 @@ export async function middleware(request: NextRequest) {
           status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
           trial_ends_at: string | null;
         } | null | undefined) ?? null;
+
+        // Household members ride on the owner's subscription. The LEFT JOIN
+        // returns a row whenever the caller belongs to a household they do
+        // NOT own (owner_id != self) — that's our "is a member" signal; the
+        // owner's sub columns are null when the owner has no subscriptions
+        // row. Cache-miss + member only, so the extra hop is rare.
+        if (isAppRoute && profile?.household_id) {
+          const ownerRow = await env.DB_CORE
+            .prepare(
+              "SELECT s.status AS owner_status, s.trial_ends_at AS owner_trial " +
+              "FROM households h " +
+              "LEFT JOIN subscriptions s ON s.user_id = h.owner_id " +
+              "WHERE h.id = ? AND h.owner_id != ? LIMIT 1",
+            )
+            .bind(profile.household_id, user.id)
+            .first<{ owner_status: "trialing" | "active" | "past_due" | "cancelled" | "paused" | null; owner_trial: string | null }>();
+          if (ownerRow) {
+            isHouseholdMember = true;
+            householdOwnerSub = ownerRow.owner_status
+              ? { status: ownerRow.owner_status, trial_ends_at: ownerRow.owner_trial }
+              : null;
+          }
+        }
+
         // Backfill the cache (fire-and-forget) so the next request hits KV.
         // Note: when isAppRoute=false we don't read coach_subscriptions, so
         // we store null for it; an /app/* request shortly after will repopulate.
         void setCachedGateRows(env.KV_CACHE, user.id, {
-          sub:      subscription,
-          coachSub: isAppRoute ? coachSubscription : null,
+          sub:               subscription,
+          coachSub:          isAppRoute ? coachSubscription : null,
+          householdOwnerSub: isAppRoute ? householdOwnerSub : null,
+          isHouseholdMember: isAppRoute ? isHouseholdMember : false,
         });
       }
     } catch (err) {
@@ -608,7 +643,11 @@ export async function middleware(request: NextRequest) {
     // /pricing. Bypassed for paths that should remain reachable even on a
     // lapsed sub (settings/billing so they can pay; onboarding handled above).
     if (isAppRoute && !isOnboardingRoute) {
-      const decision = gateForApp(subscription, { coachSubscription });
+      const decision = gateForApp(subscription, {
+        coachSubscription,
+        householdOwnerSubscription: householdOwnerSub,
+        isHouseholdMember,
+      });
 
       if (!decision.allow && !isPathAlwaysAllowed(pathname)) {
         const redirectUrl = request.nextUrl.clone();

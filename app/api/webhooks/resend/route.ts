@@ -107,6 +107,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!signatureValid) {
     // Distinct status so legitimate misconfiguration shows up in our logs
     // without giving an attacker enumeration signal.
+    log.warn("signature_invalid", { svixId: req.headers.get("svix-id") });
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
@@ -114,9 +115,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
     event = JSON.parse(rawBody) as ResendEvent;
   } catch {
+    log.warn("json_parse_failed", { svixId: req.headers.get("svix-id"), bodyLength: rawBody.length });
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
   const recipient = Array.isArray(event.data?.to) ? event.data?.to[0] : event.data?.to;
+
+  log.info("event_received", { svixId: req.headers.get("svix-id"), eventType: event.type, emailId: event.data?.email_id, recipient });
 
   // Use svix-id as the row id so a duplicate webhook delivery (Svix
   // retries on any non-2xx) silently no-ops via INSERT OR IGNORE.
@@ -167,6 +171,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   // Bounce / complaint → in-app admin alert.
   if (event.type === "email.bounced" || event.type === "email.complained") {
+    log.warn("email_deliverability_event", {
+      eventType:  event.type,
+      emailId:    event.data?.email_id,
+      recipient,
+      subject:    event.data?.subject,
+    });
     const adminEmail = env.ADMIN_EMAIL?.toLowerCase();
     if (adminEmail) {
       const admin = createAdminClient();

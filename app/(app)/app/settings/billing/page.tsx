@@ -7,6 +7,7 @@ import { getAppBundlingState } from "@/lib/coach/bundling";
 import BillingPortalButton from "./BillingPortalButton";
 import CheckoutButtons from "./CheckoutButtons";
 import { AnnualUpsellBanner } from "@/components/app/AnnualUpsellBanner";
+import { getUserHousehold, getHouseholdMembers } from "@/lib/household";
 
 export const metadata: Metadata = {
   title: "Billing",
@@ -38,7 +39,7 @@ export default async function BillingPage({
   if (!user) redirect("/login");
 
   const env = await getEnvAsync();
-  const [sub, annualDismissed, bundling] = await Promise.all([
+  const [sub, annualDismissed, bundling, householdProfile] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT plan, status, trial_ends_at, current_period_ends_at, stripe_customer_id
@@ -54,7 +55,16 @@ export default async function BillingPage({
       }>(),
     env.KV_CACHE.get(`annual_upsell_dismissed:${user.id}`).catch(() => null),
     getAppBundlingState(user.id),
+    env.DB_CORE
+      .prepare("SELECT household_id, household_role FROM profiles WHERE id = ? LIMIT 1")
+      .bind(user.id)
+      .first<{ household_id: string | null; household_role: string | null }>()
+      .catch(() => null),
   ]);
+
+  const isHouseholdMember =
+    householdProfile?.household_id != null &&
+    householdProfile.household_role === "member";
 
   // Bundled state: /app access comes from this user's coach subscription, so
   // there's nothing to manage here. Direct them to /coach/settings/billing
@@ -93,6 +103,74 @@ export default async function BillingPage({
           <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
             If you ever cancel your coaching plan, you can keep using Compound on the
             individual plan.{" "}
+            <Link href="/pricing" className="text-brand-green font-medium hover:underline">
+              See pricing
+            </Link>
+            .
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  // Household member — access is covered by the owner's subscription.
+  // Show a notice instead of subscription management UI to avoid confusion.
+  if (isHouseholdMember) {
+    let ownerName: string | null = null;
+    try {
+      const household = await getUserHousehold(user.id, env);
+      if (household) {
+        const members = await getHouseholdMembers(household.id, env);
+        ownerName = members.find((m) => m.role === "owner")?.fullName ?? null;
+      }
+    } catch {
+      // Non-fatal — page renders without owner name.
+    }
+
+    // The individual sub may still be "active" with cancel_at_period_end
+    // set — it was scheduled to cancel when they joined. Show the end date
+    // so they know exactly when their individual billing stops.
+    const subEndsAt =
+      sub?.status === "active" && sub.current_period_ends_at
+        ? new Date(sub.current_period_ends_at).toLocaleDateString("en-US", { timeZone: "UTC" })
+        : null;
+
+    return (
+      <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
+        <div>
+          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
+          <h1 className="text-2xl font-bold text-brand-black dark:text-white">Billing &amp; subscription</h1>
+        </div>
+
+        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">
+            Covered by your household
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-4">
+            Your Compound access is included with{" "}
+            {ownerName ? `${ownerName}'s` : "your household's"} subscription —
+            there&apos;s nothing separate to pay here.
+          </p>
+          {subEndsAt && (
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Your individual subscription is scheduled to end on{" "}
+              <strong className="text-brand-black dark:text-white">{subEndsAt}</strong> and
+              won&apos;t renew — you won&apos;t be charged after that date.
+            </p>
+          )}
+          {sub?.stripe_customer_id && (
+            <div className="mt-4">
+              <BillingPortalButton />
+            </div>
+          )}
+        </div>
+
+        <div className="bg-stone-50 dark:bg-gray-800/40 border border-stone-200 dark:border-gray-700 rounded-2xl p-6">
+          <h3 className="text-sm font-semibold text-brand-black dark:text-white mb-1">
+            Need to manage billing on your own?
+          </h3>
+          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            If you leave the household you can start your own individual plan.{" "}
             <Link href="/pricing" className="text-brand-green font-medium hover:underline">
               See pricing
             </Link>

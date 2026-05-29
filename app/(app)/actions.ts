@@ -8,7 +8,7 @@ import { encryptNote, encryptAccountMask } from "@/lib/encryption";
 import { auditAction } from "@/lib/audit";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { toUserMessage } from "@/lib/errors";
-import { invalidateCategoriesForUser } from "@/lib/categories-cache";
+import { invalidateCategoriesForUser, invalidateCategoriesForHousehold } from "@/lib/categories-cache";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { getHouseholdKey, sharedResourceWhere, getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { setRecurringOverride as setOverrideDb, clearRecurringOverride as clearOverrideDb, setRecurringFrequency as setFrequencyDb, setRecurringExpectedAmount as setExpectedAmountDb, setStaleSnoozed as setStaleSnoozedDb } from "@/lib/recurring-overrides";
@@ -1549,7 +1549,8 @@ const categorySchema = z.object({
 export async function createCategory(input: CategoryInput) {
   if (!categorySchema.safeParse(input).success) return { error: "Invalid input" };
   const user = await requireRequestUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
+  const { householdId } = await getHouseholdKey(user.id, env);
 
   const max = await core
     .prepare("SELECT MAX(sort_order) AS s FROM categories WHERE user_id = ?")
@@ -1561,12 +1562,13 @@ export async function createCategory(input: CategoryInput) {
     await core
       .prepare(
         `INSERT INTO categories
-           (id, user_id, name, icon, color, is_income, is_archived, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, 0, ?)`,
+           (id, user_id, household_id, name, icon, color, is_income, is_archived, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
       )
       .bind(
         crypto.randomUUID(),
         user.id,
+        householdId,
         input.name,
         input.icon,
         input.color,
@@ -1577,7 +1579,11 @@ export async function createCategory(input: CategoryInput) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
-  await invalidateCategoriesForUser(user.id, await getEnvAsync());
+  if (householdId) {
+    await invalidateCategoriesForHousehold(householdId, env);
+  } else {
+    await invalidateCategoriesForUser(user.id, env);
+  }
   revalidatePath("/app/settings/categories");
   revalidatePath("/app/budget");
   revalidatePath("/app/transactions");
@@ -1588,20 +1594,26 @@ export async function updateCategory(id: string, input: CategoryInput) {
   if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
   if (!categorySchema.safeParse(input).success) return { error: "Invalid input" };
   const user = await requireRequestUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
+  const { householdId } = await getHouseholdKey(user.id, env);
 
   try {
     await core
       .prepare(
         `UPDATE categories SET name = ?, icon = ?, color = ?, is_income = ?
-         WHERE id = ? AND user_id = ?`,
+         WHERE id = ?
+           AND (user_id = ? OR (household_id IS NOT NULL AND household_id = ?))`,
       )
-      .bind(input.name, input.icon, input.color, input.is_income ? 1 : 0, id, user.id)
+      .bind(input.name, input.icon, input.color, input.is_income ? 1 : 0, id, user.id, householdId)
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };
   }
-  await invalidateCategoriesForUser(user.id, await getEnvAsync());
+  if (householdId) {
+    await invalidateCategoriesForHousehold(householdId, env);
+  } else {
+    await invalidateCategoriesForUser(user.id, env);
+  }
   revalidatePath("/app/settings/categories");
   revalidatePath("/app/budget");
   revalidatePath("/app/transactions");
@@ -1611,17 +1623,26 @@ export async function updateCategory(id: string, input: CategoryInput) {
 export async function archiveCategory(id: string, archive: boolean) {
   if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
   const user = await requireRequestUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
+  const { householdId } = await getHouseholdKey(user.id, env);
 
   try {
     await core
-      .prepare("UPDATE categories SET is_archived = ? WHERE id = ? AND user_id = ?")
-      .bind(archive ? 1 : 0, id, user.id)
+      .prepare(
+        `UPDATE categories SET is_archived = ?
+         WHERE id = ?
+           AND (user_id = ? OR (household_id IS NOT NULL AND household_id = ?))`,
+      )
+      .bind(archive ? 1 : 0, id, user.id, householdId)
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };
   }
-  await invalidateCategoriesForUser(user.id, await getEnvAsync());
+  if (householdId) {
+    await invalidateCategoriesForHousehold(householdId, env);
+  } else {
+    await invalidateCategoriesForUser(user.id, env);
+  }
   revalidatePath("/app/settings/categories");
   revalidatePath("/app/budget");
   revalidatePath("/app/transactions");

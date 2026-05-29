@@ -21,6 +21,9 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { rateLimit } from "@/lib/rate-limit";
 import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "coach.outreach.actions" });
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import {
   computeCohort,
@@ -153,6 +156,23 @@ export async function sendBulkOutreach(input: {
     ai:           env.AI,
     siteUrl:      process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com",
   });
+
+  if (result.failed.length > 0) {
+    log.warn("bulk_outreach_partial_failure", {
+      coachId:   auth.coachId,
+      cohort:    input.cohort,
+      attempted: result.attempted,
+      sent:      result.sent,
+      failed:    result.failed.length,
+    });
+  } else {
+    log.info("bulk_outreach_sent", {
+      coachId:   auth.coachId,
+      cohort:    input.cohort,
+      attempted: result.attempted,
+      sent:      result.sent,
+    });
+  }
 
   void auditAction({
     userId:       auth.coachId,

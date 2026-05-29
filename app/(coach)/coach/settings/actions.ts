@@ -5,6 +5,9 @@ import { z } from "zod";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "coach.settings.actions" });
 
 // Coerce empty -> undefined and auto-prepend https:// when a user types a bare
 // host like "calendly.com/me". Prevents a scheme typo from crashing the form.
@@ -106,7 +109,10 @@ export async function updateCoachProfile(
       coachId,
     )
     .run();
-  if (!res.success) return { ok: false, formError: "Save failed. Please try again." };
+  if (!res.success) {
+    log.error("update_coach_profile_failed", { coachId });
+    return { ok: false, formError: "Save failed. Please try again." };
+  }
 
   revalidatePath("/coach/settings");
   return { ok: true };
@@ -136,7 +142,10 @@ export async function toggleAcceptingClients(
     )
     .bind(accepting ? 1 : 0, coachId)
     .run();
-  if (!res.success) return { ok: false, error: "Couldn't save — please try again." };
+  if (!res.success) {
+    log.error("toggle_accepting_clients_failed", { coachId, accepting });
+    return { ok: false, error: "Couldn't save — please try again." };
+  }
 
   void auditAction({
     userId:       coachId,

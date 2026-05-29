@@ -64,7 +64,11 @@ export const TRIAL_REMINDER_DAYS_BEFORE = 3;
 
 export type GateDecision =
   | { allow: true }
-  | { allow: false; redirectTo: "/pricing" | "/app/settings/billing"; reason: string };
+  | {
+      allow: false;
+      redirectTo: "/pricing" | "/app/settings/billing" | "/app/household-coverage-ended";
+      reason: string;
+    };
 
 /**
  * Map a subscription row to a routing decision.
@@ -84,6 +88,16 @@ export type GateDecision =
  *   itself included — they're the practitioner using the app to
  *   coordinate with their clients. The coach sub's trial expiry is
  *   honored the same way as the consumer trial.
+ *
+ * Household bundling:
+ *   The household OWNER's subscription covers every member. An active or
+ *   trialing owner sub grants a member app access regardless of the
+ *   member's own consumer row (same OR semantics as coach bundling). When
+ *   the owner cancels/lapses, a member with no valid sub of their own loses
+ *   access and is redirected to /app/household-coverage-ended (rather than
+ *   /pricing) so the messaging reflects that it was the household sub that
+ *   ended. `isHouseholdMember` is supplied by the caller (middleware) only
+ *   for non-owner household members; owners are gated by their own sub.
  */
 export function gateForApp(
   subscription: {
@@ -95,6 +109,11 @@ export function gateForApp(
       status:         "trialing" | "active" | "past_due" | "cancelled" | "paused";
       trial_ends_at?: string | null;
     } | null;
+    householdOwnerSubscription?: {
+      status:         "trialing" | "active" | "past_due" | "cancelled" | "paused";
+      trial_ends_at?: string | null;
+    } | null;
+    isHouseholdMember?: boolean;
     now?: Date;
   } = {},
 ): GateDecision {
@@ -116,8 +135,34 @@ export function gateForApp(
     // the user still gets app access if they're on a paid consumer plan.
   }
 
+  // Household-owner bundling — a member rides on the owner's subscription.
+  // Mirrors the coach block exactly: an active/trialing (non-expired) owner
+  // sub grants access; otherwise fall through to the member's own sub.
+  const ownerSub = options.householdOwnerSubscription;
+  if (ownerSub && (ownerSub.status === "active" || ownerSub.status === "trialing")) {
+    const ownerTrialExpired =
+      ownerSub.status === "trialing"
+      && ownerSub.trial_ends_at
+      && new Date(ownerSub.trial_ends_at).getTime() < now.getTime();
+    if (!ownerTrialExpired) {
+      return { allow: true };
+    }
+  }
+
+  // From here the decision is driven by the member's own subscription. If
+  // it denies access and the caller is a household member, the owner's sub
+  // must have lapsed (handled above) — send them to the coverage-ended page
+  // instead of the generic /pricing or billing destinations.
+  const deny = (
+    redirectTo: "/pricing" | "/app/settings/billing",
+    reason: string,
+  ): GateDecision =>
+    options.isHouseholdMember
+      ? { allow: false, redirectTo: "/app/household-coverage-ended", reason: "household_coverage_lapsed" }
+      : { allow: false, redirectTo, reason };
+
   if (!subscription) {
-    return { allow: false, redirectTo: "/pricing", reason: "no_subscription" };
+    return deny("/pricing", "no_subscription");
   }
   if (canAccessApp(subscription.status)) {
     // Bootstrapped trials live entirely in D1 (no Stripe subscription = no
@@ -130,26 +175,29 @@ export function gateForApp(
       && subscription.trial_ends_at
       && new Date(subscription.trial_ends_at).getTime() < now.getTime()
     ) {
-      return { allow: false, redirectTo: "/pricing", reason: "trial_expired" };
+      return deny("/pricing", "trial_expired");
     }
     return { allow: true };
   }
   if (subscription.status === "past_due") {
-    return { allow: false, redirectTo: "/app/settings/billing", reason: "past_due" };
+    return deny("/app/settings/billing", "past_due");
   }
   // Cancelled users have an existing account — sending them to /pricing
   // forces them to re-discover their login and figure out how to come back.
   // /app/settings/billing renders a "Welcome back" reactivation card instead.
   if (subscription.status === "cancelled") {
-    return { allow: false, redirectTo: "/app/settings/billing", reason: "cancelled" };
+    return deny("/app/settings/billing", "cancelled");
   }
-  return { allow: false, redirectTo: "/pricing", reason: subscription.status };
+  return deny("/pricing", subscription.status);
 }
 
 /** Paths that remain reachable even when gateForApp would otherwise block. */
 const ALWAYS_ALLOWED_PREFIXES = [
   "/app/settings/billing",
   "/app/onboarding",
+  // A gated household member is redirected here — it must remain reachable
+  // while gated or the redirect would loop.
+  "/app/household-coverage-ended",
 ] as const;
 
 export function isPathAlwaysAllowed(pathname: string): boolean {
