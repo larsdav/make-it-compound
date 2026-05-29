@@ -121,8 +121,12 @@ function forwardToSentry(level: "info" | "warn" | "error", event: string, fields
       // and @opentelemetry/api types) so it bundles cleanly into both
       // workers — but getClient() returns null on the main worker because
       // nothing has called withSentry there.
-      const cfSpec = "@sentry/cloudflare";
-      const Sentry = await import(/* webpackIgnore: true */ cfSpec)
+      //
+      // IMPORTANT: use a string literal (not a variable) so esbuild can
+      // statically bundle it for the consumer worker. The webpackIgnore
+      // comment stops webpack from bundling it in the main worker, where
+      // it will fail at runtime and fall through to forwardViaConsumer.
+      const Sentry = await import(/* webpackIgnore: true */ "@sentry/cloudflare")
         .catch(() => null) as null | {
           getClient: () => unknown;
           captureException: (err: unknown, ctx?: unknown) => void;
