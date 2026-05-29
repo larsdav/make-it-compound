@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
+import { invalidateProfileCache } from "@/lib/subscription";
 import { auditAction } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
 import { unauthorized, badRequest as apiBadRequest, serverError } from "@/lib/api-error";
@@ -92,6 +93,10 @@ export async function POST(request: NextRequest) {
     void env.R2.delete(previous.avatar_r2_key).catch(() => undefined);
   }
 
+  // Bust the cached profile so the new avatar shows on the next render
+  // rather than up to 30s later.
+  await invalidateProfileCache(env.KV_CACHE, user.id);
+
   void auditAction({
     userId:       user.id,
     action:       "profile.avatar.update",
@@ -129,6 +134,8 @@ export async function DELETE() {
     .prepare("UPDATE profiles SET avatar_r2_key = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?")
     .bind(user.id)
     .run();
+
+  await invalidateProfileCache(env.KV_CACHE, user.id);
 
   void auditAction({
     userId:       user.id,

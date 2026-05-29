@@ -127,6 +127,15 @@ export async function completeOnboarding() {
     return { error: toUserMessage(err) };
   }
 
+  // Bust the cached profile so the middleware onboarding gate sees the
+  // completion immediately (belt-and-suspenders alongside the
+  // mic-onboarding-done bridge cookie set by the wizard).
+  try {
+    const env = await getEnvAsync();
+    const { invalidateProfileCache } = await import("@/lib/subscription");
+    await invalidateProfileCache(env.KV_CACHE, user.id);
+  } catch { /* non-fatal — 30s TTL + bridge cookie cover it */ }
+
   void auditAction({
     userId: user.id,
     action: "onboarding.completed",

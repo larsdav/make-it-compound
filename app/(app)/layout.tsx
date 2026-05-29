@@ -1,8 +1,6 @@
-import { redirect } from "next/navigation";
-import { headers } from "next/headers";
-import Script from "next/script";
-import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
+import { requireRequestUser } from "@/lib/auth/request-user";
+import { getRequestProfile, type RequestProfile } from "@/lib/auth/request-profile";
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import { getBrandingForClient } from "@/lib/coach/branding";
 import { ThemeProvider } from "@/components/portal/ThemeProvider";
@@ -19,84 +17,61 @@ export default async function AppLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Identity comes from the middleware-verified `x-mic-user-id` header (no
+  // Supabase round-trip); redirects to sign-in if absent. Middleware should
+  // have redirected already, but this is belt-and-suspenders.
+  const user = await requireRequestUser();
 
-  // Middleware should have redirected already, but belt-and-suspenders.
-  if (!user) redirect("/auth/sign-in");
-
-  // The remote-binding proxy in dev can briefly return Cloudflare's 1105
-  // "Temporarily unavailable" HTML right after a deploy. Treat any failure
-  // here as "no profile data" — the layout still renders, and downstream
+  // Profile comes from the middleware-stamped `x-mic-profile` header — no D1
+  // round-trip on the hot path. Fall back to a direct read only when the
+  // header is missing (e.g. the dev binding race where middleware soft-skips
+  // its profile pre-check). On that fallback the remote-binding proxy can
+  // briefly return Cloudflare's 1105 HTML right after a deploy, so any failure
+  // is treated as "no profile data" — the layout still renders and downstream
   // pages do their own auth/data checks.
-  let profile: { role: string; full_name: string | null; avatar_r2_key: string | null; preferred_timezone: string | null } | null = null;
-  try {
-    const env = await getEnvAsync();
-    profile = await env.DB_CORE
-      .prepare("SELECT role, full_name, avatar_r2_key, preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
-      .bind(user.id)
-      .first<{ role: string; full_name: string | null; avatar_r2_key: string | null; preferred_timezone: string | null }>();
-  } catch (err) {
-    log.error("profile_lookup_failed", { err });
+  let profile: RequestProfile | null = await getRequestProfile();
+  if (!profile) {
+    try {
+      const env = await getEnvAsync();
+      const row = await env.DB_CORE
+        .prepare("SELECT role, full_name, avatar_r2_key, preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
+        .bind(user.id)
+        .first<{ role: string | null; full_name: string | null; avatar_r2_key: string | null; preferred_timezone: string | null }>();
+      if (row) {
+        profile = {
+          role:              row.role,
+          fullName:          row.full_name,
+          avatarR2Key:       row.avatar_r2_key,
+          preferredTimezone: row.preferred_timezone,
+          householdId:       null,
+        };
+      }
+    } catch (err) {
+      log.error("profile_lookup_failed", { err });
+    }
   }
 
   // Pro-tier coach white-label — surfaces in the client sidebar subtitle.
   // Null for everyone whose coach isn't on Pro (or isn't connected).
   const coachBranding = await getBrandingForClient(user.id).catch(() => null);
 
-  const nonce = (await headers()).get("x-nonce") ?? undefined;
-
   return (
     <ThemeProvider>
-      {/* Speculation Rules — prerender the top sidebar destinations the
-          moment the user signals intent (eager). Cuts navigation latency
-          to ~0 on supported Chromium browsers; falls back to normal nav
-          everywhere else. Same-origin only, GET only, no third-party cost.
-          Eager budget is 2 concurrent prerenders; we list the four most
-          common targets in priority order.
-          Uses next/script with id so React deduplicates across re-renders;
-          avoids "speculationrules inserted but ignored" warning from
-          dangerouslySetInnerHTML / innerHTML path. */}
-      <Script
-        id="speculation-rules"
-        type="speculationrules"
-        nonce={nonce}
-        strategy="afterInteractive"
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify({
-            prerender: [
-              {
-                source: "list",
-                urls: [
-                  "/app",
-                  "/app/transactions",
-                  "/app/budget",
-                  "/app/accounts",
-                ],
-                eagerness: "conservative",
-              },
-            ],
-            prefetch: [
-              {
-                source: "document",
-                where: { href_matches: "/app/*" },
-                eagerness: "moderate",
-              },
-            ],
-          }),
-        }}
-      />
+      {/* Sidebar Link prefetch (Next's default) warms each route's loading
+          boundary + shared shell into the router cache, so a click shows the
+          loading.tsx skeleton instantly instead of waiting on a server
+          round-trip. Speculation Rules were removed: they only apply to
+          full-document navigations, not Next's client-side Link nav, so they
+          did nothing for in-app sidebar clicks while masking this delay. */}
       <IdleWatcher />
-      <TimezoneSync storedTimezone={profile?.preferred_timezone ?? null} />
+      <TimezoneSync storedTimezone={profile?.preferredTimezone ?? null} />
       <div className="min-h-screen flex bg-brand-cream dark:bg-gray-950">
         <PortalSidebar
           isAdmin={profile?.role === "admin"}
           isCoach={profile?.role === "coach" || profile?.role === "admin"}
           userEmail={user.email ?? ""}
-          userFullName={profile?.full_name ?? null}
-          avatarKey={profile?.avatar_r2_key ?? null}
+          userFullName={profile?.fullName ?? null}
+          avatarKey={profile?.avatarR2Key ?? null}
           coachBranding={
             coachBranding
               ? { displayName: coachBranding.displayName, brandTagline: coachBranding.brandTagline }

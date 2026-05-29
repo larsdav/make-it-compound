@@ -48,15 +48,45 @@ export async function getBrandingForCoach(coachId: string): Promise<CoachBrandin
   };
 }
 
+// Branding feeds only the client sidebar subtitle — purely cosmetic — so a
+// 5-minute KV cache (incl. the common negative result) is safe. The per-client
+// connect/disconnect paths bust the key via invalidateBrandingForClient(); the
+// TTL is the safety net for coach-side changes (plan up/downgrade, tagline
+// edits) which we don't bother fanning out to every connected client.
+const BRANDING_CACHE_TTL = 300; // seconds
+function brandingClientCacheKey(clientId: string): string {
+  return `branding:client:${clientId}`;
+}
+
 /**
  * Public read used in the client sidebar — returns null unless the
  * coach is on the Pro plan AND the client is actively connected.
  *
- * Always falls back to null on error / no coach so the sidebar
- * renders the default Compound branding rather than crashing.
+ * KV-cached (negative results included) so the common no-coach user skips
+ * the coach_connections lookup on every portal load. Always falls back to
+ * null on error / no coach so the sidebar renders the default Compound
+ * branding rather than crashing.
  */
 export async function getBrandingForClient(clientId: string): Promise<CoachBranding | null> {
   const env = await getEnvAsync();
+  const cacheKey = brandingClientCacheKey(clientId);
+
+  const cached = await env.KV_CACHE
+    .get(cacheKey, "json")
+    .catch(() => null) as { b: CoachBranding | null } | null;
+  if (cached) return cached.b;
+
+  const result = await computeBrandingForClient(clientId, env);
+  void env.KV_CACHE
+    .put(cacheKey, JSON.stringify({ b: result }), { expirationTtl: BRANDING_CACHE_TTL })
+    .catch(() => undefined);
+  return result;
+}
+
+async function computeBrandingForClient(
+  clientId: string,
+  env:      Awaited<ReturnType<typeof getEnvAsync>>,
+): Promise<CoachBranding | null> {
   const conn = await env.DB_CORE
     .prepare(
       `SELECT coach_id FROM coach_connections
@@ -70,6 +100,20 @@ export async function getBrandingForClient(clientId: string): Promise<CoachBrand
   if (!sub.hasActive || sub.plan !== "pro") return null;
 
   return getBrandingForCoach(conn.coach_id);
+}
+
+/**
+ * Drop the cached branding for a client. Call from the coach connect /
+ * disconnect paths so "Coached by …" appears/disappears promptly instead of
+ * waiting out the 5-minute TTL.
+ */
+export async function invalidateBrandingForClient(clientId: string): Promise<void> {
+  try {
+    const env = await getEnvAsync();
+    await env.KV_CACHE.delete(brandingClientCacheKey(clientId));
+  } catch {
+    // Non-fatal — the 5-minute TTL flushes it regardless.
+  }
 }
 
 export interface SaveBrandingInput {

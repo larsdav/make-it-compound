@@ -19,7 +19,7 @@ import { trackedSend } from "@/lib/email";
 import { SITE_URL } from "@/lib/constants";
 import { sha256Hex } from "@/lib/crypto";
 import { invalidateCategoriesForHousehold } from "@/lib/categories-cache";
-import { invalidateGateCache } from "@/lib/subscription";
+import { invalidateGateCache, invalidateProfileCache } from "@/lib/subscription";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "lib.household" });
@@ -313,8 +313,11 @@ export async function redeemHouseholdInvitation(
   await invalidateCategoriesForHousehold(inv.household_id, env);
 
   // Bust the new member's gate cache so they immediately pick up the owner's
-  // subscription bundling (household coverage) on their next request.
+  // subscription bundling (household coverage) on their next request. The
+  // profile cache holds household_id, which the middleware member-bundling
+  // gate reads — bust it too so the join takes effect without a 30s lag.
   await invalidateGateCache(env.KV_CACHE, userId);
+  await invalidateProfileCache(env.KV_CACHE, userId);
 
   // Cancel the new member's own consumer Stripe subscription at period end —
   // they're now covered by the household owner's plan and would otherwise
@@ -417,9 +420,11 @@ export async function removeHouseholdMember(
     env,
   );
 
-  // Bust the removed member's gate cache so they immediately lose the owner's
-  // subscription bundling — re-gated on their own sub on the next request.
+  // Bust the removed member's gate + profile cache so they immediately lose
+  // the owner's subscription bundling (household_id cleared) — re-gated on
+  // their own sub on the next request.
   await invalidateGateCache(env.KV_CACHE, memberId);
+  await invalidateProfileCache(env.KV_CACHE, memberId);
 }
 
 /**

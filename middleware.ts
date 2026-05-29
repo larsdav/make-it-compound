@@ -458,44 +458,52 @@ export async function middleware(request: NextRequest) {
       // never cached — it's used to drive header-stamped state on every
       // request, and onboarding/deletion bits change synchronously with
       // user action so cache invalidation is messier than it's worth.
-      const { getCachedGateRows, setCachedGateRows } = await import("@/lib/subscription");
-      const cachedGate = await getCachedGateRows(env.KV_CACHE, user.id);
+      const { getCachedGateRows, setCachedGateRows, getCachedProfile, setCachedProfile } = await import("@/lib/subscription");
+      const [cachedProfile, cachedGate] = await Promise.all([
+        getCachedProfile(env.KV_CACHE, user.id),
+        getCachedGateRows(env.KV_CACHE, user.id),
+      ]);
 
-      const reads: Promise<unknown>[] = [
-        env.DB_CORE
-          .prepare(
-            // Stash the full common-read profile shape on a request header
-            // (see x-mic-profile below) so /app/* pages don't re-fetch
-            // these columns. Keep the SELECT tight — anything added here
-            // ships on every authenticated portal request.
-            "SELECT role, onboarding_completed_at, deletion_scheduled_at, " +
-            "       full_name, preferred_timezone, avatar_r2_key, household_id " +
-            "FROM profiles WHERE id = ? LIMIT 1",
-          )
-          .bind(user.id)
-          .first<{
-            role: string | null;
-            onboarding_completed_at: string | null;
-            deletion_scheduled_at: string | null;
-            full_name: string | null;
-            preferred_timezone: string | null;
-            avatar_r2_key: string | null;
-            household_id: string | null;
-          }>(),
-      ];
+      type ProfileShape = {
+        role: string | null;
+        onboarding_completed_at: string | null;
+        deletion_scheduled_at: string | null;
+        full_name: string | null;
+        preferred_timezone: string | null;
+        avatar_r2_key: string | null;
+        household_id: string | null;
+      };
 
-      // Only hit D1 for sub/coachSub when the KV cache missed. The fresh
+      // Profile: served from the 30s KV cache when present, else a single
+      // indexed read. The common-read shape is stamped onto x-mic-profile
+      // below so /app/* pages don't re-fetch these columns. Kept in the same
+      // Promise.all as the gate reads so a double cache-miss is still one
+      // round-trip. Gate-relevant writes bust this key via
+      // invalidateProfileCache(); onboarding is also cookie-guarded below.
+      const profilePromise: Promise<ProfileShape | null> = cachedProfile
+        ? Promise.resolve(cachedProfile)
+        : env.DB_CORE
+            .prepare(
+              "SELECT role, onboarding_completed_at, deletion_scheduled_at, " +
+              "       full_name, preferred_timezone, avatar_r2_key, household_id " +
+              "FROM profiles WHERE id = ? LIMIT 1",
+            )
+            .bind(user.id)
+            .first<ProfileShape>();
+
+      // Only hit D1 for sub/coachSub when the KV gate cache missed. The fresh
       // values are written back to KV after the read so the next request
       // in the 60s window short-circuits the D1 hop entirely.
+      const gateReads: Promise<unknown>[] = [];
       if (!cachedGate) {
-        reads.push(
+        gateReads.push(
           env.DB_CORE
             .prepare("SELECT status, trial_ends_at FROM subscriptions WHERE user_id = ? LIMIT 1")
             .bind(user.id)
             .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }>(),
         );
         if (isAppRoute) {
-          reads.push(
+          gateReads.push(
             env.DB_CORE
               .prepare("SELECT status, trial_ends_at FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
               .bind(user.id)
@@ -504,16 +512,14 @@ export async function middleware(request: NextRequest) {
         }
       }
 
-      const results = await Promise.all(reads);
-      profile = results[0] as {
-        role: string | null;
-        onboarding_completed_at: string | null;
-        deletion_scheduled_at: string | null;
-        full_name: string | null;
-        preferred_timezone: string | null;
-        avatar_r2_key: string | null;
-        household_id: string | null;
-      } | null;
+      const [profileResult, ...gateResults] = await Promise.all([profilePromise, ...gateReads]);
+      profile = profileResult;
+
+      // Backfill the profile cache on a miss (non-null only — never cache a
+      // transient null from a dev binding hiccup).
+      if (!cachedProfile && profile) {
+        void setCachedProfile(env.KV_CACHE, user.id, profile);
+      }
       // Stamp the profile shape on the request so server components can
       // pick it up via getRequestProfile() and skip a per-page round-trip.
       // Keep the payload compact — header size limit is generous but we're
@@ -537,11 +543,11 @@ export async function middleware(request: NextRequest) {
         householdOwnerSub = cachedGate.householdOwnerSub ?? null;
         isHouseholdMember = cachedGate.isHouseholdMember ?? false;
       } else {
-        subscription = (results[1] as {
+        subscription = (gateResults[0] as {
           status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
           trial_ends_at: string | null;
         } | null) ?? null;
-        coachSubscription = (results[2] as {
+        coachSubscription = (gateResults[1] as {
           status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
           trial_ends_at: string | null;
         } | null | undefined) ?? null;

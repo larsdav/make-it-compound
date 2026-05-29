@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { invalidateProfileCache } from "@/lib/subscription";
 import { invitesRedeemQuerySchema } from "@/schemas/api";
 import { sha256Hex } from "@/lib/crypto";
 
@@ -77,6 +78,9 @@ export async function GET(request: NextRequest) {
           )
           .bind(fullName, invite.household_size, invite.invited_by, user.id),
       ]);
+      // full_name is a cached profile column — bust so the sidebar/header
+      // pick it up immediately instead of after the 30s TTL.
+      await invalidateProfileCache(env.KV_CACHE, user.id);
     } catch {
       // Non-fatal: user is authenticated; redirect to app and let onboarding handle any gaps
     }

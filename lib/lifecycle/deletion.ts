@@ -16,6 +16,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { revokeAllUserPlaidItems } from "@/lib/plaid/revoke";
 import { sendDeletionScheduledEmail, sendDeletionCompletedEmail } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
+import { invalidateProfileCache } from "@/lib/subscription";
 import { DELETION_GRACE_PERIOD_MS } from "@/schemas/domain/lifecycle";
 import { logger } from "@/lib/log";
 
@@ -59,6 +60,10 @@ export async function scheduleDeletion(userId: string, email: string): Promise<S
   } catch (err) {
     throw new Error(`scheduleDeletion update failed: ${err instanceof Error ? err.message : String(err)}`);
   }
+
+  // Bust the cached profile so the middleware deletion gate sees the new
+  // deletion_scheduled_at on the next request rather than up to 30s later.
+  await invalidateProfileCache(env.KV_CACHE, userId);
 
   await admin.auth.admin.signOut(userId, "global").catch((err) => {
     log.warn("sign_out_failed_during_schedule", { err, userId });
@@ -116,6 +121,10 @@ export async function cancelDeletion(userId: string): Promise<CancelDeletionResu
   } catch (err) {
     throw new Error(`cancelDeletion update failed: ${err instanceof Error ? err.message : String(err)}`);
   }
+
+  // Bust the cached profile so the user isn't bounced to the deletion-
+  // scheduled page for up to 30s after cancelling.
+  await invalidateProfileCache(env.KV_CACHE, userId);
 
   void auditAction({
     userId,

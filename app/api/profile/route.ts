@@ -13,6 +13,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { invalidateProfileCache } from "@/lib/subscription";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { logger } from "@/lib/log";
@@ -116,6 +117,10 @@ export async function PATCH(req: NextRequest) {
     log.error("patch_failed", { err });
     return serverError();
   }
+
+  // Several edited columns (full_name, preferred_timezone) live in the cached
+  // profile — bust so the change is reflected on the next request.
+  await invalidateProfileCache(env.KV_CACHE, user.id);
 
   void auditAction({
     userId: user.id, action: "profile.update", resourceType: "profile", resourceId: user.id, success: true,

@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
+import { invalidateProfileCache } from "@/lib/subscription";
 
 export interface CoachApplicationInput {
   email:    string;
@@ -165,6 +166,10 @@ export async function approveCoachApplication(
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "approve failed" };
   }
+
+  // role just flipped to 'coach' — bust the cached profile so the middleware
+  // coach-route gate stops 404ing the new coach within 30s.
+  await invalidateProfileCache(env.KV_CACHE, applicantId);
 
   return { ok: true, connectionCode: code };
 }

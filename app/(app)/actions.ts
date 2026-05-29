@@ -19,6 +19,7 @@ import { normalizeMerchant, isUsableRuleKey } from "@/lib/merchants/normalize";
 import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
 import { loadRulesForScope, matchRule } from "@/lib/categories/match-rule";
 import { requireRequestUser } from "@/lib/auth/request-user";
+import { invalidateProfileCache } from "@/lib/subscription";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { logger } from "@/lib/log";
 
@@ -38,13 +39,14 @@ export async function saveTimezone(timezone: string): Promise<void> {
   // write an arbitrary string from the client into the DB.
   if (!/^[A-Za-z_]+\/[A-Za-z_\/+\-]+$|^UTC$/.test(timezone)) return;
   const user = await requireRequestUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
   await core
     .prepare(
       `UPDATE profiles SET preferred_timezone = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?`,
     )
     .bind(timezone, user.id)
     .run();
+  await invalidateProfileCache(env.KV_CACHE, user.id);
 }
 
 const profileSchema = z.object({
@@ -69,7 +71,7 @@ export async function updateProfile(input: {
     return { error: first, fieldErrors };
   }
   const user = await requireRequestUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
 
   try {
     await core
@@ -91,6 +93,9 @@ export async function updateProfile(input: {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  // full_name is a cached profile column — bust so the sidebar/header reflect
+  // the rename immediately.
+  await invalidateProfileCache(env.KV_CACHE, user.id);
   void auditAction({ userId: user.id, action: "profile.update", resourceType: "profile", resourceId: user.id, success: true });
   revalidatePath("/app/settings");
   return {};
@@ -2526,7 +2531,7 @@ export async function adminUpdateClient(
   if (!parsed.success) return { error: "Invalid input" };
 
   const { user: adminUser } = await requireAdmin();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
 
   const sets: string[] = [];
   const params: unknown[] = [];
@@ -2545,6 +2550,9 @@ export async function adminUpdateClient(
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+
+  // full_name is a cached profile column — bust the edited client's cache.
+  await invalidateProfileCache(env.KV_CACHE, clientId);
 
   void auditAction({ userId: adminUser.id, action: "admin.update_client", resourceType: "user", resourceId: clientId, success: true });
   revalidatePath(`/admin/clients/${clientId}`);

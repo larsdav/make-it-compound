@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
+import { getRequestProfile } from "@/lib/auth/request-profile";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getRecurringBillsForUser, getRecurringIncomeForUser } from "@/lib/recurring";
 import { narrateForecastWeek } from "@/lib/ai/forecast-narrative";
@@ -22,14 +23,20 @@ export default async function ForecastPage() {
   if (!user) redirect("/auth/sign-in");
 
   const env = await getEnvAsync();
-  const [scope, tzRow] = await Promise.all([
+  // Timezone from the middleware-stamped profile header — no D1 read on the
+  // hot path. Falls back to a direct read if the header isn't present.
+  const cachedProfile = await getRequestProfile();
+  const tzPromise: Promise<string | null> = cachedProfile
+    ? Promise.resolve(cachedProfile.preferredTimezone)
+    : env.DB_CORE
+        .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
+        .bind(user.id)
+        .first<{ preferred_timezone: string | null }>()
+        .then((r) => r?.preferred_timezone ?? null);
+  const [scope, timezone] = await Promise.all([
     getHouseholdReadScope(user.id, env),
-    env.DB_CORE
-      .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
-      .bind(user.id)
-      .first<{ preferred_timezone: string | null }>(),
+    tzPromise,
   ]);
-  const timezone = tzRow?.preferred_timezone ?? null;
   const acctSc = householdScopeSql(scope, "user_id");
   const piSc   = householdScopeSql(scope, "user_id");
 

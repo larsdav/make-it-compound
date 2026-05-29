@@ -1,7 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { headers } from "next/headers";
-import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
+import { getRequestUser } from "@/lib/auth/request-user";
+import { getRequestProfile } from "@/lib/auth/request-profile";
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
@@ -32,21 +33,25 @@ const SUBSCRIPTION_OPTIONAL_PATHS = [
 ];
 
 export default async function CoachLayout({ children }: { children: React.ReactNode }) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getRequestUser();
   if (!user) redirect("/login");
 
-  // Fail closed on a transient remote-binding proxy hiccup — treat any
-  // error as "no role" which leads to notFound() below (anti-enumeration).
-  let profile: { role: string } | null = null;
   const env = await getEnvAsync();
-  try {
-    profile = await env.DB_CORE
-      .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
-      .bind(user.id)
-      .first<{ role: string }>();
-  } catch (err) {
-    log.error("profile_lookup_failed", { err });
+
+  // Role comes from the middleware-stamped profile header (no D1 read). Fall
+  // back to a direct read only if the header is missing; fail closed on a
+  // transient proxy hiccup — any error → "no role" → notFound() below
+  // (anti-enumeration).
+  let profile: { role: string | null } | null = await getRequestProfile();
+  if (!profile) {
+    try {
+      profile = await env.DB_CORE
+        .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+        .bind(user.id)
+        .first<{ role: string }>();
+    } catch (err) {
+      log.error("profile_lookup_failed", { err });
+    }
   }
 
   if (profile?.role !== "coach" && profile?.role !== "admin") {

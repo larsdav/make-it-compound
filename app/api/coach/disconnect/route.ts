@@ -18,6 +18,7 @@ import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { sendCoachDisconnectedEmail } from "@/lib/email";
+import { invalidateBrandingForClient } from "@/lib/coach/branding";
 import { unauthorized, notFound, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 
@@ -49,6 +50,9 @@ export async function POST() {
     .run();
 
   if (!updateRes.success) return serverError("Could not disconnect. Please try again.");
+
+  // Drop the cached branding so "Coached by …" disappears on the next render.
+  void invalidateBrandingForClient(user.id);
 
   // Audit + email side effects must survive the response. Without
   // ctx.waitUntil the Workers runtime kills floating promises the

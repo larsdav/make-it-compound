@@ -18,6 +18,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { validateBody } from "@/lib/validate";
+import { invalidateBrandingForClient } from "@/lib/coach/branding";
 import { connectCoachInputSchema } from "@/schemas/domain/coach";
 import { rateLimitKv } from "@/lib/rate-limit";
 import { verifyTurnstileToken } from "@/lib/turnstile";
@@ -112,6 +113,10 @@ export async function POST(req: NextRequest) {
     return serverError("Could not connect. Please try again.");
   }
   const inserted = { id: connectionId };
+
+  // Drop the cached branding so a Pro coach's "Coached by …" subtitle can
+  // appear on the client's next render instead of after the 5-minute TTL.
+  void invalidateBrandingForClient(user.id);
 
   void auditAction({
     userId:       user.id,

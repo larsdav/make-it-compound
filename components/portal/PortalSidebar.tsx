@@ -198,7 +198,6 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                   <div key={ctx} className="relative group/tip w-full">
                     <Link
                       href={href}
-                      prefetch={false}
                       onClick={onNavigate}
                       aria-label={label}
                       className={`flex items-center justify-center h-9 w-9 mx-auto rounded-xl transition-all ${cls}`}
@@ -225,7 +224,6 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                   <Link
                     key={ctx}
                     href={href}
-                    prefetch={false}
                     onClick={onNavigate}
                     role="tab"
                     aria-selected={active}
@@ -282,7 +280,6 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                       <div key={href} className="relative group/tip">
                         <Link
                           href={href}
-                          prefetch={false}
                           onClick={onNavigate}
                           aria-label={itemLabel}
                           aria-current={active ? "page" : undefined}
@@ -306,7 +303,6 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                     <Link
                       key={href}
                       href={href}
-                      prefetch={false}
                       onClick={onNavigate}
                       aria-current={active ? "page" : undefined}
                       className={`${baseClass} ${stateClass}`}
@@ -456,7 +452,6 @@ export default function PortalSidebar({
             <Link
               key={href}
               href={href}
-              prefetch={false}
               className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium transition-colors ${
                 active ? "text-brand-green" : "text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
               }`}

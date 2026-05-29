@@ -116,6 +116,77 @@ export async function invalidateGateCache(
   }
 }
 
+// ── Profile KV cache ──────────────────────────────────────────────────────
+//
+// Middleware reads the profile row (role + onboarding/deletion gate columns +
+// the header-stamped display fields) on EVERY authenticated portal request.
+// Cache it for 30s so rapid in-app navigation skips the D1 point-lookup.
+// Every gate-relevant write path also busts the key via invalidateProfileCache()
+// for immediate consistency; the onboarding redirect is additionally guarded by
+// the `mic-onboarding-done` bridge cookie, so a stale "not onboarded" entry can
+// never wrongly bounce a user who just finished the wizard. Cosmetic columns
+// (name/tz/avatar) tolerate the 30s TTL even if a write path forgets to bust.
+
+export interface CachedProfile {
+  role:                    string | null;
+  onboarding_completed_at: string | null;
+  deletion_scheduled_at:   string | null;
+  full_name:               string | null;
+  preferred_timezone:      string | null;
+  avatar_r2_key:           string | null;
+  household_id:            string | null;
+}
+
+const PROFILE_CACHE_PREFIX = "profile:";
+const PROFILE_CACHE_TTL    = 30; // seconds
+
+function profileCacheKey(userId: string): string {
+  return `${PROFILE_CACHE_PREFIX}${userId}`;
+}
+
+export async function getCachedProfile(
+  kv:     KVNamespace,
+  userId: string,
+): Promise<CachedProfile | null> {
+  try {
+    const raw = await kv.get(profileCacheKey(userId));
+    if (!raw) return null;
+    return JSON.parse(raw) as CachedProfile;
+  } catch {
+    return null;
+  }
+}
+
+export async function setCachedProfile(
+  kv:      KVNamespace,
+  userId:  string,
+  profile: CachedProfile,
+): Promise<void> {
+  try {
+    await kv.put(profileCacheKey(userId), JSON.stringify(profile), {
+      expirationTtl: PROFILE_CACHE_TTL,
+    });
+  } catch {
+    // Non-fatal — middleware just reads D1 next time.
+  }
+}
+
+/**
+ * Drop the cached profile for a user. Call from every path that writes a
+ * cached column: role, onboarding_completed_at, deletion_scheduled_at,
+ * full_name, preferred_timezone, avatar_r2_key, household_id.
+ */
+export async function invalidateProfileCache(
+  kv:     KVNamespace,
+  userId: string,
+): Promise<void> {
+  try {
+    await kv.delete(profileCacheKey(userId));
+  } catch {
+    // Non-fatal — stale entry TTLs out in <=30s.
+  }
+}
+
 /**
  * Invalidate the gate cache for a user AND — if that user owns a household —
  * every member of it. Household members ride on the owner's subscription
