@@ -143,12 +143,21 @@ export default async function BillingPage({
         </div>
 
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
-          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">
-            Covered by your household
-          </h2>
+          <div className="flex items-center justify-between mb-2">
+            <h2 className="text-sm font-bold text-brand-black dark:text-white">
+              Covered by your household
+            </h2>
+            {/* Members ride on the owner's subscription (read-time bundling),
+                so their own row may still read `trialing`/`cancelled`. Surface
+                the effective state — Active — so the member isn't confused by
+                a personal trial countdown that doesn't gate their access. */}
+            <span className={`text-xs px-2 py-0.5 rounded-full border ${TONE_CLS.ok}`}>
+              Active
+            </span>
+          </div>
           <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-4">
-            Your Compound access is included with{" "}
-            {ownerName ? `${ownerName}'s` : "your household's"} subscription —
+            Your Compound access is active — it&apos;s included with{" "}
+            {ownerName ? `${ownerName}'s` : "your household's"} subscription, so
             there&apos;s nothing separate to pay here.
           </p>
           {subEndsAt && (

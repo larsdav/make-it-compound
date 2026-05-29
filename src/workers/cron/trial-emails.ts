@@ -69,16 +69,33 @@ async function pickCandidates(env: TrialEmailEnv, stage: Stage): Promise<Candida
   target.setUTCDate(target.getUTCDate() + STAGE_OFFSET_DAYS[stage]);
   const yyyy_mm_dd = target.toISOString().slice(0, 10);
 
+  // Exclude household members whose owner already covers them (read-time
+  // bundling in gateForApp). Their personal trial is irrelevant to access, so
+  // nagging them about it — and flipping their row to `cancelled` on day 7 —
+  // would contradict the "covered by your household / Active" state they see
+  // on their billing page. Coverage = the member belongs to a household they
+  // don't own AND that owner's sub is active, or trialing and not yet expired
+  // (same rule as gateForApp's household bundling).
+  const nowIso = new Date().toISOString();
   const { results } = await env.DB_CORE
     .prepare(
       `SELECT s.user_id, p.full_name, s.trial_ends_at
        FROM subscriptions s
        JOIN profiles p ON p.id = s.user_id
+       LEFT JOIN households h ON h.id = p.household_id AND h.owner_id <> p.id
+       LEFT JOIN subscriptions os ON os.user_id = h.owner_id
        WHERE s.status = 'trialing'
          AND s.trial_ends_at LIKE ?
+         AND NOT (
+           h.id IS NOT NULL
+           AND (
+             os.status = 'active'
+             OR (os.status = 'trialing' AND os.trial_ends_at > ?)
+           )
+         )
        LIMIT 500`,
     )
-    .bind(`${yyyy_mm_dd}%`)
+    .bind(`${yyyy_mm_dd}%`, nowIso)
     .all<Candidate>();
   return results ?? [];
 }

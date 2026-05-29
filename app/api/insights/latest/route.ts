@@ -24,14 +24,18 @@ import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categorie
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** ISO week number, e.g. "2026-W21". Used as the KV cache discriminator. */
-function isoWeek(d = new Date()): string {
+/**
+ * Returns the date string of the most recent Friday on or before `d` (UTC),
+ * e.g. "2026-05-29". Used as the KV cache discriminator so the insight and
+ * dismissed flag both reset every Friday — matching the "See your next
+ * insight Friday" message shown to users.
+ */
+function fridayWeek(d = new Date()): string {
   const date = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-  const dayNum = date.getUTCDay() || 7;
-  date.setUTCDate(date.getUTCDate() + 4 - dayNum);
-  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
-  const week = Math.ceil((((date.getTime() - yearStart.getTime()) / 86_400_000) + 1) / 7);
-  return `${date.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
+  // 0=Sun,1=Mon,...,5=Fri,6=Sat → days since last Friday: Fri=0, Sat=1, Sun=2, Mon=3, Tue=4, Wed=5, Thu=6
+  const daysSinceFriday = (date.getUTCDay() + 2) % 7;
+  date.setUTCDate(date.getUTCDate() - daysSinceFriday);
+  return date.toISOString().slice(0, 10);
 }
 
 interface CachedInsight {
@@ -51,7 +55,7 @@ export async function GET() {
   if (!rl.allowed) return rateLimited(Math.ceil((rl.resetAt - Date.now()) / 1000));
 
   const env = await getEnvAsync();
-  const week = isoWeek();
+  const week = fridayWeek();
   // Cache slot is keyed by household when the user is in one, so all
   // members share the same weekly insight and the AI cost is paid once
   // per household per week. Dismissal stays per-user (one person hiding
@@ -151,7 +155,7 @@ export async function DELETE() {
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();
-  const dismissedKey = `insight_dismissed:${user.id}:${isoWeek()}`;
+  const dismissedKey = `insight_dismissed:${user.id}:${fridayWeek()}`;
 
   // Match the insight cache TTL so the dismissal naturally clears with the week.
   await env.KV_CACHE.put(dismissedKey, "1", {

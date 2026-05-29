@@ -96,9 +96,14 @@ export function SpendingInsightCard() {
   }
 
   if (data.dismissed) {
+    const now = new Date();
+    const daysUntilFriday = (5 - now.getDay() + 7) % 7 || 7; // always at least 1 day ahead
+    const nextFriday = new Date(now);
+    nextFriday.setDate(now.getDate() + daysUntilFriday);
+    const nextFridayLabel = nextFriday.toLocaleDateString("en-US", { month: "short", day: "numeric" });
     return (
       <div className="rounded-2xl border border-dashed border-stone-300 dark:border-gray-700 bg-transparent p-5 sm:p-6 h-full min-h-[200px] flex items-center justify-center text-center">
-        <p className="text-xs text-slate-500 dark:text-slate-400">See your next insight Friday.</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">See your next insight Friday, {nextFridayLabel}.</p>
       </div>
     );
   }
