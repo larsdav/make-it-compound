@@ -1,6 +1,6 @@
 export default function CoachThreadLoading() {
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 animate-pulse" aria-busy="true" aria-live="polite">
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 sm:py-10 animate-pulse" aria-busy="true" aria-live="polite">
       <span className="sr-only">Loading messages…</span>
       <div className="h-7 w-44 bg-stone-200 dark:bg-gray-800 rounded mb-6" />
       <div className="space-y-3">
