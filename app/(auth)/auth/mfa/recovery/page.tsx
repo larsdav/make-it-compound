@@ -19,7 +19,7 @@ export default async function RecoveryPage({
   const supabase = await createClient();
 
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   // Already at AAL2 — there's nothing to recover.
   const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();

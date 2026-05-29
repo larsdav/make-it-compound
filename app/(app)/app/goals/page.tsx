@@ -5,6 +5,8 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import GoalsDebtsManager from "./GoalsDebtsManager";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title: "Goals & Debts",
@@ -13,7 +15,7 @@ export const metadata: Metadata = {
 
 export default async function GoalsPage() {
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   const env = await getEnvAsync();
 
@@ -113,17 +115,14 @@ export default async function GoalsPage() {
   }));
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-10">
-      <div>
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Savings</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Goals</h1>
-      </div>
+    <PageShell width="standard" className="space-y-6">
+      <PageHeader eyebrow="Planning" title="Goals & Debts" />
 
       <GoalsDebtsManager
         goals={goals}
         debts={debts}
         accounts={decryptedAccounts}
       />
-    </div>
+    </PageShell>
   );
 }

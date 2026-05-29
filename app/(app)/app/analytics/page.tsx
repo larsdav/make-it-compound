@@ -13,6 +13,8 @@ import SpendingCharts from "./SpendingChartsLazy";
 import MonthlyReportButton from "./MonthlyReportButton";
 import MerchantRangeToggle from "./MerchantRangeToggle";
 import MerchantAvatar from "@/components/app/MerchantAvatar";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title: "Analytics",
@@ -25,7 +27,7 @@ export default async function AnalyticsPage({
   searchParams: Promise<{ merchants?: string }>;
 }) {
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
   const userId = user.id;
   const env = await getEnvAsync();
 
@@ -422,14 +424,12 @@ export default async function AnalyticsPage({
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-8">
-      <div className="flex items-start justify-between flex-wrap gap-4">
-        <div>
-          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Analytics</p>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-white">Spending Insights</h1>
-        </div>
-        <MonthlyReportButton data={reportData} />
-      </div>
+    <PageShell width="standard" className="space-y-6">
+      <PageHeader
+        eyebrow="Planning"
+        title="Spending Insights"
+        action={<MonthlyReportButton data={reportData} />}
+      />
 
       <SpendingCharts
         cashFlow={cashFlow}
@@ -528,6 +528,6 @@ export default async function AnalyticsPage({
           </>
         )}
       </div>
-    </div>
+    </PageShell>
   );
 }

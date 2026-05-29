@@ -80,6 +80,7 @@ export default function RetirementCalculatorPage() {
     <div className="bg-stone-50 dark:bg-gray-950">
       <script
         type="application/ld+json"
+        suppressHydrationWarning
         // JSON-LD for rich-result indexing. Static, no user input.
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />

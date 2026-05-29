@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { COACH_TIERS } from "@/app/(main)/_home/pricing-constants";
 
 export const metadata: Metadata = {
   title: "Compound for Coaches — your clients' real numbers, right in your corner",
@@ -12,20 +13,6 @@ export const metadata: Metadata = {
     type: "website",
   },
 };
-
-interface PlanTier {
-  name:        string;
-  priceUsd:    number;
-  cap:         string;
-  description: string;
-  featured?:   boolean;
-}
-
-const PLAN_TIERS: PlanTier[] = [
-  { name: "Starter", priceUsd: 49,  cap: "up to 10 clients",  description: "Solo practitioners getting started." },
-  { name: "Growth",  priceUsd: 99,  cap: "up to 30 clients",  description: "A growing book of business.", featured: true },
-  { name: "Pro",     priceUsd: 199, cap: "unlimited clients", description: "Full practice with a team or large roster." },
-];
 
 export default function ForCoachesPage() {
   return (
@@ -140,7 +127,7 @@ export default function ForCoachesPage() {
           <h2 className="text-3xl lg:text-4xl font-bold text-center mb-2">Coach Plans</h2>
           <p className="text-sm text-slate-500 text-center mb-12">7-day free trial on every plan · cancel any time · all plans include unlimited sessions and notes</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {PLAN_TIERS.map((tier) => (
+            {COACH_TIERS.map((tier) => (
               <div
                 key={tier.name}
                 className={`rounded-2xl p-8 border-2 ${tier.featured ? "border-brand-green bg-brand-green-light" : "border-stone-200 bg-white"}`}

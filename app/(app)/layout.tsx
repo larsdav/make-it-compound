@@ -84,11 +84,17 @@ export default async function AppLayout({
               never hits Plaid directly. */}
           <ReauthBanner userId={user.id} />
 
-          {/* Notifications bell — fixed on mobile so it sits inside the
-              top bar (z-50 clears the top bar's z-40); absolute on desktop
-              where the sidebar leaves room. right-[104px] on mobile keeps
-              it clear of the ThemeToggle (86px + 16px padding = 102px). */}
-          <div className="fixed top-[10px] right-[104px] z-50 flex items-center gap-1 lg:absolute lg:top-4 lg:right-6 lg:z-30">
+          {/* Notifications bell — single mount, positioned responsively.
+              • Mobile: fixed into the existing top bar (z-50 clears the bar's
+                z-40). right-[104px] keeps it clear of the ThemeToggle
+                (86px + 16px padding = 102px).
+              • Desktop: an in-flow sticky utility bar that owns the bell, so
+                it can never overlap a page's own top-right header action
+                (e.g. the Transactions actions menu) the way the old floating
+                `absolute` bell could. The bar stretches full-width inside the
+                flex column and provides its own height, pushing content down
+                cleanly instead of being painted over. */}
+          <div className="fixed top-[10px] right-[104px] z-50 flex items-center gap-1 lg:sticky lg:top-0 lg:right-auto lg:z-30 lg:h-14 lg:px-8 lg:justify-end lg:border-b lg:border-stone-200/70 lg:bg-brand-cream/80 lg:backdrop-blur-sm dark:lg:border-gray-800/60 dark:lg:bg-gray-950/80">
             <NotificationsBellMount userId={user.id} />
           </div>
           <div className="flex-1">{children}</div>

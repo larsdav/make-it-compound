@@ -20,7 +20,7 @@ function fmtDate(d: Date) {
 
 export default async function ForecastPage() {
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   const env = await getEnvAsync();
   // Timezone from the middleware-stamped profile header — no D1 read on the

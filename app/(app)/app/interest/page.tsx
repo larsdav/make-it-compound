@@ -7,6 +7,8 @@ import { ensureSystemCategories } from "@/lib/categories/system";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getTaxInputs } from "@/lib/tax/inputs";
 import { Inline1098Form, ManualAprForm, PayoffSlider } from "./InterestClient";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title: "Interest paid",
@@ -69,7 +71,7 @@ const BT_THRESHOLD_BPS   = 2200;  // 22.00% credit card
 
 export default async function InterestPage() {
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   const env = await getEnvAsync();
   const { interestId } = await ensureSystemCategories(user.id, env);
@@ -333,14 +335,12 @@ export default async function InterestPage() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
-      <div>
-        <p className="text-xs font-bold text-rose-600 uppercase tracking-widest mb-1">Debt cost</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Interest Paid in {thisYear}</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Every interest charge across your credit cards and loans, pulled directly from your bank feeds.
-        </p>
-      </div>
+    <PageShell width="standard" className="space-y-6">
+      <PageHeader
+        eyebrow="Taxes"
+        title={`Interest Paid in ${thisYear}`}
+        description="Every interest charge across your credit cards and loans, pulled directly from your bank feeds."
+      />
 
       {!hasData ? (
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-8 text-center">
@@ -655,6 +655,6 @@ export default async function InterestPage() {
           Only the interest portion shows up here.
         </p>
       </div>
-    </div>
+    </PageShell>
   );
 }

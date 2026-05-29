@@ -20,7 +20,7 @@ interface ExportRow {
 
 export default async function DataSettingsPage() {
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
   const env = await getEnvAsync();
 
   const recentExportsRes = await env.DB_CORE

@@ -9,6 +9,8 @@ import YearPicker from "./YearPicker";
 import { suggestTaxLines } from "@/lib/ai/tax-suggest";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { ensureSystemCategories } from "@/lib/categories/system";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 import {
   getTaxInputs, defaultTaxYear, availableTaxYears,
   standardDeductionCents, saltCapCents,
@@ -44,7 +46,7 @@ export default async function TaxesPage({
   searchParams: Promise<{ year?: string }>;
 }) {
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   const env = await getEnvAsync();
   const sp = await searchParams;
@@ -251,18 +253,13 @@ export default async function TaxesPage({
   const exportHref = `/api/tax-summary/export?year=${taxYear}`;
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-4 py-6 sm:py-8 space-y-6 sm:space-y-8">
-      {/* Header + year picker */}
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Planning</p>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-white">Tax Summary — {taxYear}</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            Enter your filing status + 1098s for accurate totals. This is a planning tool — always verify with a tax pro.
-          </p>
-        </div>
-        <YearPicker current={taxYear} years={years} />
-      </div>
+    <PageShell width="standard" className="space-y-6">
+      <PageHeader
+        eyebrow="Taxes"
+        title={`Tax Summary — ${taxYear}`}
+        description="Enter your filing status + 1098s for accurate totals. This is a planning tool — always verify with a tax pro."
+        action={<YearPicker current={taxYear} years={years} />}
+      />
 
       {/* Manual inputs */}
       <TaxInputsForm
@@ -468,7 +465,7 @@ export default async function TaxesPage({
       <p className="text-xs text-slate-400 text-center px-4">
         Totals reflect {taxYear} spending in tagged categories + manual inputs. <strong>Not tax advice</strong> — confirm with a tax professional before filing.
       </p>
-    </div>
+    </PageShell>
   );
 }
 

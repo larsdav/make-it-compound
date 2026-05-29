@@ -5,6 +5,7 @@ import {
   PRICE_MONTHLY_USD as MONTHLY_USD,
   PRICE_ANNUAL_USD  as ANNUAL_USD,
   PRICE_ANNUAL_SAVINGS_PCT as SAVINGS_PCT,
+  COACH_TIERS,
 } from "@/app/(main)/_home/pricing-constants";
 
 export const metadata: Metadata = {
@@ -13,19 +14,6 @@ export const metadata: Metadata = {
   alternates: { canonical: "/pricing" },
 };
 
-interface CoachTier {
-  name:        string;
-  price:       number;
-  cap:         string;
-  description: string;
-  featured?:   boolean;
-}
-
-const COACH_TIERS: CoachTier[] = [
-  { name: "Starter", price: 49,  cap: "Up to 10 clients",  description: "Solo practitioners getting started." },
-  { name: "Growth",  price: 99,  cap: "Up to 30 clients",  description: "A growing book of business.", featured: true },
-  { name: "Pro",     price: 199, cap: "Unlimited clients", description: "Full practice with a team or large roster." },
-];
 
 const COACH_FEATURES = [
   "Live read-only dashboard for every client",
@@ -108,7 +96,7 @@ export default function PricingPage() {
               <h2 className="text-xl font-bold text-brand-black mb-1">{tier.name}</h2>
               <p className="text-sm text-slate-500 mb-6">{tier.cap}</p>
               <p className="mb-1">
-                <span className="text-5xl font-bold text-brand-black">${tier.price}</span>
+                <span className="text-5xl font-bold text-brand-black">${tier.priceUsd}</span>
                 <span className="text-slate-500 text-sm ml-1">/ month</span>
               </p>
               <p className="text-xs text-slate-500 mb-6">{tier.description}</p>

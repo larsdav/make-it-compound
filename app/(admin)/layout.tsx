@@ -16,7 +16,7 @@ export default async function AdminLayout({
   children: React.ReactNode;
 }) {
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   // Role + display fields from the middleware-stamped profile header (no D1
   // read). Fall back to a direct read if the header is missing; fail closed

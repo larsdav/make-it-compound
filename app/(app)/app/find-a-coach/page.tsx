@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import CoachDirectory from "./CoachDirectory";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title:  "Find a Coach",
@@ -31,7 +33,7 @@ function splitName(displayName: string): { firstName: string; lastInitial: strin
 export default async function FindACoachPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   const env = await getEnvAsync();
 
@@ -68,17 +70,14 @@ export default async function FindACoachPage() {
   ).sort();
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-4 py-8">
-      <div className="mb-6">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Coaches</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Find a Coach</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-lg">
-          A coach can see your budget, help you set goals, and meet with you regularly.
-          Each coach sets their own pricing and availability.
-        </p>
-      </div>
+    <PageShell width="standard">
+      <PageHeader
+        eyebrow="Account"
+        title="Find a Coach"
+        description="A coach can see your budget, help you set goals, and meet with you regularly. Each coach sets their own pricing and availability."
+      />
 
       <CoachDirectory initialCoaches={coaches} specialties={allSpecialties} />
-    </div>
+    </PageShell>
   );
 }

@@ -241,7 +241,7 @@ export async function middleware(request: NextRequest) {
   if (!supabaseUrl || !supabaseAnonKey) {
     if (isAppRoute || isAdminRoute || isCoachRoute) {
       const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = "/auth/sign-in";
+      redirectUrl.pathname = "/login";
       redirectUrl.searchParams.set("next", pathname);
       return NextResponse.redirect(redirectUrl);
     }
@@ -356,7 +356,7 @@ export async function middleware(request: NextRequest) {
       return NextResponse.redirect(redirectUrl);
     }
     const redirectUrl = request.nextUrl.clone();
-    redirectUrl.pathname = "/auth/sign-in";
+    redirectUrl.pathname = "/login";
     redirectUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(redirectUrl);
   }
@@ -375,7 +375,7 @@ export async function middleware(request: NextRequest) {
     );
     if (!activityResult.valid && (activityResult.reason === "expired" || activityResult.reason === "max_session")) {
       const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = "/auth/sign-in";
+      redirectUrl.pathname = "/login";
       redirectUrl.searchParams.set("next", pathname);
       redirectUrl.searchParams.set("reason", "session_timeout");
       const res = NextResponse.redirect(redirectUrl);

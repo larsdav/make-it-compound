@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 export default async function DeletionScheduledPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   const env = await getEnvAsync();
   const profile = await env.DB_CORE

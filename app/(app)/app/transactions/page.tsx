@@ -6,6 +6,8 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getAccountsLiteForScope } from "@/lib/accounts-cache";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 import TransactionFilters from "./TransactionFilters";
 import TransactionList from "./TransactionList";
 import ActionsMenu from "./ActionsMenu";
@@ -28,7 +30,7 @@ export default async function TransactionsPage({
 }) {
   const { month, account, q, all, cursor, from, to, category } = await searchParams;
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
   const userId = user.id;
   const env = await getEnvAsync();
 
@@ -346,21 +348,19 @@ export default async function TransactionsPage({
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-4 py-6 sm:py-8">
-      <div className="mb-6 flex items-start justify-between gap-4">
-        <div>
-          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Transactions</p>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-white">Transaction History</h1>
-        </div>
-        <div className="flex items-center gap-2 mt-1 shrink-0">
+    <PageShell width="standard">
+      <PageHeader
+        eyebrow="Money"
+        title="Transaction History"
+        action={
           <ActionsMenu
             month={activeMonth}
             categories={allCategories}
             accounts={decryptedAccounts.map(a => ({ id: a.id, name: a.name, mask: a.mask }))}
             hasTransactions={txns.length > 0}
           />
-        </div>
-      </div>
+        }
+      />
 
       <TransactionFilters
         months={months}
@@ -426,13 +426,9 @@ export default async function TransactionsPage({
               {q || account ? "No results match your filters — try adjusting the month or search." : "Add your first transaction or change the month above."}
             </p>
             {!q && !account && (
-              <button
-                type="button"
-                onClick={undefined}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
-              >
-                ↑ Add a transaction above
-              </button>
+              <p className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-green">
+                ↑ Use the actions menu above to add a transaction
+              </p>
             )}
           </div>
         </div>
@@ -492,6 +488,6 @@ export default async function TransactionsPage({
       )}
       {/* Scope the transactions subscription to this user's rows server-side
           so the broadcast itself is filtered, not just RLS at the client. */}
-    </div>
+    </PageShell>
   );
 }

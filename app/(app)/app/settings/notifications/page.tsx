@@ -22,7 +22,7 @@ function resolvePrefs(raw: unknown): NotificationPrefs {
 
 export default async function NotificationsSettingsPage() {
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
   const env = await getEnvAsync();
 
   const row = await env.DB_CORE

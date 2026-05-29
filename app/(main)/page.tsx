@@ -10,6 +10,7 @@ import {
   PRICE_MONTHLY_USD,
   PRICE_ANNUAL_USD,
   TRIAL_DAYS,
+  COACH_TIERS,
 } from "./_home/pricing-constants";
 
 export const metadata: Metadata = {
@@ -368,11 +369,7 @@ function SecuritySection() {
 // ── 7. Pricing ───────────────────────────────────────────────────────────────
 
 function PricingSection() {
-  const tiers = [
-    { name: "Starter", price: 49,  cap: "up to 10 clients",  desc: "Solo practitioners getting started." },
-    { name: "Growth",  price: 99,  cap: "up to 30 clients",  desc: "A growing book of business.", featured: true },
-    { name: "Pro",     price: 199, cap: "unlimited clients", desc: "Full practice with a team or large roster." },
-  ];
+  const tiers = COACH_TIERS;
 
   return (
     <section id="pricing" className="py-20 lg:py-28 bg-brand-cream scroll-mt-20">
@@ -397,10 +394,10 @@ function PricingSection() {
               <h3 className="text-xl font-bold text-brand-black mb-1">{tier.name}</h3>
               <p className="text-sm text-slate-500 mb-6">{tier.cap}</p>
               <p className="mb-2">
-                <span className="text-5xl font-bold text-brand-black">${tier.price}</span>
+                <span className="text-5xl font-bold text-brand-black">${tier.priceUsd}</span>
                 <span className="text-slate-500 text-sm ml-1">/ month</span>
               </p>
-              <p className="text-xs text-slate-500 mb-6">{tier.desc}</p>
+              <p className="text-xs text-slate-500 mb-6">{tier.description}</p>
               <Button href="/coaches/apply" variant={tier.featured ? "primary" : "secondary"} size="md" className="w-full mt-auto">
                 Sign Up as a Coach
               </Button>

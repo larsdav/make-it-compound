@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getEnvAsync } from "@/lib/cf-context";
 import { sha256Hex } from "@/lib/crypto";
 import SignupForm from "./SignupForm";
+import { PRICE_MONTHLY_USD, PRICE_ANNUAL_USD } from "@/app/(main)/_home/pricing-constants";
 
 export const metadata: Metadata = {
   title: "Sign up",
@@ -84,7 +85,7 @@ export default async function SignupPage({
         <p className="text-sm text-slate-600 leading-relaxed mb-6">
           {invitePreview && !invitePreview.invalid
             ? <>{invitePreview.coachName} invited you to Compound. Set up your free account to connect.</>
-            : <>Track your money in one place. 7 days free, then $12/month or $108/year.</>
+            : <>Track your money in one place. 7 days free, then ${PRICE_MONTHLY_USD}/month or ${PRICE_ANNUAL_USD}/year.</>
           }
         </p>
 

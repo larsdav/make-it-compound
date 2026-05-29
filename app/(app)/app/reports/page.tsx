@@ -4,6 +4,8 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { monthlyReportSchema } from "@/lib/reports/monthly";
 import ReportsList from "./ReportsList";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title:  "Monthly Reports",
@@ -23,7 +25,7 @@ interface ListItem {
 export default async function ReportsPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   const env = await getEnvAsync();
 
@@ -57,16 +59,14 @@ export default async function ReportsPage() {
   const items = settled.filter((x): x is ListItem => x !== null);
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-4 py-8">
-      <div className="mb-6">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Reports</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Monthly Reports</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Your monthly snapshots, generated on the 1st. Read together as a family.
-        </p>
-      </div>
+    <PageShell width="standard">
+      <PageHeader
+        eyebrow="Planning"
+        title="Monthly Reports"
+        description="Your monthly snapshots, generated on the 1st. Read together as a family."
+      />
 
       <ReportsList items={items} />
-    </div>
+    </PageShell>
   );
 }

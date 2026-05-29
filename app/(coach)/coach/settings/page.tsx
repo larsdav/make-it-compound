@@ -12,6 +12,8 @@ import BrandingCard from "@/components/coach/BrandingCard";
 import BillingActions from "./billing/BillingActions";
 import { getSlugForCoach } from "@/lib/coach/slug";
 import { getBrandingForCoach } from "@/lib/coach/branding";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title: "Coach · settings",
@@ -89,11 +91,8 @@ export default async function CoachSettingsPage({
   ];
 
   return (
-    <div className="max-w-3xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <header className="mb-8">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Coach</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Settings</h1>
-      </header>
+    <PageShell width="standard">
+      <PageHeader eyebrow="Coach" title="Settings" />
 
       {/* Tab nav */}
       <nav className="flex gap-1 mb-8 border-b border-stone-200 dark:border-gray-800" aria-label="Settings sections">
@@ -201,6 +200,6 @@ export default async function CoachSettingsPage({
           </p>
         </div>
       )}
-    </div>
+    </PageShell>
   );
 }

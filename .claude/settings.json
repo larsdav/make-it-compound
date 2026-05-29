@@ -121,7 +121,12 @@
       "mcp__plugin_supabase_supabase__execute_sql",
       "mcp__plugin_cloudflare_cloudflare-observability__workers_list",
       "mcp__plugin_cloudflare_cloudflare-observability__query_worker_observability",
-      "Read(//c/tmp/**)"
+      "Read(//c/tmp/**)",
+      "mcp__plugin_playwright_playwright__browser_navigate",
+      "mcp__plugin_playwright_playwright__browser_snapshot",
+      "mcp__plugin_playwright_playwright__browser_type",
+      "mcp__plugin_playwright_playwright__browser_click",
+      "mcp__plugin_playwright_playwright__browser_take_screenshot"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",

@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createPlannedEvent, deletePlannedEvent } from "./actions";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export interface BillRow   { key: string; merchant: string; icon: string; color: string; cents: number }
 export interface IncomeRow { key: string; source:   string; icon: string; color: string; cents: number }
@@ -51,7 +53,6 @@ function fmtShort(cents: number) {
   const sign = cents < 0 ? "-" : "";
   const abs = Math.abs(cents);
   if (abs >= 100_000) return `${sign}$${Math.round(abs / 100_000)}k`;
-  if (abs >= 10_000)  return `${sign}$${(abs / 100_000).toFixed(1)}k`;
   return `${sign}$${Math.round(abs / 100)}`;
 }
 
@@ -138,14 +139,12 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
     excludedBills.size > 0 || excludedPlanned.size > 0 || !includeDiscretionary;
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
-      <div>
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Planning</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Cash-Flow Forecast</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          12-week projection based on your recurring bills, typical spending, and current liquid balance.
-        </p>
-      </div>
+    <PageShell width="standard" className="space-y-6">
+      <PageHeader
+        eyebrow="Planning"
+        title="Cash-Flow Forecast"
+        description="12-week projection based on your recurring bills, typical spending, and current liquid balance."
+      />
 
       {/* Summary strip — 2-col on mobile, 4-col on sm+ */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
@@ -406,7 +405,7 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
           onDelete={(id) => handleDelete(id, startTransition)}
         />
       )}
-    </div>
+    </PageShell>
   );
 }
 

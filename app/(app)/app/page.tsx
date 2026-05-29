@@ -7,7 +7,7 @@ import { getRecurringForUser } from "@/lib/recurring";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
-import { computeEarmarked, computeDiscretionary } from "@/lib/budget/earmarked";
+import { computeEarmarked } from "@/lib/budget/earmarked";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
 import DashboardCharts from "./DashboardChartsLazy";
 import FinancialHealthScore from "@/components/portal/FinancialHealthScore";
@@ -27,8 +27,9 @@ import CoachGoalProposalCard from "@/components/app/CoachGoalProposalCard";
 import { listForClient as listClientActionItems } from "@/lib/coach/action-items";
 import { listOpenForClient as listClientGoalProposals } from "@/lib/coach/goal-proposals";
 import GettingStartedChecklist from "@/components/app/GettingStartedChecklist";
-import HelpHint from "@/components/ui/HelpHint";
 import ProactiveHint from "@/components/app/ProactiveHint";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
 
 export const metadata: Metadata = {
@@ -377,16 +378,6 @@ export default async function AppDashboard() {
   const safeToSpend = totalIncome - totalSpent - upcomingBillsTotal - earmarked.totalMonthlyCents;
   const safePerDay  = Math.round(safeToSpend / daysLeft);
 
-  // True "discretionary remaining" — for the budget vs commitments breakdown
-  // surfaced in the dashboard's safe-to-spend card. Splits committed money
-  // (categories + goals + overspend) from the dollars genuinely free to move.
-  const discretionary = computeDiscretionary({
-    incomeCents:    totalIncome,
-    budgetedCents:  totalBudgeted,
-    earmarkedCents: earmarked.totalMonthlyCents,
-    spentCents:     totalSpent,
-  });
-
   // ── Net-worth month-over-month delta ──
   // snapshots is ORDER BY month DESC. If the latest snapshot is the
   // current month, compare it to the one before; otherwise compare the
@@ -487,7 +478,8 @@ export default async function AppDashboard() {
   }
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
+    <PageShell width="wide" className="space-y-6">
+      <PageHeader eyebrow="Money" title="Dashboard" />
 
       {/* ── Stat strip — the at-a-glance summary band. Server-rendered so the
           three anchor numbers (net worth, safe-to-spend, month spending) paint
@@ -589,65 +581,15 @@ export default async function AppDashboard() {
           You&apos;ve committed more this month than you&apos;ve earned — between spending, upcoming
           recurring bills, and savings goal contributions. Nothing&apos;s broken; this is a
           signal to trim a category, delay a discretionary purchase, or revisit a goal&apos;s
-          monthly commitment. The breakdown on the right shows where the commitments live.
+          monthly commitment. Your budget and goals show where the commitments live.
         </ProactiveHint>
       )}
 
-      {/* ── Safe to Spend tile ──
-          Total income MTD minus money already spent minus recurring bills
-          not yet paid this month, then split per remaining day. The "per
-          day" figure is the most actionable framing — copying Copilot. */}
-      {totalIncome > 0 && (
-        <div className={`rounded-2xl px-5 py-5 sm:px-6 sm:py-6 border ${
-          safeToSpend > 0
-            ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/40"
-            : "bg-rose-50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-900/40"
-        }`}>
-          <div className="flex flex-wrap items-baseline justify-between gap-3">
-            <div>
-              <p className={`text-xs font-bold uppercase tracking-widest mb-1 ${
-                safeToSpend > 0
-                  ? "text-emerald-700 dark:text-emerald-400"
-                  : "text-rose-700 dark:text-rose-400"
-              }`}>
-                {safeToSpend > 0 ? "Safe to spend" : "Over your plan"}
-                <HelpHint label="What is safe to spend?" learnMoreHref="/help/safe-to-spend">
-                  What&apos;s left for the rest of the month after your income, money already spent,
-                  upcoming recurring bills, and savings goal commitments are accounted for.
-                  The per-day figure paces it across the days remaining.
-                </HelpHint>
-              </p>
-              <p className={`text-3xl sm:text-4xl font-bold tabular-nums ${
-                safeToSpend > 0 ? "text-brand-black dark:text-white" : "text-rose-700 dark:text-rose-300"
-              }`}>
-                {fmt(Math.abs(safeToSpend))}
-              </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                {safeToSpend > 0
-                  ? <>≈ <span className="font-semibold tabular-nums">{fmt(Math.max(0, safePerDay))}</span>/day for the next {daysLeft} day{daysLeft === 1 ? "" : "s"}</>
-                  : <>You&apos;ve already committed more than {monthLabel}&apos;s income.</>}
-              </p>
-            </div>
-            <div className="text-right text-xs text-slate-500 dark:text-slate-400 space-y-0.5 tabular-nums">
-              <p>Income <span className="font-semibold text-brand-black dark:text-white ml-2">{fmt(totalIncome)}</span></p>
-              <p>− Spent <span className="font-semibold text-brand-black dark:text-white ml-2">{fmt(totalSpent)}</span></p>
-              {upcomingBillsTotal > 0 && (
-                <p>− Bills due <span className="font-semibold text-brand-black dark:text-white ml-2">{fmt(upcomingBillsTotal)}</span></p>
-              )}
-              {earmarked.totalMonthlyCents > 0 && (
-                <p title={earmarked.perGoal.filter(g => g.monthlyCents > 0).map(g => `${g.name}: ${fmt(g.monthlyCents)}/mo`).join("\n")}>
-                  − Goals <span className="font-semibold text-brand-black dark:text-white ml-2">{fmt(earmarked.totalMonthlyCents)}</span>
-                </p>
-              )}
-              {discretionary.discretionaryCents > 0 && (
-                <p className="pt-1 mt-1 border-t border-slate-200 dark:border-slate-700">
-                  Discretionary <span className="font-semibold text-emerald-700 dark:text-emerald-400 ml-2">{fmt(discretionary.discretionaryCents)}</span>
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Safe-to-spend lives in the stat strip at the top of the page now —
+          the standalone tile that repeated the same headline number was
+          removed. The income/spent/bills/goals breakdown it carried is
+          covered by the budget card, the "Due this month" card, and the
+          goals card below. */}
 
       {/* ── Budget alerts ── */}
       {overBudgetCategories.length > 0 && (
@@ -666,7 +608,7 @@ export default async function AppDashboard() {
                 </span>
                 <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
                   c.pct >= 1
-                    ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400"
+                    ? "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-400"
                     : "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400"
                 }`}>
                   {c.pct >= 1 ? "Over" : `${Math.round(c.pct * 100)}%`} · {fmt(c.spent)} / {fmt(c.limit)}
@@ -915,7 +857,7 @@ export default async function AppDashboard() {
           balances change, or a plaid_item flips status. Debounced so a
           bulk webhook arrival only triggers one router.refresh(). */}
       <RealtimeMount tables={["transactions", "accounts", "plaid_items"]} />
-    </div>
+    </PageShell>
   );
 }
 

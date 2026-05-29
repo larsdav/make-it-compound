@@ -1,6 +1,6 @@
 export default function AccountsLoading() {
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6 animate-pulse">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 animate-pulse">
       <div className="space-y-2">
         <div className="h-3 bg-stone-200 dark:bg-gray-700 rounded w-24" />
         <div className="h-7 bg-stone-200 dark:bg-gray-700 rounded w-44" />

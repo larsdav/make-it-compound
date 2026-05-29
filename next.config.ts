@@ -111,7 +111,7 @@ const nextConfig: NextConfig = {
       { source: "/apple-icon.jpg",      headers: iconCache },
       // Marketing pages — no user data, safe for a short CDN cache.
       { source: "/",                    headers: marketingCache },
-      { source: "/(about|pricing|resources|courses|work-with-me|book|for-coaches|cookies)", headers: marketingCache },
+      { source: "/(about|pricing|resources|for-coaches|cookies)", headers: marketingCache },
       { source: "/blog/:path*",         headers: marketingCache },
       { source: "/coaches/apply",       headers: marketingCache },
     ];

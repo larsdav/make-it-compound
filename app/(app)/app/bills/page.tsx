@@ -7,6 +7,8 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getRecurringBillsForUser, type RecurringBill } from "@/lib/recurring";
 import { fmtCents } from "@/lib/format";
 import BillFeedbackButton from "./BillFeedbackButton";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title: "Bill Calendar",
@@ -66,7 +68,7 @@ function billHitsMonth(bill: RecurringBill, ym: string): boolean {
 
 export default async function BillsPage() {
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   const env = await getEnvAsync();
   // Timezone comes from the middleware-stamped profile header — saves a
@@ -163,17 +165,19 @@ export default async function BillsPage() {
   const weekdayLabels = ["S", "M", "T", "W", "T", "F", "S"];
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
-      <div>
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Planning</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Bill Calendar</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Expected billing dates for your recurring expenses.{" "}
-          <Link href="/app/subscriptions" className="text-brand-green hover:text-brand-gold underline-offset-2 hover:underline">
-            Manage subscriptions →
-          </Link>
-        </p>
-      </div>
+    <PageShell width="standard" className="space-y-6">
+      <PageHeader
+        eyebrow="Money"
+        title="Bill Calendar"
+        description={
+          <>
+            Expected billing dates for your recurring expenses.{" "}
+            <Link href="/app/subscriptions" className="text-brand-green hover:text-brand-gold underline-offset-2 hover:underline">
+              Manage subscriptions →
+            </Link>
+          </>
+        }
+      />
 
       {/* Stale-bills banner — bills that haven't charged in 1.5x their
           expected cadence are likely cancelled. Hidden from the calendar
@@ -428,6 +432,6 @@ export default async function BillsPage() {
           </p>
         </>
       )}
-    </div>
+    </PageShell>
   );
 }

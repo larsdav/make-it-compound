@@ -22,7 +22,7 @@ interface ShareLinkRow {
 
 export default async function HouseholdSettingsPage() {
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
   const env = await getEnvAsync();
   const nowIso = new Date().toISOString();
 

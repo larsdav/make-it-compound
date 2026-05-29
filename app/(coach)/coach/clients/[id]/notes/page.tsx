@@ -6,6 +6,8 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { assertCoachAccess } from "@/lib/coach/access";
 import { listSessionNotes } from "@/lib/coach/session-notes";
 import { AddNoteForm, EditNoteForm, DeleteNoteForm } from "./NoteForms";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title: "Session notes",
@@ -47,17 +49,17 @@ export default async function SessionNotesPage({
   const today = new Date().toISOString().slice(0, 10);
 
   return (
-    <div className="max-w-3xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <header className="mb-8">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Coach · session notes</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">
-          {client?.full_name ?? "Client"}
-        </h1>
-        <p className="text-sm text-slate-500 mt-2">
-          Coach-private. Encrypted at rest. Your client never sees these notes.{" "}
-          <Link href={`/coach/clients/${clientId}`} className="text-brand-green underline">Back to client view →</Link>
-        </p>
-      </header>
+    <PageShell width="standard">
+      <PageHeader
+        eyebrow="Coach · session notes"
+        title={client?.full_name ?? "Client"}
+        description={
+          <>
+            Coach-private. Encrypted at rest. Your client never sees these notes.{" "}
+            <Link href={`/coach/clients/${clientId}`} className="text-brand-green underline">Back to client view →</Link>
+          </>
+        }
+      />
 
       <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-8">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Add a New Note</h2>
@@ -77,6 +79,6 @@ export default async function SessionNotesPage({
           </article>
         ))}
       </section>
-    </div>
+    </PageShell>
   );
 }

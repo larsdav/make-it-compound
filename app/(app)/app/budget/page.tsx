@@ -6,6 +6,8 @@ import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause, getRewardCategoryIds } from "@/lib/categories/system";
 import { loadSplitsInRange } from "@/lib/transactions/splits";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 import BudgetMonthPicker from "./BudgetMonthPicker";
 import BudgetEditor from "./BudgetEditor";
 import HelpHint from "@/components/ui/HelpHint";
@@ -40,7 +42,7 @@ export default async function BudgetPage({
   const prevMonthEnd   = new Date(prevDate.getFullYear(), prevDate.getMonth() + 1, 0).toISOString().split("T")[0]!;
 
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   const env = await getEnvAsync();
 
@@ -286,10 +288,10 @@ export default async function BudgetPage({
     !dismissedHints.has(HINT_KEYS.rolloverCarried);
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">
+    <PageShell width="standard" className="space-y-6">
+      <PageHeader
+        eyebrow={
+          <>
             Budget
             <HelpHint label="How budgets work" side="bottom" learnMoreHref="/help/rollover-budgets">
               Each category gets a monthly limit. Spending counts toward it automatically as
@@ -297,11 +299,11 @@ export default async function BudgetPage({
               balance forward to next month — useful for irregular categories like car
               maintenance or holiday gifts.
             </HelpHint>
-          </p>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-white">{displayMonth}</h1>
-        </div>
-        <BudgetMonthPicker months={months} activeMonth={activeMonth} />
-      </div>
+          </>
+        }
+        title={displayMonth}
+        action={<BudgetMonthPicker months={months} activeMonth={activeMonth} />}
+      />
 
       {/* First-time rollover-carried hint. Confirms the carried credit is
           working as intended the first time the user sees a +$X carried
@@ -347,6 +349,6 @@ export default async function BudgetPage({
         month={activeMonth}
         monthStart={monthStart}
       />
-    </div>
+    </PageShell>
   );
 }

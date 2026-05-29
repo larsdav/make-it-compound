@@ -26,7 +26,7 @@ import { TERMS_VERSION, PRIVACY_VERSION } from "@/lib/legal/versions";
 async function requireUser() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
   const env = await getEnvAsync();
   return { supabase, user, db: env.DB_CORE };
 }

@@ -124,8 +124,55 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
           No clients match this filter.
         </div>
       ) : (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
-          <table className="w-full min-w-[720px]" aria-label="Connected clients">
+        <>
+          {/* Mobile: card stack — the table's min-width forces horizontal
+              scrolling on phones, so below md we render the same data as
+              tappable cards instead. */}
+          <ul className="md:hidden space-y-3">
+            {visible.map((c) => {
+              const d = daysAgo(c.lastActiveAt);
+              const stale = d === null || d > 14;
+              return (
+                <li key={c.customerId} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-brand-black dark:text-white truncate">
+                        {c.fullName ?? <span className="text-slate-400 font-normal">(no name set)</span>}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Last active {c.lastActiveAt ? fmtDate(c.lastActiveAt) : "never"}
+                      </p>
+                    </div>
+                    <Link
+                      href={`/coach/clients/${c.customerId}`}
+                      className="shrink-0 text-sm font-semibold text-brand-green hover:underline"
+                    >
+                      View →
+                    </Link>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 mt-3">
+                    <BudgetBadge health={c.budgetHealth} />
+                    <PlaidBadge status={c.plaidStatus} />
+                    {stale && (
+                      <button
+                        type="button"
+                        onClick={() => handleNudge(c.customerId)}
+                        disabled={pendingNudge && nudgingId === c.customerId}
+                        className="ml-auto text-xs font-semibold text-brand-gold hover:underline disabled:opacity-50 min-h-[32px]"
+                        title="Send a check-in email"
+                      >
+                        {pendingNudge && nudgingId === c.customerId ? "Sending…" : "Nudge"}
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+
+          {/* Desktop: full table */}
+          <div className="hidden md:block bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
+            <table className="w-full min-w-[720px]" aria-label="Connected clients">
             <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="text-left px-6 py-3">Client</th>
@@ -175,7 +222,8 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
               })}
             </tbody>
           </table>
-        </div>
+          </div>
+        </>
       )}
     </div>
   );

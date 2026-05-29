@@ -5,10 +5,10 @@
  */
 export default function CoachInsightsLoading() {
   return (
-    <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14" aria-busy="true" aria-live="polite">
-      <header className="mb-8">
-        <div className="h-3 w-16 bg-stone-200 dark:bg-gray-800 rounded mb-3 animate-pulse" />
-        <div className="h-8 w-64 bg-stone-200 dark:bg-gray-800 rounded animate-pulse" />
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8" aria-busy="true" aria-live="polite">
+      <header className="mb-6">
+        <div className="h-3 w-16 bg-stone-200 dark:bg-gray-800 rounded mb-1.5 animate-pulse" />
+        <div className="h-7 w-64 bg-stone-200 dark:bg-gray-800 rounded animate-pulse" />
       </header>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-8">

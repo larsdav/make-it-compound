@@ -5,6 +5,8 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import AccountsManager from "./AccountsManager";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 import { fmtCentsShort } from "@/lib/format";
 
 export const metadata: Metadata = {
@@ -36,7 +38,7 @@ interface PlaidItemRow {
 
 export default async function AccountsPage() {
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   const env = await getEnvAsync();
   // Household-aware read scope: when the caller is a member, fetch the
@@ -160,11 +162,8 @@ export default async function AccountsPage() {
   const netWorth    = totalAssets - totalDebt;
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
-      <div>
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Accounts</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Your Accounts</h1>
-      </div>
+    <PageShell width="standard" className="space-y-6">
+      <PageHeader eyebrow="Money" title="Your Accounts" />
 
       <div className="grid grid-cols-3 gap-2 sm:gap-3">
         {[
@@ -185,6 +184,6 @@ export default async function AccountsPage() {
         currentUserId={user.id}
         memberNames={memberNames}
       />
-    </div>
+    </PageShell>
   );
 }

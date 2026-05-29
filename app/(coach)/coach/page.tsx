@@ -8,6 +8,8 @@ import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import { getClientLimitState } from "@/lib/coach/limits";
 import ClientsTable, { type ClientRow } from "./ClientsTable";
 import WelcomeCard from "@/components/coach/WelcomeCard";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title: "Coach · Dashboard",
@@ -119,21 +121,23 @@ export default async function CoachDashboardPage() {
   }).length;
 
   return (
-    <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <header className="mb-8">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Coach</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Your Clients</h1>
-        {profile?.coach_connection_code && (
-          <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
-            Your code:{" "}
-            <code className="px-2 py-1 bg-stone-100 dark:bg-gray-800 rounded font-mono text-brand-green">
-              {profile.coach_connection_code}
-            </code>
-            {" — "}
-            <Link href="/coach/invite" className="text-brand-green underline">Invite a client</Link>
-          </p>
-        )}
-      </header>
+    <PageShell width="full">
+      <PageHeader
+        eyebrow="Coach"
+        title="Your Clients"
+        description={
+          profile?.coach_connection_code ? (
+            <>
+              Your code:{" "}
+              <code className="px-2 py-1 bg-stone-100 dark:bg-gray-800 rounded font-mono text-brand-green">
+                {profile.coach_connection_code}
+              </code>
+              {" — "}
+              <Link href="/coach/invite" className="text-brand-green underline">Invite a client</Link>
+            </>
+          ) : undefined
+        }
+      />
 
       <WelcomeCard
         connectionCode={profile?.coach_connection_code ?? null}
@@ -167,7 +171,7 @@ export default async function CoachDashboardPage() {
       ) : (
         <ClientsTable rows={enrichedRows} />
       )}
-    </div>
+    </PageShell>
   );
 }
 

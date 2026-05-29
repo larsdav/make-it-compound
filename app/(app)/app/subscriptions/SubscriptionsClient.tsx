@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useOptimistic, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -220,6 +220,15 @@ export default function SubscriptionsClient({
   // handled by router.refresh re-render replacing the array.
   const [editingAmount, setEditingAmount] = useState<string | null>(null);
 
+  // Optimistic removal: "Not a sub" / exclude drops the row the instant it's
+  // clicked instead of waiting on the server round-trip + refresh. useOptimistic
+  // auto-reverts when the transition ends without fresh props (i.e. on error,
+  // since we only router.refresh() on success), so no manual rollback needed.
+  const [optimisticSubs, hideSubOptimistically] = useOptimistic(
+    subscriptions,
+    (state: Subscription[], hiddenMerchant: string) => state.filter((s) => s.merchant !== hiddenMerchant),
+  );
+
   const forceIncludedSet = useMemo(() => new Set(forceIncludedMerchants), [forceIncludedMerchants]);
 
   const filteredCandidates = useMemo(() => {
@@ -228,9 +237,17 @@ export default function SubscriptionsClient({
     return candidates.filter((c) => c.merchant.toLowerCase().includes(q)).slice(0, 30);
   }, [pickerFilter, candidates]);
 
-  function runOverride(merchant: string, fn: () => Promise<{ error?: string }>, successMsg: string) {
+  function runOverride(
+    merchant: string,
+    fn: () => Promise<{ error?: string }>,
+    successMsg: string,
+    opts?: { optimisticHide?: boolean },
+  ) {
     setBusyMerchant(merchant);
     startTransition(async () => {
+      // Optimistic updates must be dispatched inside the transition, before
+      // the await — the row vanishes immediately and reverts on error.
+      if (opts?.optimisticHide) hideSubOptimistically(merchant);
       const res = await fn();
       setBusyMerchant(null);
       if (res?.error) {
@@ -243,7 +260,7 @@ export default function SubscriptionsClient({
   }
 
   function exclude(merchant: string) {
-    runOverride(merchant, () => setRecurringOverride(merchant, "exclude"), `${merchant} removed`);
+    runOverride(merchant, () => setRecurringOverride(merchant, "exclude"), `${merchant} removed`, { optimisticHide: true });
   }
   function forceInclude(merchant: string) {
     runOverride(merchant, () => setRecurringOverride(merchant, "force_include"), `${merchant} added as subscription`);
@@ -325,8 +342,8 @@ export default function SubscriptionsClient({
 
   // Roll up actionable items so the page leads with money-saving moments
   // before the full list. Stale = likely cancelled, priceChange = went up.
-  const staleSubs       = subscriptions.filter((s) => s.stale);
-  const priceUpSubs     = subscriptions.filter((s) => s.priceChange && !s.stale);
+  const staleSubs       = optimisticSubs.filter((s) => s.stale);
+  const priceUpSubs     = optimisticSubs.filter((s) => s.priceChange && !s.stale);
   const staleMonthlyOpp = staleSubs.reduce(
     (s, sub) => s + monthlyEquivalent(sub),
     0,
@@ -339,10 +356,10 @@ export default function SubscriptionsClient({
   return (
     <>
       {/* Summary */}
-      {subscriptions.length > 0 && (
+      {optimisticSubs.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
           {[
-            { label: "Subscriptions found", value: subscriptions.length.toString() },
+            { label: "Subscriptions found", value: optimisticSubs.length.toString() },
             { label: "Est. monthly total",  value: fmt(totalMonthly) },
             { label: "Est. annual total",   value: fmt(totalMonthly * 12) },
           ].map(({ label, value }) => (
@@ -385,10 +402,10 @@ export default function SubscriptionsClient({
       )}
 
       {/* Subscription list */}
-      {subscriptions.length > 0 && (
+      {optimisticSubs.length > 0 && (
         <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
           <div className="divide-y divide-stone-100 dark:divide-gray-800">
-            {subscriptions.map(sub => {
+            {optimisticSubs.map(sub => {
               const isManual = forceIncludedSet.has(sub.merchant);
               const isBusy = busyMerchant === sub.merchant && pending;
               const showStrip =

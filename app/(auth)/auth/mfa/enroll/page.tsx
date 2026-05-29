@@ -19,7 +19,7 @@ export default async function MfaEnrollPage({
   const supabase = await createClient();
 
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   // If already AAL2, skip
   const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();

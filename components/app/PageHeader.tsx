@@ -1,0 +1,44 @@
+import type { ReactNode } from "react";
+
+/**
+ * Standard portal page header: a brand-gold section eyebrow, an h1 title, an
+ * optional description, and an optional right-aligned action slot.
+ *
+ * Every /app/* page used to hand-roll this exact eyebrow + h1 markup, which
+ * drifted (the dashboard had none, the coach view used a larger scale, one
+ * page used a rose eyebrow). Centralizing it keeps the scale and the
+ * eyebrow colour consistent and gives the dashboard a real header too.
+ *
+ * The default `mb-6` matches the gap a `space-y-6` shell puts between cards,
+ * so the header sits in the same rhythm whether or not the shell is spaced.
+ */
+export default function PageHeader({
+  eyebrow,
+  title,
+  description,
+  action,
+  className = "",
+}: {
+  eyebrow?: ReactNode;
+  title: ReactNode;
+  description?: ReactNode;
+  action?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div className={`mb-6 flex items-start justify-between gap-4 ${className}`}>
+      <div className="min-w-0">
+        {eyebrow && (
+          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">
+            {eyebrow}
+          </p>
+        )}
+        <h1 className="text-2xl font-bold text-brand-black dark:text-white">{title}</h1>
+        {description && (
+          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-lg">{description}</p>
+        )}
+      </div>
+      {action && <div className="shrink-0">{action}</div>}
+    </div>
+  );
+}

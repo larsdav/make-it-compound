@@ -1,6 +1,6 @@
 export default function InterestLoading() {
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-4 py-6 sm:py-8 space-y-6 animate-pulse">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 animate-pulse">
       <div>
         <div className="h-3 bg-stone-200 dark:bg-gray-700 rounded w-20 mb-2" />
         <div className="h-7 bg-stone-200 dark:bg-gray-700 rounded w-64" />

@@ -7,13 +7,13 @@
  */
 export default function CoachLoading() {
   return (
-    <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14" aria-busy="true" aria-live="polite">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8" aria-busy="true" aria-live="polite">
       <span className="sr-only">Loading…</span>
 
-      {/* Header skeleton */}
-      <div className="mb-8 animate-pulse">
-        <div className="h-3 w-16 bg-stone-200 dark:bg-gray-800 rounded mb-3" />
-        <div className="h-8 w-48 bg-stone-200 dark:bg-gray-800 rounded" />
+      {/* Header skeleton — matches PageShell + PageHeader (eyebrow mb-1, h1 text-2xl, mb-6) */}
+      <div className="mb-6 animate-pulse">
+        <div className="h-3 w-16 bg-stone-200 dark:bg-gray-800 rounded mb-1.5" />
+        <div className="h-7 w-48 bg-stone-200 dark:bg-gray-800 rounded" />
       </div>
 
       {/* Stat cards skeleton */}

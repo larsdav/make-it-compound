@@ -41,7 +41,7 @@ interface HoldingDbRow {
 
 export default async function RetirementPage() {
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   const env = await getEnvAsync();
   const scope = await getHouseholdReadScope(user.id, env);

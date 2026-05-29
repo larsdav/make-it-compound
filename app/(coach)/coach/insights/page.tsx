@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getCoachInsights } from "@/lib/coach/insights";
 import HelpHint from "@/components/ui/HelpHint";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title: "Coach · Insights",
@@ -32,25 +34,29 @@ export default async function CoachInsightsPage() {
     insights.budgetHealthHistogram.noData;
 
   return (
-    <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <header className="mb-8">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Coach</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">
-          Book of Business
-          <HelpHint label="What is this?" learnMoreHref="/help/coach-insights">
-            Aggregate signals across every client connected to you. Refreshes every 15 minutes
-            and never leaves Cloudflare. Individual client data stays in their own dashboard —
-            this view only shows roll-ups.
-          </HelpHint>
-        </h1>
-        <p className="text-sm text-slate-500 mt-2">
-          {insights.totalClients} client{insights.totalClients === 1 ? "" : "s"}
-          {insights.clientsSampled < insights.totalClients && (
-            <span> · sampled {insights.clientsSampled} for live metrics</span>
-          )}
-          {insights.fromCache && <span className="ml-2 text-xs text-slate-400">(cached)</span>}
-        </p>
-      </header>
+    <PageShell width="full">
+      <PageHeader
+        eyebrow="Coach"
+        title={
+          <>
+            Book of Business
+            <HelpHint label="What is this?" learnMoreHref="/help/coach-insights">
+              Aggregate signals across every client connected to you. Refreshes every 15 minutes
+              and never leaves Cloudflare. Individual client data stays in their own dashboard —
+              this view only shows roll-ups.
+            </HelpHint>
+          </>
+        }
+        description={
+          <>
+            {insights.totalClients} client{insights.totalClients === 1 ? "" : "s"}
+            {insights.clientsSampled < insights.totalClients && (
+              <span> · sampled {insights.clientsSampled} for live metrics</span>
+            )}
+            {insights.fromCache && <span className="ml-2 text-xs text-slate-400">(cached)</span>}
+          </>
+        }
+      />
 
       {insights.totalClients === 0 ? (
         <div className="bg-white dark:bg-gray-900 rounded-2xl p-10 text-center">
@@ -166,7 +172,7 @@ export default async function CoachInsightsPage() {
           )}
         </>
       )}
-    </div>
+    </PageShell>
   );
 }
 

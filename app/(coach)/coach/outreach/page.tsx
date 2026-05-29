@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { COHORT_LABELS, type CohortKey } from "@/lib/coach/cohorts";
 import OutreachClient from "./OutreachClient";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title: "Coach · Outreach",
@@ -20,19 +22,13 @@ export default async function CoachOutreachPage() {
   }));
 
   return (
-    <div className="max-w-3xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <header className="mb-8">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Coach</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">
-          Outreach
-        </h1>
-        <p className="text-sm text-slate-500 mt-2 max-w-2xl leading-relaxed">
-          Send one personalized check-in to a cohort of clients. AI rewrites your draft
-          using each client&apos;s context so 30 clients don&apos;t get an obvious form letter.
-          One bulk send per day — use individual nudges for follow-ups.
-        </p>
-      </header>
+    <PageShell width="standard">
+      <PageHeader
+        eyebrow="Coach"
+        title="Outreach"
+        description="Send one personalized check-in to a cohort of clients. AI rewrites your draft using each client's context so 30 clients don't get an obvious form letter. One bulk send per day — use individual nudges for follow-ups."
+      />
       <OutreachClient cohorts={cohorts} />
-    </div>
+    </PageShell>
   );
 }

@@ -95,7 +95,7 @@ export async function GET(request: NextRequest) {
     // The mapping is intentionally narrow — we don't want to leak provider
     // internals, just give the user one concrete next step.
     const cause = classifyExchangeFailure(supabaseErr.message ?? "", sbCookies);
-    const redirectUrl = new URL("/auth/sign-in", origin);
+    const redirectUrl = new URL("/login", origin);
     redirectUrl.searchParams.set("error", cause);
     redirectUrl.searchParams.set("eid", errorId);
     return NextResponse.redirect(redirectUrl);

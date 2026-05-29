@@ -12,6 +12,8 @@ import SubscriptionsClient from "./SubscriptionsClient";
 import HelpHint from "@/components/ui/HelpHint";
 import ProactiveHint from "@/components/app/ProactiveHint";
 import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 /** Days in a calendar month (averaged) — used for days→monthly conversion. */
 const DAYS_PER_MONTH = 30.4375;
@@ -37,7 +39,7 @@ export const metadata: Metadata = { title: "Subscriptions", robots: { index: fal
 export default async function SubscriptionsPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
   const env = await getEnvAsync();
 
   // Pull tz from the middleware-stamped profile header when available so
@@ -176,26 +178,30 @@ export default async function SubscriptionsPage() {
   const showPriceHikeHint = !showStaleHint && priceHikeCount > 0 && !dismissedHints.has(HINT_KEYS.priceHikeDetected);
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
-      <div>
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Subscriptions</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">
-          Recurring Expenses
-          <HelpHint label="How recurring detection works" learnMoreHref="/help/recurring-detection">
-            Compound watches your transaction history for charges that repeat on a rhythm
-            — monthly streaming, quarterly insurance, annual domains — and groups them so
-            you can see your true fixed costs. We flag price hikes and merchants that
-            stopped charging (likely cancelled) too.
-          </HelpHint>
-        </h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Merchants that appear in 3+ of the last 6 months are tracked here — or just 2 for
-          obvious subscription categories like streaming and utilities.{" "}
-          <Link href="/app/bills" className="text-brand-green hover:text-brand-gold underline-offset-2 hover:underline">
-            See these on a calendar →
-          </Link>
-        </p>
-      </div>
+    <PageShell width="standard" className="space-y-6">
+      <PageHeader
+        eyebrow="Planning"
+        title={
+          <>
+            Recurring Expenses
+            <HelpHint label="How recurring detection works" learnMoreHref="/help/recurring-detection">
+              Compound watches your transaction history for charges that repeat on a rhythm
+              — monthly streaming, quarterly insurance, annual domains — and groups them so
+              you can see your true fixed costs. We flag price hikes and merchants that
+              stopped charging (likely cancelled) too.
+            </HelpHint>
+          </>
+        }
+        description={
+          <>
+            Merchants that appear in 3+ of the last 6 months are tracked here — or just 2 for
+            obvious subscription categories like streaming and utilities.{" "}
+            <Link href="/app/bills" className="text-brand-green hover:text-brand-gold underline-offset-2 hover:underline">
+              See these on a calendar →
+            </Link>
+          </>
+        }
+      />
 
       {/* First-time stale-subscription hint (preferred over price-hike when
           both are present — stale is more time-sensitive). */}
@@ -235,6 +241,6 @@ export default async function SubscriptionsPage() {
         excludedMerchants={excludedMerchants}
         forceIncludedMerchants={Array.from(overrides.forceIncludeSet)}
       />
-    </div>
+    </PageShell>
   );
 }

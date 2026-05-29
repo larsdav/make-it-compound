@@ -18,7 +18,7 @@ export const metadata: Metadata = { title: "Auto-categorization Rules", robots: 
 export default async function RulesPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
   const env = await getEnvAsync();
 
   type RawRule = { id: string; pattern: string; match_type: string; category_id: string };

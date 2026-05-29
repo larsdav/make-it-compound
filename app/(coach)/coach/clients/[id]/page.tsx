@@ -76,7 +76,7 @@ export default async function CoachClientPage({
   ]);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6 max-w-6xl mx-auto px-6 lg:px-10 py-6">
+    <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <div className="min-w-0">
         <SessionBriefCard clientId={customerId} />
         <ClientView
@@ -86,7 +86,7 @@ export default async function CoachClientPage({
           isAdminBypass={!!access.isAdminBypass}
         />
       </div>
-      <aside className="lg:sticky lg:top-6 self-start space-y-4">
+      <aside className="lg:sticky lg:top-20 self-start space-y-4">
         <ActionItemsPanel customerId={customerId} initialItems={actionItems} />
 
         <GoalProposalsPanel
