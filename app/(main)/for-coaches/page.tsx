@@ -26,7 +26,7 @@ export default function ForCoachesPage() {
             <span className="text-brand-green">Right in your corner.</span>
           </h1>
           <p className="mt-6 text-lg lg:text-xl text-slate-700 max-w-2xl mx-auto leading-relaxed">
-            Compound for Coaches gives you a live view of every client&apos;s budget and transactions — so every
+            Compound for Coaches gives you a read-only view of every client&apos;s budget and transactions, updated throughout the day — so every
             session starts with facts, not guesses.
           </p>
           <div className="mt-10 flex flex-col sm:flex-row gap-3 justify-center">
@@ -96,7 +96,7 @@ export default function ForCoachesPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {[
               { title: "Live client dashboard",         body: "See every client at a glance — connection status, budget health, last activity." },
-              { title: "Real transaction data",         body: "Not self-reported estimates. Actual bank transactions, categorised and current." },
+              { title: "Real transaction data",         body: "Not self-reported estimates. Actual bank transactions, categorised and updated throughout the day via Plaid." },
               { title: "Session notes",                 body: "Private notes attached to each client. Encrypted at rest. Clients never see them." },
               { title: "Client invitation system",      body: "Onboard existing clients in minutes — one email, one signup link." },
               { title: "Read-only access",              body: "You see everything. You change nothing. Clients keep full control of their data." },

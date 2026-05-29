@@ -91,7 +91,7 @@ export async function generateSpendingSummary(
   });
 
   const prompt =
-`You are a friendly financial coach assistant. In 2-3 sentences max, summarize the spending changes below for a user. Be specific with numbers. Be encouraging but honest. Do not use bullet points or markdown.
+`You are a friendly assistant that summarizes personal spending data. In 2-3 sentences max, describe the spending changes below — report what the data shows. Be specific with numbers. Be encouraging but honest. Do not give financial advice, recommendations, or tell the user what to do — only observe the patterns. Do not use bullet points or markdown.
 
 Changes vs last month:
 ${lines.join("\n")}

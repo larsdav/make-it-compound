@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 import { TERMS_VERSION, COACH_AGREEMENT_VERSION } from "@/lib/legal/versions";
 
-const LAST_UPDATED = "May 27, 2026";
+const LAST_UPDATED = "May 29, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Terms() {
@@ -177,6 +177,39 @@ export default function Terms() {
               You are responsible for the accuracy of any data you manually enter into the
               portal, including manual account balances, transaction imports, and budget
               figures.
+            </p>
+
+            <h3>5.1 Artificial intelligence features</h3>
+            <p>
+              Certain features of the Compound app use artificial intelligence models
+              (collectively, <strong>&ldquo;AI Features&rdquo;</strong>) to generate
+              content based on your financial data. AI Features currently include, but
+              are not limited to: personalized spending observations displayed on the
+              dashboard, cash-flow forecast observations, transaction auto-categorization
+              suggestions, spending change summaries, natural-language answers to questions
+              about your transaction history, spending anomaly alerts, and — for coaches —
+              pre-session brief summaries and personalized client outreach email copy.
+            </p>
+            <p>
+              <strong>
+                AI-generated content is informational only. It does not constitute
+                financial, tax, investment, accounting, or legal advice of any kind.
+              </strong>{" "}
+              AI outputs may be inaccurate, incomplete, out of date, or unsuitable for
+              your circumstances. AI models can make mistakes, and no AI-generated
+              content has been reviewed by a licensed financial professional.
+            </p>
+            <p>
+              You are solely responsible for any financial decision you make, regardless
+              of whether AI-generated content influenced that decision. We strongly
+              encourage you to verify any financially significant figures or suggestions
+              directly with a qualified professional before acting on them.
+            </p>
+            <p>
+              We reserve the right to add, modify, or remove AI Features at any time.
+              Where we label content as AI-generated within the app, that label is
+              provided for transparency and does not imply any additional warranty about
+              the accuracy of that content.
             </p>
 
             {/* 6. Coaching Services */}
@@ -918,7 +951,7 @@ export default function Terms() {
             <h3>14.9 Survival</h3>
             <p>
               The following Sections survive termination of these Terms:
-              5 (Financial Data and Portal Content), 8 (Intellectual
+              5 (Financial Data and Portal Content, including 5.1 AI Features), 8 (Intellectual
               Property) including any license granted to us under 8.1, 11
               (Disclaimer &amp; Limitation of Liability), 12 (Governing
               Law &amp; Dispute Resolution), 13.6 (indemnification by

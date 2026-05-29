@@ -144,6 +144,10 @@ export function SpendingInsightCard() {
                 Show more →
               </button>
             )}
+            <p className="mt-3 text-[10px] opacity-50 leading-snug">
+              Observation only — not financial advice. Based on your transaction history.
+              {" · "}Generated {new Date(data.generatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+            </p>
           </div>
         </div>
       </article>
@@ -204,6 +208,9 @@ function InsightModal({
               This week&apos;s insight
             </p>
             <p className="text-sm leading-relaxed whitespace-pre-line">{insight}</p>
+            <p className="mt-4 text-[10px] opacity-50 leading-snug">
+              Observation only — not financial advice. Based on your transaction history.
+            </p>
           </div>
         </div>
       </div>

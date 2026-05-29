@@ -332,7 +332,7 @@ async function narrateResult(
 ): Promise<string> {
   const data = rowsToText(rows, catNameById);
 
-  const prompt = `You are a friendly personal finance assistant. Answer the user's question using only the data below.
+  const prompt = `You are a helpful assistant that reports on personal financial data. Answer the user's question using only the data below — report what the data shows, nothing more.
 
 Question: "${question}"
 Period: ${dateFrom} to ${dateTo}
@@ -342,6 +342,7 @@ ${data}
 Reply in 1-3 plain sentences. Use specific dollar amounts. Be warm and direct.
 If no data: say so and note they may not have transactions for that period yet.
 For comparisons: state which period was higher and by how much.
+Do not give financial advice, recommendations, or suggest what the user should do — only report the numbers.
 No markdown, no bullets.`;
 
   try {

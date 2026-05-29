@@ -174,6 +174,12 @@ export default async function PublicCoachLandingPage({
           Sign in
         </Link>
       </p>
+
+      <p className="text-xs text-slate-400 text-center mt-3 max-w-xl mx-auto leading-relaxed">
+        Make It Compound does not verify coach credentials or professional licenses.
+        Coaches on this platform are not acting as fiduciaries. Financial coaching is not
+        regulated investment advice. Verify a coach&apos;s qualifications independently before engaging.
+      </p>
     </article>
   );
 }

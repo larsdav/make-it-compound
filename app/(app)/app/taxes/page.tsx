@@ -6,7 +6,6 @@ import { getEnvAsync } from "@/lib/cf-context";
 import TaxCategoryEditor from "./TaxCategoryEditor";
 import TaxInputsForm from "./TaxInputsForm";
 import YearPicker from "./YearPicker";
-import { suggestTaxLines } from "@/lib/ai/tax-suggest";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import PageShell from "@/components/app/PageShell";
@@ -214,12 +213,6 @@ export default async function TaxesPage({
   const stdDeduction  = standardDeductionCents(taxYear, fs);
   const itemizedWins  = stdDeduction !== null && itemizedTotal > stdDeduction;
 
-  // AI suggestions for untagged categories (cached 30d in KV).
-  const untaggedNames = categories.filter((c) => !c.tax_line).map((c) => c.name);
-  const suggestions = untaggedNames.length > 0
-    ? await suggestTaxLines(user.id, untaggedNames, env)
-    : {};
-
   // Drill-down: top 5 transactions per tax line, computed only for lines that
   // have spend. Single query per active line — could be batched but at ≤ 6
   // active lines the round-trip cost is fine (D1 is co-located).
@@ -278,27 +271,27 @@ export default async function TaxesPage({
         <div className={`rounded-2xl shadow-sm overflow-hidden ${itemizedWins ? "bg-emerald-50 dark:bg-emerald-950/30" : "bg-amber-50 dark:bg-amber-950/30"}`}>
           <div className="px-4 sm:px-5 py-4 border-b border-stone-100/60 dark:border-gray-800">
             <p className={`text-xs font-bold uppercase tracking-wider ${itemizedWins ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}`}>
-              Best deduction strategy
+              Deduction comparison
             </p>
             <h2 className="text-lg sm:text-xl font-bold text-brand-black dark:text-white mt-0.5">
               {itemizedWins
-                ? "Itemize — you beat the standard deduction"
-                : "Take the standard deduction"}
+                ? "Itemizing saves more, based on amounts entered"
+                : "Standard deduction is higher, based on amounts entered"}
             </h2>
             <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-              {FILING_STATUS_LABELS[fs]} · {taxYear}
+              {FILING_STATUS_LABELS[fs]} · {taxYear} · Verify with a tax professional before filing
             </p>
           </div>
           <div className="grid grid-cols-2 divide-x divide-stone-100 dark:divide-gray-800">
             <div className={`px-4 sm:px-5 py-4 ${itemizedWins ? "" : "bg-white/60 dark:bg-gray-900/40"}`}>
               <p className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Standard</p>
               <p className="text-lg sm:text-2xl font-bold text-brand-black dark:text-white mt-1">{fmt0(stdDeduction)}</p>
-              {!itemizedWins && <p className="text-[10px] sm:text-xs font-bold text-amber-700 dark:text-amber-300 mt-1">✓ Use this</p>}
+              {!itemizedWins && <p className="text-[10px] sm:text-xs font-semibold text-amber-700 dark:text-amber-300 mt-1">Higher based on your entries</p>}
             </div>
             <div className={`px-4 sm:px-5 py-4 ${itemizedWins ? "bg-white/60 dark:bg-gray-900/40" : ""}`}>
               <p className="text-[11px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Itemized</p>
               <p className="text-lg sm:text-2xl font-bold text-brand-black dark:text-white mt-1">{fmt0(itemizedTotal)}</p>
-              {itemizedWins && <p className="text-[10px] sm:text-xs font-bold text-emerald-700 dark:text-emerald-300 mt-1">✓ Use this · saves {fmt0(itemizedTotal - stdDeduction)}</p>}
+              {itemizedWins && <p className="text-[10px] sm:text-xs font-semibold text-emerald-700 dark:text-emerald-300 mt-1">Higher by {fmt0(itemizedTotal - stdDeduction)} based on your entries</p>}
             </div>
           </div>
         </div>
@@ -423,12 +416,11 @@ export default async function TaxesPage({
       {/* Category tax-line editor (charitable/medical/SALT/business/etc) */}
       <TaxCategoryEditor
         categories={categories.map((c) => ({
-          id:        c.id,
-          name:      c.name,
-          icon:      c.icon,
-          color:     c.color,
-          taxLine:   c.tax_line && TAX_LINE_LABELS[c.tax_line] ? c.tax_line : null,
-          suggested: suggestions[c.name] ?? null,
+          id:      c.id,
+          name:    c.name,
+          icon:    c.icon,
+          color:   c.color,
+          taxLine: c.tax_line && TAX_LINE_LABELS[c.tax_line] ? c.tax_line : null,
         }))}
         taxLineLabels={TAX_LINE_LABELS}
       />

@@ -78,7 +78,6 @@ Rewrite the base message as 2-3 short paragraphs that:
 - Preserve the coach's intent and any specific asks.
 - End with one concrete next step.
 - Do NOT include a greeting (the email already has "Hey ${firstName}").
-- Do NOT mention "AI" or that this was personalized.
 - Plain text only, no markdown, no HTML.
 
 Output ONLY the rewritten paragraphs.`;
@@ -106,14 +105,12 @@ Output ONLY the rewritten paragraphs.`;
   }
 }
 
-/** Wraps the personalized body in the same minimal HTML the existing
- *  transactional emails use. Adds an unsubscribe-style footer pointing
- *  the recipient at their notification preferences. */
 function renderHtml(input: {
-  greeting: string;
-  body:     string;
-  coachName: string;
-  siteUrl:  string;
+  greeting:   string;
+  body:       string;
+  coachName:  string;
+  siteUrl:    string;
+  personalize: boolean;
 }): string {
   const paragraphs = input.body
     .split(/\n{2,}/)
@@ -126,7 +123,7 @@ function renderHtml(input: {
       <h1 style="margin:0 0 16px;font-size:18px;color:#1A1A18">${escapeHtml(input.greeting)},</h1>
       ${paragraphs}
       <p style="margin:24px 0 0;font-size:13px;color:#94a3b8;line-height:1.5">
-        Sent by ${escapeHtml(input.coachName)} via Compound.
+        Sent by ${escapeHtml(input.coachName)} via Compound.${input.personalize ? " This message was drafted with AI assistance." : ""}
         <a href="${input.siteUrl}/app/settings/notifications" style="color:#94a3b8;text-decoration:underline">Manage notifications</a>
       </p>
     </div>
@@ -169,10 +166,11 @@ export async function sendBulkCohortEmail(input: BulkSendInput): Promise<BulkSen
           member, input.coachName, input.baseTemplate, input.ai, input.personalize,
         );
         const html = renderHtml({
-          greeting:  prepared.greeting,
-          body:      prepared.body,
-          coachName: input.coachName,
-          siteUrl:   input.siteUrl,
+          greeting:    prepared.greeting,
+          body:        prepared.body,
+          coachName:   input.coachName,
+          siteUrl:     input.siteUrl,
+          personalize: input.personalize,
         });
         await trackedSend({
           to:      email,

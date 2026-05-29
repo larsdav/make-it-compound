@@ -30,7 +30,7 @@ function fingerprint(ctx: ForecastWeekContext): string {
 function fallback(ctx: ForecastWeekContext): string {
   const total = ctx.bills.reduce((s, b) => s + b.cents, 0);
   const dollars = Math.round(total / 100);
-  return `This week stacks ${ctx.bills.length} recurring charges totaling $${dollars} against a tight balance — consider shifting a discretionary bill if you can.`;
+  return `This week stacks ${ctx.bills.length} recurring charges totaling $${dollars} against a tight balance.`;
 }
 
 export async function narrateForecastWeek(
@@ -48,7 +48,7 @@ export async function narrateForecastWeek(
     .join(", ");
 
   const prompt =
-`A user's projected checking balance dips to $${Math.round(ctx.endBalanceCents / 100)} the week of ${ctx.weekStartDate}. Bills hitting that week: ${billsLine}. In ONE sentence (no markdown, no bullets, no preamble), tell them why and suggest ONE specific bill to shift. Be kind, not alarmist.`;
+`A user's projected checking balance dips to $${Math.round(ctx.endBalanceCents / 100)} the week of ${ctx.weekStartDate}. Bills hitting that week: ${billsLine}. In ONE sentence (no markdown, no bullets, no preamble), explain what is causing the squeeze — observe the pattern, do not give financial advice or tell them what to do. Be kind, not alarmist.`;
 
   try {
     const out = (await env.AI.run(MODEL, {

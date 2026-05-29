@@ -131,7 +131,7 @@ export default function SessionBriefCard({ clientId }: Props) {
           </h2>
           {!collapsed && (
             <p className="text-xs text-slate-500 mt-0.5">
-              AI-generated talking points — refresh to re-compute
+              AI-generated from your session notes — review full notes before each session
             </p>
           )}
         </div>
@@ -245,6 +245,10 @@ function BriefBody({ brief }: { brief: Brief }) {
           </ul>
         </div>
       )}
+
+      <p className="text-[11px] text-slate-400 dark:text-slate-600 border-t border-stone-100 dark:border-gray-800 pt-3">
+        AI-generated summary — may omit important context. Review your full session notes before each session.
+      </p>
     </div>
   );
 }

@@ -16,6 +16,6 @@
  * dates so users see the same version they're being asked to accept.
  */
 
-export const TERMS_VERSION           = "2026-05-27";
+export const TERMS_VERSION           = "2026-05-29";
 export const PRIVACY_VERSION         = "2026-05-27";
 export const COACH_AGREEMENT_VERSION = "2026-05-27";

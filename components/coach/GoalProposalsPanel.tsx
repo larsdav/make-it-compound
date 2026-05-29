@@ -112,8 +112,11 @@ export default function GoalProposalsPanel({ customerId, initialProposals, readO
           </button>
         )}
       </header>
-      <p className="text-xs text-slate-500 mb-4">
+      <p className="text-xs text-slate-500 mb-1">
         Client sees this on their dashboard and accepts with one tap.
+      </p>
+      <p className="text-[10px] text-slate-400 dark:text-slate-500 mb-4">
+        Proposals are coaching guidance only — not regulated financial advice.
       </p>
 
       {show && !readOnly && (

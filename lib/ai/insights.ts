@@ -70,7 +70,7 @@ function buildPrompt(input: InsightInput): string {
     ? "This is their first session — be warm and motivating."
     : "This is their weekly check-in — be direct and practical.";
 
-  return `You are a friendly financial coach. Write ONE insight sentence and ONE action sentence (two sentences total, no markdown, no bullets, no preamble). Be specific with numbers. Be encouraging but honest.
+  return `You are a friendly financial data observer. Write TWO observation sentences (no markdown, no bullets, no preamble): the first notes a specific pattern in their spending with a number, the second adds context or a related trend. Be specific with numbers. Be encouraging but never give financial advice, recommendations, or tell them what to do — only observe what the data shows.
 
 User context:
 - Monthly take-home: ${income}

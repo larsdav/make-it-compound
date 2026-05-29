@@ -900,11 +900,11 @@ async function handleSentryForward(request: Request, env: ConsumerEnv): Promise<
     // captured via captureException flush on a separate path and don't
     // need this — that's why Issues appear but Logs don't.
     await Sentry.flush(2000).catch(() => undefined);
-    log.info("sentry_forward_received", { evt: body.event, level: body.level });
+    console.info(`[sentry-forward] ok: evt=${body.event} level=${body.level}`);
   } catch (err) {
     // Never let logging-of-logging fail visibly. Emit a tail line so the
     // failure is at least observable in Cloudflare Logs.
-    log.warn("sentry_forward_failed", { evt: body.event, err: err instanceof Error ? err.message : String(err) });
+    console.warn(`[sentry-forward] handler failed: evt=${body.event} err=${err instanceof Error ? err.message : String(err)}`);
   }
 
   return new Response(null, { status: 204 });

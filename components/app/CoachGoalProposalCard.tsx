@@ -58,12 +58,15 @@ export default function CoachGoalProposalCard({ initialProposals, coachName }: P
 
   return (
     <section className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm border-l-4 border-brand-gold">
-      <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">
+      <h2 className="text-sm font-bold text-brand-black dark:text-white mb-1">
         {coachName ? `${coachName} proposed a goal` : "Your coach proposed a goal"}
         <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-brand-gold/20 text-amber-700">
           {proposals.length}
         </span>
       </h2>
+      <p className="text-[10px] text-slate-400 dark:text-slate-500 mb-3">
+        Coaching guidance only — not regulated financial advice. Review with a licensed professional before making major financial decisions.
+      </p>
       <ul className="space-y-3">
         {proposals.map((p) => (
           <li key={p.id} className="border-t border-stone-100 dark:border-gray-800 first:border-t-0 pt-3 first:pt-0">
