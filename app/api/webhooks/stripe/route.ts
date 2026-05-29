@@ -431,7 +431,7 @@ export async function POST(req: NextRequest) {
 
   let event: Stripe.Event;
   try {
-    event = verifyStripeSignature(rawBody, sig);
+    event = await verifyStripeSignature(rawBody, sig);
   } catch (err) {
     log.error("signature_verification_failed", { err });
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });

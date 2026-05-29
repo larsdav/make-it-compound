@@ -377,8 +377,16 @@ CREATE TABLE IF NOT EXISTS category_rules (
 CREATE INDEX IF NOT EXISTS idx_category_rules_user_id ON category_rules(user_id);
 CREATE INDEX IF NOT EXISTS idx_category_rules_household
   ON category_rules(household_id) WHERE household_id IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS idx_category_rules_scope_pattern
-  ON category_rules (COALESCE(household_id, user_id), pattern_normalized);
+-- Unique per (scope, pattern, amount). amount_cents in the key (migration
+-- 0019) lets a payment-network merchant carry several amount-bound rules
+-- ($325 → Daycare, $42 → Gifts) alongside at most one any-amount rule.
+-- NOTE: createCategoryRule's ON CONFLICT target must list all three columns
+-- exactly, or the insert raises "ON CONFLICT clause does not match any
+-- ... UNIQUE constraint".
+CREATE UNIQUE INDEX IF NOT EXISTS idx_category_rules_scope_pattern_amount
+  ON category_rules (COALESCE(household_id, user_id), pattern_normalized, COALESCE(amount_cents, -1));
+CREATE INDEX IF NOT EXISTS idx_category_rules_scope_pattern_amount_lookup
+  ON category_rules (COALESCE(household_id, user_id), pattern_normalized, amount_cents);
 -- Entity-keyed lookup (migration 0024). The unique partial index serves
 -- both the read path (entity-id rule match in lib/plaid/sync.ts) and the
 -- upsert path. A previously-paired non-unique index was dropped in

@@ -49,10 +49,14 @@ const optionalSchema = z.object({
   PLAID_SECRET:         z.string().min(10).optional(),
   PLAID_ENV:            plaidEnv.optional(),
   PLAID_WEBHOOK_SECRET: z.string().optional(),
-  // Estimated Plaid cost per active Item per month, in USD. Drives the
-  // admin cost dashboard. Default $0.50 (mid-tier estimate) — update when
-  // the real contracted rate is known.
-  PLAID_COST_PER_ITEM:  z.string().regex(/^\d+(\.\d{1,4})?$/, "Must be a non-negative number.").optional(),
+  // Estimated Plaid cost per active CONNECTED ACCOUNT per month, in USD
+  // (2026 Plaid pricing model). Drives the admin cost dashboard. Default
+  // $0.30 in code. `PLAID_COST_PER_ACCOUNT` is preferred; the legacy
+  // `PLAID_COST_PER_ITEM` is still read as a fallback (see lib/admin/metrics.ts).
+  PLAID_COST_PER_ACCOUNT: z.string().regex(/^\d+(\.\d{1,4})?$/, "Must be a non-negative number.").optional(),
+  PLAID_COST_PER_ITEM:    z.string().regex(/^\d+(\.\d{1,4})?$/, "Must be a non-negative number.").optional(),
+  // USD per /api/plaid/refresh-balance call. Default $0.12 in code.
+  PLAID_COST_REFRESH_PER_CALL: z.string().regex(/^\d+(\.\d{1,4})?$/, "Must be a non-negative number.").optional(),
 
   // Resilience tuning — all default in code if absent
   PLAID_RETRY_MAX:                 positiveIntString.optional(),
@@ -118,6 +122,9 @@ const optionalSchema = z.object({
   STRIPE_PUBLISHABLE_KEY:             z.string().startsWith("pk_").optional(),
   NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: z.string().startsWith("pk_").optional(),
   STRIPE_WEBHOOK_SECRET:              z.string().startsWith("whsec_").optional(),
+  // Set only during a webhook-secret rotation window; either secret may
+  // verify an inbound event (see verifyStripeSignature in lib/stripe.ts).
+  STRIPE_WEBHOOK_SECRET_PREVIOUS:     z.string().startsWith("whsec_").optional(),
   STRIPE_MONTHLY_PRICE_ID:            z.string().startsWith("price_").optional(),
   STRIPE_ANNUAL_PRICE_ID:             z.string().startsWith("price_").optional(),
 

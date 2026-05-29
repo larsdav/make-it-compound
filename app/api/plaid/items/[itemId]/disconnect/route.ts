@@ -12,7 +12,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { unauthorized, notFound, apiError } from "@/lib/api-error";
+import { unauthorized, notFound } from "@/lib/api-error";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
 import { decryptPlaidAccessToken } from "@/lib/encryption";
 import { auditAction } from "@/lib/audit";

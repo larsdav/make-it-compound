@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { upsertBudgets, deleteBudget, copyLastMonthBudget, toggleBudgetRollover, getBudgetCategoryTransactions } from "@/app/(app)/actions";
-import Tooltip, { InfoIcon } from "@/components/portal/Tooltip";
+import Tooltip from "@/components/portal/Tooltip";
 import { validateAmount } from "@/lib/form-validation";
 import CoverFromCategoryModal from "./CoverFromCategoryModal";
 import CategoryOptions from "@/components/app/CategoryOptions";

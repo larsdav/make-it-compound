@@ -108,7 +108,7 @@ async function generateSubject(ai: Ai, firstName: string, status: BudgetStatus):
   }
 }
 
-function bodyFor(status: BudgetStatus, firstName: string): string {
+function bodyFor(status: BudgetStatus, _firstName: string): string {
   const remaining = fmt(status.remainingCents);
   const spent     = fmt(status.spentCents);
   const budgeted  = fmt(status.budgetedCents);

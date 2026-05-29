@@ -131,7 +131,7 @@ describe("middleware", () => {
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/app"));
     expect(mockNextResponseRedirect).toHaveBeenCalledWith(
-      expect.stringContaining("/auth/sign-in")
+      expect.stringContaining("/login")
     );
   });
 
@@ -140,7 +140,7 @@ describe("middleware", () => {
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/app/budget"));
     expect(mockNextResponseRedirect).toHaveBeenCalledWith(
-      expect.stringContaining("/auth/sign-in")
+      expect.stringContaining("/login")
     );
   });
 
@@ -271,7 +271,7 @@ describe("middleware", () => {
     await middleware(makeRequest("/app"));
     // With missing env vars, protected routes still redirect to sign-in
     expect(mockNextResponseRedirect).toHaveBeenCalledWith(
-      expect.stringContaining("/auth/sign-in")
+      expect.stringContaining("/login")
     );
   });
 

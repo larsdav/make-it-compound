@@ -52,7 +52,7 @@
 >
 > **Standing decisions from the audit:**
 > - **No cookie consent banner.** Only auth/session cookies (essential) + Cloudflare Web Analytics (cookieless). Disclosed at `/cookies`.
-> - **Sentry deferred** until paid-user GA. Workers tail + `error.tsx` digests cover client + server crashes.
+> - **Sentry: server/worker capture is live** (consumer-worker `withSentry` + main-worker forwarding via `lib/log.ts`); **client-side Sentry deferred** (covered by `error.tsx` digests). Workers tail covers structured logs.
 > - **API error shape:** `{ error, code?, issues? }` via `lib/api-error.ts`. All NEW `/api/*` routes MUST use the `apiError()` helper.
 > - **`apiError()` migration is incremental** for the 22 existing routes — migrate as touched.
 > - **Subscription-status KV cache deferred** until 1k+ MAU.
@@ -230,7 +230,7 @@ The marketing site drives coach applications first and self-serve signups second
 | Email marketing | ConvertKit or Beehiiv |
 | Video | YouTube (embedded, not self-hosted) |
 | Payments | Stripe (subscriptions) |
-| Error tracking | Workers tail logs + `error.tsx` digests — Sentry deferred until paid-user GA |
+| Error tracking | Sentry (server/worker via consumer-worker `withSentry` + main-worker forwarding) + Workers tail logs + `error.tsx` digests; client-side Sentry deferred |
 
 ---
 
@@ -315,10 +315,16 @@ Plaid webhook arrives:
 - `TRANSACTIONS:INITIAL_UPDATE` / `HISTORICAL_UPDATE` / `DEFAULT_UPDATE`
   (legacy /transactions/get-era codes) → enqueue
 - The handler at `app/api/plaid/webhook/route.ts` writes a row to the
-  `webhook_events` idempotency table, then enqueues `transactions_sync_queue`
-- The cron-triggered worker at `/api/jobs/process` drains the queue
+  `webhook_events` idempotency table, then sends a message to the
+  `PLAID_QUEUE` Cloudflare Queue binding (`compound-plaid-queue`)
+- The **Cloudflare Queue consumer worker** (`src/workers/queue-consumer.ts`,
+  bound via `wrangler.consumer.jsonc`) auto-fires when messages arrive and
+  calls `lib/plaid/sync` directly — no cron, no polling
+- `/api/jobs/process` exists for the **reconciliation path** (drains the
+  `transactions_sync_queue` D1 table for stuck/stale jobs), but is NOT
+  what the webhook enqueues to
 - See `lib/plaid/sync.ts` for the actual sync flavours:
-  - First time (cursor IS NULL) → `/transactions/get` for 90 days → store empty cursor
+  - First time (cursor IS NULL) → `/transactions/get` for **24 months** → store empty cursor
   - Every subsequent run → `/transactions/sync` with the cursor, paginate, persist after each page
 
 **Never call Plaid from a page render or server action triggered by user
@@ -813,7 +819,8 @@ a one-week project, not an emergency.
 ## Background Jobs
 
 - Transaction sync is async — never blocks a user request
-- `transactions_sync_queue` table tracks pending and completed syncs
+- Plaid webhooks enqueue to the `PLAID_QUEUE` Cloudflare Queue; the consumer worker (`src/workers/queue-consumer.ts`) auto-fires and calls `lib/plaid/sync` directly
+- `transactions_sync_queue` D1 table tracks jobs for the reconciliation path (`/api/jobs/process`), not the primary webhook path
 - Webhook processing is idempotent — duplicate webhooks processed only once
 - Raw webhook payloads stored before processing for replay capability
 - Failed webhooks retried 3 times then moved to `failed_webhooks` table with admin alert
@@ -826,7 +833,7 @@ a one-week project, not an emergency.
 - No `console.log` in production — all logging goes through structured logging utility
 - Logging utility: includes timestamp, severity, context — scrubs sensitive fields automatically
 - Verbose logging in development only
-- Sentry **deferred until paid-user GA** — see top of file. For now: Workers tail (`wrangler tail`) captures server logs at 100% sampling (configured in `wrangler.jsonc` observability block); client crashes show as `error.tsx` digests.
+- **Sentry — server/worker capture is LIVE; client-side is deferred.** The consumer worker is wrapped in `@sentry/cloudflare`'s `withSentry`; the main worker forwards `warn`/`error` events to it over the `CONSUMER` service binding via `lib/log.ts` (tagged `source_worker: "main"`), and `instrumentation.ts#onRequestError` routes Next server-side errors through that path. Direct `@sentry/nextjs` init on the main worker stays off because it pulls `@sentry/node` + `@opentelemetry/*`, which OpenNext can't bundle for Workers. Client-side Sentry (`instrumentation-client.ts`) is intentionally a no-op — browser crashes surface via `app/global-error.tsx` + per-segment `error.tsx` digests. Workers tail (`wrangler tail`) still captures structured logs at 100% sampling.
 - Slow API responses tracked (threshold: 2 seconds)
 - Health check endpoint at `/api/health` — gated by `x-health-token`; returns `{ status, timestamp }` only, never env or error details. Unauthorized callers see 404
 
@@ -899,7 +906,7 @@ PLAID_COST_PER_ACCOUNT=             # USD per active CONNECTED ACCOUNT per month
 PLAID_COST_REFRESH_PER_CALL=        # USD per /api/plaid/refresh-balance call. Default 0.12.
 
 # Encryption
-ENCRYPTION_KEY=                     # AES-256 key — generate with: openssl rand -hex 32
+DATA_ENCRYPTION_KEY=                # AES-256 key (64 hex chars) — generate with: openssl rand -hex 32. Code reads DATA_ENCRYPTION_KEY (see lib/encryption.ts); optional DATA_ENCRYPTION_KEY_V<N> + ENCRYPTION_KEY_VERSION support key rotation.
 
 # Sanity
 NEXT_PUBLIC_SANITY_PROJECT_ID=
@@ -947,7 +954,7 @@ SENTRY_AUTH_TOKEN=
 
 **Rules:**
 - All secrets validated on startup via Zod — app will not start if any are missing
-- `SUPABASE_SERVICE_ROLE_KEY` and `ENCRYPTION_KEY` are server-side only — never prefixed with `NEXT_PUBLIC_`
+- `SUPABASE_SERVICE_ROLE_KEY` and `DATA_ENCRYPTION_KEY` are server-side only — never prefixed with `NEXT_PUBLIC_`
 - Separate values for development, staging, and production
 - Cloudflare Pages environment variables set per environment in the dashboard
 - `HEALTH_CHECK_SECRET` must also be configured as a GitHub Actions repository secret (Settings → Secrets and variables → Actions) so the post-deploy smoke test can call `/api/health`. Same value in CF Pages, GitHub Actions, and the uptime monitor.

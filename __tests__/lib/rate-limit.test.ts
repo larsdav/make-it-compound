@@ -8,7 +8,6 @@
  * We fake Date.now() so tests don't depend on wall-clock timing.
  */
 
-import { rateLimit } from "@/lib/rate-limit";
 
 // The store is module-level state. Re-import between groups to reset it.
 // Jest's module registry is cleared between describe blocks via jest.resetModules().

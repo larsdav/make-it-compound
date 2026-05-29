@@ -122,7 +122,7 @@ function calcPayoff(balanceCents: number, aprBp: number, minPaymentCents: number
 }
 
 function GoalFormCard({
-  formId, initial, accounts, onSave, onCancel, saving, fieldErrors, onFieldChange,
+  formId, initial, accounts, onCancel, saving, fieldErrors, onFieldChange,
 }: {
   formId: string;
   initial?: Partial<Goal>;
@@ -268,7 +268,7 @@ function GoalFormCard({
 }
 
 function DebtFormCard({
-  formId, initial, accounts, onSave, onCancel, saving, fieldErrors, onFieldChange,
+  formId, initial, accounts, onCancel, saving, fieldErrors, onFieldChange,
 }: {
   formId: string;
   initial?: Partial<Debt>;

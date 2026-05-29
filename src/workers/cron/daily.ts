@@ -17,7 +17,6 @@ import type {
   D1Database,
   KVNamespace,
   R2Bucket,
-  VectorizeIndex,
 } from "@cloudflare/workers-types";
 import { checkCostThresholds } from "./cost-alerts";
 import { runEnrichDrainCron } from "./enrich-drain";

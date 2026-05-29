@@ -92,7 +92,7 @@ import OnboardingPage from "@/app/(app)/app/onboarding/page";
 describe("OnboardingPage redirect logic", () => {
   it("redirects unauthenticated users to sign-in", async () => {
     user = null;
-    await expect(OnboardingPage()).rejects.toThrow("REDIRECT:/auth/sign-in");
+    await expect(OnboardingPage()).rejects.toThrow("REDIRECT:/login");
   });
 
   it("redirects to /app when onboarding is completed AND user has accounts", async () => {

@@ -4,7 +4,7 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { rateLimit } from "@/lib/rate-limit";
-import { apiError, unauthorized, badRequest as apiBadRequest, rateLimited, serverError } from "@/lib/api-error";
+import { unauthorized, badRequest as apiBadRequest, rateLimited, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.coach.avatar" });

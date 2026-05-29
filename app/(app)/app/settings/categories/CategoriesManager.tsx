@@ -180,10 +180,6 @@ export default function CategoriesManager({ categories }: { categories: Category
     setError(null);
   }
 
-  function cancelEdit() {
-    setEditId(null);
-    setError(null);
-  }
 
   function startNew() {
     setEditId(null);

@@ -20,7 +20,7 @@ const inputErrCls = "w-full px-4 py-2.5 border border-rose-400 rounded-xl text-s
 const labelCls = "block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1.5";
 const errCls = "text-xs text-rose-600 mt-1";
 
-export default function SettingsForm({ fullName, householdSize, monthlyIncomeCents, email }: Props) {
+export default function SettingsForm({ fullName, householdSize, monthlyIncomeCents }: Props) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);

@@ -112,7 +112,6 @@ export function RetirementCalculatorClient({
       // eslint-disable-next-line react-hooks/set-state-in-effect -- hydration, see above
       setRows(initial);
     }
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- hydration, see above
     setHydrated(true);
   }, []);
 

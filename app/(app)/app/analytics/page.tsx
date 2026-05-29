@@ -73,7 +73,6 @@ export default async function AnalyticsPage({
   type CashFlowRow = { month: string; income: number; expense: number };
   type CatSpendRaw = { amount_cents: number; category_id: string | null };
   type TrendRaw = { date: string; amount_cents: number; category_id: string | null };
-  type RawCategory = { id: string; name: string; icon: string; color: string; is_income: number };
 
   const scope = await getHouseholdReadScope(userId, env);
   const transferIds = await getTransferCategoryIds(userId, env);

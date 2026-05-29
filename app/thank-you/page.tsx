@@ -101,12 +101,7 @@ const socialLinks = [
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
-export default async function ThankYou({
-  searchParams,
-}: {
-  searchParams: Promise<{ type?: string }>;
-}) {
-  const { type } = await searchParams;
+export default async function ThankYou() {
   const variant = variants.call;
   const posts = await getRecentPosts();
   const activeSocials = socialLinks.filter(({ href }) => Boolean(href));

@@ -239,7 +239,7 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
                       className="text-xs px-2 py-1 border border-stone-200 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-1 focus:ring-brand-green"
                     >
                       <option value="">Auto</option>
-                      <CategoryOptions categories={categories.filter(c => !row.is_income)} />
+                      <CategoryOptions categories={categories.filter(() => !row.is_income)} />
                     </select>
                   </div>
                 ))}

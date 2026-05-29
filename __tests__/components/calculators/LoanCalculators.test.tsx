@@ -72,7 +72,6 @@ describe("APR Calculator", () => {
   it("recalculates when loan amount changes", () => {
     renderAPR();
     const inputs = document.querySelectorAll<HTMLInputElement>("input[type='number']");
-    const before = screen.getByText(/true apr/i).parentElement?.nextElementSibling?.textContent;
     if (inputs[0]) {
       fireEvent.change(inputs[0], { target: { value: "20000" } });
     }

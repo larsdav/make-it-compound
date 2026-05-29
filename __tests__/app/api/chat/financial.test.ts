@@ -51,6 +51,11 @@ function makeReq(body: unknown) {
   });
 }
 
+// SKIPPED: the /api/chat/financial route is intentionally disabled (the POST
+// handler returns 404; the real implementation is preserved as `_POST`). These
+// tests exercise `_POST` behavior — re-enable this suite when the route is
+// re-enabled (see app/api/chat/financial/route.ts).
+describe.skip("POST /api/chat/financial (route disabled)", () => {
 beforeEach(() => {
   jest.clearAllMocks();
   mockGetUser.mockResolvedValue({ data: { user: { id: USER_ID, email: "u@test.com" } } });
@@ -162,4 +167,5 @@ it("returns 500 when answerFinancialQuestion returns null", async () => {
   const { POST } = await import("@/app/api/chat/financial/route");
   const res = await POST(makeReq({ question: "Top expenses?" }));
   expect(res.status).toBe(500);
+});
 });

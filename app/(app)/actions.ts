@@ -13,7 +13,6 @@ import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { getHouseholdKey, sharedResourceWhere, getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { setRecurringOverride as setOverrideDb, clearRecurringOverride as clearOverrideDb, setRecurringFrequency as setFrequencyDb, setRecurringExpectedAmount as setExpectedAmountDb, setStaleSnoozed as setStaleSnoozedDb } from "@/lib/recurring-overrides";
 import { invalidateRecurringCaches } from "@/lib/recurring";
-import { ensureSystemCategories } from "@/lib/categories/system";
 import { resolveManualCategoryId } from "@/lib/transfers/auto-tag";
 import { normalizeMerchant, isUsableRuleKey } from "@/lib/merchants/normalize";
 import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
@@ -2140,12 +2139,17 @@ export type RuleInput = {
   pattern: string;
   match_type: string;
   category_id: string;
+  /** Optional exact-amount binding (cents). null/undefined = matches any amount.
+   *  Required for payment-network merchants (Venmo, Zelle, …) — a wildcard
+   *  rule there never fires. See lib/categories/match-rule.ts. */
+  amount_cents?: number | null;
 };
 
 const ruleSchema = z.object({
   pattern: z.string().min(1).max(200),
   match_type: z.enum(["contains", "startsWith", "exact"]),
   category_id: z.string().uuid(),
+  amount_cents: z.number().int().positive().max(1_000_000_00).nullable().optional(),
 });
 
 export async function createCategoryRule(input: RuleInput) {
@@ -2158,21 +2162,36 @@ export async function createCategoryRule(input: RuleInput) {
     return { error: "Pattern is too short or too long after normalization." };
   }
 
+  // Payment-network merchants (Venmo, Zelle, Cash App, PayPal, Apple Cash)
+  // carry many kinds of charges under one name, so the matcher skips
+  // any-amount rules for them (match-rule Pass 4). A wildcard rule here would
+  // be silently dead — reject it up front with an actionable message.
+  const amountCents = input.amount_cents ?? null;
+  if (isPaymentNetwork(normalized) && amountCents == null) {
+    return { error: "Venmo, Zelle, and similar payment apps need an exact amount — an any-amount rule never matches." };
+  }
+
   try {
     const { householdId } = await getHouseholdKey(user.id, env);
+    // ON CONFLICT target MUST list all three columns of the unique index
+    // idx_category_rules_scope_pattern_amount (migration 0019):
+    // (COALESCE(household_id, user_id), pattern_normalized, COALESCE(amount_cents, -1)).
+    // A two-column target raises "ON CONFLICT clause does not match any
+    // PRIMARY KEY or UNIQUE constraint" — which previously made this entire
+    // server action throw on every call.
     await core
       .prepare(
         `INSERT INTO category_rules
-           (id, user_id, household_id, pattern, pattern_normalized, match_type, category_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (COALESCE(household_id, user_id), pattern_normalized) DO UPDATE SET
+           (id, user_id, household_id, pattern, pattern_normalized, match_type, category_id, amount_cents)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (COALESCE(household_id, user_id), pattern_normalized, COALESCE(amount_cents, -1)) DO UPDATE SET
            pattern     = excluded.pattern,
            match_type  = excluded.match_type,
            category_id = excluded.category_id`,
       )
       .bind(
         crypto.randomUUID(), user.id, householdId,
-        input.pattern, normalized, input.match_type, input.category_id,
+        input.pattern, normalized, input.match_type, input.category_id, amountCents,
       )
       .run();
   } catch (err) {

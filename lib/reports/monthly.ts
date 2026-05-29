@@ -96,7 +96,6 @@ export async function assembleMonthlyReport(
   const txnSc = householdScopeSql(scope, "user_id");
   const { householdId } = await getHouseholdKey(userId, env as unknown as CompoundEnv);
   const budgetScope = sharedResourceWhere(householdId, userId);
-  const goalScope   = sharedResourceWhere(householdId, userId);
 
   // ── Totals ─────────────────────────────────────────────────────────────
   // Household income = sum of every member's declared monthly_income_cents.

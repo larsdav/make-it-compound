@@ -6,7 +6,6 @@ import Link from "next/link";
 import { updateProfile } from "@/app/(app)/actions";
 import { setOnboardingStep, completeOnboarding, saveOnboardingAnswers } from "./actions";
 import type { BiggestStress, EmergencyFund } from "@/schemas/domain/lifecycle";
-import { STRESS_VALUES, EMERGENCY_FUND_VALUES } from "@/schemas/domain/lifecycle";
 import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/form-validation";
 import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 

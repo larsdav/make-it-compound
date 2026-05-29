@@ -92,18 +92,18 @@ describe("verifyStripeSignature — preconditions", () => {
     delete process.env.STRIPE_WEBHOOK_SECRET_PREVIOUS;
   });
 
-  it("throws when STRIPE_WEBHOOK_SECRET is not configured", () => {
+  it("throws when STRIPE_WEBHOOK_SECRET is not configured", async () => {
     delete process.env.STRIPE_WEBHOOK_SECRET;
-    expect(() => verifyStripeSignature("body", "t=1,v1=sig")).toThrow(/STRIPE_WEBHOOK_SECRET/);
+    await expect(verifyStripeSignature("body", "t=1,v1=sig")).rejects.toThrow(/STRIPE_WEBHOOK_SECRET/);
   });
 
-  it("throws when the signature header is missing", () => {
-    expect(() => verifyStripeSignature("body", null)).toThrow(/stripe-signature/i);
+  it("throws when the signature header is missing", async () => {
+    await expect(verifyStripeSignature("body", null)).rejects.toThrow(/stripe-signature/i);
   });
 
-  it("throws (does not silently accept) on a garbage signature with valid env", () => {
+  it("throws (does not silently accept) on a garbage signature with valid env", async () => {
     // No `t=…,v1=…` structure → Stripe SDK rejects → we re-throw.
-    expect(() => verifyStripeSignature("body", "not-a-valid-signature-header"))
-      .toThrow();
+    await expect(verifyStripeSignature("body", "not-a-valid-signature-header"))
+      .rejects.toThrow();
   });
 });

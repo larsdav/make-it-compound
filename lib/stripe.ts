@@ -65,7 +65,10 @@ export function subscriptionKindForPriceId(priceId: string | null | undefined): 
  * verifies the signature, we accept the event. Set the PREVIOUS variable
  * when rotating, leave it unset once Stripe is using the new endpoint.
  */
-export function verifyStripeSignature(rawBody: string, signatureHeader: string | null): Stripe.Event {
+export async function verifyStripeSignature(
+  rawBody: string,
+  signatureHeader: string | null,
+): Promise<Stripe.Event> {
   const secrets = [
     process.env.STRIPE_WEBHOOK_SECRET,
     process.env.STRIPE_WEBHOOK_SECRET_PREVIOUS,
@@ -75,10 +78,21 @@ export function verifyStripeSignature(rawBody: string, signatureHeader: string |
   if (!signatureHeader) throw new Error("Missing stripe-signature header");
 
   const stripe = getStripe();
+  // Use the async + WebCrypto path. The synchronous `constructEvent` relies on
+  // Node's crypto, which is unavailable (or behaves inconsistently) in the
+  // Cloudflare Workers runtime OpenNext deploys to — `constructEventAsync`
+  // with the SubtleCrypto provider is the supported way to verify there.
+  const cryptoProvider = Stripe.createSubtleCryptoProvider();
   let lastErr: unknown;
   for (const secret of secrets) {
     try {
-      return stripe.webhooks.constructEvent(rawBody, signatureHeader, secret);
+      return await stripe.webhooks.constructEventAsync(
+        rawBody,
+        signatureHeader,
+        secret,
+        undefined,
+        cryptoProvider,
+      );
     } catch (err) {
       lastErr = err;
     }

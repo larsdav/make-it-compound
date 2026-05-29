@@ -13,7 +13,6 @@ import { execSync } from "node:child_process";
 
 // Helpers
 const c = (n) => String.fromCharCode(n);
-const s = (...codes) => codes.map(c).join("");
 
 // Building blocks
 const A_HAT      = c(0xE2);    // â

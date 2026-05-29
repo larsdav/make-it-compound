@@ -109,7 +109,7 @@ async function globalSetup() {
     );
     fs.mkdirSync(AUTH_DIR, { recursive: true });
     const emptyState = JSON.stringify({ cookies: [], origins: [] }, null, 2);
-    for (const [role, spec] of Object.entries(TEST_USERS)) {
+    for (const spec of Object.values(TEST_USERS)) {
       fs.writeFileSync(spec.storageState, emptyState);
     }
     fs.writeFileSync(path.join(AUTH_DIR, "test-users.json"), JSON.stringify({}, null, 2));
