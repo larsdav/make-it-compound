@@ -26,6 +26,18 @@ export default function LoanCalculatorsPage() {
       <section className="bg-brand-cream py-16 lg:py-24">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           <LoanCalculators />
+          <p className="mt-8 text-xs text-slate-500 leading-relaxed">
+            <strong className="text-slate-600">Disclaimer:</strong> These calculators are provided for
+            educational and informational purposes only and produce estimates based on the figures you
+            enter. Actual APR, APY, and total borrowing costs depend on your lender&apos;s terms, fees,
+            and compounding method and may differ from these results. Nothing here constitutes
+            financial, investment, tax, or legal advice. Consult a qualified professional before making
+            financial decisions. See our{" "}
+            <Link href="/disclaimer" className="underline hover:text-brand-green">
+              full disclaimer
+            </Link>
+            .
+          </p>
         </div>
       </section>
 

@@ -357,6 +357,17 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
             </button>
             <ThemeToggle />
           </div>
+          <p className="mt-3 text-[10px] leading-snug text-slate-400 dark:text-slate-500">
+            Compound is a budgeting tool, not financial advice.{" "}
+            <Link
+              href="/disclaimer"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-2 hover:text-brand-green transition-colors"
+            >
+              Disclaimer
+            </Link>
+          </p>
         </div>
       )}
     </>

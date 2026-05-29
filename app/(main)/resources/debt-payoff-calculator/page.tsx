@@ -26,6 +26,18 @@ export default function DebtPayoffCalculatorPage() {
       <section className="bg-brand-cream py-16 lg:py-24">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           <DebtPayoffCalculator />
+          <p className="mt-8 text-xs text-slate-500 leading-relaxed">
+            <strong className="text-slate-600">Disclaimer:</strong> This calculator is provided for
+            educational and informational purposes only and produces estimates based on the figures
+            you enter. It assumes fixed interest rates and payments and does not account for fees,
+            rate changes, or other terms specific to your accounts. It does not constitute financial,
+            investment, tax, or legal advice. Consult a qualified professional before making
+            financial decisions. See our{" "}
+            <Link href="/disclaimer" className="underline hover:text-brand-green">
+              full disclaimer
+            </Link>
+            .
+          </p>
         </div>
       </section>
 

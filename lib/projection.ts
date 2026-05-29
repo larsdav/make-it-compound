@@ -1,7 +1,6 @@
 /**
- * Long-horizon investment projection math, shared between the in-app
- * /app/retirement page and the public /tools/retirement-calculator
- * marketing page.
+ * Long-horizon investment projection math, used by the in-app
+ * /app/retirement page.
  *
  * Volatility band is log-normal: variance scales by N years, so stdev
  * scales by √N. The naive (1 + cagr ± stdev)^N formulation collapses

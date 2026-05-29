@@ -1,8 +1,9 @@
--- Cache-warm seed for the public /tools/retirement-calculator marketing
--- page. Inserts pending placeholder rows for ~200 of the most-held US
--- retirement symbols so the anonymous calculator isn't empty on launch
--- day. The fund-metrics drain cron (src/workers/cron/fund-metrics-drain.ts)
--- picks them up at ~120/day, so the full backfill completes within ~2 days.
+-- Cache-warm seed for the in-app investment projections (/app/retirement
+-- and the holdings projection on /app/accounts). Inserts pending placeholder
+-- rows for ~200 of the most-held US retirement symbols so a user's projection
+-- isn't empty the moment they add a common holding. The fund-metrics drain
+-- cron (src/workers/cron/fund-metrics-drain.ts) picks them up at ~120/day, so
+-- the full backfill completes within ~2 days.
 --
 -- Priority = 2 sits above the default backfill (5) but below user-requested
 -- (1) so a live user typing a fresh symbol still gets prioritised.

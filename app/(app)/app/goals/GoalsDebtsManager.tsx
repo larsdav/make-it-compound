@@ -964,6 +964,11 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       </div>
                     )}
                   </div>
+                  {projection && (
+                    <p className="mt-2 text-[10px] leading-snug text-slate-400 dark:text-slate-500">
+                      Estimate only — assumes a fixed APR and that you keep paying at least the minimum each month. Not financial advice.
+                    </p>
+                  )}
                 </div>
               );
             })}

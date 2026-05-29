@@ -139,29 +139,8 @@ export default function Disclaimer() {
               reliance on such information.
             </p>
 
-            {/* 5. Affiliate Disclosure */}
-            <h2>5. Affiliate Disclosure</h2>
-            <p>
-              Some links on this website may be affiliate links. This means that if
-              you click a link and make a purchase, we may earn a commission — at no
-              additional cost to you. This helps support the free content and resources
-              we provide.
-            </p>
-            <p>
-              We only recommend products, tools, and services that we genuinely believe
-              provide value and that are consistent with our mission to help families
-              build financial confidence. Our editorial opinions are not influenced by
-              affiliate relationships.
-            </p>
-            <p>
-              <em>
-                [Placeholder — list specific affiliate programs or partners here before
-                launch. Examples: Amazon Associates, specific financial tools, etc.]
-              </em>
-            </p>
-
-            {/* 6. Contact */}
-            <h2>6. Contact Us</h2>
+            {/* 5. Contact */}
+            <h2>5. Contact Us</h2>
             <p>
               If you have questions about this Disclaimer or about the nature of our
               services, please reach out:
