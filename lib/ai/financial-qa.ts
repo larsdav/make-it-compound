@@ -18,6 +18,7 @@ import { aiRunGatewayOpts } from "./gateway";
 import { logger } from "@/lib/log";
 import { getCategoriesForUser } from "@/lib/categories-cache";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { getHouseholdReadScope, householdScopeSql, type HouseholdReadScope } from "@/lib/household";
 
 const log = logger.child({ module: "ai.financial-qa" });
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
@@ -44,6 +45,13 @@ interface Classified {
 export interface QAResult {
   answer: string;
   intent: QueryIntent;
+  /**
+   * False when the underlying query returned no rows. The route uses this
+   * to skip the KV cache for "no transactions found" answers — otherwise a
+   * transient empty result (e.g. data not yet synced) gets served for the
+   * full 6h TTL even after the transactions land.
+   */
+  cacheable: boolean;
 }
 
 type Row = Record<string, string | number | null>;
@@ -151,11 +159,18 @@ Intent guide:
 async function runQuery(
   c:           Classified,
   userId:      string,
+  scope:       HouseholdReadScope,
   catIdByName: Map<string, string>,
   env:         CompoundEnv,
 ): Promise<Row[]> {
   const transferIds = await getTransferCategoryIds(userId, env);
   const xSc         = transferExclusionClause(transferIds);
+
+  // Scope to every member of the caller's household — not just the caller —
+  // so the chat sees the same transactions the dashboard, transactions list,
+  // and analytics show (all of which use householdScopeSql). A solo user
+  // resolves to a single-id IN (...) clause, identical to user_id = ?.
+  const sc = householdScopeSql(scope, "user_id");
 
   try {
     switch (c.intent) {
@@ -167,11 +182,11 @@ async function runQuery(
           .prepare(
             `SELECT category_id, SUM(amount_cents) AS total_cents, COUNT(*) AS txn_count
              FROM transactions
-             WHERE user_id = ? AND date >= ? AND date <= ?
+             WHERE ${sc.whereClause} AND date >= ? AND date <= ?
                AND amount_cents > 0 AND pending = 0${catFilter}${xSc.sql}
              GROUP BY category_id ORDER BY total_cents DESC LIMIT 8`,
           )
-          .bind(userId, c.dateFrom, c.dateTo, ...catBinds, ...xSc.binds)
+          .bind(...sc.binds, c.dateFrom, c.dateTo, ...catBinds, ...xSc.binds)
           .all<Row>();
         return results ?? [];
       }
@@ -181,11 +196,11 @@ async function runQuery(
           .prepare(
             `SELECT category_id, SUM(amount_cents) AS total_cents, COUNT(*) AS txn_count
              FROM transactions
-             WHERE user_id = ? AND date >= ? AND date <= ?
+             WHERE ${sc.whereClause} AND date >= ? AND date <= ?
                AND amount_cents > 0 AND pending = 0${xSc.sql}
              GROUP BY category_id ORDER BY total_cents DESC LIMIT 8`,
           )
-          .bind(userId, c.dateFrom, c.dateTo, ...xSc.binds)
+          .bind(...sc.binds, c.dateFrom, c.dateTo, ...xSc.binds)
           .all<Row>();
         return results ?? [];
       }
@@ -193,18 +208,21 @@ async function runQuery(
       case "merchant_total": {
         const hint = c.merchantHint ? `%${c.merchantHint.toUpperCase()}%` : null;
         if (!hint) return [];
+        // Match against the raw Plaid merchant_name too — Enrich may not have
+        // populated merchant_name_normalized yet, and a row whose normalized
+        // name is null but merchant_name = "Costco" should still be found.
         const { results } = await env.DB_LEDGER
           .prepare(
-            `SELECT COALESCE(merchant_name_normalized, name) AS merchant,
+            `SELECT COALESCE(merchant_name_normalized, merchant_name, name) AS merchant,
                     SUM(amount_cents) AS total_cents, COUNT(*) AS txn_count
              FROM transactions
-             WHERE user_id = ? AND date >= ? AND date <= ?
+             WHERE ${sc.whereClause} AND date >= ? AND date <= ?
                AND amount_cents > 0 AND pending = 0
-               AND UPPER(COALESCE(merchant_name_normalized, name)) LIKE ?${xSc.sql}
-             GROUP BY COALESCE(merchant_name_normalized, name)
+               AND UPPER(COALESCE(merchant_name_normalized, merchant_name, name)) LIKE ?${xSc.sql}
+             GROUP BY COALESCE(merchant_name_normalized, merchant_name, name)
              ORDER BY total_cents DESC LIMIT 5`,
           )
-          .bind(userId, c.dateFrom, c.dateTo, hint, ...xSc.binds)
+          .bind(...sc.binds, c.dateFrom, c.dateTo, hint, ...xSc.binds)
           .all<Row>();
         return results ?? [];
       }
@@ -212,15 +230,15 @@ async function runQuery(
       case "top_merchants": {
         const { results } = await env.DB_LEDGER
           .prepare(
-            `SELECT COALESCE(merchant_name_normalized, name) AS merchant,
+            `SELECT COALESCE(merchant_name_normalized, merchant_name, name) AS merchant,
                     SUM(amount_cents) AS total_cents, COUNT(*) AS txn_count
              FROM transactions
-             WHERE user_id = ? AND date >= ? AND date <= ?
+             WHERE ${sc.whereClause} AND date >= ? AND date <= ?
                AND amount_cents > 0 AND pending = 0${xSc.sql}
-             GROUP BY COALESCE(merchant_name_normalized, name)
+             GROUP BY COALESCE(merchant_name_normalized, merchant_name, name)
              ORDER BY total_cents DESC LIMIT 10`,
           )
-          .bind(userId, c.dateFrom, c.dateTo, ...xSc.binds)
+          .bind(...sc.binds, c.dateFrom, c.dateTo, ...xSc.binds)
           .all<Row>();
         return results ?? [];
       }
@@ -233,10 +251,10 @@ async function runQuery(
                SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END) AS income_cents,
                COUNT(*) AS txn_count
              FROM transactions
-             WHERE user_id = ? AND date >= ? AND date <= ?
+             WHERE ${sc.whereClause} AND date >= ? AND date <= ?
                AND pending = 0${xSc.sql}`,
           )
-          .bind(userId, c.dateFrom, c.dateTo, ...xSc.binds)
+          .bind(...sc.binds, c.dateFrom, c.dateTo, ...xSc.binds)
           .all<Row>();
         return results ?? [];
       }
@@ -253,19 +271,19 @@ async function runQuery(
             .prepare(
               `SELECT SUM(amount_cents) AS total_cents, COUNT(*) AS txn_count
                FROM transactions
-               WHERE user_id = ? AND date >= ? AND date <= ?
+               WHERE ${sc.whereClause} AND date >= ? AND date <= ?
                  AND amount_cents > 0 AND pending = 0${catFilter}${xSc.sql}`,
             )
-            .bind(userId, c.dateFrom, c.dateTo, ...catBinds, ...xSc.binds)
+            .bind(...sc.binds, c.dateFrom, c.dateTo, ...catBinds, ...xSc.binds)
             .all<Row>(),
           env.DB_LEDGER
             .prepare(
               `SELECT SUM(amount_cents) AS total_cents, COUNT(*) AS txn_count
                FROM transactions
-               WHERE user_id = ? AND date >= ? AND date <= ?
+               WHERE ${sc.whereClause} AND date >= ? AND date <= ?
                  AND amount_cents > 0 AND pending = 0${catFilter}${xSc.sql}`,
             )
-            .bind(userId, p2from, p2to, ...catBinds, ...xSc.binds)
+            .bind(...sc.binds, p2from, p2to, ...catBinds, ...xSc.binds)
             .all<Row>(),
         ]);
 
@@ -358,16 +376,26 @@ export async function answerFinancialQuestion(
       return {
         answer: "I can answer questions about your spending, income, and patterns — try something like 'What are my top expenses this month?' or 'How much did I spend on dining last month?'",
         intent: "unknown",
+        cacheable: false,
       };
     }
 
-    const rows   = await runQuery(classified, userId, catIdByName, env);
+    // Resolve the household read scope so the chat answers over the same
+    // combined data the rest of the app shows. Falls back to the solo user
+    // if scope resolution fails for any reason.
+    const scope = await getHouseholdReadScope(userId, env).catch(
+      (): HouseholdReadScope => ({ userIds: [userId], isShared: false, ownerId: null }),
+    );
+
+    const rows   = await runQuery(classified, userId, scope, catIdByName, env);
     const answer = await narrateResult(
       question, rows, catNameById,
       classified.dateFrom, classified.dateTo, env,
     );
 
-    return { answer, intent: classified.intent };
+    // Don't cache empty results — a "no transactions found" answer should
+    // not stick for 6h if the data simply hasn't synced yet.
+    return { answer, intent: classified.intent, cacheable: rows.length > 0 };
   } catch (err) {
     log.error("answer_failed", { err });
     return null;

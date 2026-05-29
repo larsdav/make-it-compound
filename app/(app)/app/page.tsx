@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getRequestUser } from "@/lib/auth/request-user";
+import { getRequestProfile } from "@/lib/auth/request-profile";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getRecurringForUser } from "@/lib/recurring";
 import { getCategoriesForScope } from "@/lib/categories-cache";
@@ -62,16 +63,24 @@ export default async function AppDashboard() {
   const coachActionItemsPromise   = listClientActionItems(userId).catch(() => []);
   const coachGoalProposalsPromise = listClientGoalProposals(userId).catch(() => []);
 
-  // Household read scope + timezone — fetched in parallel so no extra latency.
-  const [scope, transferIds, tzRow] = await Promise.all([
+  // Timezone comes from the middleware-stamped profile header — no D1 read on
+  // the hot path. Falls back to a direct read only when the header is missing
+  // (e.g. an internal redirect that bypassed middleware).
+  const cachedProfile = await getRequestProfile();
+  const tzPromise: Promise<string | null> = cachedProfile
+    ? Promise.resolve(cachedProfile.preferredTimezone)
+    : env.DB_CORE
+        .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
+        .bind(userId)
+        .first<{ preferred_timezone: string | null }>()
+        .then((r) => r?.preferred_timezone ?? null);
+
+  // Household read scope — fetched in parallel with the rest.
+  const [scope, transferIds, timezone] = await Promise.all([
     getHouseholdReadScope(userId, env),
     getTransferCategoryIds(userId, env),
-    env.DB_CORE
-      .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
-      .bind(userId)
-      .first<{ preferred_timezone: string | null }>(),
+    tzPromise,
   ]);
-  const timezone = tzRow?.preferred_timezone ?? null;
 
   const { monthStart, monthEnd, monthLabel } = getMonthBoundaries(timezone);
 
@@ -480,6 +489,26 @@ export default async function AppDashboard() {
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
 
+      {/* ── Stat strip — the at-a-glance summary band. Server-rendered so the
+          three anchor numbers (net worth, safe-to-spend, month spending) paint
+          instantly with no layout shift, and sit above every engagement card
+          so they're never pushed below the fold. ── */}
+      <DashboardStatStrip
+        netWorth={netWorth}
+        netWorthMoMDelta={netWorthMoMDelta}
+        netWorthMoMPct={netWorthMoMPct}
+        totalAssets={totalAssets}
+        totalDebt={totalDebt}
+        safeToSpend={safeToSpend}
+        safePerDay={safePerDay}
+        daysLeft={daysLeft}
+        totalIncome={totalIncome}
+        totalSpent={totalSpent}
+        totalBudgeted={totalBudgeted}
+        budgetOver={budgetOver}
+        monthLabel={monthLabel}
+      />
+
       {/* ── Win of the Week (Fri/Sat only, auto-hides otherwise) ── */}
       <WinOfWeekBanner
         initialWin={winRow ? {
@@ -545,49 +574,6 @@ export default async function AppDashboard() {
         windowStartIso={roundup.windowStart}
         goals={roundupEligibleGoals}
       />
-
-      {/* ── Net worth hero ── */}
-      <div className="bg-brand-green rounded-2xl px-5 py-6 sm:px-8 sm:py-8 text-white">
-        <p className="text-sm text-white/60 uppercase tracking-widest font-bold mb-1">
-          Net Worth
-          <HelpHint label="What is net worth?" learnMoreHref="/help/net-worth">
-            Everything you own (cash, investments, home equity) minus everything you owe
-            (credit cards, loans, mortgages). Updates whenever your account balances change.
-          </HelpHint>
-        </p>
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 mb-4">
-          <p className="text-4xl sm:text-5xl font-bold break-words tabular-nums">{fmt(netWorth)}</p>
-          {netWorthMoMDelta !== null && netWorthMoMDelta !== 0 && (
-            <span
-              className={`inline-flex items-center gap-1 text-sm font-semibold px-2 py-0.5 rounded-full tabular-nums ${
-                netWorthMoMDelta > 0
-                  ? "bg-emerald-400/20 text-emerald-100"
-                  : "bg-rose-400/20 text-rose-100"
-              }`}
-              title={`vs. last month`}
-            >
-              {netWorthMoMDelta > 0 ? "▲" : "▼"} {fmtDelta(netWorthMoMDelta)}
-              {netWorthMoMPct !== null && Number.isFinite(netWorthMoMPct) && (
-                <span className="text-white/70">({fmtPct(netWorthMoMPct)})</span>
-              )}
-            </span>
-          )}
-        </div>
-        <div className="flex flex-wrap gap-x-6 gap-y-3 text-sm">
-          <div>
-            <p className="text-white/60 mb-0.5">Assets</p>
-            <p className="font-semibold tabular-nums">{fmt(totalAssets)}</p>
-          </div>
-          <div>
-            <p className="text-white/60 mb-0.5">Debt</p>
-            <p className="font-semibold tabular-nums">{fmt(totalDebt)}</p>
-          </div>
-          <div>
-            <p className="text-white/60 mb-0.5">Income · {monthLabel}</p>
-            <p className="font-semibold tabular-nums">{fmt(totalIncome)}</p>
-          </div>
-        </div>
-      </div>
 
       {/* ── First-time safe-to-spend negative hint ──
           Fires only when the user actually hits the negative state for the
@@ -929,6 +915,113 @@ export default async function AppDashboard() {
           balances change, or a plaid_item flips status. Debounced so a
           bulk webhook arrival only triggers one router.refresh(). */}
       <RealtimeMount tables={["transactions", "accounts", "plaid_items"]} />
+    </div>
+  );
+}
+
+/**
+ * At-a-glance summary band at the very top of the dashboard. Three anchor
+ * numbers in one compact row (stacked on mobile, 3-up on sm+):
+ *   • Net Worth      — the headline figure, with its MoM delta + assets/debt.
+ *   • Safe to Spend  — the most actionable number; muted when no income yet.
+ *   • Month spending — spent vs budgeted, with over/left.
+ * Server-rendered from numbers the page already computed, so it paints
+ * instantly with no fetch or layout shift.
+ */
+function DashboardStatStrip({
+  netWorth,
+  netWorthMoMDelta,
+  netWorthMoMPct,
+  totalAssets,
+  totalDebt,
+  safeToSpend,
+  safePerDay,
+  daysLeft,
+  totalIncome,
+  totalSpent,
+  totalBudgeted,
+  budgetOver,
+  monthLabel,
+}: {
+  netWorth: number;
+  netWorthMoMDelta: number | null;
+  netWorthMoMPct: number | null;
+  totalAssets: number;
+  totalDebt: number;
+  safeToSpend: number;
+  safePerDay: number;
+  daysLeft: number;
+  totalIncome: number;
+  totalSpent: number;
+  totalBudgeted: number;
+  budgetOver: boolean;
+  monthLabel: string;
+}) {
+  return (
+    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-stone-100 dark:divide-gray-800">
+      {/* Net Worth — headline */}
+      <div className="px-5 py-4 sm:py-5">
+        <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500 mb-1">Net Worth</p>
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+          <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-white tabular-nums break-words">{fmt(netWorth)}</p>
+          {netWorthMoMDelta !== null && netWorthMoMDelta !== 0 && (
+            <span
+              className={`inline-flex items-center gap-0.5 text-xs font-semibold tabular-nums ${
+                netWorthMoMDelta > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
+              }`}
+              title="vs. last month"
+            >
+              {netWorthMoMDelta > 0 ? "▲" : "▼"} {fmtDelta(netWorthMoMDelta)}
+              {netWorthMoMPct !== null && Number.isFinite(netWorthMoMPct) && (
+                <span className="text-slate-400 dark:text-slate-500">({fmtPct(netWorthMoMPct)})</span>
+              )}
+            </span>
+          )}
+        </div>
+        <p className="text-xs text-slate-400 dark:text-slate-500 mt-1 tabular-nums">
+          Assets {fmt(totalAssets)} · Debt {fmt(totalDebt)}
+        </p>
+      </div>
+
+      {/* Safe to Spend */}
+      <div className="px-5 py-4 sm:py-5">
+        {totalIncome > 0 ? (
+          <>
+            <p className={`text-[11px] font-bold uppercase tracking-widest mb-1 ${
+              safeToSpend >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
+            }`}>
+              {safeToSpend >= 0 ? "Safe to Spend" : "Over Your Plan"}
+            </p>
+            <p className={`text-2xl sm:text-3xl font-bold tabular-nums ${
+              safeToSpend >= 0 ? "text-brand-black dark:text-white" : "text-rose-700 dark:text-rose-300"
+            }`}>
+              {fmt(Math.abs(safeToSpend))}
+            </p>
+            <p className="text-xs text-slate-400 dark:text-slate-500 mt-1 tabular-nums">
+              {safeToSpend >= 0
+                ? <>≈ {fmt(Math.max(0, safePerDay))}/day · {daysLeft} day{daysLeft === 1 ? "" : "s"} left</>
+                : <>Committed more than {monthLabel}&apos;s income</>}
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500 mb-1">Safe to Spend</p>
+            <p className="text-2xl sm:text-3xl font-bold text-slate-300 dark:text-slate-600 tabular-nums">—</p>
+            <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">No income detected this month yet</p>
+          </>
+        )}
+      </div>
+
+      {/* This month's spending */}
+      <div className="px-5 py-4 sm:py-5">
+        <p className="text-[11px] font-bold uppercase tracking-widest text-slate-400 dark:text-slate-500 mb-1">{monthLabel} Spending</p>
+        <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-white tabular-nums">{fmt(totalSpent)}</p>
+        <p className="text-xs text-slate-400 dark:text-slate-500 mt-1 tabular-nums">
+          {totalBudgeted > 0
+            ? <>of {fmt(totalBudgeted)} · <span className={budgetOver ? "text-rose-600 dark:text-rose-400 font-semibold" : "text-brand-green font-semibold"}>{budgetOver ? `${fmt(totalSpent - totalBudgeted)} over` : `${fmt(totalBudgeted - totalSpent)} left`}</span></>
+            : "No budget set"}
+        </p>
+      </div>
     </div>
   );
 }

@@ -63,9 +63,10 @@ export async function POST(req: Request): Promise<NextResponse> {
 
   const payload = { answer: result.answer, intent: result.intent };
 
-  // Cache write (skip for relative-time questions and unknown intent — those
-  // are canned strings, not worth storing).
-  if (!isRelative && result.intent !== "unknown") {
+  // Cache write (skip for relative-time questions, unknown intent, and empty
+  // results — caching a "no transactions found" answer would serve it for the
+  // full 6h TTL even after the data syncs).
+  if (!isRelative && result.intent !== "unknown" && result.cacheable !== false) {
     await env.KV_CACHE.put(cacheKey, JSON.stringify(payload), {
       expirationTtl: CACHE_TTL_SEC,
     });

@@ -26,12 +26,17 @@ export function FinancialChatCard() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input,    setInput]    = useState("");
   const [loading,  setLoading]  = useState(false);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef  = useRef<HTMLInputElement>(null);
 
-  // Scroll to latest message whenever the list grows.
+  // Keep the latest message in view by scrolling the conversation container
+  // itself — NOT scrollIntoView, which scrolls the nearest scrollable
+  // ancestor (the page) and yanks the whole dashboard down on every message
+  // and on mount. Skip while empty so first render doesn't jump the page.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (messages.length === 0) return;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [messages, loading]);
 
   async function ask(question: string) {
@@ -101,6 +106,7 @@ export function FinancialChatCard() {
 
       {/* Conversation */}
       <div
+        ref={scrollRef}
         className="flex-1 overflow-y-auto px-4 py-3 space-y-2.5 min-h-0"
         aria-live="polite"
         aria-label="Conversation"
@@ -146,8 +152,6 @@ export function FinancialChatCard() {
             </div>
           </div>
         )}
-
-        <div ref={bottomRef} />
       </div>
 
       {/* Input */}
