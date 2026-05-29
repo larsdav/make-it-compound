@@ -122,7 +122,9 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
 
             <p className="mt-4 text-[11px] text-slate-500 dark:text-slate-400">
               Projection assumes no new contributions, no withdrawals, no rebalancing, and no tax drag.
-              Past performance is not a guarantee of future returns.
+              Past performance is not a guarantee of future returns. These projections
+              are for planning purposes only and do not constitute investment advice.
+              Consult a licensed financial professional before making investment decisions.
             </p>
           </section>
 

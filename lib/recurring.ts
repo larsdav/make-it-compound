@@ -683,7 +683,17 @@ export interface RecurringIncome {
    *  semi-monthly which still aggregates to monthly. Quarterly bonus
    *  / annual income lands when the user sets it via override. */
   frequencyMonths: number;
+  /** Sub-monthly pay cadence in days — 7 = weekly, 14 = biweekly — auto-
+   *  detected from the median gap between observed deposits. `null` when the
+   *  cadence is monthly+. The forecast projects each paycheck on its real
+   *  cadence so a biweekly earner isn't undercounted by ~50% (which happens
+   *  if you model biweekly pay as a single monthly deposit). */
+  frequencyDays:   number | null;
   anchorMonth:     string;
+  /** YYYY-MM-DD of the most recent observed deposit (across the full window,
+   *  including the current month) — the anchor the forecast steps forward
+   *  from when `frequencyDays` is set. */
+  lastDate:        string;
 }
 
 interface IncomePayload { income: RecurringIncome[]; computedAt: string }
@@ -761,21 +771,28 @@ export async function computeRecurringIncome(
     for (const c of cats.results ?? []) catMeta.set(c.id, { icon: c.icon, color: c.color });
   }
 
-  interface Agg { display: string; months: Set<string>; days: number[]; totalAbs: number; count: number; icon: string; color: string }
+  interface Agg { display: string; months: Set<string>; days: number[]; dates: string[]; totalAbs: number; count: number; icon: string; color: string }
   const agg: Record<string, Agg> = {};
+  // Most-recent deposit date per merchant across the WHOLE window (incl. the
+  // current month, which is excluded from the aggregate) — used as the
+  // forecast's cadence anchor so biweekly pay projects from the latest check.
+  const lastDateByKey = new Map<string, string>();
   for (const t of txns ?? []) {
     const raw = t.merchant_name || t.name;
     if (!raw) continue;
     const key = normalizeMerchant(raw);
     if (!key) continue;
+    const prevLast = lastDateByKey.get(key);
+    if (!prevLast || t.date > prevLast) lastDateByKey.set(key, t.date);
     const inPrior = priorMonths.some((m) => t.date >= m.start && t.date <= m.end);
     if (!inPrior) continue;
     const mk = t.date.slice(0, 7);
     const day = parseInt(t.date.slice(8, 10), 10);
-    if (!agg[key]) agg[key] = { display: raw, months: new Set(), days: [], totalAbs: 0, count: 0, icon: "", color: "" };
+    if (!agg[key]) agg[key] = { display: raw, months: new Set(), days: [], dates: [], totalAbs: 0, count: 0, icon: "", color: "" };
     const a = agg[key]!;
     a.months.add(mk);
     a.days.push(day);
+    a.dates.push(t.date);
     a.totalAbs += Math.abs(t.amount_cents);
     a.count++;
     const meta = t.category_id ? catMeta.get(t.category_id) : undefined;
@@ -803,6 +820,25 @@ export async function computeRecurringIncome(
     return 1;
   }
 
+  // Detect weekly / biweekly pay from the median gap between deposits. Returns
+  // null for monthly+ cadence (gaps ~30d) or when there's too little data to
+  // tell (<3 observations → can't form a reliable gap). A user override takes
+  // precedence so a misdetected cadence can be corrected.
+  function detectFrequencyDays(key: string, dates: string[]): number | null {
+    const override = overrides.frequencyDaysByMerchant.get(key);
+    if (override) return override;
+    if (dates.length < 3) return null;
+    const ms = [...dates].sort().map((d) => Date.parse(`${d}T00:00:00Z`));
+    const gaps: number[] = [];
+    for (let i = 1; i < ms.length; i++) gaps.push((ms[i]! - ms[i - 1]!) / 86_400_000);
+    gaps.sort((a, b) => a - b);
+    const mid = Math.floor(gaps.length / 2);
+    const median = gaps.length % 2 ? gaps[mid]! : (gaps[mid - 1]! + gaps[mid]!) / 2;
+    if (median <= 10) return 7;   // weekly
+    if (median <= 20) return 14;  // biweekly / semi-monthly
+    return null;                  // monthly or longer — handled by the calendar path
+  }
+
   return Object.entries(agg)
     .filter(([key, data]) =>
       data.months.size >= incomeThreshold(key)
@@ -814,9 +850,12 @@ export async function computeRecurringIncome(
         Object.entries(dayCounts).sort(([, a], [, b]) => b - a)[0]?.[0] ?? "1",
         10,
       );
-      const frequencyMonths = overrides.frequencyByMerchant.get(key) ?? 1;
+      const frequencyDays   = detectFrequencyDays(key, data.dates);
+      const frequencyMonths = frequencyDays ? 0 : (overrides.frequencyByMerchant.get(key) ?? 1);
       const sortedMonths    = Array.from(data.months).sort();
       const anchorMonth     = sortedMonths[sortedMonths.length - 1] ?? "";
+      const sortedDates     = [...data.dates].sort();
+      const lastDate        = lastDateByKey.get(key) ?? sortedDates[sortedDates.length - 1] ?? "";
       return {
         source:           data.display,
         icon:             data.icon  || "💰",
@@ -826,7 +865,9 @@ export async function computeRecurringIncome(
         seenThisMonth:    seenThisMonthSet.has(key),
         monthlyFrequency: data.months.size / 6,
         frequencyMonths,
+        frequencyDays,
         anchorMonth,
+        lastDate,
       } satisfies RecurringIncome;
     })
     .sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);

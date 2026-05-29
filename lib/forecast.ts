@@ -17,6 +17,8 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { getHouseholdReadScope, householdScopeSql, type HouseholdReadScope } from "@/lib/household";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { normalizeMerchant } from "@/lib/merchants/normalize";
 
 const DISCRETIONARY_WINDOW_DAYS = 56; // 8 weeks
 const DISCRETIONARY_WEEKS = 8;
@@ -54,44 +56,64 @@ export interface GoalContribution {
 }
 
 /**
- * Sum of all positive (outflow) transactions over the last 56 days,
- * bucketed by 7-day window from today, returning the average + sample
- * standard deviation. Excludes transfers (account_id self-pairs are not
- * in transactions anyway; categorized "Transfer" rows are kept because
- * they DO reduce checking balance — what matters for the forecast is
- * what leaves the liquid pool, not where it goes).
+ * Average weekly *discretionary* outflow over the last 56 days, bucketed by
+ * 7-day window from today, returning the average + sample standard deviation.
  *
- * Performance: single GROUP BY on the (user_id, date DESC) index.
- * Bounded to 8 weeks of rows even for power users; ~500 rows max.
+ * "Discretionary" here means everyday variable spend — NOT transfers and NOT
+ * recurring bills:
+ *   - **Transfers** (credit-card payments, account-to-account moves; any
+ *     `kind='transfer'` category) are excluded. Counting them as spending
+ *     both double-counts card purchases (already categorized on the card)
+ *     and drains the projection when money merely moves between the user's
+ *     own liquid accounts — whose matching inflow is excluded on the income
+ *     side, so it never comes back.
+ *   - **Recurring-bill merchants** (`excludeMerchantKeys`, normalized) are
+ *     excluded because the forecast surfaces those bills as their own dated
+ *     line items; leaving them in the weekly average would double-count them.
+ *
+ * Performance: single indexed scan on (user_id, date DESC), bounded to 8
+ * weeks of rows even for power users (~500 rows max). Bucketing + bill-key
+ * filtering happen in JS so we can reuse the shared merchant normalizer.
  */
 export async function computeDiscretionary(
   userId: string,
   env:    CompoundEnv,
   scope?: HouseholdReadScope,
+  excludeMerchantKeys?: Set<string>,
 ): Promise<DiscretionaryBurn> {
   const useScope = scope ?? (await getHouseholdReadScope(userId, env));
   const txSc = householdScopeSql(useScope, "user_id");
   const cutoff = new Date(Date.now() - DISCRETIONARY_WINDOW_DAYS * 86_400_000)
     .toISOString().slice(0, 10);
 
-  // Group by floor((today - date) / 7) so buckets align with rolling weeks.
-  // SQLite julianday gives us a stable day count we can integer-divide.
+  const transferIds = await getTransferCategoryIds(userId, env);
+  const excl = transferExclusionClause(transferIds);
+
   const rows = await env.DB_LEDGER.prepare(
-    `SELECT CAST((julianday('now') - julianday(date)) / 7 AS INTEGER) AS week_idx,
-            COALESCE(SUM(amount_cents), 0) AS total
+    `SELECT date, name, merchant_name, amount_cents
        FROM transactions
       WHERE ${txSc.whereClause}
         AND date >= ?
         AND amount_cents > 0
-        AND pending = 0
-      GROUP BY week_idx`,
-  ).bind(...txSc.binds, cutoff).all<{ week_idx: number; total: number }>();
+        AND pending = 0${excl.sql}`,
+  ).bind(...txSc.binds, cutoff, ...excl.binds).all<{
+    date: string; name: string; merchant_name: string | null; amount_cents: number;
+  }>();
 
+  // Bucket by floor((today - date) / 7) so buckets align with rolling weeks,
+  // skipping any recurring-bill merchant (surfaced separately as a line item).
   const buckets = new Map<number, number>();
   for (let i = 0; i < DISCRETIONARY_WEEKS; i++) buckets.set(i, 0);
+  const hasExclusions = !!excludeMerchantKeys && excludeMerchantKeys.size > 0;
+  const nowMs = Date.now();
   for (const r of rows.results ?? []) {
-    if (r.week_idx >= 0 && r.week_idx < DISCRETIONARY_WEEKS) {
-      buckets.set(r.week_idx, r.total);
+    if (hasExclusions) {
+      const key = normalizeMerchant(r.merchant_name || r.name);
+      if (key && excludeMerchantKeys!.has(key)) continue;
+    }
+    const weekIdx = Math.floor((nowMs - Date.parse(`${r.date}T00:00:00Z`)) / (7 * 86_400_000));
+    if (weekIdx >= 0 && weekIdx < DISCRETIONARY_WEEKS) {
+      buckets.set(weekIdx, (buckets.get(weekIdx) ?? 0) + r.amount_cents);
     }
   }
 

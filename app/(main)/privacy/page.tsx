@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "How Make It Compound collects, uses, and protects your personal information — including financial data in the client portal.",
 };
 
-const LAST_UPDATED = "May 27, 2026";
+const LAST_UPDATED = "May 29, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Privacy() {
@@ -199,25 +199,19 @@ export default function Privacy() {
             </p>
             <ul>
               <li>
-                Every database query is scoped to the authenticated user&apos;s
-                id, server-side, so one account cannot read another&apos;s data
-                even if a request is tampered with.
+                Every database query is scoped server-side to the authenticated
+                user&apos;s <strong>household</strong>. If you are part of a
+                shared household, your household members can see the same
+                shared budget, transaction, and net worth data as you — this is
+                intentional and is what makes household budgeting work. Users
+                who have not joined a household are isolated to their own data
+                only. A tampered request cannot cross household boundaries.
               </li>
               <li>
                 Sensitive values are encrypted at the application layer with
                 AES-256-GCM before storage — including Plaid access tokens,
                 coach-private session notes, and the last-four account
                 masking digits.
-              </li>
-              <li>
-                Multi-factor authentication is available to every user, with
-                step-up re-verification required for destructive actions
-                (account deletion, recovery-code regeneration, signing out
-                all devices).
-              </li>
-              <li>
-                Active sessions are visible to each user from settings and
-                can be revoked individually.
               </li>
               <li>
                 Bank account numbers are <strong>never stored in full</strong>.
@@ -702,8 +696,15 @@ export default function Privacy() {
             </p>
 
             <p><strong>What a connected coach can see.</strong> Read-only access to the
-              client&apos;s budget, transactions, accounts, goals, and debts. The same data
-              the client sees in their own dashboard — no more, no less.
+              client&apos;s budget, transactions, accounts, goals, and debts — the same data
+              the client sees in their own dashboard. <strong>If the client is a member
+              of a shared household, the coach sees the household&apos;s combined data</strong>{" "}
+              (all household members&apos; transactions and accounts), exactly as the client
+              does. Other household members are not separately notified that their data
+              is visible to the client&apos;s coach; if household members share financial
+              data, they share coach-visibility of that data too. Each household member
+              can independently disconnect from a coach by contacting us at{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
             </p>
 
             <p><strong>What a connected coach cannot do.</strong> Coaches cannot create,
@@ -754,7 +755,53 @@ export default function Privacy() {
               time and regain access without re-inviting the client.
             </p>
 
-            <h2>12. Changes to This Policy</h2>
+            <h2>12. Security Incidents and Breach Notification</h2>
+            <p>
+              We maintain technical and organizational security measures designed to
+              protect your personal and financial data. In the event of a security
+              incident that we determine has resulted in, or is likely to result in,
+              unauthorized access to your personal or financial data, we will:
+            </p>
+            <ul>
+              <li>
+                <strong>Investigate promptly.</strong> Upon detecting or being
+                notified of a potential incident, we will investigate to assess
+                the nature, scope, and likely impact.
+              </li>
+              <li>
+                <strong>Notify affected users.</strong> If we confirm a breach
+                that is reasonably likely to result in harm to you, we will
+                notify you by email to the address on your account{" "}
+                <strong>within 72 hours</strong> of confirming the breach (or
+                as soon as feasible, if the scope of affected accounts takes
+                longer to determine). The notice will describe: what happened,
+                the types of information involved, steps we have taken or are
+                taking, and what you can do to protect yourself.
+              </li>
+              <li>
+                <strong>Notify authorities where required.</strong> We will
+                report confirmed breaches to applicable data protection
+                authorities (including state attorneys general under U.S.
+                state breach notification laws, and supervisory authorities
+                under GDPR Art. 33 within 72 hours where applicable) as required
+                by law.
+              </li>
+              <li>
+                <strong>Remediate.</strong> We will take reasonable steps to
+                contain the incident, remediate vulnerabilities exploited, and
+                prevent recurrence.
+              </li>
+            </ul>
+            <p>
+              If you believe your account has been compromised, please notify us
+              immediately at{" "}
+              <a href="mailto:security@makeitcompound.com">security@makeitcompound.com</a>{" "}
+              or{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>. We will
+              investigate and respond promptly.
+            </p>
+
+            <h2>13. Changes to This Policy</h2>
             <p>
               We may update this Privacy Policy from time to time to reflect
               changes in our practices or applicable law. When we do, we
@@ -769,8 +816,8 @@ export default function Privacy() {
               continued use after the notice period constitutes acceptance.
             </p>
 
-            {/* 12. Contact */}
-            <h2>13. Contact Us</h2>
+            {/* 14. Contact */}
+            <h2>14. Contact Us</h2>
             <p>
               If you have questions, concerns, or requests related to this Privacy
               Policy or how we handle your data, please contact us:
@@ -780,6 +827,11 @@ export default function Privacy() {
               <br />
               Email:{" "}
               <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+              <br />
+              Security disclosures:{" "}
+              <a href="mailto:security@makeitcompound.com">security@makeitcompound.com</a>
+              <br />
+              Mailing address: 12527 Central Ave NE #256, Blaine, MN 55434
               <br />
               Website:{" "}
               <a href="https://makeitcompound.com">makeitcompound.com</a>

@@ -144,21 +144,36 @@ function forwardToSentry(level: "info" | "warn" | "error", event: string, fields
           ...(typeof mod === "string" ? { module: mod } : {}),
           source_worker: "consumer",
         };
-        // Real Error instances also fingerprint as Issues for grouping.
-        if (level === "error" && err instanceof Error) {
-          Sentry.captureException(err, { level: "error", tags, extra: rest });
+        // Real Error instances fingerprint as Issues for grouping.
+        // For non-Error errors (strings, objects) also create a synthetic
+        // Error so the event surfaces in the Issues tab, not just Logs.
+        if (level === "error") {
+          if (err instanceof Error) {
+            Sentry.captureException(err, { level: "error", tags, extra: rest });
+          } else if (err !== undefined && err !== null) {
+            const synth = new Error(typeof err === "string" ? err : event);
+            synth.name = "LoggedError";
+            Sentry.captureException(synth, { level: "error", tags, extra: { ...rest, originalErr: String(err) } });
+          }
         }
         switch (level) {
           case "info":  Sentry.logger.info (event, attrs); break;
           case "warn":  Sentry.logger.warn (event, attrs); break;
           case "error": Sentry.logger.error(event, attrs); break;
         }
-        // Sentry Logs batch + flush asynchronously. On short-lived Worker
-        // handlers the isolate can terminate before the batch ships.
-        // Wait briefly so the network round-trip lands.
-        await Sentry.flush(2000).catch(() => undefined);
+        // DO NOT call Sentry.flush() here. In the scheduled-handler context,
+        // withSentry's wrapScheduledHandler adds flushAndDispose to
+        // ctx.waitUntil which correctly waits for all pending work before
+        // flushing. Calling flush from a floating promise races with that
+        // mechanism and can cause the client to be disposed before our
+        // Sentry.logger.* events reach the transport.
         console.debug(`[sentry-forward] local capture ok: evt=${event} level=${level}`);
         return;
+      } else if (Sentry) {
+        // Sentry module loaded but no active client — happens if the dynamic
+        // import resolved on the main worker (webpack ignored it) or before
+        // withSentry has been called. Fall through to the service-binding path.
+        console.debug(`[sentry-forward] no client: evt=${event} level=${level}`);
       }
 
       // Path 2: main worker — forward to the consumer via service binding.

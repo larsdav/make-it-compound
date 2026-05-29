@@ -51,7 +51,14 @@ export default function Terms() {
             <p>
               These Terms apply to all visitors, newsletter subscribers, course students,
               coaching clients, and client portal users. We reserve the right to update these
-              Terms at any time — see Section 13 for details.
+              Terms at any time — see Section 15 for details.
+            </p>
+            <p>
+              <strong>Age requirement.</strong> You must be at least{" "}
+              <strong>18 years old</strong> to create an account or purchase any
+              service from Make It Compound. By accepting these Terms, you represent
+              that you are 18 or older. If you are under 18, do not create an account
+              or submit any information to us.
             </p>
 
             {/* 2. About Our Services */}
@@ -82,10 +89,23 @@ export default function Terms() {
 
             <h3>Access</h3>
             <p>
-              The client portal is available only to individuals who have received an
-              invitation from Make It Compound. Access is tied to an active coaching
-              relationship. Portal access may be removed at the end of a coaching
-              engagement or at our discretion (see Section 11 — Termination).
+              The Compound app at <code>/app</code> is available to anyone who
+              creates a Compound account and maintains an active subscription —
+              either a consumer subscription (Compound, $12/month or $99/year) or
+              an active Compound for Coaches subscription (which includes the
+              consumer app). You can sign up at{" "}
+              <Link href="/signup">makeitcompound.com/signup</Link>. No invitation
+              is required.
+            </p>
+            <p>
+              The Compound for Coaches platform at <code>/coach</code> is available
+              to approved coaches with an active coach subscription. Coaches apply
+              at{" "}
+              <Link href="/coaches/apply">makeitcompound.com/coaches/apply</Link>.
+            </p>
+            <p>
+              Portal access may be suspended or terminated at our discretion for
+              the reasons described in Section 10 — Termination.
             </p>
 
             <h3>Account Security</h3>
@@ -100,17 +120,30 @@ export default function Terms() {
             <h3>Acceptable Use</h3>
             <p>
               You may use the client portal only for your own personal financial
-              management and coaching relationship. You agree <strong>not</strong> to:
+              management. You agree <strong>not</strong> to:
             </p>
             <ul>
-              <li>Share your portal access with any other person</li>
+              <li>Share your portal access with any other person (household members have their own accounts)</li>
               <li>Use the portal for any commercial, business, or third-party purpose</li>
               <li>Attempt to access any other user&apos;s data</li>
-              <li>Probe, scan, or test the security of the portal</li>
+              <li>Probe, scan, or test the security of the portal without our prior written authorization</li>
               <li>Introduce malicious code, scripts, or automated bots</li>
               <li>Reverse-engineer, copy, or redistribute any part of the portal software</li>
               <li>Use the portal in any way that violates applicable law</li>
             </ul>
+
+            <h3>Security research and vulnerability disclosure</h3>
+            <p>
+              We welcome good-faith security research. If you discover a
+              vulnerability in our systems, please report it to{" "}
+              <a href="mailto:security@makeitcompound.com">security@makeitcompound.com</a>{" "}
+              before disclosing it publicly. We ask that you: (a) give us reasonable
+              time to investigate and fix the issue before public disclosure; (b) avoid
+              accessing, modifying, or exfiltrating data beyond what is necessary to
+              demonstrate the vulnerability; and (c) not perform denial-of-service
+              testing or social engineering. We will not take legal action against
+              researchers who follow these guidelines in good faith.
+            </p>
 
             {/* 4. Bank Connections and Plaid */}
             <h2>4. Bank Connections and Plaid</h2>
@@ -226,11 +259,18 @@ export default function Terms() {
               a calendar confirmation email.
             </p>
 
-            <h3>Payment</h3>
+            <h3>Platform subscriptions</h3>
             <p>
-              Coaching services are invoiced directly via email. Payment is due before
-              or at the time of service unless otherwise agreed in writing. We reserve
-              the right to withhold services until payment is received.
+              Access to Compound and Compound for Coaches is billed via
+              <strong> Stripe</strong> on an automatically renewing subscription
+              basis, as described in detail in Section 10b. If you engaged Make It
+              Compound for personalized 1:1 coaching services arranged outside the
+              platform (for example, a coaching package agreed before the
+              self-serve platform existed), those services may be invoiced
+              separately by email under a written agreement between you and Make It
+              Compound. Platform subscriptions are governed by Section 10b and
+              Stripe&apos;s terms; any separately-invoiced coaching engagements are
+              governed by the written agreement for that engagement.
             </p>
 
             <h3>Cancellations &amp; Rescheduling</h3>
@@ -341,19 +381,30 @@ export default function Terms() {
             </p>
             <ul>
               <li>
-                <strong>By you, from within the app.</strong> Go to{" "}
+                <strong>By you — account deletion.</strong> Go to{" "}
                 <em>Settings &rarr; Data &amp; privacy</em> and follow the
                 account-deletion prompt. Your account enters a 7-day grace
                 period during which you can cancel from a banner in the app;
-                after that, your account, financial data, and bank
-                connections are permanently erased automatically.
+                after that, your account, financial data, and bank connections
+                are permanently erased automatically.
               </li>
-              <li>At the end of an active coaching engagement.</li>
               <li>
-                If you violate these Terms — including misuse of the portal, unauthorized
-                access attempts, or conduct that poses a security risk.
+                <strong>By you — subscription cancellation.</strong> Cancelling
+                your subscription (Settings &rarr; Billing) ends access at the
+                close of the current paid period. Your Plaid bank connections are
+                revoked at that point to stop further data retrieval; your cached
+                transaction history is deleted within 30 days of access ending.
+                This is separate from account deletion — cancelled subscribers can
+                resubscribe and reconnect their banks without losing access to
+                historical data that has not yet been purged.
               </li>
-              <li>If the portal service is discontinued.</li>
+              <li>
+                If you violate these Terms — including misuse of the portal,
+                unauthorized access attempts, or conduct that poses a security risk.
+                In serious cases we may terminate without notice and revoke Plaid
+                access immediately.
+              </li>
+              <li>If the portal service is discontinued (reasonable notice provided).</li>
             </ul>
             <p>
               Upon termination, your financial data will be deleted in accordance with
@@ -985,6 +1036,8 @@ export default function Terms() {
               <br />
               Email:{" "}
               <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+              <br />
+              Mailing address: 12527 Central Ave NE #256, Blaine, MN 55434
               <br />
               Website:{" "}
               <a href="https://makeitcompound.com">makeitcompound.com</a>

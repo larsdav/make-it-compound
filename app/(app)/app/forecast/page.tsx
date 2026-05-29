@@ -7,6 +7,7 @@ import { getRecurringBillsForUser, getRecurringIncomeForUser } from "@/lib/recur
 import { narrateForecastWeek } from "@/lib/ai/forecast-narrative";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { computeDiscretionary, getPlannedEvents, getGoalContributions } from "@/lib/forecast";
+import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { ForecastClient, type WeekRow, type ForecastPayload } from "./ForecastClient";
 
 export const metadata: Metadata = {
@@ -52,10 +53,11 @@ export default async function ForecastPage() {
   windowEnd.setUTCDate(weekStart.getUTCDate() + 12 * 7 - 1);
   const windowEndIso = windowEnd.toISOString().slice(0, 10);
 
-  // Parallel fetch — six independent reads:
-  //   balance (DB_CORE), bills + income (KV-cached), discretionary
-  //   (DB_LEDGER), planned events (DB_CORE), goal contributions (DB_CORE).
-  const [balancesRes, bills, income, burn, plannedRaw, goalContribs] = await Promise.all([
+  // Parallel fetch — five independent reads:
+  //   balance (DB_CORE), bills + income (KV-cached), planned events (DB_CORE),
+  //   goal contributions (DB_CORE). Discretionary runs after because it needs
+  //   the recurring-bill merchant set to avoid double-counting bills.
+  const [balancesRes, bills, income, plannedRaw, goalContribs] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT SUM(current_balance_cents) AS total
@@ -71,10 +73,16 @@ export default async function ForecastPage() {
       .first<{ total: number | null }>(),
     getRecurringBillsForUser(user.id, env, timezone),
     getRecurringIncomeForUser(user.id, env),
-    computeDiscretionary(user.id, env, scope),
     getPlannedEvents(user.id, env, scope, windowEndIso),
     getGoalContributions(user.id, env, scope),
   ]);
+
+  // Discretionary burn excludes the recurring-bill merchants (surfaced as
+  // their own line items) so they aren't double-counted in the projection.
+  const billMerchantKeys = new Set(
+    bills.map((b) => normalizeMerchant(b.merchant)).filter((k) => k.length > 0),
+  );
+  const burn = await computeDiscretionary(user.id, env, scope, billMerchantKeys);
 
   const liquidCents = balancesRes?.total ?? 0;
 
@@ -90,6 +98,29 @@ export default async function ForecastPage() {
   const currentYM = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
   const todayIso = now.toISOString().slice(0, 10);
   const weeks: WeekRow[] = [];
+
+  // Project weekly / biweekly income on its real cadence, stepping forward
+  // from the last observed paycheck. Modeling sub-monthly pay as a single
+  // monthly deposit (the calendar path below) undercounts a biweekly earner
+  // by ~50% — the main reason the forecast trended down for cash-flow-positive
+  // users. Stepping strictly *after* lastDate also naturally skips paychecks
+  // already in the bank, so no separate "seen" guard is needed.
+  const weekStartIso = weekStart.toISOString().slice(0, 10);
+  const subMonthlyIncomeDates = new Map<string, string[]>();
+  for (const inc of income) {
+    if (!inc.frequencyDays || inc.frequencyDays <= 0 || !inc.lastDate) continue;
+    const incKey = `${inc.source}#${inc.typicalCents}`;
+    const [ly, lm, ld] = inc.lastDate.split("-").map(Number) as [number, number, number];
+    let cur = Date.UTC(ly, lm - 1, ld);
+    const dates: string[] = [];
+    for (let i = 0; i < 60; i++) {
+      cur += inc.frequencyDays * 86_400_000;
+      const iso = new Date(cur).toISOString().slice(0, 10);
+      if (iso > windowEndIso) break;
+      if (iso >= weekStartIso) dates.push(iso);
+    }
+    subMonthlyIncomeDates.set(incKey, dates);
+  }
 
   for (let w = 0; w < 12; w++) {
     const wStart = new Date(weekStart);
@@ -139,6 +170,22 @@ export default async function ForecastPage() {
 
     const weekIncome: WeekRow["income"] = [];
     for (const inc of income) {
+      const incKey = `${inc.source}#${inc.typicalCents}`;
+      // Weekly / biweekly pay: placed on its projected cadence dates.
+      if (inc.frequencyDays && inc.frequencyDays > 0) {
+        const occ = subMonthlyIncomeDates.get(incKey) ?? [];
+        if (occ.some((d) => d >= wStartIso && d <= wEndIso)) {
+          weekIncome.push({
+            key:    incKey,
+            source: inc.source,
+            icon:   inc.icon,
+            color:  inc.color,
+            cents:  inc.typicalCents,
+          });
+        }
+        continue;
+      }
+      // Monthly+ pay: placed on the typical day-of-month each charge month.
       for (const ym of monthsToCheck) {
         if (!isChargeMonth(inc.anchorMonth, inc.frequencyMonths, ym)) continue;
         const [yr, mo] = ym.split("-").map(Number) as [number, number];
@@ -148,7 +195,7 @@ export default async function ForecastPage() {
         if (incDate < wStart || incDate > wEnd) continue;
         if (ym === currentYM && inc.seenThisMonth) continue;
         weekIncome.push({
-          key:    `${inc.source}#${inc.typicalCents}`,
+          key:    incKey,
           source: inc.source,
           icon:   inc.icon,
           color:  inc.color,
