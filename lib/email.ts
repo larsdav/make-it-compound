@@ -672,15 +672,14 @@ export function sendBankReauthRequiredEmail(input: {
 }
 
 /**
- * Sent by the anomaly detector when something stands out — an unusually
- * large transaction, a burst of failed-login attempts, an admin reading
- * 1000+ rows in a minute. Generic on purpose: the email signals "go look
- * at the activity log" without leaking the kind of detail that would
- * help an attacker confirm what we noticed.
+ * Sent by the security anomaly detector (failed logins, read-rate bursts,
+ * unauthorized access attempts). Generic on purpose — signals "go look at
+ * the activity log" without leaking detail that would help an attacker
+ * confirm what we noticed.
  */
 export function sendUnusualActivityEmail(input: {
   email:    string;
-  category: string;            // short label like "Bank charge", "Login attempts"
+  category: string;            // short label like "Login attempts"
   detail:   string;            // 1-line summary the user will recognise
 }): Promise<void> {
   return billingEmail(
@@ -689,12 +688,40 @@ export function sendUnusualActivityEmail(input: {
     "Heads up — we noticed something unusual",
     `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">We flagged the following on your account:</p>
      <blockquote style="margin:0 0 16px;padding:12px 16px;border-left:3px solid #EF9F27;background:#FAF8F4;font-size:14px;color:#475569">
-       <strong>${input.category}.</strong> ${input.detail}
+       <strong>${escapeHtml(input.category)}.</strong> ${escapeHtml(input.detail)}
      </blockquote>
      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">If this was you, no action is needed. If it wasn't, sign in and review your account access log immediately — and change your sign-in email if you suspect compromise.</p>`,
     `${SITE_URL}/app/settings`,
     "Review account activity",
     `unusual-activity/${input.email}/${new Date().toISOString().slice(0, 10)}`,
+  );
+}
+
+/**
+ * Sent when the spending anomaly detector notices one or more categories
+ * running significantly above the 3-month average. Framed as a friendly
+ * budget heads-up — NOT a security alert.
+ *
+ * Idempotency key is per-user per-month so at most one summary email fires
+ * per calendar month regardless of how many Plaid syncs trigger detection.
+ */
+export function sendSpendingAnomalyEmail(input: {
+  email:    string;
+  category: string;   // e.g. "Gas" (single) or "Spending up across categories" (multi)
+  detail:   string;   // 1-line human-readable summary
+}): Promise<void> {
+  return billingEmail(
+    input.email,
+    `${SITE_NAME}: spending alert for ${new Date().toLocaleString("default", { month: "long" })}`,
+    "Heads up on your spending this month",
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">We noticed some categories running higher than usual:</p>
+     <blockquote style="margin:0 0 16px;padding:12px 16px;border-left:3px solid #EF9F27;background:#FAF8F4;font-size:14px;color:#475569">
+       <strong>${escapeHtml(input.category)}.</strong> ${escapeHtml(input.detail)}
+     </blockquote>
+     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">This is just a heads-up — no action required. Review your transactions if you'd like to adjust your budget.</p>`,
+    `${SITE_URL}/app/transactions`,
+    "Review transactions",
+    `spending-anomaly/${input.email}/${new Date().toISOString().slice(0, 7)}`,
   );
 }
 

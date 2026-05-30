@@ -30,31 +30,65 @@ export interface NotifyInput {
   body?: string;
   actionUrl?: string;
   metadata?: Json;
+  /**
+   * Deterministic id for once-ever dedup, scoped however the caller wants
+   * (e.g. per-(user, month)). When set, the row is keyed by this id and
+   * inserted with INSERT OR IGNORE — so it fires at most once regardless of
+   * whether an earlier copy was already read or dismissed. Without it,
+   * dedup falls back to "skip if an unread+undismissed row of the same type
+   * already exists", which lets a new copy reappear after the user clears
+   * the first. Mirrors the `bill_due_<sha>` pattern in the bills cron.
+   */
+  dedupeId?: string;
 }
 
 /**
- * Insert-if-no-unread-duplicate. Replaces the Postgres `upsert_notification`
- * RPC with a TS-level check.
+ * Cheap existence check for a deterministic-id notification, so callers can
+ * skip expensive work (e.g. an AI narration) when the row would be deduped
+ * away anyway. Same (user_id, id) lookup `notify` runs in deterministic mode.
+ */
+export async function notificationExists(userId: string, dedupeId: string): Promise<boolean> {
+  const env = await getEnvAsync();
+  const seen = await env.DB_NOTIFS
+    .prepare(`SELECT 1 FROM notifications WHERE user_id = ? AND id = ? LIMIT 1`)
+    .bind(userId, dedupeId)
+    .first();
+  return seen != null;
+}
+
+/**
+ * Insert-if-no-duplicate. Replaces the Postgres `upsert_notification` RPC
+ * with a TS-level check. Two dedup modes — see `NotifyInput.dedupeId`.
  */
 export async function notify(input: NotifyInput): Promise<string | null> {
   try {
     const env = await getEnvAsync();
 
-    const existing = await env.DB_NOTIFS
-      .prepare(
-        `SELECT id FROM notifications
-         WHERE user_id = ? AND type = ? AND read_at IS NULL AND dismissed_at IS NULL
-         LIMIT 1`,
-      )
-      .bind(input.userId, input.type)
-      .first<{ id: string }>();
-    if (existing) return existing.id;
+    if (input.dedupeId) {
+      // Deterministic-id mode: once-ever, survives read/dismiss.
+      const seen = await env.DB_NOTIFS
+        .prepare(`SELECT 1 FROM notifications WHERE user_id = ? AND id = ? LIMIT 1`)
+        .bind(input.userId, input.dedupeId)
+        .first();
+      if (seen) return input.dedupeId;
+    } else {
+      // Unread-duplicate mode: skip only if a live copy of the same type exists.
+      const existing = await env.DB_NOTIFS
+        .prepare(
+          `SELECT id FROM notifications
+           WHERE user_id = ? AND type = ? AND read_at IS NULL AND dismissed_at IS NULL
+           LIMIT 1`,
+        )
+        .bind(input.userId, input.type)
+        .first<{ id: string }>();
+      if (existing) return existing.id;
+    }
 
-    const id = crypto.randomUUID();
+    const id = input.dedupeId ?? crypto.randomUUID();
     const createdAt = new Date().toISOString();
     await env.DB_NOTIFS
       .prepare(
-        `INSERT INTO notifications
+        `INSERT OR IGNORE INTO notifications
            (id, user_id, type, title, body, action_url, metadata)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )

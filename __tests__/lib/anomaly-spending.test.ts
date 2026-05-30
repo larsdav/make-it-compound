@@ -1,0 +1,241 @@
+/**
+ * Tests for lib/anomaly-spending.ts — detectAndNotifySpendingAnomalies.
+ *
+ * Covers:
+ *   1. A category ≥ THRESHOLD% above its 3-month average fires a per-member
+ *      in-app notification (with a deterministic `dedupeId`) and a single
+ *      spending-anomaly email.
+ *   2. The friendly budget email helper is used — NOT the security
+ *      "unusual activity" helper.
+ *   3. Income + transfer categories never fire.
+ *   4. A category under THRESHOLD% never fires.
+ *   5. Household fan-out: notify() is called once per household member with
+ *      a per-member dedupeId; the email goes to each member too.
+ *   6. Detection never throws — a DB failure is swallowed.
+ */
+
+import { createMockEnv } from "../../__mocks__/cfEnvMock";
+
+const env = createMockEnv();
+
+jest.mock("@/lib/cf-context", () => ({
+  getEnv:      () => env,
+  getEnvAsync: () => Promise.resolve(env),
+  waitUntil:   (p: Promise<unknown>) => { void p.catch(() => undefined); },
+}));
+
+const mockNotify = jest.fn().mockResolvedValue("notif-id");
+const mockNotificationExists = jest.fn().mockResolvedValue(false);
+jest.mock("@/lib/notifications", () => ({
+  notify: (...args: unknown[]) => mockNotify(...args),
+  notificationExists: (...args: unknown[]) => mockNotificationExists(...args),
+}));
+
+const mockNarrate = jest.fn().mockResolvedValue("Gas spending jumped this month — worth a look.");
+jest.mock("@/lib/ai/anomaly-narration", () => ({
+  narrateAnomaly: (...args: unknown[]) => mockNarrate(...args),
+}));
+
+const mockSpendingEmail = jest.fn().mockResolvedValue(undefined);
+const mockUnusualEmail = jest.fn().mockResolvedValue(undefined);
+jest.mock("@/lib/email", () => ({
+  sendSpendingAnomalyEmail: (...args: unknown[]) => mockSpendingEmail(...args),
+  sendUnusualActivityEmail: (...args: unknown[]) => mockUnusualEmail(...args),
+}));
+
+// Deterministic hash so the dedupe-id seed doesn't depend on crypto.subtle.
+jest.mock("@/lib/crypto", () => ({
+  sha256Hex: (input: string) => Promise.resolve(`hash(${input})`),
+}));
+
+// Household scope is configurable per-test via a mutable holder.
+let scopeUserIds = ["user-1"];
+jest.mock("@/lib/household", () => ({
+  getHouseholdReadScope: () =>
+    Promise.resolve({ userIds: scopeUserIds, isShared: scopeUserIds.length > 1, ownerId: null }),
+  householdScopeSql: () => ({ whereClause: "t.user_id = ?", binds: scopeUserIds }),
+}));
+
+jest.mock("@/lib/categories/system", () => ({
+  getTransferCategoryIds: () => Promise.resolve([] as string[]),
+  transferExclusionClause: () => ({ sql: "", binds: [] as string[] }),
+}));
+
+const mockGetUserById = jest.fn();
+jest.mock("@/lib/auth/admin", () => ({
+  createAdminClient: () => ({
+    auth: { admin: { getUserById: (...args: unknown[]) => mockGetUserById(...args) } },
+  }),
+}));
+
+import { detectAndNotifySpendingAnomalies } from "@/lib/anomaly-spending";
+
+/** Drive the two DB queries the detector runs: the ledger aggregate + the
+ *  core category lookup. */
+function primeQueries(opts: {
+  agg: Array<{ category_id: string; current_cents: number; prev_3mo_cents: number }>;
+  cats: Array<{ id: string; name: string; is_income: number; kind: string }>;
+}) {
+  env.DB_LEDGER._stmt.all.mockResolvedValue({ results: opts.agg, meta: {}, success: true });
+  env.DB_CORE._stmt.all.mockResolvedValue({ results: opts.cats, meta: {}, success: true });
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  scopeUserIds = ["user-1"];
+  mockNarrate.mockResolvedValue("Gas spending jumped this month — worth a look.");
+  mockNotify.mockResolvedValue("notif-id");
+  mockNotificationExists.mockResolvedValue(false);
+  mockGetUserById.mockResolvedValue({ data: { user: { email: "user-1@test.com" } } });
+});
+
+describe("detectAndNotifySpendingAnomalies", () => {
+  it("fires a notification + spending email for a category above threshold", async () => {
+    // current 4000 vs avg 1000 (prev_3mo 3000) → +300%.
+    primeQueries({
+      agg: [{ category_id: "cat-gas", current_cents: 4000_00, prev_3mo_cents: 3000_00 }],
+      cats: [{ id: "cat-gas", name: "Gas", is_income: 0, kind: "expense" }],
+    });
+
+    await detectAndNotifySpendingAnomalies("user-1");
+
+    expect(mockNotify).toHaveBeenCalledTimes(1);
+    expect(mockNotify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: "user-1",
+        type: "spending_anomaly",
+        title: expect.stringContaining("Gas"),
+        actionUrl: "/app/transactions",
+        dedupeId: expect.stringMatching(/^spend_anom_/),
+      }),
+    );
+
+    // Friendly budget email — never the security "unusual activity" one.
+    expect(mockSpendingEmail).toHaveBeenCalledTimes(1);
+    expect(mockSpendingEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ email: "user-1@test.com", category: "Gas" }),
+    );
+    expect(mockUnusualEmail).not.toHaveBeenCalled();
+  });
+
+  it("uses a deterministic per-(user, month, category) dedupeId", async () => {
+    primeQueries({
+      agg: [{ category_id: "cat-gas", current_cents: 4000_00, prev_3mo_cents: 3000_00 }],
+      cats: [{ id: "cat-gas", name: "Gas", is_income: 0, kind: "expense" }],
+    });
+
+    await detectAndNotifySpendingAnomalies("user-1");
+
+    const month = new Date().toISOString().slice(0, 7);
+    expect(mockNotify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        dedupeId: `spend_anom_hash(user-1|${month}|cat-gas)`,
+      }),
+    );
+  });
+
+  it("does not fire for income categories", async () => {
+    primeQueries({
+      agg: [{ category_id: "cat-pay", current_cents: 9000_00, prev_3mo_cents: 3000_00 }],
+      cats: [{ id: "cat-pay", name: "Paycheck", is_income: 1, kind: "income" }],
+    });
+
+    await detectAndNotifySpendingAnomalies("user-1");
+
+    expect(mockNotify).not.toHaveBeenCalled();
+    expect(mockSpendingEmail).not.toHaveBeenCalled();
+  });
+
+  it("does not fire for transfer-kind categories", async () => {
+    primeQueries({
+      agg: [{ category_id: "cat-xfer", current_cents: 9000_00, prev_3mo_cents: 3000_00 }],
+      cats: [{ id: "cat-xfer", name: "Savings Transfer", is_income: 0, kind: "transfer" }],
+    });
+
+    await detectAndNotifySpendingAnomalies("user-1");
+
+    expect(mockNotify).not.toHaveBeenCalled();
+    expect(mockSpendingEmail).not.toHaveBeenCalled();
+  });
+
+  it("does not fire when the increase is under threshold", async () => {
+    // current 1100 vs avg 1000 → +10%, below the 25% threshold.
+    primeQueries({
+      agg: [{ category_id: "cat-gas", current_cents: 1100_00, prev_3mo_cents: 3000_00 }],
+      cats: [{ id: "cat-gas", name: "Gas", is_income: 0, kind: "expense" }],
+    });
+
+    await detectAndNotifySpendingAnomalies("user-1");
+
+    expect(mockNotify).not.toHaveBeenCalled();
+    expect(mockSpendingEmail).not.toHaveBeenCalled();
+  });
+
+  it("fans out to every household member with a per-member dedupeId", async () => {
+    scopeUserIds = ["user-1", "user-2"];
+    mockGetUserById.mockImplementation((id: string) =>
+      Promise.resolve({ data: { user: { email: `${id}@test.com` } } }),
+    );
+    primeQueries({
+      agg: [{ category_id: "cat-gas", current_cents: 4000_00, prev_3mo_cents: 3000_00 }],
+      cats: [{ id: "cat-gas", name: "Gas", is_income: 0, kind: "expense" }],
+    });
+
+    await detectAndNotifySpendingAnomalies("user-1");
+
+    expect(mockNotify).toHaveBeenCalledTimes(2);
+    const dedupeIds = mockNotify.mock.calls.map((c) => (c[0] as { dedupeId: string }).dedupeId);
+    expect(dedupeIds).toEqual([
+      expect.stringContaining("user-1|"),
+      expect.stringContaining("user-2|"),
+    ]);
+    // Each member gets the email.
+    expect(mockSpendingEmail).toHaveBeenCalledTimes(2);
+    const emails = mockSpendingEmail.mock.calls.map((c) => (c[0] as { email: string }).email);
+    expect(emails).toEqual(["user-1@test.com", "user-2@test.com"]);
+  });
+
+  it("skips the AI narration + notify + email when already notified this month", async () => {
+    // The (member, month, category) row already exists — re-sync in the same
+    // month must not pay for a Workers AI call only to discard the result.
+    mockNotificationExists.mockResolvedValue(true);
+    primeQueries({
+      agg: [{ category_id: "cat-gas", current_cents: 4000_00, prev_3mo_cents: 3000_00 }],
+      cats: [{ id: "cat-gas", name: "Gas", is_income: 0, kind: "expense" }],
+    });
+
+    await detectAndNotifySpendingAnomalies("user-1");
+
+    expect(mockNarrate).not.toHaveBeenCalled();
+    expect(mockNotify).not.toHaveBeenCalled();
+    expect(mockSpendingEmail).not.toHaveBeenCalled();
+  });
+
+  it("narrates once and notifies only the member who hasn't been notified yet", async () => {
+    scopeUserIds = ["user-1", "user-2"];
+    mockGetUserById.mockImplementation((id: string) =>
+      Promise.resolve({ data: { user: { email: `${id}@test.com` } } }),
+    );
+    // user-1 already has it this month; user-2 does not.
+    mockNotificationExists.mockImplementation((userId: string) =>
+      Promise.resolve(userId === "user-1"),
+    );
+    primeQueries({
+      agg: [{ category_id: "cat-gas", current_cents: 4000_00, prev_3mo_cents: 3000_00 }],
+      cats: [{ id: "cat-gas", name: "Gas", is_income: 0, kind: "expense" }],
+    });
+
+    await detectAndNotifySpendingAnomalies("user-1");
+
+    // AI ran exactly once (shared body), notify only for the pending member.
+    expect(mockNarrate).toHaveBeenCalledTimes(1);
+    expect(mockNotify).toHaveBeenCalledTimes(1);
+    expect((mockNotify.mock.calls[0]![0] as { userId: string }).userId).toBe("user-2");
+  });
+
+  it("swallows a DB error without throwing", async () => {
+    env.DB_LEDGER._stmt.all.mockRejectedValueOnce(new Error("d1 down"));
+    await expect(detectAndNotifySpendingAnomalies("user-1")).resolves.toBeUndefined();
+    expect(mockNotify).not.toHaveBeenCalled();
+  });
+});

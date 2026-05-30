@@ -41,7 +41,7 @@ beforeEach(() => {
   stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
 });
 
-import { notify, listNotifications, countUnread, markRead, dismiss } from "@/lib/notifications";
+import { notify, notificationExists, listNotifications, countUnread, markRead, dismiss } from "@/lib/notifications";
 
 describe("notify", () => {
   it("inserts a new row when no unread duplicate exists", async () => {
@@ -54,7 +54,7 @@ describe("notify", () => {
       actionUrl: "/app/accounts",
     });
     expect(id).not.toBeNull();
-    const inserted = calls.find((c) => c.sql.includes("INSERT INTO notifications"));
+    const inserted = calls.find((c) => c.sql.includes("INSERT OR IGNORE INTO notifications"));
     expect(inserted).toBeDefined();
     expect(inserted!.bindings).toEqual(
       expect.arrayContaining(["u1", "plaid_reauth_required", "Bank reconnect needed", "Click to reconnect", "/app/accounts"]),
@@ -65,7 +65,38 @@ describe("notify", () => {
     env.DB_NOTIFS._stmt.first.mockResolvedValueOnce({ id: "existing-id" });
     const id = await notify({ userId: "u1", type: "system", title: "x" });
     expect(id).toBe("existing-id");
-    expect(calls.find((c) => c.sql.includes("INSERT INTO notifications"))).toBeUndefined();
+    expect(calls.find((c) => c.sql.includes("INSERT OR IGNORE INTO notifications"))).toBeUndefined();
+  });
+
+  it("inserts with the deterministic id when dedupeId is supplied and unseen", async () => {
+    env.DB_NOTIFS._stmt.first.mockResolvedValueOnce(null); // dedupeId lookup misses
+    const id = await notify({
+      userId: "u1",
+      type: "spending_anomaly",
+      title: "Gas up",
+      dedupeId: "spend_anom_abc123",
+    });
+    expect(id).toBe("spend_anom_abc123");
+    // Dedup uses the id-scoped lookup, not the unread-type lookup.
+    const seen = calls.find((c) => c.sql.includes("WHERE user_id = ? AND id = ?"));
+    expect(seen).toBeDefined();
+    const inserted = calls.find((c) => c.sql.includes("INSERT OR IGNORE INTO notifications"));
+    expect(inserted).toBeDefined();
+    expect(inserted!.bindings[0]).toBe("spend_anom_abc123"); // id column carries the dedupeId
+    expect(inserted!.bindings[1]).toBe("u1");
+  });
+
+  it("skips insert when dedupeId already exists, even if read or dismissed", async () => {
+    // The id-scoped lookup ignores read_at/dismissed_at — once-ever semantics.
+    env.DB_NOTIFS._stmt.first.mockResolvedValueOnce({ 1: 1 });
+    const id = await notify({
+      userId: "u1",
+      type: "spending_anomaly",
+      title: "Gas up again",
+      dedupeId: "spend_anom_abc123",
+    });
+    expect(id).toBe("spend_anom_abc123");
+    expect(calls.find((c) => c.sql.includes("INSERT OR IGNORE INTO notifications"))).toBeUndefined();
   });
 
   it("returns null and does not throw when D1 errors", async () => {
@@ -73,6 +104,23 @@ describe("notify", () => {
     jest.spyOn(console, "error").mockImplementation(() => {});
     const id = await notify({ userId: "u1", type: "system", title: "x" });
     expect(id).toBeNull();
+  });
+});
+
+describe("notificationExists", () => {
+  it("returns true when the (user_id, dedupeId) row is present", async () => {
+    env.DB_NOTIFS._stmt.first.mockResolvedValueOnce({ 1: 1 });
+    const exists = await notificationExists("u1", "spend_anom_abc123");
+    expect(exists).toBe(true);
+    const call = calls.at(-1)!;
+    expect(call.sql).toMatch(/WHERE user_id = \? AND id = \?/);
+    expect(call.bindings).toEqual(["u1", "spend_anom_abc123"]);
+  });
+
+  it("returns false when no matching row exists", async () => {
+    env.DB_NOTIFS._stmt.first.mockResolvedValueOnce(null);
+    const exists = await notificationExists("u1", "spend_anom_missing");
+    expect(exists).toBe(false);
   });
 });
 

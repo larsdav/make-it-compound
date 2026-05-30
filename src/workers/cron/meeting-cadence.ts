@@ -169,7 +169,27 @@ async function sendBriefEmail(
 
   if (!res) return false;
   if (!res.ok) {
-    log.error("resend_non_ok", { coachId: row.coach_id, status: res.status });
+    // Resend returns a JSON body explaining *why* (e.g.
+    // {"name":"validation_error","message":"API key is invalid"} for a bad
+    // key, which surfaces as a 400 — not a 401 — on POST /emails). Logging
+    // only the status code threw away the one thing we needed to triage, so
+    // capture name + message (never the body wholesale — it may echo the
+    // recipient address).
+    let errName: string | undefined;
+    let errMessage: string | undefined;
+    try {
+      const body = (await res.json()) as { name?: string; message?: string };
+      errName = body.name;
+      errMessage = body.message;
+    } catch {
+      /* non-JSON body — status alone will have to do */
+    }
+    log.error("resend_non_ok", {
+      coachId: row.coach_id,
+      status:  res.status,
+      errName,
+      errMessage,
+    });
     return false;
   }
   return true;

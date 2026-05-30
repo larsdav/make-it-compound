@@ -305,7 +305,7 @@ async function notifyCoachesWithoutSubscription(env: DailyCronEnv): Promise<void
             AND cp.approved_at <= ?
             AND NOT EXISTS (
               SELECT 1 FROM coach_subscriptions cs
-               WHERE cs.user_id = cp.id
+               WHERE cs.coach_id = cp.id
                  AND cs.status IN ('active','trialing','past_due')
             )
           LIMIT 2000`,

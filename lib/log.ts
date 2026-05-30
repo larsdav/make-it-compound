@@ -153,7 +153,7 @@ function forwardToSentry(level: "info" | "warn" | "error", event: string, fields
           } else if (err !== undefined && err !== null) {
             const synth = new Error(typeof err === "string" ? err : event);
             synth.name = "LoggedError";
-            Sentry.captureException(synth, { level: "error", tags, extra: { ...rest, originalErr: String(err) } });
+            Sentry.captureException(synth, { level: "error", tags, extra: { ...rest, originalErr: stringifyErr(err) } });
           }
         }
         switch (level) {
@@ -259,6 +259,26 @@ async function forwardViaConsumer(
   });
   if (res && typeof (res as { status?: number }).status === "number") {
     console.debug(`[sentry-forward] consumer responded ${(res as { status: number }).status} (evt=${event})`);
+  }
+}
+
+/**
+ * Render a non-Error thrown value into a human-readable string for Sentry's
+ * `originalErr` extra. Plain `String(obj)` collapses objects to the useless
+ * "[object Object]"; D1 / Queue rejections in particular are plain objects
+ * that carry the real detail on `message` / `code`, so JSON-serialise them.
+ */
+function stringifyErr(err: unknown): string {
+  if (typeof err === "string") return err;
+  if (err === null || err === undefined) return String(err);
+  if (typeof err !== "object") return String(err);
+  try {
+    const json = JSON.stringify(err);
+    // Objects with no own-enumerable keys serialise to "{}" — fall back to
+    // the coerced string (still better than nothing for those).
+    return json && json !== "{}" ? json : String(err);
+  } catch {
+    return String(err);
   }
 }
 
