@@ -702,14 +702,21 @@ export function sendUnusualActivityEmail(input: {
  * running significantly above the 3-month average. Framed as a friendly
  * budget heads-up — NOT a security alert.
  *
- * Idempotency key is per-user per-month so at most one summary email fires
- * per calendar month regardless of how many Plaid syncs trigger detection.
+ * Idempotency key is per-user per-month per-tier-signature: at most one
+ * summary email fires per calendar month for a given set of category
+ * escalation tiers. A category crossing a higher band later in the month
+ * changes `tierSig` and so sends a fresh email, while a re-sync at the same
+ * tiers stays deduped. Omitting `tierSig` falls back to once-per-month.
  */
 export function sendSpendingAnomalyEmail(input: {
   email:    string;
   category: string;   // e.g. "Gas" (single) or "Spending up across categories" (multi)
   detail:   string;   // 1-line human-readable summary
+  tierSig?: string;   // stable per-run signature of triggered (category, tier) pairs
 }): Promise<void> {
+  // Resend caps idempotency keys at 256 chars; the prefix + email + month
+  // leave plenty of room, but bound the signature defensively.
+  const sig = (input.tierSig ?? "").slice(0, 120);
   return billingEmail(
     input.email,
     `${SITE_NAME}: spending alert for ${new Date().toLocaleString("default", { month: "long" })}`,
@@ -721,7 +728,7 @@ export function sendSpendingAnomalyEmail(input: {
      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">This is just a heads-up — no action required. Review your transactions if you'd like to adjust your budget.</p>`,
     `${SITE_URL}/app/transactions`,
     "Review transactions",
-    `spending-anomaly/${input.email}/${new Date().toISOString().slice(0, 7)}`,
+    `spending-anomaly/${input.email}/${new Date().toISOString().slice(0, 7)}${sig ? `/${sig}` : ""}`,
   );
 }
 

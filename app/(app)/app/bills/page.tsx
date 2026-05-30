@@ -35,6 +35,47 @@ interface BillEntry {
   /** True when the most recent actual charge fell outside the user's
    *  expected ± tolerance band. Surfaced as a ⚠ in the row + tooltip. */
   amountOutOfBand: boolean;
+  /** Unique key within the month — merchant + occurrence index for sub-monthly bills. */
+  entryKey:        string;
+}
+
+/**
+ * For sub-monthly bills (frequencyDays set), project every occurrence that
+ * falls within the given month. Uses lastDate as the anchor and steps forward
+ * or backward by frequencyDays to find all hits in [1, daysInMonth].
+ *
+ * Returns an array of day-of-month numbers (1-based), deduplicated and sorted.
+ */
+function projectSubMonthlyDays(lastDate: string, frequencyDays: number, yr: number, mo: number, daysInMonth: number): number[] {
+  // Parse anchor as UTC to avoid local-timezone drift.
+  const anchor = new Date(lastDate + "T00:00:00Z");
+  const anchorMs = anchor.getTime();
+
+  // First day of the target month in ms.
+  const monthStartMs = Date.UTC(yr, mo - 1, 1);
+  const monthEndMs   = Date.UTC(yr, mo - 1, daysInMonth);
+
+  const freqMs = frequencyDays * 86_400_000;
+
+  // How many steps from anchor to reach the target month window?
+  // We find the nearest occurrence at or before monthStartMs, then walk forward.
+  const stepsToStart = Math.floor((monthStartMs - anchorMs) / freqMs);
+  // Start one step before to avoid off-by-one when anchor is inside the month.
+  const startMs = anchorMs + (stepsToStart - 1) * freqMs;
+
+  const days = new Set<number>();
+  let cur = startMs;
+  // Walk forward collecting all occurrences within the month (cap at 60 steps for safety).
+  for (let i = 0; i < 60; i++) {
+    if (cur > monthEndMs) break;
+    if (cur >= monthStartMs) {
+      const d = new Date(cur).getUTCDate();
+      days.add(d);
+    }
+    cur += freqMs;
+  }
+
+  return Array.from(days).sort((a, b) => a - b);
 }
 
 /** Months between two YYYY-MM strings. Returns b - a (signed). */
@@ -108,19 +149,16 @@ export default async function BillsPage() {
   });
 
   const byMonth = months.map(({ ym, days, firstDow }) => {
+    const [ymYr, ymMo] = ym.split("-").map(Number) as [number, number];
+
     // Only project bills onto months where their cadence actually lands —
     // otherwise a quarterly Costco charge appears in all 3 months.
     const entries: BillEntry[] = bills
       .filter((b) => billHitsMonth(b, ym))
-      .map((b) => {
-        const day = Math.min(b.typicalDay, days);
-        const paid = ym === thisYM && b.seenThisMonth;
-        // Prefer the user-pinned expected amount when set so the calendar
-        // reflects the user's assertion ($X every month) rather than a
-        // computed average that may have drifted from a one-off outlier.
+      .flatMap((b) => {
         const cents = b.expectedCents ?? b.typicalCents;
-        return {
-          day,
+        const paid  = ym === thisYM && b.seenThisMonth;
+        const base  = {
           merchant:        b.merchant,
           icon:            b.icon,
           color:           b.color,
@@ -130,13 +168,31 @@ export default async function BillsPage() {
           amountPinned:    b.expectedCents !== null,
           amountOutOfBand: b.amountOutOfBand,
         };
+
+        if (b.frequencyDays && b.frequencyDays > 0 && b.lastDate) {
+          // Expand into every occurrence within this month.
+          const occurrenceDays = projectSubMonthlyDays(b.lastDate, b.frequencyDays, ymYr, ymMo, days);
+          // If projection returns nothing (shouldn't happen), fall back to typicalDay.
+          const fallback = occurrenceDays.length === 0 ? [Math.min(b.typicalDay, days)] : occurrenceDays;
+          return fallback.map((day, idx) => ({
+            ...base,
+            day,
+            entryKey: `${b.merchant}__${idx}`,
+          }));
+        }
+
+        // Monthly+ cadence — single entry.
+        return [{
+          ...base,
+          day:      Math.min(b.typicalDay, days),
+          entryKey: b.merchant,
+        }];
       })
       .sort((a, b) => a.day - b.day);
 
     const byDay: Record<number, BillEntry[]> = {};
     for (const e of entries) {
-      if (!byDay[e.day]) byDay[e.day] = [];
-      byDay[e.day]!.push(e);
+      (byDay[e.day] ??= []).push(e);
     }
 
     const totalCents = entries.reduce((s, e) => s + e.cents, 0);
@@ -292,7 +348,7 @@ export default async function BillsPage() {
                               <div className="flex gap-0.5 flex-wrap">
                                 {dayBills.slice(0, 3).map((e) => (
                                   <span
-                                    key={e.merchant}
+                                    key={e.entryKey}
                                     className={`text-[10px] sm:text-xs leading-none ${e.paid ? "opacity-40" : ""}`}
                                     title={`${e.merchant} · ${fmtCents(e.cents)}${e.amountPinned ? " (set by you)" : ""}${e.amountOutOfBand ? " · ⚠ last charge off expected" : ""}${e.paid ? " (paid)" : ""}`}
                                   >
@@ -325,7 +381,7 @@ export default async function BillsPage() {
                       {byMonth[0]!.entries.map((e) => {
                         const bill = bills.find(b => b.merchant === e.merchant);
                         return (
-                          <div key={e.merchant} className={`flex items-center gap-3 py-2 ${e.paid ? "opacity-50" : ""}`}>
+                          <div key={e.entryKey} className={`flex items-center gap-3 py-2 ${e.paid ? "opacity-50" : ""}`}>
                             <div className={`w-9 h-9 rounded-xl flex flex-col items-center justify-center shrink-0 ${
                               e.paid
                                 ? "bg-brand-green/10"
@@ -391,7 +447,7 @@ export default async function BillsPage() {
                 {entries.map((e) => {
                   const bill = bills.find(b => b.merchant === e.merchant);
                   return (
-                    <div key={e.merchant} className="flex items-center gap-3 px-4 py-2.5">
+                    <div key={e.entryKey} className="flex items-center gap-3 px-4 py-2.5">
                       <div className="w-9 h-9 rounded-xl bg-stone-50 dark:bg-gray-800 flex items-center justify-center shrink-0">
                         <span className="text-xs font-bold text-slate-500 dark:text-slate-400 tabular-nums">{e.day}</span>
                       </div>

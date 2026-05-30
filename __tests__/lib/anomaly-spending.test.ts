@@ -127,11 +127,61 @@ describe("detectAndNotifySpendingAnomalies", () => {
     await detectAndNotifySpendingAnomalies("user-1");
 
     const month = new Date().toISOString().slice(0, 7);
+    // +300% → top escalation tier (100). Tier folds into the dedupe seed.
     expect(mockNotify).toHaveBeenCalledWith(
       expect.objectContaining({
-        dedupeId: `spend_anom_hash(user-1|${month}|cat-gas)`,
+        dedupeId: `spend_anom_hash(user-1|${month}|cat-gas|t100)`,
       }),
     );
+  });
+
+  it("keys the dedupe on the highest band crossed (25 / 50 / 100)", async () => {
+    const month = new Date().toISOString().slice(0, 7);
+
+    // +30% → 25 tier (avg 1000, current 1300).
+    primeQueries({
+      agg: [{ category_id: "cat-gas", current_cents: 1300_00, prev_3mo_cents: 3000_00 }],
+      cats: [{ id: "cat-gas", name: "Gas", is_income: 0, kind: "expense" }],
+    });
+    await detectAndNotifySpendingAnomalies("user-1");
+    expect((mockNotify.mock.calls[0]![0] as { dedupeId: string }).dedupeId)
+      .toBe(`spend_anom_hash(user-1|${month}|cat-gas|t25)`);
+
+    // +70% → 50 tier (current 1700).
+    jest.clearAllMocks();
+    mockNarrate.mockResolvedValue("x");
+    mockNotificationExists.mockResolvedValue(false);
+    primeQueries({
+      agg: [{ category_id: "cat-gas", current_cents: 1700_00, prev_3mo_cents: 3000_00 }],
+      cats: [{ id: "cat-gas", name: "Gas", is_income: 0, kind: "expense" }],
+    });
+    await detectAndNotifySpendingAnomalies("user-1");
+    expect((mockNotify.mock.calls[0]![0] as { dedupeId: string }).dedupeId)
+      .toBe(`spend_anom_hash(user-1|${month}|cat-gas|t50)`);
+  });
+
+  it("re-alerts the same month when the category crosses a higher tier", async () => {
+    // notificationExists is keyed on the dedupeId, which now carries the tier.
+    // The t25 row exists but the t50 row does not → a +60% reading must alert.
+    const month = new Date().toISOString().slice(0, 7);
+    mockNotificationExists.mockImplementation((_userId: string, dedupeId: string) =>
+      Promise.resolve(dedupeId === `spend_anom_hash(user-1|${month}|cat-gas|t25)`),
+    );
+    primeQueries({
+      // +60% → 50 tier (avg 1000, current 1600).
+      agg: [{ category_id: "cat-gas", current_cents: 1600_00, prev_3mo_cents: 3000_00 }],
+      cats: [{ id: "cat-gas", name: "Gas", is_income: 0, kind: "expense" }],
+    });
+
+    await detectAndNotifySpendingAnomalies("user-1");
+
+    expect(mockNarrate).toHaveBeenCalledTimes(1);
+    expect(mockNotify).toHaveBeenCalledTimes(1);
+    expect((mockNotify.mock.calls[0]![0] as { dedupeId: string }).dedupeId)
+      .toBe(`spend_anom_hash(user-1|${month}|cat-gas|t50)`);
+    // Email idempotency signature carries the tier so it re-sends.
+    expect((mockSpendingEmail.mock.calls[0]![0] as { tierSig: string }).tierSig)
+      .toBe("Gast50");
   });
 
   it("does not fire for income categories", async () => {

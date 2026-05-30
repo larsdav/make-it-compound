@@ -22,7 +22,6 @@ import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "anomaly-spending" });
 
-const THRESHOLD_PERCENT = 25;
 const MIN_CURRENT_CENTS = 5000;  // $50 — ignore noise on tiny categories
 const MIN_AVERAGE_CENTS = 2000;  // need a real baseline to compare against
 
@@ -30,8 +29,9 @@ const MIN_AVERAGE_CENTS = 2000;  // need a real baseline to compare against
 // the first band it crosses, then again only when it later crosses a HIGHER
 // band — so a category that keeps climbing within a month re-pings instead of
 // being silenced by the first crossing, but a category hovering around one
-// band doesn't spam. Highest-first so we pick the top band crossed.
-// dedupe is keyed by (member, month, category, tier).
+// band doesn't spam. The lowest tier (25) is the detection floor. Highest-
+// first so we pick the top band crossed. Dedupe is keyed by
+// (member, month, category, tier).
 const ESCALATION_TIERS = [100, 50, 25] as const;
 
 /** The highest escalation band `pct` has crossed, or null if below the floor. */
@@ -169,11 +169,19 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
           ? `${top.narration} (up ${top.pct}% from your 3-month average)`
           : `${top.category} is up ${top.pct}% and ${triggered.length - 1} other categor${triggered.length - 1 === 1 ? "y is" : "ies are"} also trending high.`;
         const category = triggered.length === 1 ? top.category : "Spending up across categories";
+        // Tier signature folds into the email's monthly idempotency key so a
+        // category crossing a higher band later in the month sends a fresh
+        // email, while a re-sync at the same set of tiers stays deduped.
+        // Sorted category|tier pairs make it order-independent.
+        const tierSig = triggered
+          .map((t) => `${t.category}t${t.tier}`)
+          .sort()
+          .join(",");
         await Promise.all(scope.userIds.map(async (memberId) => {
           const { data } = await admin.auth.admin.getUserById(memberId);
           const email = data.user?.email;
           if (!email) return;
-          await sendSpendingAnomalyEmail({ email, category, detail });
+          await sendSpendingAnomalyEmail({ email, category, detail, tierSig });
         }));
       } catch (err) {
         log.error("email_send_failed", { err });
