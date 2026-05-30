@@ -108,7 +108,7 @@ export default async function AppDashboard() {
   const recentSc = householdScopeSql(scope, "user_id");
   const prevSc   = householdScopeSql(scope, "user_id");
 
-  type CatRow = { id: string; name: string; icon: string; color: string };
+  type CatRow = { id: string; name: string; icon: string; color: string; is_income: boolean };
 
   // 12 parallel fetches: 9 D1/KV queries + categories KV + recurring KV +
   // anomaly D1. Previously categories, recurring, and the anomaly query ran
@@ -248,7 +248,7 @@ export default async function AppDashboard() {
   const budgetRows = budgetsRaw.results ?? [];
 
   const catMap = new Map<string, CatRow>(
-    cachedCategories.map((c) => [c.id, { id: c.id, name: c.name, icon: c.icon, color: c.color }]),
+    cachedCategories.map((c) => [c.id, { id: c.id, name: c.name, icon: c.icon, color: c.color, is_income: c.is_income }]),
   );
   const attachCat = <T extends { category_id: string | null }>(r: T) => ({
     ...r,
@@ -276,7 +276,13 @@ export default async function AppDashboard() {
 
   const totalSpent    = (spendTxns ?? []).reduce((s, t) => s + t.amount_cents, 0);
   const totalIncome   = (incomeTxns ?? []).reduce((s, t) => s + Math.abs(t.amount_cents), 0);
-  const totalBudgeted = (budgets ?? []).reduce((s, b) => s + b.amount_cents, 0);
+  // Exclude income budget rows — only expense envelopes count toward the
+  // "spent of budgeted" figure. Otherwise expected income (a separate
+  // budget category) gets added on top of expense limits and inflates the
+  // total (e.g. $9,495 expenses + $10,577 income = a bogus $20,072).
+  const totalBudgeted = (budgets ?? [])
+    .filter((b) => !b.categories?.is_income)
+    .reduce((s, b) => s + b.amount_cents, 0);
   const budgetPct     = totalBudgeted > 0 ? Math.min((totalSpent / totalBudgeted) * 100, 100) : 0;
   const budgetOver    = totalSpent > totalBudgeted;
 
@@ -293,7 +299,7 @@ export default async function AppDashboard() {
 
   // Per-category over-budget alerts (≥80% of limit)
   const overBudgetCategories = budgets
-    .filter(b => b.amount_cents > 0 && b.category_id)
+    .filter(b => b.amount_cents > 0 && b.category_id && !b.categories?.is_income)
     .map(b => {
       const cat = b.categories;
       const spent = catSpend[b.category_id]?.total ?? 0;
