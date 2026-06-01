@@ -6,6 +6,7 @@ import FinancialHealthScore from "@/components/portal/FinancialHealthScore";
 import { FindACoachNudge } from "@/components/app/FindACoachNudge";
 import RealtimeMount from "@/components/portal/RealtimeMount";
 import { computeWeeklyRoundup } from "@/lib/roundup";
+import { blendedSavingsRate } from "@/lib/savings-rate";
 import RoundupCard from "@/components/app/RoundupCard";
 import BudgetAlertsCard from "@/components/app/BudgetAlertsCard";
 import SpendingAnomaliesCard from "@/components/app/SpendingAnomaliesCard";
@@ -177,8 +178,12 @@ export default async function DashboardBelowFold({
     return { month: m.label, income: row?.income ?? 0, expense: row?.expense ?? 0 };
   });
 
-  // Financial health inputs
-  const savingsRate = totalIncome > 0 ? Math.round(((totalIncome - totalSpent) / totalIncome) * 100) : null;
+  // Financial health inputs.
+  // Savings rate uses the blended trailing window (same shared helper as the
+  // analytics card) rather than the current month alone, so a one-off expense
+  // — a home repair, an annual premium — doesn't tank the health score for a
+  // month. `cashFlow` already excludes transfer categories at the query site.
+  const { rate: savingsRate } = blendedSavingsRate(cashFlow);
   const budgetAdherence = totalBudgeted > 0 ? Math.round((totalSpent / totalBudgeted) * 100) : null;
   const emergencyGoal = goals.find((g) => g.type === "emergency_fund");
   const emergencyGoalCurrentCents = emergencyGoal

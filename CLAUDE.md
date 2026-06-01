@@ -1260,7 +1260,7 @@ explicit user action):
 |---|---|---|---|
 | `sanity` + studio | 2.3 MB | `/studio` (dev only) | none — keep gated |
 | `recharts` | 770 KB | `/app/analytics` | `chart.js` (~250 KB) or roll thin SVG charts |
-| `jspdf` + autotable | 500 KB | PDF export | **Move to server-side**: `GET /api/transactions/export-pdf` renders and streams a PDF from the Worker, removing the 500 KB chunk from the client entirely |
+| `jspdf` + autotable | 500 KB | PDF export | **Keep client-side (decision 2026-06-01).** Server-side via Cloudflare Browser Rendering was evaluated and deferred: the chunk is already lazy-loaded behind an explicit export click and never hits any user route's first-load budget, so the perf rationale is hollow — while Browser Rendering adds a recurring paid add-on, ~1–3s render latency, and a new failure mode on the coach **compliance** export path that currently works. Revisit ONLY on a product trigger (a coach wants prettier/branded compliance or snapshot PDFs) or if client-side jsPDF starts failing (e.g. mobile memory on huge exports); if so, scope it to the coach PDFs only and consider `pdf-lib` (runs in Workers, no paid browser) before Browser Rendering. |
 | `react-plaid-link` | 490 KB | `/app/accounts` Link button | none — required by Plaid |
 | `next-sanity` | ~120 KB | blog rendering | none — required |
 | `stripe` | ~100 KB (server) | `/api/webhooks/stripe` | server-only, no client impact |
