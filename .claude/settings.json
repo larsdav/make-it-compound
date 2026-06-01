@@ -132,7 +132,9 @@
       "mcp__plugin_cloudflare_cloudflare-api__execute",
       "mcp__plugin_sentry_sentry__search_issues",
       "mcp__plugin_sentry_sentry__get_sentry_resource",
-      "mcp__plugin_resend_resend__list-logs"
+      "mcp__plugin_resend_resend__list-logs",
+      "mcp__plugin_cloudflare_cloudflare-docs__search_cloudflare_documentation",
+      "WebFetch(domain:developers.cloudflare.com)"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",

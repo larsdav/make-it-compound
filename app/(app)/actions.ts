@@ -240,17 +240,41 @@ export async function copyLastMonthBudget(currentMonthStart: string) {
   const prevMonthStart = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, "0")}-01`;
 
   const { results: prevBudgets } = await core
-    .prepare(`SELECT category_id, amount_cents FROM budgets WHERE ${scope.sql} AND month = ?`)
+    .prepare(`SELECT category_id, amount_cents, rollover FROM budgets WHERE ${scope.sql} AND month = ?`)
     .bind(...scope.binds, prevMonthStart)
-    .all<{ category_id: string; amount_cents: number }>();
+    .all<{ category_id: string; amount_cents: number; rollover: number }>();
   if (!prevBudgets || prevBudgets.length === 0) return { error: "No budget found for last month." };
 
-  // Reuse upsertBudgets so the household dedup logic is shared.
-  return upsertBudgets(prevBudgets.map((b) => ({
+  // Reuse upsertBudgets so the household dedup logic is shared. (Amounts
+  // only — see the rollover carry-forward below.)
+  const result = await upsertBudgets(prevBudgets.map((b) => ({
     category_id:  b.category_id,
     month:        currentMonthStart,
     amount_cents: b.amount_cents,
   })));
+  if (result.error) return result;
+
+  // Preserve the rollover flag on copy. Without this, copying last month's
+  // budget silently turns rollover OFF for every category — the new rows
+  // default rollover=0 — so the "+$X carried" credit would never accrue
+  // next month and the rollover feature would quietly break after any copy.
+  const rolloverCatIds = prevBudgets.filter((b) => b.rollover === 1).map((b) => b.category_id);
+  if (rolloverCatIds.length > 0) {
+    try {
+      const placeholders = rolloverCatIds.map(() => "?").join(", ");
+      await core
+        .prepare(
+          `UPDATE budgets SET rollover = 1
+           WHERE ${scope.sql} AND month = ? AND category_id IN (${placeholders})`,
+        )
+        .bind(...scope.binds, currentMonthStart, ...rolloverCatIds)
+        .run();
+    } catch {
+      /* best-effort — amounts already copied; rollover flag is a bonus */
+    }
+  }
+  revalidatePath("/app/budget");
+  return result;
 }
 
 /**

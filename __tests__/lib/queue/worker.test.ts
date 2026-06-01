@@ -22,6 +22,7 @@ const mockCompleteJob        = jest.fn<Promise<void>, any[]>(async () => undefin
 const mockFailJob            = jest.fn<Promise<number>, any[]>();
 const mockReschedule         = jest.fn<Promise<void>, any[]>(async () => undefined);
 const mockMarkJobDead        = jest.fn<Promise<void>, any[]>(async () => undefined);
+const mockSkipJob            = jest.fn<Promise<void>, any[]>(async () => undefined);
 const mockMarkEventProcessed = jest.fn<Promise<void>, any[]>(async () => undefined);
 const mockMarkEventFailed    = jest.fn<Promise<number>, any[]>();
 const mockGetWebhookEvent    = jest.fn<any, any[]>();
@@ -33,6 +34,11 @@ jest.mock("@/lib/queue/sync-queue", () => ({
   failJob:           (...args: any[]) => mockFailJob(...args),
   rescheduleJob:     (...args: any[]) => mockReschedule(...args),
   markJobDeadLetter: (...args: any[]) => mockMarkJobDead(...args),
+  skipJob:           (...args: any[]) => mockSkipJob(...args),
+}));
+
+jest.mock("@/lib/audit", () => ({
+  auditAction: jest.fn(async () => undefined),
 }));
 
 const mockMarkEventProcessing = jest.fn<Promise<void>, any[]>(async () => undefined);
@@ -134,6 +140,40 @@ describe("processQueue — happy path", () => {
     const result = await processQueue(2);
     expect(result.drained).toBe(2);
     expect(mockClaimNext).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("processQueue — orphaned item skip", () => {
+  it("skips (does not fail) a job whose plaid_items row is missing", async () => {
+    // The precheck SELECT on plaid_items is the first `.first()` call in
+    // processOneJob — return null to simulate an orphaned Item at Plaid.
+    env.DB_CORE._stmt.first.mockResolvedValueOnce(null);
+    mockClaimNext
+      .mockResolvedValueOnce(makeJob({ plaid_item_id: "orphan-item" }))
+      .mockResolvedValueOnce(null);
+
+    const result = await processQueue(5);
+
+    expect(result.skipped).toBe(1);
+    expect(result.failed).toBe(0);
+    expect(result.deadLettered).toBe(0);
+    expect(mockSkipJob).toHaveBeenCalledWith("job-1", expect.stringContaining("not found"));
+    expect(mockIncrementalSync).not.toHaveBeenCalled();
+    expect(mockInitialSync).not.toHaveBeenCalled();
+    expect(mockFailJob).not.toHaveBeenCalled();
+    expect(mockMarkJobDead).not.toHaveBeenCalled();
+  });
+
+  it("resolves the originating webhook_event when skipping a missing item", async () => {
+    env.DB_CORE._stmt.first.mockResolvedValueOnce(null);
+    mockClaimNext
+      .mockResolvedValueOnce(makeJob({ plaid_item_id: "orphan-item", webhook_event_id: "evt-orphan" }))
+      .mockResolvedValueOnce(null);
+
+    await processQueue(5);
+
+    expect(mockMarkEventProcessed).toHaveBeenCalledWith("evt-orphan");
+    expect(mockMoveToDeadLetter).not.toHaveBeenCalled();
   });
 });
 

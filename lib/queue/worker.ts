@@ -26,6 +26,7 @@ import {
   failJob,
   rescheduleJob,
   markJobDeadLetter,
+  skipJob,
 } from "@/lib/queue/sync-queue";
 import {
   markEventProcessing,
@@ -34,6 +35,7 @@ import {
   getWebhookEvent,
 } from "@/lib/queue/webhook-events";
 import { moveToDeadLetter, MAX_WEBHOOK_ATTEMPTS } from "@/lib/queue/dead-letter";
+import { auditAction } from "@/lib/audit";
 import { getEnvAsync, waitUntil } from "@/lib/cf-context";
 import type { TransactionsSyncJob } from "@/lib/types/db";
 import type { SyncStats } from "@/schemas/domain/queue";
@@ -49,6 +51,7 @@ export interface WorkerRunResult {
   succeeded:    number;
   failed:       number;
   deadLettered: number;
+  skipped:      number;
   emptyClaims:  number;
   durationMs:   number;
 }
@@ -64,6 +67,7 @@ export async function processQueue(maxJobs: number = DEFAULT_MAX_JOBS_PER_RUN): 
   let succeeded    = 0;
   let failed       = 0;
   let deadLettered = 0;
+  let skipped      = 0;
   let emptyClaims  = 0;
 
   for (let i = 0; i < maxJobs; i++) {
@@ -78,6 +82,7 @@ export async function processQueue(maxJobs: number = DEFAULT_MAX_JOBS_PER_RUN): 
     if (outcome === "completed")    succeeded++;
     if (outcome === "failed")       failed++;
     if (outcome === "dead_letter")  deadLettered++;
+    if (outcome === "skipped")      skipped++;
   }
 
   return {
@@ -85,14 +90,45 @@ export async function processQueue(maxJobs: number = DEFAULT_MAX_JOBS_PER_RUN): 
     succeeded,
     failed,
     deadLettered,
+    skipped,
     emptyClaims,
     durationMs: Date.now() - start,
   };
 }
 
-type JobOutcome = "completed" | "failed" | "dead_letter";
+type JobOutcome = "completed" | "failed" | "dead_letter" | "skipped";
 
 async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
+  // Missing plaid_items row → we don't own this Item (orphaned at Plaid,
+  // e.g. from an initial-link that failed before the row was persisted).
+  // A webhook for an Item we have no token for is NOT a processing failure:
+  // retrying can never succeed, and dead-lettering it generates a misleading
+  // admin alert. Treat it as a benign, expected skip — audit it and resolve
+  // both the job and its webhook event cleanly. Mirrors the consumer worker's
+  // graceful `plaid_item_not_found` handling (src/workers/queue-consumer.ts).
+  const env = await getEnvAsync();
+  const itemExists = await env.DB_CORE
+    .prepare("SELECT 1 FROM plaid_items WHERE item_id = ? LIMIT 1")
+    .bind(job.plaid_item_id)
+    .first<{ 1: number }>();
+  if (!itemExists) {
+    log.warn("plaid_item_not_found_skip", { jobId: job.id, plaidItemId: job.plaid_item_id });
+    void auditAction({
+      userId:       job.user_id,
+      action:       "plaid.item_not_found",
+      resourceType: "plaid_item",
+      success:      true,
+      metadata:     { jobId: job.id, plaidItemId: job.plaid_item_id, source: "queue.worker" },
+    });
+    await skipJob(job.id, "plaid_items row not found — orphaned Item, skipped");
+    if (job.webhook_event_id) {
+      await markEventProcessed(job.webhook_event_id).catch((err) =>
+        log.warn("mark_event_processed_failed", { jobId: job.id, webhookEventId: job.webhook_event_id, err }),
+      );
+    }
+    return "skipped";
+  }
+
   // Flip the originating webhook event to 'processing' so a crash mid-sync
   // leaves a recoverable trace — the reconciliation job can find events
   // stuck in 'processing' and re-enqueue them.

@@ -69,6 +69,8 @@ function makeGoal(over: Partial<Goal> = {}): Goal {
     target_date:         over.target_date ?? null,
     status:              over.status ?? "active",
     account_id:          over.account_id ?? null,
+    starting_balance_cents: over.starting_balance_cents ?? null,
+    account_balance_cents:  over.account_balance_cents ?? null,
     accounts:            over.accounts ?? null,
   };
 }

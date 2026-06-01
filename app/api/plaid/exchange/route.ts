@@ -86,6 +86,22 @@ export async function POST(req: NextRequest) {
     return apiError(502, info.userMessage, { code: info.errorCode });
   }
 
+  // Once the exchange succeeds Plaid has created a live, billable Item bound
+  // to `accessToken`. If ANY subsequent step fails before we persist the
+  // plaid_items row, we must release that Item at Plaid — otherwise it's
+  // orphaned: we hold no token to ever sync or remove it, yet Plaid keeps
+  // billing us per connected account and firing webhooks that can only
+  // dead-letter (the "plaid_items row not found" failure mode). Best-effort:
+  // a /item/remove failure is logged but doesn't change the error we return.
+  async function releaseOrphanedItem(stage: string): Promise<void> {
+    try {
+      await callPlaid(() => client.itemRemove({ access_token: accessToken }));
+      log.warn("orphaned_item_released", { plaidItemId, stage });
+    } catch (removeErr) {
+      log.error("orphaned_item_release_failed", { plaidItemId, stage, removeErr });
+    }
+  }
+
   // 2. Check for an existing Item with the same plaid item_id (idempotent re-link).
   const existing = await env.DB_CORE
     .prepare("SELECT id FROM plaid_items WHERE item_id = ? AND user_id = ? LIMIT 1")
@@ -127,6 +143,7 @@ export async function POST(req: NextRequest) {
     if (data.item.institution_id && !institutionId) institutionId = data.item.institution_id;
   } catch (err) {
     const info = classifyPlaidError(err);
+    await releaseOrphanedItem("accounts_get");
     return apiError(502, info.userMessage, { code: info.errorCode });
   }
 
@@ -234,7 +251,14 @@ export async function POST(req: NextRequest) {
       );
     }
   }
-  await env.DB_CORE.batch(stmts);
+  try {
+    await env.DB_CORE.batch(stmts);
+  } catch (err) {
+    // Persisting the Item failed — release it at Plaid so it doesn't orphan.
+    await releaseOrphanedItem("persist_batch");
+    log.error("exchange_persist_failed", { plaidItemId, err });
+    return apiError(500, "We connected your bank but couldn't save it. Please try again.");
+  }
   if (repointed > 0) {
     log.info("relink_repointed_accounts", { repointed, itemRowId });
   }

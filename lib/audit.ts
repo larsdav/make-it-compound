@@ -78,6 +78,7 @@ export type AuditAction =
   | "plaid.sync"
   | "plaid.webhook_received"
   | "plaid.webhook_dead_lettered"
+  | "plaid.item_not_found"
   | "plaid.sync_job_completed"
   | "plaid.sync_job_failed"
   | "plaid.reconciliation"

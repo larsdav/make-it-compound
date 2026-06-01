@@ -9,6 +9,7 @@ import {
   type GoalInput, type DebtInput,
 } from "@/app/(app)/actions";
 import { validateRequired, validateAmount, validateApr, hasErrors } from "@/lib/form-validation";
+import { resolveGoalCurrentCents } from "@/lib/goals";
 
 function celebrate(name: string) {
   // Lightweight CSS particle burst — no library needed.
@@ -52,6 +53,8 @@ type Goal = {
   target_amount_cents: number; current_amount_cents: number;
   target_date: string | null; status: string;
   account_id: string | null;
+  starting_balance_cents: number | null;
+  account_balance_cents: number | null;
   accounts: { name: string } | null;
 };
 
@@ -676,9 +679,19 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {goals.map(g => {
-              const progress = pct(g.current_amount_cents, g.target_amount_cents);
+              // For account-linked goals, progress is the live balance delta
+              // (account_balance - starting_balance), matching /api/goals and
+              // resolveGoalCurrentCents. current_amount_cents is only the
+              // running total for non-linked goals.
+              const currentCents = resolveGoalCurrentCents({
+                accountId:            g.account_id,
+                startingBalanceCents: g.starting_balance_cents,
+                accountBalanceCents:  g.account_balance_cents,
+                currentAmountCents:   g.current_amount_cents,
+              });
+              const progress = pct(currentCents, g.target_amount_cents);
               const mos = g.target_date ? monthsUntil(g.target_date) : null;
-              const needed = Math.max(0, g.target_amount_cents - g.current_amount_cents);
+              const needed = Math.max(0, g.target_amount_cents - currentCents);
               const monthlyAmt = mos && mos > 0 ? Math.ceil(needed / mos) : null;
 
               if (editGoalId === g.id) {
@@ -732,7 +745,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                   </div>
                   <div>
                     <div className="flex justify-between items-end mb-2">
-                      <span className="text-2xl font-bold text-brand-black dark:text-white">{fmt(g.current_amount_cents)}</span>
+                      <span className="text-2xl font-bold text-brand-black dark:text-white">{fmt(currentCents)}</span>
                       <span className="text-sm text-slate-500 dark:text-slate-400">of {fmt(g.target_amount_cents)}</span>
                     </div>
                     <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-2.5" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`${g.name} progress`}>

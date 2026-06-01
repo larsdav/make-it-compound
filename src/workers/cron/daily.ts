@@ -222,7 +222,12 @@ async function refreshD1QueryPlanner(env: DailyCronEnv): Promise<void> {
     try {
       // analysis_limit caps per-index sampling so ANALYZE on a multi-GB
       // ledger doesn't blow the worker CPU budget.
-      await db.exec("PRAGMA analysis_limit=1000; ANALYZE;");
+      //
+      // D1's exec() splits a multi-statement string on "\n" — both statements
+      // must be on their own line. A single-line "PRAGMA ...; ANALYZE;" is
+      // parsed as ONE statement and throws. Keep them in one exec() call (one
+      // connection) so analysis_limit actually scopes the ANALYZE.
+      await db.exec("PRAGMA analysis_limit=1000;\nANALYZE;");
       log.info("analyze_ok", { db: name });
     } catch (err) {
       log.error("analyze_failed", { db: name, err });

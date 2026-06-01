@@ -241,6 +241,28 @@ export async function rescheduleJob(jobId: string, attempt: number): Promise<voi
     .run();
 }
 
+/**
+ * Resolve a job that can never succeed (e.g. the plaid_items row no longer
+ * exists — an orphaned Item at Plaid). We mark it `completed` because that
+ * is the only terminal, non-retrying status, but stash the reason in
+ * `last_error` and write empty stats so admin diagnostics can tell a real
+ * sync from a skip. No retry, no dead-letter, no admin alert.
+ */
+export async function skipJob(jobId: string, reason: string): Promise<void> {
+  const env = await getEnvAsync();
+  await env.DB_CORE
+    .prepare(
+      `UPDATE transactions_sync_queue SET
+         status = 'completed',
+         completed_at = ?,
+         stats = '{"skipped":true}',
+         last_error = ?
+       WHERE id = ?`,
+    )
+    .bind(new Date().toISOString(), reason, jobId)
+    .run();
+}
+
 export async function markJobDeadLetter(jobId: string): Promise<void> {
   const env = await getEnvAsync();
   await env.DB_CORE

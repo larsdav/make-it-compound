@@ -531,14 +531,22 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                       <div className="flex items-center gap-2 flex-wrap min-w-0">
                         <span className="text-lg w-6 text-center shrink-0">{cat.icon}</span>
                         <span className="text-sm font-medium text-brand-black dark:text-white truncate">{cat.name}</span>
-                        {!editMode && b.rollover && (
+                        {/* Show the rollover badge when the row has rollover
+                            enabled OR when a credit was actually carried in
+                            from last month. The carried credit can exist even
+                            if THIS month's row has rollover=0 (e.g. it was
+                            re-created via "Copy last month", which doesn't
+                            preserve the flag) — so keying solely off
+                            `b.rollover` would hide the "+$X carried" badge the
+                            hint banner promises. */}
+                        {!editMode && (b.rollover || (b.rollover_cents ?? 0) > 0) && (
                           <span
                             className="text-xs font-medium text-brand-green bg-brand-green/10 px-1.5 py-0.5 rounded-md"
                             title={(b.rollover_cents ?? 0) > 0
                               ? `+${fmt(b.rollover_cents ?? 0)} carried from last month`
                               : "Unspent budget rolls forward each month"}
                           >
-                            ↻{(b.rollover_cents ?? 0) > 0 ? ` +${fmt(b.rollover_cents ?? 0)}` : ""}
+                            ↻{(b.rollover_cents ?? 0) > 0 ? ` +${fmt(b.rollover_cents ?? 0)} carried` : ""}
                           </span>
                         )}
                       </div>
