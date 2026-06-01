@@ -80,6 +80,10 @@ export interface CompoundEnv {
   ADMIN_ALERT_EMAIL?: string;
   /** Consumer worker base URL — main worker pushes to its NotificationHub DO. */
   CONSUMER_WORKER_URL?: string;
+  /** VAPID public key (base64url) for Web Push — handed to the browser via
+   *  /api/push/vapid. Public by design. The private key + subject live as
+   *  secrets on the CONSUMER worker, where the push fan-out runs. */
+  VAPID_PUBLIC_KEY?: string;
   /** Shared secret for cross-worker callbacks (cron, notification push, account-deletion step). */
   JOBS_TRIGGER_SECRET?: string;
   /** From-address override for transactional emails. Defaults to noreply@makeitcompound.com. */

@@ -4,7 +4,9 @@ import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getRequestProfile } from "@/lib/auth/request-profile";
 import { getEnvAsync } from "@/lib/cf-context";
-import { getRecurringBillsForUser, type RecurringBill } from "@/lib/recurring";
+import { getRecurringBillsForUser, getRecurringIncomeForUser, type RecurringBill } from "@/lib/recurring";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { buildCashflowCalendar } from "@/lib/cashflow-calendar";
 import { fmtCents } from "@/lib/format";
 import BillFeedbackButton from "./BillFeedbackButton";
 import PageShell from "@/components/app/PageShell";
@@ -122,7 +124,29 @@ export default async function BillsPage() {
         .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
         .bind(user.id)
         .first<{ preferred_timezone: string | null }>())?.preferred_timezone ?? null;
-  const allBills = await getRecurringBillsForUser(user.id, env, tz);
+  // Bills (for the calendar) plus the two extra inputs that turn a bills-only
+  // calendar into a cash calendar: recurring income (paydays) and the current
+  // liquid balance (the projection's starting point). Parallel — independent.
+  const scope = await getHouseholdReadScope(user.id, env);
+  const acctSc = householdScopeSql(scope, "user_id");
+  const piSc   = householdScopeSql(scope, "user_id");
+  const [allBills, income, balanceRow] = await Promise.all([
+    getRecurringBillsForUser(user.id, env, tz),
+    getRecurringIncomeForUser(user.id, env),
+    env.DB_CORE
+      .prepare(
+        `SELECT SUM(current_balance_cents) AS total
+         FROM accounts
+         WHERE ${acctSc.whereClause}
+           AND subtype IN ('checking','savings','money market','cd')
+           AND (plaid_item_id IS NULL
+                OR plaid_item_id NOT IN (
+                  SELECT id FROM plaid_items WHERE ${piSc.whereClause} AND status = 'disconnected'
+                ))`,
+      )
+      .bind(...acctSc.binds, ...piSc.binds)
+      .first<{ total: number | null }>(),
+  ]);
 
   // Calendar surface = active bills only. Stale (likely cancelled) bills
   // would otherwise litter the calendar with charges that never come.
@@ -133,6 +157,48 @@ export default async function BillsPage() {
   const now    = new Date();
   const thisYM = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
   const today  = now.getUTCDate();
+
+  // ── Cash projection ────────────────────────────────────────────────────
+  // Project the running liquid balance forward from today across the bills +
+  // paychecks, so the calendar can shade days where the balance dips below
+  // zero (overdraft risk) — the thing a bills-only calendar can't show. Pure +
+  // tested helper (lib/cashflow-calendar). lowBalanceCents=0 → flag only days
+  // projected to go negative, so we never cry wolf at users with a cushion.
+  const liquidCents = balanceRow?.total ?? 0;
+  const projectionDays = buildCashflowCalendar({
+    today: now,
+    horizonDays: 45,
+    startBalanceCents: liquidCents,
+    bills: bills.map((b) => ({
+      merchant: b.merchant, icon: b.icon, color: b.color,
+      typicalDay: b.typicalDay, frequencyMonths: b.frequencyMonths,
+      anchorMonth: b.anchorMonth, typicalCents: b.typicalCents,
+      expectedCents: b.expectedCents, seenThisMonth: b.seenThisMonth,
+    })),
+    income: income.map((i) => ({
+      source: i.source, icon: i.icon, color: i.color,
+      typicalDay: i.typicalDay, frequencyMonths: i.frequencyMonths,
+      anchorMonth: i.anchorMonth, typicalCents: i.typicalCents,
+      seenThisMonth: i.seenThisMonth, frequencyDays: i.frequencyDays, lastDate: i.lastDate,
+    })),
+    planned: [],
+    dailyDiscretionaryCents: 0,
+    lowBalanceCents: 0,
+  });
+  // Index this-month projections by day-of-month for the hero grid overlay.
+  const projByDom = new Map<number, { balanceCents: number; low: boolean; payday: boolean }>();
+  for (const d of projectionDays) {
+    if (d.iso.slice(0, 7) !== thisYM) continue;
+    projByDom.set(d.dayOfMonth, {
+      balanceCents: d.balanceCents,
+      low: d.low,
+      payday: d.events.some((e) => e.type === "income" || e.type === "planned_income"),
+    });
+  }
+  const troughDay = projectionDays
+    .filter((d) => d.iso >= now.toISOString().slice(0, 10))
+    .reduce<typeof projectionDays[number] | null>((m, d) => (!m || d.balanceCents < m.balanceCents ? d : m), null);
+  const hasNegativeDay = projectionDays.some((d) => d.low);
 
   // Render the next 3 months. The first one is the visual hero — a real
   // 7-column calendar grid — and the next two are compact list strips so
@@ -279,6 +345,38 @@ export default async function BillsPage() {
             </div>
           )}
 
+          {/* Cash projection band — the running-balance intelligence the
+              bills-only calendar lacked. Green when the projected balance
+              stays positive through the window; rose when a day goes negative
+              (overdraft risk before the next paycheck). */}
+          {troughDay && (
+            <div
+              className={`rounded-2xl border px-5 py-4 flex items-center justify-between gap-4 ${
+                hasNegativeDay
+                  ? "border-rose-200 bg-rose-50 dark:border-rose-900/50 dark:bg-rose-950/30"
+                  : "border-brand-green/30 bg-brand-green/5 dark:bg-brand-green/10"
+              }`}
+            >
+              <div>
+                <p className={`text-xs font-bold uppercase tracking-widest ${hasNegativeDay ? "text-rose-700 dark:text-rose-400" : "text-brand-green"}`}>
+                  Cash projection
+                </p>
+                <p className="text-sm mt-0.5 text-brand-black dark:text-white">
+                  {hasNegativeDay ? (
+                    <>Heads up — your balance is projected to dip to{" "}
+                      <span className="font-bold tabular-nums">{fmtCents(troughDay.balanceCents)}</span> on{" "}
+                      {new Date(troughDay.iso + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}.
+                      Move a bill or cover the gap before then.</>
+                  ) : (
+                    <>You&apos;re clear — projected to stay above{" "}
+                      <span className="font-bold tabular-nums">{fmtCents(troughDay.balanceCents)}</span> through the next 6 weeks.</>
+                  )}
+                </p>
+              </div>
+              <span className="text-2xl" aria-hidden="true">{hasNegativeDay ? "⚠️" : "✅"}</span>
+            </div>
+          )}
+
           {/* Current-month calendar grid (the hero) */}
           {(() => {
             const { ym, days, firstDow, byDay, totalCents, paidCents } = byMonth[0]!;
@@ -322,6 +420,8 @@ export default async function BillsPage() {
                       const isPast   = d < today;
                       const dayTotal = dayBills.reduce((s, e) => s + e.cents, 0);
                       const allPaid  = dayBills.length > 0 && dayBills.every((e) => e.paid);
+                      // Projection overlay — only for today + future days.
+                      const proj = d >= today ? projByDom.get(d) : undefined;
 
                       return (
                         <div
@@ -329,20 +429,28 @@ export default async function BillsPage() {
                           className={`aspect-square rounded-lg p-1 sm:p-1.5 flex flex-col text-left relative ${
                             isToday
                               ? "ring-2 ring-brand-green bg-brand-green/5"
-                              : dayBills.length > 0
-                                ? "bg-stone-50 dark:bg-gray-800"
-                                : "bg-transparent"
+                              : proj?.low
+                                ? "bg-rose-50 dark:bg-rose-950/30 ring-1 ring-rose-200 dark:ring-rose-900/50"
+                                : dayBills.length > 0
+                                  ? "bg-stone-50 dark:bg-gray-800"
+                                  : "bg-transparent"
                           }`}
+                          title={proj ? `Projected balance ${fmtCents(proj.balanceCents)}` : undefined}
                         >
-                          <span className={`text-[10px] sm:text-xs font-semibold tabular-nums ${
-                            isToday
-                              ? "text-brand-green"
-                              : isPast && dayBills.length > 0 && !allPaid
-                                ? "text-rose-500"
-                                : "text-slate-500 dark:text-slate-400"
-                          }`}>
-                            {d}
-                          </span>
+                          <div className="flex items-center justify-between">
+                            <span className={`text-[10px] sm:text-xs font-semibold tabular-nums ${
+                              isToday
+                                ? "text-brand-green"
+                                : isPast && dayBills.length > 0 && !allPaid
+                                  ? "text-rose-500"
+                                  : "text-slate-500 dark:text-slate-400"
+                            }`}>
+                              {d}
+                            </span>
+                            {proj?.payday && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-brand-green shrink-0" title="Payday" aria-label="Payday" />
+                            )}
+                          </div>
                           {dayBills.length > 0 && (
                             <div className="flex-1 flex flex-col justify-end gap-0.5 min-h-0">
                               <div className="flex gap-0.5 flex-wrap">
@@ -363,6 +471,12 @@ export default async function BillsPage() {
                                 {fmtCents(dayTotal)}
                               </span>
                             </div>
+                          )}
+                          {/* Projected overdraft amount on negative days. */}
+                          {proj?.low && (
+                            <span className="mt-auto block text-[9px] font-semibold leading-tight text-rose-600 dark:text-rose-400 tabular-nums">
+                              {fmtCents(proj.balanceCents)}
+                            </span>
                           )}
                         </div>
                       );

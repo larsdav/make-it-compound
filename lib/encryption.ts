@@ -1,5 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
 import { isProduction } from "@/lib/prod-guard";
+import { logger } from "@/lib/log";
 
 /**
  * AES-256-GCM field-level encryption for sensitive values stored in D1.

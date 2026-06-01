@@ -242,6 +242,11 @@
 		// Consumer worker URL — used by lib/notifications.notify() to push
 		// live updates to the NotificationHub Durable Object.
 		"CONSUMER_WORKER_URL": "https://consumer.makeitcompound.com",
+		// VAPID public key for Web Push (base64url) — public by design, handed
+		// to the browser via /api/push/vapid. The matching private key +
+		// VAPID_SUBJECT are secrets on the CONSUMER worker. Rotating the keypair
+		// invalidates all existing subscriptions (browsers must re-subscribe).
+		"VAPID_PUBLIC_KEY": "BB_tvQ1h4ZEwTEmmcaaieQMhDowqGk_R-fX1gXlWIw4kbmf99OkQXUH6KJZMSBTAzukXvIM4VUd3zzp-pfeawIw",
 		"PLAID_ENV": "production",
 		// Plaid Investments Holdings. Gates lib/plaid/investments.syncInvestmentHoldings
 		// + the HOLDINGS:*UPDATE webhook → /investments/holdings/get flow.
@@ -409,6 +414,7 @@
 				"PLAID_COST_PER_ITEM": "0.30",
 				"AI_GATEWAY_URL": "https://gateway.ai.cloudflare.com/v1/64aa1ee0afc40580ee580b68139fd0ed/make-it-compound",
 				"CONSUMER_WORKER_URL": "https://dev.consumer.makeitcompound.com",
+					"VAPID_PUBLIC_KEY": "BB_tvQ1h4ZEwTEmmcaaieQMhDowqGk_R-fX1gXlWIw4kbmf99OkQXUH6KJZMSBTAzukXvIM4VUd3zzp-pfeawIw",
 				"ENVIRONMENT": "development",
 				"PLAID_ENV": "sandbox",
 				// Off in dev for the same reason — sandbox investment data is

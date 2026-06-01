@@ -176,6 +176,9 @@ export type AuditAction =
   | "client.message.sent"
   | "coach.bulk_outreach.sent"
   | "health_score.computed"
+  // Web Push subscription lifecycle
+  | "push.subscribed"
+  | "push.unsubscribed"
   | "ADMIN_coach.suspend"
   | "ADMIN_coach.client_limit_overridden";
 

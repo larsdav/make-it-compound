@@ -10,6 +10,9 @@ import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import BudgetMonthPicker from "./BudgetMonthPicker";
 import BudgetEditor from "./BudgetEditor";
+import ReadyToAssign from "@/components/app/ReadyToAssign";
+import CategoryTargetsPanel, { type TargetItem } from "./CategoryTargetsPanel";
+import { loadCategoryTargets, computeTargetProgress } from "@/lib/category-targets";
 import HelpHint from "@/components/ui/HelpHint";
 import ProactiveHint from "@/components/app/ProactiveHint";
 import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
@@ -281,6 +284,35 @@ export default async function BudgetPage({
   // `viewingCurrentMonth` is already defined above for the snapshot-write
   // path — reuse it so historical-month views don't show the hint.
   const carriedCount = Object.values(rolloverCredit).filter((c) => c > 0).length;
+
+  // Sinking-fund targets (migration 0059). "Saved so far" = the category's
+  // rollover carry — the existing mechanism for accumulating irregular-expense
+  // funds. Suggested monthly is computed server-side and passed to the panel.
+  const targets = await loadCategoryTargets(env.DB_CORE, budgetScope.sql, budgetScope.binds);
+  const currentBudgetByCat = new Map(expenseBudgets.map((b) => [b.category_id, b.amount_cents]));
+  const targetCatIds = new Set(targets.map((t) => t.categoryId));
+  const targetItems: TargetItem[] = targets
+    .map((t): TargetItem | null => {
+      const cat = catById.get(t.categoryId);
+      if (!cat) return null;
+      const saved = rolloverCredit[t.categoryId] ?? 0;
+      return {
+        categoryId: t.categoryId,
+        name: cat.name,
+        icon: cat.icon,
+        color: cat.color,
+        targetCents: t.targetCents,
+        targetDate: t.targetDate,
+        note: t.note,
+        currentBudgetCents: currentBudgetByCat.get(t.categoryId) ?? 0,
+        progress: computeTargetProgress(t.targetCents, saved, t.targetDate, now),
+      };
+    })
+    .filter((x): x is TargetItem => x !== null);
+  const availableTargetCategories = allCategories
+    .filter((c) => !c.is_income && !targetCatIds.has(c.id))
+    .map((c) => ({ id: c.id, name: c.name, icon: c.icon }));
+
   const dismissedHints = await getDismissedHints(user.id, env);
   const showRolloverHint =
     viewingCurrentMonth &&
@@ -322,6 +354,11 @@ export default async function BudgetPage({
         </ProactiveHint>
       )}
 
+      {/* Ready-to-assign — the "give every dollar a job" reframe. Sits above
+          the read-only summary cards because it's the action, not the recap.
+          Only renders once there's income or a budget for the month. */}
+      <ReadyToAssign incomeCents={totalIncome} budgetedCents={totalBudgeted} />
+
       {/* Summary cards */}
       <div className="grid grid-cols-3 gap-3">
         {[
@@ -349,6 +386,11 @@ export default async function BudgetPage({
         month={activeMonth}
         monthStart={monthStart}
       />
+
+      {/* Sinking funds — per-category savings targets with a suggested monthly
+          set-aside. Progress tracks the rollover carry. Editor above is left
+          untouched; this is its own section. */}
+      <CategoryTargetsPanel items={targetItems} availableCategories={availableTargetCategories} />
     </PageShell>
   );
 }

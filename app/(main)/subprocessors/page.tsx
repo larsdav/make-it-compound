@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "The third-party service providers (sub-processors) Make It Compound uses to operate Compound, what each processes, and where.",
 };
 
-const LAST_UPDATED = "June 1, 2026";
+const LAST_UPDATED = "June 2, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 interface Subprocessor {
@@ -70,20 +70,6 @@ const subprocessors: Subprocessor[] = [
     href: "https://kit.com/privacy",
     purpose: "Newsletter and product-update email (opt-in marketing only).",
     data: "Email address and subscription preferences for users who opt in.",
-    location: "United States",
-  },
-  {
-    name: "Google LLC (Google Analytics)",
-    href: "https://policies.google.com/privacy",
-    purpose: "Aggregate website analytics on the marketing site.",
-    data: "Anonymous/aggregate usage data, cookie identifiers (marketing site only — see Cookie Policy).",
-    location: "United States",
-  },
-  {
-    name: "Calendly LLC",
-    href: "https://calendly.com/privacy",
-    purpose: "Embedded scheduling for coach intro calls.",
-    data: "Name, email, and scheduling details for users who book a call.",
     location: "United States",
   },
 ];

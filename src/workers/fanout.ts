@@ -24,6 +24,12 @@ interface FanoutEnv {
   DB_NOTIFS:  import("@cloudflare/workers-types").D1Database;
   KV_CACHE:   import("@cloudflare/workers-types").KVNamespace;
   RESEND_API_KEY?: string;
+  // Push delivery for proactive bill reminders (live DO + Web Push).
+  NOTIFICATION_HUB: import("@cloudflare/workers-types").DurableObjectNamespace;
+  VAPID_PUBLIC_KEY?:  string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?:     string;
+  ADMIN_ALERT_EMAIL?: string;
 }
 
 export async function handleFanoutBatch(
@@ -110,8 +116,9 @@ async function runBillReminders(userId: string, runDate: string, env: FanoutEnv)
     const idSeed = `${userId}|${month}|${bill.merchant}`;
     const idHash = await hashId(idSeed);
     const id     = `bill_due_${idHash}`;
+    const title  = `Bill coming up: ${bill.merchant}`;
     const body   = `${bill.merchant} (≈ $${(bill.typicalCents / 100).toFixed(2)}) typically charges around day ${bill.typicalDay}.`;
-    await env.DB_NOTIFS
+    const ins = await env.DB_NOTIFS
       .prepare(
         `INSERT OR IGNORE INTO notifications
            (id, user_id, type, title, body, action_url, metadata)
@@ -119,11 +126,21 @@ async function runBillReminders(userId: string, runDate: string, env: FanoutEnv)
       )
       .bind(
         id, userId,
-        `Bill coming up: ${bill.merchant}`,
+        title,
         body,
         JSON.stringify({ subtype: "bill_due", merchant: bill.merchant, month, typical_day: bill.typicalDay }),
       )
       .run();
+
+    // Only deliver (live DO + Web Push) when this is a NEW row — INSERT OR
+    // IGNORE returns 0 changes on a re-run within the same month, so reminders
+    // never re-push. Best-effort: a push failure must not abort the loop.
+    if ((ins.meta?.changes ?? 0) > 0) {
+      const { deliverNotification } = await import("./push-delivery");
+      await deliverNotification(env, userId, {
+        id, type: "system", title, body, actionUrl: "/app/bills",
+      }).catch(() => undefined);
+    }
   }
 }
 

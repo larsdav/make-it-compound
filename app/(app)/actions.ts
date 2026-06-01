@@ -2388,6 +2388,84 @@ export async function applyCategorizationRules() {
   return { applied: updates.length };
 }
 
+// ── Category targets / sinking funds (migration 0059) ───────────────────────
+
+const categoryTargetSchema = z.object({
+  category_id: z.string().min(1).max(64),
+  target_cents: z.number().int().positive().max(100_000_000_00),
+  target_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  note: z.string().max(140).nullable().optional(),
+});
+
+/** Create or update the sinking-fund target for a category (one per scope). */
+export async function setCategoryTarget(input: {
+  category_id: string;
+  target_cents: number;
+  target_date?: string | null;
+  note?: string | null;
+}) {
+  const parsed = categoryTargetSchema.safeParse(input);
+  if (!parsed.success) return { error: "Invalid target" };
+
+  const user = await requireRequestUser();
+  const { core, env } = await getDbs();
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
+
+  try {
+    const existing = await core
+      .prepare(`SELECT id FROM category_targets WHERE ${scope.sql} AND category_id = ? LIMIT 1`)
+      .bind(...scope.binds, parsed.data.category_id)
+      .first<{ id: string }>();
+
+    if (existing) {
+      await core
+        .prepare(
+          `UPDATE category_targets
+             SET target_cents = ?, target_date = ?, note = ?,
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE id = ?`,
+        )
+        .bind(parsed.data.target_cents, parsed.data.target_date ?? null, parsed.data.note ?? null, existing.id)
+        .run();
+    } else {
+      await core
+        .prepare(
+          `INSERT INTO category_targets (id, user_id, household_id, category_id, target_cents, target_date, note)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          crypto.randomUUID(), user.id, householdId, parsed.data.category_id,
+          parsed.data.target_cents, parsed.data.target_date ?? null, parsed.data.note ?? null,
+        )
+        .run();
+    }
+    revalidatePath("/app/budget");
+    return { ok: true };
+  } catch {
+    return { error: "Could not save target" };
+  }
+}
+
+/** Remove a category's sinking-fund target. */
+export async function removeCategoryTarget(categoryId: string) {
+  if (!z.string().min(1).max(64).safeParse(categoryId).success) return { error: "Invalid id" };
+  const user = await requireRequestUser();
+  const { core, env } = await getDbs();
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
+  try {
+    await core
+      .prepare(`DELETE FROM category_targets WHERE ${scope.sql} AND category_id = ?`)
+      .bind(...scope.binds, categoryId)
+      .run();
+    revalidatePath("/app/budget");
+    return { ok: true };
+  } catch {
+    return { error: "Could not remove target" };
+  }
+}
+
 // ── Budget Rollover ───────────────────────────────────────────────────────────
 
 export async function toggleBudgetRollover(budgetId: string, rollover: boolean) {
@@ -2854,7 +2932,13 @@ export async function snoozeStaleSubscription(
   frequencyMonths: number,
   frequencyDays:   number | null,
 ) {
-  if (!merchantKey?.trim()) return { error: "Missing merchant" };
+  if (!merchantKeySchema.safeParse(merchantKey).success) return { error: "Invalid merchant" };
+  if (!Number.isInteger(frequencyMonths) || frequencyMonths < 1 || frequencyMonths > 36) {
+    return { error: "Frequency must be 1-36 months" };
+  }
+  if (frequencyDays !== null && (!Number.isInteger(frequencyDays) || frequencyDays < 1 || frequencyDays > 365)) {
+    return { error: "Frequency must be 1-365 days" };
+  }
   const user = await requireRequestUser();
   const { env }  = await getDbs();
   await setStaleSnoozedDb(user.id, merchantKey, frequencyMonths, frequencyDays, env);

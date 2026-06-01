@@ -88,7 +88,6 @@ const optionalSchema = z.object({
 
   // Marketing
   NEXT_PUBLIC_CALENDLY_URL:         httpsOrLocalhost.optional(),
-  NEXT_PUBLIC_TEACHABLE_URL:        httpsOrLocalhost.optional(),
   NEXT_PUBLIC_YOUTUBE_CHANNEL_ID:   z.string().optional(),
 
   // ConvertKit (newsletter). Tag IDs are numeric strings from the CK dashboard.

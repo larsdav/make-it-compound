@@ -13,6 +13,8 @@ import SpendingCharts from "./SpendingChartsLazy";
 import MonthlyReportButton from "./MonthlyReportButton";
 import MerchantRangeToggle from "./MerchantRangeToggle";
 import MerchantAvatar from "@/components/app/MerchantAvatar";
+import CashflowSankey from "@/components/app/CashflowSankey";
+import AskMoney from "@/components/app/AskMoney";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 
@@ -428,6 +430,18 @@ export default async function AnalyticsPage({
         eyebrow="Planning"
         title="Spending Insights"
         action={<MonthlyReportButton data={reportData} />}
+      />
+
+      {/* Ask-your-money — deterministic NL questions over the user's own data. */}
+      <AskMoney />
+
+      {/* Money-flow Sankey — income → categories → saved, for the current
+          month. Pure SVG (no Recharts chunk). Uses the same current-month
+          income/expense + top-category aggregation computed above. */}
+      <CashflowSankey
+        incomeCents={currentCashFlow?.income ?? 0}
+        expenseCents={currentCashFlow?.expense ?? 0}
+        categories={topCategories.map((c) => ({ name: c.name, color: c.color, cents: c.total }))}
       />
 
       <SpendingCharts

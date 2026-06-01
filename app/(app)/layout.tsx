@@ -8,6 +8,8 @@ import ReauthBanner from "@/components/portal/ReauthBanner";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import IdleWatcher from "@/components/portal/IdleWatcher";
 import TimezoneSync from "@/components/portal/TimezoneSync";
+import ServiceWorkerRegister from "@/components/pwa/ServiceWorkerRegister";
+import InstallPrompt from "@/components/pwa/InstallPrompt";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "app.layout" });
@@ -65,6 +67,8 @@ export default async function AppLayout({
           did nothing for in-app sidebar clicks while masking this delay. */}
       <IdleWatcher />
       <TimezoneSync storedTimezone={profile?.preferredTimezone ?? null} />
+      <ServiceWorkerRegister />
+      <InstallPrompt />
       <div className="min-h-screen flex bg-brand-cream dark:bg-gray-950">
         <PortalSidebar
           isAdmin={profile?.role === "admin"}

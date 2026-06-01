@@ -101,6 +101,10 @@ export function buildCsp(nonce: string): string {
       "https://calendly.com",
     ],
     "frame-ancestors": ["'none'"],
+    // Service worker (/sw.js). Workers are checked against worker-src first;
+    // without this they fall back to script-src, where 'strict-dynamic' ignores
+    // 'self' and blocks serviceWorker.register() (not a nonced <script>).
+    "worker-src":   ["'self'"],
     "form-action":  ["'self'"],
     "base-uri":     ["'self'"],
     "object-src":   ["'none'"],

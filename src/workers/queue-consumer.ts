@@ -88,6 +88,14 @@ interface ConsumerEnv {
   NEXT_PUBLIC_SUPABASE_URL: string;
   JOBS_TRIGGER_SECRET: string;
 
+  // Web Push (VAPID). Public key is also exposed to the browser via the main
+  // worker's /api/push/vapid. Private key is the raw P-256 scalar (secret).
+  // When unset, the web-push fan-out in handleInternalPush is a no-op and the
+  // in-app WebSocket bell still works.
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
+
   // Sentry — public DSN is safe to ship as a var, but it's read here so the
   // withSentry wrapper at the bottom of this file can configure error
   // forwarding per-environment. Empty string disables Sentry entirely.
@@ -191,14 +199,14 @@ const consumerWorker = {
    *                                 (JOBS_TRIGGER_SECRET). Body:
    *                                 { userId, notification }.
    */
-  async fetch(request: Request, env: ConsumerEnv): Promise<Response> {
+  async fetch(request: Request, env: ConsumerEnv, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/ws/notify") {
       return handleWsUpgrade(request, env, url);
     }
     if (request.method === "POST" && url.pathname === "/__notify-internal") {
-      return handleInternalPush(request, env);
+      return handleInternalPush(request, env, ctx);
     }
     if (request.method === "POST" && url.pathname === "/__sentry-forward") {
       return handleSentryForward(request, env);
@@ -823,14 +831,14 @@ async function handleWsUpgrade(
  * NotificationHub DO. Idempotent: a duplicate push just broadcasts twice
  * which the client de-dupes on `id`.
  */
-async function handleInternalPush(request: Request, env: ConsumerEnv): Promise<Response> {
+async function handleInternalPush(request: Request, env: ConsumerEnv, ctx: ExecutionContext): Promise<Response> {
   const secret = request.headers.get("x-jobs-secret");
   if (!secret || secret !== env.JOBS_TRIGGER_SECRET) {
     return new Response(null, { status: 404 });
   }
   const body = await request.json().catch(() => null) as {
     userId?: string;
-    notification?: unknown;
+    notification?: NotificationForPush;
     invalidate?: { tables: string[] };
   } | null;
   if (!body?.userId || (!body.notification && !body.invalidate)) {
@@ -852,7 +860,44 @@ async function handleInternalPush(request: Request, env: ConsumerEnv): Promise<R
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
+
+  // Web Push fan-out to CLOSED tabs. Only for the `notification` shape (live-UI
+  // `invalidate` events have no user-facing message). Runs in waitUntil so the
+  // crypto + push-service round-trips never delay the 200 back to the main
+  // worker, which already called us inside its own waitUntil. Best-effort: a
+  // VAPID misconfig or push outage must never fail the notify() write.
+  // Web Push fan-out to CLOSED tabs (the DO broadcast above reached open ones).
+  // Shared helper applies the VAPID + quiet-hours gating; runs in waitUntil so
+  // the crypto + push round-trips never delay the 200 back to the main worker.
+  if (body.notification) {
+    const n = body.notification;
+    const userId = body.userId;
+    ctx.waitUntil((async () => {
+      try {
+        const { maybeWebPush } = await import("./push-delivery");
+        await maybeWebPush(env, userId, {
+          id:        typeof n.id === "string" ? n.id : crypto.randomUUID(),
+          type:      n.type ?? "system",
+          title:     n.title,
+          body:      n.body ?? null,
+          actionUrl: n.action_url ?? null,
+        });
+      } catch (err) {
+        log.warn("web_push_fanout_failed", { userId, err: err instanceof Error ? err.message : String(err) });
+      }
+    })());
+  }
+
   return res as unknown as Response;
+}
+
+// Minimal shape of the notification payload we read for Web Push.
+interface NotificationForPush {
+  id?:         string;
+  type?:       string;
+  title:       string;
+  body?:       string | null;
+  action_url?: string | null;
 }
 
 // ── Sentry forward — receives warn/error from the main worker ────────────────

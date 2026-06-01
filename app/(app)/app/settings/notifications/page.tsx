@@ -5,6 +5,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getNotificationPrefs } from "@/lib/notification-prefs";
 import NotificationPrefsPanel from "../NotificationPrefsPanel";
 import type { NotificationPrefs } from "../NotificationPrefsPanel";
+import PushToggle from "@/components/pwa/PushToggle";
 
 export const metadata: Metadata = {
   title: "Notifications",
@@ -44,6 +45,15 @@ export default async function NotificationsSettingsPage() {
           Choose what lands in your inbox and in the bell. Toggles save instantly.
         </p>
         <NotificationPrefsPanel initial={initial} />
+      </div>
+
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Device notifications</h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mb-5">
+          Turn on push to get alerts even when Compound is closed. This setting is per-device —
+          enable it on each phone or computer you use.
+        </p>
+        <PushToggle />
       </div>
     </div>
   );

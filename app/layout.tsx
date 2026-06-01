@@ -19,6 +19,7 @@ export const metadata: Metadata = {
   description:
     "Turning everyday dollars into lasting wealth. Financial coaching and free tools for middle-income families ready to take control of their money.",
   appleWebApp: { capable: true, statusBarStyle: "default", title: "Make It Compound" },
+  manifest: "/manifest.json",
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_SITE_URL ?? "https://makeitcompound.com"
   ),
