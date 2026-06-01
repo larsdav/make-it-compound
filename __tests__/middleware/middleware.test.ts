@@ -160,6 +160,24 @@ describe("middleware", () => {
     expect(mockNextResponseRedirect).not.toHaveBeenCalled();
   });
 
+  it("returns 404 (not a login redirect) for anonymous user hitting /admin", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: null } });
+    const { middleware } = await import("@/middleware");
+    const res = await middleware(makeRequest("/admin"));
+    // Spec: /admin must be non-enumerable — anonymous callers get 404, not a
+    // /login redirect that would confirm the route exists.
+    expect(mockNextResponseRedirect).not.toHaveBeenCalled();
+    expect((res as unknown as { status: number }).status).toBe(404);
+  });
+
+  it("returns 404 (not a login redirect) for anonymous user hitting /coach", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: null } });
+    const { middleware } = await import("@/middleware");
+    const res = await middleware(makeRequest("/coach"));
+    expect(mockNextResponseRedirect).not.toHaveBeenCalled();
+    expect((res as unknown as { status: number }).status).toBe(404);
+  });
+
   // Helper: per-test override of profile + subscription D1 rows.
   function setRoleAndSub(role: string, subStatus: string | null = "active") {
     mockProfileRow = { role, onboarding_completed_at: "2026-01-01T00:00:00Z", deletion_scheduled_at: null };

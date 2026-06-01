@@ -164,6 +164,14 @@ export default function Footer() {
             <Link href="/disclaimer" className="hover:text-brand-green transition-colors">
               Disclaimer
             </Link>
+            <a
+              href="https://status.makeitcompound.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-brand-green transition-colors"
+            >
+              System Status
+            </a>
           </div>
         </div>
       </div>

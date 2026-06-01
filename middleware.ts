@@ -24,14 +24,29 @@ const log = logger.child({ module: "middleware" });
  */
 const AUTH_PATHS = ["/auth/callback", "/auth/mfa", "/api/auth/"];
 
-/** Sets the CSP response header (plus the nonce for server components). */
+/** Sets the CSP response header (plus the nonce for server components) and the
+ *  Reporting-Endpoints header that maps the CSP `report-to` group to our
+ *  same-origin violation collector. */
 function applyNonceCsp(response: NextResponse, nonce: string): NextResponse {
   response.headers.set("Content-Security-Policy", buildCsp(nonce));
+  response.headers.set("Reporting-Endpoints", 'csp-endpoint="/api/csp-report"');
   return response;
 }
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // ── Strip spoofable internal headers ─────────────────────────────────────
+  // `x-mic-*` headers are an internal channel: middleware stamps the
+  // locally-verified user + assurance level so server components can read
+  // them via getRequestUser()/headers() instead of re-hitting Supabase.
+  // A client could send these on the inbound request to impersonate a user
+  // or forge an AAL2 claim (MFA bypass). Delete them up front so a present
+  // value can ONLY have come from middleware below — any conditional `set`
+  // that doesn't fire leaves the header absent, not attacker-controlled.
+  request.headers.delete("x-mic-user-id");
+  request.headers.delete("x-mic-user-email");
+  request.headers.delete("x-mic-aal");
 
   // ── Dev environment IP allowlist ────────────────────────────────────────
   // When ENVIRONMENT=development AND DEV_IP_ALLOWLIST is set (comma-
@@ -233,15 +248,36 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
   const isAppRoute   = pathname.startsWith("/app");
   const isAdminRoute = pathname.startsWith("/admin");
   // Precise prefix match — `/coach` and `/coach/*` only. Without the
   // trailing-slash check, `/coaches/apply` (public marketing) would 404
   // for anyone without the coach/admin role.
   const isCoachRoute = pathname === "/coach" || pathname.startsWith("/coach/");
+
+  // ── Public / marketing short-circuit ──────────────────────────────────────
+  // Marketing + other public pages never read the session server-side
+  // (verified: nothing under app/(main) or the shared marketing layout calls
+  // getUser/getRequestUser/getRequestProfile — the auth-aware header is a
+  // client component). Returning here BEFORE the Supabase slow-path means:
+  //   • no Supabase round-trip on these requests (faster origin render), and
+  //   • the response carries no auth Set-Cookie, so it is eligible for the
+  //     Cloudflare edge cache (see docs/marketing-edge-cache.md for the Cache
+  //     Rule that actually enables HTML caching — CF won't cache HTML by
+  //     default even with s-maxage). On a cache fill the full response —
+  //     body + its matching CSP nonce — is stored together, so the
+  //     per-window shared nonce stays internally consistent; these pages have
+  //     no injection surface to exploit a predictable nonce.
+  // Auth pages (/login, /auth/*) and the auth rate-limited endpoints are
+  // excluded so their existing session flow is untouched.
+  const isAuthArea =
+    pathname === "/login" || pathname.startsWith("/auth/") || isAuthEndpoint;
+  if (!isAppRoute && !isAdminRoute && !isCoachRoute && !isAuthArea) {
+    return applyNonceCsp(NextResponse.next({ request }), nonce);
+  }
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   // If Supabase env vars are not configured, still protect /app, /admin, /coach
   // so unauthenticated users can't slip through to portal pages in production.
@@ -315,6 +351,12 @@ export async function middleware(request: NextRequest) {
   if (user) {
     request.headers.set("x-mic-user-id",    user.id);
     request.headers.set("x-mic-user-email", user.email ?? "");
+    // Stamp the assurance level from the locally-verified JWT so the
+    // /auth/mfa page can decide whether to short-circuit-redirect an
+    // already-aal2 user without a fresh getAuthenticatorAssuranceLevel()
+    // call. Only set when the fast path produced it; the slow path
+    // (token refresh) leaves it unset and the page falls back.
+    if (fast) request.headers.set("x-mic-aal", fast.aal);
     response = NextResponse.next({ request });
 
     // Refresh active_sessions.last_active_at for this device. The helper
@@ -342,10 +384,10 @@ export async function middleware(request: NextRequest) {
   }
 
   if (!isAppRoute && !isAdminRoute && !isCoachRoute) {
-    // Marketing + public routes get a per-request CSP nonce stamped below,
-    // so we MUST NOT let the CF edge cache the HTML — otherwise every
-    // visitor in the cache window would share one nonce, defeating the
-    // CSP. If we want HTML caching back, switch to hash-based CSP first.
+    // Auth-area routes (/login, /auth/*) land here after the session
+    // refresh above — they need the live session flow, so unlike the
+    // marketing short-circuit earlier they are NOT edge-cached. Pure
+    // marketing/public routes already returned before the Supabase work.
     return applyNonceCsp(response, nonce);
   }
 
@@ -361,6 +403,15 @@ export async function middleware(request: NextRequest) {
       redirectUrl.pathname = "/api/auth/cf-access-signin";
       redirectUrl.searchParams.set("next", pathname);
       return NextResponse.redirect(redirectUrl);
+    }
+    // Non-enumerable portal surfaces: /admin and /coach must return 404 — not
+    // a login redirect — for anonymous callers, so an unauthenticated request
+    // can't confirm the route exists. This matches the 404 (not 403) the
+    // role gates below already return for authenticated-but-unauthorized
+    // callers. /app keeps the login redirect: its existence is expected and
+    // the redirect is the intended sign-in UX.
+    if (isAdminRoute || isCoachRoute) {
+      return new NextResponse("Not found", { status: 404 });
     }
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = "/login";

@@ -109,10 +109,15 @@ const nextConfig: NextConfig = {
       { source: "/favicon.ico",         headers: iconCache },
       { source: "/icon.jpg",            headers: iconCache },
       { source: "/apple-icon.jpg",      headers: iconCache },
-      // Marketing pages — no user data, safe for a short CDN cache.
+      // Marketing + static public pages — no user data (verified: nothing under
+      // app/(main) reads the session server-side), safe for a short CDN cache.
       { source: "/",                    headers: marketingCache },
-      { source: "/(about|pricing|resources|for-coaches|cookies)", headers: marketingCache },
+      { source: "/(about|pricing|resources|for-coaches|cookies|privacy|terms|disclaimer|contact|thank-you|unsubscribed|help)", headers: marketingCache },
       { source: "/blog/:path*",         headers: marketingCache },
+      { source: "/help/:path*",         headers: marketingCache },
+      { source: "/resources/:path*",    headers: marketingCache },
+      // Public, indexable coach landing pages (/c/<slug>) — acquisition surface.
+      { source: "/c/:path*",            headers: marketingCache },
       { source: "/coaches/apply",       headers: marketingCache },
     ];
   },

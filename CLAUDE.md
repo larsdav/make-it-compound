@@ -993,7 +993,8 @@ SENTRY_AUTH_TOKEN=
 - [ ] All `[PLACEHOLDER]` markers resolved — run `grep -rn "\[PLACEHOLDER" app/ components/` and replace each one (hero screenshot, testimonials, pricing finalization)
 - [ ] Pricing constants in `app/(main)/_home/pricing-constants.ts` match the Stripe Dashboard products
 - [ ] `STRIPE_MONTHLY_PRICE_ID` and `STRIPE_ANNUAL_PRICE_ID` env vars point to the live Stripe prices that match the displayed dollar amounts
-- [ ] Uptime monitoring configured
+- [x] Better Stack uptime monitors configured — health probe (prod + dev, 30s interval, `x-health-token` header) + functional monitors (homepage, login, pricing, 5min interval)
+- [x] Better Stack status page live at https://status.makeitcompound.com
 
 ---
 

@@ -106,6 +106,13 @@ export function buildCsp(nonce: string): string {
     // origin redirect violates default-src. Allow Access auth host so
     // the manifest can resolve through the redirect on dev.
     "manifest-src": ["'self'", "https://makeitcompound.cloudflareaccess.com"],
+    // CSP violation reporting — browsers POST blocked-resource reports to this
+    // same-origin endpoint. `report-uri` is the legacy form (still honored by
+    // all browsers); `report-to` is the modern form whose `csp-endpoint` group
+    // is declared via the `Reporting-Endpoints` response header set in
+    // middleware. Surfaces injection attempts + third-party/policy drift.
+    "report-uri": ["/api/csp-report"],
+    "report-to": ["csp-endpoint"],
     "upgrade-insecure-requests": [],
   };
 
