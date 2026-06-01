@@ -93,13 +93,13 @@ function HeroSection() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 lg:py-28">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16 items-center">
           <div>
-            <p className="text-brand-gold font-semibold text-sm uppercase tracking-widest mb-4">
+            <p className="text-amber-300 font-semibold text-sm uppercase tracking-widest mb-4">
               Compound · for financial coaches
             </p>
             <h1 className="text-4xl lg:text-6xl font-bold leading-tight mb-6">
               Your clients&apos; real numbers — live, in one dashboard.
             </h1>
-            <p className="text-lg lg:text-xl text-white/80 leading-relaxed mb-10 max-w-xl">
+            <p className="text-lg lg:text-xl text-white/90 leading-relaxed mb-10 max-w-xl">
               Compound is the budgeting app built for financial coaches,
               advisors, and planners. Walk into every session already knowing
               exactly where your client stands.
@@ -517,13 +517,13 @@ function FinalCtaSection() {
   return (
     <section className="bg-brand-green py-20 lg:py-28 text-white text-center">
       <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8">
-        <p className="text-brand-gold font-semibold text-sm uppercase tracking-widest mb-4">
+        <p className="text-amber-300 font-semibold text-sm uppercase tracking-widest mb-4">
           Ready when you are
         </p>
         <h2 className="text-4xl lg:text-5xl font-bold leading-tight mb-5">
           Stop coaching from spreadsheets.
         </h2>
-        <p className="text-white/80 text-lg mb-10 leading-relaxed">
+        <p className="text-white/90 text-lg mb-10 leading-relaxed">
           Sign up for Compound for Coaches. Two minutes to your dashboard. 7 days free.
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
