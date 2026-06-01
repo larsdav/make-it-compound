@@ -2,38 +2,38 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { getNotificationPrefs } from "@/lib/notification-prefs";
 import NotificationPrefsPanel from "../NotificationPrefsPanel";
-import type { NotificationPrefs } from "../notification-prefs-actions";
+import type { NotificationPrefs } from "../NotificationPrefsPanel";
 
 export const metadata: Metadata = {
   title: "Notifications",
   robots: { index: false, follow: false },
 };
 
-function resolvePrefs(raw: unknown): NotificationPrefs {
-  const obj = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
-  return {
-    newsletter:      obj.newsletter      !== false,
-    product_updates: obj.product_updates !== false,
-    inapp_plaid:     obj.inapp_plaid     !== false,
-    inapp_activity:  obj.inapp_activity  !== false,
-  };
-}
-
 export default async function NotificationsSettingsPage() {
   const user = await getRequestUser();
   if (!user) redirect("/login");
   const env = await getEnvAsync();
 
-  const row = await env.DB_CORE
-    .prepare("SELECT notification_prefs FROM profiles WHERE id = ? LIMIT 1")
-    .bind(user.id)
-    .first<{ notification_prefs: string }>();
-
-  const parsed = ((): unknown => {
-    if (!row) return {};
-    try { return JSON.parse(row.notification_prefs); } catch { return {}; }
-  })();
+  // Canonical source: notification_preferences (migration 0054 folded every
+  // channel in). getNotificationPrefs returns all-enabled defaults when the
+  // user has no row yet — matching the opt-out model.
+  const p = await getNotificationPrefs(env.DB_CORE, user.id);
+  const initial: NotificationPrefs = {
+    nudgesEnabled:             p.nudgesEnabled,
+    nudgeFrequency:            p.nudgeFrequency,
+    preferredDay:              p.preferredDay,
+    emailWinsEnabled:          p.emailWinsEnabled,
+    emailMonthlyReportEnabled: p.emailMonthlyReportEnabled,
+    inappPlaidEnabled:         p.inappPlaidEnabled,
+    inappAnomalyEnabled:       p.inappAnomalyEnabled,
+    emailAnomalyEnabled:       p.emailAnomalyEnabled,
+    emailReauthEnabled:        p.emailReauthEnabled,
+    emailBillRemindersEnabled: p.emailBillRemindersEnabled,
+    newsletterEnabled:         p.newsletterEnabled,
+    productUpdatesEnabled:     p.productUpdatesEnabled,
+  };
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 space-y-6">
@@ -42,7 +42,7 @@ export default async function NotificationsSettingsPage() {
         <p className="text-xs text-slate-500 dark:text-slate-400 mb-5">
           Choose what lands in your inbox and in the bell. Toggles save instantly.
         </p>
-        <NotificationPrefsPanel initial={resolvePrefs(parsed)} />
+        <NotificationPrefsPanel initial={initial} />
       </div>
     </div>
   );

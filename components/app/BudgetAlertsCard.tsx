@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useSyncExternalStore } from "react";
 import Link from "next/link";
 
 interface AlertItem {
@@ -23,17 +23,17 @@ export default function BudgetAlertsCard({
   monthKey: string; // YYYY-MM — dismissal resets each month
 }) {
   const storageKey = `budget-alert-dismissed:${monthKey}`;
-  const [dismissed, setDismissed] = useState(false);
-
-  useEffect(() => {
-    setDismissed(localStorage.getItem(storageKey) === "1");
-  }, [storageKey]);
+  const dismissed = useSyncExternalStore(
+    (cb) => { window.addEventListener("storage", cb); return () => window.removeEventListener("storage", cb); },
+    () => localStorage.getItem(storageKey) === "1",
+    () => false,
+  );
 
   if (dismissed || alerts.length === 0) return null;
 
   function dismiss() {
     localStorage.setItem(storageKey, "1");
-    setDismissed(true);
+    window.dispatchEvent(new StorageEvent("storage", { key: storageKey }));
   }
 
   return (

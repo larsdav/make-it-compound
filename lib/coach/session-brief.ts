@@ -7,10 +7,10 @@
  * through HTTP auth + the rate-limited route.
  */
 
-import type { Ai } from "@cloudflare/workers-types";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
+import { withAiBudget } from "@/lib/ai/budget";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -26,7 +26,7 @@ export interface Brief {
   suggestedTopics:      string[];
 }
 
-async function suggestedTopics(ai: Ai, brief: Omit<Brief, "suggestedTopics">): Promise<string[]> {
+async function suggestedTopics(env: CompoundEnv, brief: Omit<Brief, "suggestedTopics">): Promise<string[]> {
   const prompt = `Given this client's financial situation:
 - Budget health score: ${brief.budgetHealthScore ?? "unknown"} (${brief.budgetHealthDelta ?? "no"} delta from last week)
 - Biggest category concern: ${brief.categoryAlerts[0]?.category ?? "none"}
@@ -37,10 +37,15 @@ async function suggestedTopics(ai: Ai, brief: Omit<Brief, "suggestedTopics">): P
 Generate exactly 3 coaching conversation starter questions. Return as a JSON array of strings only. No preamble, no markdown.`;
 
   try {
-    const out = (await ai.run(MODEL, {
-      messages:   [{ role: "user", content: prompt }],
-      max_tokens: 220,
-    }, aiRunGatewayOpts("session_brief", 60 * 60 * 4))) as { response?: string };
+    const out = await withAiBudget(
+      env,
+      "session_brief",
+      () => env.AI.run(MODEL, {
+        messages:   [{ role: "user", content: prompt }],
+        max_tokens: 220,
+      }, aiRunGatewayOpts("session_brief", 60 * 60 * 4)) as Promise<{ response?: string }>,
+      () => ({ response: "" }),
+    );
     const text = (out.response ?? "").trim();
     const match = text.match(/\[[\s\S]*\]/);
     if (!match) return [];
@@ -160,7 +165,7 @@ export async function buildSessionBrief(clientId: string, env: CompoundEnv): Pro
     recentWins,
   };
 
-  return { ...partial, suggestedTopics: await suggestedTopics(env.AI, partial) };
+  return { ...partial, suggestedTopics: await suggestedTopics(env, partial) };
 }
 
 export function renderBriefHtml(brief: Brief): string {

@@ -13,6 +13,7 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import type { BiggestStress } from "@/schemas/domain/lifecycle";
 import { aiRunGatewayOpts } from "./gateway";
+import { withAiBudget } from "./budget";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "ai.insights" });
@@ -85,10 +86,17 @@ export async function generateInsight(
   env:   CompoundEnv,
 ): Promise<InsightResult | null> {
   try {
-    const out = (await env.AI.run(MODEL, {
-      messages: [{ role: "user", content: buildPrompt(input) }],
-      max_tokens: 160,
-    }, aiRunGatewayOpts("insights", 60 * 60 * 24 * 7))) as { response?: string };
+    // Global AI-budget guard — returns null (caller renders the templated
+    // fallbackInsight) without calling the model when the daily cap is hit.
+    const out = await withAiBudget(
+      env,
+      "insights",
+      () => env.AI.run(MODEL, {
+        messages: [{ role: "user", content: buildPrompt(input) }],
+        max_tokens: 160,
+      }, aiRunGatewayOpts("insights", 60 * 60 * 24 * 7)) as Promise<{ response?: string }>,
+      () => ({ response: "" }),
+    );
 
     const text = (out.response ?? "").trim();
     if (!text) return null;

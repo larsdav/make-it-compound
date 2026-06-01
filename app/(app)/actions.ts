@@ -651,6 +651,30 @@ export async function deleteGoal(id: string) {
 
 // ── Debts ────────────────────────────────────────────────────────────────────
 
+/**
+ * Snapshot the outstanding balance of a household-visible account, scoped so a
+ * caller can never snapshot an account they don't own. Returns abs(cents) (a
+ * liability's outstanding amount is positive) or null if the account isn't
+ * found — in which case the caller should drop the link, matching /api/goals.
+ */
+async function accountBalanceSnapshot(
+  env: Awaited<ReturnType<typeof getEnvAsync>>,
+  userId: string,
+  accountId: string,
+): Promise<number | null> {
+  const readScope = await getHouseholdReadScope(userId, env);
+  const aSc = householdScopeSql(readScope, "user_id");
+  const acct = await env.DB_CORE
+    .prepare(
+      `SELECT current_balance_cents FROM accounts
+       WHERE id = ? AND ${aSc.whereClause} LIMIT 1`,
+    )
+    .bind(accountId, ...aSc.binds)
+    .first<{ current_balance_cents: number | null }>();
+  if (!acct) return null;
+  return acct.current_balance_cents != null ? Math.abs(acct.current_balance_cents) : null;
+}
+
 export type DebtInput = {
   name: string;
   type: string;
@@ -680,13 +704,20 @@ export async function createDebt(input: DebtInput) {
   const { householdId } = await getHouseholdKey(user.id, env);
 
   const debtId = crypto.randomUUID();
+  // When linking to a real account, snapshot its current balance so the debt
+  // card can track the live balance (see lib/debts.resolveDebtBalanceCents),
+  // matching the account-linked behavior goals use.
+  const startingBalanceCents = input.account_id
+    ? await accountBalanceSnapshot(env, user.id, input.account_id)
+    : null;
   try {
     await core
       .prepare(
         `INSERT INTO debts (id, user_id, household_id, name, type, balance_cents,
                             original_balance_cents, apr_basis_points,
-                            min_payment_cents, payoff_strategy, account_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                            min_payment_cents, payoff_strategy, account_id,
+                            starting_balance_cents)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         debtId,
@@ -700,6 +731,7 @@ export async function createDebt(input: DebtInput) {
         Math.round(parseFloat(input.min_payment || "0") * 100),
         input.payoff_strategy || "avalanche",
         input.account_id || null,
+        startingBalanceCents,
       )
       .run();
   } catch (err) {
@@ -730,6 +762,13 @@ export async function updateDebt(id: string, input: DebtInput) {
   const { householdId } = await getHouseholdKey(user.id, env);
   const scope = sharedResourceWhere(householdId, user.id);
 
+  // Re-snapshot the linked account's balance whenever the debt is (re)linked
+  // to an account, so live-balance tracking anchors to the current balance.
+  // Unlinking clears the snapshot back to NULL.
+  const startingBalanceCents = input.account_id
+    ? await accountBalanceSnapshot(env, user.id, input.account_id)
+    : null;
+
   try {
     const res = await core
       .prepare(
@@ -742,6 +781,7 @@ export async function updateDebt(id: string, input: DebtInput) {
            min_payment_cents       = ?,
            payoff_strategy         = ?,
            account_id              = ?,
+           starting_balance_cents  = ?,
            updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ? AND ${scope.sql}`,
       )
@@ -754,6 +794,7 @@ export async function updateDebt(id: string, input: DebtInput) {
         Math.round(parseFloat(input.min_payment || "0") * 100),
         input.payoff_strategy || "avalanche",
         input.account_id || null,
+        startingBalanceCents,
         id,
         ...scope.binds,
       )

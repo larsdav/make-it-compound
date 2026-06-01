@@ -13,6 +13,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "./gateway";
+import { withAiBudget } from "./budget";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -53,10 +54,15 @@ export async function generateTeenSummary(
 `A family budget app is showing a teenager how their household money is doing this month. Write ONE friendly sentence (no markdown, no bullets, no preamble, no emoji) that explains: income $${Math.round(ctx.totalIncome)}, spent $${Math.round(ctx.totalSpent)}, top categories: ${topLine}. Use everyday language a 14-year-old understands. Don't lecture.`;
 
   try {
-    const out = (await env.AI.run(MODEL, {
-      messages:   [{ role: "user", content: prompt }],
-      max_tokens: 80,
-    }, aiRunGatewayOpts("teen_summary", 60 * 60 * 24 * 30))) as { response?: string };
+    const out = await withAiBudget(
+      env,
+      "teen_summary",
+      () => env.AI.run(MODEL, {
+        messages:   [{ role: "user", content: prompt }],
+        max_tokens: 80,
+      }, aiRunGatewayOpts("teen_summary", 60 * 60 * 24 * 30)) as Promise<{ response?: string }>,
+      () => ({ response: fallback(ctx) }),
+    );
     const text = (out.response ?? "").trim();
     const result = text || fallback(ctx);
     await env.KV_CACHE.put(cacheKey, result, { expirationTtl: 31 * 24 * 60 * 60 });

@@ -13,6 +13,7 @@
 import { getEnvAsync } from "@/lib/cf-context";
 import { narrateAnomaly } from "@/lib/ai/anomaly-narration";
 import { notify, notificationExists } from "@/lib/notifications";
+import { getNotificationPrefs } from "@/lib/notification-prefs";
 import { createAdminClient } from "@/lib/auth/admin";
 import { sendSpendingAnomalyEmail } from "@/lib/email";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
@@ -178,6 +179,10 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
           .sort()
           .join(",");
         await Promise.all(scope.userIds.map(async (memberId) => {
+          // Respect the per-member email opt-out. The in-app bell notification
+          // above is gated separately (inapp_anomaly_enabled) inside notify().
+          const prefs = await getNotificationPrefs(env.DB_CORE, memberId);
+          if (!prefs.emailAnomalyEnabled) return;
           const { data } = await admin.auth.admin.getUserById(memberId);
           const email = data.user?.email;
           if (!email) return;

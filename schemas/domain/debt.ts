@@ -36,3 +36,13 @@ export const debtFormSchema = z.object({
 });
 
 export type DebtFormInput = z.infer<typeof debtFormSchema>;
+
+// Manual payment against a debt. Positive = payment (reduces balance),
+// negative = charge/correction (increases balance). Amount in cents.
+// Mirrors schemas/domain/goals.contributionSchema.
+export const debtPaymentSchema = z.object({
+  amount: z.number().int().min(-1_000_000_00).max(1_000_000_00),
+  note:   z.string().trim().max(200).optional().nullable(),
+});
+
+export type DebtPayment = z.infer<typeof debtPaymentSchema>;

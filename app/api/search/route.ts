@@ -17,17 +17,24 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { searchContent, type ContentTier } from "@/lib/ai/embeddings";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimit, rateLimitKv } from "@/lib/rate-limit";
 import { badRequest, rateLimited } from "@/lib/api-error";
 
 export async function GET(req: NextRequest) {
   // Per-IP rate limit — content search is public (no auth required) so the
   // IP is our only handle on a scraper. 60/min/IP covers any real user.
+  // Each request runs an embedding + Vectorize query, so this is a (small)
+  // spend path — use the KV-backed limiter so it holds across edge isolates.
   const ip =
     req.headers.get("cf-connecting-ip") ??
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
     "unknown";
-  const rl = rateLimit(`content-search:${ip}`, 60, 60_000);
+
+  const env = await getEnvAsync();
+  const kvBinding = (env as unknown as { KV_CACHE?: import("@cloudflare/workers-types").KVNamespace }).KV_CACHE;
+  const rl = kvBinding
+    ? await rateLimitKv(kvBinding, `content-search:${ip}`, 60, 60_000)
+    : rateLimit(`content-search:${ip}`, 60, 60_000);
   if (!rl.allowed) {
     const retryAfter = Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000));
     return rateLimited(retryAfter);
@@ -37,7 +44,6 @@ export async function GET(req: NextRequest) {
   if (!query) return NextResponse.json({ results: [] });
   if (query.length > 200) return badRequest("Query too long");
 
-  const env = await getEnvAsync();
   const tier = await resolveTier(env);
 
   const results = await searchContent(query, tier, env, 20);

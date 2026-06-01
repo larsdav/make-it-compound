@@ -2,88 +2,188 @@
 
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { useRouter } from "next/navigation";
-import { updateNotificationPrefs, type NotificationPrefs } from "./notification-prefs-actions";
 
 /**
- * Notification preferences card on the settings page.
+ * Notification preferences — the single control surface for every channel.
  *
- * Covers the two non-transactional email channels (newsletter,
- * product_updates) and the in-app categories the bell surfaces. The
- * non-transactional toggles flip `profiles.notification_prefs.<channel>`;
- * the in-app categories are stored under the same JSON column so a single
- * column captures every channel choice.
+ * Reads + writes the canonical `notification_preferences` row via
+ * /api/notifications/preferences (the same row the email unsubscribe links
+ * write to). Grouped into: email cadence, alerts (email + in-app), and
+ * marketing. Toggles save instantly and optimistically.
  *
- * Transactional emails (magic link, billing, security alerts) are NOT
- * gated by these flags — those are required by CAN-SPAM and the spec
- * says they always send. The UI calls that out explicitly.
+ * Transactional / security emails (magic link, billing receipts, unusual-
+ * activity security alerts) are NOT represented here — they always send and
+ * the footer calls that out explicitly.
  */
+
+export interface NotificationPrefs {
+  nudgesEnabled:             boolean;
+  nudgeFrequency:            "weekly" | "biweekly" | "off";
+  preferredDay:              string;
+  emailWinsEnabled:          boolean;
+  emailMonthlyReportEnabled: boolean;
+  inappPlaidEnabled:         boolean;
+  inappAnomalyEnabled:       boolean;
+  emailAnomalyEnabled:       boolean;
+  emailReauthEnabled:        boolean;
+  emailBillRemindersEnabled: boolean;
+  newsletterEnabled:         boolean;
+  productUpdatesEnabled:     boolean;
+}
 
 interface Props {
   initial: NotificationPrefs;
 }
 
-const TOGGLES: Array<{ key: keyof NotificationPrefs; label: string; description: string; transactional?: boolean }> = [
-  { key: "newsletter",       label: "Newsletter",                description: "Monthly recap of new features, tips, and stories from coaches." },
-  { key: "product_updates",  label: "Product updates",           description: "Heads-up when we ship something significant — usually < 1 email a month." },
-  { key: "inapp_plaid",      label: "Bank-connection alerts",     description: "Reauth prompts and sync failures in the bell. Recommended to keep on." },
-  { key: "inapp_activity",   label: "Unusual-activity alerts",    description: "In-app surface when the anomaly detector flags something on your account." },
+type BoolKey = {
+  [K in keyof NotificationPrefs]: NotificationPrefs[K] extends boolean ? K : never;
+}[keyof NotificationPrefs];
+
+interface ToggleDef {
+  key:         BoolKey;
+  label:       string;
+  description: string;
+}
+
+interface Section {
+  title:   string;
+  blurb?:  string;
+  toggles: ToggleDef[];
+}
+
+const SECTIONS: Section[] = [
+  {
+    title: "Coaching & summary emails",
+    toggles: [
+      { key: "emailWinsEnabled",          label: "Weekly win",            description: "A Friday celebration email when you hit a real milestone. No win, no email." },
+      { key: "emailMonthlyReportEnabled", label: "Monthly report",        description: "Your month in numbers, delivered on the 1st." },
+    ],
+  },
+  {
+    title: "Alerts",
+    blurb: "How you hear about things that need a look. In-app shows in the bell; email lands in your inbox.",
+    toggles: [
+      { key: "emailAnomalyEnabled",       label: "Spending alerts (email)",      description: "Heads-up email when a category runs well above your 3-month average." },
+      { key: "inappAnomalyEnabled",       label: "Spending alerts (in-app)",     description: "The same spending heads-up in the notification bell." },
+      { key: "emailReauthEnabled",        label: "Bank reconnect (email)",       description: "Email when a bank connection expires and needs reconnecting." },
+      { key: "inappPlaidEnabled",         label: "Bank-connection alerts (in-app)", description: "Reconnect prompts and sync failures in the bell. Recommended to keep on." },
+      { key: "emailBillRemindersEnabled", label: "Bill reminders",               description: "A nudge a few days before a recurring bill typically charges." },
+    ],
+  },
+  {
+    title: "Marketing",
+    toggles: [
+      { key: "newsletterEnabled",     label: "Newsletter",      description: "Monthly recap of new features, tips, and stories from coaches." },
+      { key: "productUpdatesEnabled", label: "Product updates", description: "Heads-up when we ship something significant — usually < 1 email a month." },
+    ],
+  },
+];
+
+const NUDGE_OPTIONS: Array<{ value: NotificationPrefs["nudgeFrequency"]; label: string }> = [
+  { value: "weekly",   label: "Weekly" },
+  { value: "biweekly", label: "Every 2 weeks" },
+  { value: "off",      label: "Off" },
 ];
 
 export default function NotificationPrefsPanel({ initial }: Props) {
   const [prefs, setPrefs] = useState<NotificationPrefs>(initial);
   const [isPending, startTransition] = useTransition();
-  const router = useRouter();
 
-  function toggle(key: keyof NotificationPrefs) {
-    const next: NotificationPrefs = { ...prefs, [key]: !prefs[key] };
+  async function persist(next: NotificationPrefs, patch: Partial<NotificationPrefs>) {
+    const previous = prefs;
     setPrefs(next); // optimistic
     startTransition(async () => {
-      const result = await updateNotificationPrefs(next);
-      if (result.error) {
-        // Roll back on failure so the UI tracks server truth.
-        setPrefs(prefs);
-        toast.error(result.error);
-      } else {
+      try {
+        const res = await fetch("/api/notifications/preferences", {
+          method:  "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body:    JSON.stringify(patch),
+        });
+        if (!res.ok) throw new Error(`save failed (${res.status})`);
+        const server = (await res.json()) as NotificationPrefs;
+        setPrefs(server); // reconcile to server truth
         toast.success("Saved");
-        router.refresh();
+      } catch {
+        setPrefs(previous); // rollback
+        toast.error("Couldn't save — try again");
       }
     });
   }
 
+  function toggle(key: BoolKey) {
+    const next = { ...prefs, [key]: !prefs[key] };
+    void persist(next, { [key]: next[key] } as Partial<NotificationPrefs>);
+  }
+
+  function setNudgeFrequency(value: NotificationPrefs["nudgeFrequency"]) {
+    const next = { ...prefs, nudgeFrequency: value };
+    void persist(next, { nudgeFrequency: value });
+  }
+
   return (
-    <div className="space-y-3">
-      <div className="space-y-3">
-        {TOGGLES.map((t) => (
-          <label
-            key={t.key}
-            htmlFor={`notif-${t.key}`}
-            className="flex items-start gap-3 cursor-pointer"
-          >
-            <input
-              id={`notif-${t.key}`}
-              type="checkbox"
-              checked={prefs[t.key] ?? defaultFor(t.key)}
-              onChange={() => toggle(t.key)}
-              disabled={isPending}
-              className="mt-0.5 h-4 w-4 accent-brand-green cursor-pointer disabled:opacity-50"
-            />
-            <span className="block flex-1">
-              <span className="block text-sm font-semibold text-brand-black dark:text-white">{t.label}</span>
-              <span className="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">{t.description}</span>
+    <div className="space-y-7">
+      {/* Mid-month nudge — frequency select rather than a single toggle. */}
+      <div>
+        <h3 className="text-xs font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500 mb-3">
+          Mid-month check-in
+        </h3>
+        <div className="flex items-start gap-3">
+          <span className="block flex-1">
+            <span className="block text-sm font-semibold text-brand-black dark:text-white">Budget nudge</span>
+            <span className="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              A warm, coach-toned check-in partway through the month.
             </span>
-          </label>
-        ))}
+          </span>
+          <select
+            value={prefs.nudgeFrequency}
+            onChange={(e) => setNudgeFrequency(e.target.value as NotificationPrefs["nudgeFrequency"])}
+            disabled={isPending}
+            aria-label="Budget nudge frequency"
+            className="rounded-lg border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm px-2 py-1.5 text-brand-black dark:text-white disabled:opacity-50 focus:ring-2 focus:ring-brand-green focus:outline-none"
+          >
+            {NUDGE_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+        </div>
       </div>
-      <p className="text-xs text-slate-500 dark:text-slate-400 pt-3 border-t border-stone-100 dark:border-gray-800">
+
+      {SECTIONS.map((section) => (
+        <div key={section.title}>
+          <h3 className="text-xs font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500 mb-1">
+            {section.title}
+          </h3>
+          {section.blurb && (
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">{section.blurb}</p>
+          )}
+          <div className="space-y-3 mt-2">
+            {section.toggles.map((t) => (
+              <label
+                key={t.key}
+                htmlFor={`notif-${t.key}`}
+                className="flex items-start gap-3 cursor-pointer"
+              >
+                <input
+                  id={`notif-${t.key}`}
+                  type="checkbox"
+                  checked={prefs[t.key]}
+                  onChange={() => toggle(t.key)}
+                  disabled={isPending}
+                  className="mt-0.5 h-4 w-4 accent-brand-green cursor-pointer disabled:opacity-50"
+                />
+                <span className="block flex-1">
+                  <span className="block text-sm font-semibold text-brand-black dark:text-white">{t.label}</span>
+                  <span className="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">{t.description}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </div>
+      ))}
+
+      <p className="text-xs text-slate-500 dark:text-slate-400 pt-4 border-t border-stone-100 dark:border-gray-800">
         Magic-link sign-in emails, billing receipts, and security alerts always send, regardless of these settings — those are required to operate your account.
       </p>
     </div>
   );
-}
-
-// Defaults: opt-OUT model. Subscribed unless the user has explicitly opted
-// out. Mirrors the server-side fallback in notification-prefs-actions.ts.
-function defaultFor(_key: keyof NotificationPrefs): boolean {
-  return true;
 }

@@ -36,11 +36,16 @@ jest.mock("@/lib/ai/anomaly-narration", () => ({
   narrateAnomaly: (...args: unknown[]) => mockNarrate(...args),
 }));
 
+// Notification prefs gate — default all-enabled so the email loop runs.
+// Per-test override via mockGetPrefs.mockResolvedValueOnce({...}) when needed.
+const mockGetPrefs = jest.fn().mockResolvedValue({ emailAnomalyEnabled: true });
+jest.mock("@/lib/notification-prefs", () => ({
+  getNotificationPrefs: (...args: unknown[]) => mockGetPrefs(...args),
+}));
+
 const mockSpendingEmail = jest.fn().mockResolvedValue(undefined);
-const mockUnusualEmail = jest.fn().mockResolvedValue(undefined);
 jest.mock("@/lib/email", () => ({
   sendSpendingAnomalyEmail: (...args: unknown[]) => mockSpendingEmail(...args),
-  sendUnusualActivityEmail: (...args: unknown[]) => mockUnusualEmail(...args),
 }));
 
 // Deterministic hash so the dedupe-id seed doesn't depend on crypto.subtle.
@@ -110,12 +115,10 @@ describe("detectAndNotifySpendingAnomalies", () => {
       }),
     );
 
-    // Friendly budget email — never the security "unusual activity" one.
     expect(mockSpendingEmail).toHaveBeenCalledTimes(1);
     expect(mockSpendingEmail).toHaveBeenCalledWith(
       expect.objectContaining({ email: "user-1@test.com", category: "Gas" }),
     );
-    expect(mockUnusualEmail).not.toHaveBeenCalled();
   });
 
   it("uses a deterministic per-(user, month, category) dedupeId", async () => {

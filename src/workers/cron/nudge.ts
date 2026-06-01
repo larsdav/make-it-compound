@@ -9,11 +9,12 @@
  * email queue consumer — this handler just enqueues + logs intent.
  */
 
-import type { D1Database, Queue, Ai } from "@cloudflare/workers-types";
+import type { D1Database, Queue, Ai, KVNamespace } from "@cloudflare/workers-types";
 import { signUnsubToken } from "@/lib/unsub-token";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
+import { readCursor, writeCursor } from "./cursor";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.nudge" });
@@ -23,10 +24,37 @@ interface NudgeEnv {
   DB_LEDGER:   D1Database;
   EMAIL_QUEUE: Queue<unknown>;
   AI:          Ai;
+  /** Optional — drives cross-run pagination so users past the BATCH cap are
+   *  eventually covered. Absent in some test envs; cron still works (always
+   *  processes the first page). */
+  KV_CACHE?:   KVNamespace;
 }
 
 const MODEL = "@cf/meta/llama-3.2-3b-instruct";
 const BATCH = 200;
+/** A user is "recently active" if any non-revoked session touched the app
+ *  within this window. Drives whether the nudge subject is AI-personalized
+ *  or templated — see generateSubject(). */
+const ACTIVE_WINDOW_DAYS = 30;
+
+/**
+ * True if the user has navigated the portal within ACTIVE_WINDOW_DAYS.
+ * Reads active_sessions.last_active_at (stamped by middleware, throttled to
+ * 1/60s per session) — the live engagement signal. Indexed by
+ * idx_active_sessions_user so this is a cheap point lookup.
+ */
+async function isRecentlyActive(userId: string, env: NudgeEnv): Promise<boolean> {
+  const cutoff = new Date(Date.now() - ACTIVE_WINDOW_DAYS * 86_400_000).toISOString();
+  const row = await env.DB_CORE
+    .prepare(
+      `SELECT 1 FROM active_sessions
+       WHERE user_id = ? AND revoked_at IS NULL AND last_active_at >= ?
+       LIMIT 1`,
+    )
+    .bind(userId, cutoff)
+    .first<{ 1: number }>();
+  return row !== null;
+}
 
 type Pace = "ahead" | "on" | "behind";
 
@@ -90,7 +118,29 @@ function fmt(cents: number): string {
 
 const BANNED_SUBJECTS = /\b(warning|alert|exceeded|overspending|over budget|caution)\b/i;
 
-async function generateSubject(ai: Ai, firstName: string, status: BudgetStatus): Promise<string> {
+/** Deterministic, AI-free subject. Used for users who haven't opened the
+ *  app recently (no point paying for a personalized subject they likely
+ *  won't see) and as the fallback when the model errors. */
+function templatedSubject(firstName: string, status: BudgetStatus): string {
+  switch (status.pace) {
+    case "ahead":  return `You're ahead of pace this month, ${firstName}`;
+    case "on":     return `Halfway check-in — you're on track, ${firstName}`;
+    case "behind": return `${firstName}, here's your mid-month snapshot`;
+  }
+}
+
+async function generateSubject(
+  ai: Ai,
+  firstName: string,
+  status: BudgetStatus,
+  useAi: boolean,
+): Promise<string> {
+  // Activity gate: only spend an AI call personalizing the subject for
+  // recently-active users. Inactive users still get the email — just with
+  // the templated subject — so we keep the re-engagement touch without
+  // paying inference for users who haven't logged in.
+  if (!useAi) return templatedSubject(firstName, status);
+
   const prompt = `Write ONE email subject line (under 60 chars, no emoji, no quotes, no preamble) for a friendly budget check-in. Tone: warm, coach-like. Forbidden words: warning, alert, exceeded, overspending. Recipient name: ${firstName}. Pace: ${status.pace}.`;
   try {
     const out = (await ai.run(MODEL, {
@@ -101,11 +151,7 @@ async function generateSubject(ai: Ai, firstName: string, status: BudgetStatus):
     if (text && !BANNED_SUBJECTS.test(text)) return text.slice(0, 70);
   } catch { /* fall through */ }
 
-  switch (status.pace) {
-    case "ahead":  return `You're ahead of pace this month, ${firstName}`;
-    case "on":     return `Halfway check-in — you're on track, ${firstName}`;
-    case "behind": return `${firstName}, here's your mid-month snapshot`;
-  }
+  return templatedSubject(firstName, status);
 }
 
 function bodyFor(status: BudgetStatus, _firstName: string): string {
@@ -138,6 +184,9 @@ async function shouldSend(userId: string, env: NudgeEnv): Promise<boolean> {
 }
 
 export async function runNudgeCron(env: NudgeEnv): Promise<void> {
+  // Cursor-paginate by user_id so runs past the first BATCH eventually cover
+  // every eligible user instead of re-processing the same first page.
+  const cursor = await readCursor(env.KV_CACHE, "nudge");
   const { results } = await env.DB_CORE
     .prepare(
       `SELECT p.id AS user_id, p.full_name,
@@ -150,19 +199,25 @@ export async function runNudgeCron(env: NudgeEnv): Promise<void> {
          AND s.status IN ('active','trialing')
          AND COALESCE(np.nudges_enabled, 1) = 1
          AND COALESCE(np.nudge_frequency, 'weekly') != 'off'
+         AND p.id > ?
+       ORDER BY p.id
        LIMIT ?`,
     )
-    .bind(BATCH)
+    .bind(cursor, BATCH)
     .all<{ user_id: string; full_name: string | null; nudges_enabled: number; freq: string }>();
 
+  const page = results ?? [];
+  await writeCursor(env.KV_CACHE, "nudge", page[page.length - 1]?.user_id ?? null, page.length === BATCH);
+
   let sent = 0;
-  for (const u of results ?? []) {
+  for (const u of page) {
     try {
       if (!(await shouldSend(u.user_id, env))) continue;
 
       const firstName = (u.full_name?.split(" ")[0] ?? "there").trim() || "there";
       const status    = await budgetStatus(u.user_id, env);
-      const subject   = await generateSubject(env.AI, firstName, status);
+      const active    = await isRecentlyActive(u.user_id, env);
+      const subject   = await generateSubject(env.AI, firstName, status, active);
       const body      = bodyFor(status, firstName);
       const unsubToken = await signUnsubToken(u.user_id, "nudge");
 

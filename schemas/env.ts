@@ -96,6 +96,10 @@ const optionalSchema = z.object({
   CONVERTKIT_API_KEY:                   z.string().optional(),
   CONVERTKIT_TAG_ID_AUDIENCE_COACH:     z.string().regex(/^\d+$/, "Must be a numeric tag ID.").optional(),
   CONVERTKIT_TAG_ID_AUDIENCE_CONSUMER:  z.string().regex(/^\d+$/, "Must be a numeric tag ID.").optional(),
+  // Optional dedicated tag for product-update broadcasts. When unset, the
+  // product_updates settings toggle still persists locally but has no CK
+  // side-effect (best-effort sync — see lib/convertkit.ts).
+  CONVERTKIT_TAG_ID_PRODUCT_UPDATES:    z.string().regex(/^\d+$/, "Must be a numeric tag ID.").optional(),
 
   // Background jobs (cron trigger shared secret)
   JOBS_TRIGGER_SECRET: z.string().min(32, "JOBS_TRIGGER_SECRET must be at least 32 chars.").optional(),

@@ -1283,15 +1283,24 @@ Full details — models, surfaces, caching, cost estimates — in [docs/ai-usage
 
 ### Quick reference
 
+> **Dead AI modules removed (2026-06-01).** `lib/ai/spending-summary.ts`, `lib/ai/tax-suggest.ts`, `lib/ai/session-summary.ts`, and `lib/ai/session-note-summary.ts` were deleted — they routed through the gateway but had **zero callers** anywhere in the app (orphaned duplicates). The live "weekly spending insight" is `lib/ai/insights.ts` (`generateInsight`), NOT the old `spending-summary.ts`. The `/app/taxes` page uses local `TAX_LINES` constants + manual tax-line routes, never an AI suggester. No coach save path ever called `summarizeSessionNote`. Barrel exports in `lib/ai/index.ts` updated. The table below is the authoritative list of AI features that actually fire — anything not listed here is not wired.
+>
+> **Financial Q&A removed + health-narrative made lazy (2026-06-01, cost-at-scale pass).**
+> - **Financial Q&A deleted.** The `/api/chat/financial` route was already disabled (returned 404) with `FinancialChatCard` commented out of the dashboard. Removed `lib/ai/financial-qa.ts` (two AI calls/question — classify + narrate), the route, the component, and both test files. If re-introduced, cache the `classify` step separately — it depends only on question text + category names, not financial data, so it's far more cacheable than `narrate`.
+> - **Budget-health narrative is now lazy.** The weekly-score cron (`src/workers/cron/weekly-score.ts`) used to generate a one-sentence AI narrative for **every** scored user every Monday — the bulk of its AI cost, and most users never open the dashboard that week. Now the cron stores `narrative = NULL`; the narrative is generated on the **first** `/api/health-score/latest` read (`lib/ai/health-narrative.ts`) and persisted back to the row (`UPDATE … WHERE narrative IS NULL`, scoped by user_id+score_date). The AI call only fires for users who actually view their score. Switched the model from `8b-instruct-fast` → `3b-instruct` (one templated sentence doesn't need 8b). This is the pattern to copy for any other per-user-cron narrative (e.g. monthly_report) if its cost grows. The cron's `BATCH = 200` user cap still applies — fixing that to process all users will multiply nudge/monthly-report AI cost linearly, so make those lazy too before lifting the cap.
+
 | Feature | Model | Where | Cached? |
 |---|---|---|---|
 | Transaction auto-categorization | `llama-3.2-3b-instruct` | Plaid queue consumer | No |
-| Weekly spending insight | `llama-3.1-8b-instruct-fast` | Dashboard card | KV 8 days |
-| Tax-line suggestions | `llama-3.1-8b-instruct-fast` | `/app/taxes` | KV 30 days |
+| Weekly spending insight | `llama-3.1-8b-instruct-fast` | Dashboard card (`lib/ai/insights.ts`) | KV 7 days |
 | Forecast narrative | `llama-3.1-8b-instruct-fast` | `/app/forecast` low weeks | KV 7 days |
 | Anomaly narration | `llama-3.1-8b-instruct-fast` | Notification + email | No |
 | Re-engagement email copy | `llama-3.1-8b-instruct-fast` | Email queue consumer | KV 7 days |
-| Session note summary (coach) | `llama-3.1-8b-instruct-fast` | Coach platform | DB (on save) |
+| Budget-health narrative | `llama-3.2-3b-instruct` | **Lazy** — generated on first `/api/health-score/latest` read, persisted to the row (`lib/ai/health-narrative.ts`) | DB (per user/week) |
+| Mid-month nudge subject | `llama-3.2-3b-instruct` | Nudge cron → email | No (per-user prompt) |
+| Monthly report narrative | `llama-3.1-8b-instruct-fast` | Monthly-report cron → email + `/app/reports` | No (per-user prompt) |
+| Coach session brief | `llama-3.1-8b-instruct-fast` | `/coach/clients/[id]` | KV 4h |
+| Coach bulk outreach personalization | `llama-3.1-8b-instruct-fast` | `/coach/outreach` | No |
 | Semantic transaction search | `bge-base-en-v1.5` + Vectorize | Transaction search bar | Vectorize index |
 | Sanity content search | `bge-base-en-v1.5` + Vectorize | Marketing site search | Vectorize index |
 | Teen budget summary | `llama-3.1-8b-instruct-fast` | Family share link | KV 1 month |

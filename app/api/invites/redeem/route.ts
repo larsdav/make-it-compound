@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
   const user = await getApiUser();
 
   if (!user) {
-    return NextResponse.redirect(`${origin}/auth/sign-in`);
+    return NextResponse.redirect(`${origin}/login`);
   }
 
   const env = await getEnvAsync();

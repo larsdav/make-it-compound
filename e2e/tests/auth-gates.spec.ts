@@ -12,27 +12,27 @@ import { test, expect } from "@playwright/test";
 test.describe("Unauthenticated /app/* access", () => {
   test("/app redirects to sign-in", async ({ page }) => {
     await page.goto("/app");
-    await expect(page).toHaveURL(/sign-in/);
+    await expect(page).toHaveURL(/login/);
   });
 
   test("/app/transactions redirects to sign-in", async ({ page }) => {
     await page.goto("/app/transactions");
-    await expect(page).toHaveURL(/sign-in/);
+    await expect(page).toHaveURL(/login/);
   });
 
   test("/app/settings redirects to sign-in", async ({ page }) => {
     await page.goto("/app/settings");
-    await expect(page).toHaveURL(/sign-in/);
+    await expect(page).toHaveURL(/login/);
   });
 
   test("/app/budget redirects to sign-in", async ({ page }) => {
     await page.goto("/app/budget");
-    await expect(page).toHaveURL(/sign-in/);
+    await expect(page).toHaveURL(/login/);
   });
 
   test("/app/accounts redirects to sign-in", async ({ page }) => {
     await page.goto("/app/accounts");
-    await expect(page).toHaveURL(/sign-in/);
+    await expect(page).toHaveURL(/login/);
   });
 
   test("redirect preserves the next= param for /app/transactions", async ({ page }) => {
@@ -54,17 +54,17 @@ test.describe("Unauthenticated /coach/* access", () => {
   // users whose role doesn't grant access — not to unauthenticated visitors.
   test("/coach redirects to sign-in for unauthenticated visitors", async ({ page }) => {
     await page.goto("/coach");
-    await expect(page).toHaveURL(/sign-in/);
+    await expect(page).toHaveURL(/login/);
   });
 
   test("/coach/settings redirects to sign-in", async ({ page }) => {
     await page.goto("/coach/settings");
-    await expect(page).toHaveURL(/sign-in/);
+    await expect(page).toHaveURL(/login/);
   });
 
   test("/coach/invite redirects to sign-in", async ({ page }) => {
     await page.goto("/coach/invite");
-    await expect(page).toHaveURL(/sign-in/);
+    await expect(page).toHaveURL(/login/);
   });
 });
 
@@ -73,17 +73,17 @@ test.describe("Unauthenticated /admin/* access", () => {
   // before the 404-guard logic runs.
   test("/admin redirects to sign-in for unauthenticated visitors", async ({ page }) => {
     await page.goto("/admin");
-    await expect(page).toHaveURL(/sign-in/);
+    await expect(page).toHaveURL(/login/);
   });
 
   test("/admin/users redirects to sign-in", async ({ page }) => {
     await page.goto("/admin/users");
-    await expect(page).toHaveURL(/sign-in/);
+    await expect(page).toHaveURL(/login/);
   });
 
   test("/admin/coaches redirects to sign-in", async ({ page }) => {
     await page.goto("/admin/coaches");
-    await expect(page).toHaveURL(/sign-in/);
+    await expect(page).toHaveURL(/login/);
   });
 });
 

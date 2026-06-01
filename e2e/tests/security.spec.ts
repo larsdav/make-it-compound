@@ -86,8 +86,8 @@ test.describe("Route enumeration protection", () => {
   for (const route of SENSITIVE_ROUTES) {
     test(`${route} does not return 200 to unauthenticated callers`, async ({ page }) => {
       await page.goto(route);
-      // Must redirect to sign-in — never serve content to unauthenticated visitors
-      await expect(page).toHaveURL(/sign-in/);
+      // Must redirect to login — never serve content to unauthenticated visitors
+      await expect(page).toHaveURL(/login/);
     });
   }
 });

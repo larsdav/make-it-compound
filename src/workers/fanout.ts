@@ -64,6 +64,13 @@ async function dispatchFanout(msg: FanoutQueueMessage, env: FanoutEnv): Promise<
 const BILL_NOTIFY_LOOKAHEAD = 3;
 
 async function runBillReminders(userId: string, runDate: string, env: FanoutEnv): Promise<void> {
+  // Respect the user's bill-reminder opt-out. These rows are written directly
+  // to DB_NOTIFS (not via notify(), whose `system`-type gate is always-on),
+  // so the check lives here against the dedicated column.
+  const { getNotificationPrefs } = await import("@/lib/notification-prefs");
+  const prefs = await getNotificationPrefs(env.DB_CORE, userId);
+  if (!prefs.emailBillRemindersEnabled) return;
+
   const { computeAllRecurring } = await import("@/lib/recurring");
 
   const bills = await computeAllRecurring(

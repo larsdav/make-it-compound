@@ -68,7 +68,12 @@ export function priorMonthRange(now = new Date()): { from: string; to: string; k
   };
 }
 
-async function aiOneSentence(ai: Ai, prompt: string, fallback: string): Promise<string> {
+async function aiOneSentence(ai: Ai, prompt: string, fallback: string, useAi = true): Promise<string> {
+  // Activity gate: skip the model entirely for inactive users (the cron
+  // passes useAi=false). They still get the report — with the deterministic
+  // fallback copy — so we keep the touchpoint without paying inference for
+  // someone who hasn't opened the app.
+  if (!useAi) return fallback;
   try {
     const out = (await ai.run(MODEL, {
       messages:   [{ role: "user", content: prompt }],
@@ -84,6 +89,11 @@ async function aiOneSentence(ai: Ai, prompt: string, fallback: string): Promise<
 export async function assembleMonthlyReport(
   userId: string,
   env:    AssembleDeps,
+  /** When false, AI narrative lines fall back to deterministic copy with no
+   *  model call. The cron passes the user's recent-activity flag here so we
+   *  don't pay inference for inactive users. Defaults true for the on-demand
+   *  / admin-regenerate path. */
+  useAi:  boolean = true,
 ): Promise<MonthlyReport | null> {
   const { from, to, key, label } = priorMonthRange();
 
@@ -210,6 +220,7 @@ export async function assembleMonthlyReport(
       env.AI,
       `Write ONE actionable financial tip (one sentence, no markdown) for someone whose top category last month was ${topCategories[0]?.name ?? "general spending"}.`,
       "Spend ten minutes this week reviewing one recurring subscription you haven't touched in 90 days.",
+      useAi,
     );
   }
 
@@ -219,11 +230,13 @@ export async function assembleMonthlyReport(
     env.AI,
     `Write ONE punchy email headline (under 90 chars, no preamble, no quotes) summarizing this user's month. They had ${biggestWin ? `a win: ${biggestWin.title}.` : "no specific win."} Top spending: ${topCategories[0]?.name ?? "n/a"}. Saved: $${Math.round(totalSavedCents / 100)}.`,
     `${label} — your month in numbers.`,
+    useAi,
   );
   const nextMonthPreview = await aiOneSentence(
     env.AI,
     `In ONE sentence (no markdown, no preamble), suggest one focus area for the user's next month. Over-budget categories were: ${overCats}. Most recent win: ${biggestWin?.title ?? "none"}.`,
     `Aim to keep your top category 10% under last month — small wins compound.`,
+    useAi,
   );
 
   return {

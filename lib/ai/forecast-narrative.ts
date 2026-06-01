@@ -11,6 +11,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "./gateway";
+import { withAiBudget } from "./budget";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
@@ -51,10 +52,15 @@ export async function narrateForecastWeek(
 `A user's projected checking balance dips to $${Math.round(ctx.endBalanceCents / 100)} the week of ${ctx.weekStartDate}. Bills hitting that week: ${billsLine}. In ONE sentence (no markdown, no bullets, no preamble), explain what is causing the squeeze — observe the pattern, do not give financial advice or tell them what to do. Be kind, not alarmist.`;
 
   try {
-    const out = (await env.AI.run(MODEL, {
-      messages:   [{ role: "user", content: prompt }],
-      max_tokens: 80,
-    }, aiRunGatewayOpts("forecast_narrative", 60 * 60 * 24 * 7))) as { response?: string };
+    const out = await withAiBudget(
+      env,
+      "forecast_narrative",
+      () => env.AI.run(MODEL, {
+        messages:   [{ role: "user", content: prompt }],
+        max_tokens: 80,
+      }, aiRunGatewayOpts("forecast_narrative", 60 * 60 * 24 * 7)) as Promise<{ response?: string }>,
+      () => ({ response: fallback(ctx) }),
+    );
     const text = (out.response ?? "").trim();
     const result = text || fallback(ctx);
     await env.KV_CACHE.put(cacheKey, result, { expirationTtl: TTL_SECONDS });

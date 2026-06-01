@@ -11,8 +11,10 @@
  * to seven days. This route lets the dashboard surface a "Calculate now"
  * button that resolves that gap.
  *
- * Rate-limited to 5/user/hour — score compute hits the AI binding for the
- * narrative which is the expensive part.
+ * Rate-limited to 5/user/hour. The score compute itself is pure DB work
+ * (no AI) — the narrative is generated lazily on the next
+ * /api/health-score/latest read — but the rate-limit keeps the DB fan-out
+ * bounded against button-mashing.
  */
 
 import { NextResponse } from "next/server";
@@ -40,7 +42,8 @@ export async function POST() {
   const scoreDate = mondayOfWeek();
 
   try {
-    // scoreOneUser only needs DB_CORE / DB_LEDGER / DB_AUDIT / AI / KV_CACHE.
+    // scoreOneUser only needs DB_CORE / DB_LEDGER / DB_AUDIT / KV_CACHE
+    // (+ AI in the env shape, now unused by the score write itself).
     // CompoundEnv has all of those, narrowed cast is safe.
     await scoreOneUser(user.id, scoreDate, env as unknown as Parameters<typeof scoreOneUser>[2]);
   } catch (err) {

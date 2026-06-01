@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { applyRoundupToGoal } from "@/app/(app)/actions";
@@ -40,12 +40,11 @@ export default function RoundupCard({ weeklyRoundupCents, txnCount, windowStartI
   // Persist dismissal per-week so a refresh doesn't bring the card back.
   // Key includes the week-start date so it auto-resets next week.
   const storageKey = `mic-roundup-dismissed:${windowStartIso ?? "unknown"}`;
-  const [dismissed, setDismissed] = useState(false);
-  useEffect(() => {
-    if (typeof window !== "undefined" && localStorage.getItem(storageKey) === "1") {
-      setDismissed(true);
-    }
-  }, [storageKey]);
+  const dismissed = useSyncExternalStore(
+    (cb) => { window.addEventListener("storage", cb); return () => window.removeEventListener("storage", cb); },
+    () => localStorage.getItem(storageKey) === "1",
+    () => false,
+  );
 
   // Pick a sensible default goal: first non-completed savings/sinking
   // fund the user has. Falls back to the first active goal.
@@ -95,7 +94,7 @@ export default function RoundupCard({ weeklyRoundupCents, txnCount, windowStartI
           type="button"
           onClick={() => {
             localStorage.setItem(storageKey, "1");
-            setDismissed(true);
+            window.dispatchEvent(new StorageEvent("storage", { key: storageKey }));
           }}
           aria-label="Dismiss round-up card"
           className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1 -mr-1 -mt-1 rounded-lg shrink-0"

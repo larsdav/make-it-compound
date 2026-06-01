@@ -113,6 +113,7 @@ All `/api/*` errors share this body:
 | POST   | `/api/debts` | Create |
 | PATCH  | `/api/debts/[id]` | Update (partial) |
 | DELETE | `/api/debts/[id]` | Remove |
+| POST   | `/api/debts/[debtId]/pay` | Log a manual payment (non-linked debts only) |
 
 ### Categories
 

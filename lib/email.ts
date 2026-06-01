@@ -376,7 +376,7 @@ export function sendTrialEndingEmail(email: string, trialEndIso: string | null):
 export function sendPaymentFailedEmail(email: string): Promise<void> {
   return billingEmail(
     email,
-    `${SITE_NAME}: payment failed`,
+    `${SITE_NAME}: Payment failed`,
     "We couldn't process your payment",
     `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your most recent payment didn't go through. Update your payment method to keep access to your account.</p>`,
     `${SITE_URL}/app/settings/billing`,
@@ -388,7 +388,7 @@ export function sendPaymentFailedEmail(email: string): Promise<void> {
 export function sendSubscriptionCancelledEmail(email: string): Promise<void> {
   return billingEmail(
     email,
-    `${SITE_NAME}: subscription cancelled`,
+    `${SITE_NAME}: Subscription cancelled`,
     "Your subscription is cancelled",
     `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your subscription has been cancelled. Your data is still safe — if you'd like to come back, you can resubscribe any time.</p>`,
     `${SITE_URL}/pricing`,
@@ -400,7 +400,7 @@ export function sendSubscriptionCancelledEmail(email: string): Promise<void> {
 export function sendSubscriptionRenewedEmail(email: string): Promise<void> {
   return billingEmail(
     email,
-    `${SITE_NAME}: subscription renewed`,
+    `${SITE_NAME}: Subscription renewed`,
     "Your subscription has renewed",
     `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Thanks for sticking with us — your subscription has renewed for another period.</p>`,
     `${SITE_URL}/app`,
@@ -584,25 +584,6 @@ export async function sendClientInvitationEmail(input: {
   });
 }
 
-/**
- * Sent to the coach when a client accepts their invitation. Lets them know
- * the connection is live so they can prepare for the first session.
- */
-export async function sendClientAcceptedInvitationEmail(input: {
-  coachEmail: string;
-  clientName: string;
-}): Promise<void> {
-  await billingEmail(
-    input.coachEmail,
-    `${input.clientName} accepted your invitation`,
-    `${input.clientName} is now connected`,
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">${escapeHtml(input.clientName)} accepted your invitation and is now connected to you in Compound. Their data will populate in your coach dashboard as they connect their bank and set up their budget.</p>`,
-    `${SITE_URL}/coach`,
-    "Open coach dashboard",
-    `invite-accepted/${input.coachEmail}/${new Date().toISOString().slice(0, 10)}`,
-  );
-}
-
 // ── Onboarding + Plaid + activity emails ────────────────────────────────────
 
 /**
@@ -668,32 +649,6 @@ export function sendBankReauthRequiredEmail(input: {
     `${SITE_URL}/app/accounts`,
     "Reconnect now",
     `bank-reauth/${input.email}/${new Date().toISOString().slice(0, 7)}`,
-  );
-}
-
-/**
- * Sent by the security anomaly detector (failed logins, read-rate bursts,
- * unauthorized access attempts). Generic on purpose — signals "go look at
- * the activity log" without leaking detail that would help an attacker
- * confirm what we noticed.
- */
-export function sendUnusualActivityEmail(input: {
-  email:    string;
-  category: string;            // short label like "Login attempts"
-  detail:   string;            // 1-line summary the user will recognise
-}): Promise<void> {
-  return billingEmail(
-    input.email,
-    `${SITE_NAME}: unusual activity on your account`,
-    "Heads up — we noticed something unusual",
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">We flagged the following on your account:</p>
-     <blockquote style="margin:0 0 16px;padding:12px 16px;border-left:3px solid #EF9F27;background:#FAF8F4;font-size:14px;color:#475569">
-       <strong>${escapeHtml(input.category)}.</strong> ${escapeHtml(input.detail)}
-     </blockquote>
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">If this was you, no action is needed. If it wasn't, sign in and review your account access log immediately — and change your sign-in email if you suspect compromise.</p>`,
-    `${SITE_URL}/app/settings`,
-    "Review account activity",
-    `unusual-activity/${input.email}/${new Date().toISOString().slice(0, 10)}`,
   );
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useSyncExternalStore } from "react";
 
 interface Anomaly {
   name: string;
@@ -23,17 +23,17 @@ export default function SpendingAnomaliesCard({
   monthKey: string; // YYYY-MM — dismissal resets each month
 }) {
   const storageKey = `spending-spike-dismissed:${monthKey}`;
-  const [dismissed, setDismissed] = useState(false);
-
-  useEffect(() => {
-    setDismissed(localStorage.getItem(storageKey) === "1");
-  }, [storageKey]);
+  const dismissed = useSyncExternalStore(
+    (cb) => { window.addEventListener("storage", cb); return () => window.removeEventListener("storage", cb); },
+    () => localStorage.getItem(storageKey) === "1",
+    () => false,
+  );
 
   if (dismissed || anomalies.length === 0) return null;
 
   function dismiss() {
     localStorage.setItem(storageKey, "1");
-    setDismissed(true);
+    window.dispatchEvent(new StorageEvent("storage", { key: storageKey }));
   }
 
   return (

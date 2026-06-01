@@ -46,6 +46,7 @@ export default async function GoalsPage() {
     min_payment_cents: number;
     payoff_strategy: string;
     account_id: string | null;
+    account_balance_cents: number | null;
   };
   type AccountRow = { id: string; name: string; mask: string | null; current_balance_cents: number | null };
 
@@ -75,10 +76,13 @@ export default async function GoalsPage() {
       .all<GoalRow>(),
     env.DB_CORE
       .prepare(
-        `SELECT id, user_id, name, type, balance_cents, original_balance_cents,
-                apr_basis_points, min_payment_cents, payoff_strategy, account_id
-         FROM debts WHERE ${debtScope.sql}
-         ORDER BY apr_basis_points DESC`,
+        `SELECT d.id, d.user_id, d.name, d.type, d.balance_cents, d.original_balance_cents,
+                d.apr_basis_points, d.min_payment_cents, d.payoff_strategy, d.account_id,
+                a.current_balance_cents AS account_balance_cents
+         FROM debts d
+         LEFT JOIN accounts a ON a.id = d.account_id
+         WHERE ${debtScope.sql.replace(/\buser_id\b/g, "d.user_id").replace(/\bhousehold_id\b/g, "d.household_id")}
+         ORDER BY d.apr_basis_points DESC`,
       )
       .bind(...debtScope.binds)
       .all<DebtRow>(),
@@ -98,15 +102,18 @@ export default async function GoalsPage() {
       .all<AccountRow>(),
   ]);
 
-  const debts       = debtsRes.results ?? [];
   const accountList = accountsRes.results ?? [];
 
-  // Hydrate account name onto each goal so the manager can render the
+  // Hydrate account name onto each goal/debt so the manager can render the
   // linked-account label without a second lookup.
   const accountById = new Map(accountList.map((a) => [a.id, a.name]));
   const goals = (goalsRes.results ?? []).map((g) => ({
     ...g,
     accounts: g.account_id ? { name: accountById.get(g.account_id) ?? "" } : null,
+  }));
+  const debts = (debtsRes.results ?? []).map((d) => ({
+    ...d,
+    accounts: d.account_id ? { name: accountById.get(d.account_id) ?? "" } : null,
   }));
 
   const decryptedAccounts = accountList.map((a) => ({

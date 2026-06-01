@@ -33,15 +33,19 @@ const ICON: Record<InsightType, string> = {
   spending: "💸", savings: "🌱", debt: "🎯", wins: "🏆", general: "💡",
 };
 
-export function SpendingInsightCard() {
-  const [data, setData]       = useState<Insight | null>(null);
-  const [loading, setLoading] = useState(true);
+export function SpendingInsightCard({ initialData }: { initialData?: Insight }) {
+  const [data, setData]       = useState<Insight | null>(initialData ?? null);
+  const [loading, setLoading] = useState(!initialData);
   const [error, setError]     = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [isClamped, setIsClamped] = useState(false);
   const textRef = useRef<HTMLParagraphElement | null>(null);
 
   useEffect(() => {
+    // Seeded server-side from the warm KV cache — skip the client fetch
+    // entirely. The fetch path stays only for the cold (weekly cache-miss)
+    // case, which is the sole path that may spend an AI call.
+    if (initialData) return;
     let cancelled = false;
     (async () => {
       try {
@@ -56,7 +60,7 @@ export function SpendingInsightCard() {
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [initialData]);
 
   // Detect whether the clamped paragraph is actually truncated.
   // ResizeObserver picks up font-load and viewport-resize changes; the

@@ -17,32 +17,17 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, rateLimited } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
-import { generateInsight, fallbackInsight, type InsightType } from "@/lib/ai/insights";
+import { generateInsight, fallbackInsight } from "@/lib/ai/insights";
 import type { BiggestStress } from "@/schemas/domain/lifecycle";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
-
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
-/**
- * Returns the date string of the most recent Friday on or before `d` (UTC),
- * e.g. "2026-05-29". Used as the KV cache discriminator so the insight and
- * dismissed flag both reset every Friday — matching the "See your next
- * insight Friday" message shown to users.
- */
-function fridayWeek(d = new Date()): string {
-  const date = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-  // 0=Sun,1=Mon,...,5=Fri,6=Sat → days since last Friday: Fri=0, Sat=1, Sun=2, Mon=3, Tue=4, Wed=5, Thu=6
-  const daysSinceFriday = (date.getUTCDay() + 2) % 7;
-  date.setUTCDate(date.getUTCDate() - daysSinceFriday);
-  return date.toISOString().slice(0, 10);
-}
-
-interface CachedInsight {
-  insight:     string;
-  insightType: InsightType;
-  generatedAt: string;
-}
+import {
+  WEEK_MS,
+  fridayWeek,
+  insightCacheKey,
+  insightDismissedKey,
+  type CachedInsight,
+} from "@/lib/ai/insight-cache";
 
 export async function GET() {
   const user = await getApiUser();
@@ -62,8 +47,8 @@ export async function GET() {
   // the card shouldn't hide it for everyone).
   const { householdId } = await getHouseholdKey(user.id, env);
   const insightScope = householdId ? `hh:${householdId}` : user.id;
-  const cacheKey     = `insight:${insightScope}:${week}`;
-  const dismissedKey = `insight_dismissed:${user.id}:${week}`;
+  const cacheKey     = insightCacheKey(insightScope, week);
+  const dismissedKey = insightDismissedKey(user.id, week);
 
   const [cachedRaw, dismissedRaw] = await Promise.all([
     env.KV_CACHE.get(cacheKey),
@@ -155,7 +140,7 @@ export async function DELETE() {
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();
-  const dismissedKey = `insight_dismissed:${user.id}:${fridayWeek()}`;
+  const dismissedKey = insightDismissedKey(user.id, fridayWeek());
 
   // Match the insight cache TTL so the dismissal naturally clears with the week.
   await env.KV_CACHE.put(dismissedKey, "1", {

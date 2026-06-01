@@ -19,6 +19,7 @@ const log = logger.child({ module: "ai.reengage" });
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { aiRunGatewayOpts } from "./gateway";
+import { withAiBudget } from "./budget";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -156,10 +157,17 @@ Return JSON ONLY (no prose):
 {"subject": "max 9 words, no emoji, specific", "previewText": "max 12 words", "bodyHeadline": "max 12 words"}`;
 
   try {
-    const out = (await env.AI.run(MODEL, {
-      messages: [{ role: "user", content: prompt }],
-      max_tokens: 120,
-    }, aiRunGatewayOpts("reengage", 60 * 60 * 24 * 7))) as { response?: string };
+    // Budget guard: when exhausted, return JSON of the deterministic
+    // FALLBACK so the parse path below converges on it without a model call.
+    const out = await withAiBudget(
+      env,
+      "reengage",
+      () => env.AI.run(MODEL, {
+        messages: [{ role: "user", content: prompt }],
+        max_tokens: 120,
+      }, aiRunGatewayOpts("reengage", 60 * 60 * 24 * 7)) as Promise<{ response?: string }>,
+      () => ({ response: JSON.stringify(FALLBACK) }),
+    );
     const raw = out.response ?? "";
     const match = raw.match(/\{[\s\S]*\}/);
     if (!match) throw new Error("no JSON in model output");

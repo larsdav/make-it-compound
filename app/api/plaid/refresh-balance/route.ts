@@ -39,7 +39,7 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { validateBody } from "@/lib/validate";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimit, rateLimitKv } from "@/lib/rate-limit";
 import { refreshAccountBalances } from "@/lib/plaid/sync";
 import { classifyPlaidError } from "@/lib/plaid";
 import { logger } from "@/lib/log";
@@ -88,8 +88,17 @@ export async function POST(req: NextRequest) {
   const user = await getApiUser();
   if (!user) return unauthorized();
 
+  const env = await getEnvAsync();
+  // KV binding (cross-isolate). When present, the IP + per-user limits use
+  // it so an attacker can't get N× the cap by spreading requests across edge
+  // locations — these gates protect a paid $0.12 Plaid call. Falls back to
+  // the per-isolate limiter in dev where KV may be unbound.
+  const kvBinding = (env as unknown as { KV_CACHE?: import("@cloudflare/workers-types").KVNamespace }).KV_CACHE;
+
   // Layer 1 — IP rate limit (button-mash defense).
-  const ipLimit = rateLimit(`plaid-refresh:ip:${getIp(req)}`, 5, 60_000);
+  const ipLimit = kvBinding
+    ? await rateLimitKv(kvBinding, `plaid-refresh:ip:${getIp(req)}`, 5, 60_000)
+    : rateLimit(`plaid-refresh:ip:${getIp(req)}`, 5, 60_000);
   if (!ipLimit.allowed) {
     const retryAfter = Math.max(1, Math.ceil((ipLimit.resetAt - Date.now()) / 1000));
     return rateLimited(retryAfter, "Too many refresh attempts. Try again in a minute.");
@@ -97,7 +106,9 @@ export async function POST(req: NextRequest) {
 
   // Layer 2 — per-user daily cap.
   const perUserCap = envInt("PLAID_REFRESH_DAILY_PER_USER", PER_USER_DAILY_DEFAULT);
-  const userLimit = rateLimit(`plaid-refresh:user:${user.id}`, perUserCap, 24 * 60 * 60 * 1000);
+  const userLimit = kvBinding
+    ? await rateLimitKv(kvBinding, `plaid-refresh:user:${user.id}`, perUserCap, 24 * 60 * 60 * 1000)
+    : rateLimit(`plaid-refresh:user:${user.id}`, perUserCap, 24 * 60 * 60 * 1000);
   if (!userLimit.allowed) {
     const retryAfter = Math.max(1, Math.ceil((userLimit.resetAt - Date.now()) / 1000));
     return apiError(
@@ -113,7 +124,6 @@ export async function POST(req: NextRequest) {
 
   // Ownership check — confirm this Plaid item belongs to the calling user.
   // Also pull the local PK so we can scope the cooldown query.
-  const env = await getEnvAsync();
   const item = await env.DB_CORE
     .prepare("SELECT id, user_id FROM plaid_items WHERE item_id = ? LIMIT 1")
     .bind(itemId)

@@ -135,7 +135,6 @@ interface StripeQueueMessage {
 }
 
 type EmailQueueMessage =
-  | { type: "reauth_required"; userId: string; email: string; institution: string }
   | { type: "bank_disconnect_warning"; userId: string; email: string; daysUntilDisconnect: number }
   | { type: "bank_disconnected_inactive"; userId: string; email: string }
   | { type: "reengage"; userId: string; email: string }
@@ -582,6 +581,17 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
     return;
   }
 
+  // Resend plan-limit gate. Everything on this queue is a digest / nudge /
+  // re-engagement email — deferrable, not transactional (magic-link,
+  // billing, deletion go through the inline trackedSend path, NOT here). At
+  // >= 95% of the plan's monthly send allowance we DROP these so we don't
+  // tip into Resend overage billing on non-critical mail. The cost-alert
+  // cron already emails the admin at 80%, so this is the hard backstop.
+  if (await emailPlanLimitReached(env)) {
+    log.warn("email_plan_limit_skip", { type: msg.type });
+    return;
+  }
+
   const { subject, html } = await renderEmail(msg, env);
   if (!subject || !html) {
     log.warn("email_no_body", { type: msg.type });
@@ -635,6 +645,38 @@ async function lookupUserEmail(env: ConsumerEnv, userId: string): Promise<string
   }
 }
 
+// Resend plan limit + the fraction at which we stop sending deferrable mail.
+// Keep RESEND_PLAN_LIMIT in sync with src/workers/cron/cost-alerts.ts. The
+// limit is overridable via env for when the plan is upgraded.
+const RESEND_PLAN_LIMIT_DEFAULT = 3_000;
+const EMAIL_PLAN_STOP_FRACTION  = 0.95;
+
+/**
+ * True when this month's Resend send count is at/above 95% of plan. Reads the
+ * same email_send_counters row the admin dashboard + cost alerter use. Fails
+ * OPEN (returns false) on any error — a telemetry read must never silently
+ * suppress mail; the 80% admin alert is the early-warning layer.
+ */
+async function emailPlanLimitReached(env: ConsumerEnv): Promise<boolean> {
+  try {
+    const planLimit = (() => {
+      const raw = (env as unknown as { RESEND_PLAN_LIMIT?: string }).RESEND_PLAN_LIMIT;
+      const n = raw ? Number(raw) : NaN;
+      return Number.isFinite(n) && n > 0 ? n : RESEND_PLAN_LIMIT_DEFAULT;
+    })();
+    const month = new Date().toISOString().slice(0, 7);
+    const row = await env.DB_AUDIT
+      .prepare("SELECT count FROM email_send_counters WHERE period_month = ? LIMIT 1")
+      .bind(month)
+      .first<{ count: number }>();
+    const count = row?.count ?? 0;
+    return count >= planLimit * EMAIL_PLAN_STOP_FRACTION;
+  } catch (err) {
+    log.warn("email_plan_limit_check_failed", { err });
+    return false; // fail-open
+  }
+}
+
 async function bumpEmailCounter(env: ConsumerEnv): Promise<void> {
   const month = new Date().toISOString().slice(0, 7);
   await env.DB_AUDIT
@@ -658,11 +700,6 @@ ${footerHtml}
 </div></body></html>`;
 
   switch (msg.type) {
-    case "reauth_required":
-      return {
-        subject: `Action required: reconnect ${msg.institution}`,
-        html: wrap(`<p>Your bank connection with <strong>${escapeHtml(msg.institution)}</strong> needs to be reauthorized.</p><p><a href="${siteUrl}/app/accounts" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Reconnect now</a></p>`),
-      };
     case "bank_disconnect_warning":
       return {
         subject: `We'll disconnect your bank in ${msg.daysUntilDisconnect} days`,
@@ -900,11 +937,11 @@ async function handleSentryForward(request: Request, env: ConsumerEnv): Promise<
     // captured via captureException flush on a separate path and don't
     // need this — that's why Issues appear but Logs don't.
     await Sentry.flush(2000).catch(() => undefined);
-    console.info(`[sentry-forward] ok: evt=${body.event} level=${body.level}`);
+    log.info("sentry_forward_ok", { evt: body.event, level: body.level });
   } catch (err) {
     // Never let logging-of-logging fail visibly. Emit a tail line so the
     // failure is at least observable in Cloudflare Logs.
-    console.warn(`[sentry-forward] handler failed: evt=${body.event} err=${err instanceof Error ? err.message : String(err)}`);
+    log.warn("sentry_forward_failed", { evt: body.event, err: err instanceof Error ? err.message : String(err) });
   }
 
   return new Response(null, { status: 204 });

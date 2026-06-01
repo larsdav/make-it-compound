@@ -13,6 +13,11 @@ import { createMockEnv } from "../../../../../__mocks__/cfEnvMock";
 
 const env = createMockEnv();
 
+// Stateful in-memory KV so the KV-backed rate limiter actually accumulates
+// counts across calls (the shared mock KV is a stateless no-op). Re-wired in
+// beforeEach because clearAllMocks() resets jest.fn implementations.
+const kvStore = new Map<string, string>();
+
 const mockSearchCachedSymbols = jest.fn();
 
 jest.mock("@/lib/cf-context", () => ({
@@ -37,6 +42,9 @@ function makeReq(opts: { q?: string; ua?: string | null; ip?: string } = {}): Ne
 
 beforeEach(() => {
   jest.clearAllMocks();
+  kvStore.clear();
+  env.KV_CACHE.get = jest.fn(async (k: string) => kvStore.get(k) ?? null) as unknown as typeof env.KV_CACHE.get;
+  env.KV_CACHE.put = jest.fn(async (k: string, v: string) => { kvStore.set(k, v); }) as unknown as typeof env.KV_CACHE.put;
   mockSearchCachedSymbols.mockResolvedValue([]);
 });
 

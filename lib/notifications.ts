@@ -15,6 +15,7 @@
 
 import { getEnvAsync, waitUntil } from "@/lib/cf-context";
 import type { Json, Notification, NotificationType } from "@/lib/types/db";
+import { getNotificationPrefs, gateForNotificationType } from "@/lib/notification-prefs";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "notifications" });
@@ -63,6 +64,18 @@ export async function notificationExists(userId: string, dedupeId: string): Prom
 export async function notify(input: NotifyInput): Promise<string | null> {
   try {
     const env = await getEnvAsync();
+
+    // Honor the user's notification preferences. Bell categories the user has
+    // muted (e.g. inapp_plaid_enabled = 0) are dropped before any write or
+    // live-push. Always-on types (security `unusual_activity`, lifecycle,
+    // billing) have a null gate and fall straight through. Fail-open: a prefs
+    // read error returns the all-enabled defaults inside getNotificationPrefs,
+    // so a transient D1 blip never suppresses a wanted alert.
+    const gate = gateForNotificationType(input.type);
+    if (gate) {
+      const prefs = await getNotificationPrefs(env.DB_CORE, input.userId);
+      if (!gate(prefs)) return null;
+    }
 
     if (input.dedupeId) {
       // Deterministic-id mode: once-ever, survives read/dismiss.

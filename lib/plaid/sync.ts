@@ -129,16 +129,22 @@ async function markNeedsReauth(plaidItemId: string, errorMessage: string, envArg
       metadata: { plaid_item_row_id: item.id, plaid_item_id: plaidItemId },
     });
 
-    const admin = createAdminClient();
-    const { data: { user } } = await admin.auth.admin.getUserById(item.user_id);
-    if (user?.email) {
-      const { sendBankReauthRequiredEmail } = await import("@/lib/email");
-      void sendBankReauthRequiredEmail({
-        email: user.email,
-        institutionName: institution,
-      }).catch((err) =>
-        log.error("reauth_email_failed", { userId: item.user_id, plaidItemId, err }),
-      );
+    // The in-app bell notification above is gated by inapp_plaid_enabled
+    // inside notify(); the email has its own opt-out (email_reauth_enabled).
+    const { getNotificationPrefs } = await import("@/lib/notification-prefs");
+    const prefs = await getNotificationPrefs(env.DB_CORE, item.user_id);
+    if (prefs.emailReauthEnabled) {
+      const admin = createAdminClient();
+      const { data: { user } } = await admin.auth.admin.getUserById(item.user_id);
+      if (user?.email) {
+        const { sendBankReauthRequiredEmail } = await import("@/lib/email");
+        void sendBankReauthRequiredEmail({
+          email: user.email,
+          institutionName: institution,
+        }).catch((err) =>
+          log.error("reauth_email_failed", { userId: item.user_id, plaidItemId, err }),
+        );
+      }
     }
   }
 }
@@ -382,12 +388,18 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   const aiRaw = (needsAI.length === 0 || validCategoryNames.length === 0)
     ? new Map<string, { category: string | null; merchantName: string; confidence: "high" | "medium" | "low" }>()
     : await categorizePlaidTransactions(
-        needsAI.map((t) => ({
-          plaid_transaction_id: t.transaction_id,
-          merchant_name:        t.merchant_name ?? t.name,
-          amount:               t.amount,
-          plaid_category_hint:  t.personal_finance_category?.primary ?? undefined,
-        })),
+        // Recent-first so the per-sync AI cap (lib/ai/categorize.ts) keeps the
+        // newest transactions when a 24-month backlog exceeds the ceiling —
+        // year-old rows are left uncategorized rather than newly-synced ones.
+        needsAI
+          .slice()
+          .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))
+          .map((t) => ({
+            plaid_transaction_id: t.transaction_id,
+            merchant_name:        t.merchant_name ?? t.name,
+            amount:               t.amount,
+            plaid_category_hint:  t.personal_finance_category?.primary ?? undefined,
+          })),
         validCategoryNames,
         env,
         fewShotExamples,
@@ -706,6 +718,11 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
   const stats: SyncStats = { added: 0, modified: 0, removed: 0 };
   let offset = 0;
   const PAGE = 500;
+  // Plaid returns the same accounts[] balance snapshot on every page; keep
+  // the most recent and apply it ONCE after the loop drains rather than
+  // re-writing the account rows per page (a 24-month first link is many
+  // pages — that was N redundant D1 balance batches per sync).
+  let latestAccounts: PlaidAccountBalance[] = [];
 
   try {
     while (true) {
@@ -723,17 +740,15 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
 
       // Piggyback a balance refresh — /transactions/get returns the same
       // accounts[] shape that /accounts/balance/get does, so we update
-      // local cached balances on every sync at no extra Plaid cost.
-      // Done on every page so the freshest values win.
-      await applyAccountBalances(
-        item.user_id,
-        data.accounts as unknown as PlaidAccountBalance[],
-        envArg,
-      );
+      // local cached balances at no extra Plaid cost. Captured per page,
+      // written once after the loop (see latestAccounts above).
+      latestAccounts = data.accounts as unknown as PlaidAccountBalance[];
 
       offset += txs.length;
       if (offset >= data.total_transactions || txs.length === 0) break;
     }
+
+    await applyAccountBalances(item.user_id, latestAccounts, envArg);
 
     const env = await resolveEnv(envArg);
     await env.DB_CORE
@@ -801,6 +816,9 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
   const plaid = createPlaidClient();
   const stats: SyncStats = { added: 0, modified: 0, removed: 0 };
   let cursor = item.cursor;
+  // Same accounts[] balance snapshot arrives on every /sync page; keep the
+  // latest and write it once after the loop instead of per page.
+  let latestAccounts: PlaidAccountBalance[] = [];
 
   try {
     while (true) {
@@ -814,14 +832,9 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
 
       // Piggyback a balance refresh — /transactions/sync returns an
       // accounts[] payload with current/available balances on every
-      // page. Updating local cached balances here means a user who
-      // doesn't click "Refresh" still sees fresh balances after any
-      // webhook-driven sync.
-      await applyAccountBalances(
-        item.user_id,
-        data.accounts as unknown as PlaidAccountBalance[],
-        envArg,
-      );
+      // page. Captured here, written once after the loop drains so a
+      // multi-page sync doesn't re-write the account rows per page.
+      latestAccounts = data.accounts as unknown as PlaidAccountBalance[];
 
       cursor = data.next_cursor;
 
@@ -845,7 +858,10 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
       if (!data.has_more) break;
     }
 
-    // All pages drained — now mark the sync as complete.
+    // All pages drained — apply the freshest balance snapshot once, then
+    // mark the sync as complete.
+    await applyAccountBalances(item.user_id, latestAccounts, envArg);
+
     const env = await resolveEnv(envArg);
     await env.DB_CORE
       .prepare(

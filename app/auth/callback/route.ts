@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 
 /**
  * Map a Supabase exchange-failure reason to a stable user-facing error
- * code. The page at /auth/sign-in renders a tailored message per code.
+ * code. The page at /login renders a tailored message per code.
  */
 function classifyExchangeFailure(message: string, sbCookies: string[]): string {
   const hasVerifier = sbCookies.some((n) => n.includes("code-verifier"));

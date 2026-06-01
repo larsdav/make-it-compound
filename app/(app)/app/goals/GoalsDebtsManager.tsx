@@ -10,6 +10,8 @@ import {
 } from "@/app/(app)/actions";
 import { validateRequired, validateAmount, validateApr, hasErrors } from "@/lib/form-validation";
 import { resolveGoalCurrentCents } from "@/lib/goals";
+import { resolveDebtBalanceCents } from "@/lib/debts";
+import LedgerHistory from "@/components/app/LedgerHistory";
 
 function celebrate(name: string) {
   // Lightweight CSS particle burst — no library needed.
@@ -64,6 +66,8 @@ type Debt = {
   apr_basis_points: number; min_payment_cents: number;
   payoff_strategy: string;
   account_id: string | null;
+  account_balance_cents: number | null;
+  accounts: { name: string } | null;
 };
 
 type Account = { id: string; name: string; mask: string | null; current_balance_cents: number | null };
@@ -474,6 +478,9 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
   const [deletingGoalId, setDeletingGoalId] = useState<string | null>(null);
   const [deletingDebtId, setDeletingDebtId] = useState<string | null>(null);
   const [extraPayments, setExtraPayments] = useState<Record<string, string>>({});
+  const [contribAmounts, setContribAmounts] = useState<Record<string, string>>({});
+  const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [addGoalErrors, setAddGoalErrors] = useState<GoalFieldErrors>(BLANK_GOAL_ERRORS);
   const [editGoalErrors, setEditGoalErrors] = useState<GoalFieldErrors>(BLANK_GOAL_ERRORS);
   const [addDebtErrors, setAddDebtErrors] = useState<DebtFieldErrors>(BLANK_DEBT_ERRORS);
@@ -624,7 +631,78 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
     });
   }
 
-  const totalDebt = debts.reduce((s, d) => s + d.balance_cents, 0);
+  async function handleAddContribution(goalId: string, goalName: string) {
+    const raw = contribAmounts[goalId] ?? "";
+    const dollars = parseFloat(raw);
+    if (!raw.trim() || isNaN(dollars) || dollars <= 0) {
+      toast.error("Enter an amount greater than $0");
+      return;
+    }
+    const amount = Math.round(dollars * 100);
+    setBusyId(goalId); setServerError("");
+    try {
+      const res = await fetch(`/api/goals/${goalId}/contribute`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({})) as { error?: string };
+        throw new Error(data.error ?? "Could not add money");
+      }
+      const data = await res.json() as { completed?: boolean };
+      setContribAmounts(prev => ({ ...prev, [goalId]: "" }));
+      if (data.completed) celebrate(goalName);
+      else toast.success(`Added ${fmt(amount)} to ${goalName}`);
+      startTransition(() => router.refresh());
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not add money";
+      toast.error(msg); setServerError(msg);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleLogPayment(debtId: string, debtName: string) {
+    const raw = payAmounts[debtId] ?? "";
+    const dollars = parseFloat(raw);
+    if (!raw.trim() || isNaN(dollars) || dollars <= 0) {
+      toast.error("Enter an amount greater than $0");
+      return;
+    }
+    const amount = Math.round(dollars * 100);
+    setBusyId(debtId); setServerError("");
+    try {
+      const res = await fetch(`/api/debts/${debtId}/pay`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({})) as { error?: string };
+        throw new Error(data.error ?? "Could not log payment");
+      }
+      const data = await res.json() as { paidOff?: boolean };
+      setPayAmounts(prev => ({ ...prev, [debtId]: "" }));
+      if (data.paidOff) celebrate(debtName + " paid off");
+      else toast.success(`Logged ${fmt(amount)} payment to ${debtName}`);
+      startTransition(() => router.refresh());
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not log payment";
+      toast.error(msg); setServerError(msg);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const totalDebt = debts.reduce(
+    (s, d) => s + resolveDebtBalanceCents({
+      accountId: d.account_id,
+      accountBalanceCents: d.account_balance_cents,
+      balanceCents: d.balance_cents,
+    }),
+    0,
+  );
   const totalMinPayment = debts.reduce((s, d) => s + d.min_payment_cents, 0);
 
   return (
@@ -756,6 +834,39 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       <span>{fmt(needed)} to go</span>
                     </div>
                   </div>
+                  {g.account_id ? (
+                    <p className="text-xs text-slate-400 dark:text-slate-500 -mt-1">
+                      Synced from {g.accounts?.name || "linked account"} — progress updates automatically.
+                    </p>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+                        <input
+                          type="number"
+                          min="0.01"
+                          max="999999999"
+                          step="0.01"
+                          placeholder="Add money"
+                          value={contribAmounts[g.id] ?? ""}
+                          onChange={e => setContribAmounts(prev => ({ ...prev, [g.id]: e.target.value }))}
+                          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); handleAddContribution(g.id, g.name); } }}
+                          aria-label={`Add money to ${g.name}`}
+                          disabled={busyId === g.id}
+                          className={`${inputCls} pl-7 py-1.5`}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAddContribution(g.id, g.name)}
+                        disabled={busyId === g.id}
+                        className="px-4 py-1.5 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {busyId === g.id ? "Adding…" : "Add"}
+                      </button>
+                    </div>
+                  )}
+                  {!g.account_id && <LedgerHistory kind="goal" id={g.id} />}
                   {g.target_date && (
                     <div className="bg-brand-green/5 border border-brand-green/10 rounded-xl px-4 py-3 text-xs space-y-1">
                       <div className="flex justify-between text-slate-600 dark:text-slate-300">
@@ -829,7 +940,14 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
         ) : (
           <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none divide-y divide-stone-100 dark:divide-gray-800 overflow-hidden">
             {debts.map(d => {
-              const paid = d.original_balance_cents - d.balance_cents;
+              // Linked debts track the live account balance; non-linked use
+              // the stored balance (maintained by the edit form + /pay).
+              const displayBalance = resolveDebtBalanceCents({
+                accountId: d.account_id,
+                accountBalanceCents: d.account_balance_cents,
+                balanceCents: d.balance_cents,
+              });
+              const paid = d.original_balance_cents - displayBalance;
               const progress = pct(paid, d.original_balance_cents);
               const apr = (d.apr_basis_points / 100).toFixed(2);
 
@@ -851,11 +969,11 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                 );
               }
 
-              const projection = calcPayoff(d.balance_cents, d.apr_basis_points, d.min_payment_cents);
+              const projection = calcPayoff(displayBalance, d.apr_basis_points, d.min_payment_cents);
               const extraDollars = parseFloat(extraPayments[d.id] ?? "") || 0;
               const extraCents = Math.round(extraDollars * 100);
               const projectionExtra = extraCents > 0
-                ? calcPayoff(d.balance_cents, d.apr_basis_points, d.min_payment_cents + extraCents)
+                ? calcPayoff(displayBalance, d.apr_basis_points, d.min_payment_cents + extraCents)
                 : null;
               const monthsSaved = projection && projectionExtra ? projection.months - projectionExtra.months : null;
               const interestSaved = projection && projectionExtra ? projection.totalInterestCents - projectionExtra.totalInterestCents : null;
@@ -877,7 +995,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                     </div>
                     <div className="flex items-start gap-1">
                       <div className="text-right mr-2">
-                        <p className="font-bold text-rose-600">{fmt(d.balance_cents)}</p>
+                        <p className="font-bold text-rose-600">{fmt(displayBalance)}</p>
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Min: {fmt(d.min_payment_cents)}/mo</p>
                       </div>
                       <button
@@ -905,8 +1023,47 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                   </div>
                   <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mt-1.5">
                     <span>{progress}% paid off</span>
-                    <span>{fmt(paid)} of {fmt(d.original_balance_cents)} paid</span>
+                    <span>{fmt(Math.max(0, paid))} of {fmt(d.original_balance_cents)} paid</span>
                   </div>
+
+                  {d.account_id ? (
+                    <p className="mt-3 text-xs text-slate-400 dark:text-slate-500">
+                      Synced from {d.accounts?.name || "linked account"} — balance updates automatically.
+                    </p>
+                  ) : (
+                    <div className="mt-3 flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+                        <input
+                          type="number"
+                          min="0.01"
+                          max="999999999"
+                          step="0.01"
+                          placeholder="Log a payment"
+                          value={payAmounts[d.id] ?? ""}
+                          onChange={e => setPayAmounts(prev => ({ ...prev, [d.id]: e.target.value }))}
+                          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); handleLogPayment(d.id, d.name); } }}
+                          aria-label={`Log a payment for ${d.name}`}
+                          disabled={busyId === d.id}
+                          className={`${inputCls} pl-7 py-1.5`}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleLogPayment(d.id, d.name)}
+                        disabled={busyId === d.id}
+                        className="px-4 py-1.5 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {busyId === d.id ? "Saving…" : "Pay"}
+                      </button>
+                    </div>
+                  )}
+
+                  {!d.account_id && (
+                    <div className="mt-2">
+                      <LedgerHistory kind="debt" id={d.id} />
+                    </div>
+                  )}
 
                   {projection && (
                     <div className="mt-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-100 dark:border-rose-900/40 rounded-xl px-4 py-3 text-xs space-y-1.5">

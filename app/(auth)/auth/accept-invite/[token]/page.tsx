@@ -66,7 +66,7 @@ function InvalidState({ reason }: { reason: "not_found" | "expired" | "redeemed"
       <p className="text-sm text-slate-600 leading-relaxed mb-8">{body}</p>
       <div className="flex flex-col gap-3">
         <Link
-          href="/auth/sign-in"
+          href="/login"
           className="inline-block bg-brand-green text-white font-bold py-3 px-6 rounded-xl hover:bg-emerald-800 transition-colors text-sm"
         >
           Go to sign in

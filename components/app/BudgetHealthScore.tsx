@@ -34,12 +34,17 @@ function colorForScore(score: number): string {
   return "#e11d48";                    // rose-600
 }
 
-export function BudgetHealthScore() {
-  const [data, setData]       = useState<Payload | null>(null);
-  const [loading, setLoading] = useState(true);
+export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
+  const [data, setData]       = useState<Payload | null>(initialData ?? null);
+  const [loading, setLoading] = useState(!initialData);
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
+    // Seeded server-side (score row exists with a persisted narrative) —
+    // skip the client fetch. The fetch path remains for the cold case
+    // (no score yet, or narrative not yet generated), which is the only
+    // path that may spend the lazy AI narrative call.
+    if (initialData) return;
     let cancelled = false;
     (async () => {
       try {
@@ -55,7 +60,7 @@ export function BudgetHealthScore() {
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [initialData]);
 
   if (loading) {
     return (

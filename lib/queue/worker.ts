@@ -32,9 +32,11 @@ import {
   markEventProcessing,
   markEventProcessed,
   markEventFailed,
-  getWebhookEvent,
+  markEventDeadLetter,
 } from "@/lib/queue/webhook-events";
-import { moveToDeadLetter, MAX_WEBHOOK_ATTEMPTS } from "@/lib/queue/dead-letter";
+
+/** Maximum webhook-event delivery attempts before it is marked dead_letter. */
+export const MAX_WEBHOOK_ATTEMPTS = 3;
 import { auditAction } from "@/lib/audit";
 import { getEnvAsync, waitUntil } from "@/lib/cf-context";
 import type { TransactionsSyncJob } from "@/lib/types/db";
@@ -172,17 +174,7 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
       const eventAttempts = await markEventFailed(job.webhook_event_id, message).catch(() => attemptsSoFar);
       // Dead-letter the event if it's exhausted its budget.
       if (eventAttempts >= MAX_WEBHOOK_ATTEMPTS) {
-        const event = await getWebhookEvent(job.webhook_event_id);
-        if (event) {
-          await moveToDeadLetter({
-            eventId:     event.id,
-            source:      event.source,
-            payloadHash: event.payload_hash,
-            rawPayload:  event.raw_payload,
-            attempts:    eventAttempts,
-            lastError:   message,
-          });
-        }
+        await markEventDeadLetter(job.webhook_event_id);
       }
     }
 

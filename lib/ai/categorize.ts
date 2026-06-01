@@ -16,6 +16,7 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "./gateway";
+import { aiBudgetExhausted, recordAiCalls } from "./budget";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "ai.categorize" });
@@ -51,6 +52,16 @@ export interface CategorizationExample {
 
 const BATCH_SIZE = 20;
 const MAX_EXAMPLES = 5;
+/**
+ * Per-call ceiling on transactions sent to the model. A first Plaid link
+ * pulls 24 months of history — a heavy spender can be 2,000+ novel
+ * transactions = 100 model calls in one sync, with no natural throttle
+ * (batches run in parallel). Cap the AI'd set to the most recent N; the
+ * older tail is left uncategorized (category_id NULL) and can be picked up
+ * by rules or lazily on view. Year-old coffee purchases rarely need AI.
+ * Override with AI_CATEGORIZE_MAX_PER_SYNC.
+ */
+const DEFAULT_MAX_PER_SYNC = 400;
 // Bumped from llama-3.2-3b-instruct → 3.1-8b-instruct-fast: same Workers
 // AI binding, ~3-4× the parameter count, similar latency (the -fast
 // variant uses speculative decoding), measurably better on the
@@ -175,12 +186,47 @@ export async function categorizePlaidTransactions(
   const results = new Map<string, CategorizationResult>();
   if (transactions.length === 0 || validCategories.length === 0) return results;
 
+  // Cost guard 1 — global daily AI-call breaker. When the day's ceiling is
+  // hit, skip categorization entirely: every row falls through to the
+  // null-category fallback below (uncategorized in the UI), rules + PFC still
+  // applied upstream. Degrades gracefully instead of burning budget.
+  if (await aiBudgetExhausted(env)) {
+    log.warn("budget_exhausted_skip", { skipped: transactions.length });
+    for (const t of transactions) {
+      results.set(t.plaid_transaction_id, { category: null, merchantName: t.merchant_name, confidence: "low" });
+    }
+    return results;
+  }
+
+  // Cost guard 2 — per-sync volume cap. Categorize at most N transactions
+  // with AI (caller passes recent-first); the older tail is left
+  // uncategorized so a 24-month first-link backfill can't fan out into
+  // hundreds of model calls in one sync.
+  const maxPerSync = (() => {
+    const raw = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.AI_CATEGORIZE_MAX_PER_SYNC;
+    const n = raw ? Number(raw) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : DEFAULT_MAX_PER_SYNC;
+  })();
+  let toCategorize = transactions;
+  if (transactions.length > maxPerSync) {
+    toCategorize = transactions.slice(0, maxPerSync);
+    log.info("per_sync_cap_applied", { total: transactions.length, aiCategorized: maxPerSync });
+    for (const t of transactions.slice(maxPerSync)) {
+      results.set(t.plaid_transaction_id, { category: null, merchantName: t.merchant_name, confidence: "low" });
+    }
+  }
+
   const validSet = new Set(validCategories);
   // Drop any few-shot example whose category is no longer in the user's
   // category list — happens if they renamed/archived a category after
   // creating the rule.
   const safeExamples = examples.filter((e) => validSet.has(e.category));
-  const batches = chunk(transactions, BATCH_SIZE);
+  const batches = chunk(toCategorize, BATCH_SIZE);
+
+  // Record the projected model-call count (one per batch) against the daily
+  // budget before fanning out, so a burst of concurrent syncs converges on
+  // the cap rather than all reading a stale pre-burst counter.
+  await recordAiCalls(env, batches.length);
 
   // Process batches in parallel. Workers AI handles concurrent calls
   // cheerfully and Cloudflare's outbound HTTP fanout cost is the same;

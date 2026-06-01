@@ -15,7 +15,6 @@ import { WinOfWeekBanner } from "@/components/app/WinOfWeekBanner";
 import { mondayOfThisWeek } from "@/lib/wins/detector";
 import { BudgetHealthScore } from "@/components/app/BudgetHealthScore";
 import { SpendingInsightCard } from "@/components/app/SpendingInsightCard";
-// import { FinancialChatCard } from "@/components/app/FinancialChatCard";
 import { FindACoachNudge } from "@/components/app/FindACoachNudge";
 import RealtimeMount from "@/components/portal/RealtimeMount";
 import { fmtDelta, fmtPct } from "@/lib/format";
@@ -33,6 +32,8 @@ import ProactiveHint from "@/components/app/ProactiveHint";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
+import { getCachedInsight } from "@/lib/ai/insight-cache";
+import { getSeededHealthScore } from "@/lib/health-score-seed";
 
 export const metadata: Metadata = {
   title: "Dashboard",
@@ -119,6 +120,7 @@ export default async function AppDashboard() {
     cachedCategories, upcomingRecurring, prevAggRaw, roundupWindowTxns,
     winRow, winDismissedRaw,
     hasCategoryRuleRow, getStartedRow, dismissedHints,
+    seededInsight, seededHealthScore,
   ] = await Promise.all([
     env.DB_CORE.prepare(
       // Hide accounts whose Plaid Item was disconnected — net-worth math
@@ -213,6 +215,12 @@ export default async function AppDashboard() {
       "SELECT getting_started_dismissed FROM profiles WHERE id = ?",
     ).bind(userId).first<{ getting_started_dismissed: number }>().catch(() => null),
     getDismissedHints(userId, env).catch(() => new Set<string>()),
+    // Seed the two AI-backed cards from their warm caches so they paint
+    // server-side with no client round-trip. Both return null on a cache
+    // miss → the client component fetches (the only AI-spending path), so
+    // generation stays off the dashboard's critical render path.
+    getCachedInsight(userId, env).catch(() => null),
+    getSeededHealthScore(userId, env).catch(() => null),
   ]);
   const hasConnectedCoach = !!coachConnectionRow;
   const coachNudgeInitiallyDismissed = coachNudgeDismissed === "1";
@@ -525,12 +533,9 @@ export default async function AppDashboard() {
           keep the cards the same height so the right card never dangles
           below the left. */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
-        <BudgetHealthScore />
-        <SpendingInsightCard />
+        <BudgetHealthScore initialData={seededHealthScore ?? undefined} />
+        <SpendingInsightCard initialData={seededInsight ?? undefined} />
       </div>
-
-      {/* ── Ask Compound — AI Q&A (disabled) ── */}
-      {/* <FinancialChatCard /> */}
 
       {/* ── First-time round-up explainer. Fires the first time the
           round-up card has something to apply AND the user has at least

@@ -1,6 +1,7 @@
 /**
  * /api/debts/[id]
  *
+ *   GET    — debt summary + manual payment history
  *   PATCH  — update a debt (partial)
  *   DELETE — remove a debt
  *
@@ -13,12 +14,63 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
+import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.debts.id" });
 import { auditAction } from "@/lib/audit";
 
 const idSchema = z.string().uuid();
+
+export async function GET(
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  const { id } = await params;
+  if (!idSchema.safeParse(id).success) return badRequest("Invalid id");
+
+  const env = await getEnvAsync();
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
+
+  const debt = await env.DB_CORE
+    .prepare(
+      `SELECT id, name, type, balance_cents, original_balance_cents, account_id
+       FROM debts WHERE id = ? AND ${scope.sql} LIMIT 1`,
+    )
+    .bind(id, ...scope.binds)
+    .first<{
+      id: string; name: string; type: string;
+      balance_cents: number; original_balance_cents: number;
+      account_id: string | null;
+    }>();
+
+  if (!debt) return notFound("Debt not found");
+
+  const { results: payments } = await env.DB_CORE
+    .prepare(
+      `SELECT id, amount_cents, note, paid_at
+       FROM debt_payments
+       WHERE debt_id = ?
+       ORDER BY paid_at DESC
+       LIMIT 100`,
+    )
+    .bind(id)
+    .all<{ id: string; amount_cents: number; note: string | null; paid_at: string }>();
+
+  return NextResponse.json({
+    id:            debt.id,
+    name:          debt.name,
+    type:          debt.type,
+    balanceCents:  debt.balance_cents,
+    originalCents: debt.original_balance_cents,
+    accountId:     debt.account_id,
+    payments:      payments ?? [],
+  });
+}
 
 const patchSchema = z.object({
   name:                  z.string().min(1).max(100).optional(),

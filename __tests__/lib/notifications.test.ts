@@ -105,6 +105,28 @@ describe("notify", () => {
     const id = await notify({ userId: "u1", type: "system", title: "x" });
     expect(id).toBeNull();
   });
+
+  it("skips a gated type when the user has muted that channel", async () => {
+    // The prefs read goes through DB_CORE; muting inapp_plaid drops the notify.
+    env.DB_CORE._stmt.first.mockResolvedValueOnce({
+      nudges_enabled: 1, nudge_frequency: "weekly", preferred_day: "wednesday",
+      email_wins_enabled: 1, email_monthly_report_enabled: 1,
+      inapp_plaid_enabled: 0, inapp_anomaly_enabled: 1,
+      email_anomaly_enabled: 1, email_reauth_enabled: 1, email_bill_reminders_enabled: 1,
+      newsletter_enabled: 1, product_updates_enabled: 1,
+    });
+    const id = await notify({ userId: "u1", type: "plaid_reauth_required", title: "Reconnect" });
+    expect(id).toBeNull();
+    expect(calls.find((c) => c.sql.includes("INSERT OR IGNORE INTO notifications"))).toBeUndefined();
+  });
+
+  it("ignores prefs for always-on types (system)", async () => {
+    // No DB_CORE prefs read should gate a `system` notification; it inserts.
+    env.DB_NOTIFS._stmt.first.mockResolvedValueOnce(null);
+    const id = await notify({ userId: "u1", type: "system", title: "Heads up" });
+    expect(id).not.toBeNull();
+    expect(calls.find((c) => c.sql.includes("INSERT OR IGNORE INTO notifications"))).toBeDefined();
+  });
 });
 
 describe("notificationExists", () => {

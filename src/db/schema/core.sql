@@ -330,10 +330,30 @@ CREATE TABLE IF NOT EXISTS debts (
   min_payment_cents      INTEGER NOT NULL DEFAULT 0,
   payoff_strategy        TEXT NOT NULL DEFAULT 'avalanche'
                            CHECK (payoff_strategy IN ('avalanche','snowball')),
+  starting_balance_cents INTEGER,                    -- migration 0053; snapshot of linked account balance at link time (NULL = not linked)
   created_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_debts_user_id ON debts(user_id);
+
+-- ── debt_payments ─────────────────────────────────────────────────────────
+-- Manual payment ledger for debts NOT linked to an account (migration 0053).
+-- Mirror of savings_goal_contributions. Positive = payment, negative =
+-- charge/correction. The /api/debts/[id]/pay endpoint writes a row here and
+-- updates debts.balance_cents atomically.
+CREATE TABLE IF NOT EXISTS debt_payments (
+  id              TEXT PRIMARY KEY,
+  debt_id         TEXT NOT NULL REFERENCES debts(id) ON DELETE CASCADE,
+  user_id         TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  household_id    TEXT,
+  amount_cents    INTEGER NOT NULL,
+  note            TEXT,
+  paid_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_debt_payments_debt
+  ON debt_payments(debt_id, paid_at DESC);
+CREATE INDEX IF NOT EXISTS idx_debt_payments_user
+  ON debt_payments(user_id, paid_at DESC);
 
 -- ── net_worth_snapshots ─────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS net_worth_snapshots (
@@ -609,7 +629,10 @@ CREATE INDEX IF NOT EXISTS idx_health_scores_user_date
   ON budget_health_scores(user_id, score_date DESC);
 
 -- ── notification_preferences ──────────────────────────────────────────────
--- Per-user email cadence + unsubscribe state for nudges, wins, monthly report.
+-- Single source of truth for every notification channel — email cadence,
+-- unsubscribe state, in-app bell categories, and ConvertKit-mirror flags.
+-- (Channel columns folded in by migration 0054; previously split across
+-- profiles.notification_prefs JSON, which is now deprecated.)
 CREATE TABLE IF NOT EXISTS notification_preferences (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
@@ -619,6 +642,14 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
   preferred_day TEXT NOT NULL DEFAULT 'wednesday',
   email_wins_enabled INTEGER NOT NULL DEFAULT 1,
   email_monthly_report_enabled INTEGER NOT NULL DEFAULT 1,
+  -- Added by migration 0054 (opt-out model: 1 = subscribed).
+  inapp_plaid_enabled INTEGER NOT NULL DEFAULT 1,           -- bell: reauth / sync-fail / connected
+  inapp_anomaly_enabled INTEGER NOT NULL DEFAULT 1,         -- bell: spending anomaly
+  email_anomaly_enabled INTEGER NOT NULL DEFAULT 1,         -- spending-anomaly summary email
+  email_reauth_enabled INTEGER NOT NULL DEFAULT 1,          -- bank-reauth-required email
+  email_bill_reminders_enabled INTEGER NOT NULL DEFAULT 1,  -- bill-due reminders
+  newsletter_enabled INTEGER NOT NULL DEFAULT 1,            -- mirrors ConvertKit newsletter tag
+  product_updates_enabled INTEGER NOT NULL DEFAULT 1,       -- mirrors ConvertKit product-update tag
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );

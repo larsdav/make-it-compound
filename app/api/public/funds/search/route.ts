@@ -15,7 +15,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getEnvAsync } from "@/lib/cf-context";
 import { searchCachedSymbols } from "@/lib/funds/intelligence";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimit, rateLimitKv } from "@/lib/rate-limit";
 import { getClientIp } from "@/lib/request";
 import { forbidden, badRequest, rateLimited } from "@/lib/api-error";
 
@@ -37,12 +37,21 @@ export async function GET(req: NextRequest) {
   if (!ua || BOT_UA.test(ua)) return forbidden();
 
   const ip = getClientIp(req.headers);
-  // Two layers: short-window burst protection + daily budget.
-  const burst = rateLimit(`pub-funds-search:burst:${ip}`, 10, 60_000);
+  const env = await getEnvAsync();
+  const kvBinding = (env as unknown as { KV_CACHE?: import("@cloudflare/workers-types").KVNamespace }).KV_CACHE;
+
+  // Two layers: short-window burst protection + daily budget. KV-backed when
+  // available so an anonymous scraper can't multiply the cap across edge
+  // isolates; falls back to per-isolate in dev.
+  const burst = kvBinding
+    ? await rateLimitKv(kvBinding, `pub-funds-search:burst:${ip}`, 10, 60_000)
+    : rateLimit(`pub-funds-search:burst:${ip}`, 10, 60_000);
   if (!burst.allowed) {
     return rateLimited(Math.max(1, Math.ceil((burst.resetAt - Date.now()) / 1000)));
   }
-  const daily = rateLimit(`pub-funds-search:daily:${ip}`, 100, 24 * 60 * 60 * 1000);
+  const daily = kvBinding
+    ? await rateLimitKv(kvBinding, `pub-funds-search:daily:${ip}`, 100, 24 * 60 * 60 * 1000)
+    : rateLimit(`pub-funds-search:daily:${ip}`, 100, 24 * 60 * 60 * 1000);
   if (!daily.allowed) {
     return rateLimited(Math.max(1, Math.ceil((daily.resetAt - Date.now()) / 1000)));
   }
@@ -52,7 +61,6 @@ export async function GET(req: NextRequest) {
     return badRequest("invalid_request", parsed.error.issues);
   }
 
-  const env = await getEnvAsync();
   const cached = await searchCachedSymbols(parsed.data.q, env, 10);
 
   return NextResponse.json({

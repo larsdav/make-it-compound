@@ -91,7 +91,7 @@ test.describe("Admin page routes — redirect unauthenticated visitors", () => {
   for (const path of ADMIN_PAGES) {
     test(`page ${path} → sign-in redirect`, async ({ page }) => {
       await page.goto(path);
-      await expect(page).toHaveURL(/sign-in/);
+      await expect(page).toHaveURL(/login/);
     });
   }
 });
