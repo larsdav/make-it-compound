@@ -332,6 +332,20 @@ export default async function AnalyticsPage({
     rate: m.income > 0 ? Math.round(((m.income - m.expense) / m.income) * 100) : null,
   }));
 
+  // Blended trailing savings rate across the visible window. This is the
+  // CORRECT multi-month rate — Σsavings ÷ Σincome — NOT the mean of the
+  // per-month percentages (averaging rates is wrong when monthly income
+  // varies). It smooths lumpy one-off expenses (e.g. a one-time home repair)
+  // that crater a single month, while still telling the truth: a window that
+  // genuinely outspends income stays negative. Months with zero income are
+  // naturally weighted out because they add nothing to either sum.
+  const trailingIncome  = savingsRate.reduce((s, m) => s + m.income, 0);
+  const trailingExpense = savingsRate.reduce((s, m) => s + m.expense, 0);
+  const trailingMonths  = savingsRate.filter(m => m.income > 0 || m.expense > 0).length;
+  const trailingRate    = trailingIncome > 0
+    ? Math.round(((trailingIncome - trailingExpense) / trailingIncome) * 100)
+    : null;
+
   // ── Top merchants (selected range) ──────────────────────────────
   // SQL already grouped by the raw merchant descriptor; this pass
   // collapses Plaid jitter (`AMZN MKTP US*1A2B3` vs `*9X8Y7`) via the
@@ -452,6 +466,8 @@ export default async function AnalyticsPage({
         top5Cats={top5Cats}
         avgCategories={avgCategories}
         savingsRate={savingsRate}
+        trailingRate={trailingRate}
+        trailingMonths={trailingMonths}
       />
 
       {/* ── Top merchants ──

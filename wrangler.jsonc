@@ -154,6 +154,12 @@
 			"name":        "account-deletion",
 			"class_name":  "AccountDeletionWorkflow",
 			"script_name": "make-it-compound-consumer"
+		},
+		{
+			"binding":     "WORKFLOW_PLAID_ONBOARDING",
+			"name":        "plaid-onboarding",
+			"class_name":  "PlaidOnboardingWorkflow",
+			"script_name": "make-it-compound-consumer"
 		}
 	],
 	// Cloudflare Analytics Engine — product-event sink. See lib/analytics/track.ts.
@@ -360,6 +366,12 @@
 					"binding":     "WORKFLOW_ACCOUNT_DELETION",
 					"name":        "account-deletion-dev",
 					"class_name":  "AccountDeletionWorkflow",
+					"script_name": "make-it-compound-consumer-dev"
+				},
+				{
+					"binding":     "WORKFLOW_PLAID_ONBOARDING",
+					"name":        "plaid-onboarding-dev",
+					"class_name":  "PlaidOnboardingWorkflow",
 					"script_name": "make-it-compound-consumer-dev"
 				}
 			],

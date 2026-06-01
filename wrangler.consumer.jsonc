@@ -151,6 +151,11 @@
       "binding":    "WORKFLOW_ACCOUNT_DELETION",
       "name":       "account-deletion",
       "class_name": "AccountDeletionWorkflow"
+    },
+    {
+      "binding":    "WORKFLOW_PLAID_ONBOARDING",
+      "name":       "plaid-onboarding",
+      "class_name": "PlaidOnboardingWorkflow"
     }
   ],
 
@@ -294,6 +299,11 @@
           "binding":    "WORKFLOW_ACCOUNT_DELETION",
           "name":       "account-deletion-dev",
           "class_name": "AccountDeletionWorkflow"
+        },
+        {
+          "binding":    "WORKFLOW_PLAID_ONBOARDING",
+          "name":       "plaid-onboarding-dev",
+          "class_name": "PlaidOnboardingWorkflow"
         }
       ],
       "limits": { "cpu_ms": 10000 },

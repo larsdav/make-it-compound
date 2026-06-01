@@ -47,6 +47,7 @@ const log = logger.child({ module: "queue-consumer" });
 
 export { NotificationHub } from "./notification-hub";
 export { AccountDeletionWorkflow } from "./workflows/account-deletion";
+export { PlaidOnboardingWorkflow } from "./workflows/plaid-onboarding";
 
 interface ConsumerEnv {
   DB_CORE: D1Database;

@@ -19,6 +19,10 @@ interface Props {
   top5Cats:       CategoryRow[];
   avgCategories:  AvgCatRow[];
   savingsRate:    SavingsRateRow[];
+  /** Blended Σsavings ÷ Σincome across the window — smooths one-off lumps. Null when no income in window. */
+  trailingRate?:  number | null;
+  /** Count of months with any activity, for the "N-mo avg" label. */
+  trailingMonths?: number;
 }
 
 function fmt(cents: number) {
@@ -48,7 +52,7 @@ function CustomTooltipCents({ active, payload, label }: { active?: boolean; payl
   );
 }
 
-export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, trendData, top5Cats, avgCategories, savingsRate }: Props) {
+export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, trendData, top5Cats, avgCategories, savingsRate, trailingRate = null, trailingMonths = 0 }: Props) {
   const totalSpend = topCategories.reduce((s, c) => s + c.total, 0);
   const [showYoY, setShowYoY] = useState(false);
 
@@ -163,12 +167,26 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
         <div className="flex items-start justify-between mb-5">
           <h2
             className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest cursor-help"
-            title="Savings rate = (income − expenses) ÷ income, computed per month from your transactions. Bands: 20%+ great, 10-19% good, 1-9% low, negative means you spent more than you earned. ‘—’ means no income recorded that month."
+            title="Headline = blended savings rate across the window (total saved ÷ total earned), which smooths one-off months like a big home repair. Per-month bars show (income − expenses) ÷ income for that month alone. Bands: 20%+ great, 10-19% good, 1-9% low, negative means you spent more than you earned. ‘—’ means no income recorded that month."
           >
             Savings rate · Last 6 months <span aria-hidden="true" className="text-slate-300 dark:text-slate-600 ml-1">ⓘ</span>
           </h2>
           <div className="text-right">
-            {savingsRate.length > 0 && savingsRate[savingsRate.length - 1]!.rate !== null && (
+            {trailingRate !== null ? (
+              <>
+                <p className={`text-2xl font-bold ${trailingRate >= 0 ? "text-brand-green" : "text-rose-600"}`}>
+                  {trailingRate}%
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {trailingMonths > 1 ? `${trailingMonths}-mo avg` : "avg"}
+                </p>
+                {savingsRate.length > 0 && savingsRate[savingsRate.length - 1]!.rate !== null && (
+                  <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">
+                    this month {savingsRate[savingsRate.length - 1]!.rate}%
+                  </p>
+                )}
+              </>
+            ) : savingsRate.length > 0 && savingsRate[savingsRate.length - 1]!.rate !== null && (
               <>
                 <p className={`text-2xl font-bold ${(savingsRate[savingsRate.length - 1]!.rate ?? 0) >= 0 ? "text-brand-green" : "text-rose-600"}`}>
                   {savingsRate[savingsRate.length - 1]!.rate}%
@@ -205,6 +223,10 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
               <YAxis tickFormatter={v => `${v}%`} tick={{ fontSize: 11, fill: "#94a3b8" }} axisLine={false} tickLine={false} width={40} />
               <ReferenceLine y={0} stroke="#e2e8f0" strokeDasharray="4 4" />
               <ReferenceLine y={20} stroke="#085041" strokeDasharray="3 3" strokeOpacity={0.3} label={{ value: "20% target", position: "insideTopRight", fontSize: 10, fill: "#085041" }} />
+              {trailingRate !== null && (
+                <ReferenceLine y={trailingRate} stroke="#EF9F27" strokeWidth={1.5} strokeDasharray="5 3"
+                  label={{ value: `${trailingMonths > 1 ? `${trailingMonths}-mo ` : ""}avg ${trailingRate}%`, position: "insideBottomRight", fontSize: 10, fill: "#EF9F27" }} />
+              )}
               <Tooltip
                 formatter={(val) => [`${val}%`, "Savings rate"]}
                 labelStyle={{ fontWeight: 600, color: "#1a1a18" }}
@@ -220,7 +242,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
         )}
 
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-3">
-          Savings rate = (income − expenses) ÷ income. A rate of 20%+ is generally considered healthy.
+          Headline is your blended rate across the window (total saved ÷ total earned), so a single big month — a home repair, an annual bill — doesn’t define your whole picture. The gold line marks that average; bars are each month on its own. 20%+ is generally considered healthy.
         </p>
       </div>
 

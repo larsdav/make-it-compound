@@ -66,6 +66,10 @@ export interface CompoundEnv {
   // consumer worker; this is a cross-worker binding (script_name in wrangler).
   // Triggered from /api/jobs/hard-delete.
   WORKFLOW_ACCOUNT_DELETION: Workflow;
+  /** Cross-worker binding to the consumer-hosted PlaidOnboardingWorkflow.
+   *  Optional — when absent (or the flag is off), initial sync uses PLAID_QUEUE.
+   *  Created from /api/plaid/exchange via lib/plaid/trigger-initial-sync. */
+  WORKFLOW_PLAID_ONBOARDING?: Workflow;
 
   // Plain vars (from wrangler.jsonc [vars])
   AI_GATEWAY_URL: string;

@@ -908,6 +908,163 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
   }
 }
 
+// ── PlaidOnboardingWorkflow step functions ──────────────────────────────────
+//
+// The workflow (src/workers/workflows/plaid-onboarding.ts) drives pagination
+// itself so EACH page is a durable, checkpointed step: a retry resumes at the
+// failed page instead of re-pulling 24 months (and re-running AI
+// categorization) from the top. They reuse the idempotent upsertTransactions /
+// applyAccountBalances above, so re-running a single page never double-counts
+// (every write is keyed on plaid_transaction_id / last-write balances). And
+// because each page is its own step → its own worker invocation, the heavy
+// first-link backfill gets a fresh CPU budget per page instead of fighting the
+// 10s cap as one blob.
+//
+// The monolithic initialSync / incrementalSync above remain the PLAID_QUEUE
+// path (the default + the workflow's fallback) and are intentionally untouched.
+
+export type SyncMode = "initial" | "incremental";
+
+export interface SyncPosition {
+  mode:   SyncMode;
+  /** /sync cursor (incremental). null = start an initial offset-paged backfill. */
+  cursor: string | null;
+  /** /transactions/get offset (initial mode). */
+  offset: number;
+}
+
+export interface SyncPageOutcome {
+  added:    number;
+  modified: number;
+  removed:  number;
+  /** Feed this to the NEXT page step. */
+  position: SyncPosition;
+  /** No more pages. */
+  done:     boolean;
+  /** Plaid returned PRODUCT_NOT_READY on a fresh link — finalize must leave
+   *  cursor null so a later webhook re-triggers onboarding. */
+  notReady: boolean;
+}
+
+const WORKFLOW_INITIAL_PAGE = 500;
+
+/** Initial offset-paging stops when we've fetched everything Plaid reported, or
+ *  a page came back empty (guards a short/empty final page from looping). Pure
+ *  + exported so the off-by-one is unit-tested. */
+export function isInitialBackfillDone(
+  nextOffset: number,
+  totalTransactions: number,
+  pageLength: number,
+): boolean {
+  return nextOffset >= totalTransactions || pageLength === 0;
+}
+
+/** Where a workflow run starts: cursor=null → initial offset paging; otherwise
+ *  resume incremental /sync from the stored cursor. */
+export async function startSyncPosition(plaidItemId: string, envArg?: CompoundEnv): Promise<SyncPosition> {
+  const loaded = await loadItem(plaidItemId, envArg);
+  if (!loaded) throw new Error(`Plaid item not found: ${plaidItemId}`);
+  return loaded.item.cursor === null
+    ? { mode: "initial",     cursor: null,               offset: 0 }
+    : { mode: "incremental", cursor: loaded.item.cursor, offset: 0 };
+}
+
+/** Fetch + persist ONE page from `pos`. Idempotent on retry. */
+export async function syncOnePage(
+  plaidItemId: string,
+  pos: SyncPosition,
+  envArg?: CompoundEnv,
+): Promise<SyncPageOutcome> {
+  const loaded = await loadItem(plaidItemId, envArg);
+  if (!loaded) throw new Error(`Plaid item not found: ${plaidItemId}`);
+  const { item, accessToken } = loaded;
+  const plaid = createPlaidClient();
+
+  try {
+    if (pos.mode === "initial") {
+      const today = new Date();
+      const start = new Date(today);
+      start.setMonth(start.getMonth() - 24);
+      const { data } = await callPlaid(() =>
+        plaid.transactionsGet({
+          access_token: accessToken,
+          start_date:   start.toISOString().split("T")[0]!,
+          end_date:     today.toISOString().split("T")[0]!,
+          options:      { count: WORKFLOW_INITIAL_PAGE, offset: pos.offset },
+        }),
+      );
+      const txs = data.transactions as unknown as PlaidTx[];
+      const added = await upsertTransactions(item.user_id, txs, envArg);
+      const nextOffset = pos.offset + txs.length;
+      const done = isInitialBackfillDone(nextOffset, data.total_transactions, txs.length);
+      if (done) {
+        await applyAccountBalances(item.user_id, data.accounts as unknown as PlaidAccountBalance[], envArg);
+      }
+      return { added, modified: 0, removed: 0, position: { mode: "initial", cursor: null, offset: nextOffset }, done, notReady: false };
+    }
+
+    // incremental — cursor-based /sync
+    const { data } = await callPlaid(() =>
+      plaid.transactionsSync({ access_token: accessToken, cursor: pos.cursor ?? undefined }),
+    );
+    const added    = await upsertTransactions(item.user_id, data.added    as unknown as PlaidTx[], envArg);
+    const modified = await upsertTransactions(item.user_id, data.modified as unknown as PlaidTx[], envArg);
+    const removed  = await deleteTransactions(item.user_id, data.removed.map((r) => r.transaction_id), envArg);
+    const nextCursor = data.next_cursor;
+
+    // Persist the cursor per page (resume point); last_synced_at waits for finalize.
+    const env = await resolveEnv(envArg);
+    await env.DB_CORE
+      .prepare(`UPDATE plaid_items SET cursor = ?, status = 'active', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE item_id = ?`)
+      .bind(nextCursor, plaidItemId)
+      .run();
+
+    const done = !data.has_more;
+    if (done) {
+      await applyAccountBalances(item.user_id, data.accounts as unknown as PlaidAccountBalance[], envArg);
+    }
+    return { added, modified, removed, position: { mode: "incremental", cursor: nextCursor, offset: 0 }, done, notReady: false };
+  } catch (err) {
+    // PRODUCT_NOT_READY: Plaid hasn't pulled txns yet right after Link. Treat as
+    // "done, not ready" so finalize leaves cursor null and a webhook re-triggers.
+    const e = err as { response?: { data?: { error_code?: string } } };
+    if (pos.mode === "initial" && e?.response?.data?.error_code === "PRODUCT_NOT_READY") {
+      log.info("workflow_sync_not_ready", { plaidItemId });
+      return { added: 0, modified: 0, removed: 0, position: pos, done: true, notReady: true };
+    }
+    const info = classifyPlaidError(err);
+    await recordItemError(plaidItemId, info, envArg);
+    throw err;
+  }
+}
+
+/** Stamp completion. notReady → leave cursor null (webhook re-triggers). Else
+ *  mark synced + flip a null cursor (initial mode) to '' so future syncs use
+ *  /sync; COALESCE leaves an advanced incremental cursor untouched. */
+export async function finalizeSync(plaidItemId: string, notReady: boolean, envArg?: CompoundEnv): Promise<void> {
+  const env = await resolveEnv(envArg);
+  if (notReady) {
+    await env.DB_CORE
+      .prepare(`UPDATE plaid_items SET last_synced_at = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE item_id = ?`)
+      .bind(new Date().toISOString(), plaidItemId)
+      .run();
+    return;
+  }
+  await env.DB_CORE
+    .prepare(
+      `UPDATE plaid_items SET
+         cursor         = COALESCE(cursor, ''),
+         status         = 'active',
+         last_synced_at = ?,
+         last_error     = NULL,
+         last_error_at  = NULL,
+         updated_at     = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE item_id = ?`,
+    )
+    .bind(new Date().toISOString(), plaidItemId)
+    .run();
+}
+
 /**
  * Run both transfer-pairing passes for a user. Exported so the daily cron
  * can call it directly on a user-by-user basis for the retry path.

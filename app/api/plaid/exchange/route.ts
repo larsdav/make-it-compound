@@ -27,6 +27,7 @@ import { encryptPlaidAccessToken, encryptAccountMask, decryptAccountMask } from 
 import type { D1PreparedStatement } from "@cloudflare/workers-types";
 import { auditAction } from "@/lib/audit";
 import { track } from "@/lib/analytics/track";
+import { triggerInitialSync } from "@/lib/plaid/trigger-initial-sync";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.plaid.exchange" });
@@ -108,14 +109,10 @@ export async function POST(req: NextRequest) {
     .bind(plaidItemId, user.id)
     .first<{ id: string }>();
   if (existing) {
-    // Already linked — kick a fresh sync via the Cloudflare Queue and
-    // short-circuit. The consumer auto-fires on message arrival.
-    await env.PLAID_QUEUE.send({
-      kind:       "initial_link",
-      itemId:     plaidItemId,
-      userId:     user.id,
-      receivedAt: new Date().toISOString(),
-    });
+    // Already linked — kick a fresh sync. triggerInitialSync starts the durable
+    // PlaidOnboardingWorkflow (default), falling back to PLAID_QUEUE if the
+    // binding isn't deployed in this env. The consumer drains either path.
+    await triggerInitialSync(env, plaidItemId, user.id);
     return NextResponse.json({ itemId: existing.id, reLinked: true });
   }
 
@@ -263,16 +260,12 @@ export async function POST(req: NextRequest) {
     log.info("relink_repointed_accounts", { repointed, itemRowId });
   }
 
-  // 5. Initial transactions sync — send to the Cloudflare Queue. The
-  // consumer worker auto-fires on message arrival, runs lib/plaid/sync
-  // with its own env, and writes transactions into compound-ledger. No
-  // cron, no D1 bridge — the queue is the source of work.
-  await env.PLAID_QUEUE.send({
-    kind:       "initial_link",
-    itemId:     plaidItemId,
-    userId:     user.id,
-    receivedAt: new Date().toISOString(),
-  });
+  // 5. Initial transactions sync. triggerInitialSync starts the durable
+  // PlaidOnboardingWorkflow (the default), falling back to the PLAID_QUEUE
+  // message when the workflow binding isn't deployed in this env, or if
+  // create() fails. Either way the consumer runs lib/plaid/sync with its own
+  // env and writes into compound-ledger — no cron, no D1 bridge.
+  await triggerInitialSync(env, plaidItemId, user.id);
 
   void auditAction({
     userId:       user.id,
