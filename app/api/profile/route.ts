@@ -17,6 +17,7 @@ import { invalidateProfileCache } from "@/lib/subscription";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { logger } from "@/lib/log";
+import { r2Url } from "@/lib/r2-public-url";
 
 const log = logger.child({ module: "api.profile" });
 
@@ -62,7 +63,7 @@ export async function GET() {
     role:                  row.role,
     householdSize:         row.household_size,
     monthlyIncomeCents:    row.monthly_income_cents,
-    avatarUrl:             row.avatar_r2_key ? `/api/r2/${row.avatar_r2_key}` : null,
+    avatarUrl:             row.avatar_r2_key ? r2Url(row.avatar_r2_key) : null,
     notificationPrefs:     safeParseJson(row.notification_prefs),
     onboardingCompletedAt: row.onboarding_completed_at,
     coachConnectionCode:   row.coach_connection_code,

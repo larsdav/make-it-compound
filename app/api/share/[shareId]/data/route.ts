@@ -5,14 +5,16 @@
  * gets a read-only aggregate of the owner's current-month budget. Never
  * exposes individual transactions, merchants, or descriptions.
  *
- * Rate-limited: 30 req/min/IP via the in-process KV-style limiter. A
- * stolen link can be enumerated by category, but not by transaction.
+ * Rate-limited: 30 req/min/IP via the KV-backed limiter so the limit holds
+ * across edge isolates (the in-process limiter resets per cold isolate and is
+ * independent per colo — too leaky for an unauthenticated public endpoint).
+ * A stolen link can be enumerated by category, but not by transaction.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { apiError, notFound, rateLimited } from "@/lib/api-error";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimitKv } from "@/lib/rate-limit";
 import { loadActiveLink, buildSharedSummary } from "@/lib/household-share";
 
 export async function GET(
@@ -23,12 +25,13 @@ export async function GET(
     req.headers.get("cf-connecting-ip") ??
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
     "unknown";
-  const rl = rateLimit(`share-view:${ip}`, 30, 60_000);
+
+  const env = await getEnvAsync();
+  const rl = await rateLimitKv(env.KV_CACHE, `share-view:${ip}`, 30, 60_000);
   if (!rl.allowed) return rateLimited(Math.ceil((rl.resetAt - Date.now()) / 1000));
 
   const { shareId } = await ctx.params;
 
-  const env = await getEnvAsync();
   const link = await loadActiveLink(shareId, env);
   if (!link) return notFound("Share link not found or expired");
 

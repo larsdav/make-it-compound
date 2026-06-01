@@ -193,6 +193,7 @@ describe("getHouseholdReadScope", () => {
       userIds:  ["solo-user"],
       isShared: false,
       ownerId:  null,
+      householdId: null,
     });
   });
 
@@ -241,7 +242,7 @@ describe("getHouseholdReadScope", () => {
 describe("householdScopeSql", () => {
   it("emits one placeholder per user id in the scope", () => {
     const { whereClause, binds } = householdScopeSql(
-      { userIds: ["a", "b", "c"], isShared: true, ownerId: "a" },
+      { userIds: ["a", "b", "c"], isShared: true, ownerId: "a", householdId: "hh-1" },
       "user_id",
     );
     expect(whereClause).toBe("user_id IN (?,?,?)");
@@ -250,7 +251,7 @@ describe("householdScopeSql", () => {
 
   it("works for a single-user scope (degenerate case)", () => {
     const { whereClause, binds } = householdScopeSql(
-      { userIds: ["solo"], isShared: false, ownerId: null },
+      { userIds: ["solo"], isShared: false, ownerId: null, householdId: null },
       "user_id",
     );
     expect(whereClause).toBe("user_id IN (?)");
@@ -259,7 +260,7 @@ describe("householdScopeSql", () => {
 
   it("respects the column name argument (so non-user_id schemas can use it too)", () => {
     const { whereClause } = householdScopeSql(
-      { userIds: ["x"], isShared: false, ownerId: null },
+      { userIds: ["x"], isShared: false, ownerId: null, householdId: null },
       "customer_id",
     );
     expect(whereClause).toBe("customer_id IN (?)");

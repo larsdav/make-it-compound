@@ -5,6 +5,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import CoachDirectory from "./CoachDirectory";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import { r2Url } from "@/lib/r2-public-url";
 
 export const metadata: Metadata = {
   title:  "Find a Coach",
@@ -60,7 +61,7 @@ export default async function FindACoachPage() {
       bio,
       specialties,
       bookingUrl:  c.booking_url ?? "",
-      avatarUrl:   c.avatar_r2_key ? `/api/r2/${encodeURIComponent(c.avatar_r2_key)}` : null,
+      avatarUrl:   c.avatar_r2_key ? r2Url(c.avatar_r2_key) : null,
     };
   });
 

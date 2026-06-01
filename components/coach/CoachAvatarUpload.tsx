@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { r2Url } from "@/lib/r2-public-url";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -22,7 +23,7 @@ export default function CoachAvatarUpload({ currentKey, displayName }: Props) {
   const [localKey, setLocalKey] = useState(currentKey);
 
   const fallbackInitial = displayName?.[0]?.toUpperCase() ?? "?";
-  const avatarUrl = localKey ? `/api/r2/${encodeURIComponent(localKey)}` : null;
+  const avatarUrl = localKey ? r2Url(localKey) : null;
 
   async function handleFile(file: File) {
     if (file.size > 8 * 1024 * 1024)   { toast.error("Image is too large (8 MB max)"); return; }

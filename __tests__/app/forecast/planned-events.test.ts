@@ -19,7 +19,7 @@ function mockEnv(rows: Record<string, unknown>[]) {
   } as unknown as Parameters<typeof getPlannedEvents>[1];
 }
 
-const scope = { userIds: ["u1"], isShared: false, ownerId: "u1" };
+const scope = { userIds: ["u1"], isShared: false, ownerId: "u1", householdId: null };
 
 describe("getPlannedEvents — monthly expansion", () => {
   it("returns one-shot events unchanged", async () => {

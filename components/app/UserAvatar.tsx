@@ -6,6 +6,8 @@
  * the image URL is versioned (`avatars/<id>-<ts>.webp`) so the browser
  * + CDN cache it for a year without any cache-busting work in the app.
  */
+import { r2Url } from "@/lib/r2-public-url";
+
 interface Props {
   avatarKey: string | null;
   email:     string;
@@ -37,7 +39,7 @@ export default function UserAvatar({
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={`/api/r2/${avatarKey}`}
+        src={r2Url(avatarKey)}
         alt=""
         width={size}
         height={size}

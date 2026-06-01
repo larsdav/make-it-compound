@@ -85,7 +85,7 @@ export async function updateProfile(input: {
       )
       .bind(
         input.full_name || null,
-        input.household_size ? parseInt(input.household_size) : null,
+        input.household_size ? parseInt(input.household_size, 10) : null,
         input.monthly_income ? Math.round(parseFloat(input.monthly_income) * 100) : null,
         user.id,
       )

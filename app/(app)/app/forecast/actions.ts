@@ -30,6 +30,19 @@ export async function createPlannedEvent(input: z.infer<typeof createSchema>) {
   const env = await getEnvAsync();
   const { householdId } = await getHouseholdKey(user.id, env);
 
+  // Cap the number of planned events so a user can't accumulate an unbounded
+  // set — each monthly-recurring event also fans out to up to 24 dated
+  // occurrences in the forecast window, so the ceiling protects both storage
+  // and the forecast render cost.
+  const PLANNED_EVENT_CAP = 100;
+  const countRow = await env.DB_CORE.prepare(
+    `SELECT COUNT(*) AS n FROM planned_cashflow_events
+      WHERE user_id = ? OR (household_id IS NOT NULL AND household_id = ?)`,
+  ).bind(user.id, householdId).first<{ n: number }>();
+  if ((countRow?.n ?? 0) >= PLANNED_EVENT_CAP) {
+    return { error: `You can have at most ${PLANNED_EVENT_CAP} planned events. Delete one to add another.` };
+  }
+
   const id = crypto.randomUUID();
   await env.DB_CORE.prepare(
     `INSERT INTO planned_cashflow_events
