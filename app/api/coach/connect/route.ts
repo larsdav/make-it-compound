@@ -21,6 +21,7 @@ import { validateBody } from "@/lib/validate";
 import { invalidateBrandingForClient } from "@/lib/coach/branding";
 import { connectCoachInputSchema } from "@/schemas/domain/coach";
 import { rateLimitKv } from "@/lib/rate-limit";
+import { enforceClientLimit } from "@/lib/coach/limits";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 import { writeAuditLog, auditAction } from "@/lib/audit";
 import { sendCoachConnectedEmail } from "@/lib/email";
@@ -85,6 +86,20 @@ export async function POST(req: NextRequest) {
 
   if (coach.id === user.id) {
     return badRequest("You can't connect to yourself.");
+  }
+
+  // Enforce the coach's plan client-cap on this self-serve path too. The
+  // invitation flow already gates on enforceClientLimit; the public-code
+  // connect path must as well, or a Starter coach's MIC code lets clients
+  // connect past the cap (and even connect to a coach with no active
+  // subscription). Fail closed on anything but { ok: true }.
+  const limitState = await enforceClientLimit(coach.id);
+  if (!limitState.ok) {
+    const message =
+      limitState.reason === "client_limit_reached"
+        ? "This coach has reached their client limit. Ask them to upgrade their plan."
+        : "This coach isn't accepting new clients right now.";
+    return apiError(409, message, { code: "coach_unavailable" });
   }
 
   // Refuse if there's already an active connection (for this customer).

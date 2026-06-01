@@ -249,7 +249,8 @@
 		// DISABLED — the Holdings/Projection UI is paused (see top of CLAUDE.md);
 		// keeping this on bills $0.18/investment-account/mo for data that has no
 		// surface to render it. Flip back to "true" when the feature ships.
-		"PLAID_INVESTMENTS_ENABLED": "false"
+		"PLAID_INVESTMENTS_ENABLED": "false",
+		"NEXT_PUBLIC_R2_PUBLIC_URL": "https://assets.makeitcompound.com"
 	},
 	// ── Dev environment ────────────────────────────────────────────────────
 	// Deploy: `npm run deploy:dev` (wraps `wrangler deploy --env dev`).
@@ -412,7 +413,8 @@
 				"PLAID_ENV": "sandbox",
 				// Off in dev for the same reason — sandbox investment data is
 				// fake + we don't want billable calls.
-				"PLAID_INVESTMENTS_ENABLED": "false"
+				"PLAID_INVESTMENTS_ENABLED": "false",
+				"NEXT_PUBLIC_R2_PUBLIC_URL": "https://dev-assets.makeitcompound.com"
 			}
 		}
 	}

@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getPublicCoachBySlug } from "@/lib/coach/slug";
+import { r2Url } from "@/lib/r2-public-url";
 
 interface Params {
   slug: string;
@@ -31,7 +32,7 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
     openGraph: {
       title:       `${coach.displayName} — Compound coach`,
       description: coach.shortBio ?? `Work with ${coach.displayName} via Compound.`,
-      images:      coach.avatarR2Key ? [`/api/r2/${coach.avatarR2Key}`] : undefined,
+      images:      coach.avatarR2Key ? [r2Url(coach.avatarR2Key)] : undefined,
     },
     robots: { index: true, follow: true },
   };
@@ -65,7 +66,7 @@ export default async function PublicCoachLandingPage({
         <div className="flex-shrink-0">
           {coach.avatarR2Key ? (
             <Image
-              src={`/api/r2/${coach.avatarR2Key}`}
+              src={r2Url(coach.avatarR2Key)}
               alt={`${coach.displayName} profile photo`}
               width={120}
               height={120}

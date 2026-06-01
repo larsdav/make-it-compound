@@ -6,6 +6,7 @@ import { auditAction } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
 import { unauthorized, badRequest as apiBadRequest, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
+import { r2Url } from "@/lib/r2-public-url";
 
 const log = logger.child({ module: "api.profile.avatar" });
 
@@ -109,7 +110,7 @@ export async function POST(request: NextRequest) {
   revalidatePath("/app", "layout");
 
   return NextResponse.json({
-    url:    `/api/r2/${newKey}`,
+    url:    r2Url(newKey),
     key:    newKey,
     bytes:  webpBytes.byteLength,
   });

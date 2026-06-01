@@ -106,6 +106,10 @@ export async function computeDiscretionary(
   for (let i = 0; i < DISCRETIONARY_WEEKS; i++) buckets.set(i, 0);
   const hasExclusions = !!excludeMerchantKeys && excludeMerchantKeys.size > 0;
   const nowMs = Date.now();
+  // Furthest-back week index that actually has data. Used to bound the
+  // averaging window to weeks the account could plausibly have history for,
+  // so a brand-new account isn't averaged against empty older buckets.
+  let maxWeekIdxWithData = -1;
   for (const r of rows.results ?? []) {
     if (hasExclusions) {
       const key = normalizeMerchant(r.merchant_name || r.name);
@@ -114,12 +118,19 @@ export async function computeDiscretionary(
     const weekIdx = Math.floor((nowMs - Date.parse(`${r.date}T00:00:00Z`)) / (7 * 86_400_000));
     if (weekIdx >= 0 && weekIdx < DISCRETIONARY_WEEKS) {
       buckets.set(weekIdx, (buckets.get(weekIdx) ?? 0) + r.amount_cents);
+      if (weekIdx > maxWeekIdxWithData) maxWeekIdxWithData = weekIdx;
     }
   }
 
-  const values = Array.from(buckets.values());
+  // Average over the span of weeks we actually have history for (oldest
+  // observed week + 1), NOT a fixed 8. Dividing by 8 when the account only
+  // has 3 weeks of data drags the weekly average — and its ±1σ band — toward
+  // zero, making the forecast look rosier than reality. Interior zero-spend
+  // weeks inside the span are still counted as real $0 weeks.
+  const weeksSpan = maxWeekIdxWithData >= 0 ? maxWeekIdxWithData + 1 : 0;
+  const values = Array.from(buckets.values()).slice(0, weeksSpan);
   const nonZero = values.filter((v) => v > 0).length;
-  const mean = values.reduce((s, v) => s + v, 0) / values.length;
+  const mean = values.length > 0 ? values.reduce((s, v) => s + v, 0) / values.length : 0;
   const variance = values.reduce((s, v) => s + (v - mean) ** 2, 0) / Math.max(values.length - 1, 1);
   const stddev = Math.sqrt(variance);
 

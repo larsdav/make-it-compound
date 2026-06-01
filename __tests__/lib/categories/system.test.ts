@@ -23,9 +23,9 @@ beforeEach(() => {
 });
 
 describe("ensureSystemCategories", () => {
-  it("creates all three system categories when none exist", async () => {
-    dbCore._stmt.first.mockResolvedValue(null);
-    dbCore._stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
+  it("creates all four system categories when none exist (1 SELECT + 1 batched write)", async () => {
+    // Single lookup returns no existing rows.
+    dbCore._stmt.all.mockResolvedValueOnce({ results: [], meta: {}, success: true });
 
     const ids = await ensureSystemCategories("user-1", env);
 
@@ -34,35 +34,61 @@ describe("ensureSystemCategories", () => {
     expect(ids.interestId).toMatch(/.+/);
     expect(ids.rewardId).toMatch(/.+/);
     expect(new Set([ids.ccPaymentId, ids.accountTransferId, ids.interestId, ids.rewardId]).size).toBe(4);
+
+    // Exactly one SELECT (against the four names) — not four findOrCreate reads.
+    const selectCalls = dbCore.prepare.mock.calls.filter((c) => /SELECT id, name, kind FROM categories/.test(c[0]));
+    expect(selectCalls.length).toBe(1);
+    // Four INSERTs, dispatched through a single batch.
     const insertCalls = dbCore.prepare.mock.calls.filter((c) => /INSERT/.test(c[0]));
     expect(insertCalls.length).toBe(4);
+    expect(dbCore.batch).toHaveBeenCalledTimes(1);
+    expect(dbCore.batch.mock.calls[0]![0]).toHaveLength(4);
   });
 
-  it("returns existing IDs without inserting when categories already exist", async () => {
-    dbCore._stmt.first
-      .mockResolvedValueOnce({ id: "existing-cc" })
-      .mockResolvedValueOnce({ id: "existing-acct-xfer" })
-      .mockResolvedValueOnce({ id: "existing-interest" })
-      .mockResolvedValueOnce({ id: "existing-reward" });
+  it("returns existing IDs without writing when categories already exist with the right kind", async () => {
+    dbCore._stmt.all.mockResolvedValueOnce({
+      results: [
+        { id: "existing-cc",         name: "Credit card payment", kind: "transfer" },
+        { id: "existing-acct-xfer",  name: "Account transfer",    kind: "transfer" },
+        { id: "existing-interest",   name: "Interest paid",       kind: "interest" },
+        { id: "existing-reward",     name: "Card reward",         kind: "reward"   },
+      ],
+      meta: {},
+      success: true,
+    });
 
     const ids = await ensureSystemCategories("user-1", env);
     expect(ids.ccPaymentId).toBe("existing-cc");
     expect(ids.accountTransferId).toBe("existing-acct-xfer");
     expect(ids.interestId).toBe("existing-interest");
     expect(ids.rewardId).toBe("existing-reward");
+
+    // No INSERTs, no UPDATEs, and no batch on the steady-state path.
+    const writeCalls = dbCore.prepare.mock.calls.filter((c) => /INSERT|UPDATE/.test(c[0]));
+    expect(writeCalls.length).toBe(0);
+    expect(dbCore.batch).not.toHaveBeenCalled();
   });
 
-  it("back-fills kind on pre-migration rows sharing the same name", async () => {
-    dbCore._stmt.first
-      .mockResolvedValueOnce({ id: "legacy-row" })
-      .mockResolvedValueOnce({ id: "legacy-row-2" })
-      .mockResolvedValueOnce({ id: "legacy-row-3" })
-      .mockResolvedValueOnce({ id: "legacy-row-4" });
+  it("back-fills kind only on pre-migration rows whose kind diverges", async () => {
+    dbCore._stmt.all.mockResolvedValueOnce({
+      results: [
+        // Two legacy rows with a stale/empty kind, two already correct.
+        { id: "legacy-cc",       name: "Credit card payment", kind: "expense"  },
+        { id: "ok-acct-xfer",    name: "Account transfer",    kind: "transfer" },
+        { id: "legacy-interest", name: "Interest paid",       kind: ""         },
+        { id: "ok-reward",       name: "Card reward",         kind: "reward"   },
+      ],
+      meta: {},
+      success: true,
+    });
 
     await ensureSystemCategories("user-1", env);
 
     const updateCalls = dbCore.prepare.mock.calls.filter((c) => /UPDATE categories SET kind/.test(c[0]));
-    expect(updateCalls.length).toBe(4);
+    expect(updateCalls.length).toBe(2);
+    // Only the two kind-fixes go through the batch — no spurious inserts.
+    expect(dbCore.batch).toHaveBeenCalledTimes(1);
+    expect(dbCore.batch.mock.calls[0]![0]).toHaveLength(2);
   });
 });
 

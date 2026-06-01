@@ -85,6 +85,14 @@ const nextConfig: NextConfig = {
         protocol: "https",
         hostname: "cdn.sanity.io",
       },
+      {
+        protocol: "https",
+        hostname: "assets.makeitcompound.com",
+      },
+      {
+        protocol: "https",
+        hostname: "dev-assets.makeitcompound.com",
+      },
     ],
     formats: ["image/avif", "image/webp"],
     // Pre-generated breakpoints — narrower set than the Next default (which
