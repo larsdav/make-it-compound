@@ -27,10 +27,30 @@ import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "next.instrumentation" });
 
-export function register(): void {
-  // No-op. Sentry init lives on the consumer worker (withSentry around
+export async function register(): Promise<void> {
+  // Fail closed at startup if a required server secret (DATA_ENCRYPTION_KEY,
+  // Supabase keys, RESEND_API_KEY) is missing or malformed in production.
+  // Previously env validation was advisory — only surfaced via /api/health —
+  // so a worker could boot and run with, e.g., no encryption key (which makes
+  // lib/encryption silently persist plaintext). assertEnv() throws on the
+  // required schema only; every optional/feature var stays lenient.
+  //
+  // Guarded to the Node runtime: the edge (middleware) runtime isn't bound to
+  // server-only secrets like SUPABASE_SERVICE_ROLE_KEY, so asserting there
+  // would throw a false positive and take down middleware.
+  if (process.env.NEXT_RUNTIME === "nodejs" && process.env.NODE_ENV === "production") {
+    try {
+      const { assertEnv } = await import("@/lib/env");
+      assertEnv();
+    } catch (err) {
+      log.error("env_validation_failed_at_startup", { err });
+      throw err;
+    }
+  }
+
+  // Sentry init lives on the consumer worker (withSentry around
   // queue-consumer.ts), and main-worker emissions are forwarded over the
-  // CONSUMER service binding.
+  // CONSUMER service binding — nothing to initialize here.
 }
 
 export const onRequestError: NonNullable<

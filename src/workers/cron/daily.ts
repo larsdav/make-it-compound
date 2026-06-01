@@ -19,6 +19,7 @@ import type {
   R2Bucket,
 } from "@cloudflare/workers-types";
 import { checkCostThresholds } from "./cost-alerts";
+import { checkAuditChainIntegrity } from "./audit-integrity";
 import { runEnrichDrainCron } from "./enrich-drain";
 import type { AuditAction } from "@/lib/audit";
 import { logger } from "@/lib/log";
@@ -143,6 +144,7 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     archiveOldTransactions(env),
     cleanupNotifications(env),
     checkCostThresholds(env),
+    checkAuditChainIntegrity(env),
     notifyUpcomingBills(env),
     notifyCoachesWithoutSubscription(env),
     retryTransferPairing(env),

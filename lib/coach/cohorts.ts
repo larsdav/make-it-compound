@@ -145,14 +145,25 @@ export async function computeCohort(coachId: string, cohort: CohortKey): Promise
       const today   = new Date().toISOString().slice(0, 10);
       const { results } = await env.DB_CORE
         .prepare(
-          `SELECT g.user_id, g.name AS goal_name, g.current_amount_cents, g.target_amount_cents, g.target_date
+          // For account-linked goals the live progress is the account balance
+          // minus the starting balance — not the cached current_amount_cents
+          // (which Plaid sync doesn't touch). Resolve it inline so the
+          // at-risk filter matches what the client sees on /app/goals.
+          `SELECT g.user_id, g.name AS goal_name,
+                  CASE WHEN g.account_id IS NOT NULL AND a.current_balance_cents IS NOT NULL
+                       THEN max(0, a.current_balance_cents - COALESCE(g.starting_balance_cents, 0))
+                       ELSE g.current_amount_cents END AS current_amount_cents,
+                  g.target_amount_cents, g.target_date
            FROM goals g
+           LEFT JOIN accounts a ON a.id = g.account_id
            WHERE g.user_id IN (${placeholders})
              AND g.status = 'active' AND g.archived_at IS NULL
              AND g.target_date IS NOT NULL
              AND g.target_date BETWEEN ? AND ?
              AND g.target_amount_cents > 0
-             AND (g.current_amount_cents * 100 / g.target_amount_cents) < 50`,
+             AND ((CASE WHEN g.account_id IS NOT NULL AND a.current_balance_cents IS NOT NULL
+                        THEN max(0, a.current_balance_cents - COALESCE(g.starting_balance_cents, 0))
+                        ELSE g.current_amount_cents END) * 100 / g.target_amount_cents) < 50`,
         )
         .bind(...ids, today, horizon)
         .all<{ user_id: string; goal_name: string; current_amount_cents: number; target_amount_cents: number; target_date: string }>();

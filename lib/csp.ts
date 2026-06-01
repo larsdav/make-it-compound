@@ -60,6 +60,11 @@ export function buildCsp(nonce: string): string {
       // to category emojis silently and CSP-violation noise floods the
       // console on /app/transactions.
       "https://plaid-merchant-logos.plaid.com",
+      // User + coach avatars served from R2 via the /api/r2/ proxy which
+      // streams from the R2 bucket bound to assets.makeitcompound.com (prod)
+      // or dev-assets.makeitcompound.com (dev).
+      "https://assets.makeitcompound.com",
+      "https://dev-assets.makeitcompound.com",
     ],
     "font-src": ["'self'", "data:", "https://fonts.gstatic.com"],
     "connect-src": [

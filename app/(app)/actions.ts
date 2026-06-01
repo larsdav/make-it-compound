@@ -13,6 +13,7 @@ import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { getHouseholdKey, sharedResourceWhere, getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { setRecurringOverride as setOverrideDb, clearRecurringOverride as clearOverrideDb, setRecurringFrequency as setFrequencyDb, setRecurringExpectedAmount as setExpectedAmountDb, setStaleSnoozed as setStaleSnoozedDb } from "@/lib/recurring-overrides";
 import { invalidateRecurringCaches } from "@/lib/recurring";
+import { resolveGoalCurrentCents } from "@/lib/goals";
 import { resolveManualCategoryId } from "@/lib/transfers/auto-tag";
 import { normalizeMerchant, isUsableRuleKey } from "@/lib/merchants/normalize";
 import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
@@ -2077,9 +2078,13 @@ export async function sendSummaryEmail(clientId: string) {
         .bind(clientId, monthStart)
         .all<{ amount_cents: number }>(),
       core.prepare(
-        `SELECT name, target_amount_cents, current_amount_cents FROM goals
-         WHERE user_id = ? AND status = 'active' LIMIT 3`,
-      ).bind(clientId).all<{ name: string; target_amount_cents: number; current_amount_cents: number }>(),
+        `SELECT g.name, g.target_amount_cents, g.current_amount_cents,
+                g.account_id, g.starting_balance_cents,
+                a.current_balance_cents AS account_balance_cents
+         FROM goals g
+         LEFT JOIN accounts a ON a.id = g.account_id
+         WHERE g.user_id = ? AND g.status = 'active' LIMIT 3`,
+      ).bind(clientId).all<{ name: string; target_amount_cents: number; current_amount_cents: number; account_id: string | null; starting_balance_cents: number | null; account_balance_cents: number | null }>(),
       adminClient.auth.admin.getUserById(clientId).catch(() => ({ data: null })),
     ]);
 
@@ -2158,8 +2163,14 @@ export async function sendSummaryEmail(clientId: string) {
   <div style="background: #f9f8f4; border-radius: 12px; padding: 20px; margin-bottom: 24px;">
     <p style="margin: 0 0 12px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: #6b7280;">Goals</p>
     ${goals.map(g => {
-      const pct = g.target_amount_cents > 0 ? Math.min(Math.round((g.current_amount_cents / g.target_amount_cents) * 100), 100) : 0;
-      return `<p style="margin: 0 0 6px; font-size: 14px;">${g.name}: <strong>${fmt(g.current_amount_cents)}</strong> / ${fmt(g.target_amount_cents)} <span style="color: #6b7280">(${pct}%)</span></p>`;
+      const currentCents = resolveGoalCurrentCents({
+        accountId:            g.account_id,
+        startingBalanceCents: g.starting_balance_cents,
+        accountBalanceCents:  g.account_balance_cents,
+        currentAmountCents:   g.current_amount_cents,
+      });
+      const pct = g.target_amount_cents > 0 ? Math.min(Math.round((currentCents / g.target_amount_cents) * 100), 100) : 0;
+      return `<p style="margin: 0 0 6px; font-size: 14px;">${g.name}: <strong>${fmt(currentCents)}</strong> / ${fmt(g.target_amount_cents)} <span style="color: #6b7280">(${pct}%)</span></p>`;
     }).join("")}
   </div>` : ""}
 

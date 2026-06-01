@@ -122,9 +122,14 @@ export async function verifyAccessTokenString(token: string): Promise<FastUser |
   try {
     const { payload } = await jwtVerify(token, key, {
       algorithms: ["HS256"],
-      // Supabase tokens carry `iss: "https://<project>.supabase.co/auth/v1"`
-      // and `aud: "authenticated"`. We don't pin them here — the signature
-      // check + expiry is enough, and pinning would block project moves.
+      // Pin the audience to "authenticated" so ONLY end-user access tokens are
+      // accepted. The Supabase anon + service_role API keys are also HS256 JWTs
+      // signed with this same secret; they carry `role`/`ref` but a different
+      // (or absent) `aud`, so without this pin a leaked anon/service key — or
+      // any future token type minted from the project secret — would otherwise
+      // satisfy the signature check. `iss` is intentionally left unpinned so a
+      // project move doesn't break verification.
+      audience: "authenticated",
     });
     const claims = payload as unknown as SupabaseAccessTokenClaims;
 

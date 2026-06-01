@@ -15,6 +15,7 @@ import type { D1Database, Ai } from "@cloudflare/workers-types";
 import { z } from "zod";
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { resolveGoalCurrentCents } from "@/lib/goals";
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 
@@ -181,20 +182,31 @@ export async function assembleMonthlyReport(
   // ── Goal progress ──────────────────────────────────────────────────────
   const goalsRes = await env.DB_CORE
     .prepare(
-      `SELECT name, current_amount_cents, target_amount_cents
-       FROM goals
-       WHERE user_id = ? AND status = 'active' AND archived_at IS NULL
-       ORDER BY created_at DESC LIMIT 5`,
+      `SELECT g.name, g.current_amount_cents, g.target_amount_cents,
+              g.account_id, g.starting_balance_cents,
+              a.current_balance_cents AS account_balance_cents
+       FROM goals g
+       LEFT JOIN accounts a ON a.id = g.account_id
+       WHERE g.user_id = ? AND g.status = 'active' AND g.archived_at IS NULL
+       ORDER BY g.created_at DESC LIMIT 5`,
     )
-    .bind(userId).all<{ name: string; current_amount_cents: number; target_amount_cents: number }>();
-  const goalProgress = (goalsRes.results ?? []).map((g) => ({
-    title:        g.name,
-    currentCents: g.current_amount_cents,
-    targetCents:  g.target_amount_cents,
-    percent:      g.target_amount_cents > 0
-      ? Math.min(Math.round((g.current_amount_cents / g.target_amount_cents) * 100), 100)
-      : 0,
-  }));
+    .bind(userId).all<{ name: string; current_amount_cents: number; target_amount_cents: number; account_id: string | null; starting_balance_cents: number | null; account_balance_cents: number | null }>();
+  const goalProgress = (goalsRes.results ?? []).map((g) => {
+    const currentCents = resolveGoalCurrentCents({
+      accountId:            g.account_id,
+      startingBalanceCents: g.starting_balance_cents,
+      accountBalanceCents:  g.account_balance_cents,
+      currentAmountCents:   g.current_amount_cents,
+    });
+    return {
+      title:        g.name,
+      currentCents,
+      targetCents:  g.target_amount_cents,
+      percent:      g.target_amount_cents > 0
+        ? Math.min(Math.round((currentCents / g.target_amount_cents) * 100), 100)
+        : 0,
+    };
+  });
 
   // ── Health score trend ─────────────────────────────────────────────────
   const scores = await env.DB_CORE

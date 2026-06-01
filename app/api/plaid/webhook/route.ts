@@ -54,8 +54,13 @@ async function verifyPlaidSignature(
   try {
     plaid = createPlaidClient();
   } catch {
-    // Plaid not configured — skip verification in dev environments. We still
-    // compute the hash so idempotency works in dev.
+    // Plaid not configured. In production this must fail closed — an
+    // unverified webhook can flip plaid_items state (e.g. needs_reauth), so we
+    // never accept one we can't authenticate. In dev we skip verification but
+    // still compute the hash so idempotency works.
+    if (process.env.NODE_ENV === "production") {
+      return { valid: false, reason: "plaid_client_unavailable" };
+    }
     const bodyHash = await sha256Hex(rawBody);
     return { valid: true, bodyHash, token };
   }

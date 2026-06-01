@@ -8,6 +8,7 @@
  */
 
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { resolveGoalCurrentCents } from "@/lib/goals";
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { withAiBudget } from "@/lib/ai/budget";
@@ -125,20 +126,32 @@ export async function buildSessionBrief(clientId: string, env: CompoundEnv): Pro
 
   const goals = await env.DB_CORE
     .prepare(
-      `SELECT name, current_amount_cents, target_amount_cents
-       FROM goals WHERE user_id = ? AND status = 'active' AND archived_at IS NULL
-       ORDER BY created_at DESC LIMIT 5`,
+      `SELECT g.name, g.current_amount_cents, g.target_amount_cents,
+              g.account_id, g.starting_balance_cents,
+              a.current_balance_cents AS account_balance_cents
+       FROM goals g
+       LEFT JOIN accounts a ON a.id = g.account_id
+       WHERE g.user_id = ? AND g.status = 'active' AND g.archived_at IS NULL
+       ORDER BY g.created_at DESC LIMIT 5`,
     )
     .bind(clientId)
-    .all<{ name: string; current_amount_cents: number; target_amount_cents: number }>();
-  const goalProgress = (goals.results ?? []).map((g) => ({
-    title:           g.name,
-    currentAmount:   g.current_amount_cents,
-    targetAmount:    g.target_amount_cents,
-    percentComplete: g.target_amount_cents > 0
-      ? Math.min(Math.round((g.current_amount_cents / g.target_amount_cents) * 100), 100)
-      : 0,
-  }));
+    .all<{ name: string; current_amount_cents: number; target_amount_cents: number; account_id: string | null; starting_balance_cents: number | null; account_balance_cents: number | null }>();
+  const goalProgress = (goals.results ?? []).map((g) => {
+    const currentAmount = resolveGoalCurrentCents({
+      accountId:            g.account_id,
+      startingBalanceCents: g.starting_balance_cents,
+      accountBalanceCents:  g.account_balance_cents,
+      currentAmountCents:   g.current_amount_cents,
+    });
+    return {
+      title:           g.name,
+      currentAmount,
+      targetAmount:    g.target_amount_cents,
+      percentComplete: g.target_amount_cents > 0
+        ? Math.min(Math.round((currentAmount / g.target_amount_cents) * 100), 100)
+        : 0,
+    };
+  });
 
   const wins = await env.DB_CORE
     .prepare(

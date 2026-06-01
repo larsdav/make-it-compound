@@ -60,8 +60,10 @@ function computeGoalProgress(g: GoalRow): {
   monthlyNeeded: number | null;
 } {
   // For account-linked goals the live balance trumps the stored amount.
+  // Floor at 0 so a credit-balance / over-drawn linked account can't render
+  // negative progress (matches lib/goals.resolveGoalCurrentCents).
   const cur = g.account_balance_cents !== null
-    ? g.account_balance_cents - (g.starting_balance_cents ?? 0)
+    ? Math.max(0, g.account_balance_cents - (g.starting_balance_cents ?? 0))
     : g.current_amount_cents;
   const pct = g.target_amount_cents > 0
     ? Math.min(100, Math.max(0, (cur / g.target_amount_cents) * 100))

@@ -31,6 +31,7 @@ export interface NotificationPrefsRow {
   emailAnomalyEnabled:         boolean;
   emailReauthEnabled:          boolean;
   emailBillRemindersEnabled:   boolean;
+  inappMonthlyReportEnabled:   boolean;
   newsletterEnabled:           boolean;
   productUpdatesEnabled:       boolean;
 }
@@ -47,6 +48,7 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefsRow = {
   emailAnomalyEnabled:       true,
   emailReauthEnabled:        true,
   emailBillRemindersEnabled: true,
+  inappMonthlyReportEnabled: true,
   newsletterEnabled:         true,
   productUpdatesEnabled:     true,
 };
@@ -62,6 +64,7 @@ interface RawPrefsRow {
   email_anomaly_enabled:        number;
   email_reauth_enabled:         number;
   email_bill_reminders_enabled: number;
+  inapp_monthly_report_enabled: number;
   newsletter_enabled:           number;
   product_updates_enabled:      number;
 }
@@ -71,6 +74,7 @@ const SELECT_COLS =
    email_wins_enabled, email_monthly_report_enabled,
    inapp_plaid_enabled, inapp_anomaly_enabled,
    email_anomaly_enabled, email_reauth_enabled, email_bill_reminders_enabled,
+   inapp_monthly_report_enabled,
    newsletter_enabled, product_updates_enabled`;
 
 function hydrate(r: RawPrefsRow): NotificationPrefsRow {
@@ -85,6 +89,7 @@ function hydrate(r: RawPrefsRow): NotificationPrefsRow {
     emailAnomalyEnabled:       !!r.email_anomaly_enabled,
     emailReauthEnabled:        !!r.email_reauth_enabled,
     emailBillRemindersEnabled: !!r.email_bill_reminders_enabled,
+    inappMonthlyReportEnabled: !!r.inapp_monthly_report_enabled,
     newsletterEnabled:         !!r.newsletter_enabled,
     productUpdatesEnabled:     !!r.product_updates_enabled,
   };
@@ -127,6 +132,8 @@ export function gateForNotificationType(
       return (p) => p.inappPlaidEnabled;
     case "spending_anomaly":
       return (p) => p.inappAnomalyEnabled;
+    case "monthly_report":
+      return (p) => p.inappMonthlyReportEnabled;
     // Always-on — required to operate the account or a security signal the
     // user can't opt out of:
     case "unusual_activity":

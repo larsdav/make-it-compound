@@ -31,6 +31,7 @@ export default async function NotificationsSettingsPage() {
     emailAnomalyEnabled:       p.emailAnomalyEnabled,
     emailReauthEnabled:        p.emailReauthEnabled,
     emailBillRemindersEnabled: p.emailBillRemindersEnabled,
+    inappMonthlyReportEnabled: p.inappMonthlyReportEnabled,
     newsletterEnabled:         p.newsletterEnabled,
     productUpdatesEnabled:     p.productUpdatesEnabled,
   };

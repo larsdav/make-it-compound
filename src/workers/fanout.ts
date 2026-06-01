@@ -71,12 +71,27 @@ async function runBillReminders(userId: string, runDate: string, env: FanoutEnv)
   const prefs = await getNotificationPrefs(env.DB_CORE, userId);
   if (!prefs.emailBillRemindersEnabled) return;
 
-  const { computeAllRecurring } = await import("@/lib/recurring");
+  // Use the cached wrapper, not the raw compute: the daily run already pays
+  // the CPU for the 6-month recurring scan, so persisting it into KV (25h
+  // TTL) means the user's next /app/bills + dashboard render is a cache hit
+  // instead of re-running the 2000-row scan + per-row merchant-normalize
+  // regex on the CPU-bound worker. Profiling (workersInvocationsAdaptive)
+  // showed wall≈CPU at every percentile — this scan is real render CPU, not
+  // I/O wait, so moving it off the request path is the actual win.
+  const { getRecurringBillsForUser, getRecurringForUser } = await import("@/lib/recurring");
 
-  const bills = await computeAllRecurring(
+  const bills = await getRecurringBillsForUser(
     userId,
-    env as unknown as Parameters<typeof computeAllRecurring>[1],
+    env as unknown as Parameters<typeof getRecurringBillsForUser>[1],
   );
+
+  // Warm the dashboard's separate 3-month "Due this month" cache key too
+  // (recurring:* — distinct from bills:*). Best-effort; a failure here must
+  // not block the reminder write below.
+  await getRecurringForUser(
+    userId,
+    env as unknown as Parameters<typeof getRecurringForUser>[1],
+  ).catch(() => undefined);
 
   const now    = new Date(runDate);
   const today  = now.getUTCDate();

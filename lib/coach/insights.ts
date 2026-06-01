@@ -13,6 +13,7 @@
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
+import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 
 const CACHE_TTL_SECONDS = 15 * 60;
 const MAX_CLIENT_SAMPLE = 100;
@@ -167,6 +168,13 @@ async function computeCoachInsights(coachId: string): Promise<CoachInsights> {
   const monthStart = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
   const sevenDaysAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
 
+  // Exclude transfers (savings/investment moves, CC payments) from spend and
+  // rewards (cashback) from income across all sampled clients, so the
+  // aggregate savings rate isn't deflated by money that was saved, not spent.
+  // Mirrors the per-user exclusion used by /app/analytics and the weekly score.
+  const excludedCategoryIds = await getCashflowExcludedCategoryIdsForUsers(clientIds, env);
+  const cashFlowExcl = transferExclusionClause(excludedCategoryIds);
+
   const [
     accountsAgg,
     cashFlowAgg,
@@ -192,8 +200,8 @@ async function computeCoachInsights(coachId: string): Promise<CoachInsights> {
       `SELECT COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END),0) AS income,
               COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END),0) AS expense
        FROM transactions
-       WHERE user_id IN (${placeholders}) AND date >= ?`,
-    ).bind(...clientIds, monthStart).first<{ income: number; expense: number }>(),
+       WHERE user_id IN (${placeholders}) AND date >= ?${cashFlowExcl.sql}`,
+    ).bind(...clientIds, monthStart, ...cashFlowExcl.binds).first<{ income: number; expense: number }>(),
 
     env.DB_CORE.prepare(
       `SELECT DISTINCT user_id FROM budgets WHERE user_id IN (${placeholders}) AND month = ?`,
@@ -221,12 +229,18 @@ async function computeCoachInsights(coachId: string): Promise<CoachInsights> {
     // Goal completion = COUNT of distinct user_ids with at least one
     // goal where current >= target.
     env.DB_CORE.prepare(
-      `SELECT COUNT(DISTINCT user_id) AS n
-       FROM goals
-       WHERE user_id IN (${placeholders})
-         AND status = 'active'
-         AND current_amount_cents >= target_amount_cents
-         AND target_amount_cents > 0`,
+      // Account-linked goals resolve their live progress from the account
+      // balance minus starting balance — current_amount_cents is only the
+      // fallback for manually-tracked goals.
+      `SELECT COUNT(DISTINCT g.user_id) AS n
+       FROM goals g
+       LEFT JOIN accounts a ON a.id = g.account_id
+       WHERE g.user_id IN (${placeholders})
+         AND g.status = 'active'
+         AND g.target_amount_cents > 0
+         AND (CASE WHEN g.account_id IS NOT NULL AND a.current_balance_cents IS NOT NULL
+                   THEN max(0, a.current_balance_cents - COALESCE(g.starting_balance_cents, 0))
+                   ELSE g.current_amount_cents END) >= g.target_amount_cents`,
     ).bind(...clientIds).first<{ n: number }>(),
   ]);
 

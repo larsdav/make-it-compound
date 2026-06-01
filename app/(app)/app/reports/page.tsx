@@ -3,7 +3,9 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { monthlyReportSchema } from "@/lib/reports/monthly";
+import { getFreedomSnapshot } from "@/lib/freedom-inputs";
 import ReportsList from "./ReportsList";
+import FreedomHeroCard from "@/components/app/FreedomHeroCard";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 
@@ -28,6 +30,11 @@ export default async function ReportsPage() {
   if (!user) redirect("/login");
 
   const env = await getEnvAsync();
+
+  const snapshot = await getFreedomSnapshot(user.id, env);
+  const savingsRatePct = snapshot.income.monthlyIncomeCents > 0
+    ? Math.max(0, Math.round(((snapshot.income.monthlyIncomeCents - snapshot.monthlySpendingCents) / snapshot.income.monthlyIncomeCents) * 100))
+    : null;
 
   // R2 listing of /reports/{userId}/{YYYY-MM}.json. R2 sorts ascending; we
   // reverse to newest-first.
@@ -59,11 +66,17 @@ export default async function ReportsPage() {
   const items = settled.filter((x): x is ListItem => x !== null);
 
   return (
-    <PageShell width="standard">
+    <PageShell width="standard" className="space-y-6">
       <PageHeader
         eyebrow="Planning"
         title="Monthly Reports"
         description="Your monthly snapshots, generated on the 1st. Read together as a family."
+      />
+
+      <FreedomHeroCard
+        freedom={snapshot.freedom}
+        savingsRatePct={savingsRatePct}
+        insufficientData={snapshot.insufficientData}
       />
 
       <ReportsList items={items} />

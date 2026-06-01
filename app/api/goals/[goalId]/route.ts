@@ -98,10 +98,10 @@ export async function GET(
     status:          goal.status,
     accountId:       goal.account_id,
     contributions:   (contribs ?? []).map((c) => ({
-      id:            c.id,
-      amount:        c.amount_cents,
-      note:          c.note,
-      contributedAt: c.contributed_at,
+      id:             c.id,
+      amount_cents:   c.amount_cents,
+      note:           c.note,
+      contributed_at: c.contributed_at,
     })),
   });
 }

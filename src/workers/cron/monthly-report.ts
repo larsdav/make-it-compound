@@ -22,6 +22,7 @@ interface MonthlyReportEnv {
   DB_CORE:     D1Database;
   DB_LEDGER:   D1Database;
   DB_SESSIONS: D1Database;
+  DB_NOTIFS:   D1Database;
   AI:          Ai;
   R2:          R2Bucket;
   EMAIL_QUEUE: Queue<unknown>;
@@ -61,7 +62,8 @@ export async function runMonthlyReportCron(env: MonthlyReportEnv): Promise<void>
   const { results } = await env.DB_CORE
     .prepare(
       `SELECT p.id AS user_id, p.full_name,
-              COALESCE(np.email_monthly_report_enabled, 1) AS enabled
+              COALESCE(np.email_monthly_report_enabled, 1) AS enabled,
+              COALESCE(np.inapp_monthly_report_enabled, 1) AS inapp_enabled
        FROM profiles p
        LEFT JOIN notification_preferences np ON np.user_id = p.id
        JOIN subscriptions s ON s.user_id = p.id
@@ -72,7 +74,7 @@ export async function runMonthlyReportCron(env: MonthlyReportEnv): Promise<void>
        LIMIT ?`,
     )
     .bind(cursor, BATCH)
-    .all<{ user_id: string; full_name: string | null; enabled: number }>();
+    .all<{ user_id: string; full_name: string | null; enabled: number; inapp_enabled: number }>();
 
   const page = results ?? [];
   await writeCursor(env.KV_CACHE, "monthly_report", page[page.length - 1]?.user_id ?? null, page.length === BATCH);
@@ -93,6 +95,30 @@ export async function runMonthlyReportCron(env: MonthlyReportEnv): Promise<void>
       await env.R2.put(objKey, JSON.stringify(report), {
         httpMetadata: { contentType: "application/json" },
       });
+
+      // Drop an in-app bell notification ("Your <Month> report is ready").
+      // Independent of the email opt-out above — a user who muted the email
+      // may still want the bell, and vice-versa. Gated by its own pref column
+      // (inapp_monthly_report_enabled) and deduped by a deterministic
+      // (user, month) id + INSERT OR IGNORE, mirroring the bill-reminder
+      // fanout. Written directly to DB_NOTIFS (not via notify(), which can't
+      // resolve the worker env from this cron context).
+      if (u.inapp_enabled) {
+        await env.DB_NOTIFS
+          .prepare(
+            `INSERT OR IGNORE INTO notifications
+               (id, user_id, type, title, body, action_url, metadata)
+             VALUES (?, ?, 'monthly_report', ?, ?, '/app/reports', ?)`,
+          )
+          .bind(
+            `monthly_report_${u.user_id}_${monthKey}`,
+            u.user_id,
+            `Your ${report.label} report is ready`,
+            "Your month in numbers is in — see where it all went.",
+            JSON.stringify({ month: monthKey, label: report.label }),
+          )
+          .run();
+      }
 
       if (!u.enabled) continue;
 

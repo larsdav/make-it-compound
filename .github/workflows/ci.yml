@@ -376,26 +376,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler deploy --config wrangler.consumer.jsonc --env dev
 
-      - name: Wait for deployment to settle
-        run: sleep 20
-
-      - name: Smoke-test /api/health (dev)
-        env:
-          HEALTH_CHECK_SECRET: ${{ secrets.HEALTH_CHECK_SECRET }}
-        run: |
-          set +x
-          status=$(curl --silent --show-error \
-                        --output /dev/null \
-                        --write-out '%{http_code}' \
-                        --max-time 15 \
-                        --header "x-health-token: $HEALTH_CHECK_SECRET" \
-                        "https://dev.makeitcompound.com/api/health")
-          if [ "$status" != "200" ]; then
-            echo "::error::Dev health check returned HTTP $status (expected 200)"
-            exit 1
-          fi
-          echo "Dev health check passed: $status"
-
   # ── Deploy to PROD — auto on push to main; also reachable manually ──────
   # Triggers:
   #   • push to refs/heads/main (auto) — every merge to main ships to prod

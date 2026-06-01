@@ -35,6 +35,7 @@ interface PrefsRow {
   email_anomaly_enabled:        number;
   email_reauth_enabled:         number;
   email_bill_reminders_enabled: number;
+  inapp_monthly_report_enabled: number;
   newsletter_enabled:           number;
   product_updates_enabled:      number;
 }
@@ -50,6 +51,7 @@ const DEFAULTS: PrefsRow = {
   email_anomaly_enabled:        1,
   email_reauth_enabled:         1,
   email_bill_reminders_enabled: 1,
+  inapp_monthly_report_enabled: 1,
   newsletter_enabled:           1,
   product_updates_enabled:      1,
 };
@@ -59,6 +61,7 @@ const SELECT_COLS =
    email_wins_enabled, email_monthly_report_enabled,
    inapp_plaid_enabled, inapp_anomaly_enabled,
    email_anomaly_enabled, email_reauth_enabled, email_bill_reminders_enabled,
+   inapp_monthly_report_enabled,
    newsletter_enabled, product_updates_enabled`;
 
 function shape(row: PrefsRow) {
@@ -73,6 +76,7 @@ function shape(row: PrefsRow) {
     emailAnomalyEnabled:       !!row.email_anomaly_enabled,
     emailReauthEnabled:        !!row.email_reauth_enabled,
     emailBillRemindersEnabled: !!row.email_bill_reminders_enabled,
+    inappMonthlyReportEnabled: !!row.inapp_monthly_report_enabled,
     newsletterEnabled:         !!row.newsletter_enabled,
     productUpdatesEnabled:     !!row.product_updates_enabled,
   };
@@ -102,6 +106,7 @@ const PatchSchema = z.object({
   emailAnomalyEnabled:       z.boolean().optional(),
   emailReauthEnabled:        z.boolean().optional(),
   emailBillRemindersEnabled: z.boolean().optional(),
+  inappMonthlyReportEnabled: z.boolean().optional(),
   newsletterEnabled:         z.boolean().optional(),
   productUpdatesEnabled:     z.boolean().optional(),
 }).strict();
@@ -119,6 +124,7 @@ const COLUMN_MAP: Record<string, string> = {
   emailAnomalyEnabled:       "email_anomaly_enabled",
   emailReauthEnabled:        "email_reauth_enabled",
   emailBillRemindersEnabled: "email_bill_reminders_enabled",
+  inappMonthlyReportEnabled: "inapp_monthly_report_enabled",
   newsletterEnabled:         "newsletter_enabled",
   productUpdatesEnabled:     "product_updates_enabled",
 };

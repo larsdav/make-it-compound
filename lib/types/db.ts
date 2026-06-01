@@ -62,6 +62,7 @@ export type NotificationType =
   | "subscription_payment_failed"
   | "subscription_trial_ending"
   | "spending_anomaly"
+  | "monthly_report"
   | "system";
 
 export interface Notification {

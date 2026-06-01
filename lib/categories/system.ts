@@ -95,6 +95,28 @@ export function transferExclusionClause(
   return { sql: ` AND (category_id IS NULL OR category_id NOT IN (${ph}))`, binds: ids };
 }
 
+/**
+ * Cross-user version for aggregate cash-flow queries (e.g. coach insights),
+ * where a single query sums income + expense across many clients. Returns the
+ * union of every listed user's `transfer` (exclude from spend) and `reward`
+ * (exclude from income) category IDs — both must be removed from a combined
+ * income/expense aggregation so transfers don't read as spending and cashback
+ * doesn't read as income. IDs are globally unique per category row, so a
+ * single `NOT IN (...)` over the union is correct.
+ */
+export async function getCashflowExcludedCategoryIdsForUsers(
+  userIds: string[],
+  env:     CompoundEnv,
+): Promise<string[]> {
+  if (userIds.length === 0) return [];
+  const ph = userIds.map(() => "?").join(",");
+  const { results } = await env.DB_CORE
+    .prepare(`SELECT id FROM categories WHERE user_id IN (${ph}) AND kind IN ('transfer','reward')`)
+    .bind(...userIds)
+    .all<{ id: string }>();
+  return (results ?? []).map((r) => r.id);
+}
+
 export async function ensureSystemCategories(
   userId: string,
   env:    CompoundEnv,

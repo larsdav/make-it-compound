@@ -349,7 +349,12 @@ export async function computeRecurring(
 // already charged this month, and computes the typical day-of-month so
 // the bill calendar can place each item on the right week/day.
 
-const BILLS_TTL_SECONDS = 4 * 60 * 60; // 4-hour cache — longer window means changes land slower
+// 25-hour cache — matches the dashboard `recurring:` TTL so the daily cron
+// pre-warm (src/workers/fanout.ts runBillReminders) covers the full day and
+// the user never pays the 6-month scan inline. Safe despite the longer window
+// because every mutation that could change recurring detection
+// (recategorization, override edits) calls invalidateRecurringCaches.
+const BILLS_TTL_SECONDS = 25 * 60 * 60;
 
 interface BillsPayload {
   bills:       RecurringBill[];
@@ -698,7 +703,9 @@ export interface RecurringIncome {
 
 interface IncomePayload { income: RecurringIncome[]; computedAt: string }
 
-const INCOME_TTL_SECONDS = 4 * 60 * 60;
+// 25h — same rationale as BILLS_TTL_SECONDS (daily pre-warm + explicit
+// invalidation on mutation).
+const INCOME_TTL_SECONDS = 25 * 60 * 60;
 
 export async function getRecurringIncomeForUser(
   userId: string,

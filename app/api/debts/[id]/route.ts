@@ -15,6 +15,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { resolveDebtBalanceCents } from "@/lib/debts";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.debts.id" });
@@ -38,17 +39,29 @@ export async function GET(
 
   const debt = await env.DB_CORE
     .prepare(
-      `SELECT id, name, type, balance_cents, original_balance_cents, account_id
-       FROM debts WHERE id = ? AND ${scope.sql} LIMIT 1`,
+      `SELECT d.id, d.name, d.type, d.balance_cents, d.original_balance_cents, d.account_id,
+              a.current_balance_cents AS account_balance_cents
+       FROM debts d
+       LEFT JOIN accounts a ON a.id = d.account_id
+       WHERE d.id = ? AND ${scope.sql.replace(/\buser_id\b/g, "d.user_id").replace(/\bhousehold_id\b/g, "d.household_id")} LIMIT 1`,
     )
     .bind(id, ...scope.binds)
     .first<{
       id: string; name: string; type: string;
       balance_cents: number; original_balance_cents: number;
       account_id: string | null;
+      account_balance_cents: number | null;
     }>();
 
   if (!debt) return notFound("Debt not found");
+
+  // Account-linked debts report the live account balance as the amount owed;
+  // balance_cents is only the fallback for manually-tracked debts.
+  const balanceCents = resolveDebtBalanceCents({
+    accountId:           debt.account_id,
+    accountBalanceCents: debt.account_balance_cents,
+    balanceCents:        debt.balance_cents,
+  });
 
   const { results: payments } = await env.DB_CORE
     .prepare(
@@ -65,7 +78,7 @@ export async function GET(
     id:            debt.id,
     name:          debt.name,
     type:          debt.type,
-    balanceCents:  debt.balance_cents,
+    balanceCents,
     originalCents: debt.original_balance_cents,
     accountId:     debt.account_id,
     payments:      payments ?? [],

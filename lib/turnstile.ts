@@ -16,6 +16,8 @@
  * is empty.
  */
 
+import { isProduction } from "@/lib/prod-guard";
+
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 
 export type TurnstileResult =
@@ -27,7 +29,15 @@ export async function verifyTurnstileToken(
   secret: string | null | undefined,
   remoteIp?: string | null,
 ): Promise<TurnstileResult> {
-  if (!secret) return { ok: true, skipped: true };
+  if (!secret) {
+    // Fail closed in production: a missing secret must NOT silently disable
+    // the CAPTCHA on abuse-sensitive endpoints (coach apply, coach connect).
+    // Dev/preview without a configured site key keep the skip.
+    if (isProduction()) {
+      return { ok: false, error: "Verification is temporarily unavailable. Please try again later." };
+    }
+    return { ok: true, skipped: true };
+  }
   if (!token || token === "dev") {
     return { ok: false, error: "Captcha required. Please complete the challenge." };
   }

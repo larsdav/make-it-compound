@@ -1,0 +1,91 @@
+import crypto from "node:crypto";
+import { verifyAuditChainRows, type AuditChainRow } from "@/lib/audit";
+
+// Re-implement the canonical payload + hash the same way lib/audit.ts does, so
+// the test builds chains the verifier will accept. This also pins the
+// canonical wire format — if production changes it, these tests break loudly.
+const GENESIS = "0".repeat(64);
+
+function canonical(r: Omit<AuditChainRow, "prev_hash" | "row_hash">): string {
+  return JSON.stringify({
+    id:            r.id,
+    user_id:       r.user_id,
+    action:        r.action,
+    resource_type: r.resource_type,
+    resource_id:   r.resource_id,
+    success:       r.success,
+    metadata:      r.metadata,
+    created_at:    r.created_at,
+  });
+}
+
+function sha256Hex(s: string): string {
+  return crypto.createHash("sha256").update(s, "utf8").digest("hex");
+}
+
+function makeRow(i: number, prevHash: string): AuditChainRow {
+  const base = {
+    id:            `row-${i}`,
+    user_id:       null,
+    action:        "auth.login",
+    resource_type: null,
+    resource_id:   null,
+    success:       1,
+    metadata:      "{}",
+    created_at:    `2026-01-01T00:00:0${i}.000Z`,
+  };
+  return { ...base, prev_hash: prevHash, row_hash: sha256Hex(canonical(base) + prevHash) };
+}
+
+function buildChain(n: number, startPrev = GENESIS): AuditChainRow[] {
+  const rows: AuditChainRow[] = [];
+  let prev = startPrev;
+  for (let i = 0; i < n; i++) {
+    const row = makeRow(i, prev);
+    rows.push(row);
+    prev = row.row_hash;
+  }
+  return rows;
+}
+
+describe("verifyAuditChainRows", () => {
+  it("accepts an intact chain from genesis", async () => {
+    const rows = buildChain(5);
+    const { ok, broken } = await verifyAuditChainRows(rows);
+    expect(ok).toBe(true);
+    expect(broken).toEqual([]);
+  });
+
+  it("accepts an empty window", async () => {
+    const { ok, broken } = await verifyAuditChainRows([]);
+    expect(ok).toBe(true);
+    expect(broken).toEqual([]);
+  });
+
+  it("detects an in-place edit of a historical row (rule 1)", async () => {
+    const rows = buildChain(5);
+    // Edit content but leave row_hash stale — recompute won't match.
+    rows[2] = { ...rows[2]!, action: "auth.logout" };
+    const { ok, broken } = await verifyAuditChainRows(rows);
+    expect(ok).toBe(false);
+    expect(broken).toContain("row-2");
+  });
+
+  it("detects deletion of an interior row (rule 2 — descendant orphaned)", async () => {
+    const rows = buildChain(5);
+    rows.splice(2, 1); // delete row-2; row-3 now points at a missing parent
+    const { ok, broken } = await verifyAuditChainRows(rows);
+    expect(ok).toBe(false);
+    expect(broken).toContain("row-3");
+  });
+
+  it("anchors the window boundary so an archived predecessor is NOT a false positive", async () => {
+    // Simulate the post-archival state: the earliest surviving row's prev_hash
+    // points at a row that was deleted to R2. Must still verify clean.
+    const archivedPredecessorHash = sha256Hex("some-archived-row");
+    const rows = buildChain(4, archivedPredecessorHash);
+    const { ok, broken } = await verifyAuditChainRows(rows);
+    expect(ok).toBe(true);
+    expect(broken).toEqual([]);
+  });
+});

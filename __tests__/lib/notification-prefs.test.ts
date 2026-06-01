@@ -94,6 +94,13 @@ describe("gateForNotificationType", () => {
     expect(gate!(allOff)).toBe(false);
   });
 
+  it("gates monthly_report on inappMonthlyReportEnabled", () => {
+    const gate = gateForNotificationType("monthly_report");
+    expect(gate).not.toBeNull();
+    expect(gate!(enabled)).toBe(true);
+    expect(gate!({ ...DEFAULT_NOTIFICATION_PREFS, inappMonthlyReportEnabled: false })).toBe(false);
+  });
+
   it("leaves always-on types ungated (null)", () => {
     for (const t of [
       "unusual_activity",

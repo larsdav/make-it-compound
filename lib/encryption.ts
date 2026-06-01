@@ -1,4 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
+import { isProduction } from "@/lib/prod-guard";
 
 /**
  * AES-256-GCM field-level encryption for sensitive values stored in D1.
@@ -81,7 +82,18 @@ export function encrypt(plaintext: string, domain: Domain): string {
   if (!plaintext) return plaintext;
   const version = currentVersion();
   const key = deriveKey(domain, version);
-  if (!key) return plaintext; // no key configured — store plaintext
+  if (!key) {
+    // Fail closed in production: never silently persist a sensitive value
+    // (Plaid token, account mask, session note) as plaintext just because the
+    // key env var is missing or malformed. Dev/CI keep the passthrough so
+    // tests and local runs don't require a key.
+    if (isProduction()) {
+      throw new Error(
+        `DATA_ENCRYPTION_KEY is not configured — refusing to store '${domain}' value as plaintext in production.`,
+      );
+    }
+    return plaintext; // dev/test only — no key configured
+  }
 
   const iv = randomBytes(12); // 96-bit IV for GCM
   const cipher = createCipheriv(ALGORITHM, key, iv);

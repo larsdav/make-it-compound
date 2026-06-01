@@ -12,6 +12,8 @@ import { validateRequired, validateAmount, validateApr, hasErrors } from "@/lib/
 import { resolveGoalCurrentCents } from "@/lib/goals";
 import { resolveDebtBalanceCents } from "@/lib/debts";
 import LedgerHistory from "@/components/app/LedgerHistory";
+import AutoLinkPanel from "@/components/app/AutoLinkPanel";
+import type { TransactionLink } from "@/lib/transaction-links";
 
 function celebrate(name: string) {
   // Lightweight CSS particle burst — no library needed.
@@ -453,10 +455,20 @@ function DebtFormCard({
   );
 }
 
-export default function GoalsDebtsManager({ goals: initialGoals, debts: initialDebts, accounts }: {
+export default function GoalsDebtsManager({ goals: initialGoals, debts: initialDebts, accounts, links = [], recurringMerchants = [] }: {
   goals: Goal[]; debts: Debt[]; accounts: Account[];
+  links?: TransactionLink[];
+  recurringMerchants?: Array<{ merchant: string; typicalCents: number }>;
 }) {
   const router = useRouter();
+  // Group active links by their target so each card renders only its own.
+  const linksByTarget = new Map<string, TransactionLink[]>();
+  for (const l of links) {
+    const key = `${l.targetKind}:${l.targetId}`;
+    const arr = linksByTarget.get(key) ?? [];
+    arr.push(l);
+    linksByTarget.set(key, arr);
+  }
   // Same pattern as AccountsManager — read goals/debts straight from props so
   // router.refresh() + Realtime updates flow through automatically, and use
   // useOptimistic for the delete handlers so a row disappears the moment the
@@ -867,6 +879,15 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                     </div>
                   )}
                   {!g.account_id && <LedgerHistory kind="goal" id={g.id} />}
+                  {!g.account_id && (
+                    <AutoLinkPanel
+                      targetKind="goal"
+                      targetId={g.id}
+                      targetName={g.name}
+                      links={linksByTarget.get(`goal:${g.id}`) ?? []}
+                      merchants={recurringMerchants}
+                    />
+                  )}
                   {g.target_date && (
                     <div className="bg-brand-green/5 border border-brand-green/10 rounded-xl px-4 py-3 text-xs space-y-1">
                       <div className="flex justify-between text-slate-600 dark:text-slate-300">
@@ -1063,6 +1084,16 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                     <div className="mt-2">
                       <LedgerHistory kind="debt" id={d.id} />
                     </div>
+                  )}
+
+                  {!d.account_id && (
+                    <AutoLinkPanel
+                      targetKind="debt"
+                      targetId={d.id}
+                      targetName={d.name}
+                      links={linksByTarget.get(`debt:${d.id}`) ?? []}
+                      merchants={recurringMerchants}
+                    />
                   )}
 
                   {projection && (

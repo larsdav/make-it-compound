@@ -136,12 +136,15 @@
       "mcp__plugin_cloudflare_cloudflare-docs__search_cloudflare_documentation",
       "WebFetch(domain:developers.cloudflare.com)",
       "mcp__plugin_cloudflare_cloudflare-builds__accounts_list",
-      "mcp__plugin_cloudflare_cloudflare-api__search"
+      "mcp__plugin_cloudflare_cloudflare-api__search",
+      "mcp__plugin_sentry_sentry__find_organizations",
+      "Bash(rm \"/c/make-it-compound/c:tmpprobe.test.ts\" && echo \"removed\")"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",
       "\\tmp",
-      "c:\\make-it-compound\\lib\\supabase"
+      "c:\\make-it-compound\\lib\\supabase",
+      "C:\\make-it-compound"
     ]
   }
 }

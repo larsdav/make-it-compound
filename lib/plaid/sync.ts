@@ -26,6 +26,7 @@ import { lookupManyWithInlineFill } from "@/lib/merchants/intelligence";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import { detectSystemCategory, buildAccountTypeLookup } from "@/lib/categories/detect";
 import { loadRulesForScope, matchRule, type CategoryRule } from "@/lib/categories/match-rule";
+import { applyTransactionLinks, type PostedTxnForLink } from "@/lib/transaction-links";
 import { resolvePfc } from "@/lib/categories/pfc-mapping";
 import { pairPlaidTaggedTransfers, runHeuristicPairingPass } from "@/lib/transfers/pairing";
 import { logger } from "@/lib/log";
@@ -683,6 +684,25 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
         );
     }),
   );
+
+  // Auto-apply transaction → manual debt/goal links (migration 0057). Posted
+  // rows only; idempotent on the source plaid_transaction_id. Best-effort —
+  // a link-apply failure must never fail the sync that persisted the txns.
+  try {
+    const linkInputs: PostedTxnForLink[] = dedupedUsable.map((t) => {
+      const desc = t.merchant_name ?? t.name;
+      return {
+        sourceTransactionId: t.transaction_id,
+        rawMerchant:         desc,
+        entityId:            intelligence.get(desc)?.entityId ?? null,
+        absAmountCents:      Math.abs(Math.round(t.amount * 100)),
+        pending:             !!t.pending,
+      };
+    });
+    await applyTransactionLinks(env.DB_CORE, userId, householdId, linkInputs);
+  } catch (err) {
+    log.error("applyTransactionLinks failed", { userId, error: String(err) });
+  }
 
   return dedupedUsable.length;
 }

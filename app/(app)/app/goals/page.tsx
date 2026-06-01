@@ -4,6 +4,8 @@ import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { loadLinksForScope } from "@/lib/transaction-links";
+import { getRecurringBillsForUser } from "@/lib/recurring";
 import GoalsDebtsManager from "./GoalsDebtsManager";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
@@ -59,7 +61,7 @@ export default async function GoalsPage() {
   const goalScope = sharedResourceWhere(householdId, user.id);
   const debtScope = sharedResourceWhere(householdId, user.id);
 
-  const [goalsRes, debtsRes, accountsRes] = await Promise.all([
+  const [goalsRes, debtsRes, accountsRes, links, recurringBills] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT g.id, g.user_id, g.name, g.type, g.emoji, g.color, g.is_family_visible,
@@ -100,7 +102,15 @@ export default async function GoalsPage() {
       )
       .bind(...aSc.binds, ...piSc.binds)
       .all<AccountRow>(),
+    loadLinksForScope(env.DB_CORE, user.id, householdId),
+    getRecurringBillsForUser(user.id, env),
   ]);
+
+  // Merchant options for the auto-link picker — de-duped recurring bill names
+  // with their typical charge (used to pre-fill the "fixed amount" hint).
+  const recurringMerchants = Array.from(
+    new Map(recurringBills.map((b) => [b.merchant, b.typicalCents])).entries(),
+  ).map(([merchant, typicalCents]) => ({ merchant, typicalCents }));
 
   const accountList = accountsRes.results ?? [];
 
@@ -129,6 +139,8 @@ export default async function GoalsPage() {
         goals={goals}
         debts={debts}
         accounts={decryptedAccounts}
+        links={links}
+        recurringMerchants={recurringMerchants}
       />
     </PageShell>
   );

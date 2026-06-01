@@ -27,6 +27,7 @@ export interface NotificationPrefs {
   emailAnomalyEnabled:       boolean;
   emailReauthEnabled:        boolean;
   emailBillRemindersEnabled: boolean;
+  inappMonthlyReportEnabled: boolean;
   newsletterEnabled:         boolean;
   productUpdatesEnabled:     boolean;
 }
@@ -53,10 +54,11 @@ interface Section {
 
 const SECTIONS: Section[] = [
   {
-    title: "Coaching & summary emails",
+    title: "Coaching & summaries",
     toggles: [
-      { key: "emailWinsEnabled",          label: "Weekly win",            description: "A Friday celebration email when you hit a real milestone. No win, no email." },
-      { key: "emailMonthlyReportEnabled", label: "Monthly report",        description: "Your month in numbers, delivered on the 1st." },
+      { key: "emailWinsEnabled",          label: "Weekly win (email)",       description: "A Friday celebration email when you hit a real milestone. No win, no email." },
+      { key: "emailMonthlyReportEnabled", label: "Monthly report (email)",   description: "Your month in numbers, delivered on the 1st." },
+      { key: "inappMonthlyReportEnabled", label: "Monthly report (in-app)",  description: "A bell notification on the 1st when your previous month's report is ready." },
     ],
   },
   {

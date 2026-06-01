@@ -2,10 +2,13 @@ import { NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { createAdminClient } from "@/lib/auth/admin";
 
-// Block this route in production
+// Dev-only seeding route. Gate on ENVIRONMENT (the same signal the rest of the
+// app uses for dev-only behavior, e.g. MFA-disable in middleware) rather than
+// NODE_ENV, so a preview deploy with NODE_ENV != "production" doesn't leave it
+// live. 404 (not 403) so the route can't be confirmed to exist off-dev.
 export async function GET() {
-  if (process.env.NODE_ENV === "production") {
-    return NextResponse.json({ error: "Not available in production" }, { status: 403 });
+  if (process.env.ENVIRONMENT !== "development") {
+    return new NextResponse(null, { status: 404 });
   }
 
   const user = await getApiUser();

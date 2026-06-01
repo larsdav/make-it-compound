@@ -348,10 +348,13 @@ CREATE TABLE IF NOT EXISTS debt_payments (
   household_id    TEXT,
   amount_cents    INTEGER NOT NULL,
   note            TEXT,
+  source_transaction_id TEXT,   -- migration 0057; plaid_transaction_id of the auto-applied source txn (idempotency)
   paid_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_debt_payments_debt
   ON debt_payments(debt_id, paid_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_debt_payments_source
+  ON debt_payments (source_transaction_id) WHERE source_transaction_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_debt_payments_user
   ON debt_payments(user_id, paid_at DESC);
 
@@ -414,6 +417,34 @@ CREATE INDEX IF NOT EXISTS idx_category_rules_scope_pattern_amount_lookup
 CREATE UNIQUE INDEX IF NOT EXISTS idx_category_rules_scope_entity_unique
   ON category_rules (COALESCE(household_id, user_id), entity_id, COALESCE(counterparty_entity_id, ''))
   WHERE entity_id IS NOT NULL;
+
+-- ── transaction_links ────────────────────────────────────────────────────────
+-- Migration 0057. Links a recurring transaction to a manual debt/goal so each
+-- posted occurrence auto-applies (goal contribution / debt principal payment).
+-- Matching mirrors category_rules: entity_id preferred, then pattern_normalized,
+-- household-scoped. 'account' kind reserved for a later pass.
+CREATE TABLE IF NOT EXISTS transaction_links (
+  id                  TEXT PRIMARY KEY,
+  user_id             TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  household_id        TEXT,
+  pattern_normalized  TEXT NOT NULL,
+  entity_id           TEXT,
+  target_kind         TEXT NOT NULL CHECK (target_kind IN ('debt','goal','account')),
+  target_id           TEXT NOT NULL,
+  apply_mode          TEXT NOT NULL DEFAULT 'full'
+                        CHECK (apply_mode IN ('full','fixed','principal')),
+  fixed_amount_cents  INTEGER,
+  active              INTEGER NOT NULL DEFAULT 1,
+  created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_txn_links_scope_pattern_target
+  ON transaction_links (COALESCE(household_id, user_id), pattern_normalized, target_kind, target_id)
+  WHERE active = 1;
+CREATE INDEX IF NOT EXISTS idx_txn_links_scope_lookup
+  ON transaction_links (COALESCE(household_id, user_id)) WHERE active = 1;
+CREATE INDEX IF NOT EXISTS idx_txn_links_entity
+  ON transaction_links (COALESCE(household_id, user_id), entity_id)
+  WHERE entity_id IS NOT NULL AND active = 1;
 
 -- ── transaction_splits ──────────────────────────────────────────────────────
 -- Note: transaction_id references transactions in compound-ledger (cross-DB).
@@ -648,6 +679,8 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
   email_anomaly_enabled INTEGER NOT NULL DEFAULT 1,         -- spending-anomaly summary email
   email_reauth_enabled INTEGER NOT NULL DEFAULT 1,          -- bank-reauth-required email
   email_bill_reminders_enabled INTEGER NOT NULL DEFAULT 1,  -- bill-due reminders
+  -- Added by migration 0056 (opt-out model: 1 = subscribed).
+  inapp_monthly_report_enabled INTEGER NOT NULL DEFAULT 1,  -- bell: monthly report ready
   newsletter_enabled INTEGER NOT NULL DEFAULT 1,            -- mirrors ConvertKit newsletter tag
   product_updates_enabled INTEGER NOT NULL DEFAULT 1,       -- mirrors ConvertKit product-update tag
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
@@ -703,10 +736,13 @@ CREATE TABLE IF NOT EXISTS savings_goal_contributions (
   user_id         TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   amount_cents    INTEGER NOT NULL,
   note            TEXT,
+  source_transaction_id TEXT,   -- migration 0057; plaid_transaction_id of the auto-applied source txn (idempotency)
   contributed_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_goal_contributions_goal
   ON savings_goal_contributions(goal_id, contributed_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_goal_contrib_source
+  ON savings_goal_contributions (source_transaction_id) WHERE source_transaction_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_goal_contributions_user
   ON savings_goal_contributions(user_id, contributed_at DESC);
 
