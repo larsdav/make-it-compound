@@ -14,6 +14,7 @@
  *     goes through Plaid link themselves (separate Plaid Items).
  */
 
+import { cache } from "react";
 import type { CompoundEnv } from "@/lib/db/env";
 import { trackedSend } from "@/lib/email";
 import { SITE_URL } from "@/lib/constants";
@@ -448,6 +449,11 @@ export interface HouseholdReadScope {
   userIds:  string[];
   isShared: boolean;
   ownerId:  string | null;
+  /** The caller's `profiles.household_id`, or null when solo. Cached
+   *  alongside the scope so `getHouseholdKey` (used by recurring cache
+   *  keys, sync rule lookups, etc.) reads from KV instead of issuing its
+   *  own `profiles` D1 lookup on every call. */
+  householdId: string | null;
 }
 
 // 5 min TTL — household membership changes are rare (joins/leaves/transfers
@@ -461,7 +467,12 @@ function scopeCacheKey(userId: string): string {
   return `household:scope:${userId}`;
 }
 
-export async function getHouseholdReadScope(
+// Wrapped in React.cache so repeat calls within a single server render
+// (the page top + the several detectors/helpers that each re-resolve scope)
+// share one result instead of re-reading KV/D1. Outside a request scope
+// (cron, queue consumer, middleware) cache() is a transparent pass-through,
+// so background paths behave exactly as before.
+export const getHouseholdReadScope = cache(async function getHouseholdReadScope(
   userId: string,
   env:    CompoundEnv,
 ): Promise<HouseholdReadScope> {
@@ -469,7 +480,13 @@ export async function getHouseholdReadScope(
   const cached = await env.KV_CACHE.get(cacheKey).catch(() => null);
   if (cached) {
     try {
-      return JSON.parse(cached) as HouseholdReadScope;
+      const parsed = JSON.parse(cached) as Partial<HouseholdReadScope>;
+      // Entries written before `householdId` was added to the shape lack
+      // the field — treat those as a miss so the field is populated rather
+      // than served as `undefined` (which would mis-key household callers).
+      if (parsed && Array.isArray(parsed.userIds) && "householdId" in parsed) {
+        return parsed as HouseholdReadScope;
+      }
     } catch {
       // malformed — fall through and recompute
     }
@@ -488,7 +505,7 @@ export async function getHouseholdReadScope(
 
   let scope: HouseholdReadScope;
   if (!profile?.household_id) {
-    scope = { userIds: [userId], isShared: false, ownerId: null };
+    scope = { userIds: [userId], isShared: false, ownerId: null, householdId: null };
   } else {
     const members = await env.DB_CORE
       .prepare("SELECT id FROM profiles WHERE household_id = ? LIMIT 20")
@@ -499,13 +516,13 @@ export async function getHouseholdReadScope(
     // them out of the membership list. Avoids a "you can't see your own
     // data" failure mode if anything else is wrong.
     if (!ids.includes(userId)) ids.push(userId);
-    scope = { userIds: ids, isShared: ids.length > 1, ownerId: profile.owner_id };
+    scope = { userIds: ids, isShared: ids.length > 1, ownerId: profile.owner_id, householdId: profile.household_id };
   }
 
   await env.KV_CACHE.put(cacheKey, JSON.stringify(scope), { expirationTtl: SCOPE_CACHE_TTL_S })
     .catch(() => undefined);
   return scope;
-}
+});
 
 /**
  * Bust the cached scope for every affected user. Call from any mutation
@@ -551,11 +568,14 @@ export async function getHouseholdKey(
   userId: string,
   env:    CompoundEnv,
 ): Promise<{ householdId: string | null }> {
-  const row = await env.DB_CORE
-    .prepare("SELECT household_id FROM profiles WHERE id = ? LIMIT 1")
-    .bind(userId)
-    .first<{ household_id: string | null }>();
-  return { householdId: row?.household_id ?? null };
+  // Reads from the KV-cached read scope (5 min TTL, busted on every
+  // membership mutation via invalidateHouseholdScopeCache) instead of
+  // issuing its own `profiles` lookup. This used to be an uncached D1 read
+  // on every call — and it's called inside the recurring cache-key builder
+  // BEFORE the recurring KV cache is even checked, so a dashboard/forecast
+  // render paid 1-2 avoidable `profiles` reads per load even on a cache hit.
+  const scope = await getHouseholdReadScope(userId, env);
+  return { householdId: scope.householdId };
 }
 
 /**

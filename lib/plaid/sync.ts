@@ -2,7 +2,7 @@
  * Plaid transaction-sync helpers — D1 edition.
  *
  *   • initialSync(item)         — first time we see this Item: /transactions/get
- *                                 last 90 days, upsert, then "" cursor for /sync.
+ *                                 last 24 months, upsert, then "" cursor for /sync.
  *   • incrementalSync(item)     — /transactions/sync with stored cursor.
  *   • refreshAccountBalances    — on-demand /accounts/balance/get → update D1.
  *

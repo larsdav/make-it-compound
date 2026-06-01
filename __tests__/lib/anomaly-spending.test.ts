@@ -57,7 +57,7 @@ jest.mock("@/lib/crypto", () => ({
 let scopeUserIds = ["user-1"];
 jest.mock("@/lib/household", () => ({
   getHouseholdReadScope: () =>
-    Promise.resolve({ userIds: scopeUserIds, isShared: scopeUserIds.length > 1, ownerId: null }),
+    Promise.resolve({ userIds: scopeUserIds, isShared: scopeUserIds.length > 1, ownerId: null, householdId: scopeUserIds.length > 1 ? "hh" : null }),
   householdScopeSql: () => ({ whereClause: "t.user_id = ?", binds: scopeUserIds }),
 }));
 

@@ -19,7 +19,9 @@
  * so the detector can stamp `transactions.category_id` directly.
  */
 
+import { cache } from "react";
 import type { CompoundEnv } from "@/lib/db/env";
+import type { D1PreparedStatement } from "@cloudflare/workers-types";
 
 export const SYSTEM_CATEGORY_NAMES = {
   ccPayment:       "Credit card payment",
@@ -35,43 +37,31 @@ export interface SystemCategoryIds {
   rewardId:          string;
 }
 
-async function findOrCreate(
-  userId: string,
-  name:   string,
-  kind:   "transfer" | "interest" | "reward",
-  icon:   string,
-  color:  string,
-  env:    CompoundEnv,
-): Promise<string> {
-  const existing = await env.DB_CORE
-    .prepare("SELECT id FROM categories WHERE user_id = ? AND name = ? LIMIT 1")
-    .bind(userId, name)
-    .first<{ id: string }>();
-  if (existing) {
-    // Backfill `kind` if a pre-migration row exists under the same name.
-    await env.DB_CORE
-      .prepare("UPDATE categories SET kind = ? WHERE id = ? AND kind != ?")
-      .bind(kind, existing.id, kind)
-      .run();
-    return existing.id;
-  }
-  const id = crypto.randomUUID();
-  await env.DB_CORE
-    .prepare(
-      `INSERT INTO categories (id, user_id, name, icon, color, kind, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, 999)`,
-    )
-    .bind(id, userId, name, icon, color, kind)
-    .run();
-  return id;
+type SystemCategoryKind = "transfer" | "interest" | "reward";
+
+interface SystemCategorySpec {
+  name:  string;
+  kind:  SystemCategoryKind;
+  icon:  string;
+  color: string;
 }
+
+const SYSTEM_CATEGORY_SPECS: SystemCategorySpec[] = [
+  { name: SYSTEM_CATEGORY_NAMES.ccPayment,       kind: "transfer", icon: "💳", color: "#94A3B8" },
+  { name: SYSTEM_CATEGORY_NAMES.accountTransfer, kind: "transfer", icon: "🔁", color: "#64748B" },
+  { name: SYSTEM_CATEGORY_NAMES.interest,        kind: "interest", icon: "📈", color: "#F43F5E" },
+  { name: SYSTEM_CATEGORY_NAMES.reward,          kind: "reward",   icon: "🎁", color: "#10B981" },
+];
 
 /**
  * IDs of categories that should be excluded from spending aggregations
  * (today: anything kind = 'transfer'). Cached per-request only — call it
  * once at the top of an aggregation path.
  */
-export async function getTransferCategoryIds(
+// React.cache so the page top and the recurring/aggregation paths that each
+// call this within one render share a single D1 read. Transparent
+// pass-through outside a request scope (cron, queue consumer).
+export const getTransferCategoryIds = cache(async function getTransferCategoryIds(
   userId: string,
   env:    CompoundEnv,
 ): Promise<string[]> {
@@ -80,7 +70,7 @@ export async function getTransferCategoryIds(
     .bind(userId)
     .all<{ id: string }>();
   return (results ?? []).map((r) => r.id);
-}
+});
 
 /**
  * Build a `AND category_id NOT IN (...)` snippet plus matching bind values
@@ -99,13 +89,57 @@ export async function ensureSystemCategories(
   userId: string,
   env:    CompoundEnv,
 ): Promise<SystemCategoryIds> {
-  const [ccPaymentId, accountTransferId, interestId, rewardId] = await Promise.all([
-    findOrCreate(userId, SYSTEM_CATEGORY_NAMES.ccPayment,       "transfer", "💳", "#94A3B8", env),
-    findOrCreate(userId, SYSTEM_CATEGORY_NAMES.accountTransfer, "transfer", "🔁", "#64748B", env),
-    findOrCreate(userId, SYSTEM_CATEGORY_NAMES.interest,        "interest", "📈", "#F43F5E", env),
-    findOrCreate(userId, SYSTEM_CATEGORY_NAMES.reward,          "reward",   "🎁", "#10B981", env),
-  ]);
-  return { ccPaymentId, accountTransferId, interestId, rewardId };
+  // One SELECT for all four names instead of four findOrCreate round-trips.
+  // Steady state (categories already exist with the right kind) costs a
+  // single read and zero writes — this runs on every Plaid sync's
+  // upsertTransactions, so the old 4×(SELECT + always-firing no-op UPDATE)
+  // pattern was ~8 D1 round-trips per call on the hot path.
+  const namePh = SYSTEM_CATEGORY_SPECS.map(() => "?").join(",");
+  const { results } = await env.DB_CORE
+    .prepare(
+      `SELECT id, name, kind FROM categories
+       WHERE user_id = ? AND name IN (${namePh})`,
+    )
+    .bind(userId, ...SYSTEM_CATEGORY_SPECS.map((s) => s.name))
+    .all<{ id: string; name: string; kind: string }>();
+  const existingByName = new Map((results ?? []).map((r) => [r.name, r]));
+
+  const idByName = new Map<string, string>();
+  const writes: D1PreparedStatement[] = [];
+  for (const spec of SYSTEM_CATEGORY_SPECS) {
+    const existing = existingByName.get(spec.name);
+    if (existing) {
+      idByName.set(spec.name, existing.id);
+      // Backfill `kind` only when a pre-migration row diverges — no
+      // unconditional write on the common path.
+      if (existing.kind !== spec.kind) {
+        writes.push(
+          env.DB_CORE
+            .prepare("UPDATE categories SET kind = ? WHERE id = ?")
+            .bind(spec.kind, existing.id),
+        );
+      }
+      continue;
+    }
+    const id = crypto.randomUUID();
+    idByName.set(spec.name, id);
+    writes.push(
+      env.DB_CORE
+        .prepare(
+          `INSERT INTO categories (id, user_id, name, icon, color, kind, sort_order)
+           VALUES (?, ?, ?, ?, ?, ?, 999)`,
+        )
+        .bind(id, userId, spec.name, spec.icon, spec.color, spec.kind),
+    );
+  }
+  if (writes.length > 0) await env.DB_CORE.batch(writes);
+
+  return {
+    ccPaymentId:       idByName.get(SYSTEM_CATEGORY_NAMES.ccPayment)!,
+    accountTransferId: idByName.get(SYSTEM_CATEGORY_NAMES.accountTransfer)!,
+    interestId:        idByName.get(SYSTEM_CATEGORY_NAMES.interest)!,
+    rewardId:          idByName.get(SYSTEM_CATEGORY_NAMES.reward)!,
+  };
 }
 
 /**

@@ -7,7 +7,8 @@ import { validateQuery } from "@/lib/validate";
 import { transactionExportQuerySchema } from "@/schemas/api";
 import type { R2Bucket } from "@cloudflare/workers-types";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
-import { unauthorized, serverError } from "@/lib/api-error";
+import { unauthorized, serverError, apiError } from "@/lib/api-error";
+import { rateLimit } from "@/lib/rate-limit";
 
 // Months at or before this cutoff have been moved to R2 by the nightly
 // archive job. Keep in sync with TRANSACTION_HOT_WINDOW_MONTHS in
@@ -69,6 +70,9 @@ async function loadFromArchive(r2: R2Bucket, userId: string, month: string): Pro
 export async function GET(req: NextRequest) {
   const user = await getApiUser();
   if (!user) return unauthorized();
+
+  const rl = rateLimit(`export:${user.id}`, 10, 60 * 60 * 1000);
+  if (!rl.allowed) return apiError(429, "Export limit reached. Try again in an hour.", { code: "RATE_LIMITED" });
 
   const parsed = validateQuery(req.nextUrl.searchParams, transactionExportQuerySchema);
   if (!parsed.ok) return parsed.response;
