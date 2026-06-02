@@ -23,8 +23,12 @@ export default function VerifyScreen() {
   const [loading, setLoading] = useState(false);
   const [error,   setError]   = useState<string | null>(null);
 
-  const normalised = code.replace(/[^0-9]/g, "").slice(0, 6);
-  const ready = normalised.length === 6 && email.length > 0;
+  // Supabase email OTP length is configurable (6–10). The default emailed
+  // code can be 6 or 8 digits depending on the project's OTP_LENGTH setting,
+  // so accept 6–8 rather than hard-requiring exactly 6.
+  const MAX_OTP = 8;
+  const normalised = code.replace(/[^0-9]/g, "").slice(0, MAX_OTP);
+  const ready = normalised.length >= 6 && email.length > 0;
 
   async function onSubmit() {
     if (!ready || loading) return;
@@ -73,7 +77,7 @@ export default function VerifyScreen() {
           autoCorrect={false}
           autoComplete="one-time-code"
           keyboardType="number-pad"
-          maxLength={6}
+          maxLength={MAX_OTP}
           returnKeyType="done"
           onSubmitEditing={onSubmit}
         />
