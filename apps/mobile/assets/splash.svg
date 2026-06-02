@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1242 2688" width="1242" height="2688">
+  <rect width="1242" height="2688" fill="#085041"/>
+  <g transform="translate(311, 1144)">
+    <path d="M 480 0 a 240 240 0 1 0 0 400" stroke="#FAF8F4" stroke-width="80" stroke-linecap="round" fill="none"/>
+    <path d="M 140 320 L 230 230 L 300 300 L 460 140" stroke="#EF9F27" stroke-width="40" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <text x="621" y="1700" font-family="-apple-system, system-ui, sans-serif" font-size="72" font-weight="600" fill="#FAF8F4" text-anchor="middle">Compound</text>
+</svg>

@@ -1,0 +1,67 @@
+# "More" tab hub + everything reachable from there.
+appId: com.makeitcompound.app
+---
+- launchApp:
+    arguments:
+      MAESTRO_RUN: "1"
+- tapOn: "More"
+- assertVisible: "Accounts"
+- takeScreenshot: ../screenshots/07-more
+
+# Accounts list
+- tapOn:
+    id: "more-accounts"
+- takeScreenshot: ../screenshots/07-accounts
+# Add-account flow
+- tapOn:
+    id: "accounts-add"
+- assertVisible: "Add account"
+- takeScreenshot: ../screenshots/07-account-new
+- back
+
+# Account detail (first row if any)
+- runFlow:
+    when:
+      visible: "Net across"
+    commands:
+      - scroll
+      - tapOn: { id: "accounts-list", index: 0, childOf: { id: "accounts-list" } }
+      - takeScreenshot: ../screenshots/07-account-detail
+- back
+
+# Debts list + new
+- back
+- tapOn:
+    id: "more-debts"
+- assertVisible: "Debts"
+- takeScreenshot: ../screenshots/07-debts
+- tapOn:
+    id: "debts-add"
+- assertVisible: "Add debt"
+- takeScreenshot: ../screenshots/07-debt-new
+- back
+- back
+
+# Subscriptions
+- tapOn:
+    id: "more-recurring"
+- takeScreenshot: ../screenshots/07-recurring
+- back
+
+# Insights
+- tapOn:
+    id: "more-insights"
+- takeScreenshot: ../screenshots/07-insights
+- back
+
+# Taxes
+- tapOn:
+    id: "more-taxes"
+- takeScreenshot: ../screenshots/07-taxes
+- back
+
+# Notifications
+- tapOn:
+    id: "more-notifications"
+- takeScreenshot: ../screenshots/07-notifications
+- back

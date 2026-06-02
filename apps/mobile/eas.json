@@ -1,0 +1,53 @@
+{
+  "cli": {
+    "version": ">= 13.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "_comment": [
+      "Env vars are read by app.config.ts. The EXPO_PUBLIC_* prefix is",
+      "required to inline values into the JS bundle at build time. Anon",
+      "keys + URLs are public client-side values (they ship to every",
+      "user's device anyway), but RESTRICTED secrets must come from EAS",
+      "Secrets (`eas secret:create --scope project`) and be referenced",
+      "as $NAME below."
+    ],
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "channel": "development",
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL":      "https://dev.makeitcompound.com",
+        "EXPO_PUBLIC_SUPABASE_URL":      "https://dkbkxcjoasijpditqrqw.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "$EXPO_PUBLIC_SUPABASE_ANON_KEY_DEV",
+        "EXPO_PUBLIC_SENTRY_DSN":        "$EXPO_PUBLIC_SENTRY_DSN_DEV"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "channel": "preview",
+      "ios": { "simulator": true },
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL":      "https://dev.makeitcompound.com",
+        "EXPO_PUBLIC_SUPABASE_URL":      "https://dkbkxcjoasijpditqrqw.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "$EXPO_PUBLIC_SUPABASE_ANON_KEY_DEV",
+        "EXPO_PUBLIC_SENTRY_DSN":        "$EXPO_PUBLIC_SENTRY_DSN_DEV",
+        "EXPO_PUBLIC_MAESTRO_BEARER":    "$EXPO_PUBLIC_MAESTRO_BEARER",
+        "EXPO_PUBLIC_IS_MAESTRO":        "1"
+      }
+    },
+    "production": {
+      "channel": "production",
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL":      "https://makeitcompound.com",
+        "EXPO_PUBLIC_SUPABASE_URL":      "https://vhtgxnhchlbucrkonogx.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "$EXPO_PUBLIC_SUPABASE_ANON_KEY_PROD",
+        "EXPO_PUBLIC_SENTRY_DSN":        "$EXPO_PUBLIC_SENTRY_DSN_PROD"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

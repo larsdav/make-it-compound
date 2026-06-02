@@ -1,0 +1,12 @@
+# Dashboard — assumes a signed-in session is already on the device.
+# Use MAESTRO_BEARER env var → app preloads the session; see maestro/README.md.
+appId: com.makeitcompound.app
+---
+- launchApp:
+    arguments:
+      MAESTRO_RUN: "1"
+- assertVisible:
+    text: "Good"  # matches Good morning / afternoon / evening
+- takeScreenshot: ../screenshots/03-dashboard
+- scroll
+- takeScreenshot: ../screenshots/03-dashboard-scrolled

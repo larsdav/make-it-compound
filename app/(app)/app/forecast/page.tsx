@@ -6,7 +6,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getRecurringBillsForUser, getRecurringIncomeForUser } from "@/lib/recurring";
 import { narrateForecastWeek } from "@/lib/ai/forecast-narrative";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
-import { computeDiscretionary, getPlannedEvents, getGoalContributions } from "@/lib/forecast";
+import { computeDiscretionary, getPlannedEvents, getGoalContributions, getRecurringWealthContributions } from "@/lib/forecast";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { ForecastClient, type WeekRow, type ForecastPayload } from "./ForecastClient";
 
@@ -53,11 +53,12 @@ export default async function ForecastPage() {
   windowEnd.setUTCDate(weekStart.getUTCDate() + 12 * 7 - 1);
   const windowEndIso = windowEnd.toISOString().slice(0, 10);
 
-  // Parallel fetch — five independent reads:
+  // Parallel fetch — six independent reads:
   //   balance (DB_CORE), bills + income (KV-cached), planned events (DB_CORE),
-  //   goal contributions (DB_CORE). Discretionary runs after because it needs
-  //   the recurring-bill merchant set to avoid double-counting bills.
-  const [balancesRes, bills, income, plannedRaw, goalContribs] = await Promise.all([
+  //   goal contributions (DB_CORE), recurring wealth set-aside (core+ledger).
+  //   Discretionary runs after because it needs the recurring-bill merchant
+  //   set to avoid double-counting bills.
+  const [balancesRes, bills, income, plannedRaw, goalContribs, wealth] = await Promise.all([
     env.DB_CORE
       .prepare(
         `SELECT SUM(current_balance_cents) AS total
@@ -75,7 +76,13 @@ export default async function ForecastPage() {
     getRecurringIncomeForUser(user.id, env),
     getPlannedEvents(user.id, env, scope, windowEndIso),
     getGoalContributions(user.id, env, scope),
+    getRecurringWealthContributions(user.id, env, scope),
   ]);
+
+  // Recurring saving/investing set-aside spread across ~4.33 weeks/month. These
+  // are kind='transfer' (excluded from discretionary) but DO leave liquid cash,
+  // so the forecast must subtract them or it over-states the runway.
+  const wealthWeeklyCents = Math.round(wealth.totalMonthlyCents * (12 / 52));
 
   // Discretionary burn excludes the recurring-bill merchants (surfaced as
   // their own line items) so they aren't double-counted in the projection.
@@ -236,6 +243,7 @@ export default async function ForecastPage() {
       plannedExpenses,
       plannedIncome,
       goalOutflowCents:  goalWeeklyCents,
+      wealthOutflowCents: wealthWeeklyCents,
       discretionaryCents: burn.weeklyAvgCents,
     });
   }
@@ -263,7 +271,7 @@ export default async function ForecastPage() {
     const plannedOut  = w.plannedExpenses.reduce((s, b) => s + b.cents, 0);
     const incomeIn    = w.income.reduce((s, i) => s + i.cents, 0);
     const plannedIn   = w.plannedIncome.reduce((s, i) => s + i.cents, 0);
-    const out = billsOut + plannedOut + w.goalOutflowCents + w.discretionaryCents;
+    const out = billsOut + plannedOut + w.goalOutflowCents + w.wealthOutflowCents + w.discretionaryCents;
     const inn = incomeIn + plannedIn;
     defaultBal = defaultBal + inn - out;
     defaultRunning.push({
@@ -308,6 +316,11 @@ export default async function ForecastPage() {
       weeksObserved:     burn.weeksObserved,
     },
     goalContribs,
+    wealthContributions: {
+      savingMonthlyCents:    wealth.savingMonthlyCents,
+      investingMonthlyCents: wealth.investingMonthlyCents,
+      totalMonthlyCents:     wealth.totalMonthlyCents,
+    },
     narratives,
     moreLowWeeks: Math.max(0, moreLowWeeks),
     plannedEvents: plannedRaw.map((e) => ({

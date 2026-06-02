@@ -8,6 +8,8 @@ import RealtimeMount from "@/components/portal/RealtimeMount";
 import { computeWeeklyRoundup } from "@/lib/roundup";
 import { blendedSavingsRate } from "@/lib/savings-rate";
 import RoundupCard from "@/components/app/RoundupCard";
+import WealthBuildingCard from "@/components/app/WealthBuildingCard";
+import type { WealthBuildingTotals } from "@/lib/wealth-building";
 import BudgetAlertsCard from "@/components/app/BudgetAlertsCard";
 import SpendingAnomaliesCard from "@/components/app/SpendingAnomaliesCard";
 import CoachActionItemsCard from "@/components/app/CoachActionItemsCard";
@@ -58,6 +60,7 @@ interface BelowFoldProps {
   cashFlowAggP: Promise<{ results?: { month: string; income: number; expense: number }[] }>;
   prevAggRawP: Promise<{ results?: { category_id: string | null; month: string; spent: number }[] }>;
   roundupWindowTxnsP: Promise<{ results?: { amount_cents: number; date: string }[] }>;
+  wealthBuildingP: Promise<WealthBuildingTotals | null>;
   coachConnectionRowP: Promise<{ id: string } | null>;
   coachNudgeDismissedP: Promise<string | null>;
   hasCategoryRuleRowP: Promise<{ x: number } | null>;
@@ -78,7 +81,7 @@ export default async function DashboardBelowFold({
   userId, env, monthStart, monthLabel,
   categories, currentMonthRows, budgetRows, goals, snapshots, accountsCount,
   upcomingRecurring,
-  recentTxnsP, cashFlowAggP, prevAggRawP, roundupWindowTxnsP,
+  recentTxnsP, cashFlowAggP, prevAggRawP, roundupWindowTxnsP, wealthBuildingP,
   coachConnectionRowP, coachNudgeDismissedP,
   hasCategoryRuleRowP, getStartedRowP, dismissedHintsP,
 }: BelowFoldProps) {
@@ -88,12 +91,12 @@ export default async function DashboardBelowFold({
   const coachGoalProposalsPromise = listClientGoalProposals(userId).catch(() => []);
 
   const [
-    recentTxnsRaw, cashFlowAgg, prevAggRaw, roundupWindowTxns,
+    recentTxnsRaw, cashFlowAgg, prevAggRaw, roundupWindowTxns, wealthBuilding,
     coachConnectionRow, coachNudgeDismissed,
     hasCategoryRuleRow, getStartedRow, dismissedHints,
     coachActionItems, coachGoalProposals,
   ] = await Promise.all([
-    recentTxnsP, cashFlowAggP, prevAggRawP, roundupWindowTxnsP,
+    recentTxnsP, cashFlowAggP, prevAggRawP, roundupWindowTxnsP, wealthBuildingP,
     coachConnectionRowP, coachNudgeDismissedP,
     hasCategoryRuleRowP, getStartedRowP, dismissedHintsP,
     coachActionItemsPromise, coachGoalProposalsPromise,
@@ -331,6 +334,9 @@ export default async function DashboardBelowFold({
         initialItems={coachActionItems}
         coachName={coachActionItemsCoachName}
       />
+
+      {/* ── Wealth-building rollup (saving + investing this month) ── */}
+      {wealthBuilding && <WealthBuildingCard totals={wealthBuilding} monthsBack={1} />}
 
       {/* ── Round-up "weekly win" ── */}
       <RoundupCard

@@ -1,0 +1,10 @@
+# Shared Maestro config. Referenced by every flow.
+#
+# `appId` is the iOS bundle ID by default; on Android Maestro uses the
+# Android package name (same string in our app.json).
+
+appId: com.makeitcompound.app
+---
+- launchApp:
+    arguments:
+      MAESTRO_RUN: "1"

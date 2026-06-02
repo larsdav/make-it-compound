@@ -1,0 +1,237 @@
+/**
+ * Native push dispatch via FCM HTTP v1.
+ *
+ * Used by `lib/notifications.ts` (one call appended after the in-app
+ * notification row + WebSocket fanout). Always wrap calls to
+ * `dispatchPushIfTokens` in try/catch — a misconfigured FCM key, an
+ * expired service-account credential, or a network blip MUST NOT fail
+ * the surrounding notification write.
+ *
+ * FCM HTTP v1 covers both Android (native FCM) and iOS (FCM proxies APNs).
+ * That keeps us to one credential + one HTTP path. The trade-off is one
+ * extra hop vs hitting APNs directly — fine at our scale.
+ *
+ * Configuration:
+ *   - `FCM_SERVICE_ACCOUNT_JSON` (wrangler secret): the full Google service
+ *     account JSON for the Firebase project, base64-encoded OR raw JSON.
+ *     If absent the helper is a no-op (safe default for envs without
+ *     mobile clients).
+ *
+ * Token cleanup:
+ *   - FCM returns errors with `errorCode = 'UNREGISTERED'` or
+ *     `'INVALID_ARGUMENT'` when a token is dead. We delete those rows
+ *     inline so the next send to the user doesn't try them again.
+ *
+ * This file is not yet wired into `lib/notifications.ts`. Wiring is one
+ * appended line in `notify()`; until that lands this helper is dormant.
+ */
+
+import type { D1Database } from "@cloudflare/workers-types";
+// NOTE: jose imports are deferred to inside mintAccessToken to avoid
+// pulling the ESM jose bundle into Jest's module graph for every test
+// that imports this file. Same pattern as lib/auth/api-user.ts.
+
+/**
+ * Minimal env shape this dispatcher needs. Using a structural subset
+ * (rather than `CompoundEnv`) means the FCM secret can be added later as
+ * a wrangler secret + a single line in `lib/db/env.d.ts` without
+ * coupling. Callers just pass their `env` — `CompoundEnv` satisfies this
+ * interface structurally once `FCM_SERVICE_ACCOUNT_JSON` lands on it.
+ */
+export interface PushEnv {
+  DB_CORE:                   D1Database;
+  FCM_SERVICE_ACCOUNT_JSON?: string;
+}
+
+export interface PushPayload {
+  title:        string;
+  body:         string;
+  /** Deep link the app opens on tap, e.g. "compound://transactions/abc". */
+  url?:         string;
+  /** Free-form data the RN client can read; values must be strings (FCM rule). */
+  data?:        Record<string, string>;
+  /** Identifier to coalesce duplicates on-device (FCM `collapse_key`). */
+  collapseKey?: string;
+}
+
+interface DeviceTokenRow {
+  id:       string;
+  platform: "ios" | "android";
+  token:    string;
+}
+
+interface FcmResponse {
+  name?: string;
+  error?: {
+    code:    number;
+    message: string;
+    status:  string;
+    details?: Array<{ errorCode?: string }>;
+  };
+}
+
+/**
+ * Send the payload to every registered device for the user. Returns
+ * counts so the caller can log them; never throws on per-token errors.
+ *
+ * No-op when:
+ *   - `FCM_SERVICE_ACCOUNT_JSON` is unset
+ *   - the user has zero rows in `device_tokens`
+ *   - the resolved env has no DB_CORE binding (e.g. unit tests)
+ */
+export async function dispatchPushIfTokens(
+  userId:  string,
+  payload: PushPayload,
+  env:     PushEnv,
+): Promise<{ sent: number; pruned: number }> {
+  const serviceAccountRaw = env.FCM_SERVICE_ACCOUNT_JSON;
+  if (!serviceAccountRaw || !env.DB_CORE) {
+    return { sent: 0, pruned: 0 };
+  }
+
+  const tokens = await env.DB_CORE
+    .prepare(`SELECT id, platform, token FROM device_tokens WHERE user_id = ?`)
+    .bind(userId)
+    .all<DeviceTokenRow>();
+
+  const rows = tokens.results ?? [];
+  if (rows.length === 0) return { sent: 0, pruned: 0 };
+
+  let accessToken: string;
+  let projectId:   string;
+  try {
+    const credentials = parseServiceAccount(serviceAccountRaw);
+    projectId   = credentials.project_id;
+    accessToken = await mintAccessToken(credentials);
+  } catch {
+    // Bad credential — log via the caller's catch wrapper. Don't take
+    // down the notification write.
+    return { sent: 0, pruned: 0 };
+  }
+
+  const endpoint = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
+  let sent   = 0;
+  let pruned = 0;
+  const deadIds: string[] = [];
+
+  await Promise.all(
+    rows.map(async (row) => {
+      const message = buildFcmMessage(row, payload);
+      try {
+        const res  = await fetch(endpoint, {
+          method:  "POST",
+          headers: {
+            "Authorization": `Bearer ${accessToken}`,
+            "Content-Type":  "application/json",
+          },
+          body: JSON.stringify({ message }),
+        });
+        const json = (await res.json().catch(() => ({}))) as FcmResponse;
+        if (res.ok && json.name) {
+          sent += 1;
+          return;
+        }
+        if (isDeadTokenError(json)) {
+          deadIds.push(row.id);
+          pruned += 1;
+        }
+      } catch {
+        // Network blip — leave the row alone, retry on next event.
+      }
+    }),
+  );
+
+  if (deadIds.length > 0) {
+    const placeholders = deadIds.map(() => "?").join(",");
+    await env.DB_CORE
+      .prepare(`DELETE FROM device_tokens WHERE id IN (${placeholders})`)
+      .bind(...deadIds)
+      .run();
+  }
+
+  return { sent, pruned };
+}
+
+function buildFcmMessage(row: DeviceTokenRow, payload: PushPayload) {
+  const data: Record<string, string> = { ...(payload.data ?? {}) };
+  if (payload.url) data.url = payload.url;
+
+  return {
+    token:        row.token,
+    notification: { title: payload.title, body: payload.body },
+    data,
+    ...(payload.collapseKey
+      ? row.platform === "ios"
+        ? { apns:    { headers: { "apns-collapse-id": payload.collapseKey } } }
+        : { android: { collapse_key: payload.collapseKey } }
+      : {}),
+  };
+}
+
+function isDeadTokenError(json: FcmResponse): boolean {
+  if (!json.error) return false;
+  if (json.error.status === "NOT_FOUND") return true;
+  const detail = json.error.details?.[0]?.errorCode;
+  return detail === "UNREGISTERED" || detail === "INVALID_ARGUMENT";
+}
+
+interface ServiceAccount {
+  client_email: string;
+  private_key:  string;
+  project_id:   string;
+  token_uri:    string;
+}
+
+function parseServiceAccount(raw: string): ServiceAccount {
+  let json: unknown;
+  try {
+    json = JSON.parse(raw);
+  } catch {
+    // Allow base64-encoded JSON for transports that mangle newlines.
+    const decoded = atob(raw);
+    json = JSON.parse(decoded);
+  }
+  const obj = json as Partial<ServiceAccount>;
+  if (!obj.client_email || !obj.private_key || !obj.project_id) {
+    throw new Error("Invalid FCM service account JSON");
+  }
+  return {
+    client_email: obj.client_email,
+    private_key:  obj.private_key,
+    project_id:   obj.project_id,
+    token_uri:    obj.token_uri ?? "https://oauth2.googleapis.com/token",
+  };
+}
+
+/**
+ * Mints a short-lived OAuth2 access token for the FCM service account.
+ * Equivalent to what google-auth-library does, but with no Node deps —
+ * `jose` already ships in this codebase.
+ */
+async function mintAccessToken(sa: ServiceAccount): Promise<string> {
+  const { SignJWT, importPKCS8 } = await import("jose");
+  const now = Math.floor(Date.now() / 1000);
+  const jwt = await new SignJWT({
+    scope: "https://www.googleapis.com/auth/firebase.messaging",
+  })
+    .setProtectedHeader({ alg: "RS256", typ: "JWT" })
+    .setIssuer(sa.client_email)
+    .setSubject(sa.client_email)
+    .setAudience(sa.token_uri)
+    .setIssuedAt(now)
+    .setExpirationTime(now + 3600)
+    .sign(await importPKCS8(sa.private_key, "RS256"));
+
+  const res = await fetch(sa.token_uri, {
+    method:  "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body:    new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion:  jwt,
+    }),
+  });
+  if (!res.ok) throw new Error(`FCM token exchange failed: ${res.status}`);
+  const json = (await res.json()) as { access_token?: string };
+  if (!json.access_token) throw new Error("FCM token exchange: no access_token");
+  return json.access_token;
+}

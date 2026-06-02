@@ -1,0 +1,265 @@
+/**
+ * Response schemas for the REST routes the **mobile app** consumes.
+ *
+ * SINGLE SOURCE OF TRUTH for the cross-client wire shape. Two consumers:
+ *   • Server routes serialize through these (`xxxResponseSchema.parse(...)`
+ *     in dev/test, or just `satisfies z.infer<...>` on the returned object)
+ *     so a route can't silently change shape.
+ *   • The mobile client imports the `z.infer`'d TYPES (via `import type`,
+ *     which TypeScript erases — no zod ends up in the RN bundle).
+ *
+ * RULES for this file:
+ *   • Zero imports except `zod`. It is bundled (as types only) by the mobile
+ *     Metro build, which cannot resolve server-side `@/lib/*` modules.
+ *   • Field names + nullability MUST match what the route actually emits.
+ *     When you change a route's serialize(), change the schema here in the
+ *     same commit — that's the whole point.
+ *
+ * History: created after the 2026-06 mobile audit found goals + debts shapes
+ * had silently drifted from the server (hand-written mobile types). See
+ * apps/mobile/src/api/types.ts which now re-exports from here.
+ */
+
+import { z } from "zod";
+
+// ── Accounts ────────────────────────────────────────────────────────────────
+
+export const accountSchema = z.object({
+  id:                    z.string(),
+  name:                  z.string(),
+  mask:                  z.string().nullable(),
+  type:                  z.string(),
+  subtype:               z.string().nullable(),
+  institutionName:       z.string().nullable(),
+  institutionId:         z.string().nullable(),
+  currentBalanceCents:   z.number(),
+  availableBalanceCents: z.number().nullable(),
+  balanceUpdatedAt:      z.string().nullable(),
+  plaidItemId:           z.string().nullable(),
+  isManual:              z.boolean(),
+  createdAt:             z.string(),
+});
+export const accountsResponseSchema = z.object({ accounts: z.array(accountSchema) });
+
+// ── Transactions ──────────────────────────────────────────────────────────────
+
+export const transactionSchema = z.object({
+  id:           z.string(),
+  date:         z.string(),
+  merchantName: z.string().nullable(),
+  name:         z.string(),
+  amountCents:  z.number(),
+  categoryId:   z.string().nullable(),
+  accountId:    z.string(),
+  notes:        z.string().nullable(),
+  pending:      z.boolean(),
+  logoUrl:      z.string().nullable(),
+  createdAt:    z.string(),
+});
+export const transactionsResponseSchema = z.object({
+  transactions: z.array(transactionSchema),
+  nextCursor:   z.string().nullable(),
+});
+
+// ── Categories ────────────────────────────────────────────────────────────────
+
+export const categorySchema = z.object({
+  id:         z.string(),
+  name:       z.string(),
+  icon:       z.string().nullable(),
+  isIncome:   z.boolean(),
+  kind:       z.string(),
+  /** Wealth-building reporting tag: 'saving' | 'investing' | 'debt_paydown' | null.
+   *  Orthogonal to `kind` — see lib/categories/flow-role on the server. */
+  flowRole:   z.string().nullable(),
+  taxLine:    z.string().nullable(),
+  archivedAt: z.string().nullable(),
+  createdAt:  z.string(),
+});
+export const categoriesResponseSchema = z.object({ categories: z.array(categorySchema) });
+
+// ── Budgets ─────────────────────────────────────────────────────────────────
+
+export const budgetRowSchema = z.object({
+  categoryId:  z.string(),
+  month:       z.string(),
+  amountCents: z.number(),
+});
+export const budgetsResponseSchema = z.object({
+  month:   z.string(),
+  budgets: z.array(budgetRowSchema),
+});
+
+// ── Goals ───────────────────────────────────────────────────────────────────
+
+export const goalTypeSchema = z.enum(["savings", "emergency_fund", "sinking_fund", "debt_payoff"]);
+export const goalStatusSchema = z.enum(["active", "completed", "paused"]);
+
+export const goalProjectionSchema = z.object({
+  monthsRemaining: z.number().nullable(),
+  requiredMonthly: z.number(),
+  recentMonthly:   z.number(),
+  onTrack:         z.boolean().nullable(),
+  forecastDate:    z.string().nullable(),
+});
+
+/** GET /api/goals (list item). */
+export const goalSchema = z.object({
+  id:              z.string(),
+  title:           z.string(),
+  type:            goalTypeSchema,
+  emoji:           z.string().nullable(),
+  color:           z.string(),
+  targetAmount:    z.number(),
+  currentAmount:   z.number(),
+  targetDate:      z.string().nullable(),
+  isFamilyVisible: z.boolean(),
+  status:          goalStatusSchema,
+  accountId:       z.string().nullable(),
+  percentComplete: z.number(),
+  projection:      goalProjectionSchema,
+});
+export const goalsResponseSchema = z.object({ goals: z.array(goalSchema) });
+
+export const goalContributionSchema = z.object({
+  id:             z.string(),
+  amount_cents:   z.number(),
+  note:           z.string().nullable(),
+  contributed_at: z.string(),
+});
+
+/** GET /api/goals/[id] — adds the contribution ledger. */
+export const goalDetailSchema = z.object({
+  id:              z.string(),
+  title:           z.string(),
+  type:            goalTypeSchema,
+  emoji:           z.string().nullable(),
+  color:           z.string(),
+  targetAmount:    z.number(),
+  currentAmount:   z.number(),
+  targetDate:      z.string().nullable(),
+  isFamilyVisible: z.boolean(),
+  status:          goalStatusSchema,
+  accountId:       z.string().nullable(),
+  contributions:   z.array(goalContributionSchema),
+});
+
+// ── Debts ───────────────────────────────────────────────────────────────────
+
+export const debtPayoffStrategySchema = z.enum(["avalanche", "snowball"]);
+
+/** GET /api/debts (list item). */
+export const debtSchema = z.object({
+  id:                   z.string(),
+  name:                 z.string(),
+  type:                 z.string(),
+  balanceCents:         z.number(),
+  originalBalanceCents: z.number(),
+  aprBasisPoints:       z.number(),
+  minPaymentCents:      z.number(),
+  payoffStrategy:       debtPayoffStrategySchema,
+  accountId:            z.string().nullable(),
+  createdAt:            z.string(),
+});
+export const debtsResponseSchema = z.object({ debts: z.array(debtSchema) });
+
+export const debtPaymentSchema = z.object({
+  id:           z.string(),
+  amount_cents: z.number(),
+  note:         z.string().nullable(),
+  paid_at:      z.string(),
+});
+
+/** GET /api/debts/[id] — leaner than the list row; adds payment ledger. */
+export const debtDetailSchema = z.object({
+  id:            z.string(),
+  name:          z.string(),
+  type:          z.string(),
+  balanceCents:  z.number(),
+  originalCents: z.number(),
+  accountId:     z.string().nullable(),
+  payments:      z.array(debtPaymentSchema),
+});
+
+// ── Recurring / Subscriptions ──────────────────────────────────────────────
+
+export const recurringMerchantSchema = z.object({
+  key:             z.string(),
+  display:         z.string(),
+  monthlyCents:    z.number(),
+  frequencyMonths: z.number(),
+  lastSeenDate:    z.string(),
+  typicalDay:      z.number(),
+  category:        z.string().nullable(),
+  logoUrl:         z.string().nullable(),
+  stale:           z.boolean(),
+  priceChange: z.object({
+    fromCents: z.number(),
+    toCents:   z.number(),
+    pctDelta:  z.number(),
+  }).nullable(),
+});
+export const recurringResponseSchema = z.object({ merchants: z.array(recurringMerchantSchema) });
+
+// ── Notifications ───────────────────────────────────────────────────────────
+
+export const notificationSchema = z.object({
+  id:          z.string(),
+  type:        z.string(),
+  title:       z.string(),
+  body:        z.string().nullable(),
+  actionUrl:   z.string().nullable(),
+  // Arbitrary stored JSON (object/array/primitive) — matches the server's
+  // Json type. The mobile client treats it opaquely.
+  metadata:    z.unknown().nullable(),
+  readAt:      z.string().nullable(),
+  dismissedAt: z.string().nullable(),
+  createdAt:   z.string(),
+});
+export const notificationsResponseSchema = z.object({
+  notifications: z.array(notificationSchema),
+  unreadCount:   z.number(),
+});
+
+// ── Profile / Household ────────────────────────────────────────────────────
+
+export const householdMemberSchema = z.object({
+  userId:   z.string(),
+  email:    z.string(),
+  fullName: z.string().nullable(),
+  isOwner:  z.boolean(),
+  joinedAt: z.string(),
+});
+export const householdResponseSchema = z.object({
+  householdId:    z.string().nullable(),
+  members:        z.array(householdMemberSchema),
+  pendingInvites: z.array(z.object({ email: z.string(), sentAt: z.string() })),
+});
+
+// ── Inferred types (what the mobile client imports via `import type`) ──────────
+
+export type AccountResponse        = z.infer<typeof accountSchema>;
+export type AccountsResponse       = z.infer<typeof accountsResponseSchema>;
+export type TransactionResponse    = z.infer<typeof transactionSchema>;
+export type TransactionsResponse   = z.infer<typeof transactionsResponseSchema>;
+export type CategoryResponse       = z.infer<typeof categorySchema>;
+export type CategoriesResponse     = z.infer<typeof categoriesResponseSchema>;
+export type BudgetRowResponse      = z.infer<typeof budgetRowSchema>;
+export type BudgetsResponse        = z.infer<typeof budgetsResponseSchema>;
+export type GoalType               = z.infer<typeof goalTypeSchema>;
+export type GoalProjectionResponse = z.infer<typeof goalProjectionSchema>;
+export type GoalResponse           = z.infer<typeof goalSchema>;
+export type GoalsResponse          = z.infer<typeof goalsResponseSchema>;
+export type GoalContributionResponse = z.infer<typeof goalContributionSchema>;
+export type GoalDetailResponse     = z.infer<typeof goalDetailSchema>;
+export type DebtPayoffStrategy     = z.infer<typeof debtPayoffStrategySchema>;
+export type DebtResponse           = z.infer<typeof debtSchema>;
+export type DebtsResponse          = z.infer<typeof debtsResponseSchema>;
+export type DebtPaymentResponse    = z.infer<typeof debtPaymentSchema>;
+export type DebtDetailResponse     = z.infer<typeof debtDetailSchema>;
+export type RecurringMerchantResponse = z.infer<typeof recurringMerchantSchema>;
+export type RecurringResponse      = z.infer<typeof recurringResponseSchema>;
+export type NotificationResponse   = z.infer<typeof notificationSchema>;
+export type NotificationsResponse  = z.infer<typeof notificationsResponseSchema>;
+export type HouseholdMemberResponse = z.infer<typeof householdMemberSchema>;
+export type HouseholdResponse      = z.infer<typeof householdResponseSchema>;

@@ -49,7 +49,7 @@ const validDebt = {
   balanceCents:         500_000,
   originalBalanceCents: 500_000,
   aprBasisPoints:       2200,
-  minPaymentCents:      0,
+  minPaymentCents:      2500,
   payoffStrategy:       "avalanche" as const,
 };
 

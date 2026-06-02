@@ -31,6 +31,8 @@ export interface MockD1 {
   prepare: jest.Mock;
   batch:   jest.Mock;
   withSession: jest.Mock;
+  exec:    jest.Mock;
+  dump:    jest.Mock;
   _stmt:   MockD1Statement;
 }
 
@@ -55,6 +57,8 @@ export function mockD1Database(overrides: Partial<MockD1Statement> = {}): MockD1
     prepare: jest.fn().mockReturnValue(stmt),
     batch:   jest.fn().mockResolvedValue([]),
     withSession: jest.fn(),
+    exec:    jest.fn().mockResolvedValue({ count: 0, duration: 0 }),
+    dump:    jest.fn().mockResolvedValue(new ArrayBuffer(0)),
     _stmt: stmt,
   };
   // withSession returns an object that itself has prepare/batch — wrap the

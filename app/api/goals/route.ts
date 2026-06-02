@@ -16,6 +16,7 @@ import { goalCreateSchema } from "@/schemas/domain/goals";
 import { projectGoal, resolveGoalCurrentCents } from "@/lib/goals";
 import { track } from "@/lib/analytics/track";
 import { getHouseholdKey, getHouseholdReadScope, householdScopeSql, sharedResourceWhere } from "@/lib/household";
+import type { GoalResponse, GoalsResponse } from "@/schemas/api/responses";
 
 interface GoalRow {
   id:                      string;
@@ -90,23 +91,23 @@ export async function GET() {
     return {
       id:               g.id,
       title:            g.name,
-      type:             g.type,
+      type:             g.type as GoalResponse["type"],
       emoji:            g.emoji,
       color:            g.color,
       targetAmount:     g.target_amount_cents,
       currentAmount,
       targetDate:       g.target_date,
       isFamilyVisible:  !!g.is_family_visible,
-      status:           g.status,
+      status:           g.status as GoalResponse["status"],
       accountId:        g.account_id,
       percentComplete:  g.target_amount_cents > 0
         ? Math.min(Math.round((currentAmount / g.target_amount_cents) * 100), 100)
         : 0,
       projection,
-    };
+    } satisfies GoalResponse;
   });
 
-  return NextResponse.json({ goals: items });
+  return NextResponse.json({ goals: items } satisfies GoalsResponse);
 }
 
 export async function POST(req: NextRequest) {

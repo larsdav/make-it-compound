@@ -14,6 +14,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { isFlowRole } from "@/lib/categories/flow-role";
 
 const TTL_SECONDS = 60 * 60; // 1 hour
 
@@ -25,10 +26,16 @@ export interface CategoryLite {
   is_income: boolean;
   is_archived?: boolean;
   sort_order?: number;
+  /** Wealth-building reporting tag (migration 0061): 'saving' | 'investing'
+   *  | 'debt_paydown' | null. Orthogonal to kind — drives budget grouping +
+   *  the wealth-building rollup only, never an aggregate. */
+  flow_role?: import("@/lib/categories/flow-role").FlowRole | null;
 }
 
 function key(userId: string): string {
-  return `categories:${userId}:v2`;
+  // Bumped to v3 when flow_role was added — v2 entries lack the field, so a
+  // bump forces recompute instead of serving rows with flow_role=undefined.
+  return `categories:${userId}:v3`;
 }
 
 /**
@@ -46,7 +53,7 @@ export async function getCategoriesForUser(
 
   const { results } = await env.DB_CORE
     .prepare(
-      `SELECT id, name, icon, color, is_income, is_archived, sort_order
+      `SELECT id, name, icon, color, is_income, is_archived, sort_order, flow_role
        FROM categories
        WHERE user_id = ?
           OR (household_id IS NOT NULL AND household_id = (
@@ -58,6 +65,7 @@ export async function getCategoriesForUser(
     .all<{
       id: string; name: string; icon: string; color: string;
       is_income: number; is_archived: number; sort_order: number;
+      flow_role: string | null;
     }>();
 
   const list: CategoryLite[] = (results ?? [])
@@ -70,6 +78,7 @@ export async function getCategoriesForUser(
       is_income:  r.is_income === 1,
       is_archived: r.is_archived === 1,
       sort_order: r.sort_order,
+      flow_role:  isFlowRole(r.flow_role) ? r.flow_role : null,
     }));
 
   await env.KV_CACHE.put(key(userId), JSON.stringify(list), { expirationTtl: TTL_SECONDS });

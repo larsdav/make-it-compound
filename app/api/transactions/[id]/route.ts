@@ -15,7 +15,9 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
+import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { logger } from "@/lib/log";
+import type { TransactionResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.transactions.id" });
 
@@ -36,10 +38,11 @@ interface TransactionRow {
   account_id:   string;
   notes:        string | null;
   pending:      number;
+  merchant_logo_url: string | null;
   created_at:   string;
 }
 
-function serialize(r: TransactionRow) {
+function serialize(r: TransactionRow): TransactionResponse {
   return {
     id:           r.id,
     date:         r.date,
@@ -50,6 +53,7 @@ function serialize(r: TransactionRow) {
     accountId:    r.account_id,
     notes:        r.notes,
     pending:      r.pending === 1,
+    logoUrl:      r.merchant_logo_url,
     createdAt:    r.created_at,
   };
 }
@@ -68,7 +72,7 @@ export async function GET(
   const row = await env.DB_LEDGER
     .prepare(
       `SELECT id, date, merchant_name, name, amount_cents, category_id,
-              account_id, notes, pending, created_at
+              account_id, notes, pending, merchant_logo_url, created_at
        FROM transactions
        WHERE id = ? AND user_id = ? LIMIT 1`,
     )
@@ -139,7 +143,7 @@ export async function PATCH(
   const fresh = await env.DB_LEDGER
     .prepare(
       `SELECT id, date, merchant_name, name, amount_cents, category_id,
-              account_id, notes, pending, created_at
+              account_id, notes, pending, merchant_logo_url, created_at
        FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`,
     )
     .bind(id, user.id)
@@ -147,4 +151,44 @@ export async function PATCH(
 
   if (!fresh) return notFound("Transaction not found");
   return NextResponse.json(serialize(fresh));
+}
+
+// DELETE — manual-only. Mirrors the `deleteTransaction` Server Action;
+// Plaid-synced rows (is_manual=0) are immutable from the user-facing API
+// so a sync can never resurrect a deleted manual entry.
+export async function DELETE(
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  const { id } = await params;
+  if (!idSchema.safeParse(id).success) return badRequest("Invalid id");
+
+  const env = await getEnvAsync();
+  let res;
+  try {
+    res = await env.DB_LEDGER
+      .prepare(
+        "DELETE FROM transactions WHERE id = ? AND user_id = ? AND is_manual = 1",
+      )
+      .bind(id, user.id)
+      .run();
+  } catch (err) {
+    console.error("[api/transactions/:id:DELETE] failed:", err instanceof Error ? err.message : err);
+    return serverError();
+  }
+  if ((res.meta?.changes ?? 0) === 0) {
+    void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "transaction" });
+    return notFound("Transaction not found");
+  }
+  void auditAction({
+    userId:       user.id,
+    action:       "transaction.delete",
+    resourceType: "transaction",
+    resourceId:   id,
+    success:      true,
+  });
+  return NextResponse.json({ ok: true });
 }
