@@ -9,6 +9,8 @@ import { validateAmount } from "@/lib/form-validation";
 import CoverFromCategoryModal from "./CoverFromCategoryModal";
 import CategoryOptions from "@/components/app/CategoryOptions";
 import { recordRecentCategory } from "@/lib/ui/category-sort";
+import type { FlowRole } from "@/lib/categories/flow-role";
+import { groupBudgetRows } from "@/lib/budget/grouping";
 
 type BudgetRow = {
   id: string;
@@ -19,7 +21,7 @@ type BudgetRow = {
    *  for fresh budgets or new categories. Displayed as a "+$X carried"
    *  badge on the row. */
   rollover_cents: number;
-  categories: { id: string; name: string; icon: string | null; color: string | null; is_income: boolean } | null;
+  categories: { id: string; name: string; icon: string | null; color: string | null; is_income: boolean; flow_role?: FlowRole | null } | null;
 };
 
 type Category = {
@@ -28,6 +30,7 @@ type Category = {
   icon: string | null;
   color: string | null;
   is_income: boolean;
+  flow_role?: FlowRole | null;
 };
 
 interface Props {
@@ -48,17 +51,6 @@ function fmt(cents: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 }
 
-const GROUPS: { label: string; names: string[] }[] = [
-  { label: "Housing",        names: ["Rent / Mortgage", "Utilities", "Internet / Phone"] },
-  { label: "Food & Drink",   names: ["Groceries", "Restaurants", "Coffee"] },
-  { label: "Transportation", names: ["Gas", "Car Payment", "Rideshare"] },
-  { label: "Health",         names: ["Health Insurance", "Pharmacy"] },
-  { label: "Shopping",       names: ["Shopping", "Amazon"] },
-  { label: "Entertainment",  names: ["Streaming", "Entertainment"] },
-  { label: "Personal",       names: ["Gym", "Personal Care"] },
-  { label: "Savings",        names: ["Savings Transfer"] },
-  { label: "Other",          names: [] },
-];
 
 export default function BudgetEditor({ budgets, incomeBudgets, allCategories, spendByCat, prevSpendByCat, incomeByCat, totalBudgeted, totalSpent, totalIncome, month, monthStart }: Props) {
   const router = useRouter();
@@ -187,17 +179,9 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
     router.refresh();
   }
 
-  // Build groups
-  const byName: Record<string, BudgetRow> = {};
-  for (const b of budgets) { if (b.categories?.name) byName[b.categories.name] = b; }
-  const assigned = new Set(GROUPS.flatMap(g => g.names));
-  const finalGroups = GROUPS.map(g => ({
-    label: g.label,
-    rows: g.names.map(n => byName[n]).filter(Boolean) as BudgetRow[],
-  }));
-  finalGroups.find(g => g.label === "Other")!.rows.push(
-    ...budgets.filter(b => b.categories && !assigned.has(b.categories.name))
-  );
+  // Build groups — name-based buckets + a flow_role-matched "Future / wealth"
+  // section (rename-proof). See lib/budget/grouping for the rationale + tests.
+  const finalGroups = groupBudgetRows(budgets);
 
   const remaining = totalBudgeted - totalSpent;
   const unallocated = totalIncome - totalBudgeted;

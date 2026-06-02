@@ -8,6 +8,7 @@ import { getRecurringForUser } from "@/lib/recurring";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { getWealthBuildingTotals } from "@/lib/wealth-building";
 import { computeEarmarked } from "@/lib/budget/earmarked";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
 import { WinOfWeekBanner } from "@/components/app/WinOfWeekBanner";
@@ -156,6 +157,10 @@ export default async function AppDashboard() {
     `SELECT amount_cents, date FROM transactions
      WHERE ${recentSc.whereClause} AND date >= ? AND amount_cents > 0`,
   ).bind(...recentSc.binds, sevenDaysAgoIso).all<{ amount_cents: number; date: string }>();
+
+  // Wealth-building rollup (saving + investing transfers this month). Reuses the
+  // already-resolved household scope; auto-hides when nothing was set aside.
+  const wealthBuildingP = getWealthBuildingTotals(userId, 1, env, scope).catch(() => null);
 
   const winRowP = winWeekStart
     ? env.DB_CORE.prepare(
@@ -336,6 +341,7 @@ export default async function AppDashboard() {
           cashFlowAggP={cashFlowAggP}
           prevAggRawP={prevAggRawP}
           roundupWindowTxnsP={roundupWindowTxnsP}
+          wealthBuildingP={wealthBuildingP}
           coachConnectionRowP={coachConnectionRowP}
           coachNudgeDismissedP={coachNudgeDismissedP}
           hasCategoryRuleRowP={hasCategoryRuleRowP}

@@ -55,6 +55,15 @@ export interface GoalContribution {
   monthlyAvgCents:  number; // avg of last 90 days, projected forward
 }
 
+export interface WealthContributions {
+  /** Monthly avg (last 90d) flowing into 'saving' flow_role categories. */
+  savingMonthlyCents:    number;
+  /** Monthly avg (last 90d) flowing into 'investing' flow_role categories. */
+  investingMonthlyCents: number;
+  /** savingMonthlyCents + investingMonthlyCents — combined monthly set-aside. */
+  totalMonthlyCents:     number;
+}
+
 /**
  * Average weekly *discretionary* outflow over the last 56 days, bucketed by
  * 7-day window from today, returning the average + sample standard deviation.
@@ -230,4 +239,83 @@ export async function getGoalContributions(
     // 90-day window → divide by 3 for monthly average.
     monthlyAvgCents: Math.round(r.total / 3),
   }));
+}
+
+/**
+ * Recurring wealth-building set-aside — the monthly average a user moves into
+ * their `flow_role` saving/investing categories over the last 90 days.
+ *
+ * Why the forecast needs this: those contributions are `kind='transfer'`, so
+ * `computeDiscretionary` correctly EXCLUDES them from everyday spend. But the
+ * money does leave the liquid balance — a user auto-investing $500/mo has $500
+ * less cash each month than the forecast would otherwise show. Surfacing this
+ * as its own outflow line keeps the 12-week cash projection honest AND lets the
+ * UI show a positive "on track to set aside $X" framing (the same dollars that
+ * read as "not spending" in discretionary read as "building wealth" here —
+ * exactly the orthogonality `flow_role` buys, see migration 0061).
+ *
+ * Distinct from goal contributions (`savings_goal_contributions`, an in-app
+ * ledger) — this reads real bank transfers categorised by the user, so the two
+ * don't double-count: goals are app-tracked deposits, this is categorised
+ * outflow. A user who funds a goal via a categorised transfer would see it in
+ * both; callers that surface both should label them so it's clear.
+ *
+ * NOTE on deferred market-growth projection: this returns CONTRIBUTION flow
+ * only — it does NOT project investment GROWTH (CAGR on held symbols). That
+ * needs per-account holdings linkage (account_holdings × fund_metrics) which
+ * the forecast's cash-balance data flow doesn't carry; left as a follow-up so
+ * the cash forecast stays a cash forecast and growth math lives where the
+ * holdings do (/app/accounts projection card).
+ */
+export async function getRecurringWealthContributions(
+  userId: string,
+  env:    CompoundEnv,
+  scope?: HouseholdReadScope,
+): Promise<WealthContributions> {
+  const useScope = scope ?? (await getHouseholdReadScope(userId, env));
+
+  // Resolve the household's saving/investing category IDs (core), keeping the
+  // role per id so the ledger sum can be split.
+  const catSc = householdScopeSql(useScope, "user_id");
+  const cats = await env.DB_CORE.prepare(
+    `SELECT id, flow_role FROM categories
+      WHERE ${catSc.whereClause} AND flow_role IN ('saving','investing') LIMIT 100`,
+  ).bind(...catSc.binds).all<{ id: string; flow_role: string }>();
+
+  const roleById = new Map((cats.results ?? []).map((c) => [c.id, c.flow_role]));
+  if (roleById.size === 0) {
+    return { savingMonthlyCents: 0, investingMonthlyCents: 0, totalMonthlyCents: 0 };
+  }
+
+  // Sum outflow into those categories over the last 90 days (ledger), grouped
+  // by category so we can split saving vs investing.
+  const cutoff = new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10);
+  const txSc = householdScopeSql(useScope, "user_id");
+  const idPh = [...roleById.keys()].map(() => "?").join(",");
+  const sums = await env.DB_LEDGER.prepare(
+    `SELECT category_id, SUM(amount_cents) AS cents
+       FROM transactions
+      WHERE ${txSc.whereClause}
+        AND date >= ?
+        AND amount_cents > 0
+        AND pending = 0
+        AND category_id IN (${idPh})
+      GROUP BY category_id`,
+  ).bind(...txSc.binds, cutoff, ...roleById.keys()).all<{ category_id: string; cents: number }>();
+
+  let saving = 0;
+  let investing = 0;
+  for (const row of sums.results ?? []) {
+    const role = roleById.get(row.category_id);
+    if (role === "investing") investing += row.cents;
+    else if (role === "saving") saving += row.cents;
+  }
+  // 90-day window → divide by 3 for a monthly average.
+  const savingMonthlyCents    = Math.round(saving / 3);
+  const investingMonthlyCents = Math.round(investing / 3);
+  return {
+    savingMonthlyCents,
+    investingMonthlyCents,
+    totalMonthlyCents: savingMonthlyCents + investingMonthlyCents,
+  };
 }

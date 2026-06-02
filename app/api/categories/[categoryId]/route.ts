@@ -23,6 +23,7 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { invalidateCategoriesForUser } from "@/lib/categories-cache";
+import { FLOW_ROLES } from "@/lib/categories/flow-role";
 import { auditAction } from "@/lib/audit";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
@@ -35,6 +36,7 @@ const patchSchema = z.object({
   color:    z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional(),
   isIncome: z.boolean().optional(),
   archived: z.boolean().optional(),
+  flowRole: z.enum(FLOW_ROLES).nullable().optional(),
 }).refine(
   (v) => Object.values(v).some((x) => x !== undefined),
   { message: "At least one field is required" },
@@ -64,6 +66,7 @@ export async function PATCH(
   if (data.color    !== undefined) { sets.push("color = ?");       bindings.push(data.color); }
   if (data.isIncome !== undefined) { sets.push("is_income = ?");   bindings.push(data.isIncome ? 1 : 0); }
   if (data.archived !== undefined) { sets.push("is_archived = ?"); bindings.push(data.archived ? 1 : 0); }
+  if (data.flowRole !== undefined) { sets.push("flow_role = ?");   bindings.push(data.flowRole); }
 
   const env = await getEnvAsync();
   let res;

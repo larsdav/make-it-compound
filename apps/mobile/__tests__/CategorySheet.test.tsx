@@ -25,9 +25,9 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockListCategories.mockResolvedValue({
     categories: [
-      { id: "c1", name: "Groceries", icon: "🛒", isIncome: false, kind: "expense", taxLine: null, archivedAt: null, createdAt: "" },
-      { id: "c2", name: "Salary",    icon: "💼", isIncome: true,  kind: "income",  taxLine: null, archivedAt: null, createdAt: "" },
-      { id: "c3", name: "Old",       icon: "•",  isIncome: false, kind: "expense", taxLine: null, archivedAt: "2024-01-01", createdAt: "" },
+      { id: "c1", name: "Groceries", icon: "🛒", isIncome: false, kind: "expense", flowRole: null, taxLine: null, archivedAt: null, createdAt: "" },
+      { id: "c2", name: "Salary",    icon: "💼", isIncome: true,  kind: "income",  flowRole: null, taxLine: null, archivedAt: null, createdAt: "" },
+      { id: "c3", name: "Old",       icon: "•",  isIncome: false, kind: "expense", flowRole: null, taxLine: null, archivedAt: "2024-01-01", createdAt: "" },
     ],
   });
 });
