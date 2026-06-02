@@ -272,6 +272,17 @@ export default async function BudgetPage({
   const remaining     = totalBudgeted - totalSpent;
   const totalIncome   = Object.values(incomeByCat).reduce((s, v) => s + v, 0);
 
+  // Expected income = the sum of the user's income-category budgets (the
+  // "$X expected" they enter in the editor's Income section). Budget against
+  // that on day 1 instead of waiting for the paycheck transaction to land,
+  // but never below what already arrived (a paycheck that beat the estimate
+  // still counts). Live month only — historical views budget against actuals.
+  // `viewingCurrentMonth` is computed above for the rollover snapshot path.
+  const totalIncomeBudgeted = incomeBudgets.reduce((s, b) => s + b.amount_cents, 0);
+  const budgetableIncome = viewingCurrentMonth
+    ? Math.max(totalIncome, totalIncomeBudgeted)
+    : totalIncome;
+
   const months = Array.from({ length: 6 }, (_, i) => {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
     const value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -357,7 +368,11 @@ export default async function BudgetPage({
       {/* Ready-to-assign — the "give every dollar a job" reframe. Sits above
           the read-only summary cards because it's the action, not the recap.
           Only renders once there's income or a budget for the month. */}
-      <ReadyToAssign incomeCents={totalIncome} budgetedCents={totalBudgeted} />
+      <ReadyToAssign
+        incomeCents={budgetableIncome}
+        receivedCents={totalIncome}
+        budgetedCents={totalBudgeted}
+      />
 
       {/* Summary cards */}
       <div className="grid grid-cols-3 gap-3">

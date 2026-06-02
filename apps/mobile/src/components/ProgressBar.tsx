@@ -17,7 +17,11 @@ export function ProgressBar({ value, color = colors.brand.green, height = 8, tes
       testID={testID}
       style={[styles.track, { height }]}
       accessibilityRole="progressbar"
-      accessibilityValue={{ min: 0, max: 1, now: pct }}
+      // accessibilityValue min/max/now are typed as native integers — on the
+      // new architecture (Fabric) a fractional `now` throws "Loss of precision
+      // during arithmetic conversion: (long) 0.57". Express progress as an
+      // integer percentage instead of a 0..1 fraction.
+      accessibilityValue={{ min: 0, max: 100, now: Math.round(pct * 100) }}
     >
       <View style={[styles.fill, { width: `${pct * 100}%`, backgroundColor: color, height }]} />
     </View>

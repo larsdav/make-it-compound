@@ -138,7 +138,9 @@
       "mcp__plugin_cloudflare_cloudflare-builds__accounts_list",
       "mcp__plugin_cloudflare_cloudflare-api__search",
       "mcp__plugin_sentry_sentry__find_organizations",
-      "Bash(rm \"/c/make-it-compound/c:tmpprobe.test.ts\" && echo \"removed\")"
+      "Bash(rm \"/c/make-it-compound/c:tmpprobe.test.ts\" && echo \"removed\")",
+      "mcp__plugin_supabase_supabase__search_docs",
+      "mcp__plugin_supabase_supabase__get_logs"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",

@@ -40,7 +40,7 @@ import { handleFanoutBatch } from "./fanout";
 import type { FanoutQueueMessage } from "@/schemas/domain/fanout-queue";
 import { withSentry } from "@sentry/cloudflare";
 import { beforeSend } from "@/lib/sentry-config";
-import { jwtVerify } from "jose";
+import { jwtVerify, createRemoteJWKSet, type JWTVerifyGetKey } from "jose";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "queue-consumer" });
@@ -796,6 +796,18 @@ function unsubFooter(token: string, type: string, siteUrl: string): string {
  * the user's NotificationHub DO. The DO holds the socket using the
  * hibernation API so idle connections cost ~$0.
  */
+// Cached remote JWKS resolver for the project's asymmetric (ES256) signing
+// keys. createRemoteJWKSet caches the key set in module memory and refetches
+// only when it encounters an unknown `kid`, so this stays effectively local.
+let consumerJwks: JWTVerifyGetKey | null = null;
+function getConsumerJwks(env: ConsumerEnv): JWTVerifyGetKey {
+  if (!consumerJwks) {
+    const base = env.NEXT_PUBLIC_SUPABASE_URL.replace(/\/$/, "");
+    consumerJwks = createRemoteJWKSet(new URL(`${base}/auth/v1/.well-known/jwks.json`));
+  }
+  return consumerJwks;
+}
+
 async function handleWsUpgrade(
   request: Request,
   env: ConsumerEnv,
@@ -806,10 +818,22 @@ async function handleWsUpgrade(
 
   let userId: string;
   try {
-    const key = new TextEncoder().encode(env.SUPABASE_JWT_SECRET);
-    const { payload } = await jwtVerify(token, key, { algorithms: ["HS256"] });
-    if (typeof payload.sub !== "string") throw new Error("no sub");
-    userId = payload.sub;
+    // Current Supabase sessions are signed with asymmetric ES256 keys
+    // (published via JWKS); fall back to the legacy HS256 shared secret for
+    // un-migrated projects / old tokens. Mirrors lib/auth/jwt-fast.ts.
+    let sub: unknown;
+    try {
+      const { payload } = await jwtVerify(token, getConsumerJwks(env), {
+        algorithms: ["ES256", "RS256"],
+      });
+      sub = payload.sub;
+    } catch {
+      const key = new TextEncoder().encode(env.SUPABASE_JWT_SECRET);
+      const { payload } = await jwtVerify(token, key, { algorithms: ["HS256"] });
+      sub = payload.sub;
+    }
+    if (typeof sub !== "string") throw new Error("no sub");
+    userId = sub;
   } catch {
     return new Response("invalid token", { status: 401 });
   }

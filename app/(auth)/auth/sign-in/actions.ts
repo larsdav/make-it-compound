@@ -8,6 +8,7 @@ import { rateLimitKv } from "@/lib/rate-limit";
 import { detectFailedLoginBurst } from "@/lib/anomaly";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { requestMagicLinkSchema } from "@/schemas/api";
+import { verifyTurnstileToken } from "@/lib/turnstile";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "auth.sign-in.actions" });
@@ -45,6 +46,17 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
     return { error: "Too many requests. Please wait a few minutes and try again." };
   }
 
+  // Captcha is enforced HERE (app layer), not by Supabase. The Supabase
+  // project's native CAPTCHA protection is intentionally OFF so the native
+  // app — which can't render a browser widget — can sign in; the web keeps
+  // its Turnstile gate via this server-side siteverify. Fails closed in prod
+  // if the secret is missing.
+  const captcha = await verifyTurnstileToken(captchaToken, env.TURNSTILE_SECRET_KEY, ip);
+  if (!captcha.ok) {
+    log.warn("signup_captcha_failed", { codes: captcha.codes });
+    return { error: captcha.error };
+  }
+
   const supabase = await createClient();
   log.info("signup_otp_calling", {
     emailPrefix:   email.slice(0, 3),
@@ -56,7 +68,6 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
     options: {
       emailRedirectTo: redirectTo,
       shouldCreateUser: true,
-      ...(captchaToken ? { captchaToken } : {}),
     },
   });
 
@@ -121,6 +132,14 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
     return { error: "Too many requests. Please wait a few minutes and try again." };
   }
 
+  // App-layer captcha (see requestSignupMagicLink): Supabase's native CAPTCHA
+  // is off for the native app's sake, so web is gated here via siteverify.
+  const captcha = await verifyTurnstileToken(captchaToken, env.TURNSTILE_SECRET_KEY, ip);
+  if (!captcha.ok) {
+    log.warn("signin_captcha_failed", { codes: captcha.codes });
+    return { error: captcha.error };
+  }
+
   // Sign-in flow does NOT pre-check whether the user exists. The earlier
   // implementation called `admin.auth.admin.listUsers({ perPage: 1000 })`
   // and silently returned success when the email wasn't in the result, as
@@ -157,7 +176,6 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
       // invite waiting — keeps the existing invite-redemption flow
       // unchanged. Otherwise hold to the existing-user constraint.
       shouldCreateUser: Boolean(invite),
-      ...(captchaToken ? { captchaToken } : {}),
     },
   });
 

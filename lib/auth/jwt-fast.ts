@@ -24,7 +24,7 @@
  *   - Any unexpected error parsing the cookie
  */
 
-import { jwtVerify } from "jose";
+import { jwtVerify, createRemoteJWKSet, type JWTVerifyGetKey } from "jose";
 import type { NextRequest } from "next/server";
 
 interface SupabaseAccessTokenClaims {
@@ -110,44 +110,88 @@ function getSecretKey(): Uint8Array | null {
 }
 
 /**
+ * Remote JWKS resolver for the project's *asymmetric* signing keys.
+ *
+ * Supabase projects now default to ECC (ES256) JWT signing keys instead of
+ * the legacy shared HS256 secret — the active key is published at
+ * `<project>/auth/v1/.well-known/jwks.json`. `createRemoteJWKSet` fetches +
+ * caches the key set in module memory (and transparently refetches when it
+ * sees an unknown `kid`), so after the first request this stays a local,
+ * round-trip-free verification on the happy path.
+ */
+let jwks: JWTVerifyGetKey | null = null;
+function getJwks(): JWTVerifyGetKey | null {
+  if (jwks) return jwks;
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!url) return null;
+  jwks = createRemoteJWKSet(
+    new URL(`${url.replace(/\/$/, "")}/auth/v1/.well-known/jwks.json`),
+  );
+  return jwks;
+}
+
+/**
  * Verify a raw JWT string. Used by both the cookie path (middleware) and
  * the Bearer-header path (mobile / API clients). Returns the user on
  * success; null on any failure.
+ *
+ * Tries the asymmetric (ES256) JWKS first — that's what current Supabase
+ * sessions are signed with — then falls back to the legacy HS256 shared
+ * secret so older tokens (and projects not yet migrated) keep verifying.
+ *
+ * The audience is pinned to "authenticated" so ONLY end-user access tokens
+ * are accepted. The Supabase anon + service_role API keys are also JWTs
+ * signed by the project; they carry `role`/`ref` but a different (or absent)
+ * `aud`, so the pin stops a leaked anon/service key from satisfying the
+ * signature check. `iss` is intentionally left unpinned so a project move
+ * doesn't break verification.
  */
 export async function verifyAccessTokenString(token: string): Promise<FastUser | null> {
-  const key = getSecretKey();
-  if (!key) return null;
   if (!token) return null;
 
-  try {
-    const { payload } = await jwtVerify(token, key, {
-      algorithms: ["HS256"],
-      // Pin the audience to "authenticated" so ONLY end-user access tokens are
-      // accepted. The Supabase anon + service_role API keys are also HS256 JWTs
-      // signed with this same secret; they carry `role`/`ref` but a different
-      // (or absent) `aud`, so without this pin a leaked anon/service key — or
-      // any future token type minted from the project secret — would otherwise
-      // satisfy the signature check. `iss` is intentionally left unpinned so a
-      // project move doesn't break verification.
-      audience: "authenticated",
-    });
-    const claims = payload as unknown as SupabaseAccessTokenClaims;
+  let claims: SupabaseAccessTokenClaims | null = null;
 
-    if (!claims.sub) return null;
-    if (claims.exp && claims.exp - Math.floor(Date.now() / 1000) < NEAR_EXPIRY_SECONDS) {
-      // Near expiry — let the Supabase client take over so it can refresh.
+  // 1. Asymmetric (ES256/RS256) via JWKS — the default for current projects.
+  const resolver = getJwks();
+  if (resolver) {
+    try {
+      const { payload } = await jwtVerify(token, resolver, {
+        algorithms: ["ES256", "RS256"],
+        audience:   "authenticated",
+      });
+      claims = payload as unknown as SupabaseAccessTokenClaims;
+    } catch {
+      claims = null;
+    }
+  }
+
+  // 2. Legacy HS256 shared secret — fallback for un-migrated projects / old tokens.
+  if (!claims) {
+    const key = getSecretKey();
+    if (!key) return null;
+    try {
+      const { payload } = await jwtVerify(token, key, {
+        algorithms: ["HS256"],
+        audience:   "authenticated",
+      });
+      claims = payload as unknown as SupabaseAccessTokenClaims;
+    } catch {
       return null;
     }
+  }
 
-    return {
-      id:    claims.sub,
-      email: claims.email ?? "",
-      aal:   claims.aal ?? "aal1",
-      sid:   claims.session_id ?? null,
-    };
-  } catch {
+  if (!claims.sub) return null;
+  if (claims.exp && claims.exp - Math.floor(Date.now() / 1000) < NEAR_EXPIRY_SECONDS) {
+    // Near expiry — let the Supabase client take over so it can refresh.
     return null;
   }
+
+  return {
+    id:    claims.sub,
+    email: claims.email ?? "",
+    aal:   claims.aal ?? "aal1",
+    sid:   claims.session_id ?? null,
+  };
 }
 
 /**

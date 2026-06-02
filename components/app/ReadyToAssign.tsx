@@ -20,17 +20,34 @@ function fmt(cents: number) {
 
 export default function ReadyToAssign({
   incomeCents,
+  receivedCents,
   budgetedCents,
 }: {
+  /** Budgetable income — expected for the month (recurring + planned), or
+   *  actual landed income for historical months. The "give every dollar a
+   *  job" target. */
   incomeCents: number;
+  /** Income that has actually landed so far this month. When it's less than
+   *  `incomeCents`, the banner shows an "expecting … · … received" line so the
+   *  user knows part of what they're assigning hasn't arrived yet. */
+  receivedCents?: number;
   budgetedCents: number;
 }) {
-  // Don't show the banner before any income has landed for the month — an
-  // empty "−$2,000 to assign" the day after payday-less month-start is noise,
-  // not signal. Once there's income OR a budget, the reframe is useful.
+  // Show the banner whenever there's budgetable income (now including expected
+  // income, so day-1 allocation works) OR an existing budget. The old
+  // "wait for income to land" suppression is gone — surfacing expected income
+  // on day 1 is the whole point.
   if (incomeCents <= 0 && budgetedCents <= 0) return null;
 
   const leftToAssign = incomeCents - budgetedCents;
+
+  // Reconciliation hint: part of the budgetable figure is still expected,
+  // not yet received. Only meaningful when received is a smaller, non-negative
+  // slice of the budgetable total.
+  const showReconcile =
+    receivedCents !== undefined &&
+    receivedCents >= 0 &&
+    receivedCents < incomeCents;
 
   let tone: "positive" | "zero" | "negative";
   if (leftToAssign > 0) tone = "positive";
@@ -60,6 +77,12 @@ export default function ReadyToAssign({
             {tone === "negative" ? "−" : ""}
             {fmt(leftToAssign)}
           </p>
+          {showReconcile && (
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Expecting {fmt(incomeCents)} this month · {fmt(receivedCents!)} received
+              so far
+            </p>
+          )}
         </div>
         <p className="max-w-[55%] text-right text-sm text-slate-600 dark:text-slate-300">
           {tone === "positive" &&
