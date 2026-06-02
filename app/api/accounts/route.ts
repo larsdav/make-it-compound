@@ -24,6 +24,7 @@ import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
+import type { AccountsResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.accounts" });
 
@@ -68,7 +69,7 @@ export async function GET() {
     return serverError();
   }
 
-  return NextResponse.json({
+  const body = {
     accounts: rows.map((a) => ({
       id:                    a.id,
       name:                  a.name,
@@ -84,7 +85,8 @@ export async function GET() {
       isManual:              a.is_manual === 1,
       createdAt:             a.created_at,
     })),
-  });
+  } satisfies AccountsResponse;
+  return NextResponse.json(body);
 }
 
 // Same shape as the Server Action's accountSchema. Keep in sync.

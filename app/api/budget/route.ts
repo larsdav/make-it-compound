@@ -25,6 +25,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { logger } from "@/lib/log";
+import type { BudgetsResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.budget" });
 
@@ -58,14 +59,15 @@ export async function GET(req: NextRequest) {
       .bind(user.id, monthRaw)
       .all<BudgetRow>();
 
-    return NextResponse.json({
+    const body = {
       month: monthRaw,
       budgets: (res.results ?? []).map((r) => ({
         categoryId:  r.category_id,
         month:       r.month,
         amountCents: r.amount_cents,
       })),
-    });
+    } satisfies BudgetsResponse;
+    return NextResponse.json(body);
   } catch (err) {
     log.error("get_failed", { userId: user.id, month: monthRaw, err });
     return serverError();

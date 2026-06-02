@@ -14,6 +14,7 @@ import { auditAction } from "@/lib/audit";
 import { goalPatchSchema } from "@/schemas/domain/goals";
 import { resolveGoalCurrentCents } from "@/lib/goals";
 import { getHouseholdKey, getHouseholdReadScope, householdScopeSql, sharedResourceWhere } from "@/lib/household";
+import type { GoalDetailResponse } from "@/schemas/api/responses";
 
 interface GoalRow {
   id:                      string;
@@ -85,17 +86,17 @@ export async function GET(
     .bind(goalId)
     .all<{ id: string; amount_cents: number; note: string | null; contributed_at: string }>();
 
-  return NextResponse.json({
+  const body = {
     id:              goal.id,
     title:           goal.name,
-    type:            goal.type,
+    type:            goal.type as GoalDetailResponse["type"],
     emoji:           goal.emoji,
     color:           goal.color,
     targetAmount:    goal.target_amount_cents,
     currentAmount:   resolveCurrentAmount(goal),
     targetDate:      goal.target_date,
     isFamilyVisible: !!goal.is_family_visible,
-    status:          goal.status,
+    status:          goal.status as GoalDetailResponse["status"],
     accountId:       goal.account_id,
     contributions:   (contribs ?? []).map((c) => ({
       id:             c.id,
@@ -103,7 +104,8 @@ export async function GET(
       note:           c.note,
       contributed_at: c.contributed_at,
     })),
-  });
+  } satisfies GoalDetailResponse;
+  return NextResponse.json(body);
 }
 
 export async function PATCH(

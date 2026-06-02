@@ -17,6 +17,7 @@ import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error
 import { auditAction } from "@/lib/audit";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { logger } from "@/lib/log";
+import type { TransactionResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.transactions.id" });
 
@@ -41,7 +42,7 @@ interface TransactionRow {
   created_at:   string;
 }
 
-function serialize(r: TransactionRow) {
+function serialize(r: TransactionRow): TransactionResponse {
   return {
     id:           r.id,
     date:         r.date,

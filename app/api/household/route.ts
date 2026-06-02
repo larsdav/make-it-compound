@@ -15,6 +15,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized } from "@/lib/api-error";
 import { getUserHousehold, getHouseholdMembers } from "@/lib/household";
+import type { HouseholdResponse } from "@/schemas/api/responses";
 
 interface InviteRow {
   invited_email: string;
@@ -29,7 +30,9 @@ export async function GET(): Promise<NextResponse> {
   const household = await getUserHousehold(user.id, env);
 
   if (!household) {
-    return NextResponse.json({ householdId: null, members: [], pendingInvites: [] });
+    return NextResponse.json(
+      { householdId: null, members: [], pendingInvites: [] } satisfies HouseholdResponse,
+    );
   }
 
   const [members, invitesRes] = await Promise.all([
@@ -60,5 +63,6 @@ export async function GET(): Promise<NextResponse> {
     joinedAt: m.joinedAt,
   }));
 
-  return NextResponse.json({ householdId: household.id, members: memberRows, pendingInvites });
+  const body = { householdId: household.id, members: memberRows, pendingInvites } satisfies HouseholdResponse;
+  return NextResponse.json(body);
 }

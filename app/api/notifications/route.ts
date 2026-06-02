@@ -13,6 +13,7 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { unauthorized, badRequest } from "@/lib/api-error";
 import { listNotifications, markRead, countUnread } from "@/lib/notifications";
+import type { NotificationsResponse } from "@/schemas/api/responses";
 
 export async function GET(): Promise<NextResponse> {
   const user = await getApiUser();
@@ -37,7 +38,7 @@ export async function GET(): Promise<NextResponse> {
     createdAt:   n.created_at,
   }));
 
-  return NextResponse.json({ notifications, unreadCount });
+  return NextResponse.json({ notifications, unreadCount } satisfies NotificationsResponse);
 }
 
 const patchSchema = z.object({ id: z.string().optional() });

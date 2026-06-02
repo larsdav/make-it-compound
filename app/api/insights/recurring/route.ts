@@ -12,6 +12,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized } from "@/lib/api-error";
 import { getRecurringBillsForUser } from "@/lib/recurring";
+import type { RecurringResponse } from "@/schemas/api/responses";
 
 const DAYS_PER_MONTH = 30.4375;
 
@@ -50,5 +51,5 @@ export async function GET(): Promise<NextResponse> {
     };
   });
 
-  return NextResponse.json({ merchants });
+  return NextResponse.json({ merchants } satisfies RecurringResponse);
 }

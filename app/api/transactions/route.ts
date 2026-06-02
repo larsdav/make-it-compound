@@ -29,6 +29,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
+import type { TransactionsResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.transactions" });
 
@@ -153,7 +154,7 @@ export async function GET(req: NextRequest) {
     nextCursor = `${last.date}|${last.id}`;
   }
 
-  return NextResponse.json({
+  const body = {
     transactions: rows.map((r) => ({
       id:           r.id,
       date:         r.date,
@@ -168,7 +169,8 @@ export async function GET(req: NextRequest) {
       createdAt:    r.created_at,
     })),
     nextCursor,
-  });
+  } satisfies TransactionsResponse;
+  return NextResponse.json(body);
 }
 
 // ── POST: create a manual transaction ────────────────────────────────────────

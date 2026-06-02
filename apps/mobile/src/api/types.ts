@@ -1,8 +1,48 @@
 /**
  * Response shapes for the REST routes the mobile client consumes.
- * Hand-typed to match the server's serialize() helpers. Will become
- * imports from @compound/schemas once the workspace extraction lands.
+ *
+ * The cross-client shapes (accounts, transactions, categories, budgets,
+ * goals, debts, recurring, notifications, household) are RE-EXPORTED from
+ * the shared zod schemas at `@shared/api/responses` — the single source of
+ * truth the server routes also serialize through. We import the `z.infer`'d
+ * TYPES via `import type`, which TypeScript erases at build time, so no zod
+ * lands in the React Native bundle.
+ *
+ * If a server route changes its shape, update schemas/api/responses.ts and
+ * both sides move in lockstep — drift becomes a typecheck error instead of a
+ * silent runtime mismatch.
+ *
+ * Shapes that are mobile-only (BootResponse, VersionResponse,
+ * TransactionFilters, NotificationPreferences, ProfileResponse,
+ * PlaidLinkTokenResponse) stay defined locally below.
  */
+
+import type {
+  AccountResponse,
+  AccountsResponse as SharedAccountsResponse,
+  TransactionResponse,
+  TransactionsResponse as SharedTransactionsResponse,
+  CategoryResponse,
+  BudgetRowResponse,
+  BudgetsResponse as SharedBudgetsResponse,
+  GoalType as SharedGoalType,
+  GoalProjectionResponse,
+  GoalResponse,
+  GoalsResponse as SharedGoalsResponse,
+  GoalContributionResponse,
+  GoalDetailResponse,
+  DebtPayoffStrategy as SharedDebtPayoffStrategy,
+  DebtResponse,
+  DebtsResponse as SharedDebtsResponse,
+  DebtPaymentResponse,
+  DebtDetailResponse,
+  RecurringMerchantResponse,
+  RecurringResponse as SharedRecurringResponse,
+  HouseholdMemberResponse,
+  HouseholdResponse as SharedHouseholdResponse,
+} from "@shared/api/responses";
+
+// ── Mobile-only ───────────────────────────────────────────────────────────────
 
 export interface BootResponse {
   user: { id: string; email: string };
@@ -38,42 +78,14 @@ export interface VersionResponse {
 
 // ── Accounts ────────────────────────────────────────────────────────────────
 
-export interface Account {
-  id:                    string;
-  name:                  string;
-  mask:                  string | null;
-  type:                  string;
-  subtype:               string | null;
-  institutionName:       string | null;
-  institutionId:         string | null;
-  currentBalanceCents:   number;
-  availableBalanceCents: number | null;
-  balanceUpdatedAt:      string | null;
-  plaidItemId:           string | null;
-  isManual:              boolean;
-  createdAt:             string;
-}
-export interface AccountsResponse { accounts: Account[] }
+export type Account = AccountResponse;
+export type AccountsResponse = SharedAccountsResponse;
 
 // ── Transactions ────────────────────────────────────────────────────────────
 
-export interface Transaction {
-  id:           string;
-  date:         string;
-  merchantName: string | null;
-  name:         string;
-  amountCents:  number;
-  categoryId:   string | null;
-  accountId:    string;
-  notes:        string | null;
-  pending:      boolean;
-  logoUrl:      string | null;
-  createdAt:    string;
-}
-export interface TransactionsResponse {
-  transactions: Transaction[];
-  nextCursor:   string | null;
-}
+export type Transaction = TransactionResponse;
+export type TransactionsResponse = SharedTransactionsResponse;
+
 export interface TransactionFilters {
   limit?:      number;
   cursor?:     string;
@@ -86,147 +98,42 @@ export interface TransactionFilters {
 
 // ── Categories ──────────────────────────────────────────────────────────────
 
-export interface Category {
-  id:         string;
-  name:       string;
-  icon:       string | null;
-  isIncome:   boolean;
-  kind:       string;
-  taxLine:    string | null;
-  archivedAt: string | null;
-  createdAt:  string;
-}
+export type Category = CategoryResponse;
 
 // ── Budgets ─────────────────────────────────────────────────────────────────
 
-export interface BudgetRow {
-  categoryId:    string;
-  month:         string;
-  amountCents:   number;
-}
-export interface BudgetsResponse {
-  month:   string;
-  budgets: BudgetRow[];
-}
+export type BudgetRow = BudgetRowResponse;
+export type BudgetsResponse = SharedBudgetsResponse;
 
 // ── Goals ───────────────────────────────────────────────────────────────────
 
-export type GoalType = "savings" | "emergency_fund" | "sinking_fund" | "debt_payoff";
-
-/** Pace/forecast projection the server computes per goal. */
-export interface GoalProjection {
-  monthsRemaining: number | null;
-  requiredMonthly: number;   // cents/mo to finish on time
-  recentMonthly:   number;   // cents/mo recent average
-  onTrack:         boolean | null;
-  forecastDate:    string | null;  // YYYY-MM-DD at recent pace
-}
-
-/**
- * Goal as returned by GET /api/goals (list). `currentAmount` is resolved
- * server-side — for account-linked goals it's the live balance delta from
- * the snapshot taken at link time; otherwise the contribution total.
- */
-export interface Goal {
-  id:              string;
-  title:           string;
-  type:            GoalType;
-  emoji:           string | null;
-  color:           string;
-  targetAmount:    number;   // cents
-  currentAmount:   number;   // cents
-  targetDate:      string | null;
-  isFamilyVisible: boolean;
-  status:          "active" | "completed" | "paused";
-  /** Linked account id, or null for a manually-contributed goal. */
-  accountId:       string | null;
-  percentComplete: number;   // 0-100, clamped
-  projection:      GoalProjection;
-}
-export interface GoalsResponse { goals: Goal[] }
-
-export interface GoalContribution {
-  id:             string;
-  amount_cents:   number;
-  note:           string | null;
-  contributed_at: string;
-}
-
-/** Goal as returned by GET /api/goals/[id] — adds the contribution ledger. */
-export interface GoalDetail {
-  id:              string;
-  title:           string;
-  type:            GoalType;
-  emoji:           string | null;
-  color:           string;
-  targetAmount:    number;
-  currentAmount:   number;
-  targetDate:      string | null;
-  isFamilyVisible: boolean;
-  status:          "active" | "completed" | "paused";
-  accountId:       string | null;
-  contributions:   GoalContribution[];
-}
+export type GoalType = SharedGoalType;
+export type GoalProjection = GoalProjectionResponse;
+export type Goal = GoalResponse;
+export type GoalsResponse = SharedGoalsResponse;
+export type GoalContribution = GoalContributionResponse;
+export type GoalDetail = GoalDetailResponse;
 
 // ── Debts ───────────────────────────────────────────────────────────────────
 
-export type DebtPayoffStrategy = "avalanche" | "snowball";
-
-/** Debt as returned by GET /api/debts (list). */
-export interface Debt {
-  id:                   string;
-  name:                 string;
-  type:                 string;
-  balanceCents:         number;
-  originalBalanceCents: number;
-  aprBasisPoints:       number;          // basis points (5.5% = 550)
-  minPaymentCents:      number;
-  payoffStrategy:       DebtPayoffStrategy;
-  /** Linked account id, or null for a manually-tracked debt. */
-  accountId:            string | null;
-  createdAt:            string;
-}
-export interface DebtsResponse { debts: Debt[] }
-
-export interface DebtPayment {
-  id:           string;
-  amount_cents: number;
-  note:         string | null;
-  paid_at:      string;
-}
-
-/**
- * Debt as returned by GET /api/debts/[id]. Leaner than the list row — adds
- * the payment ledger but omits apr/min/strategy (only the list carries those).
- */
-export interface DebtDetail {
-  id:            string;
-  name:          string;
-  type:          string;
-  balanceCents:  number;
-  originalCents: number;
-  accountId:     string | null;
-  payments:      DebtPayment[];
-}
+export type DebtPayoffStrategy = SharedDebtPayoffStrategy;
+export type Debt = DebtResponse;
+export type DebtsResponse = SharedDebtsResponse;
+export type DebtPayment = DebtPaymentResponse;
+export type DebtDetail = DebtDetailResponse;
 
 // ── Recurring / Subscriptions ──────────────────────────────────────────────
 
-export interface RecurringMerchant {
-  key:              string;
-  display:          string;
-  monthlyCents:     number;
-  frequencyMonths:  number;
-  lastSeenDate:     string;
-  typicalDay:       number;
-  category:         string | null;
-  logoUrl:          string | null;
-  stale:            boolean;
-  priceChange:      { fromCents: number; toCents: number; pctDelta: number } | null;
-}
-export interface RecurringResponse { merchants: RecurringMerchant[] }
+export type RecurringMerchant = RecurringMerchantResponse;
+export type RecurringResponse = SharedRecurringResponse;
 
 // ── Notifications ───────────────────────────────────────────────────────────
 
+/**
+ * Kept local + stricter than the shared schema (which types `type` as a
+ * plain string, since the server emits many notification kinds). The mobile
+ * UI only needs to recognise these; unknown kinds still render generically.
+ */
 export type NotificationType =
   | "plaid_reauth_required" | "plaid_sync_failed" | "plaid_connected"
   | "unusual_activity" | "data_export_ready"
@@ -271,18 +178,8 @@ export interface ProfileResponse {
   updatedAt:              string;
 }
 
-export interface HouseholdMember {
-  userId:      string;
-  email:       string;
-  fullName:    string | null;
-  isOwner:     boolean;
-  joinedAt:    string;
-}
-export interface HouseholdResponse {
-  householdId: string | null;
-  members:     HouseholdMember[];
-  pendingInvites: Array<{ email: string; sentAt: string }>;
-}
+export type HouseholdMember = HouseholdMemberResponse;
+export type HouseholdResponse = SharedHouseholdResponse;
 
 // ── Plaid ──────────────────────────────────────────────────────────────────
 

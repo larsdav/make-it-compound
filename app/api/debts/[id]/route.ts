@@ -20,6 +20,7 @@ import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.debts.id" });
 import { auditAction } from "@/lib/audit";
+import type { DebtDetailResponse } from "@/schemas/api/responses";
 
 const idSchema = z.string().uuid();
 
@@ -74,7 +75,7 @@ export async function GET(
     .bind(id)
     .all<{ id: string; amount_cents: number; note: string | null; paid_at: string }>();
 
-  return NextResponse.json({
+  const body = {
     id:            debt.id,
     name:          debt.name,
     type:          debt.type,
@@ -82,7 +83,8 @@ export async function GET(
     originalCents: debt.original_balance_cents,
     accountId:     debt.account_id,
     payments:      payments ?? [],
-  });
+  } satisfies DebtDetailResponse;
+  return NextResponse.json(body);
 }
 
 const patchSchema = z.object({
