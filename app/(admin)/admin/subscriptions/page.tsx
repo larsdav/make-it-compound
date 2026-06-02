@@ -66,7 +66,8 @@ export default async function AdminSubscriptionsPage() {
       </div>
 
       <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
-        <table className="w-full text-sm">
+        <div className="overflow-x-auto">
+        <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-slate-500">
             <tr>
               <th className="text-left px-6 py-3">Email</th>
@@ -94,6 +95,7 @@ export default async function AdminSubscriptionsPage() {
             ))}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );

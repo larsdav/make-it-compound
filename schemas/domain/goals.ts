@@ -10,6 +10,10 @@ export const goalCreateSchema = z.object({
   targetDate:      z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   color:           z.string().regex(/^#[0-9A-Fa-f]{6}$/).default("#10B981"),
   isFamilyVisible: z.boolean().default(false),
+  // Optional linked account. When set, progress is measured as the balance
+  // delta from the snapshot taken at goal creation, so transfers into the
+  // account auto-update the goal without manual contributions.
+  accountId:       z.string().uuid().optional().nullable(),
 });
 
 export const goalPatchSchema = goalCreateSchema.partial();

@@ -26,6 +26,18 @@ export default function LoanCalculatorsPage() {
       <section className="bg-brand-cream py-16 lg:py-24">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           <LoanCalculators />
+          <p className="mt-8 text-xs text-slate-500 leading-relaxed">
+            <strong className="text-slate-600">Disclaimer:</strong> These calculators are provided for
+            educational and informational purposes only and produce estimates based on the figures you
+            enter. Actual APR, APY, and total borrowing costs depend on your lender&apos;s terms, fees,
+            and compounding method and may differ from these results. Nothing here constitutes
+            financial, investment, tax, or legal advice. Consult a qualified professional before making
+            financial decisions. See our{" "}
+            <Link href="/disclaimer" className="underline hover:text-brand-green">
+              full disclaimer
+            </Link>
+            .
+          </p>
         </div>
       </section>
 
@@ -84,15 +96,15 @@ export default function LoanCalculatorsPage() {
             Turn the Numbers Into a Strategy
           </h2>
           <p className="text-white/75 text-lg leading-relaxed mb-8">
-            A calculator shows what something costs. Coaching shows you what to do about it.
-            Book a free intro call and we&apos;ll build your debt-payoff or savings plan together.
+            A calculator shows what something costs. Compound shows you what to do about it —
+            track every dollar, build a real budget, and watch your plan come together.
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link
-              href="/book"
+              href="/signup"
               className="inline-flex items-center justify-center bg-brand-gold text-brand-black font-bold px-8 py-4 rounded-2xl hover:bg-amber-400 transition-colors text-sm"
             >
-              Book a Free Intro Call
+              Try Compound Free
             </Link>
             <Link
               href="/resources"

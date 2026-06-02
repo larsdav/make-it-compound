@@ -1,0 +1,21 @@
+-- Migration 0036 — temporary stale-snooze on recurring_overrides.
+--
+-- The "Possibly cancelled" badge fires when a recurring charge hasn't
+-- appeared in (expected gap × 1.5). Accurate most of the time, but wrong
+-- for paused memberships, gyms on hold, annual subs that happen to land
+-- outside the detector window, or services that skip a cycle.
+--
+-- `stale_snoozed_until` lets the user dismiss the badge *temporarily*:
+-- the snooze expires after (expected gap × 1.5 + 7 days), which is
+-- exactly when the subscription would become stale again if it still
+-- hasn't charged. Monthly snooze ≈ 52 days; annual ≈ 18 months.
+--
+-- NULL = no snooze active (default). Clearing the value (setting to NULL
+-- or to a past date) re-enables detection immediately.
+--
+-- Lives on recurring_overrides because that table already owns the other
+-- per-merchant user signals (exclude, force_include, frequency, expected
+-- amount). The row is upserted by the same `setRecurringOverride` helper
+-- path so household scope comes for free.
+
+ALTER TABLE recurring_overrides ADD COLUMN stale_snoozed_until TEXT;

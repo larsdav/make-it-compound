@@ -33,6 +33,9 @@ import { timingSafeEqual } from "node:crypto";
 import { rateLimit } from "@/lib/rate-limit";
 import { getEnvAsync } from "@/lib/cf-context";
 import { CacheService } from "@/lib/db";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.health" });
 
 const HEALTH_RATE_LIMIT_MAX        = 10;
 const HEALTH_RATE_LIMIT_WINDOW_MS  = 60_000;
@@ -90,12 +93,12 @@ async function runProbe(): Promise<200 | 503> {
     const kvRead = await cache.get<{ ts: number }>(CacheService.healthMetadataKey());
     const d1Row = await env.DB_CORE.prepare("SELECT 1 AS ok").first<{ ok: number }>();
     if (!kvRead || d1Row?.ok !== 1) {
-      console.error("[health] storage probe degraded");
+      log.error("storage_probe_degraded");
       return 503;
     }
     return 200;
   } catch (err) {
-    console.error("[health] probe threw:", err instanceof Error ? err.message : err);
+    log.error("probe_threw", { err });
     return 503;
   }
 }

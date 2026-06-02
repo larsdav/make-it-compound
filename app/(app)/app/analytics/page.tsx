@@ -1,23 +1,42 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { loadSplitsInRange } from "@/lib/transactions/splits";
+import { normalizeMerchant } from "@/lib/merchants/normalize";
+import { blendedSavingsRate } from "@/lib/savings-rate";
+import { computeAllRecurring } from "@/lib/recurring";
 import SpendingCharts from "./SpendingChartsLazy";
 import MonthlyReportButton from "./MonthlyReportButton";
+import MerchantRangeToggle from "./MerchantRangeToggle";
 import MerchantAvatar from "@/components/app/MerchantAvatar";
+import CashflowSankey from "@/components/app/CashflowSankey";
+import AskMoney from "@/components/app/AskMoney";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title: "Analytics",
   robots: { index: false, follow: false },
 };
 
-export default async function AnalyticsPage() {
+export default async function AnalyticsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ merchants?: string }>;
+}) {
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
   const userId = user.id;
   const env = await getEnvAsync();
+
+  const { merchants } = await searchParams;
+  const merchantRange: "month" | "90d" | "year" =
+    merchants === "year" ? "year" : merchants === "90d" ? "90d" : "month";
 
   const now = new Date();
 
@@ -57,27 +76,65 @@ export default async function AnalyticsPage() {
   type CashFlowRow = { month: string; income: number; expense: number };
   type CatSpendRaw = { amount_cents: number; category_id: string | null };
   type TrendRaw = { date: string; amount_cents: number; category_id: string | null };
-  type RawCategory = { id: string; name: string; icon: string; color: string; is_income: number };
 
   const scope = await getHouseholdReadScope(userId, env);
+  const transferIds = await getTransferCategoryIds(userId, env);
+  const xSc = transferExclusionClause(transferIds);
   const sc1 = householdScopeSql(scope, "user_id");
   const sc2 = householdScopeSql(scope, "user_id");
   const sc3 = householdScopeSql(scope, "user_id");
   const sc4 = householdScopeSql(scope, "user_id");
   const sc5 = householdScopeSql(scope, "user_id");
   const sc5b = householdScopeSql(scope, "user_id");
+  const sc6 = householdScopeSql(scope, "user_id");
+  const sc7 = householdScopeSql(scope, "user_id");
 
-  const [cashFlowAgg, yoyCashFlowAgg, catSpendRes, trendRes, accountsRes, cachedCategories, merchantRowsRes] = await Promise.all([
+  // ── Top-merchant period bounds ─────────────────────────────────
+  // Window driven by ?merchants=month|90d|year (default month). Prior
+  // window is the immediately preceding span of the same length, used
+  // for the MoM/PoP delta indicator.
+  function pad(n: number): string { return String(n).padStart(2, "0"); }
+  function iso(d: Date): string { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+  let merchantStart: string;
+  let merchantEnd:   string;
+  let merchantPrevStart: string;
+  let merchantPrevEnd:   string;
+  let merchantRangeLabel: string;
+  if (merchantRange === "year") {
+    merchantStart = `${now.getFullYear()}-01-01`;
+    merchantEnd   = iso(now);
+    merchantPrevStart = `${now.getFullYear() - 1}-01-01`;
+    merchantPrevEnd   = `${now.getFullYear() - 1}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    merchantRangeLabel = "This year";
+  } else if (merchantRange === "90d") {
+    const start = new Date(now); start.setDate(start.getDate() - 90);
+    const prevStart = new Date(start); prevStart.setDate(prevStart.getDate() - 90);
+    merchantStart = iso(start);
+    merchantEnd   = iso(now);
+    merchantPrevStart = iso(prevStart);
+    merchantPrevEnd   = iso(new Date(start.getTime() - 86_400_000));
+    merchantRangeLabel = "Last 90 days";
+  } else {
+    merchantStart = currentMonthStart;
+    merchantEnd   = currentMonthEnd;
+    // Prior month boundaries.
+    const prevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    merchantPrevStart = `${prevMonth.getFullYear()}-${pad(prevMonth.getMonth() + 1)}-01`;
+    merchantPrevEnd   = iso(new Date(now.getFullYear(), now.getMonth(), 0));
+    merchantRangeLabel = "This month";
+  }
+
+  const [cashFlowAgg, yoyCashFlowAgg, catSpendRes, trendRes, accountsRes, cachedCategories, merchantRowsRes, merchantPrevRes] = await Promise.all([
     env.DB_LEDGER
       .prepare(
         `SELECT substr(date,1,7) AS month,
                 COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
                 COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END), 0) AS expense
          FROM transactions
-         WHERE ${sc1.whereClause} AND date >= ? AND date <= ?
+         WHERE ${sc1.whereClause} AND date >= ? AND date <= ?${xSc.sql}
          GROUP BY substr(date,1,7)`,
       )
-      .bind(...sc1.binds, sixMonthsAgo, months[months.length - 1]!.end)
+      .bind(...sc1.binds, sixMonthsAgo, months[months.length - 1]!.end, ...xSc.binds)
       .all<CashFlowRow>(),
     env.DB_LEDGER
       .prepare(
@@ -85,25 +142,25 @@ export default async function AnalyticsPage() {
                 COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
                 COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END), 0) AS expense
          FROM transactions
-         WHERE ${sc2.whereClause} AND date >= ? AND date <= ?
+         WHERE ${sc2.whereClause} AND date >= ? AND date <= ?${xSc.sql}
          GROUP BY substr(date,1,7)`,
       )
-      .bind(...sc2.binds, yoySixMonthsAgo, yoySixMonthsEnd)
+      .bind(...sc2.binds, yoySixMonthsAgo, yoySixMonthsEnd, ...xSc.binds)
       .all<CashFlowRow>(),
     env.DB_LEDGER
       .prepare(
         `SELECT amount_cents, category_id FROM transactions
-         WHERE ${sc3.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0`,
+         WHERE ${sc3.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0${xSc.sql}`,
       )
-      .bind(...sc3.binds, currentMonthStart, currentMonthEnd)
+      .bind(...sc3.binds, currentMonthStart, currentMonthEnd, ...xSc.binds)
       .all<CatSpendRaw>(),
     env.DB_LEDGER
       .prepare(
         `SELECT date, amount_cents, category_id FROM transactions
-         WHERE ${sc4.whereClause} AND date >= ? AND amount_cents > 0
+         WHERE ${sc4.whereClause} AND date >= ? AND amount_cents > 0${xSc.sql}
          LIMIT 2000`,
       )
-      .bind(...sc4.binds, sixMonthsAgo)
+      .bind(...sc4.binds, sixMonthsAgo, ...xSc.binds)
       .all<TrendRaw>(),
     env.DB_CORE
       .prepare(
@@ -119,17 +176,46 @@ export default async function AnalyticsPage() {
       .bind(...sc5.binds, ...sc5b.binds)
       .all<{ type: string; current_balance_cents: number }>(),
     getCategoriesForScope(scope.userIds, env),
-    // Last 30 days of spend rows for top-merchant aggregation. Pulled
-    // raw so we can group by normalized merchant name on the server.
+    // Top-merchant aggregation. Group key prefers the Enrich `entity_id`
+    // (stable across description jitter) and falls back to the raw
+    // descriptor for merchants Enrich hasn't yet classified. Pairs
+    // "AMZN MKTP US*1A2B3" and "AMZN MKTP US*9X8Y7" into a single bar
+    // automatically without needing the JS-side normalize pass below.
+    // The display string is the cleaned name when we have it, else the
+    // raw — same precedence as the transactions page.
     env.DB_LEDGER
       .prepare(
-        `SELECT name, merchant_name, amount_cents, merchant_logo_url
+        `SELECT COALESCE(merchant_entity_id, COALESCE(NULLIF(merchant_name, ''), name)) AS group_key,
+                COALESCE(MAX(merchant_name_normalized),
+                         COALESCE(NULLIF(merchant_name, ''), name))                     AS display,
+                SUM(amount_cents) AS cents,
+                COUNT(*)          AS count,
+                MAX(merchant_logo_url) AS logo_url
          FROM transactions
-         WHERE ${sc1.whereClause} AND date >= ? AND amount_cents > 0
-         LIMIT 5000`,
+         WHERE ${sc6.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0${xSc.sql}
+         GROUP BY group_key
+         ORDER BY cents DESC
+         LIMIT 500`,
       )
-      .bind(...sc1.binds, currentMonthStart)
-      .all<{ name: string; merchant_name: string | null; amount_cents: number; merchant_logo_url: string | null }>(),
+      .bind(...sc6.binds, merchantStart, merchantEnd, ...xSc.binds)
+      .all<{ group_key: string; display: string; cents: number; count: number; logo_url: string | null }>(),
+    // Same aggregation for the prior period — feeds the MoM/PoP delta
+    // chip on each top-merchant row. Same group_key shape so deltas
+    // align correctly across periods.
+    env.DB_LEDGER
+      .prepare(
+        `SELECT COALESCE(merchant_entity_id, COALESCE(NULLIF(merchant_name, ''), name)) AS group_key,
+                COALESCE(MAX(merchant_name_normalized),
+                         COALESCE(NULLIF(merchant_name, ''), name))                     AS display,
+                SUM(amount_cents) AS cents
+         FROM transactions
+         WHERE ${sc7.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0${xSc.sql}
+         GROUP BY group_key
+         ORDER BY cents DESC
+         LIMIT 500`,
+      )
+      .bind(...sc7.binds, merchantPrevStart, merchantPrevEnd, ...xSc.binds)
+      .all<{ group_key: string; display: string; cents: number }>(),
   ]);
 
   const cashFlowRows = cashFlowAgg.results ?? [];
@@ -149,6 +235,16 @@ export default async function AnalyticsPage() {
   });
   const catSpendRows = (catSpendRes.results ?? []).map(attachCat);
   const trendRows = (trendRes.results ?? []).map(attachCat);
+
+  // Splits: the parent transaction has category_id=NULL (filtered out
+  // below) so without this round-trip the split's dollars vanish from
+  // top-categories + the 6-month trend chart. loadSplitsInRange joins
+  // the cross-DB transactions↔transaction_splits relationship for us.
+  const [catSplitRows, trendSplitRows] = await Promise.all([
+    loadSplitsInRange(env, scope.userIds, currentMonthStart, currentMonthEnd),
+    loadSplitsInRange(env, scope.userIds, sixMonthsAgo, months[0]!.end),
+  ]);
+  const transferIdSet = new Set(transferIds);
 
   // ── Cash flow by month ────────────────────────────────────────
   // Falls back to client-side if RPC not yet deployed
@@ -170,6 +266,15 @@ export default async function AnalyticsPage() {
     if (!spendByCat[t.category_id]) spendByCat[t.category_id] = { name: cat.name, icon: cat.icon, color: cat.color, total: 0 };
     spendByCat[t.category_id]!.total += t.amount_cents;
   }
+  // Fold split shares into the same buckets.
+  for (const s of catSplitRows) {
+    if (!s.category_id) continue;
+    if (transferIdSet.has(s.category_id)) continue;
+    const cat = catById.get(s.category_id);
+    if (!cat || cat.is_income) continue;
+    if (!spendByCat[s.category_id]) spendByCat[s.category_id] = { name: cat.name, icon: cat.icon, color: cat.color, total: 0 };
+    spendByCat[s.category_id]!.total += s.amount_cents;
+  }
   const topCategories = Object.values(spendByCat).sort((a, b) => b.total - a.total).slice(0, 10);
 
   // ── Month-over-month trend for top 5 categories ───────────────
@@ -178,13 +283,22 @@ export default async function AnalyticsPage() {
   const trendData = months.map(m => {
     const row: Record<string, number | string> = { month: m.label };
     const monthTxns = trendTxns.filter(t => t.date >= m.start && t.date <= m.end);
+    const monthSplits = trendSplitRows.filter(s => s.date >= m.start && s.date <= m.end);
     for (const cat of top5Cats) {
-      row[cat.name] = monthTxns
+      const txnSum = monthTxns
         .filter(t => {
           const tc = (Array.isArray(t.categories) ? t.categories[0] : t.categories) as { name: string } | null | undefined;
           return tc?.name === cat.name;
         })
         .reduce((s, t) => s + t.amount_cents, 0);
+      const splitSum = monthSplits
+        .filter(s => {
+          if (!s.category_id || transferIdSet.has(s.category_id)) return false;
+          const c = catById.get(s.category_id);
+          return c?.name === cat.name && !c?.is_income;
+        })
+        .reduce((s, r) => s + r.amount_cents, 0);
+      row[cat.name] = txnSum + splitSum;
     }
     return row;
   });
@@ -196,6 +310,14 @@ export default async function AnalyticsPage() {
     if (!cat || cat.is_income || !t.category_id) continue;
     if (!avgByCat[t.category_id]) avgByCat[t.category_id] = { name: cat.name, icon: cat.icon, color: cat.color, avg: 0 };
     avgByCat[t.category_id]!.avg += t.amount_cents;
+  }
+  for (const s of trendSplitRows) {
+    if (!s.category_id) continue;
+    if (transferIdSet.has(s.category_id)) continue;
+    const cat = catById.get(s.category_id);
+    if (!cat || cat.is_income) continue;
+    if (!avgByCat[s.category_id]) avgByCat[s.category_id] = { name: cat.name, icon: cat.icon, color: cat.color, avg: 0 };
+    avgByCat[s.category_id]!.avg += s.amount_cents;
   }
   const avgCategories = Object.values(avgByCat)
     .map(c => ({ ...c, avg: Math.round(c.avg / 6) }))
@@ -211,24 +333,79 @@ export default async function AnalyticsPage() {
     rate: m.income > 0 ? Math.round(((m.income - m.expense) / m.income) * 100) : null,
   }));
 
-  // ── Top merchants this month (normalized merchant key) ──────────
-  // Groups jittered merchant names together via lib/merchants/normalize.
-  // Picks the best logo + display name from the most recent occurrence.
-  const { normalizeMerchant } = await import("@/lib/merchants/normalize");
-  type MerchantAgg = { display: string; cents: number; count: number; logoUrl: string | null };
-  const merchantBucket: Record<string, MerchantAgg> = {};
-  for (const r of merchantRowsRes.results ?? []) {
-    const raw = r.merchant_name || r.name;
-    const key = normalizeMerchant(raw);
-    if (!key) continue;
-    if (!merchantBucket[key]) merchantBucket[key] = { display: raw, cents: 0, count: 0, logoUrl: r.merchant_logo_url ?? null };
-    merchantBucket[key]!.cents += r.amount_cents;
-    merchantBucket[key]!.count += 1;
-    if (!merchantBucket[key]!.logoUrl && r.merchant_logo_url) {
-      merchantBucket[key]!.logoUrl = r.merchant_logo_url;
+  // Blended trailing savings rate across the visible window — the shared
+  // single source of truth (also feeds the dashboard health score).
+  const { rate: trailingRate, months: trailingMonths } = blendedSavingsRate(savingsRate);
+
+  // ── Top merchants (selected range) ──────────────────────────────
+  // SQL already grouped by the raw merchant descriptor; this pass
+  // collapses Plaid jitter (`AMZN MKTP US*1A2B3` vs `*9X8Y7`) via the
+  // shared normalizer. Recurring badges flag rows the detector also
+  // surfaces as bills/subscriptions.
+  type MerchantAgg = {
+    key:        string;
+    display:    string;
+    cents:      number;
+    count:      number;
+    logoUrl:    string | null;
+    prevCents:  number;
+    recurring:  boolean;
+  };
+  // Group_key is the canonical id (entity_id when known, else raw
+  // descriptor). SQL already collapsed jitter where Enrich has run —
+  // this JS pass handles the rump pre-Enrich rows by collapsing on
+  // normalized name.
+  function collapseRows(
+    rows: Array<{ group_key: string; display: string; cents: number; count?: number; logo_url?: string | null }>,
+  ): Map<string, MerchantAgg> {
+    const out = new Map<string, MerchantAgg>();
+    for (const r of rows) {
+      // Entity-keyed rows use group_key as-is (already canonical). String-
+      // keyed rows go through normalize so jitter still collapses.
+      const key = r.group_key.startsWith("ent_") || r.group_key.length === 37
+        ? r.group_key
+        : normalizeMerchant(r.display);
+      if (!key) continue;
+      const existing = out.get(key);
+      if (existing) {
+        existing.cents += r.cents;
+        existing.count += r.count ?? 0;
+        if (!existing.logoUrl && r.logo_url) existing.logoUrl = r.logo_url;
+      } else {
+        out.set(key, {
+          key,
+          display:   r.display,
+          cents:     r.cents,
+          count:     r.count ?? 0,
+          logoUrl:   r.logo_url ?? null,
+          prevCents: 0,
+          recurring: false,
+        });
+      }
     }
+    return out;
   }
-  const topMerchants = Object.values(merchantBucket)
+  const merchantBucket = collapseRows(merchantRowsRes.results ?? []);
+  const prevBucket     = collapseRows(merchantPrevRes.results ?? []);
+  for (const [k, agg] of merchantBucket) {
+    const prev = prevBucket.get(k);
+    if (prev) agg.prevCents = prev.cents;
+  }
+
+  // Recurring lookup — bucket flag by normalized merchant key. The
+  // detector is cheap (KV-cached); a miss here just means no badge.
+  try {
+    const bills = await computeAllRecurring(userId, env);
+    for (const bill of bills) {
+      const k = normalizeMerchant(bill.merchant);
+      const m = merchantBucket.get(k);
+      if (m) m.recurring = true;
+    }
+  } catch {
+    // Recurring detection failure is non-blocking — no badges, page loads.
+  }
+
+  const topMerchants = Array.from(merchantBucket.values())
     .sort((a, b) => b.cents - a.cents)
     .slice(0, 10);
   const topMerchantsTotal = topMerchants.reduce((s, m) => s + m.cents, 0);
@@ -253,14 +430,24 @@ export default async function AnalyticsPage() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
-      <div className="flex items-start justify-between flex-wrap gap-4">
-        <div>
-          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Analytics</p>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-white">Spending insights</h1>
-        </div>
-        <MonthlyReportButton data={reportData} />
-      </div>
+    <PageShell width="standard" className="space-y-6">
+      <PageHeader
+        eyebrow="Planning"
+        title="Spending Insights"
+        action={<MonthlyReportButton data={reportData} />}
+      />
+
+      {/* Ask-your-money — deterministic NL questions over the user's own data. */}
+      <AskMoney />
+
+      {/* Money-flow Sankey — income → categories → saved, for the current
+          month. Pure SVG (no Recharts chunk). Uses the same current-month
+          income/expense + top-category aggregation computed above. */}
+      <CashflowSankey
+        incomeCents={currentCashFlow?.income ?? 0}
+        expenseCents={currentCashFlow?.expense ?? 0}
+        categories={topCategories.map((c) => ({ name: c.name, color: c.color, cents: c.total }))}
+      />
 
       <SpendingCharts
         cashFlow={cashFlow}
@@ -270,51 +457,97 @@ export default async function AnalyticsPage() {
         top5Cats={top5Cats}
         avgCategories={avgCategories}
         savingsRate={savingsRate}
+        trailingRate={trailingRate}
+        trailingMonths={trailingMonths}
       />
 
-      {/* ── Top merchants this month ──
+      {/* ── Top merchants ──
           Aggregated by normalized merchant key so "AMZN MKTP US*1A2B3"
-          and "*9X8Y7" collapse into one Amazon row. Shows the logo when
-          we have one (Plaid or Clearbit fallback). */}
-      {topMerchants.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-5 sm:p-6">
-          <div className="flex items-baseline justify-between mb-4">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">Top merchants</p>
-              <h2 className="text-base font-bold text-brand-black dark:text-white">This month</h2>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {(new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })).format(topMerchantsTotal / 100)} total
-            </p>
+          and "*9X8Y7" collapse into one Amazon row. Each row links into
+          /app/transactions with a merchant search pre-applied. Delta vs
+          the prior window of the same length, 🔄 badge for recurring. */}
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-5 sm:p-6">
+        <div className="flex items-start justify-between gap-3 flex-wrap mb-4">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">Top merchants</p>
+            <h2 className="text-base font-bold text-brand-black dark:text-white">{merchantRangeLabel}</h2>
           </div>
-          <ul className="space-y-2">
-            {topMerchants.map((m) => {
-              const pct = topMerchantsTotal > 0 ? (m.cents / topMerchantsTotal) * 100 : 0;
-              return (
-                <li key={m.display} className="flex items-center gap-3">
-                  <MerchantAvatar logoUrl={m.logoUrl} icon="🏷️" color={null} size="sm" />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-baseline justify-between gap-2 mb-1">
-                      <p className="text-sm font-medium text-brand-black dark:text-white truncate">{m.display}</p>
-                      <p className="text-sm font-semibold text-brand-black dark:text-white tabular-nums shrink-0">
-                        {(new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })).format(m.cents / 100)}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 h-1 rounded-full bg-stone-100 dark:bg-gray-800">
-                        <div className="h-1 rounded-full bg-brand-green" style={{ width: `${Math.min(pct, 100)}%` }} />
-                      </div>
-                      <span className="text-xs text-slate-400 dark:text-slate-500 tabular-nums w-16 text-right">
-                        {m.count} {m.count === 1 ? "txn" : "txns"}
-                      </span>
-                    </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          <MerchantRangeToggle value={merchantRange} />
         </div>
-      )}
-    </div>
+        {topMerchants.length === 0 ? (
+          <p className="text-sm text-slate-500 dark:text-slate-400 py-6 text-center">
+            No spending in {merchantRangeLabel.toLowerCase()} yet.
+          </p>
+        ) : (
+          <>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+              {(new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })).format(topMerchantsTotal / 100)} across top {topMerchants.length}
+            </p>
+            <ul className="space-y-1">
+              {topMerchants.map((m) => {
+                const pct = topMerchantsTotal > 0 ? (m.cents / topMerchantsTotal) * 100 : 0;
+                const deltaPct = m.prevCents > 0
+                  ? Math.round(((m.cents - m.prevCents) / m.prevCents) * 100)
+                  : null;
+                return (
+                  <li key={m.key}>
+                    <Link
+                      href={`/app/transactions?q=${encodeURIComponent(m.display)}`}
+                      className="flex items-center gap-3 -mx-2 px-2 py-2 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
+                    >
+                      <MerchantAvatar logoUrl={m.logoUrl} icon="🏷️" color={null} size="sm" />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-baseline justify-between gap-2 mb-1">
+                          <p className="text-sm font-medium text-brand-black dark:text-white truncate flex items-center gap-1.5">
+                            <span className="truncate">{m.display}</span>
+                            {m.recurring && (
+                              <span
+                                className="shrink-0 text-[10px] font-semibold text-brand-green bg-brand-green/10 px-1.5 py-0.5 rounded-full"
+                                title="Detected as recurring"
+                                aria-label="Recurring merchant"
+                              >
+                                🔄 Recurring
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-sm font-semibold text-brand-black dark:text-white tabular-nums shrink-0">
+                            {(new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })).format(m.cents / 100)}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-1 rounded-full bg-stone-100 dark:bg-gray-800">
+                            <div className="h-1 rounded-full bg-brand-green" style={{ width: `${Math.min(pct, 100)}%` }} />
+                          </div>
+                          <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums w-16 text-right shrink-0">
+                            {m.count} {m.count === 1 ? "txn" : "txns"}
+                          </span>
+                          {deltaPct !== null && deltaPct !== 0 && (
+                            <span
+                              className={`text-[11px] font-semibold tabular-nums shrink-0 w-12 text-right ${
+                                deltaPct > 0
+                                  ? "text-rose-600 dark:text-rose-400"
+                                  : "text-brand-green"
+                              }`}
+                              title={`Prior window: ${(new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })).format(m.prevCents / 100)}`}
+                            >
+                              {deltaPct > 0 ? "▲" : "▼"} {Math.abs(deltaPct)}%
+                            </span>
+                          )}
+                          {deltaPct === null && m.prevCents === 0 && (
+                            <span className="text-[11px] font-semibold text-brand-gold tabular-nums shrink-0 w-12 text-right" title="New this window">
+                              ★ new
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+      </div>
+    </PageShell>
   );
 }

@@ -26,6 +26,18 @@ export default function RentVsBuyPage() {
       <section className="bg-brand-cream py-16 lg:py-24">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           <RentVsBuyCalculator />
+          <p className="mt-8 text-xs text-slate-500 leading-relaxed">
+            <strong className="text-slate-600">Disclaimer:</strong> This calculator is provided for
+            educational and informational purposes only and produces estimates based on the figures and
+            assumptions you enter, including future home appreciation and investment returns that are
+            not guaranteed. Actual results depend on market conditions, taxes, and terms specific to
+            your situation. Nothing here constitutes financial, investment, tax, or legal advice.
+            Consult a qualified professional before making financial decisions. See our{" "}
+            <Link href="/disclaimer" className="underline hover:text-brand-green">
+              full disclaimer
+            </Link>
+            .
+          </p>
         </div>
       </section>
 
@@ -65,7 +77,7 @@ export default function RentVsBuyPage() {
           </h2>
           <p className="text-white/75 text-lg leading-relaxed mb-8">
             Track every dollar, see how much you&apos;re paying in interest each year, and project
-            your cash flow 12 weeks out. Free for 14 days, no credit card.
+            your cash flow 12 weeks out. Free for 7 days, no credit card.
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Link

@@ -49,10 +49,14 @@ const optionalSchema = z.object({
   PLAID_SECRET:         z.string().min(10).optional(),
   PLAID_ENV:            plaidEnv.optional(),
   PLAID_WEBHOOK_SECRET: z.string().optional(),
-  // Estimated Plaid cost per active Item per month, in USD. Drives the
-  // admin cost dashboard. Default $0.50 (mid-tier estimate) — update when
-  // the real contracted rate is known.
-  PLAID_COST_PER_ITEM:  z.string().regex(/^\d+(\.\d{1,4})?$/, "Must be a non-negative number.").optional(),
+  // Estimated Plaid cost per active CONNECTED ACCOUNT per month, in USD
+  // (2026 Plaid pricing model). Drives the admin cost dashboard. Default
+  // $0.30 in code. `PLAID_COST_PER_ACCOUNT` is preferred; the legacy
+  // `PLAID_COST_PER_ITEM` is still read as a fallback (see lib/admin/metrics.ts).
+  PLAID_COST_PER_ACCOUNT: z.string().regex(/^\d+(\.\d{1,4})?$/, "Must be a non-negative number.").optional(),
+  PLAID_COST_PER_ITEM:    z.string().regex(/^\d+(\.\d{1,4})?$/, "Must be a non-negative number.").optional(),
+  // USD per /api/plaid/refresh-balance call. Default $0.12 in code.
+  PLAID_COST_REFRESH_PER_CALL: z.string().regex(/^\d+(\.\d{1,4})?$/, "Must be a non-negative number.").optional(),
 
   // Resilience tuning — all default in code if absent
   PLAID_RETRY_MAX:                 positiveIntString.optional(),
@@ -84,12 +88,17 @@ const optionalSchema = z.object({
 
   // Marketing
   NEXT_PUBLIC_CALENDLY_URL:         httpsOrLocalhost.optional(),
-  NEXT_PUBLIC_TEACHABLE_URL:        httpsOrLocalhost.optional(),
   NEXT_PUBLIC_YOUTUBE_CHANNEL_ID:   z.string().optional(),
 
-  // ConvertKit (newsletter)
-  CONVERTKIT_API_KEY:               z.string().optional(),
-  NEXT_PUBLIC_CONVERTKIT_FORM_ID:   z.string().optional(),
+  // ConvertKit (newsletter). Tag IDs are numeric strings from the CK dashboard.
+  // Coaches segment → audience:coach tag; consumers → audience:consumer tag.
+  CONVERTKIT_API_KEY:                   z.string().optional(),
+  CONVERTKIT_TAG_ID_AUDIENCE_COACH:     z.string().regex(/^\d+$/, "Must be a numeric tag ID.").optional(),
+  CONVERTKIT_TAG_ID_AUDIENCE_CONSUMER:  z.string().regex(/^\d+$/, "Must be a numeric tag ID.").optional(),
+  // Optional dedicated tag for product-update broadcasts. When unset, the
+  // product_updates settings toggle still persists locally but has no CK
+  // side-effect (best-effort sync — see lib/convertkit.ts).
+  CONVERTKIT_TAG_ID_PRODUCT_UPDATES:    z.string().regex(/^\d+$/, "Must be a numeric tag ID.").optional(),
 
   // Background jobs (cron trigger shared secret)
   JOBS_TRIGGER_SECRET: z.string().min(32, "JOBS_TRIGGER_SECRET must be at least 32 chars.").optional(),
@@ -116,6 +125,9 @@ const optionalSchema = z.object({
   STRIPE_PUBLISHABLE_KEY:             z.string().startsWith("pk_").optional(),
   NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: z.string().startsWith("pk_").optional(),
   STRIPE_WEBHOOK_SECRET:              z.string().startsWith("whsec_").optional(),
+  // Set only during a webhook-secret rotation window; either secret may
+  // verify an inbound event (see verifyStripeSignature in lib/stripe.ts).
+  STRIPE_WEBHOOK_SECRET_PREVIOUS:     z.string().startsWith("whsec_").optional(),
   STRIPE_MONTHLY_PRICE_ID:            z.string().startsWith("price_").optional(),
   STRIPE_ANNUAL_PRICE_ID:             z.string().startsWith("price_").optional(),
 

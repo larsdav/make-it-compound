@@ -35,15 +35,24 @@ const SELECT_COLS =
 export async function listSessionNotes(
   coachId: string,
   clientId: string,
+  opts: { startDate?: string; endDate?: string; limit?: number } = {},
 ): Promise<SessionNoteRow[]> {
   const env = await getEnvAsync();
+  const where: string[] = ["coach_id = ?", "client_id = ?"];
+  const params: unknown[] = [coachId, clientId];
+  if (opts.startDate) { where.push("session_date >= ?"); params.push(opts.startDate); }
+  if (opts.endDate)   { where.push("session_date <= ?"); params.push(opts.endDate); }
+  const limit = Math.min(Math.max(opts.limit ?? 1000, 1), 5000);
+  params.push(limit);
+
   const { results } = await env.DB_SESSIONS
     .prepare(
       `SELECT ${SELECT_COLS} FROM session_notes
-       WHERE coach_id = ? AND client_id = ?
-       ORDER BY session_date DESC, created_at DESC`,
+       WHERE ${where.join(" AND ")}
+       ORDER BY session_date DESC, created_at DESC
+       LIMIT ?`,
     )
-    .bind(coachId, clientId)
+    .bind(...params)
     .all<RawSessionNote>();
 
   return (results ?? []).map((row) => ({

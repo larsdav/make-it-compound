@@ -6,11 +6,16 @@ import { toast } from "sonner";
 import {
   updateTransactionCategory,
   updateTransactionNote,
+  confirmAiCategoryAsRule,
   splitTransaction,
   unsplitTransaction,
 } from "@/app/(app)/actions";
 import type { SplitInput } from "@/app/(app)/actions";
 import MerchantAvatar from "@/components/app/MerchantAvatar";
+import CategoryOptions from "@/components/app/CategoryOptions";
+import { normalizeMerchant } from "@/lib/merchants/normalize";
+import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
+import { recordRecentCategory } from "@/lib/ui/category-sort";
 
 interface Category {
   id: string;
@@ -23,6 +28,8 @@ interface Transaction {
   id: string;
   name: string;
   merchant_name: string | null;
+  /** Plaid Enrich's cleaned merchant name. Preferred for display. */
+  merchant_name_normalized?: string | null;
   amount_cents: number;
   pending: boolean;
   notes: string | null;
@@ -33,12 +40,22 @@ interface Transaction {
   merchant_logo_url?: string | null;
 }
 
+/** Pick the best name to show. Enrich's clean name > raw Plaid > raw description. */
+function displayName(t: Transaction): string {
+  return t.merchant_name_normalized || t.merchant_name || t.name;
+}
+
 interface Props {
   transaction: Transaction;
   allCategories: Category[];
   isRecurring?: boolean;
   isManual?: boolean;
   isDuplicate?: boolean;
+  /** Row appears in a pending (status='suggested') transfer_pair. The
+   *  pairing heuristic thinks this is one leg of a transfer between the
+   *  user's own accounts. Surfaces a badge nudging them to confirm via
+   *  the SuggestedTransfersCard above the list. */
+  isSuggestedTransfer?: boolean;
   onDelete?: (id: string) => void;
   /** When present, this row belongs to another household member —
    *  show a "shared from X" badge AND disable inline edits. The
@@ -59,7 +76,7 @@ function makeSplitRows(amountCents: number): SplitInput[] {
   ];
 }
 
-export default function TransactionRow({ transaction: t, allCategories, isRecurring, isManual, isDuplicate, onDelete, ownerLabel }: Props) {
+export default function TransactionRow({ transaction: t, allCategories, isRecurring, isManual, isDuplicate, isSuggestedTransfer, onDelete, ownerLabel }: Props) {
   // Read-only mode for rows shared from another household member.
   const readOnly = ownerLabel != null;
   const router = useRouter();
@@ -88,6 +105,32 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     && categoryId !== ""
     && !saving;
 
+  // Medium-confidence AI guesses surface as a "confirm this rule?" pill.
+  // One tap promotes the silent AI categorization into an explicit
+  // user-confirmed rule that future syncs lock in. Doesn't fire when:
+  //   - the row is read-only (shared from another household member)
+  //   - the user already explicitly set the category (ai_confidence='high')
+  //   - the row was rule-matched (also 'high')
+  //   - no category is assigned (nothing to confirm)
+  const showApprovePill = !readOnly
+    && t.ai_confidence === "medium"
+    && categoryId !== ""
+    && !saving;
+  const [pillDismissed, setPillDismissed] = useState(false);
+
+  async function approveAiRule() {
+    setSaving(true);
+    const result = await confirmAiCategoryAsRule(t.id);
+    setSaving(false);
+    if ((result as { error?: string } | null)?.error) {
+      toast.error("Couldn't save rule");
+      return;
+    }
+    setPillDismissed(true);
+    toast.success("Saved as a rule — future matches auto-categorize the same way.");
+    router.refresh();
+  }
+
   async function handleCategoryChange(newCatId: string) {
     // Optimistic update — reflect change immediately, revert on error
     const prev = categoryId;
@@ -99,6 +142,45 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
       setCategoryId(prev);
       toast.error("Failed to update category");
       return;
+    }
+    if (newCatId) recordRecentCategory(newCatId);
+    // Single-row by default. Offer to propagate to every matching
+    // transaction (and create a future-sync rule) via a toast action so
+    // the user explicitly opts in. Payment networks (Venmo, Zelle, Cash
+    // App, PayPal, Apple Cash) bind to the exact amount — the merchant
+    // string alone doesn't distinguish rent from gifts. Everything else
+    // (retailers + ordinary merchants) gets one merchant-wide rule.
+    if (newCatId) {
+      const pickedCat = allCategories.find((c) => c.id === newCatId);
+      const merchantLabel = t.merchant_name ?? t.name;
+      if (pickedCat) {
+        const normalized = normalizeMerchant(t.merchant_name ?? t.name);
+        const isWire = isPaymentNetwork(normalized);
+        const amt = (t.amount_cents / 100).toLocaleString("en-US", {
+          style: "currency", currency: "USD",
+        });
+        const actionLabel = isWire
+          ? `Apply to other ${amt} ${merchantLabel} charges`
+          : `Apply to all ${merchantLabel}`;
+        const successMsg = isWire
+          ? `Applied to other ${amt} ${merchantLabel} charges`
+          : `Applied to all ${merchantLabel} transactions`;
+        toast.success(`${pickedCat.name} set for this transaction`, {
+          duration: 8000,
+          action: {
+            label: actionLabel,
+            onClick: async () => {
+              const r = await updateTransactionCategory(t.id, newCatId, true);
+              if ((r as { error?: string } | null)?.error) {
+                toast.error("Couldn't apply to all");
+                return;
+              }
+              toast.success(successMsg);
+              router.refresh();
+            },
+          },
+        });
+      }
     }
     router.refresh();
   }
@@ -154,10 +236,25 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
 
   return (
     <div className={`transition-colors ${expanded ? "bg-stone-50 dark:bg-gray-800" : "hover:bg-stone-50 dark:hover:bg-gray-800"}`}>
-      {/* Main row */}
-      <button
+      {/* Main row — a <div role="button"> rather than a real <button>
+          because we conditionally render the "✓ Make this a rule" button
+          inside it (and previously, nested <button> inside <button> is
+          invalid HTML, which made Chromium's parser auto-close the outer
+          button and reparent the rest of the row up to body level —
+          orphan TransactionRow markup escaping <main> on /app/transactions
+          and any page that streamed rows in via prefetch). */}
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={expanded}
         onClick={() => setExpanded(v => !v)}
-        className="w-full flex items-center gap-4 px-5 py-3.5 text-left"
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setExpanded(v => !v);
+          }
+        }}
+        className="w-full flex items-center gap-4 px-5 py-3.5 text-left cursor-pointer"
       >
         <MerchantAvatar
           logoUrl={t.merchant_logo_url ?? null}
@@ -167,9 +264,9 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
 
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-brand-black dark:text-white truncate">
-            {t.merchant_name ?? t.name}
+            {displayName(t)}
           </p>
-          <div className="flex items-center gap-2 mt-0.5">
+          <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
             {cat && (
               <span
                 className="text-xs font-medium px-1.5 py-0.5 rounded-md"
@@ -179,22 +276,30 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
               </span>
             )}
             {acct && (
-              <span className="text-xs text-slate-400 dark:text-slate-500">
+              <span className="text-xs text-slate-500 dark:text-slate-400">
                 {acct.name}{acct.mask ? ` ····${acct.mask}` : ""}
               </span>
             )}
             {t.pending && <span className="text-xs text-amber-600 font-medium">Pending</span>}
             {isRecurring && <span className="text-xs text-blue-500 font-medium">↻ Recurring</span>}
-            {isManual && <span className="text-xs text-slate-400 dark:text-slate-500 font-medium">Manual</span>}
+            {isManual && <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Manual</span>}
             {ownerLabel && (
               <span
-                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300"
+                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-gray-800 text-slate-600 dark:text-slate-300"
                 title="Shared from another household member — read-only for you"
               >
                 {ownerLabel}
               </span>
             )}
             {isDuplicate && <span className="text-xs text-orange-500 font-semibold bg-orange-50 dark:bg-orange-950/30 px-1.5 py-0.5 rounded-md">⚠ Possible duplicate</span>}
+            {isSuggestedTransfer && (
+              <span
+                className="text-xs text-sky-700 dark:text-sky-300 font-medium bg-sky-50 dark:bg-sky-950/30 px-1.5 py-0.5 rounded-md"
+                title="The pairing heuristic thinks this is one leg of a transfer between your accounts. Confirm or reject it in the Suggested transfers card above so it stops counting as spending."
+              >
+                🔁 Looks like a transfer
+              </span>
+            )}
             {showLowConfidence && (
               <span
                 className="text-xs text-amber-700 dark:text-amber-400 font-medium bg-amber-50 dark:bg-amber-950/30 px-1.5 py-0.5 rounded-md"
@@ -203,7 +308,19 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 ✨ Check category
               </span>
             )}
-            {t.notes && <span className="text-xs text-slate-400 dark:text-slate-500 italic truncate max-w-32">{t.notes}</span>}
+            {showApprovePill && !pillDismissed && (
+              <button
+                type="button"
+                onClick={(e) => { e.stopPropagation(); approveAiRule(); }}
+                disabled={saving}
+                aria-busy={saving}
+                title="Save this merchant→category mapping so future syncs auto-categorize without asking"
+                className="text-xs text-brand-green dark:text-brand-gold font-medium bg-brand-green-light dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 px-2 py-0.5 rounded-md transition-colors disabled:opacity-50"
+              >
+                ✓ Make this a rule
+              </button>
+            )}
+            {t.notes && <span className="text-xs text-slate-500 dark:text-slate-400 italic truncate max-w-32">{t.notes}</span>}
           </div>
         </div>
 
@@ -218,7 +335,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
           </svg>
         </div>
-      </button>
+      </div>
 
       {/* Expanded edit panel */}
       {expanded && (
@@ -237,9 +354,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
               >
                 <option value="">Uncategorized</option>
-                {allCategories.map(c => (
-                  <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
-                ))}
+                <CategoryOptions categories={allCategories} />
               </select>
             </div>
 
@@ -262,7 +377,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
               />
             </div>
           </div>
-          {saving && <p className="text-xs text-slate-400 dark:text-slate-500">Saving…</p>}
+          {saving && <p className="text-xs text-slate-500 dark:text-slate-400">Saving…</p>}
 
           {/* Split transaction */}
           {!splitMode ? (
@@ -270,7 +385,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
               <button
                 type="button"
                 onClick={() => { setSplits(makeSplitRows(t.amount_cents)); setSplitMode(true); }}
-                className="flex items-center gap-1.5 text-xs text-slate-400 dark:text-slate-500 hover:text-brand-green transition-colors"
+                className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-brand-green transition-colors"
               >
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
@@ -281,7 +396,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 <button
                   type="button"
                   onClick={() => onDelete(t.id)}
-                  className="text-xs text-slate-400 dark:text-slate-500 hover:text-rose-500 transition-colors"
+                  className="text-xs text-slate-500 dark:text-slate-400 hover:text-rose-500 transition-colors"
                 >
                   Delete transaction
                 </button>
@@ -301,13 +416,11 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                   <div className="flex gap-2 sm:contents">
                     <select
                       value={s.category_id ?? ""}
-                      onChange={e => updateSplit(i, "category_id", e.target.value)}
+                      onChange={e => { updateSplit(i, "category_id", e.target.value); if (e.target.value) recordRecentCategory(e.target.value); }}
                       className="flex-1 min-w-0 px-2 py-2 border border-stone-200 dark:border-gray-600 rounded-lg text-xs bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-1 focus:ring-brand-green"
                     >
                       <option value="">Uncategorized</option>
-                      {allCategories.map(c => (
-                        <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
-                      ))}
+                      <CategoryOptions categories={allCategories} />
                     </select>
                     <div className="relative w-24 shrink-0">
                       <span className="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 text-xs">$</span>
@@ -358,7 +471,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                   <button
                     type="button"
                     onClick={() => setSplitMode(false)}
-                    className="text-xs text-slate-400 dark:text-slate-500 hover:text-brand-black dark:hover:text-white transition-colors px-3 py-1.5"
+                    className="text-xs text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white transition-colors px-3 py-1.5"
                   >
                     Cancel
                   </button>

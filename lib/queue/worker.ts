@@ -5,14 +5,20 @@
  *   POST /api/jobs/process  (cron-triggered every N minutes)
  *
  * Each call drains up to MAX_JOBS_PER_RUN items. The worker is stateless;
- * concurrent invocations are safe because claim_next_sync_job() uses
- * SELECT FOR UPDATE SKIP LOCKED.
+ * concurrent invocations are safe because claimNextJob() uses a SELECT
+ * candidate + conditional UPDATE (D1/SQLite has no SELECT FOR UPDATE SKIP
+ * LOCKED). The conditional UPDATE only flips status when it's still
+ * 'pending', so two workers can never claim the same row — the loser
+ * simply tries again on a different candidate.
  *
  * The actual Plaid traffic + DB writes live in lib/plaid/sync.ts. This
  * file just orchestrates: claim → call sync helper → record outcome.
  */
 
 import { initialSync, incrementalSync } from "@/lib/plaid/sync";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "queue.worker" });
 
 import {
   claimNextJob,
@@ -20,15 +26,19 @@ import {
   failJob,
   rescheduleJob,
   markJobDeadLetter,
+  skipJob,
 } from "@/lib/queue/sync-queue";
 import {
   markEventProcessing,
   markEventProcessed,
   markEventFailed,
-  getWebhookEvent,
+  markEventDeadLetter,
 } from "@/lib/queue/webhook-events";
-import { moveToDeadLetter, MAX_WEBHOOK_ATTEMPTS } from "@/lib/queue/dead-letter";
-import { getEnvAsync } from "@/lib/cf-context";
+
+/** Maximum webhook-event delivery attempts before it is marked dead_letter. */
+export const MAX_WEBHOOK_ATTEMPTS = 3;
+import { auditAction } from "@/lib/audit";
+import { getEnvAsync, waitUntil } from "@/lib/cf-context";
 import type { TransactionsSyncJob } from "@/lib/types/db";
 import type { SyncStats } from "@/schemas/domain/queue";
 
@@ -43,6 +53,7 @@ export interface WorkerRunResult {
   succeeded:    number;
   failed:       number;
   deadLettered: number;
+  skipped:      number;
   emptyClaims:  number;
   durationMs:   number;
 }
@@ -58,6 +69,7 @@ export async function processQueue(maxJobs: number = DEFAULT_MAX_JOBS_PER_RUN): 
   let succeeded    = 0;
   let failed       = 0;
   let deadLettered = 0;
+  let skipped      = 0;
   let emptyClaims  = 0;
 
   for (let i = 0; i < maxJobs; i++) {
@@ -72,6 +84,7 @@ export async function processQueue(maxJobs: number = DEFAULT_MAX_JOBS_PER_RUN): 
     if (outcome === "completed")    succeeded++;
     if (outcome === "failed")       failed++;
     if (outcome === "dead_letter")  deadLettered++;
+    if (outcome === "skipped")      skipped++;
   }
 
   return {
@@ -79,19 +92,50 @@ export async function processQueue(maxJobs: number = DEFAULT_MAX_JOBS_PER_RUN): 
     succeeded,
     failed,
     deadLettered,
+    skipped,
     emptyClaims,
     durationMs: Date.now() - start,
   };
 }
 
-type JobOutcome = "completed" | "failed" | "dead_letter";
+type JobOutcome = "completed" | "failed" | "dead_letter" | "skipped";
 
 async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
+  // Missing plaid_items row → we don't own this Item (orphaned at Plaid,
+  // e.g. from an initial-link that failed before the row was persisted).
+  // A webhook for an Item we have no token for is NOT a processing failure:
+  // retrying can never succeed, and dead-lettering it generates a misleading
+  // admin alert. Treat it as a benign, expected skip — audit it and resolve
+  // both the job and its webhook event cleanly. Mirrors the consumer worker's
+  // graceful `plaid_item_not_found` handling (src/workers/queue-consumer.ts).
+  const env = await getEnvAsync();
+  const itemExists = await env.DB_CORE
+    .prepare("SELECT 1 FROM plaid_items WHERE item_id = ? LIMIT 1")
+    .bind(job.plaid_item_id)
+    .first<{ 1: number }>();
+  if (!itemExists) {
+    log.warn("plaid_item_not_found_skip", { jobId: job.id, plaidItemId: job.plaid_item_id });
+    void auditAction({
+      userId:       job.user_id,
+      action:       "plaid.item_not_found",
+      resourceType: "plaid_item",
+      success:      true,
+      metadata:     { jobId: job.id, plaidItemId: job.plaid_item_id, source: "queue.worker" },
+    });
+    await skipJob(job.id, "plaid_items row not found — orphaned Item, skipped");
+    if (job.webhook_event_id) {
+      await markEventProcessed(job.webhook_event_id).catch((err) =>
+        log.warn("mark_event_processed_failed", { jobId: job.id, webhookEventId: job.webhook_event_id, err }),
+      );
+    }
+    return "skipped";
+  }
+
   // Flip the originating webhook event to 'processing' so a crash mid-sync
   // leaves a recoverable trace — the reconciliation job can find events
   // stuck in 'processing' and re-enqueue them.
   if (job.webhook_event_id) {
-    await markEventProcessing(job.webhook_event_id).catch(() => undefined);
+    await markEventProcessing(job.webhook_event_id).catch((err) => log.warn("mark_event_processing_failed", { jobId: job.id, webhookEventId: job.webhook_event_id, err }));
   }
 
   try {
@@ -103,17 +147,21 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
       await markEventProcessed(job.webhook_event_id);
     }
 
-    // Fire-and-forget spending-anomaly check. Compares this month vs the
-    // user's 3-month average and notifies on any category ≥25% above. The
-    // detector swallows its own errors so sync success is never impacted.
+    // Fire-and-forget spending-anomaly check + live UI invalidation. Routed
+    // through waitUntil so they survive the worker drain returning — a bare
+    // `void promise` is killed by the runtime at response teardown.
     if (job.user_id) {
-      const { detectAndNotifySpendingAnomalies } = await import("@/lib/anomaly-spending");
-      void detectAndNotifySpendingAnomalies(job.user_id);
-
-      // Live UI nudge — tells the user's open tabs to refresh transactions /
-      // accounts / plaid_items views without a manual reload. Fire-and-forget.
-      const { pushInvalidate } = await import("@/lib/realtime");
-      void pushInvalidate(job.user_id, ["transactions", "accounts", "plaid_items"]);
+      const userId = job.user_id;
+      waitUntil(
+        import("@/lib/anomaly-spending")
+          .then((m) => m.detectAndNotifySpendingAnomalies(userId))
+          .catch((err) => log.error("anomaly_check_failed", { userId, jobId: job.id, err })),
+      );
+      waitUntil(
+        import("@/lib/realtime")
+          .then((m) => m.pushInvalidate(userId, ["transactions", "accounts", "plaid_items"]))
+          .catch((err) => log.error("realtime_push_failed", { userId, jobId: job.id, err })),
+      );
     }
 
     return "completed";
@@ -126,17 +174,7 @@ async function processOneJob(job: TransactionsSyncJob): Promise<JobOutcome> {
       const eventAttempts = await markEventFailed(job.webhook_event_id, message).catch(() => attemptsSoFar);
       // Dead-letter the event if it's exhausted its budget.
       if (eventAttempts >= MAX_WEBHOOK_ATTEMPTS) {
-        const event = await getWebhookEvent(job.webhook_event_id);
-        if (event) {
-          await moveToDeadLetter({
-            eventId:     event.id,
-            source:      event.source,
-            payloadHash: event.payload_hash,
-            rawPayload:  event.raw_payload,
-            attempts:    eventAttempts,
-            lastError:   message,
-          });
-        }
+        await markEventDeadLetter(job.webhook_event_id);
       }
     }
 

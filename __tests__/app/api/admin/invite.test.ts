@@ -108,7 +108,7 @@ describe("POST /api/admin/invite", () => {
     const { POST } = await import("@/app/api/admin/invite/route");
     const res = await POST(buildRequest({ email: "client@example.com" }));
     expect(res.status).toBe(200);
-    const data = await res.json();
+    const data = await res.json() as { inviteUrl: string; expiresAt: string };
     expect(data.inviteUrl).toContain("/auth/accept-invite/");
     expect(data.expiresAt).toBeDefined();
   });

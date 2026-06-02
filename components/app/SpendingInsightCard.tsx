@@ -33,15 +33,19 @@ const ICON: Record<InsightType, string> = {
   spending: "💸", savings: "🌱", debt: "🎯", wins: "🏆", general: "💡",
 };
 
-export function SpendingInsightCard() {
-  const [data, setData]       = useState<Insight | null>(null);
-  const [loading, setLoading] = useState(true);
+export function SpendingInsightCard({ initialData }: { initialData?: Insight }) {
+  const [data, setData]       = useState<Insight | null>(initialData ?? null);
+  const [loading, setLoading] = useState(!initialData);
   const [error, setError]     = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [isClamped, setIsClamped] = useState(false);
   const textRef = useRef<HTMLParagraphElement | null>(null);
 
   useEffect(() => {
+    // Seeded server-side from the warm KV cache — skip the client fetch
+    // entirely. The fetch path stays only for the cold (weekly cache-miss)
+    // case, which is the sole path that may spend an AI call.
+    if (initialData) return;
     let cancelled = false;
     (async () => {
       try {
@@ -56,7 +60,7 @@ export function SpendingInsightCard() {
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [initialData]);
 
   // Detect whether the clamped paragraph is actually truncated.
   // ResizeObserver picks up font-load and viewport-resize changes; the
@@ -96,9 +100,14 @@ export function SpendingInsightCard() {
   }
 
   if (data.dismissed) {
+    const now = new Date();
+    const daysUntilFriday = (5 - now.getDay() + 7) % 7 || 7; // always at least 1 day ahead
+    const nextFriday = new Date(now);
+    nextFriday.setDate(now.getDate() + daysUntilFriday);
+    const nextFridayLabel = nextFriday.toLocaleDateString("en-US", { month: "short", day: "numeric" });
     return (
       <div className="rounded-2xl border border-dashed border-stone-300 dark:border-gray-700 bg-transparent p-5 sm:p-6 h-full min-h-[200px] flex items-center justify-center text-center">
-        <p className="text-xs text-slate-500 dark:text-slate-400">See your next insight Friday.</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">See your next insight Friday, {nextFridayLabel}.</p>
       </div>
     );
   }
@@ -139,6 +148,10 @@ export function SpendingInsightCard() {
                 Show more →
               </button>
             )}
+            <p className="mt-3 text-[10px] opacity-50 leading-snug">
+              Observation only — not financial advice. Based on your transaction history.
+              {" · "}Generated {new Date(data.generatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+            </p>
           </div>
         </div>
       </article>
@@ -199,6 +212,9 @@ function InsightModal({
               This week&apos;s insight
             </p>
             <p className="text-sm leading-relaxed whitespace-pre-line">{insight}</p>
+            <p className="mt-4 text-[10px] opacity-50 leading-snug">
+              Observation only — not financial advice. Based on your transaction history.
+            </p>
           </div>
         </div>
       </div>

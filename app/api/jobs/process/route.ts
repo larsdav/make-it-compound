@@ -20,6 +20,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { processQueue, DEFAULT_MAX_JOBS_PER_RUN } from "@/lib/queue/worker";
 import { verifyJobsTrigger } from "@/lib/queue/auth";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.jobs.process" });
 
 export async function POST(req: NextRequest) {
   const auth = verifyJobsTrigger(req.headers.get("authorization"));
@@ -35,7 +38,7 @@ export async function POST(req: NextRequest) {
     const result = await processQueue(maxJobs);
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
-    console.error("[jobs/process] worker failed:", err instanceof Error ? err.message : err);
+    log.error("worker_failed", { err });
     return NextResponse.json({ error: "Worker failed" }, { status: 500 });
   }
 }

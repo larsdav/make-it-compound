@@ -45,7 +45,7 @@ export default async function AdminClientsPage() {
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
       <header className="mb-10">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">My clients</h1>
+        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">My Clients</h1>
         <p className="text-sm text-slate-500 mt-2">
           Customers who connected to you using your coach code. These are your personal coaching clients.
         </p>
@@ -67,7 +67,8 @@ export default async function AdminClientsPage() {
         </div>
       ) : (
         <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
-          <table className="w-full">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[520px]">
             <thead className="bg-stone-50 dark:bg-gray-800">
               <tr>
                 <th className="text-left text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3">Client</th>
@@ -94,6 +95,7 @@ export default async function AdminClientsPage() {
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 

@@ -1,59 +1,67 @@
 /**
  * Next.js instrumentation hook.
  *
- *   register()        — loads the right Sentry config per runtime
- *                       (server vs edge). @sentry/nextjs ships separate
- *                       configs because their bundles diverge.
+ * Sentry on the main worker is wired through lib/log.ts, which forwards
+ * warn/error events to the consumer worker over the CONSUMER service
+ * binding. The consumer worker is wrapped with @sentry/cloudflare's
+ * withSentry, so events tagged `source_worker: "main"` show up alongside
+ * consumer-emitted events in the same Sentry project.
  *
- *   onRequestError    — fires on every server-side error caught by Next's
- *                       runtime (server components, server actions, route
- *                       handlers). We:
- *                         1. log structured JSON to Workers Logs (for
- *                            `wrangler tail` + Cloudflare retention)
- *                         2. forward to Sentry via `captureRequestError`
- *                            so errors aggregate + alerting fires
+ * Why not init Sentry directly on the main worker:
+ *   - @sentry/nextjs (the config-file-init SDK) ships @sentry/node +
+ *     @opentelemetry/* transitively; both require Node-only modules that
+ *     esbuild can't resolve when OpenNext bundles for Workers.
+ *   - @sentry/cloudflare uses a withSentry() wrapper around the worker's
+ *     default export, but OpenNext owns that export. The forwarding path
+ *     gives us the same effective capture coverage without owning the
+ *     worker entry.
  *
- * PII scrubbing happens inside @sentry/nextjs's beforeSend hook (see
- * lib/sentry-config.ts). Request bodies, cookies, sensitive headers
- * are stripped before any event leaves the worker.
+ * onRequestError fires on every server-side error caught by Next's
+ * runtime (server components, server actions, route handlers). We route
+ * it through logger.error → forwardToSentry → consumer's /__sentry-
+ * forward → Sentry.captureException. The structured JSON line is also
+ * emitted to Workers tail for in-context log search.
  */
 
-import * as Sentry from "@sentry/nextjs";
+import { logger } from "@/lib/log";
 
-export async function register() {
-  if (process.env.NEXT_RUNTIME === "nodejs") {
-    await import("./sentry.server.config");
+const log = logger.child({ module: "next.instrumentation" });
+
+export async function register(): Promise<void> {
+  // Fail closed at startup if a required server secret (DATA_ENCRYPTION_KEY,
+  // Supabase keys, RESEND_API_KEY) is missing or malformed in production.
+  // Previously env validation was advisory — only surfaced via /api/health —
+  // so a worker could boot and run with, e.g., no encryption key (which makes
+  // lib/encryption silently persist plaintext). assertEnv() throws on the
+  // required schema only; every optional/feature var stays lenient.
+  //
+  // Guarded to the Node runtime: the edge (middleware) runtime isn't bound to
+  // server-only secrets like SUPABASE_SERVICE_ROLE_KEY, so asserting there
+  // would throw a false positive and take down middleware.
+  if (process.env.NEXT_RUNTIME === "nodejs" && process.env.NODE_ENV === "production") {
+    try {
+      const { assertEnv } = await import("@/lib/env");
+      assertEnv();
+    } catch (err) {
+      log.error("env_validation_failed_at_startup", { err });
+      throw err;
+    }
   }
-  if (process.env.NEXT_RUNTIME === "edge") {
-    await import("./sentry.edge.config");
-  }
+
+  // Sentry init lives on the consumer worker (withSentry around
+  // queue-consumer.ts), and main-worker emissions are forwarded over the
+  // CONSUMER service binding — nothing to initialize here.
 }
 
 export const onRequestError: NonNullable<
   typeof import("next/server").NextResponse extends never ? never : ((err: unknown, request: { path: string; method: string }, context: { routerKind: string; routePath: string; routeType: string }) => void | Promise<void>)
 > = (err, request, context) => {
-  const message = err instanceof Error ? err.message : String(err);
-  const stack   = err instanceof Error ? err.stack   : undefined;
-
-  // Keep the structured log line — Workers Logs is the operational
-  // monitoring path even when Sentry is also configured.
-  console.error(
-    "[next.onRequestError]",
-    JSON.stringify({
-      path:       request.path,
-      method:     request.method,
-      routePath:  context.routePath,
-      routeType:  context.routeType,
-      routerKind: context.routerKind,
-      message,
-      stack: stack?.split("\n").slice(0, 8).join("\n"),
-    }),
-  );
-
-  // Forward to Sentry via the official hook. captureRequestError handles
-  // the runtime-aware dispatch (server vs edge) internally. Next's
-  // onRequestError gives us `{ path, method }` only; Sentry's RequestInfo
-  // type wants `headers` too, so we pass an empty record — beforeSend in
-  // lib/sentry-config.ts is the PII boundary anyway.
-  Sentry.captureRequestError(err, { ...request, headers: {} }, context);
+  log.error("next.onRequestError", {
+    err,
+    path:       request.path,
+    method:     request.method,
+    routePath:  context.routePath,
+    routeType:  context.routeType,
+    routerKind: context.routerKind,
+  });
 };

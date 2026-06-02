@@ -43,6 +43,20 @@ CREATE TABLE IF NOT EXISTS profiles (
   -- Avatar (migration 0004). R2 object key under `avatars/`; the full
   -- URL is derived at render time as `/api/r2/<key>`.
   avatar_r2_key           TEXT,
+  -- Dashboard "Get the most out of Compound" checklist dismissal
+  -- (migration 0025). 0 = visible (default), 1 = user hit "Hide".
+  -- Checklist also auto-hides once every step is done, regardless.
+  getting_started_dismissed INTEGER NOT NULL DEFAULT 0,
+  -- Legal acceptance (migration 0037). Recorded at the moment of consent.
+  -- The audit_log entry written alongside is the tamper-evident proof.
+  -- Versions are short strings (e.g. "2026-05-26") sourced from
+  -- lib/legal/versions.ts so we can re-prompt on material changes.
+  terms_accepted_at           TEXT,
+  terms_version               TEXT,
+  privacy_accepted_at         TEXT,
+  privacy_version             TEXT,
+  coach_agreement_accepted_at TEXT,
+  coach_agreement_version     TEXT,
   created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -54,11 +68,27 @@ CREATE INDEX IF NOT EXISTS idx_profiles_deletion     ON profiles(deletion_schedu
 CREATE INDEX IF NOT EXISTS idx_profiles_household    ON profiles(household_id)
   WHERE household_id IS NOT NULL;
 
+-- ── user_hint_dismissals ────────────────────────────────────────────────────
+-- One-time "Got it" dismissals for the <ProactiveHint> component
+-- (migration 0026). Each hint has a stable string key; once dismissed,
+-- never shown to that user again. Composite PK is the only index needed
+-- because all reads are "every dismissed key for user_id = ?".
+CREATE TABLE IF NOT EXISTS user_hint_dismissals (
+  user_id      TEXT NOT NULL,
+  hint_key     TEXT NOT NULL,
+  dismissed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY (user_id, hint_key)
+);
+
 -- ── invites ─────────────────────────────────────────────────────────────────
+-- `token` stores the SHA-256 hex hash of the raw invite token, NOT the raw
+-- value. The raw token only ever appears in the email URL; redeem hashes the
+-- URL token before comparing. Same convention used for household_invitations
+-- and client_invitations.
 CREATE TABLE IF NOT EXISTS invites (
   id             TEXT PRIMARY KEY,
   email          TEXT NOT NULL,
-  token          TEXT NOT NULL UNIQUE,
+  token          TEXT NOT NULL UNIQUE,  -- SHA-256 hex of the raw token
   invited_by     TEXT REFERENCES profiles(id) ON DELETE SET NULL,
   expires_at     TEXT NOT NULL,
   redeemed_at    TEXT,
@@ -300,10 +330,33 @@ CREATE TABLE IF NOT EXISTS debts (
   min_payment_cents      INTEGER NOT NULL DEFAULT 0,
   payoff_strategy        TEXT NOT NULL DEFAULT 'avalanche'
                            CHECK (payoff_strategy IN ('avalanche','snowball')),
+  starting_balance_cents INTEGER,                    -- migration 0053; snapshot of linked account balance at link time (NULL = not linked)
   created_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_debts_user_id ON debts(user_id);
+
+-- ── debt_payments ─────────────────────────────────────────────────────────
+-- Manual payment ledger for debts NOT linked to an account (migration 0053).
+-- Mirror of savings_goal_contributions. Positive = payment, negative =
+-- charge/correction. The /api/debts/[id]/pay endpoint writes a row here and
+-- updates debts.balance_cents atomically.
+CREATE TABLE IF NOT EXISTS debt_payments (
+  id              TEXT PRIMARY KEY,
+  debt_id         TEXT NOT NULL REFERENCES debts(id) ON DELETE CASCADE,
+  user_id         TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  household_id    TEXT,
+  amount_cents    INTEGER NOT NULL,
+  note            TEXT,
+  source_transaction_id TEXT,   -- migration 0057; plaid_transaction_id of the auto-applied source txn (idempotency)
+  paid_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS idx_debt_payments_debt
+  ON debt_payments(debt_id, paid_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_debt_payments_source
+  ON debt_payments (source_transaction_id) WHERE source_transaction_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_debt_payments_user
+  ON debt_payments(user_id, paid_at DESC);
 
 -- ── net_worth_snapshots ─────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS net_worth_snapshots (
@@ -331,21 +384,67 @@ CREATE INDEX IF NOT EXISTS idx_net_worth_user_month ON net_worth_snapshots(user_
 -- the merchant name. `pattern` is kept verbatim for the UI to display
 -- back to the user.
 CREATE TABLE IF NOT EXISTS category_rules (
-  id                 TEXT PRIMARY KEY,
-  user_id            TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-  household_id       TEXT,
-  pattern            TEXT NOT NULL,
-  pattern_normalized TEXT,
-  match_type         TEXT NOT NULL DEFAULT 'contains'
-                       CHECK (match_type IN ('contains','startsWith','exact')),
-  category_id        TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
-  created_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  id                     TEXT PRIMARY KEY,
+  user_id                TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  household_id           TEXT,
+  pattern                TEXT NOT NULL,
+  pattern_normalized     TEXT,
+  match_type             TEXT NOT NULL DEFAULT 'contains'
+                           CHECK (match_type IN ('contains','startsWith','exact')),
+  category_id            TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+  amount_cents           INTEGER,                              -- migration 0019; null = "any amount"
+  entity_id              TEXT,                                 -- migration 0024; Plaid Enrich entity (preferred key)
+  counterparty_entity_id TEXT,                                 -- migration 0024; pairs with entity_id for pass-throughs
+  created_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_category_rules_user_id ON category_rules(user_id);
 CREATE INDEX IF NOT EXISTS idx_category_rules_household
   ON category_rules(household_id) WHERE household_id IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS idx_category_rules_scope_pattern
-  ON category_rules (COALESCE(household_id, user_id), pattern_normalized);
+-- Unique per (scope, pattern, amount). amount_cents in the key (migration
+-- 0019) lets a payment-network merchant carry several amount-bound rules
+-- ($325 → Daycare, $42 → Gifts) alongside at most one any-amount rule.
+-- NOTE: createCategoryRule's ON CONFLICT target must list all three columns
+-- exactly, or the insert raises "ON CONFLICT clause does not match any
+-- ... UNIQUE constraint".
+CREATE UNIQUE INDEX IF NOT EXISTS idx_category_rules_scope_pattern_amount
+  ON category_rules (COALESCE(household_id, user_id), pattern_normalized, COALESCE(amount_cents, -1));
+CREATE INDEX IF NOT EXISTS idx_category_rules_scope_pattern_amount_lookup
+  ON category_rules (COALESCE(household_id, user_id), pattern_normalized, amount_cents);
+-- Entity-keyed lookup (migration 0024). The unique partial index serves
+-- both the read path (entity-id rule match in lib/plaid/sync.ts) and the
+-- upsert path. A previously-paired non-unique index was dropped in
+-- migration 0049 — it duplicated this one's coverage exactly.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_category_rules_scope_entity_unique
+  ON category_rules (COALESCE(household_id, user_id), entity_id, COALESCE(counterparty_entity_id, ''))
+  WHERE entity_id IS NOT NULL;
+
+-- ── transaction_links ────────────────────────────────────────────────────────
+-- Migration 0057. Links a recurring transaction to a manual debt/goal so each
+-- posted occurrence auto-applies (goal contribution / debt principal payment).
+-- Matching mirrors category_rules: entity_id preferred, then pattern_normalized,
+-- household-scoped. 'account' kind reserved for a later pass.
+CREATE TABLE IF NOT EXISTS transaction_links (
+  id                  TEXT PRIMARY KEY,
+  user_id             TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+  household_id        TEXT,
+  pattern_normalized  TEXT NOT NULL,
+  entity_id           TEXT,
+  target_kind         TEXT NOT NULL CHECK (target_kind IN ('debt','goal','account')),
+  target_id           TEXT NOT NULL,
+  apply_mode          TEXT NOT NULL DEFAULT 'full'
+                        CHECK (apply_mode IN ('full','fixed','principal')),
+  fixed_amount_cents  INTEGER,
+  active              INTEGER NOT NULL DEFAULT 1,
+  created_at          TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_txn_links_scope_pattern_target
+  ON transaction_links (COALESCE(household_id, user_id), pattern_normalized, target_kind, target_id)
+  WHERE active = 1;
+CREATE INDEX IF NOT EXISTS idx_txn_links_scope_lookup
+  ON transaction_links (COALESCE(household_id, user_id)) WHERE active = 1;
+CREATE INDEX IF NOT EXISTS idx_txn_links_entity
+  ON transaction_links (COALESCE(household_id, user_id), entity_id)
+  WHERE entity_id IS NOT NULL AND active = 1;
 
 -- ── transaction_splits ──────────────────────────────────────────────────────
 -- Note: transaction_id references transactions in compound-ledger (cross-DB).
@@ -397,18 +496,6 @@ CREATE TABLE IF NOT EXISTS plaid_orphaned_items (
 );
 CREATE INDEX IF NOT EXISTS idx_plaid_orphans_unresolved
   ON plaid_orphaned_items(detected_at DESC) WHERE resolved_at IS NULL;
-
--- ── feature_flags (D1 source of truth; KV is read cache) ────────────────────
-CREATE TABLE IF NOT EXISTS feature_flags (
-  key                  TEXT PRIMARY KEY
-                         CHECK (key GLOB '[a-z][a-z0-9_]*'
-                                AND length(key) >= 3 AND length(key) <= 64),
-  enabled              INTEGER NOT NULL DEFAULT 0,
-  description          TEXT,
-  enabled_for_user_ids TEXT NOT NULL DEFAULT '[]', -- JSON array
-  created_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  updated_at           TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-);
 
 -- ── notifications (in-app) ──────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS notifications (
@@ -481,22 +568,8 @@ CREATE TABLE IF NOT EXISTS transactions_sync_queue (
 CREATE INDEX IF NOT EXISTS idx_tsq_status_scheduled ON transactions_sync_queue(status, scheduled_at);
 CREATE INDEX IF NOT EXISTS idx_tsq_plaid_item       ON transactions_sync_queue(plaid_item_id, status);
 
--- ── failed_webhooks ────────────────────────────────────────────────────────
--- Dead-letter holding pen. Phase 5 replaces with Queue retry policy.
-CREATE TABLE IF NOT EXISTS failed_webhooks (
-  id                TEXT PRIMARY KEY,
-  webhook_event_id  TEXT,
-  source            TEXT NOT NULL,
-  payload_hash      TEXT,
-  raw_payload       TEXT NOT NULL,
-  attempts          INTEGER NOT NULL DEFAULT 0,
-  last_error        TEXT,
-  failed_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  admin_notified    INTEGER NOT NULL DEFAULT 0,
-  admin_notified_at TEXT
-);
-CREATE INDEX IF NOT EXISTS idx_failed_webhooks_notified
-  ON failed_webhooks(admin_notified, failed_at) WHERE admin_notified = 0;
+-- failed_webhooks moved to compound-audit (migrations 0050 + 0050b, 2026-05-28).
+-- Webhook concerns belong with webhook_events / email_events to preserve core's 10 GB budget.
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Retention & Engagement features (Prompt 1 of 3 — 2026-05-20)
@@ -539,12 +612,13 @@ CREATE INDEX IF NOT EXISTS idx_households_owner ON households(owner_id);
 -- ── household_invitations ─────────────────────────────────────────────────
 -- Token-based email invites sent by the household owner to a partner.
 -- Redeemed at /auth/callback when the ?household_invite= query param is set.
+-- `token` stores the SHA-256 hex hash, NOT the raw token (see invites table).
 CREATE TABLE IF NOT EXISTS household_invitations (
   id            TEXT PRIMARY KEY,
   household_id  TEXT NOT NULL REFERENCES households(id) ON DELETE CASCADE,
   invited_email TEXT NOT NULL,
   invited_by    TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
-  token         TEXT NOT NULL UNIQUE,
+  token         TEXT NOT NULL UNIQUE,  -- SHA-256 hex of the raw token
   expires_at    TEXT NOT NULL,
   accepted_at   TEXT,
   accepted_by   TEXT REFERENCES profiles(id) ON DELETE SET NULL,
@@ -586,7 +660,10 @@ CREATE INDEX IF NOT EXISTS idx_health_scores_user_date
   ON budget_health_scores(user_id, score_date DESC);
 
 -- ── notification_preferences ──────────────────────────────────────────────
--- Per-user email cadence + unsubscribe state for nudges, wins, monthly report.
+-- Single source of truth for every notification channel — email cadence,
+-- unsubscribe state, in-app bell categories, and ConvertKit-mirror flags.
+-- (Channel columns folded in by migration 0054; previously split across
+-- profiles.notification_prefs JSON, which is now deprecated.)
 CREATE TABLE IF NOT EXISTS notification_preferences (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
@@ -596,6 +673,16 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
   preferred_day TEXT NOT NULL DEFAULT 'wednesday',
   email_wins_enabled INTEGER NOT NULL DEFAULT 1,
   email_monthly_report_enabled INTEGER NOT NULL DEFAULT 1,
+  -- Added by migration 0054 (opt-out model: 1 = subscribed).
+  inapp_plaid_enabled INTEGER NOT NULL DEFAULT 1,           -- bell: reauth / sync-fail / connected
+  inapp_anomaly_enabled INTEGER NOT NULL DEFAULT 1,         -- bell: spending anomaly
+  email_anomaly_enabled INTEGER NOT NULL DEFAULT 1,         -- spending-anomaly summary email
+  email_reauth_enabled INTEGER NOT NULL DEFAULT 1,          -- bank-reauth-required email
+  email_bill_reminders_enabled INTEGER NOT NULL DEFAULT 1,  -- bill-due reminders
+  -- Added by migration 0056 (opt-out model: 1 = subscribed).
+  inapp_monthly_report_enabled INTEGER NOT NULL DEFAULT 1,  -- bell: monthly report ready
+  newsletter_enabled INTEGER NOT NULL DEFAULT 1,            -- mirrors ConvertKit newsletter tag
+  product_updates_enabled INTEGER NOT NULL DEFAULT 1,       -- mirrors ConvertKit product-update tag
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -649,10 +736,13 @@ CREATE TABLE IF NOT EXISTS savings_goal_contributions (
   user_id         TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   amount_cents    INTEGER NOT NULL,
   note            TEXT,
+  source_transaction_id TEXT,   -- migration 0057; plaid_transaction_id of the auto-applied source txn (idempotency)
   contributed_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_goal_contributions_goal
   ON savings_goal_contributions(goal_id, contributed_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_goal_contrib_source
+  ON savings_goal_contributions (source_transaction_id) WHERE source_transaction_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_goal_contributions_user
   ON savings_goal_contributions(user_id, contributed_at DESC);
 
@@ -661,6 +751,18 @@ CREATE INDEX IF NOT EXISTS idx_goal_contributions_user
 -- ALTER TABLE coach_profiles ADD COLUMN booking_url TEXT;
 -- ALTER TABLE coach_profiles ADD COLUMN avatar_r2_key TEXT;
 -- ALTER TABLE coach_profiles ADD COLUMN short_bio TEXT;
+
+-- ── coach_profiles: public slug for /c/<slug> landing pages ──────────────
+-- Applied via src/db/migrations/0029_coach_slug.sql.
+-- ALTER TABLE coach_profiles ADD COLUMN public_slug TEXT;
+-- CREATE UNIQUE INDEX coach_profiles_public_slug_unique
+--   ON coach_profiles (public_slug) WHERE public_slug IS NOT NULL;
+
+-- ── coach_profiles: Pro-tier white-label branding ──────────────────────────
+-- Applied via src/db/migrations/0033_coach_branding.sql.
+-- ALTER TABLE coach_profiles ADD COLUMN brand_logo_r2_key TEXT;
+-- ALTER TABLE coach_profiles ADD COLUMN brand_color       TEXT;    -- "#RRGGBB"
+-- ALTER TABLE coach_profiles ADD COLUMN brand_tagline     TEXT;    -- ≤80 chars
 
 -- ── mfa_recovery_codes ────────────────────────────────────────────────────
 -- Added in migration 0007. PBKDF2-hashed one-time-use codes for MFA fallback

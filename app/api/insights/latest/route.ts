@@ -17,27 +17,17 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, rateLimited } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
-import { generateInsight, fallbackInsight, type InsightType } from "@/lib/ai/insights";
+import { generateInsight, fallbackInsight } from "@/lib/ai/insights";
 import type { BiggestStress } from "@/schemas/domain/lifecycle";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey } from "@/lib/household";
-
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-
-/** ISO week number, e.g. "2026-W21". Used as the KV cache discriminator. */
-function isoWeek(d = new Date()): string {
-  const date = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-  const dayNum = date.getUTCDay() || 7;
-  date.setUTCDate(date.getUTCDate() + 4 - dayNum);
-  const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
-  const week = Math.ceil((((date.getTime() - yearStart.getTime()) / 86_400_000) + 1) / 7);
-  return `${date.getUTCFullYear()}-W${String(week).padStart(2, "0")}`;
-}
-
-interface CachedInsight {
-  insight:     string;
-  insightType: InsightType;
-  generatedAt: string;
-}
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import {
+  WEEK_MS,
+  fridayWeek,
+  insightCacheKey,
+  insightDismissedKey,
+  type CachedInsight,
+} from "@/lib/ai/insight-cache";
 
 export async function GET() {
   const user = await getApiUser();
@@ -50,15 +40,15 @@ export async function GET() {
   if (!rl.allowed) return rateLimited(Math.ceil((rl.resetAt - Date.now()) / 1000));
 
   const env = await getEnvAsync();
-  const week = isoWeek();
+  const week = fridayWeek();
   // Cache slot is keyed by household when the user is in one, so all
   // members share the same weekly insight and the AI cost is paid once
   // per household per week. Dismissal stays per-user (one person hiding
   // the card shouldn't hide it for everyone).
   const { householdId } = await getHouseholdKey(user.id, env);
   const insightScope = householdId ? `hh:${householdId}` : user.id;
-  const cacheKey     = `insight:${insightScope}:${week}`;
-  const dismissedKey = `insight_dismissed:${user.id}:${week}`;
+  const cacheKey     = insightCacheKey(insightScope, week);
+  const dismissedKey = insightDismissedKey(user.id, week);
 
   const [cachedRaw, dismissedRaw] = await Promise.all([
     env.KV_CACHE.get(cacheKey),
@@ -74,6 +64,8 @@ export async function GET() {
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const scope = await getHouseholdReadScope(user.id, env);
   const txnSc = householdScopeSql(scope, "user_id");
+  const transferIds = await getTransferCategoryIds(user.id, env);
+  const xSc = transferExclusionClause(transferIds);
   const [answers, { results }] = await Promise.all([
     env.DB_CORE
       .prepare(
@@ -86,12 +78,12 @@ export async function GET() {
       .prepare(
         `SELECT category_id, SUM(amount_cents) AS total_cents
          FROM transactions
-         WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0
+         WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0${xSc.sql}
          GROUP BY category_id
          ORDER BY total_cents DESC
          LIMIT 5`,
       )
-      .bind(...txnSc.binds, since)
+      .bind(...txnSc.binds, since, ...xSc.binds)
       .all<{ category_id: string | null; total_cents: number }>(),
   ]);
 
@@ -148,7 +140,7 @@ export async function DELETE() {
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();
-  const dismissedKey = `insight_dismissed:${user.id}:${isoWeek()}`;
+  const dismissedKey = insightDismissedKey(user.id, fridayWeek());
 
   // Match the insight cache TTL so the dismissal naturally clears with the week.
   await env.KV_CACHE.put(dismissedKey, "1", {

@@ -5,11 +5,9 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { assertCoachAccess } from "@/lib/coach/access";
 import { listSessionNotes } from "@/lib/coach/session-notes";
-import {
-  addSessionNote,
-  editSessionNote,
-  removeSessionNote,
-} from "./actions";
+import { AddNoteForm, EditNoteForm, DeleteNoteForm } from "./NoteForms";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title: "Session notes",
@@ -51,83 +49,36 @@ export default async function SessionNotesPage({
   const today = new Date().toISOString().slice(0, 10);
 
   return (
-    <div className="max-w-3xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <header className="mb-8">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Coach · session notes</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">
-          {client?.full_name ?? "Client"}
-        </h1>
-        <p className="text-sm text-slate-500 mt-2">
-          Coach-private. Encrypted at rest. Your client never sees these notes.{" "}
-          <Link href={`/coach/clients/${clientId}`} className="text-brand-green underline">Back to client view →</Link>
-        </p>
-      </header>
+    <PageShell width="standard">
+      <PageHeader
+        eyebrow="Coach · session notes"
+        title={client?.full_name ?? "Client"}
+        description={
+          <>
+            Coach-private. Encrypted at rest. Your client never sees these notes.{" "}
+            <Link href={`/coach/clients/${clientId}`} className="text-brand-green underline">Back to client view →</Link>
+          </>
+        }
+      />
 
-      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-8">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Add a new note</h2>
-        <form action={addSessionNote} className="space-y-3">
-          <input type="hidden" name="clientId" value={clientId} />
-          <label className="block">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Session date</span>
-            <input
-              name="sessionDate"
-              type="date"
-              defaultValue={today}
-              max={today}
-              className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm"
-            />
-          </label>
-          <label className="block">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Note</span>
-            <textarea
-              name="note"
-              required
-              minLength={1}
-              maxLength={20000}
-              rows={6}
-              placeholder="What happened in this session? What's the plan for next?"
-              className="mt-1 block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm resize-y"
-            />
-          </label>
-          <div className="text-right">
-            <button type="submit" className="px-4 py-2 rounded-lg bg-brand-green text-white font-semibold text-sm hover:bg-brand-green/85">
-              Save note
-            </button>
-          </div>
-        </form>
+      <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6 mb-8">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Add a New Note</h2>
+        <AddNoteForm clientId={clientId} today={today} />
       </section>
 
       <section className="space-y-4">
         {notes.length === 0 ? (
           <p className="text-sm text-slate-500 italic">No notes yet.</p>
         ) : notes.map((n) => (
-          <article key={n.id} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5">
+          <article key={n.id} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5">
             <header className="flex items-baseline justify-between mb-2">
               <p className="text-sm font-semibold text-brand-black dark:text-white">{formatDate(n.session_date)}</p>
-              <form action={removeSessionNote}>
-                <input type="hidden" name="clientId" value={clientId} />
-                <input type="hidden" name="noteId"   value={n.id} />
-                <button type="submit" className="text-xs text-slate-400 hover:text-rose-600">Delete</button>
-              </form>
+              <DeleteNoteForm clientId={clientId} noteId={n.id} />
             </header>
-            <form action={editSessionNote} className="space-y-2">
-              <input type="hidden" name="clientId" value={clientId} />
-              <input type="hidden" name="noteId"   value={n.id} />
-              <textarea
-                name="note"
-                defaultValue={n.note}
-                rows={Math.max(3, Math.min(20, n.note.split("\n").length + 1))}
-                className="block w-full rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm resize-y"
-              />
-              <div className="text-right">
-                <button type="submit" className="text-xs px-3 py-1.5 rounded-lg bg-stone-100 dark:bg-gray-800 hover:bg-stone-200">
-                  Save changes
-                </button>
-              </div>
-            </form>
+            <EditNoteForm clientId={clientId} noteId={n.id} defaultNote={n.note} />
           </article>
         ))}
       </section>
-    </div>
+    </PageShell>
   );
 }

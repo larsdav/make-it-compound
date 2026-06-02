@@ -2,6 +2,7 @@
 
 import { useState, useTransition, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import CategoryOptions from "@/components/app/CategoryOptions";
 
 interface Account {
   id: string;
@@ -9,11 +10,19 @@ interface Account {
   mask: string | null;
 }
 
+interface Category {
+  id:   string;
+  name: string;
+  icon: string;
+}
+
 interface Props {
   months: { value: string; label: string }[];
   accounts: Account[];
+  categories: Category[];
   activeMonth: string;
   activeAccount: string;
+  activeCategory: string;
   activeSearch: string;
   totalIncome: number;
   totalSpend: number;
@@ -27,7 +36,7 @@ function fmt(cents: number) {
 }
 
 export default function TransactionFilters({
-  months, accounts, activeMonth, activeAccount, activeSearch, totalIncome, totalSpend, crossMonth, activeFrom, activeTo,
+  months, accounts, categories, activeMonth, activeAccount, activeCategory, activeSearch, totalIncome, totalSpend, crossMonth, activeFrom, activeTo,
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -43,16 +52,17 @@ export default function TransactionFilters({
   }, []);
 
   function buildUrl(overrides: {
-    month?: string; account?: string; q?: string; all?: string;
+    month?: string; account?: string; category?: string; q?: string; all?: string;
     from?: string; to?: string;
   }) {
     const params = new URLSearchParams();
-    const isAll    = overrides.all     ?? (crossMonth ? "1" : "");
-    const month    = overrides.month   ?? activeMonth;
-    const account  = overrides.account ?? activeAccount;
-    const q        = "q"    in overrides ? overrides.q    : search;
-    const from     = "from" in overrides ? overrides.from : dateFrom;
-    const to       = "to"   in overrides ? overrides.to   : dateTo;
+    const isAll    = overrides.all      ?? (crossMonth ? "1" : "");
+    const month    = overrides.month    ?? activeMonth;
+    const account  = overrides.account  ?? activeAccount;
+    const cat      = "category" in overrides ? overrides.category : activeCategory;
+    const q        = "q"        in overrides ? overrides.q        : search;
+    const from     = "from"     in overrides ? overrides.from     : dateFrom;
+    const to       = "to"       in overrides ? overrides.to       : dateTo;
 
     if (from && to) {
       params.set("from", from);
@@ -63,11 +73,12 @@ export default function TransactionFilters({
       params.set("month", month);
     }
     if (account) params.set("account", account);
-    if (q) params.set("q", q);
+    if (cat)     params.set("category", cat);
+    if (q)       params.set("q", q);
     return `/app/transactions?${params.toString()}`;
   }
 
-  function navigate(overrides: { month?: string; account?: string; q?: string; all?: string; from?: string; to?: string }) {
+  function navigate(overrides: { month?: string; account?: string; category?: string; q?: string; all?: string; from?: string; to?: string }) {
     startTransition(() => router.push(buildUrl(overrides)));
   }
 
@@ -102,13 +113,13 @@ export default function TransactionFilters({
       {/* Search bar */}
       <div className="px-4 pt-4 pb-3">
         <div className="relative">
-          <svg className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 dark:text-slate-500 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 dark:text-slate-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
           <input
             ref={searchRef}
             type="search"
-            placeholder="Search by meaning, not just keywords… (press / to focus)"
+            placeholder="Search transactions…"
             value={search}
             onChange={(e) => {
               const v = e.target.value;
@@ -132,13 +143,6 @@ export default function TransactionFilters({
             }}
             className="w-full pl-10 pr-14 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 bg-stone-50 dark:bg-gray-800 text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent transition"
           />
-          <span
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-[9px] font-semibold text-slate-400 dark:text-slate-500 cursor-help select-none"
-            title="Semantic AI search — finds transactions by meaning, not just exact words"
-            aria-label="AI-powered semantic search"
-          >
-            AI ⓘ
-          </span>
         </div>
       </div>
 
@@ -211,12 +215,28 @@ export default function TransactionFilters({
           <select
             value={activeAccount}
             onChange={(e) => navigate({ account: e.target.value })}
+            aria-label="Filter by account"
             className="text-sm border border-stone-200 dark:border-gray-600 rounded-lg px-3 py-1.5 bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
           >
             <option value="">All accounts</option>
             {accounts.map(a => (
               <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ····${a.mask}` : ""}</option>
             ))}
+          </select>
+        )}
+
+        {/* Category picker — populated from the user's categories +
+            a sentinel "Uncategorized" for rows where category_id IS NULL. */}
+        {categories.length > 0 && (
+          <select
+            value={activeCategory}
+            onChange={(e) => navigate({ category: e.target.value })}
+            aria-label="Filter by category"
+            className="text-sm border border-stone-200 dark:border-gray-600 rounded-lg px-3 py-1.5 bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+          >
+            <option value="">All categories</option>
+            <option value="uncategorized">Uncategorized</option>
+            <CategoryOptions categories={categories} />
           </select>
         )}
 
@@ -245,19 +265,19 @@ export default function TransactionFilters({
         {hasStats && (
           <div className="flex items-center gap-2">
             {totalIncome > 0 && (
-              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-100 dark:border-emerald-800/40">
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-100 dark:border-emerald-800/40">
                 <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">In</span>
                 <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">{fmt(totalIncome)}</span>
               </div>
             )}
             {totalSpend > 0 && (
               <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-50 dark:bg-gray-800 border border-stone-200 dark:border-gray-700">
-                <span className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">Out</span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Out</span>
                 <span className="text-xs font-bold text-brand-black dark:text-white">{fmt(totalSpend)}</span>
               </div>
             )}
             {(crossMonth || hasCustomRange) && (
-              <span className="text-[11px] text-slate-400 dark:text-slate-500 font-medium">
+              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
                 {hasCustomRange ? `${activeFrom} – ${activeTo}` : "All months"}
               </span>
             )}

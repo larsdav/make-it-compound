@@ -2,7 +2,7 @@
  * Plaid transaction-sync helpers — D1 edition.
  *
  *   • initialSync(item)         — first time we see this Item: /transactions/get
- *                                 last 90 days, upsert, then "" cursor for /sync.
+ *                                 last 24 months, upsert, then "" cursor for /sync.
  *   • incrementalSync(item)     — /transactions/sync with stored cursor.
  *   • refreshAccountBalances    — on-demand /accounts/balance/get → update D1.
  *
@@ -19,14 +19,19 @@ import {
   classifyPlaidError,
   type PlaidErrorInfo,
 } from "@/lib/plaid";
-import { decryptPlaidAccessToken } from "@/lib/encryption";
+import { decryptStoredPlaidAccessToken } from "@/lib/encryption";
 import { categorizePlaidTransactions } from "@/lib/ai/categorize";
 import { getHouseholdKey } from "@/lib/household";
-import { normalizeMerchant } from "@/lib/merchants/normalize";
-import { resolveMerchantLogoUrl } from "@/lib/merchants/logo";
+import { lookupManyWithInlineFill } from "@/lib/merchants/intelligence";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import { detectSystemCategory, buildAccountTypeLookup } from "@/lib/categories/detect";
-import { upsertTransactionEmbedding, deleteTransactionEmbeddings } from "@/lib/ai/embeddings";
+import { loadRulesForScope, matchRule, type CategoryRule } from "@/lib/categories/match-rule";
+import { applyTransactionLinks, type PostedTxnForLink } from "@/lib/transaction-links";
+import { resolvePfc, INCOME_CATEGORY_NAMES } from "@/lib/categories/pfc-mapping";
+import { pairPlaidTaggedTransfers, runHeuristicPairingPass } from "@/lib/transfers/pairing";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "plaid.sync" });
 import type { SyncStats } from "@/schemas/domain/queue";
 
 interface PlaidTx {
@@ -35,6 +40,12 @@ interface PlaidTx {
   amount: number;
   iso_currency_code: string | null;
   date: string;
+  /** Plaid's "authorized" date — when the user actually made the
+   *  transaction, in the merchant's local TZ. We prefer this over
+   *  `date` (the bank's posting date) for budget-month grouping so a
+   *  Dec 31 11pm purchase doesn't land in January. May be null on rows
+   *  that posted without a separate authorization step. */
+  authorized_date?: string | null;
   name: string;
   merchant_name?: string | null;
   pending: boolean;
@@ -80,17 +91,7 @@ async function loadItem(plaidItemId: string, envArg?: CompoundEnv): Promise<{ it
     .first<PlaidItemRow>();
   if (!data) return null;
 
-  // Two storage formats are supported:
-  //   • Legacy: hex-encoded UTF-8 wrapping of the `enc:v1:...` string.
-  //   • New:    the `enc:v1:...` string stored directly (what
-  //             /api/plaid/exchange writes).
-  // Detect by leading prefix — `enc:v1:` is never valid hex, so anything
-  // starting with that is in the new format.
-  const raw = data.access_token_encrypted;
-  const encrypted = raw.startsWith("enc:v1:")
-    ? raw
-    : Buffer.from(raw, "hex").toString("utf8");
-  const accessToken = decryptPlaidAccessToken(encrypted);
+  const accessToken = decryptStoredPlaidAccessToken(data.access_token_encrypted);
   return { item: data, accessToken };
 }
 
@@ -129,16 +130,22 @@ async function markNeedsReauth(plaidItemId: string, errorMessage: string, envArg
       metadata: { plaid_item_row_id: item.id, plaid_item_id: plaidItemId },
     });
 
-    const admin = createAdminClient();
-    const { data: { user } } = await admin.auth.admin.getUserById(item.user_id);
-    if (user?.email) {
-      const { sendBankReauthRequiredEmail } = await import("@/lib/email");
-      void sendBankReauthRequiredEmail({
-        email: user.email,
-        institutionName: institution,
-      }).catch((e) =>
-        console.error("[plaid/sync] reauth email failed:", e instanceof Error ? e.message : e),
-      );
+    // The in-app bell notification above is gated by inapp_plaid_enabled
+    // inside notify(); the email has its own opt-out (email_reauth_enabled).
+    const { getNotificationPrefs } = await import("@/lib/notification-prefs");
+    const prefs = await getNotificationPrefs(env.DB_CORE, item.user_id);
+    if (prefs.emailReauthEnabled) {
+      const admin = createAdminClient();
+      const { data: { user } } = await admin.auth.admin.getUserById(item.user_id);
+      if (user?.email) {
+        const { sendBankReauthRequiredEmail } = await import("@/lib/email");
+        void sendBankReauthRequiredEmail({
+          email: user.email,
+          institutionName: institution,
+        }).catch((err) =>
+          log.error("reauth_email_failed", { userId: item.user_id, plaidItemId, err }),
+        );
+      }
     }
   }
 }
@@ -160,7 +167,16 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   const accountMap     = new Map((accountsRes.results ?? []).map((a) => [a.plaid_account_id, a.id]));
   const accountTypeMap = buildAccountTypeLookup(accountsRes.results ?? []);
 
-  const usable = txs.filter((t) => accountMap.has(t.account_id));
+  // Prefer Plaid's `authorized_date` (the day the user actually swiped
+  // the card, in the merchant's local TZ) over `date` (the bank's posted
+  // date, which can lag 1-3 days and lands in the wrong budget month for
+  // late-night purchases). Falls back to `date` when authorized_date is
+  // absent. Overriding it here means every downstream consumer — dedup
+  // key, INSERT binding, embedding, R2 archive month bucket — uses the
+  // same value, no drift between paths.
+  const usable = txs
+    .filter((t) => accountMap.has(t.account_id))
+    .map((t) => ({ ...t, date: t.authorized_date || t.date }));
   if (usable.length === 0) return 0;
 
   // ── User's categories: needed for both AI prompt + name→id mapping ─────────
@@ -198,101 +214,220 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     }
   }
 
-  // ── Rule-based pre-categorization ──────────────────────────────────────────
-  // category_rules are a fast lookup that short-circuits the AI call. Reads
-  // every rule visible to this user's scope: household rules (if any) +
-  // legacy/solo rows belonging to the user. Matches against the normalized
-  // merchant key so jitter ("AMZN MKTP US*1A2B3" vs "*9X8Y7") doesn't miss.
-  const { householdId } = await getHouseholdKey(userId, env);
-  const { results: ruleRows } = householdId
-    ? await env.DB_CORE
-        .prepare(
-          `SELECT cr.pattern, cr.pattern_normalized, cr.match_type, c.name AS category_name
-           FROM category_rules cr
-           JOIN categories c ON c.id = cr.category_id
-           WHERE cr.household_id = ? OR (cr.household_id IS NULL AND cr.user_id = ?)`,
-        )
-        .bind(householdId, userId)
-        .all<{ pattern: string; pattern_normalized: string | null; match_type: string; category_name: string }>()
-    : await env.DB_CORE
-        .prepare(
-          `SELECT cr.pattern, cr.pattern_normalized, cr.match_type, c.name AS category_name
-           FROM category_rules cr
-           JOIN categories c ON c.id = cr.category_id
-           WHERE cr.user_id = ?`,
-        )
-        .bind(userId)
-        .all<{ pattern: string; pattern_normalized: string | null; match_type: string; category_name: string }>();
-  const rules = (ruleRows ?? []).map((r) => ({
-    // Prefer the persisted normalized key; fall back to live normalization
-    // for any row that pre-dates migration 0013's backfill.
-    pattern: r.pattern_normalized ?? normalizeMerchant(r.pattern),
-    matchType: r.match_type,
-    category: r.category_name,
-  }));
-
-  function matchRule(merchant: string): string | null {
-    if (!merchant) return null;
-    const m = normalizeMerchant(merchant);
-    if (!m) return null;
-    for (const r of rules) {
-      if (!r.pattern) continue;
-      if (r.matchType === "exact"       && m === r.pattern)       return r.category;
-      if (r.matchType === "starts_with" && m.startsWith(r.pattern)) return r.category;
-      if (r.matchType === "contains"    && m.includes(r.pattern))   return r.category;
-    }
-    return null;
-  }
-
-  interface Categorization { category: string | null; merchantName: string; confidence: "high" | "medium" | "low" }
-  const ruleHits = new Map<string, Categorization>();
-  const needsAI:  typeof usable = [];
+  // ── merchant_intelligence cache lookup + bounded inline-fill ───────────────
+  // Pulled BEFORE rule matching so the rule lookup can use Plaid Enrich
+  // entity_ids when available. Cache misses are filled inline (up to a
+  // per-sync cap) so this sync's later steps — round-2 system detection,
+  // PFC fallback, entity-keyed rules — get Enrich data on the FIRST
+  // sighting instead of waiting up to 24h for the drain cron.
+  //
+  // Bounded at 50 Enrich calls per sync = $0.10 worst case. Misses beyond
+  // the cap still get a placeholder so the drain cron handles the tail.
+  const merchantDescsForIntel = afterSystem.map((t) => t.merchant_name ?? t.name);
+  // Per-description amount + date hints so Enrich gets the actual
+  // direction/date instead of a sentinel — fewer mis-classified incomes.
+  const amountByDesc = new Map<string, number>();
+  const dateByDesc   = new Map<string, string>();
   for (const t of afterSystem) {
-    const merchant = t.merchant_name ?? t.name;
-    const hit = matchRule(merchant);
-    if (hit) {
-      // Rule hit = user has previously confirmed this merchant→category
-      // pairing. Mark high-confidence so the UI doesn't ask again.
-      ruleHits.set(t.transaction_id, {
-        category:     hit,
-        merchantName: t.merchant_name ?? t.name,
-        confidence:   "high",
-      });
+    const desc = t.merchant_name ?? t.name;
+    if (!amountByDesc.has(desc)) amountByDesc.set(desc, Math.round(t.amount * 100));
+    const prevDate = dateByDesc.get(desc);
+    if (!prevDate || t.date > prevDate) dateByDesc.set(desc, t.date);
+  }
+  const intelligence = await lookupManyWithInlineFill(merchantDescsForIntel, env, {
+    maxInlineCalls: 50,
+    context: { amountByDesc, dateByDesc },
+  }).catch(() => new Map<string, Awaited<ReturnType<typeof lookupManyWithInlineFill>> extends Map<string, infer V> ? V : never>());
+
+  // ── System-category detection: round 2 using Enrich's PFC ──────────────────
+  // Some banks (smaller credit unions, a few neobanks) don't populate
+  // `personal_finance_category` on raw transactions — round 1 missed them.
+  // Plaid Enrich fills the gap with its own PFC. Re-run the system
+  // detector for any row where Enrich provided a categoryHint the raw
+  // transaction didn't have. Catches CC payments + intra-account
+  // transfers on no-PFC items so the budget exclusion fires at sync time
+  // instead of waiting for the heuristic pairing pass.
+  const afterSystemRound2: typeof afterSystem = [];
+  for (const t of afterSystem) {
+    const intel = intelligence.get(t.merchant_name ?? t.name);
+    const rawPrimary  = t.personal_finance_category?.primary  ?? null;
+    const rawDetailed = t.personal_finance_category?.detailed ?? null;
+    const enrichPrimary  = intel?.categoryHint       ?? null;
+    const enrichDetailed = intel?.categoryHintDetail ?? null;
+    // Only worth re-running when Enrich gives us a signal the raw txn lacked.
+    if (!enrichPrimary || (rawPrimary && rawPrimary === enrichPrimary)) {
+      afterSystemRound2.push(t);
+      continue;
+    }
+    const matchedCategoryId = detectSystemCategory(
+      {
+        plaid_transaction_id: t.transaction_id,
+        account_id:           t.account_id,
+        merchant_name:        t.merchant_name ?? t.name,
+        raw_name:             t.name,
+        plaid_pfc_primary:    enrichPrimary  ?? rawPrimary,
+        plaid_pfc_detailed:   enrichDetailed ?? rawDetailed,
+      },
+      accountTypeMap.get(t.account_id),
+      systemIds,
+    );
+    if (matchedCategoryId) {
+      systemHits.set(t.transaction_id, matchedCategoryId);
     } else {
-      needsAI.push(t);
+      afterSystemRound2.push(t);
     }
   }
 
-  // ── AI categorization (Workers AI) for the unmatched remainder ─────────────
-  // Few-shot: pass the top 5 rules by `pattern` length (longer = more
-  // specific) as examples. They anchor the model on this user's
-  // preferred mappings without bloating the prompt.
+  // ── Rule-based pre-categorization ──────────────────────────────────────────
+  // Shared with /app/transactions' "Apply rules" — single source of truth
+  // in lib/categories/match-rule.ts. Now ENTITY-keyed: when Enrich has
+  // classified a merchant, the rule matches on Plaid's stable entity id
+  // and the merchant-name normalization stack only acts as a fallback.
+  const { householdId } = await getHouseholdKey(userId, env);
+  const rules = await loadRulesForScope(env.DB_CORE, userId, householdId);
+
+  // `source` distinguishes how this categorization was reached so the UI
+  // can render "you set this" vs "rule matched" vs "Plaid suggests" vs
+  // "AI guess" without overloading confidence.
+  type CategorySource = "rule" | "pfc" | "ai";
+  interface Categorization {
+    category:     string | null;
+    merchantName: string;
+    confidence:   "high" | "medium" | "low";
+    source:       CategorySource;
+  }
+  const ruleHits = new Map<string, Categorization>();
+  const pfcHits  = new Map<string, Categorization>();
+  const needsAI:  typeof afterSystemRound2 = [];
+  for (const t of afterSystemRound2) {
+    const merchant = t.merchant_name ?? t.name;
+    const intel = intelligence.get(merchant);
+
+    // Pass 1-4: shared matchRule. Entity-keyed passes (1-2) win when
+    // Enrich has produced an entity_id; pattern-keyed passes (3-4) cover
+    // pre-Enrich and not-yet-enriched merchants.
+    const hit = matchRule(
+      {
+        rawMerchant:           merchant,
+        amountCents:           Math.round(t.amount * 100),
+        entityId:              intel?.entityId ?? null,
+        counterpartyEntityId:  intel?.counterpartyEntityId ?? null,
+      },
+      rules,
+    );
+    if (hit) {
+      ruleHits.set(t.transaction_id, {
+        category:     hit.categoryName,
+        merchantName: intel?.cleanMerchantName ?? merchant,
+        confidence:   "high",
+        source:       "rule",
+      });
+      continue;
+    }
+
+    // Pass 5: PFC mapping. Prefer Enrich's PFC (richer signal); fall
+    // back to the transaction's own PFC when no Enrich data exists.
+    // Plaid's classifier beats a general 3B LLM on the common cases —
+    // resolve it before invoking AI to cut ~70-80% of model calls and
+    // remove a class of flip-flop bugs.
+    const pfc = resolvePfc(
+      intel?.categoryHint        ?? t.personal_finance_category?.primary  ?? null,
+      intel?.categoryHintDetail  ?? t.personal_finance_category?.detailed ?? null,
+      categoryIdByName,
+      Math.round(t.amount * 100),
+    );
+    if (pfc) {
+      pfcHits.set(t.transaction_id, {
+        category:     pfc.categoryName,
+        merchantName: intel?.cleanMerchantName ?? merchant,
+        // 'medium' — surfaces the "✓ Make this a rule" pill so the user
+        // can promote a PFC-derived guess into a durable entity-keyed
+        // rule with one tap. 'high' would silently lock it in.
+        confidence:   "medium",
+        source:       "pfc",
+      });
+      continue;
+    }
+
+    // AI ONLY when we have neither a rule nor a PFC mapping — and only
+    // when Enrich has not classified this merchant. If Enrich knows the
+    // entity but we matched nothing, the user genuinely needs to write
+    // a rule; an AI guess would just flip-flop on the next sync.
+    if (intel?.entityId) continue;
+    needsAI.push(t);
+  }
+
+  // ── AI categorization (Workers AI) for the rump unmatched set ──────────────
+  // Few-shot examples are the feedback loop — every user correction
+  // becomes a rule, which then becomes a hint the model sees on the next
+  // sync. Sort by (specificity, recency): amount-bound + longer patterns
+  // rank highest; ties broken by newest createdAt. Cap at 5 — the prompt
+  // budget is tight on the 8B-fast model and bigger blocks didn't
+  // measurably improve accuracy in ad-hoc benchmarks.
   const fewShotExamples = rules
-    .filter((r) => r.pattern.length >= 4)
+    .filter((r: CategoryRule) => r.pattern.length >= 4)
     .slice()
-    .sort((a, b) => b.pattern.length - a.pattern.length)
+    .sort((a: CategoryRule, b: CategoryRule) => {
+      const aSpec = (a.amountCents !== null ? 10 : 0) + a.pattern.length;
+      const bSpec = (b.amountCents !== null ? 10 : 0) + b.pattern.length;
+      if (bSpec !== aSpec) return bSpec - aSpec;
+      const aAt = a.createdAt ?? "";
+      const bAt = b.createdAt ?? "";
+      return bAt.localeCompare(aAt);
+    })
     .slice(0, 5)
-    .map((r) => ({ merchant: r.pattern, category: r.category }));
+    .map((r: CategoryRule) => ({
+      merchant: r.amountCents !== null
+        ? `${r.pattern} (at $${(r.amountCents / 100).toFixed(2)})`
+        : r.pattern,
+      category: r.categoryName,
+    }));
 
   // Fail-soft: rows the model can't categorize keep category=null and we
   // leave category_id NULL on the INSERT (uncategorized in the UI) — better
   // than dumping everything into a phantom "Other" bucket.
-  const aiCategorized = (needsAI.length === 0 || validCategoryNames.length === 0)
-    ? new Map<string, Categorization>()
+  const aiRaw = (needsAI.length === 0 || validCategoryNames.length === 0)
+    ? new Map<string, { category: string | null; merchantName: string; confidence: "high" | "medium" | "low" }>()
     : await categorizePlaidTransactions(
-        needsAI.map((t) => ({
-          plaid_transaction_id: t.transaction_id,
-          merchant_name:        t.merchant_name ?? t.name,
-          amount:               t.amount,
-          plaid_category_hint:  t.personal_finance_category?.primary ?? undefined,
-        })),
+        // Recent-first so the per-sync AI cap (lib/ai/categorize.ts) keeps the
+        // newest transactions when a 24-month backlog exceeds the ceiling —
+        // year-old rows are left uncategorized rather than newly-synced ones.
+        needsAI
+          .slice()
+          .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))
+          .map((t) => ({
+            plaid_transaction_id: t.transaction_id,
+            merchant_name:        t.merchant_name ?? t.name,
+            amount:               t.amount,
+            plaid_category_hint:  t.personal_finance_category?.primary ?? undefined,
+          })),
         validCategoryNames,
         env,
         fewShotExamples,
-      ).catch(() => new Map<string, Categorization>());
+      ).catch(() => new Map<string, { category: string | null; merchantName: string; confidence: "high" | "medium" | "low" }>());
+  // Sign guard: if AI assigned an income category to an outflow (positive
+  // amount_cents in Plaid convention = expense), clear the category so the
+  // row lands in Uncategorized rather than inflating income. This catches
+  // mis-classifications like "ANNUAL MEMBERSHIP FEE" → "Other Income".
+  const aiCategorized = new Map<string, Categorization>();
+  const needsAIByTxId = new Map(needsAI.map((t) => [t.transaction_id, t]));
+  for (const [k, v] of aiRaw) {
+    if (v.category && INCOME_CATEGORY_NAMES.has(v.category)) {
+      const tx = needsAIByTxId.get(k);
+      if (tx && tx.amount > 0) {
+        // Outflow tagged as income by AI — drop the category.
+        aiCategorized.set(k, { ...v, category: null, source: "ai" });
+        continue;
+      }
+    }
+    aiCategorized.set(k, { ...v, source: "ai" });
+  }
 
-  // Unified lookup — rules first (always win), AI fills the rest.
+  // Unified lookup. Precedence (most specific first): rule > PFC > AI.
+  // Apply in reverse-precedence so later writes overwrite earlier:
+  //   start with AI, layer PFC on top, then rules win all ties.
   const categorized = new Map<string, Categorization>(aiCategorized);
+  for (const [k, v] of pfcHits)  categorized.set(k, v);
   for (const [k, v] of ruleHits) categorized.set(k, v);
 
   // ── Re-link dedup ──────────────────────────────────────────────────────────
@@ -308,39 +443,158 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   const maxDate = datesInBatch.reduce((a, b) => (a > b ? a : b));
   const existingRes = await env.DB_LEDGER
     .prepare(
-      `SELECT plaid_transaction_id, date, amount_cents,
+      `SELECT id, plaid_transaction_id, date, amount_cents, pending,
               LOWER(IFNULL(merchant_name, name)) AS merchant_lower
        FROM transactions
        WHERE user_id = ? AND date >= ? AND date <= ?`,
     )
     .bind(userId, minDate, maxDate)
-    .all<{ plaid_transaction_id: string | null; date: string; amount_cents: number; merchant_lower: string }>();
+    .all<{ id: string; plaid_transaction_id: string | null; date: string; amount_cents: number; pending: number; merchant_lower: string }>();
 
   const existingKeys = new Set<string>();
   for (const r of existingRes.results ?? []) {
     if (!r.plaid_transaction_id) continue;
     existingKeys.add(`${r.date}|${r.amount_cents}|${r.merchant_lower}|${r.plaid_transaction_id}`);
   }
-  // Build "is a duplicate of any existing" lookup (ignoring transaction_id).
-  const existingNonIdKeys = new Set<string>();
+  // Tuple → existing row, for pending→posted promotion (see below).
+  type ExistingRow = { id: string; plaid_transaction_id: string | null; pending: number };
+  const existingByTuple = new Map<string, ExistingRow>();
   for (const r of existingRes.results ?? []) {
-    existingNonIdKeys.add(`${r.date}|${r.amount_cents}|${r.merchant_lower}`);
+    existingByTuple.set(`${r.date}|${r.amount_cents}|${r.merchant_lower}`, {
+      id: r.id, plaid_transaction_id: r.plaid_transaction_id, pending: r.pending,
+    });
   }
+
+  // ── Household joint-account dedup ──────────────────────────────────────────
+  // When two household members each link the same joint checking account
+  // via their own Plaid Items, the same $1500 rent payment ends up
+  // inserted twice — once per member — and the household budget reads
+  // $3000. Detect this by finding sibling accounts in the household with
+  // matching (institution_id, mask), then check for matching
+  // (date, amount, merchant) tuples on those sibling rows. Skipped
+  // entirely for solo users (no household siblings) so the perf cost is
+  // zero in the common case.
+  const householdSiblingKeys = new Set<string>();
+  try {
+    const profile = await env.DB_CORE
+      .prepare("SELECT household_id FROM profiles WHERE id = ? LIMIT 1")
+      .bind(userId)
+      .first<{ household_id: string | null }>();
+    if (profile?.household_id) {
+      const { results: otherMembers } = await env.DB_CORE
+        .prepare(
+          "SELECT id FROM profiles WHERE household_id = ? AND id != ?",
+        )
+        .bind(profile.household_id, userId)
+        .all<{ id: string }>();
+      const otherIds = (otherMembers ?? []).map((m) => m.id);
+      if (otherIds.length > 0) {
+        // My account fingerprints (institution_id|mask).
+        const myAccts = await env.DB_CORE
+          .prepare(
+            `SELECT institution_id, mask FROM accounts
+             WHERE user_id = ? AND mask IS NOT NULL AND institution_id IS NOT NULL`,
+          )
+          .bind(userId)
+          .all<{ institution_id: string; mask: string }>();
+        const myFingerprints = new Set(
+          (myAccts.results ?? []).map((a) => `${a.institution_id}|${a.mask}`),
+        );
+        if (myFingerprints.size > 0) {
+          // Sibling D1 account ids — accounts on other household members
+          // whose (institution, mask) match one of mine.
+          const otherPh = otherIds.map(() => "?").join(",");
+          const { results: sibAccts } = await env.DB_CORE
+            .prepare(
+              `SELECT id, institution_id, mask FROM accounts
+               WHERE user_id IN (${otherPh}) AND mask IS NOT NULL AND institution_id IS NOT NULL`,
+            )
+            .bind(...otherIds)
+            .all<{ id: string; institution_id: string; mask: string }>();
+          const sibAcctIds = (sibAccts ?? [])
+            .filter((a) => myFingerprints.has(`${a.institution_id}|${a.mask}`))
+            .map((a) => a.id);
+          if (sibAcctIds.length > 0) {
+            // Pull sibling transactions in this batch's date window.
+            const sibPh = sibAcctIds.map(() => "?").join(",");
+            const { results: sibTxns } = await env.DB_LEDGER
+              .prepare(
+                `SELECT date, amount_cents,
+                        LOWER(IFNULL(merchant_name, name)) AS merchant_lower
+                 FROM transactions
+                 WHERE account_id IN (${sibPh}) AND date >= ? AND date <= ?`,
+              )
+              .bind(...sibAcctIds, minDate, maxDate)
+              .all<{ date: string; amount_cents: number; merchant_lower: string }>();
+            for (const r of sibTxns ?? []) {
+              householdSiblingKeys.add(`${r.date}|${r.amount_cents}|${r.merchant_lower}`);
+            }
+          }
+        }
+      }
+    }
+  } catch (err) {
+    // Best-effort: if household lookup fails, fall back to single-user
+    // dedup. Surfacing this would block sync for an unrelated reason.
+    log.warn("household_dedup_lookup_failed", { err });
+  }
+
+  // Pending → posted promotion. Plaid's legacy /transactions/get (used on
+  // first sync of the 90-day window) issues a NEW transaction_id when a
+  // pending row clears. Without this we'd skip the new row entirely as a
+  // re-link dup, leaving the existing row stuck displaying "Pending"
+  // forever. When we detect that case (same date+amount+merchant tuple
+  // already exists AND its row is pending), promote the existing row:
+  // flip pending → 0 and adopt the new plaid_transaction_id so future
+  // /sync `modified` arrays can target it.
+  const pendingPromotions: Array<{ existingId: string; newPlaidId: string }> = [];
 
   const dedupedUsable = usable.filter((t) => {
     const merchantLower = (t.merchant_name ?? t.name).toLowerCase();
     const amountCents = Math.round(t.amount * 100);
     const key      = `${t.date}|${amountCents}|${merchantLower}`;
     const exactKey = `${key}|${t.transaction_id}`;
-    // Allow if this exact transaction_id already exists (upsert path) OR
-    // no matching tuple exists at all. Skip only when a tuple exists from
-    // a DIFFERENT plaid_transaction_id (re-link case).
     if (existingKeys.has(exactKey))     return true;
-    if (!existingNonIdKeys.has(key))    return true;
+    // Joint-account dedup: a household sibling has the same tuple on a
+    // (institution, mask)-matched account → it's the same real-world
+    // transaction. Skip without queuing a pending promotion (the row is
+    // owned by the other member, not ours to update).
+    if (householdSiblingKeys.has(key))  return false;
+    const existing = existingByTuple.get(key);
+    if (!existing)                       return true;
+    // Same tuple, different plaid_transaction_id. If the existing row is
+    // pending, this is a pending→posted promotion — queue the UPDATE,
+    // skip the insert. Otherwise it's a true re-link dup — skip.
+    if (existing.pending === 1) {
+      pendingPromotions.push({ existingId: existing.id, newPlaidId: t.transaction_id });
+    }
     return false;
   });
   if (dedupedUsable.length < usable.length) {
-    console.log(`[plaid/sync] re-link dedup: skipped ${usable.length - dedupedUsable.length} duplicate transactions for user=${userId}`);
+    log.info("relink_dedup", {
+      userId,
+      skipped: usable.length - dedupedUsable.length,
+      promoted: pendingPromotions.length,
+    });
+  }
+
+  // Apply pending promotions before the main insert batch. Packed into a
+  // single D1 batch — a 500-page sync was previously serialising 500 D1
+  // round-trips here (≈2-5s of avoidable wall time on the hot path).
+  if (pendingPromotions.length > 0) {
+    await env.DB_LEDGER.batch(
+      pendingPromotions.map((p) =>
+        env.DB_LEDGER
+          .prepare(
+            `UPDATE transactions
+               SET pending = 0,
+                   plaid_transaction_id = ?,
+                   updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE id = ? AND user_id = ?`,
+          )
+          .bind(p.newPlaidId, p.existingId, userId),
+      ),
+    );
   }
 
   // Generate stable D1 row ids up-front so the embedding upsert (after the
@@ -348,20 +602,48 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   const rowIds = dedupedUsable.map(() => crypto.randomUUID());
 
   if (dedupedUsable.length === 0) return 0;
+
+  // merchant_intelligence was already pulled earlier (before categorization)
+  // so the rule + PFC paths could use Enrich's entity_ids. Reuse the same
+  // map here for the INSERT — no duplicate D1 round-trip.
+
   await env.DB_LEDGER.batch(
     dedupedUsable.map((t, i) => {
       const cat = categorized.get(t.transaction_id);
       const systemCategoryId = systemHits.get(t.transaction_id) ?? null;
       const categoryId = systemCategoryId
         ?? (cat?.category ? (categoryIdByName.get(cat.category) ?? null) : null);
-      const logoUrl = resolveMerchantLogoUrl(t.logo_url, t.merchant_name ?? t.name);
+      // Logo precedence (Enrich-only, post-migration 0024):
+      //   1. merchant_intelligence.logo_url       — Enrich's merchant logo
+      //   2. merchant_intelligence.brand_logo_url — Enrich's parent-brand fallback
+      //   3. Plaid transaction-level logo_url     — for merchants Enrich
+      //      hasn't yet processed (placeholder row still pending). Daily
+      //      drain at 02:00 UTC catches up; on the next sync after drain
+      //      the row's cached logoUrl wins via this precedence.
+      // The legacy domain-guess path (lib/merchants/logo.ts) was retired
+      // once Enrich went live — Enrich's coverage made the guessing layer
+      // dead weight and the failed-guess 404s polluted the browser console.
+      const desc      = t.merchant_name ?? t.name;
+      const cached    = intelligence.get(desc);
+      const logoUrl   = cached?.logoUrl
+        ?? cached?.brandLogoUrl
+        ?? (t.logo_url && t.logo_url.startsWith("http") ? t.logo_url : null);
+      // category_source: 'system' wins (detectSystemCategory hit), else
+      // whatever the categorization layer chose (rule/pfc/ai), else null
+      // for uncategorized rows. Lets the UI distinguish a Plaid-suggested
+      // category from a user-set one without overloading ai_confidence.
+      const categorySource: "system" | "rule" | "pfc" | "ai" | null =
+        systemCategoryId ? "system"
+        : cat?.category   ? cat.source
+        : null;
       return env.DB_LEDGER
         .prepare(
           `INSERT INTO transactions
              (id, user_id, account_id, amount_cents, date, name, merchant_name,
-              merchant_name_normalized, category, category_id, ai_confidence,
-              merchant_logo_url, pending, plaid_transaction_id, is_manual)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+              merchant_name_normalized, category_id, ai_confidence, category_source,
+              merchant_logo_url, merchant_entity_id, counterparty_entity_id,
+              pending, plaid_transaction_id, is_manual)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
            ON CONFLICT(plaid_transaction_id) DO UPDATE SET
              account_id               = excluded.account_id,
              amount_cents             = excluded.amount_cents,
@@ -369,10 +651,29 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
              name                     = excluded.name,
              merchant_name            = excluded.merchant_name,
              merchant_name_normalized = excluded.merchant_name_normalized,
-             category                 = excluded.category,
-             category_id              = COALESCE(excluded.category_id, transactions.category_id),
-             ai_confidence            = excluded.ai_confidence,
+             -- Once a category is set, NEVER overwrite it on resync.
+             -- Plaid sends rows in the modified array liberally (pending->posted
+             -- promotion, merchant-name refinement, amount finalization)
+             -- and the previous behavior re-resolved rule/pfc/ai rows on
+             -- every modification — meaning a user's view of their
+             -- categories silently changed overnight whenever Enrich
+             -- populated new data. Stable categories beat self-healing
+             -- ones; users can re-fan via "Apply rules" if they want
+             -- updated rules to retroactively touch existing rows.
+             -- Only fill when the current row is uncategorized.
+             category_id              = COALESCE(transactions.category_id,     excluded.category_id),
+             ai_confidence            = CASE WHEN transactions.category_id IS NULL
+                                             THEN excluded.ai_confidence
+                                             ELSE transactions.ai_confidence END,
+             category_source          = CASE WHEN transactions.category_id IS NULL
+                                             THEN excluded.category_source
+                                             ELSE transactions.category_source END,
              merchant_logo_url        = COALESCE(excluded.merchant_logo_url, transactions.merchant_logo_url),
+             -- Entity ids can land late (enrich-drain runs daily, so the
+             -- first sync of a brand-new merchant won't have one). COALESCE
+             -- backfills the row on the next sync when Enrich has caught up.
+             merchant_entity_id       = COALESCE(excluded.merchant_entity_id, transactions.merchant_entity_id),
+             counterparty_entity_id   = COALESCE(excluded.counterparty_entity_id, transactions.counterparty_entity_id),
              pending                  = excluded.pending,
              updated_at               = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
         )
@@ -385,35 +686,35 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
           t.name,
           t.merchant_name ?? null,
           cat?.merchantName ?? t.merchant_name ?? t.name,
-          cat?.category ?? null,
           categoryId,
           cat?.confidence ?? "low",
+          categorySource,
           logoUrl,
+          cached?.entityId             ?? null,
+          cached?.counterpartyEntityId ?? null,
           t.pending ? 1 : 0,
           t.transaction_id,
         );
     }),
   );
 
-  // ── Vectorize embedding upsert (async, non-blocking) ─────────────────────
-  // The sync return value doesn't depend on embeddings landing; a Vectorize
-  // outage must never delay a Plaid sync. Errors logged and dropped.
-  for (let i = 0; i < dedupedUsable.length; i++) {
-    const t = dedupedUsable[i]!;
-    const cat = categorized.get(t.transaction_id);
-    void upsertTransactionEmbedding(
-      {
-        transactionId: rowIds[i]!,
-        userId,
-        merchant: cat?.merchantName ?? t.merchant_name ?? t.name,
-        category: cat?.category ?? "Other",
-        amount: t.amount,
-        date: t.date,
-      },
-      env,
-    ).catch((err) =>
-      console.error("[plaid/sync] vectorize upsert failed:", err instanceof Error ? err.message : err),
-    );
+  // Auto-apply transaction → manual debt/goal links (migration 0057). Posted
+  // rows only; idempotent on the source plaid_transaction_id. Best-effort —
+  // a link-apply failure must never fail the sync that persisted the txns.
+  try {
+    const linkInputs: PostedTxnForLink[] = dedupedUsable.map((t) => {
+      const desc = t.merchant_name ?? t.name;
+      return {
+        sourceTransactionId: t.transaction_id,
+        rawMerchant:         desc,
+        entityId:            intelligence.get(desc)?.entityId ?? null,
+        absAmountCents:      Math.abs(Math.round(t.amount * 100)),
+        pending:             !!t.pending,
+      };
+    });
+    await applyTransactionLinks(env.DB_CORE, userId, householdId, linkInputs);
+  } catch (err) {
+    log.error("applyTransactionLinks failed", { userId, error: String(err) });
   }
 
   return dedupedUsable.length;
@@ -424,17 +725,6 @@ async function deleteTransactions(userId: string, plaidTxIds: string[], envArg?:
   const env = await resolveEnv(envArg);
   const ph = plaidTxIds.map(() => "?").join(",");
 
-  // Grab our internal ids first so we can also delete the matching
-  // Vectorize embeddings (vector ids are transactions.id, not plaid_id).
-  const { results } = await env.DB_LEDGER
-    .prepare(
-      `SELECT id FROM transactions
-       WHERE user_id = ? AND plaid_transaction_id IN (${ph})`,
-    )
-    .bind(userId, ...plaidTxIds)
-    .all<{ id: string }>();
-  const internalIds = (results ?? []).map((r) => r.id);
-
   const res = await env.DB_LEDGER
     .prepare(
       `DELETE FROM transactions
@@ -442,12 +732,6 @@ async function deleteTransactions(userId: string, plaidTxIds: string[], envArg?:
     )
     .bind(userId, ...plaidTxIds)
     .run();
-
-  if (internalIds.length > 0) {
-    void deleteTransactionEmbeddings(internalIds, env).catch((err) =>
-      console.error("[plaid/sync] vectorize delete failed:", err instanceof Error ? err.message : err),
-    );
-  }
 
   return res.meta?.changes ?? 0;
 }
@@ -462,11 +746,16 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
   const plaid = createPlaidClient();
   const today = new Date();
   const start = new Date(today);
-  start.setDate(start.getDate() - 90);
+  start.setMonth(start.getMonth() - 24);
 
   const stats: SyncStats = { added: 0, modified: 0, removed: 0 };
   let offset = 0;
   const PAGE = 500;
+  // Plaid returns the same accounts[] balance snapshot on every page; keep
+  // the most recent and apply it ONCE after the loop drains rather than
+  // re-writing the account rows per page (a 24-month first link is many
+  // pages — that was N redundant D1 balance batches per sync).
+  let latestAccounts: PlaidAccountBalance[] = [];
 
   try {
     while (true) {
@@ -482,9 +771,17 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
       const txs = data.transactions as unknown as PlaidTx[];
       stats.added += await upsertTransactions(item.user_id, txs, envArg);
 
+      // Piggyback a balance refresh — /transactions/get returns the same
+      // accounts[] shape that /accounts/balance/get does, so we update
+      // local cached balances at no extra Plaid cost. Captured per page,
+      // written once after the loop (see latestAccounts above).
+      latestAccounts = data.accounts as unknown as PlaidAccountBalance[];
+
       offset += txs.length;
       if (offset >= data.total_transactions || txs.length === 0) break;
     }
+
+    await applyAccountBalances(item.user_id, latestAccounts, envArg);
 
     const env = await resolveEnv(envArg);
     await env.DB_CORE
@@ -501,6 +798,14 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
       .bind(new Date().toISOString(), plaidItemId)
       .run();
 
+    // Pair up account-to-account transfers ingested in this sync. Done after
+    // all pages drained so we catch the case where outflow + inflow land on
+    // different pages. Errors are non-fatal — pairing can retry from the
+    // daily cron if anything throws here.
+    void runPairingForUser(item.user_id, envArg).catch((err) =>
+      log.error("initial_sync_pairing_failed", { userId: item.user_id, plaidItemId, err }),
+    );
+
     return stats;
   } catch (err) {
     // PRODUCT_NOT_READY is the expected response when /transactions/get is
@@ -511,7 +816,17 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
     // future syncs from being enqueued.
     const e = err as { response?: { data?: { error_code?: string } } };
     if (e?.response?.data?.error_code === "PRODUCT_NOT_READY") {
-      console.log(`[plaid/initialSync] ${plaidItemId} not ready yet — will retry on next webhook`);
+      log.info("initial_sync_not_ready", { plaidItemId });
+      // Stamp last_synced_at so the UI shows "Last synced" rather than
+      // "Sync pending…" indefinitely. cursor stays null so the next run
+      // (via webhook or reconciliation) still uses initialSync / transactionsGet.
+      const env = await resolveEnv(envArg);
+      await env.DB_CORE
+        .prepare(
+          `UPDATE plaid_items SET last_synced_at = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE item_id = ?`,
+        )
+        .bind(new Date().toISOString(), plaidItemId)
+        .run();
       return stats;
     }
     const info = classifyPlaidError(err);
@@ -534,6 +849,9 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
   const plaid = createPlaidClient();
   const stats: SyncStats = { added: 0, modified: 0, removed: 0 };
   let cursor = item.cursor;
+  // Same accounts[] balance snapshot arrives on every /sync page; keep the
+  // latest and write it once after the loop instead of per page.
+  let latestAccounts: PlaidAccountBalance[] = [];
 
   try {
     while (true) {
@@ -545,25 +863,55 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
       stats.modified += await upsertTransactions(item.user_id, data.modified as unknown as PlaidTx[], envArg);
       stats.removed  += await deleteTransactions(item.user_id, data.removed.map((r) => r.transaction_id), envArg);
 
+      // Piggyback a balance refresh — /transactions/sync returns an
+      // accounts[] payload with current/available balances on every
+      // page. Captured here, written once after the loop drains so a
+      // multi-page sync doesn't re-write the account rows per page.
+      latestAccounts = data.accounts as unknown as PlaidAccountBalance[];
+
       cursor = data.next_cursor;
 
-      const env = await resolveEnv(envArg);
-      await env.DB_CORE
+      // Persist the cursor after every page so a mid-loop crash resumes
+      // from the right place — but DO NOT stamp last_synced_at here, or
+      // a partial-page failure leaves the item looking fresh and the
+      // reconciliation 6h staleness gate never re-enqueues the tail.
+      // last_synced_at is stamped once after the loop drains successfully.
+      const envPage = await resolveEnv(envArg);
+      await envPage.DB_CORE
         .prepare(
           `UPDATE plaid_items SET
-             cursor         = ?,
-             status         = 'active',
-             last_synced_at = ?,
-             last_error     = NULL,
-             last_error_at  = NULL,
-             updated_at     = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             cursor     = ?,
+             status     = 'active',
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
            WHERE item_id = ?`,
         )
-        .bind(cursor, new Date().toISOString(), plaidItemId)
+        .bind(cursor, plaidItemId)
         .run();
 
       if (!data.has_more) break;
     }
+
+    // All pages drained — apply the freshest balance snapshot once, then
+    // mark the sync as complete.
+    await applyAccountBalances(item.user_id, latestAccounts, envArg);
+
+    const env = await resolveEnv(envArg);
+    await env.DB_CORE
+      .prepare(
+        `UPDATE plaid_items SET
+           last_synced_at = ?,
+           last_error     = NULL,
+           last_error_at  = NULL,
+           updated_at     = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE item_id = ?`,
+      )
+      .bind(new Date().toISOString(), plaidItemId)
+      .run();
+
+    // Pair newly-ingested transfers (see initialSync for rationale).
+    void runPairingForUser(item.user_id, envArg).catch((err) =>
+      log.error("incremental_sync_pairing_failed", { userId: item.user_id, plaidItemId, err }),
+    );
 
     return stats;
   } catch (err) {
@@ -571,6 +919,224 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
     await recordItemError(plaidItemId, info, envArg);
     throw err;
   }
+}
+
+// ── PlaidOnboardingWorkflow step functions ──────────────────────────────────
+//
+// The workflow (src/workers/workflows/plaid-onboarding.ts) drives pagination
+// itself so EACH page is a durable, checkpointed step: a retry resumes at the
+// failed page instead of re-pulling 24 months (and re-running AI
+// categorization) from the top. They reuse the idempotent upsertTransactions /
+// applyAccountBalances above, so re-running a single page never double-counts
+// (every write is keyed on plaid_transaction_id / last-write balances). And
+// because each page is its own step → its own worker invocation, the heavy
+// first-link backfill gets a fresh CPU budget per page instead of fighting the
+// 10s cap as one blob.
+//
+// The monolithic initialSync / incrementalSync above remain the PLAID_QUEUE
+// path (the default + the workflow's fallback) and are intentionally untouched.
+
+export type SyncMode = "initial" | "incremental";
+
+export interface SyncPosition {
+  mode:   SyncMode;
+  /** /sync cursor (incremental). null = start an initial offset-paged backfill. */
+  cursor: string | null;
+  /** /transactions/get offset (initial mode). */
+  offset: number;
+}
+
+export interface SyncPageOutcome {
+  added:    number;
+  modified: number;
+  removed:  number;
+  /** Feed this to the NEXT page step. */
+  position: SyncPosition;
+  /** No more pages. */
+  done:     boolean;
+  /** Plaid returned PRODUCT_NOT_READY on a fresh link — finalize must leave
+   *  cursor null so a later webhook re-triggers onboarding. */
+  notReady: boolean;
+}
+
+const WORKFLOW_INITIAL_PAGE = 500;
+
+/** Initial offset-paging stops when we've fetched everything Plaid reported, or
+ *  a page came back empty (guards a short/empty final page from looping). Pure
+ *  + exported so the off-by-one is unit-tested. */
+export function isInitialBackfillDone(
+  nextOffset: number,
+  totalTransactions: number,
+  pageLength: number,
+): boolean {
+  return nextOffset >= totalTransactions || pageLength === 0;
+}
+
+/** Where a workflow run starts: cursor=null → initial offset paging; otherwise
+ *  resume incremental /sync from the stored cursor. */
+export async function startSyncPosition(plaidItemId: string, envArg?: CompoundEnv): Promise<SyncPosition> {
+  const loaded = await loadItem(plaidItemId, envArg);
+  if (!loaded) throw new Error(`Plaid item not found: ${plaidItemId}`);
+  return loaded.item.cursor === null
+    ? { mode: "initial",     cursor: null,               offset: 0 }
+    : { mode: "incremental", cursor: loaded.item.cursor, offset: 0 };
+}
+
+/** Fetch + persist ONE page from `pos`. Idempotent on retry. */
+export async function syncOnePage(
+  plaidItemId: string,
+  pos: SyncPosition,
+  envArg?: CompoundEnv,
+): Promise<SyncPageOutcome> {
+  const loaded = await loadItem(plaidItemId, envArg);
+  if (!loaded) throw new Error(`Plaid item not found: ${plaidItemId}`);
+  const { item, accessToken } = loaded;
+  const plaid = createPlaidClient();
+
+  try {
+    if (pos.mode === "initial") {
+      const today = new Date();
+      const start = new Date(today);
+      start.setMonth(start.getMonth() - 24);
+      const { data } = await callPlaid(() =>
+        plaid.transactionsGet({
+          access_token: accessToken,
+          start_date:   start.toISOString().split("T")[0]!,
+          end_date:     today.toISOString().split("T")[0]!,
+          options:      { count: WORKFLOW_INITIAL_PAGE, offset: pos.offset },
+        }),
+      );
+      const txs = data.transactions as unknown as PlaidTx[];
+      const added = await upsertTransactions(item.user_id, txs, envArg);
+      const nextOffset = pos.offset + txs.length;
+      const done = isInitialBackfillDone(nextOffset, data.total_transactions, txs.length);
+      if (done) {
+        await applyAccountBalances(item.user_id, data.accounts as unknown as PlaidAccountBalance[], envArg);
+      }
+      return { added, modified: 0, removed: 0, position: { mode: "initial", cursor: null, offset: nextOffset }, done, notReady: false };
+    }
+
+    // incremental — cursor-based /sync
+    const { data } = await callPlaid(() =>
+      plaid.transactionsSync({ access_token: accessToken, cursor: pos.cursor ?? undefined }),
+    );
+    const added    = await upsertTransactions(item.user_id, data.added    as unknown as PlaidTx[], envArg);
+    const modified = await upsertTransactions(item.user_id, data.modified as unknown as PlaidTx[], envArg);
+    const removed  = await deleteTransactions(item.user_id, data.removed.map((r) => r.transaction_id), envArg);
+    const nextCursor = data.next_cursor;
+
+    // Persist the cursor per page (resume point); last_synced_at waits for finalize.
+    const env = await resolveEnv(envArg);
+    await env.DB_CORE
+      .prepare(`UPDATE plaid_items SET cursor = ?, status = 'active', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE item_id = ?`)
+      .bind(nextCursor, plaidItemId)
+      .run();
+
+    const done = !data.has_more;
+    if (done) {
+      await applyAccountBalances(item.user_id, data.accounts as unknown as PlaidAccountBalance[], envArg);
+    }
+    return { added, modified, removed, position: { mode: "incremental", cursor: nextCursor, offset: 0 }, done, notReady: false };
+  } catch (err) {
+    // PRODUCT_NOT_READY: Plaid hasn't pulled txns yet right after Link. Treat as
+    // "done, not ready" so finalize leaves cursor null and a webhook re-triggers.
+    const e = err as { response?: { data?: { error_code?: string } } };
+    if (pos.mode === "initial" && e?.response?.data?.error_code === "PRODUCT_NOT_READY") {
+      log.info("workflow_sync_not_ready", { plaidItemId });
+      return { added: 0, modified: 0, removed: 0, position: pos, done: true, notReady: true };
+    }
+    const info = classifyPlaidError(err);
+    await recordItemError(plaidItemId, info, envArg);
+    throw err;
+  }
+}
+
+/** Stamp completion. notReady → leave cursor null (webhook re-triggers). Else
+ *  mark synced + flip a null cursor (initial mode) to '' so future syncs use
+ *  /sync; COALESCE leaves an advanced incremental cursor untouched. */
+export async function finalizeSync(plaidItemId: string, notReady: boolean, envArg?: CompoundEnv): Promise<void> {
+  const env = await resolveEnv(envArg);
+  if (notReady) {
+    await env.DB_CORE
+      .prepare(`UPDATE plaid_items SET last_synced_at = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE item_id = ?`)
+      .bind(new Date().toISOString(), plaidItemId)
+      .run();
+    return;
+  }
+  await env.DB_CORE
+    .prepare(
+      `UPDATE plaid_items SET
+         cursor         = COALESCE(cursor, ''),
+         status         = 'active',
+         last_synced_at = ?,
+         last_error     = NULL,
+         last_error_at  = NULL,
+         updated_at     = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE item_id = ?`,
+    )
+    .bind(new Date().toISOString(), plaidItemId)
+    .run();
+}
+
+/**
+ * Run both transfer-pairing passes for a user. Exported so the daily cron
+ * can call it directly on a user-by-user basis for the retry path.
+ *
+ * Pass 1: pair Plaid-tagged transfers — both account-to-account moves
+ *         (accountTransferId) AND credit-card payments (ccPaymentId).
+ *         Auto-confirmed at high confidence when a unique pair is found.
+ * Pass 2: heuristic pairing across remaining un-tagged transactions —
+ *         inserted as 'suggested' for user review.
+ */
+export async function runPairingForUser(userId: string, envArg?: CompoundEnv): Promise<void> {
+  const env = await resolveEnv(envArg);
+  const { accountTransferId, ccPaymentId } = await ensureSystemCategories(userId, env);
+  await pairPlaidTaggedTransfers(userId, [accountTransferId, ccPaymentId], env);
+  await runHeuristicPairingPass(userId, env);
+}
+
+// ── applyAccountBalances ─────────────────────────────────────────────────────
+
+/**
+ * Apply a list of Plaid account balances to the local `accounts` table.
+ * Shared by refreshAccountBalances (explicit /accounts/balance/get call)
+ * and the transactions-sync paths, which receive an `accounts[]` array
+ * alongside transaction deltas at no extra Plaid cost.
+ */
+async function applyAccountBalances(
+  userId: string,
+  balances: PlaidAccountBalance[],
+  envArg?: CompoundEnv,
+): Promise<number> {
+  if (balances.length === 0) return 0;
+  const env = await resolveEnv(envArg);
+  const now = new Date().toISOString();
+
+  // Packed into a single D1 batch so a paginated sync doesn't serialize
+  // one round-trip per (page × account). Typical Plaid Item has 3-5
+  // accounts; 10-page sync was previously 30-50 sequential UPDATEs.
+  const stmts = balances.map((b) => {
+    const current = b.balances.current ?? 0;
+    const available = b.balances.available ?? null;
+    return env.DB_CORE
+      .prepare(
+        `UPDATE accounts SET
+           current_balance_cents   = ?,
+           available_balance_cents = ?,
+           balance_updated_at      = ?,
+           updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE user_id = ? AND plaid_account_id = ?`,
+      )
+      .bind(
+        Math.round(current * 100),
+        available === null ? null : Math.round(available * 100),
+        now,
+        userId,
+        b.account_id,
+      );
+  });
+  const results = await env.DB_CORE.batch(stmts);
+  return results.reduce((sum, r) => sum + (r.meta?.changes ?? 0), 0);
 }
 
 // ── refreshAccountBalances ───────────────────────────────────────────────────
@@ -588,34 +1154,8 @@ export async function refreshAccountBalances(plaidItemId: string, envArg?: Compo
       plaid.accountsBalanceGet({ access_token: accessToken })
     );
 
-    const env = await resolveEnv(envArg);
-    const now = new Date().toISOString();
     const balances = data.accounts as unknown as PlaidAccountBalance[];
-
-    let updated = 0;
-    for (const b of balances) {
-      const current = b.balances.current ?? 0;
-      const available = b.balances.available ?? null;
-      const res = await env.DB_CORE
-        .prepare(
-          `UPDATE accounts SET
-             current_balance_cents   = ?,
-             available_balance_cents = ?,
-             balance_updated_at      = ?,
-             updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-           WHERE user_id = ? AND plaid_account_id = ?`,
-        )
-        .bind(
-          Math.round(current * 100),
-          available === null ? null : Math.round(available * 100),
-          now,
-          item.user_id,
-          b.account_id,
-        )
-        .run();
-      updated += res.meta?.changes ?? 0;
-    }
-
+    const updated = await applyAccountBalances(item.user_id, balances, envArg);
     return { accountsUpdated: updated };
   } catch (err) {
     const info = classifyPlaidError(err);

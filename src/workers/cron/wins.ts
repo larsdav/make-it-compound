@@ -11,6 +11,9 @@
 import type { D1Database, Queue } from "@cloudflare/workers-types";
 import { detectWin, mondayOfThisWeek } from "@/lib/wins/detector";
 import { signUnsubToken } from "@/lib/unsub-token";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "cron.wins" });
 
 interface WinsCronEnv {
   DB_CORE:     D1Database;
@@ -72,27 +75,29 @@ export async function runWinsCron(env: WinsCronEnv): Promise<void> {
         unsubToken,
       });
 
-      await env.DB_CORE
-        .prepare(
-          `UPDATE weekly_wins SET email_sent_at = ?
-           WHERE user_id = ? AND week_start = ?`,
-        )
-        .bind(new Date().toISOString(), u.user_id, weekStart)
-        .run();
-
-      await env.DB_CORE
-        .prepare(
-          `INSERT INTO notification_log (id, user_id, notification_type, sent_at, email_subject)
-           VALUES (?, ?, 'win_of_week', ?, ?)`,
-        )
-        .bind(crypto.randomUUID(), u.user_id, new Date().toISOString(), `Win of the week: ${win.winTitle}`)
-        .run();
+      // Stamp email_sent_at + log the notification in one batch — two
+      // serial awaits collapsed into a single D1 round-trip.
+      const sentAt = new Date().toISOString();
+      await env.DB_CORE.batch([
+        env.DB_CORE
+          .prepare(
+            `UPDATE weekly_wins SET email_sent_at = ?
+             WHERE user_id = ? AND week_start = ?`,
+          )
+          .bind(sentAt, u.user_id, weekStart),
+        env.DB_CORE
+          .prepare(
+            `INSERT INTO notification_log (id, user_id, notification_type, sent_at, email_subject)
+             VALUES (?, ?, 'win_of_week', ?, ?)`,
+          )
+          .bind(crypto.randomUUID(), u.user_id, sentAt, `Win of the week: ${win.winTitle}`),
+      ]);
 
       emailed++;
     } catch (err) {
-      console.error(`[wins-cron] user=${u.user_id} failed:`, err instanceof Error ? err.message : err);
+      log.error("user_failed", { userId: u.user_id, err });
     }
   }
 
-  console.log(`[wins-cron] detected=${detected} emailed=${emailed}`);
+  log.info("summary", { detected, emailed });
 }

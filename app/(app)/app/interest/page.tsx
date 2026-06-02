@@ -7,6 +7,8 @@ import { ensureSystemCategories } from "@/lib/categories/system";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getTaxInputs } from "@/lib/tax/inputs";
 import { Inline1098Form, ManualAprForm, PayoffSlider } from "./InterestClient";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title: "Interest paid",
@@ -69,7 +71,7 @@ const BT_THRESHOLD_BPS   = 2200;  // 22.00% credit card
 
 export default async function InterestPage() {
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   const env = await getEnvAsync();
   const { interestId } = await ensureSystemCategories(user.id, env);
@@ -96,7 +98,12 @@ export default async function InterestPage() {
   const sc6 = householdScopeSql(scope, "user_id");
   const sc7 = householdScopeSql(scope, "user_id");
 
-  const [ytdRow, lastYearRow, monthlyRes, txnsRes, perAccountRes, lifetimeRow, perKindMonthlyRes] = await Promise.all([
+  // Profile aggregate (household income + earliest join date) and tax inputs
+  // are both independent of the ledger queries — fold into the parallel
+  // block so they don't extend TTFB.
+  const idsPh = scope.userIds.map(() => "?").join(",");
+
+  const [ytdRow, lastYearRow, monthlyRes, txnsRes, perAccountRes, lifetimeRow, perKindMonthlyRes, profileAgg, taxInputs] = await Promise.all([
     env.DB_LEDGER.prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS total
        FROM transactions
@@ -144,6 +151,15 @@ export default async function InterestPage() {
        WHERE ${sc7.whereClause} AND category_id = ? AND date >= ?
        GROUP BY ym, account_id`,
     ).bind(...sc7.binds, interestId, trailingStart).all<{ ym: string; account_id: string | null; total: number }>(),
+    env.DB_CORE
+      .prepare(
+        `SELECT COALESCE(SUM(monthly_income_cents), 0) AS income,
+                MIN(created_at) AS joined
+         FROM profiles WHERE id IN (${idsPh})`,
+      )
+      .bind(...scope.userIds)
+      .first<{ income: number; joined: string | null }>(),
+    getTaxInputs(user.id, thisYear, env),
   ]);
 
   const ytdCents       = ytdRow?.total ?? 0;
@@ -202,21 +218,8 @@ export default async function InterestPage() {
     }
   }
 
-  // Household income (monthly) + earliest profile creation — both come from
-  // profiles. One round trip serves both numbers.
-  const idsPh = scope.userIds.map(() => "?").join(",");
-  const profileAgg = await env.DB_CORE
-    .prepare(
-      `SELECT COALESCE(SUM(monthly_income_cents), 0) AS income,
-              MIN(created_at) AS joined
-       FROM profiles WHERE id IN (${idsPh})`,
-    )
-    .bind(...scope.userIds)
-    .first<{ income: number; joined: string | null }>();
   const householdMonthlyIncomeCents = profileAgg?.income ?? 0;
   const joinedAt = profileAgg?.joined ?? null;
-
-  const taxInputs = await getTaxInputs(user.id, thisYear, env);
 
   const txns = rawTxns.map(t => {
     const meta = t.account_id ? accountMap.get(t.account_id) : undefined;
@@ -332,17 +335,15 @@ export default async function InterestPage() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      <div>
-        <p className="text-xs font-bold text-rose-600 uppercase tracking-widest mb-1">Debt cost</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Interest paid in {thisYear}</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-          Every interest charge across your credit cards and loans, pulled directly from your bank feeds.
-        </p>
-      </div>
+    <PageShell width="standard" className="space-y-6">
+      <PageHeader
+        eyebrow="Taxes"
+        title={`Interest Paid in ${thisYear}`}
+        description="Every interest charge across your credit cards and loans, pulled directly from your bank feeds."
+      />
 
       {!hasData ? (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-8 text-center">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-8 text-center">
           <p className="text-slate-400 text-sm mb-1">No interest charges detected yet.</p>
           <p className="text-xs text-slate-400">
             We watch for &ldquo;INTEREST CHARGE&rdquo; and &ldquo;FINANCE CHG&rdquo; line items on your credit and loan accounts.
@@ -365,12 +366,12 @@ export default async function InterestPage() {
                 <p className="text-xs text-rose-600/70 mt-1">vs {fmt(lastYearCents)} in {lastYear}</p>
               )}
             </div>
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5">
               <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">Projected full year</p>
               <p className="text-2xl font-bold text-brand-black dark:text-white">{fmt(projectedYearCents)}</p>
               <p className="text-xs text-slate-400 mt-1">at current monthly pace</p>
             </div>
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5">
               <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">Opportunity cost</p>
               <p className="text-2xl font-bold text-brand-green">{fmt(oppCostCents)}</p>
               <p className="text-xs text-slate-400 mt-1">if invested 10yr @ 7%</p>
@@ -378,7 +379,7 @@ export default async function InterestPage() {
           </div>
 
           {/* Lifetime + income-share line */}
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5 flex flex-wrap gap-x-8 gap-y-2 items-baseline">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5 flex flex-wrap gap-x-8 gap-y-2 items-baseline">
             <div>
               <span className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-wider mr-2">Lifetime</span>
               <span className="text-lg font-bold text-brand-black dark:text-white">{fmt(lifetimeCents)}</span>
@@ -395,7 +396,7 @@ export default async function InterestPage() {
 
           {/* Biggest culprit callout + inline payoff slider */}
           {topAccount && perAccountByDollars.length > 1 && (
-            <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 rounded-2xl p-5">
+            <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 rounded-2xl p-5">
               <p className="text-xs font-bold text-amber-700 dark:text-amber-300 uppercase tracking-wider mb-1">Biggest interest source</p>
               <p className="text-sm text-brand-black dark:text-white">
                 <span className="font-semibold">{topAccount.name}</span>
@@ -427,7 +428,7 @@ export default async function InterestPage() {
           {/* Refi / balance-transfer prompts — high-APR accounts with real burn */}
           {(refiCandidates.length > 0 || balanceTransferCandidates.length > 0) && (
             <div className="bg-violet-50 dark:bg-violet-950/20 border border-violet-200 dark:border-violet-900 rounded-2xl p-5 space-y-2">
-              <h3 className="text-sm font-bold text-violet-900 dark:text-violet-200">Worth shopping the rate</h3>
+              <h3 className="text-sm font-bold text-violet-900 dark:text-violet-200">Worth Shopping the Rate</h3>
               {balanceTransferCandidates.map((p) => (
                 <p key={`bt-${p.accountId}`} className="text-xs text-violet-900 dark:text-violet-200">
                   <b>{p.name}</b> at {((p.aprBps ?? p.effectiveAprBps ?? 0) / 100).toFixed(1)}%
@@ -447,7 +448,7 @@ export default async function InterestPage() {
 
           {/* Per-account breakdown (by dollars) */}
           {perAccountByDollars.length > 0 && (
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
               <h2 className="text-sm font-bold text-brand-black dark:text-white px-5 py-4 border-b border-stone-100 dark:border-gray-800">
                 By account ({thisYear})
               </h2>
@@ -501,7 +502,7 @@ export default async function InterestPage() {
 
           {/* APR-weighted ranking — avalanche-method recommendation */}
           {perAccountByApr.length > 0 && (
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
               <h2 className="text-sm font-bold text-brand-black dark:text-white px-5 py-4 border-b border-stone-100 dark:border-gray-800">
                 Pay off in this order (highest APR first)
               </h2>
@@ -564,7 +565,7 @@ export default async function InterestPage() {
           )}
 
           {/* Stacked monthly bar chart by kind */}
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-sm font-bold text-brand-black dark:text-white">Last 13 months</h2>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">
@@ -606,7 +607,7 @@ export default async function InterestPage() {
 
           {/* Recent charges */}
           {txns.length > 0 && (
-            <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+            <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
               <h2 className="text-sm font-bold text-brand-black dark:text-white px-5 py-4 border-b border-stone-100 dark:border-gray-800">
                 Recent interest charges
               </h2>
@@ -654,6 +655,6 @@ export default async function InterestPage() {
           Only the interest portion shows up here.
         </p>
       </div>
-    </div>
+    </PageShell>
   );
 }

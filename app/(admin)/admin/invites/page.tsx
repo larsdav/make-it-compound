@@ -20,14 +20,6 @@ interface Invite {
   created_at: string;
 }
 
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-}
 
 export default async function AdminInvitesPage() {
   const env = await getEnvAsync();
@@ -59,7 +51,7 @@ export default async function AdminInvitesPage() {
         <InviteForm />
       </section>
 
-      <h2 className="text-lg font-bold text-brand-black dark:text-white mb-4">Recent invites</h2>
+      <h2 className="text-lg font-bold text-brand-black dark:text-white mb-4">Recent Invites</h2>
       <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
         <InviteTable invites={invites} />
       </div>

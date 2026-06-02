@@ -31,105 +31,107 @@ means updating all three; no redeploy is needed because the route reads
 
 ---
 
-## 2. Uptime monitor setup
+## 2. Uptime monitor setup (Better Stack)
 
-Either UptimeRobot or Better Uptime works — both support custom request
-headers on HTTP(s) monitors.
+We use **Better Stack** (betterstack.com) — 30-second check intervals, status
+page, and Slack/email alerting on the free tier.
 
-### Configuration
+### Monitors to create
 
-| Field | Value |
-|---|---|
-| Monitor type        | HTTP(s) |
-| URL                 | `https://makeitcompound.com/api/health` |
-| HTTP method         | `GET` |
-| Custom header name  | `x-health-token` |
-| Custom header value | *(paste the HEALTH_CHECK_SECRET value)* |
-| Ping interval       | **5 minutes** |
-| Expected status     | `200` |
-| Alert condition     | **Any response other than 200** (covers 404, 429, 503, timeout) |
-| Timeout             | 10 seconds |
+| Monitor | URL | Purpose |
+|---|---|---|
+| Health probe | `https://makeitcompound.com/api/health` | Storage + worker liveness |
+| Homepage | `https://makeitcompound.com` | Marketing site up |
+| Login page | `https://makeitcompound.com/login` | Auth path up |
+| Pricing page | `https://makeitcompound.com/pricing` | Revenue path up |
+| Dev health probe | `https://dev.makeitcompound.com/api/health` | Dev env liveness |
 
-### UptimeRobot — step-by-step
+### Primary health monitor — step-by-step
 
-1. **Dashboard → Add New Monitor**
-2. Monitor Type: **HTTP(s)**
-3. Friendly Name: `Make It Compound — Health`
-4. URL: `https://makeitcompound.com/api/health`
-5. Monitoring Interval: **5 minutes**
-6. **Advanced Settings → Custom HTTP Headers** → enter:
-   ```
-   x-health-token:THE-SECRET-VALUE
-   ```
-7. **Alert Contacts** → select the on-call destination(s)
-8. Save
+1. **Monitors → New monitor**
+2. **Monitor type**: `HTTPS`
+3. **URL**: `https://makeitcompound.com/api/health`
+4. **Check frequency**: `30 seconds`
+5. **Request method**: `GET`
+6. **Request headers** → add:
+   - Name: `x-health-token`
+   - Value: *(paste the `HEALTH_CHECK_SECRET` value)*
+7. **Expected status code**: `200`
+8. **Expected response keyword** (optional but recommended): `"ok"`
+9. **Alert after**: `2 consecutive failures` (avoids single-request flaps)
+10. **Alert policy** → assign to your on-call email (`ADMIN_EMAIL`)
+11. **Monitor name**: `Make It Compound — Health (prod)`
+12. Save
 
-### Better Uptime — step-by-step
+Repeat for dev (`https://dev.makeitcompound.com/api/health`) using the same
+secret — name it `Make It Compound — Health (dev)`. Alert policy can be
+lower priority for dev.
 
-1. **Monitors → Create monitor**
-2. URL: `https://makeitcompound.com/api/health`
-3. Check frequency: **5 minutes**
-4. **Request headers** → add `x-health-token: THE-SECRET-VALUE`
-5. **Expected status code**: `200`
-6. **On-call schedule** → assign to the right escalation policy
+### Functional page monitors — step-by-step
+
+For homepage, login, and pricing:
+
+1. **Monitor type**: `HTTPS`
+2. **URL**: the page URL
+3. **Check frequency**: `5 minutes` (these are keyword checks, no auth needed)
+4. **Expected status code**: `200`
+5. **Expected response keyword**: pick a string that proves the right page
+   rendered (e.g. `"Make It Compound"` for homepage, `"Sign in"` for login)
+6. **Alert policy**: same as the health monitor
 7. Save
+
+### Status page
+
+1. **Status Pages → New status page**
+2. **Subdomain**: `status.makeitcompound.com` (add CNAME `status.makeitcompound.com → statuspage.betterstack.com` in Cloudflare DNS)
+3. **Add monitors** → select all five monitors above
+4. **Public**: yes
+5. Save — link from `/contact` and footer once live
 
 ### What the alerts look like
 
-- `404` → secret is wrong (or got rotated and not updated in the monitor)
-- `429` → monitor is over the 10 req/min cap (your interval is too aggressive)
-- `503` → Supabase probe failed; check Supabase status and CF logs
-- timeout → app or CF Pages is down
+- `404` → secret is wrong or was rotated without updating the monitor
+- `429` → monitor check frequency is too aggressive (> 10 req/min hits rate limit — 30s interval = 2/min, well within the cap)
+- `503` → KV or D1 probe failed; check Cloudflare dashboard + D1 status
+- timeout → worker is down or Cloudflare is having an incident
+- keyword mismatch → page rendered but returned wrong content (deploy issue or routing problem)
 
 ---
 
-## 3. GitHub Actions post-deploy smoke test
+## 3. Post-deploy verification (external monitoring, not CI)
 
-Add this step to the workflow that runs after the Cloudflare Pages
-deployment completes. The step waits 15 seconds for CF to fully promote
-the deployment, then hits the gated endpoint and fails the pipeline on
-any non-200 response.
+**The in-CI post-deploy smoke test was removed 2026-06-02.** Prod liveness is
+covered by external uptime monitoring (Better Stack + Down Detector, §2),
+which is the source of truth. The CI probe was being `403`'d by the
+Cloudflare edge from the GitHub Actions runner (see below) and added little
+on top of the always-on monitors.
 
-```yaml
-# .github/workflows/deploy.yml (or wherever your deploy job lives)
-- name: Wait for deployment to settle
-  run: sleep 15
+`HEALTH_CHECK_SECRET` is still required as a GitHub Actions secret only if a
+smoke test is re-added; for now it just needs to match the Cloudflare Pages
+env var and the uptime-monitor header.
 
-- name: Smoke-test /api/health
-  env:
-    HEALTH_CHECK_SECRET: ${{ secrets.HEALTH_CHECK_SECRET }}
-    HEALTH_URL:          https://makeitcompound.com/api/health
-  run: |
-    # Pipe the secret via stdin so it never appears in process args / logs.
-    # `set +x` ensures no command echoing prints the value either.
-    set +x
-    status=$(printf '%s' "$HEALTH_CHECK_SECRET" | \
-      curl --silent --show-error \
-           --output /dev/null \
-           --write-out '%{http_code}' \
-           --max-time 10 \
-           --header @- <<< "x-health-token: $HEALTH_CHECK_SECRET" \
-           "$HEALTH_URL")
+### Note: a `403` on `/api/health` is a Cloudflare edge block, not the app
 
-    if [ "$status" != "200" ]; then
-      echo "::error::Health check returned HTTP $status (expected 200)"
-      exit 1
-    fi
-    echo "Health check passed: $status"
-```
+The `/api/health` route itself **never returns 403** — it can only emit
+`200` / `404` / `429` / `503`, and `middleware.ts` does not run on `/api/*`
+paths. So a `403` comes from the **Cloudflare edge** in front of the worker,
+before the request ever hits the route:
 
-### Notes
+- **Bot Fight Mode / Super Bot Fight Mode** (Security → Bots) will `403` a
+  bare `curl` from a datacenter IP (the default `curl/x.y` User-Agent + a
+  flagged ASN look exactly like a bot).
+- **WAF custom/managed rules** (Security → WAF) can block `/api/*` paths.
 
-- The secret is sourced from `secrets.HEALTH_CHECK_SECRET` — GitHub masks
-  any literal occurrence of secret values in logs automatically, so even
-  if the curl command were echoed, the value would print as `***`.
-- We use `set +x` and route through stdin as belt-and-braces — the header
-  value is never on the command line.
-- `--write-out '%{http_code}'` returns only the numeric status code, so we
-  compare without parsing any body.
-- A `200` is the only success condition. `429` from the rate limiter
-  (10/min/IP) is treated as a failure — if you deploy more than 10 times
-  per minute, you have other problems.
+**Fix (if a monitor or future CI probe gets `403`):** add a Cloudflare **WAF
+"Skip" / "Allow" rule** scoped to the health probe so monitors are never
+challenged. Either match the path — `(http.request.uri.path eq
+"/api/health")` — or, tighter, match requests carrying the secret header:
+`(http.request.uri.path eq "/api/health" and
+any(http.request.headers["x-health-token"][*] ne ""))`. Place it above Bot
+Fight Mode / managed rules. Better Stack monitors are normally unaffected
+because Cloudflare treats them as verified, but the same rule protects them
+if that ever changes. Paste the failing request's `cf-ray` into Cloudflare
+**Security → Events** to find the exact rule that fired.
 
 ---
 

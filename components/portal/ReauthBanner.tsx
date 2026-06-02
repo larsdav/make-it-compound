@@ -1,5 +1,8 @@
 import Link from "next/link";
 import { getEnvAsync } from "@/lib/cf-context";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "components.portal.reauth-banner" });
 
 /**
  * Server component that surfaces a prominent banner when the user has at
@@ -27,7 +30,7 @@ export default async function ReauthBanner({ userId }: { userId: string }) {
       .all<{ id: string; institution_name: string | null; requires_reauth_at: string | null }>();
     data = results ?? [];
   } catch (err) {
-    console.error("[ReauthBanner] lookup failed:", err instanceof Error ? err.message : err);
+    log.error("lookup_failed", { err });
     return null;
   }
 

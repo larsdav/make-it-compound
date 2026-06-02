@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "coach.error" });
 
 export default function CoachError({
   error,
@@ -10,14 +13,14 @@ export default function CoachError({
   reset: () => void;
 }) {
   useEffect(() => {
-    if (error.digest) console.error("[coach error]", error.digest);
+    log.error("boundary_caught", { err: error, digest: error.digest });
   }, [error]);
 
   return (
     <div className="min-h-[60vh] flex items-center justify-center p-8">
       <div className="text-center max-w-sm">
         <div className="text-4xl mb-4">⚠️</div>
-        <h2 className="text-lg font-bold text-brand-black mb-2">Something went wrong</h2>
+        <h2 className="text-lg font-bold text-brand-black mb-2">Something Went Wrong</h2>
         <p className="text-sm text-slate-500 mb-6">
           An unexpected error occurred. Please try again.
         </p>

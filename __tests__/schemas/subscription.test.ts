@@ -99,8 +99,8 @@ describe("subscriptionSchema", () => {
 });
 
 describe("trial constants", () => {
-  it("TRIAL_DAYS is 14 per spec", () => {
-    expect(TRIAL_DAYS).toBe(14);
+  it("TRIAL_DAYS is 7 per spec", () => {
+    expect(TRIAL_DAYS).toBe(7);
   });
 
   it("TRIAL_REMINDER_DAYS_BEFORE is 3 per spec", () => {

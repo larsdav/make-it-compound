@@ -17,11 +17,17 @@
 
 import type { D1Database } from "@cloudflare/workers-types";
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "wins.detector" });
 
 /**
  * Resolve a household scope once per detection pass so each detector
  * sees consistent ids without re-querying the profile table seven times.
+ * Also resolves the transfer-exclusion clause so spend aggregates skip
+ * confirmed account-to-account transfers.
  */
 async function resolveScope(userId: string, env: WinDetectorDeps) {
   const cfEnv = env as unknown as CompoundEnv;
@@ -31,7 +37,9 @@ async function resolveScope(userId: string, env: WinDetectorDeps) {
   const budgetSc = sharedResourceWhere(householdId, userId);
   const contribSc = sharedResourceWhere(householdId, userId);
   const idsPh = readScope.userIds.map(() => "?").join(",");
-  return { readScope, txnSc, budgetSc, contribSc, idsPh };
+  const transferIds = await getTransferCategoryIds(userId, cfEnv);
+  const xSc = transferExclusionClause(transferIds);
+  return { readScope, txnSc, budgetSc, contribSc, idsPh, xSc };
 }
 
 export type WinType =
@@ -64,18 +72,18 @@ function mondayOfThisWeek(now = new Date()): string {
 // ── win 1: category ─────────────────────────────────────────────────────────
 async function categoryWin(userId: string, env: WinDetectorDeps): Promise<DetectedWin | null> {
   const weekStart = mondayOfThisWeek();
-  const { txnSc, budgetSc } = await resolveScope(userId, env);
+  const { txnSc, budgetSc, xSc } = await resolveScope(userId, env);
 
   // Household's #1 spend category this week
   const topRow = await env.DB_LEDGER
     .prepare(
       `SELECT category_id, SUM(amount_cents) AS spent
        FROM transactions
-       WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0
+       WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0${xSc.sql}
        GROUP BY category_id
        ORDER BY spent DESC LIMIT 1`,
     )
-    .bind(...txnSc.binds, weekStart)
+    .bind(...txnSc.binds, weekStart, ...xSc.binds)
     .first<{ category_id: string | null; spent: number }>();
   if (!topRow?.category_id) return null;
 
@@ -110,16 +118,16 @@ async function savingsWin(userId: string, env: WinDetectorDeps): Promise<Detecte
   const sameDayLastMonth = new Date(Date.UTC(lastMonth.getUTCFullYear(), lastMonth.getUTCMonth(), now.getUTCDate()))
     .toISOString().slice(0, 10);
 
-  const { txnSc } = await resolveScope(userId, env);
+  const { txnSc, xSc } = await resolveScope(userId, env);
   const [thisMonth, lastSame] = await Promise.all([
     env.DB_LEDGER
       .prepare(`SELECT COALESCE(SUM(amount_cents),0) AS spent FROM transactions
-                WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0`)
-      .bind(...txnSc.binds, monthStart).first<{ spent: number }>(),
+                WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0${xSc.sql}`)
+      .bind(...txnSc.binds, monthStart, ...xSc.binds).first<{ spent: number }>(),
     env.DB_LEDGER
       .prepare(`SELECT COALESCE(SUM(amount_cents),0) AS spent FROM transactions
-                WHERE ${txnSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0`)
-      .bind(...txnSc.binds, lastMonthStart, sameDayLastMonth).first<{ spent: number }>(),
+                WHERE ${txnSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0${xSc.sql}`)
+      .bind(...txnSc.binds, lastMonthStart, sameDayLastMonth, ...xSc.binds).first<{ spent: number }>(),
   ]);
 
   const thisSpent = thisMonth?.spent ?? 0;
@@ -196,14 +204,14 @@ async function goalContributionWin(
 // ── win 6: no-spend streak ──────────────────────────────────────────────────
 async function noSpendWin(userId: string, env: WinDetectorDeps): Promise<DetectedWin | null> {
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
-  const { txnSc } = await resolveScope(userId, env);
+  const { txnSc, xSc } = await resolveScope(userId, env);
   const { results } = await env.DB_LEDGER
     .prepare(
       `SELECT DISTINCT date FROM transactions
-       WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0
+       WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0${xSc.sql}
        ORDER BY date ASC`,
     )
-    .bind(...txnSc.binds, since)
+    .bind(...txnSc.binds, since, ...xSc.binds)
     .all<{ date: string }>();
   const spendDays = new Set((results ?? []).map((r) => r.date));
 
@@ -258,7 +266,7 @@ export async function detectWin(userId: string, env: WinDetectorDeps): Promise<D
       const w = await d();
       if (w) return w;
     } catch (err) {
-      console.error("[wins/detector] detector failed:", err instanceof Error ? err.message : err);
+      log.error("detector_failed", { err });
     }
   }
   return null;

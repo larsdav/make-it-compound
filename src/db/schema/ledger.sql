@@ -14,10 +14,15 @@ CREATE TABLE IF NOT EXISTS transactions (
   date                     TEXT NOT NULL, -- YYYY-MM-DD
   amount_cents             INTEGER NOT NULL,
   merchant_name            TEXT,
-  merchant_name_normalized TEXT, -- Workers AI categorization output
-  category                 TEXT, -- Workers AI category (separate from category_id)
+  merchant_name_normalized TEXT, -- Enrich's clean merchant name (Amazon vs AMZN MKTP US*...)
+  -- `category` text column dropped in migration 0027. Use category_id +
+  -- JOIN to categories.name. The text column was AI-era denormalization
+  -- that diverged from the FK once users started correcting categories.
   ai_confidence            TEXT CHECK (ai_confidence IN ('high','medium','low')),
-  merchant_logo_url        TEXT,                         -- Plaid logo_url or Clearbit-style fallback
+  category_source          TEXT CHECK (category_source IN ('system','rule','pfc','ai','user') OR category_source IS NULL),
+  merchant_logo_url        TEXT,                         -- From Plaid Enrich's merchant_intelligence cache or Plaid transaction logo_url
+  merchant_entity_id       TEXT,                         -- Plaid Enrich entity (migration 0024) — preferred rule key
+  counterparty_entity_id   TEXT,                         -- Plaid Enrich counterparty (migration 0024) — for pass-throughs
   name                     TEXT NOT NULL,
   pending                  INTEGER NOT NULL DEFAULT 0,
   notes                    TEXT,
@@ -42,6 +47,13 @@ CREATE INDEX IF NOT EXISTS idx_transactions_pending
 
 CREATE INDEX IF NOT EXISTS idx_transactions_plaid_id
   ON transactions(plaid_transaction_id) WHERE plaid_transaction_id IS NOT NULL;
+
+-- Entity-id back-apply lookup (migration 0024). Lets the "user changes
+-- category → propagate to every other transaction from this merchant"
+-- path use an indexed equality match instead of LIKE on UPPER(merchant_name).
+CREATE INDEX IF NOT EXISTS idx_transactions_user_entity
+  ON transactions(user_id, merchant_entity_id)
+  WHERE merchant_entity_id IS NOT NULL;
 
 -- ── FTS5 full-text-search index ──────────────────────────────────────────
 -- D1 supports SQLite's FTS5 virtual-table type. transactions_fts holds the
@@ -100,3 +112,91 @@ CREATE TABLE IF NOT EXISTS transaction_monthly_summary (
 
 CREATE INDEX IF NOT EXISTS idx_tms_user_month
   ON transaction_monthly_summary(user_id, month DESC);
+
+-- ── transfer_pairs ───────────────────────────────────────────────────────
+-- Links the two legs of an account-to-account transfer so the UI can show
+-- a single "$X from A → B" item, the budget can exclude the moved money
+-- cleanly, and false pairings can be undone without losing the txns.
+-- See migration 0020. Sign convention: outflow_txn.amount_cents > 0,
+-- inflow_txn.amount_cents < 0, and amount_cents on this row = |either|.
+
+CREATE TABLE IF NOT EXISTS transfer_pairs (
+  id              TEXT PRIMARY KEY,
+  user_id         TEXT NOT NULL,
+  outflow_txn_id  TEXT,
+  inflow_txn_id   TEXT,
+  amount_cents    INTEGER NOT NULL,
+  detected_via    TEXT NOT NULL
+                    CHECK (detected_via IN ('plaid','heuristic','manual')),
+  confidence      TEXT NOT NULL
+                    CHECK (confidence IN ('high','medium','low')),
+  status          TEXT NOT NULL
+                    CHECK (status IN ('confirmed','suggested','rejected')),
+  created_at      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  confirmed_at    TEXT
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_transfer_pairs_outflow_confirmed
+  ON transfer_pairs(outflow_txn_id)
+  WHERE outflow_txn_id IS NOT NULL AND status = 'confirmed';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_transfer_pairs_inflow_confirmed
+  ON transfer_pairs(inflow_txn_id)
+  WHERE inflow_txn_id IS NOT NULL AND status = 'confirmed';
+CREATE INDEX IF NOT EXISTS idx_transfer_pairs_user_status
+  ON transfer_pairs(user_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_transfer_pairs_outflow
+  ON transfer_pairs(outflow_txn_id) WHERE outflow_txn_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_transfer_pairs_inflow
+  ON transfer_pairs(inflow_txn_id) WHERE inflow_txn_id IS NOT NULL;
+
+-- Migration 0023 â€” account_holdings on compound-ledger.
+--
+-- Per-user holdings table: one row per (account, symbol) tuple. Drives
+-- the investment-account projection card. Holdings are user-entered
+-- (no Plaid Investments product); shares + cost_basis are manual.
+--
+-- Apply on compound-ledger:
+--   wrangler d1 execute compound-ledger     --remote --file=0023_account_holdings.sql
+--   wrangler d1 execute compound-ledger-dev --remote --file=0023_account_holdings.sql
+--
+-- FK NOTE: accounts lives in compound-core, not compound-ledger, so we
+-- can't add a REFERENCES clause. Application code validates the
+-- (user_id, account_id) pair before insert.
+
+CREATE TABLE IF NOT EXISTS account_holdings (
+  id                       TEXT PRIMARY KEY,
+  user_id                  TEXT NOT NULL,
+  household_id             TEXT,
+  account_id               TEXT NOT NULL,
+  symbol                   TEXT NOT NULL,                 -- uppercase ticker
+  shares                   REAL NOT NULL CHECK (shares > 0),
+  cost_basis_cents         INTEGER,                       -- nullable, manual input only
+  notes                    TEXT,
+  source                   TEXT,                          -- migration 0025: 'plaid' | NULL (manual)
+  plaid_security_id        TEXT,                          -- migration 0025: stable Plaid security key
+  last_synced_at           TEXT,                          -- migration 0025: most recent Plaid sync timestamp
+  institution_price_cents  INTEGER,                       -- migration 0025: per-share price from Plaid
+  institution_value_cents  INTEGER,                       -- migration 0025: total value from Plaid
+  created_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
+-- Primary query: list all holdings for an account.
+CREATE INDEX IF NOT EXISTS idx_account_holdings_account
+  ON account_holdings(user_id, account_id);
+
+-- Household-wide aggregation: sum value across the household.
+CREATE INDEX IF NOT EXISTS idx_account_holdings_household
+  ON account_holdings(COALESCE(household_id, user_id), symbol);
+
+-- One row per (account, symbol) â€” adding more shares of VTSAX should
+-- UPDATE the existing row, not create a duplicate.
+CREATE UNIQUE INDEX IF NOT EXISTS uniq_account_holdings_account_symbol
+  ON account_holdings(account_id, symbol);
+
+-- Plaid-sourced holding lookup (migration 0025). Drives the sync upsert
+-- when Plaid changes a ticker but the security_id stays stable.
+CREATE INDEX IF NOT EXISTS idx_account_holdings_plaid_security
+  ON account_holdings(account_id, plaid_security_id)
+  WHERE plaid_security_id IS NOT NULL;
+

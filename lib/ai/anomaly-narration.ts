@@ -11,6 +11,8 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { aiRunGatewayOpts } from "./gateway";
+import { withAiBudget } from "./budget";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -33,12 +35,17 @@ export async function narrateAnomaly(
 
   try {
     const prompt =
-`A user's spending in ${ctx.category} is ${ctx.percentAbove}% above their 3-month average this month ($${cur} vs $${avg} avg). In one sentence, write a friendly alert message they would see in the app. Do not be alarmist. No emoji.`;
+`A user's spending in ${ctx.category} is ${ctx.percentAbove}% above their 3-month average this month ($${cur} vs $${avg} avg). In one sentence, write a friendly in-app alert that describes what the data shows. Do not be alarmist. Do not give advice, recommendations, or tell them what to do. No emoji.`;
 
-    const out = (await env.AI.run(MODEL, {
-      messages: [{ role: "user", content: prompt }],
-      max_tokens: 60,
-    })) as { response?: string };
+    const out = await withAiBudget(
+      env,
+      "anomaly_narration",
+      () => env.AI.run(MODEL, {
+        messages: [{ role: "user", content: prompt }],
+        max_tokens: 60,
+      }, aiRunGatewayOpts("anomaly_narration", 60 * 60 * 24 * 7)) as Promise<{ response?: string }>,
+      () => ({ response: fallback }),
+    );
     const text = (out.response ?? "").trim();
     return text || fallback;
   } catch {

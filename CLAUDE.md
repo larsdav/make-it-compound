@@ -1,15 +1,123 @@
 # Make It Compound — Project Context
 
+## Deploy Procedure
+
+When the user says "deploy" (to dev, prod, or both), follow this sequence exactly — no need to ask for clarification.
+
+### Full deploy (both envs, standard order: dev first then prod)
+
+```powershell
+# 1. Clean + deploy dev (main worker)
+Remove-Item -Recurse -Force .open-next
+npm run deploy:dev
+
+# 2. Deploy consumer to dev
+npm run consumer:deploy:dev
+
+# 3. Clean + deploy prod (main worker)
+Remove-Item -Recurse -Force .open-next
+npm run deploy
+
+# 4. Deploy consumer to prod
+npm run consumer:deploy
+```
+
+### Dev only
+```powershell
+Remove-Item -Recurse -Force .open-next
+npm run deploy:dev
+npm run consumer:deploy:dev
+```
+
+### Prod only
+```powershell
+Remove-Item -Recurse -Force .open-next
+npm run deploy
+npm run consumer:deploy
+```
+
+### Rules
+- **Always** `Remove-Item -Recurse -Force .open-next` before switching deploy targets (dev↔prod). The OpenNext build appends to `.open-next/cloudflare/next-env.mjs`; stale files from a previous target cause a "Multiple exports with the same name" esbuild error.
+- **Always** deploy the consumer worker after the main worker for the same env — `lib/plaid/sync.ts` runs in the consumer.
+- If `npm run deploy` (prod) fails with exit code `3221226505` (Windows 0xC0000409 worker crash during static gen), retry once with a fresh `Remove-Item -Recurse -Force .open-next` — it's transient memory pressure, not a code error.
+- Warnings about `duplicate-case` in `handler.mjs` and `suspicious-nullish-coalescing` are harmless pre-existing minified-bundle noise — ignore them.
+- Use PowerShell syntax (`Remove-Item`, not `rm -rf`) since the shell is PowerShell on Windows.
+- Never pass `--no-commit` or similar to skip env swap — the `swap-build-env.mjs` script is required to set the correct `.env.production.local` per target.
+
+
+
+> **Changes 2026-05-29 — E2E audit fixes:**
+> - **Canonical login URL enforced.** Middleware (lines 244, 359, 378) and all 28 `redirect("/auth/sign-in")` calls across `app/` now redirect to `"/login"`. The `/auth/sign-in` route remains live (existing magic-link emails still resolve) but is no longer the target for any in-app redirect. `/auth/callback` error redirect also updated.
+> - **Signup page price fixed.** `app/(auth)/signup/page.tsx` was hardcoding `$108/year`; now imports `PRICE_MONTHLY_USD` / `PRICE_ANNUAL_USD` from `pricing-constants.ts` (correct: $12/mo or $99/yr).
+> - **JSON-LD script tag warnings silenced.** `suppressHydrationWarning` added to the `<script type="application/ld+json">` elements in `app/(main)/contact/page.tsx` and `app/(main)/tools/retirement-calculator/page.tsx`. Both use server-side static constants — no user input, no XSS risk. React's warning fires because it sees a `<script>` during client reconciliation even though the tag is SSR-only; `suppressHydrationWarning` tells React to skip diffing it.
+> - **`fmtShort` fixed in ForecastClient.** Removed the middle branch `abs >= 10_000` which was formatting $100–$999 values as `$0.5k` (confusing). Those values now fall through to the plain-dollar path (`$542`). Only values ≥ $1,000 (100,000 cents) use the `k` suffix.
+> - **Migration comment numbers corrected.** `0039_entity_id_cache.sql`, `0040_entity_id_core.sql`, `0041_entity_id_ledger.sql` had internal comments saying "Migration 0024"; updated to match their actual filenames.
+> - **PageShell + PageHeader committed** — `components/app/PageShell.tsx` and `components/app/PageHeader.tsx` were untracked. All 22 modified app pages that import them committed in the same pass.
+>
+> **Known issue — Next.js 16.2.6 browser hydration (`isAbsoluteUrl is not a function`):**
+> Every page load emits `TypeError: (0 , _utils.isAbsoluteUrl) is not a function` from `node_modules/next/dist/client/app-dir/link.js:359` in the browser webpack bundle. Root cause: in the browser bundle, CJS lazy-getter initialization of `_utils.isAbsoluteUrl` in `shared/lib/utils.js` races against the first `<Link>` render, likely due to a circular dependency in the webpack graph. Server-side the export resolves correctly. The error triggers React's "unrecoverable error" path in dev mode which forces a full reload, potentially preventing client-side event handlers (e.g. the login/signup form `onSubmit`) from attaching after hydration. **Workaround:** This is a Next.js 16.2.6 internals issue; check the Next.js changelog for a patch-level fix before the next deploy. In the meantime, test auth flows in production build (`npm run preview`) where the webpack bundle differs from dev.
+
+> **Forecast + planned events (in flight, uncommitted as of 2026-05-26):**
+> - **Migration 0034 — `recurring_overrides` gains `expected_amount_cents` + `amount_tolerance_pct`.** Lets the user pin "this Netflix charge should be $15.49 ±10%" so jittered one-off charges in the same merchant group stop drifting the auto-computed median, and so variable bills (utilities, annual subs) can be budgeted against an explicit number. NULL on both columns = no override; detector falls back to observed median. Server action: `setRecurringExpectedAmount` in [app/(app)/actions.ts](app/(app)/actions.ts).
+> - **Migration 0035 — new `planned_cashflow_events` table in compound-core.** One-shot or short-recurring user-entered cashflow events (vet bill, tax refund, bonus) that the recurring detector can't infer. Household-aware (`household_id NULL` = solo). `kind IN ('expense','income')`, `recurrence IN ('none','monthly')`, `occurs_on YYYY-MM-DD`. Two indexes — `(user_id, occurs_on)` and partial `(household_id, occurs_on) WHERE household_id IS NOT NULL` — keep the forecast window query flat.
+> - **Forecast rewrite** ([app/(app)/app/forecast/page.tsx](app/(app)/app/forecast/page.tsx) + [ForecastClient.tsx](app/(app)/app/forecast/ForecastClient.tsx) + [actions.ts](app/(app)/app/forecast/actions.ts) + [lib/forecast.ts](lib/forecast.ts)). 12-week projection combining: recurring bills (existing), discretionary 8-week weekly avg ±1σ band, regular goal contributions averaged into outflow, and user-entered `planned_cashflow_events`. Add/edit/delete planned events inline.
+> - **Both migrations applied to prod + dev D1.** Verified — `recurring_overrides` has the new columns and `planned_cashflow_events` exists in both `compound-core` (ff53caaa…) and `compound-core-dev` (a4581e9e…).
+> - **Middleware change** — middleware.ts now sets `x-pathname` request header for Server Components (Next 16 dropped `x-invoke-path` on the CF runtime). Layouts that whitelist paths (e.g. `app/(coach)/layout.tsx`) read this.
+>
+> **Coach platform expansion (2026-05-26):**
+> - **New tables landed in compound-sessions, NOT core** — `coach_action_items` (0028), `coach_messages` (0030), `coach_goal_proposals` (0031), `coach_meeting_cadences` (0032). These are coach<->client interaction data that grows linearly with engagement; keeping them off compound-core preserves the 10 GB runway. `compound-sessions` is the canonical "coach interaction" DB now; bind is `DB_SESSIONS` on both workers.
+> - **`coach_profiles` ALTERs in core** (0029 + 0033) — single columns only, no growth pressure. `public_slug TEXT` (kebab-case, unique partial index) powers /c/<slug> landing pages. `brand_logo_r2_key / brand_color / brand_tagline` reserved for Pro-tier white-label (UI not yet wired).
+> - **Action items live**. Coach assigns tasks per client at `/coach/clients/[id]` via [components/coach/ActionItemsPanel.tsx](components/coach/ActionItemsPanel.tsx). Client sees them as a checklist on `/app` via [components/app/CoachActionItemsCard.tsx](components/app/CoachActionItemsCard.tsx). Coach has full write; client can only flip status open<->done (separate lib code paths — `setStatusByCoach` scopes by `coach_id`, `setStatusByClient` scopes by `client_id`, so a malicious itemId is a no-op against someone else's row). Admin bypass is read-only (server actions refuse writes from admin). All mutations audit + log to `coach_access_log`. Lib: [lib/coach/action-items.ts](lib/coach/action-items.ts). Tests: [__tests__/lib/coach/action-items.test.ts](__tests__/lib/coach/action-items.test.ts) + [__tests__/app/coach/action-items.test.ts](__tests__/app/coach/action-items.test.ts).
+> - **Public coach landing pages**. `/c/<slug>` renders an indexable coach profile (photo + bio + booking URL + signup CTA). Signup link pre-fills the coach's MIC code so /auth/callback auto-creates the connection — one-click acquisition from a referral link. Slug claim form on `/coach/settings` with inline validation. Reserved slugs (`admin`, `api`, `login`, etc.) blocked. Rate-limited 5 claims/IP/hour. Lib: [lib/coach/slug.ts](lib/coach/slug.ts). Tests: [__tests__/lib/coach/slug.test.ts](__tests__/lib/coach/slug.test.ts).
+> - **Cross-client analytics — `/coach/insights`**. Combined net worth, aggregate savings rate, budget-health histogram, top merchants across all clients, re-auth alerts. KV-cached 15 min per coach with date-bucketed key. Capped at 100 clients sampled/run so a Pro-tier coach's render never blows the CPU budget. Lib: [lib/coach/insights.ts](lib/coach/insights.ts). Page: [app/(coach)/coach/insights/page.tsx](app/(coach)/coach/insights/page.tsx) with layout-matching skeleton at [loading.tsx](app/(coach)/coach/insights/loading.tsx).
+> - **Pre-session brief wired into `/coach/clients/[id]`**. The existing `/api/coach/clients/[clientId]/session-brief` endpoint (4 h KV-cached, AI-generated talking points) now actually renders via [components/coach/SessionBriefCard.tsx](components/coach/SessionBriefCard.tsx) — lazy-loads client-side, collapsible per-client via localStorage, manual Refresh button to bypass cache.
+> - **Audit + sidebar nav**. New `AuditAction` values: `coach.action_item.{created,updated,dismissed,completed,reopened}`, `client.action_item.{completed,reopened}`, `coach.slug.{claimed,released}`. New `ResourceType`: `coach_action_item`. Sidebar gains "Coach Insights" link for coach/admin roles.
+> - **Migrations to apply** (in order, to compound-sessions then compound-core):
+>   - `npx wrangler d1 execute compound-sessions --remote --file=src/db/migrations/0028_coach_action_items.sql`
+>   - `npx wrangler d1 execute compound-sessions --remote --file=src/db/migrations/0030_coach_messages.sql`
+>   - `npx wrangler d1 execute compound-sessions --remote --file=src/db/migrations/0031_coach_goal_proposals.sql`
+>   - `npx wrangler d1 execute compound-sessions --remote --file=src/db/migrations/0032_meeting_cadence.sql`
+>   - `npx wrangler d1 execute compound-core --remote --file=src/db/migrations/0029_coach_slug.sql`
+>   - `npx wrangler d1 execute compound-core --remote --file=src/db/migrations/0033_coach_branding.sql`
+>   - Repeat each with `compound-sessions-dev` / `compound-core-dev` for dev.
+> - **Bulk cohort outreach — shipped 2026-05-26 (same day)**. `/coach/outreach` lets a coach pick a cohort (inactive 14d/30d, needs-reauth, no-budget-this-month, goal-at-risk), draft a template, preview an AI-personalized sample for the first recipient, and dispatch up to 30 emails in one go. Hard rate-limit: 1 bulk send per coach per calendar day. AI personalization (toggle, default on) uses `llama-3.1-8b-instruct-fast` and falls back to the literal template on AI failure. All emails carry `X-MIC-Email-Kind: coach-bulk` and link to the recipient's notification preferences. Lib: [lib/coach/cohorts.ts](lib/coach/cohorts.ts) + [lib/coach/bulk-email.ts](lib/coach/bulk-email.ts). Tests: [__tests__/lib/coach/cohorts.test.ts](__tests__/lib/coach/cohorts.test.ts). New AuditAction: `coach.bulk_outreach.sent` (metadata captures cohort + counts).
+>
+> **Coach platform — second batch (2026-05-26, same day):**
+> - **Goal progress visible to coach** — [components/coach/ClientView.tsx](components/coach/ClientView.tsx) now renders a Goals section with progress bars, on-track/off-track badges, and "needs $X/mo to finish" math derived from `target_date`. Closes the gap where coaches could see transactions + balances but not whether the client was on track for the things they were saving for.
+> - **Client financial snapshot PDF** — [components/coach/ClientSnapshotPdfButton.tsx](components/coach/ClientSnapshotPdfButton.tsx) generates a one-page brand-styled PDF (assets/debt/budget header strip + goals table + accounts table) for the coach to print or hand to the client. Lazy-imports `jspdf` + `jspdf-autotable` on click — no impact on the page's initial JS bundle.
+> - **Compliance export** — [components/coach/ComplianceExportButton.tsx](components/coach/ComplianceExportButton.tsx) + [/api/coach/clients/[id]/compliance-export](app/api/coach/clients/%5BclientId%5D/compliance-export/route.ts) bundles 12-month session notes + access log into a multi-page PDF for the coach's CFP/AFC compliance file. Admin bypass denied (encrypted notes never reach admin). Rate-limited 10/coach/hour. Audit-logged with the requested window.
+> - **Coach<->client messaging** — [lib/coach/messages.ts](lib/coach/messages.ts) (compound-sessions) + [MessageThread.tsx](components/coach/MessageThread.tsx) (shared between `/coach/clients/[id]` and the new `/app/coach-thread` page). Plaintext on purpose (D1 already encrypts at rest; anything sensitive belongs in session_notes). Two write paths (`sendByCoach` / `sendByClient`) scope independently so a malicious id can't widen access. 60 msgs/min rate-limit per coach-client pair. Coach side refuses admin bypass (read-only boundary).
+> - **Goal proposals** — [lib/coach/goal-proposals.ts](lib/coach/goal-proposals.ts) + [GoalProposalsPanel.tsx](components/coach/GoalProposalsPanel.tsx) (coach) + [CoachGoalProposalCard.tsx](components/app/CoachGoalProposalCard.tsx) (client). Coach drafts → client one-clicks Accept which creates a real `compound-core.goals` row through the same shape `createGoal` uses (so the new goal lives in the existing goals UI with normal RLS + household scope). Decline + Withdraw are terminal. Accepted row stores `accepted_goal_id` so the proposal ledger links to the live goal.
+> - **Meeting cadence + auto-brief cron** — [lib/coach/cadence.ts](lib/coach/cadence.ts) + [CadencePanel.tsx](components/coach/CadencePanel.tsx) on the coach client page. New daily cron [meeting-cadence.ts](src/workers/cron/meeting-cadence.ts) runs inside `runDailyCron`, scans `coach_meeting_cadences` for sessions in the next 24h, fires the existing brief endpoint, emails it to the coach, and stamps `last_brief_sent_at` so the next tick won't re-send. 200 sessions/run cap.
+> - **White-label branding (Pro tier)** — [lib/coach/branding.ts](lib/coach/branding.ts) + [BrandingCard.tsx](components/coach/BrandingCard.tsx) on `/coach/settings`. Brand color (#RRGGBB) + tagline stored on `coach_profiles`. Read path (`getBrandingForClient`) gates on `coach_subscriptions.plan = 'pro'` so non-Pro coaches' data lingers if they downgrade-then-resubscribe, but isn't surfaced to clients. Client sidebar subtitle in `[components/portal/PortalSidebar.tsx](components/portal/PortalSidebar.tsx)` now renders "Coached by {coach name}" or the coach's tagline for Pro-tier connected clients.
+> - **Transparency page update** — [/app/settings/coach](app/(app)/app/settings/coach/page.tsx) now lists the full coach-visible surface (goals + progress, action items, session notes — though those are coach-only) and explicitly calls out what's still NOT visible (email, billing, login activity, anything writable).
+> - **Audit + ResourceType extensions**: `coach.compliance_export`, `coach.message.sent`, `client.message.sent`, `coach.goal_proposal.{created,withdrawn}`, `client.goal_proposal.{accepted,declined}`, `coach.cadence.updated`. New sidebar nav: "Coach Messages" on the client side.
+> - **`/coach/clients/[id]` is now the full coaching cockpit**: pre-session brief → read-only ClientView (incl. goals) → snapshot PDF button — and a sidebar with action items, goal proposals, meeting cadence, messaging thread, session notes + compliance export.
+>
 > **Last production audit:** 2026-05-19 — see [docs/production-audit.md](docs/production-audit.md). 60 items verified/fixed, 9 deferred with rationale, 1 critical bug fixed (cross-DB account deletion).
 >
 > **Standing decisions from the audit:**
 > - **No cookie consent banner.** Only auth/session cookies (essential) + Cloudflare Web Analytics (cookieless). Disclosed at `/cookies`.
-> - **Sentry deferred** until paid-user GA. Workers tail + `error.tsx` digests cover client + server crashes.
+> - **Sentry: server/worker capture is live** (consumer-worker `withSentry` + main-worker forwarding via `lib/log.ts`); **client-side Sentry deferred** (covered by `error.tsx` digests). Workers tail covers structured logs.
 > - **API error shape:** `{ error, code?, issues? }` via `lib/api-error.ts`. All NEW `/api/*` routes MUST use the `apiError()` helper.
 > - **`apiError()` migration is incremental** for the 22 existing routes — migrate as touched.
 > - **Subscription-status KV cache deferred** until 1k+ MAU.
 > - **Pre-GA action items:** generate `public/og-image.png` (1200×630), `apple-icon.png`, `icon.svg`; add `npm audit --audit-level=high` job to CI; verify all 13 Resend template IDs.
 
+> **Changes since 2026-05-26 — table splits, Plaid Enrich scaffolding, fund projections:**
+> - **Two new D1 databases.** `compound-cache` (global cross-user cache rows — `merchant_intelligence`, `fund_metrics`, `fund_metrics_audit`) and `compound-notifs` (per-user `notifications`, hot-write path). Bound as `DB_CACHE` / `DB_NOTIFS` on both workers (main + consumer). Schemas in [src/db/schema/cache.sql](src/db/schema/cache.sql) + [src/db/schema/notifs.sql](src/db/schema/notifs.sql).
+> - **Tables moved off compound-core to free its 10 GB runway:**
+>   - `notifications` → compound-notifs (migration 0020 dropped it from core after backfill + code cutover; `lib/notifications.ts` + `notifyUpcomingBills` / `notifyCoachesWithoutSubscription` all read/write `DB_NOTIFS`).
+>   - `budget_reallocations` → compound-audit (migration 0021 creates it on audit, 0021b drops from core; `coverFromCategory` writes to `DB_AUDIT` outside the core `.batch()` with best-effort error handling because the audit insert is the ledger, not the live state).
+> - **Plaid Enrich is live in prod (no feature flag).** [lib/merchants/intelligence.ts](lib/merchants/intelligence.ts) + [lib/plaid/enrich.ts](lib/plaid/enrich.ts) + [src/workers/cron/enrich-drain.ts](src/workers/cron/enrich-drain.ts) all wired and unconditionally run. Plaid sync calls `lookupMany` + `ensurePlaceholder` so cache-misses insert `pending` rows that the drain cron picks up. Drain cron capped at 250 rows/day ($0.50/day at $2/k). Dev safely no-bills because `PLAID_ENV=sandbox` routes enrich calls to `sandbox.plaid.com` (free).
+> - **Investment holdings + 10/20/30y projection.** New `account_holdings` table in compound-ledger (migration 0023, unique on `(account_id, symbol)`) + `fund_metrics` in compound-cache (migration 0022). On any manual investment account on `/app/accounts`, the "Holdings & Projection" expander surfaces a symbol typeahead (`/api/funds/search`), per-holding Add/Edit/Remove, and a low/expected/high band per year computed from the cached CAGR + ±1σ annualized stdev. `upsertHolding` ([app/(app)/actions.ts](app/(app)/actions.ts)) calls `fetchAndStoreSymbolMetrics` inline so the projection appears on the next render instead of waiting up to 24h for the drain cron.
+> - **Market-data provider: Yahoo Finance + FMP profile fallback.** FMP retired their v3 endpoints 2025-08-31 (now 402 on `/quote` + `/historical-price-eod`); free tier no longer has the historical surface we need. Switched [lib/funds/fmp.ts](lib/funds/fmp.ts) (filename retained for git history) to Yahoo `query2.finance.yahoo.com` endpoints: `/v7/finance/quote`, `/v8/finance/chart` (10y/1d), `/v1/finance/search`. Fallback to FMP `/stable/profile` (which IS on FMP Basic free) when Yahoo returns empty — fallback yields name + price + type but no CAGR; daily cron retries Yahoo the next morning. Module requires `User-Agent` header on Yahoo calls. **Use `query2` not `query1` — `query1` 401s from Cloudflare Worker outbound IPs.**
+> - **Fund-metrics drain cron** ([src/workers/cron/fund-metrics-drain.ts](src/workers/cron/fund-metrics-drain.ts)) runs inside `runDailyCron`. 120 symbols/day budget (2 Yahoo calls each, well under any reasonable rate limit). Priority asc, oldest-first within same priority. Re-queues `ok` rows older than 7d at priority=9 for refresh.
+> - **`/api/funds/search` does NOT auto-queue placeholders.** Earlier draft inserted a `fund_metrics` row for every Yahoo /search hit, which spammed the cache (~51 rows from one typeahead session). Fixed — placeholders are only inserted when a holding is actually saved via `upsertHolding`.
+> - **`/api/funds/holdings?account_id=…`** returns the caller's holdings + cached metrics in one round-trip. `lookupMany` reads `fund_metrics`; cache misses surface as `metrics: null` so the UI can show "data fetching" without a follow-up request.
+> - **Env vars:** `FMP_API_KEY` (secret, optional — fallback path) added to `CompoundEnv` + `ConsumerEnv` + `DailyCronEnv`.
+> - **Memory aid:** Yahoo blocks empty UA; always send a browser-like UA. `query1` and `query2` are NOT interchangeable from CF — prefer `query2` for everything.
+>
 > **Changes since audit (2026-05-21):**
 > - **Resend webhook + email_events retention.** Webhook at `/api/webhooks/resend` (Svix-verified) records every email lifecycle event into `email_events`. On `email.sent` it also bumps `email_send_counters` — and the local `trackEmailSend()` in `lib/email.ts` now skips itself when `RESEND_WEBHOOK_SECRET` is set, so the webhook is the single source of truth for usage counting. Bounces + complaints fire admin in-app notifications. Daily cron archives `email_events` to R2 (bounces/complaints at 1 year, everything else 90 days).
 > - **Three previously-defined emails are now actually wired.** `sendBankConnectionSuccessEmail` fires at the end of `/api/plaid/exchange` after a successful Plaid Link. `sendUnusualActivityEmail` fires from `lib/anomaly-spending.ts` (one summary email per detection run, regardless of how many categories spiked). `createResendClient()` now also reads from the Cloudflare context env so secrets land correctly on the Workers runtime (was failing with "Missing RESEND_API_KEY env var" in production).
@@ -21,7 +129,11 @@
 > - **Email-counter increment now survives request tear-down.** `trackEmailSend` in `lib/email.ts` uses `ctx.waitUntil` so the D1 UPSERT completes after the response returns. Previously the floating promise was killed by Cloudflare Workers before the write landed — every Resend send was silently failing to increment the counter.
 > - **Webhook event retention split.** Daily cron archives `processed` events to R2 + deletes at 90 d. `failed` / `dead_letter` / `received` events older than 90 d get `flagged_for_review_at` (migration `0005`) — never deleted, so ops can investigate. `markEventProcessing` is now wired into the queue worker (was dead code).
 > - **CSP is now fully dynamic** — `lib/csp.ts` reads `CONSUMER_WORKER_URL` at runtime for both HTTP and WSS entries in `connect-src`. Changing the env var in `wrangler.jsonc` is sufficient; no code change needed.
-> - **Nav prefetch disabled** — `PortalSidebar.tsx` uses `prefetch={false}` on all `<Link>` components. Speculation Rules in `app/(app)/layout.tsx` handle prerendering instead. Eliminates ~28 RSC prefetch requests on every portal page load.
+> - **Nav prefetch re-enabled (2026-05-29)** — reverted the earlier `prefetch={false}` + Speculation Rules approach. Speculation Rules only apply to full-document navigations, NOT Next's client-side `<Link>` nav, so they did nothing for in-app sidebar clicks while the disabled prefetch left every navigation waiting on a server round-trip before the `loading.tsx` skeleton could even show. After a few minutes idle (cold CF Worker isolate) that round-trip became a multi-second delay. `PortalSidebar.tsx` now uses Next's default Link prefetch (warms loading boundaries → instant skeleton on click); the Speculation Rules `<Script>` was removed from `app/(app)/layout.tsx`.
+> - **Profile + branding KV caches (2026-05-29)** — two new short-TTL caches reduce per-request D1 reads on the portal hot path:
+>   - **Profile cache** (`profile:<userId>`, 30s) in [lib/subscription.ts](lib/subscription.ts) — `getCachedProfile`/`setCachedProfile`/`invalidateProfileCache`. Middleware serves the per-request profile row (role + onboarding/deletion gate columns + the `x-mic-profile` header fields) from KV instead of a D1 point-lookup on every navigation. **CONTRACT: any new code path that writes a cached profile column (`role`, `onboarding_completed_at`, `deletion_scheduled_at`, `full_name`, `preferred_timezone`, `avatar_r2_key`, `household_id`) MUST call `invalidateProfileCache(env.KV_CACHE, userId)`.** Already wired: deletion schedule/cancel, onboarding completion, household join/leave, invite redeem, coach approval (role), profile PATCH + server action, avatar up/delete, `adminUpdateClient`. The onboarding redirect is also guarded by the `mic-onboarding-done` bridge cookie, so a stale "not onboarded" entry can't wrongly bounce a user. Cosmetic columns tolerate the 30s TTL if a path forgets to bust.
+>   - **Branding cache** (`branding:client:<clientId>`, 5min, negative results included) in [lib/coach/branding.ts](lib/coach/branding.ts) — `getBrandingForClient` is called on every portal hard-load; caching the common no-coach negative result skips the `coach_connections` lookup. Busted on coach connect/disconnect via `invalidateBrandingForClient`. Coach-side changes (plan up/downgrade, tagline edits) ride the 5min TTL — not fanned out to connected clients (cosmetic sidebar subtitle only).
+> - **Portal layout reads middleware headers, not Supabase (2026-05-29)** — `app/(app)/layout.tsx` (+ `(coach)`/`(admin)` layouts) now use `getRequestUser()`/`getRequestProfile()` (middleware-stamped headers) instead of `supabase.auth.getUser()` + a D1 profile query, removing a Supabase round-trip and a D1 read from every hard load. D1 fallback retained for the rare header-missing case (dev binding race).
 > - **Dashboard parallelized** — `app/(app)/app/page.tsx` consolidates 12 independent DB/KV fetches into a single `Promise.all`. `upsertNetWorthSnapshot` is fire-and-forget. Saves ~300ms per dashboard load.
 > - **Reports/forecast/insights/export parallelized** — serial `await` chains replaced with `Promise.all` across `/app/reports/page.tsx`, `/app/forecast/page.tsx`, `/api/insights/latest/route.ts`, `/api/transactions/export/route.ts`.
 > - **Favicon updated** — `app/favicon.ico`, `app/icon.jpg`, `app/apple-icon.jpg` are now the Make It Compound brand mark (generated via Sanity MCP → sharp conversion).
@@ -29,6 +141,29 @@
 > - **Worker bundle baseline (2026-05-20):** main handler 11.8 MB uncompressed / **2.7 MB gzip** (well under CF 10 MB limit). Middleware 807 KB / 178 KB gzip. Framework (Next + React) accounts for ~4 MB; cannot be reduced. See "Bundle size baseline" section for client-side bundle numbers.
 > - **`consumer.makeitcompound.com`** is the canonical consumer worker URL. All references updated: `wrangler.jsonc`, `lib/csp.ts` (now dynamic). The old `workers.dev` URL is fully retired.
 > - **AI usage documented** — see [docs/ai-usage.md](docs/ai-usage.md) for models, surfaces, caching strategy, and cost estimates.
+
+> **Changes since 2026-05-25 (round 3 — coach prod-readiness):**
+> - **Tests for new coach surfaces.** `__tests__/app/coach/nudge-client.test.ts` (7 cases — cooldown, auth, email-resolve, audit) + `__tests__/app/coach/apply-self-serve.test.ts` (6 cases — auto-approve, audit, rate-limit). 809/809 tests pass.
+> - **`/admin/applications` UI relabelled** for the self-serve era: two sections now render — "Stuck in pending" (rare, recovery only) + "Recently signed up" (last 25 approved, with per-row Suspend = reject-with-reason). Page title + heading updated to "Coach signups". Approve flow kept for the rare mid-flow-failure recovery case.
+> - **First-run welcome card.** `components/coach/WelcomeCard.tsx` renders on `/coach` for coaches with zero connected clients. Dismissed via `localStorage` (`mic-coach-welcome-dismissed`), `useSyncExternalStore` so SSR doesn't flash. Shows the coach's MIC-XXXXXX code with a copy-to-clipboard button + a three-step "what to do first" list linking to settings + invite.
+> - **Coach dashboard loading skeleton.** Replaced the generic spinner at `app/(coach)/loading.tsx` with a layout-matching skeleton (header bar + 4 stat cards + 5 table rows). Includes `aria-busy="true"` and `aria-live="polite"` for screen readers.
+> - **A11y + theme tightening on coach UI:** ClientsTable search input got a `<label>` + `sr-only` + focus ring + dark-mode classes; table got `aria-label`; "no results" state got `role="status"`. CoachAvatarUpload buttons got `min-h-[44px]`, `aria-busy`, dark-mode hover states, and a meaningful `alt` on the photo. WelcomeCard already had `role="region"` + `aria-labelledby`.
+> - **Avatar upload rate-limit.** `/api/coach/avatar` now caps at 10 uploads/coach/hour via the in-process `rateLimit` helper. 429 response when exceeded. Bumps on POST only; DELETE is unmetered.
+> - **AuditAction `ResourceType` extended** with `"coach_profile"` and `"client"` so the new audit entries typecheck cleanly. (Avatar update/delete + nudge events were already in `AuditAction`.)
+> - **Caching/perf review:** no urgent issues. `/coach` already uses Promise.all for the 4 entry queries + 3 enrichment queries; `/coach/settings` parallelizes its 2 queries; `gateForApp` is a pure function. At expected scale (<200 coaches, 20-30 clients each) the D1 read cost is negligible — KV cache deferred until measurable contention.
+> - **Security posture:** all new routes/actions have auth + role/relationship checks before any data touches. `/api/coach/avatar` validates auth + approved-coach + size + mime + rate-limit. `nudgeClient` re-runs `assertCoachAccess` server-side. Apply form is IP rate-limited (3/day) + Zod-validated. Audit entries written for every state change.
+
+> **Changes since 2026-05-25 — coach-first pivot + self-serve coach signup:**
+> - **Self-serve coach signup.** `/coaches/apply` auto-approves on submit — no admin review gate. `submitCoachApplyForm` chains `submitCoachApplication` → `approveCoachApplication` and sends `sendCoachApprovedEmail` immediately. Marketing CTAs renamed from "Apply to Join" → "Sign Up as a Coach". Form button is now "Sign Up as a Coach"; success state says "You're in." `/admin/applications` is now a moderation surface, not a gate. See the rewritten "Coach signup flow (self-serve)" section below.
+> - **Coach bundling (verified).** `gateForApp()` (`schemas/domain/subscription.ts`) already grants `/app/*` access to any user with `coach_subscriptions.status IN ('active','trialing')` — coaches get Compound included in every plan. Client cap (10 / 30 / unlimited) only counts `coach_connections` rows; the coach's own app data is not a slot. Middleware already fetches both subscription rows and passes them to `gateForApp` (`middleware.ts:413+`). No code change needed.
+> - **Coach activation reminder cron.** Added `notifyCoachesWithoutSubscription` to `runDailyCron`. Emails once per coach when they're 7+ days approved with no active `coach_subscriptions`. Dedup via `KV_CACHE` key `coach:activation_reminder:<coachId>` (1-year TTL). New email `sendCoachActivationReminderEmail` in `lib/email.ts`.
+> - **Coach directory avatar upload.** `POST/DELETE /api/coach/avatar` mirrors `/api/profile/avatar` but writes to `coach_profiles.avatar_r2_key` (separate from the personal sidebar avatar). Uses `env.IMAGES.transform()` for 256×256 WebP, stored at `coach-avatars/<coachId>-<ts>.webp`. R2 proxy allow-list (`app/api/r2/[...key]/route.ts`) extended with `coach-avatars/` prefix. UI: `components/coach/CoachAvatarUpload.tsx` mounted at top of `/coach/settings`.
+> - **Coach dashboard filter chips + nudge button.** `/coach` table extracted into client component `app/(coach)/coach/ClientsTable.tsx`. Filter chips: All / Active 7d / Needs attention / Inactive 30+ (counts shown). Name-search input. Per-row "Nudge" button visible for clients with no activity in 14+ days — fires `nudgeClient` server action (`app/(coach)/coach/actions.ts`) which sends `sendCoachNudgeEmail` via Resend. Rate-limited to 1 nudge per (coach, client) per 7 days via `audit_log` lookup on `action='coach.nudge_sent'`. Per-action audit entries: `coach.nudge_sent`, `coach.activation_reminder_sent`, `coach.avatar.update`, `coach.avatar.delete` (added to `AuditAction` enum in `lib/audit.ts`).
+> - **/coach/onboarding plan comparison.** Tier grid (Starter $49 / Growth $99 / Pro $199) + "every plan includes" checklist now render above the BillingActions buttons. A fresh-approved coach no longer lands on a bare buy-now screen.
+> - **/coach/settings: directory fields.** Booking URL + short bio (≤200 chars) + long bio + avatar now all editable. These power the in-app `/app/find-a-coach` card — without booking_url the "Book a free intro call →" button stays hidden.
+> - **Coach-aware sidebar.** `PortalSidebar.tsx` subtitle is route-aware ("Coach Dashboard" on `/coach/*`, "Admin Console" on `/admin/*`, "Client Portal" everywhere else). Coach-only nav items added: Invite Clients, Coach Settings, Coach Billing. `(coach)/layout.tsx` now passes `isCoach` to the sidebar so the items render.
+> - **Legacy /coach/[customerId] route deleted.** `/coach/clients/[id]` (with session-notes panel) is the canonical client view.
+> - **Marketing pivot to coach-first.** Home, /pricing, /about, /contact, /for-coaches rebuilt to lead with the B2B coach pitch; individuals are a secondary CTA. /work-with-me, /book, /courses deleted. See "Standing decisions" note at top + 2026-05-25 callout in Business Overview.
 
 > **Changes since 2026-05-22 — categorization memory + rave-feature batch:**
 > - **Household-scoped category memory (migration 0013).** `category_rules` gained `household_id` + `pattern_normalized` columns + a partial unique index on `(COALESCE(household_id, user_id), pattern_normalized)`. Manual re-categorization (`updateTransactionCategory`) writes the rule to the household scope so spouses don't re-teach each other; back-apply runs across the household scope with the normalized merchant LIKE. Rule lookups in `lib/plaid/sync.ts` read household-scoped rules and match on the normalized key, so jittered merchant names (`AMZN MKTP US*1A2B3` vs `*9X8Y7`) hit the same rule.
@@ -38,7 +173,7 @@
 > - **Recurring KV invalidation on category change.** `invalidateRecurringCaches(userId, env)` busts `recurring:*` / `bills:*` / `income:*` for the household scope on `updateTransactionCategory` + `bulkUpdateTransactionCategory` + `applyCategorizationRules` so the dashboard never shows stale icons/colors for up to 25h.
 > - **Cover from another category (migration 0014).** `budget_reallocations` table + `coverFromCategory` server action. Overspent budget rows on `/app/budget` show a "Cover →" button → `CoverFromCategoryModal` lets the user pull funds from another category. Atomic two-row UPDATE + audit ledger insert in a single D1 batch. Household-scoped. New `AuditAction` value `"budget.cover"`.
 > - **Subscription price-hike + wasted-subs banner.** `/app/subscriptions` computes a `priceChange` field per subscription (median of prior 5 months vs latest month, threshold 10% + $1) and a `stale` flag (no charge within `frequencyMonths × 1.5`). `SubscriptionsClient` surfaces both as inline badges AND as a top-of-page "found money" rollup ("3 subscriptions went up — $14.50/mo more").
-> - **Merchant logos (migration 0015).** `transactions.merchant_logo_url` column populated during Plaid sync via `lib/merchants/logo.ts` — prefers Plaid's `logo_url`, falls back to `https://logo.clearbit.com/<guessed-domain>` (free, no API key) with a small overrides map for common merchants. `MerchantAvatar` (client component, `components/app/MerchantAvatar.tsx`) renders the logo with onError fallback to the category emoji. Used by `TransactionRow` and the new top-merchants section on `/app/analytics`.
+> - **Merchant logos (migration 0015).** `transactions.merchant_logo_url` column populated during Plaid sync from `merchant_intelligence` (Plaid Enrich) — prefers Enrich's `logo_url`, then Enrich's `brand_logo_url`, then Plaid's transaction-level `logo_url`. `MerchantAvatar` (client component, `components/app/MerchantAvatar.tsx`) renders the logo with onError fallback to the category emoji. Used by `TransactionRow` and the top-merchants section on `/app/analytics`.
 > - **Round-up "weekly win" card.** Dashboard component (`components/app/RoundupCard.tsx`) shows the cents the user would have saved if every purchase in the last 7 days had been rounded up to the next whole dollar. "Apply →" writes a `savings_goal_contributions` row via `applyRoundupToGoal` action — no banking ops needed. Auto-hides when no goals are eligible or the total is $0.
 > - **Safe-to-spend lib helper** (`lib/safe-to-spend.ts`). Budget-based variant alongside the existing income-based dashboard computation. Pure + tested. Reserved for future use on `/app/budget` header.
 > - **Manual investment accounts.** `/app/accounts` shows quick-add tiles (401(k), IRA, Roth IRA, Brokerage, HSA) when the user has no investment-type accounts yet. Each tile pre-fills the existing manual-account form with `type='investment'`, `subtype='other'`, and a sensible name. Net worth math already includes investment accounts so this completes the picture without paying Plaid's $0.45/account Investments fee.
@@ -76,27 +211,26 @@ Both live at `makeitcompound.com` under the same Next.js project. Marketing copy
 
 ### Home page section structure
 
-The `/` home page (in `app/(main)/page.tsx`) is composed of these sections in order:
+The `/` home page (in `app/(main)/page.tsx`) is composed of these sections in order — coach-first as of 2026-05-25:
 
-1. **Hero** — Compound + Make It Compound dual-billing, hero CTAs `Start Free Trial` / `See How It Works`
-2. **Social proof bar** — trial · no card · cancel anytime
-3. **Problem** — Spreadsheet / App / Advisor problems
-4. **How It Works** — Connect bank · Build budget · Add a coach (`#how-it-works` anchor)
-5. **Feature split** — App features (white card) vs Coaching features (green card)
-6. **Security** — encryption, data control, Plaid trust
-7. **Pricing** — Monthly + Annual (`#pricing` anchor)
-8. **Testimonials** — three cards, every quote is `[PLACEHOLDER]`
-9. **FAQ** — 7 questions, accordion (`Accordion` component, collapsed by default)
-10. **Final CTA** — Start Free Trial + Talk to a Coach First
+1. **Hero** — Coach-first headline "Your clients' real numbers — live, in one dashboard." Primary CTA `Apply to Join` (→ `/coaches/apply`), secondary `See How It Works`
+2. **Social proof bar** — "Built for coaches by a coach · Read-only client access · Encrypted session notes"
+3. **Problem** — Spreadsheet / Self-report / Catch-up problems (all framed from the coach's POV)
+4. **How It Works** — Apply → Invite clients → See live data (`#how-it-works` anchor)
+5. **Feature split** — Coach features (green card, primary) + Client features (white card, secondary)
+6. **Security** — encryption, read-only by design, Plaid trust
+7. **Pricing** — Three coach tiers (Starter/Growth/Pro, $49/$99/$199) (`#pricing` anchor)
+8. **Individuals (secondary)** — "Just for me?" — single self-serve trial CTA at $12/mo
+9. **FAQ** — 8 questions, accordion (`Accordion` component, collapsed by default)
+10. **Final CTA** — Apply to Join + Try It as an Individual
 
-Pricing display values live in **`app/(main)/_home/pricing-constants.ts`** — `PRICE_MONTHLY_USD`, `PRICE_ANNUAL_USD`, `PRICE_ANNUAL_SAVINGS_PCT`, `TRIAL_DAYS`. The `/pricing` page imports the same constants so both surfaces always agree. Marked with `[PLACEHOLDER: finalize price]` comments — update before launch and verify the Stripe price IDs match.
+Pricing display values live in **`app/(main)/_home/pricing-constants.ts`** — `PRICE_MONTHLY_USD`, `PRICE_ANNUAL_USD`, `PRICE_ANNUAL_SAVINGS_PCT`, `TRIAL_DAYS` (individual / consumer pricing). Coach-tier prices are sourced from `STRIPE_COACH_*_PRICE_ID` env vars and currently hard-coded on the home + `/pricing` + `/for-coaches` pages (Starter $49, Growth $99, Pro $199). If those numbers change, update all three pages.
 
 ### `[PLACEHOLDER]` markers
 
 The marketing pages use `[PLACEHOLDER: …]` inline in both copy and code comments for anything that needs replacing before launch:
 
-- Hero screenshot (`/images/lifestyle.jpg` used as a stand-in)
-- Three testimonial quotes, names, and result badges
+- Hero screenshot (`/images/screenshot.png` used as a stand-in — should become a coach-dashboard shot)
 - Pricing finalization notes
 
 To find every placeholder: `grep -rn "\[PLACEHOLDER" app/ components/`. All must be resolved before going live — see pre-deployment checklist.
@@ -105,24 +239,24 @@ To find every placeholder: `grep -rn "\[PLACEHOLDER" app/ components/`. All must
 
 ## Architecture Overview
 
-This is a single Next.js project that serves **two products under one brand**:
+This is a single Next.js project that serves **one product with two purchase paths**:
 
-| Brand layer | Make It Compound — the overall brand (coaching practice + content + platform) |
+| Brand | Make It Compound — the company |
 |---|---|
-| **Product 1** | **Compound** — consumer budgeting app at `/app/*` ($12/mo or $108/yr) |
-| **Product 2** | **Compound for Coaches** — B2B practice-management platform at `/coach/*` ($49/$99/$199/mo) |
+| **Product** | **Compound** — the budgeting app |
+| **Primary buyer** | **Coaches / advisors / planners** — pay $49 / $99 / $199 per month via `coach_subscriptions` to access the `/coach/*` dashboard. Their subscription includes their own Compound consumer app. |
+| **Secondary buyer** | **Individuals** — pay $12/mo or $99/yr via `subscriptions` to use `/app/*` on their own. May connect a coach at any time. |
 
-Both products live at `makeitcompound.com`. Marketing copy treats them as distinct offerings; pricing and admin treat them as separate revenue streams.
+Everything lives at `makeitcompound.com`. The marketing site leads with the coach pitch; individuals are the secondary self-serve path.
 
 | Zone | Path | Description |
 |---|---|---|
-| Marketing site | `/` | Public pages, blog, resources, booking, `/pricing`, `/signup`, `/login` |
-| Coach marketing | `/for-coaches`, `/coaches/apply` | Public B2B pages for Compound for Coaches |
-| Customer app | `/app/*` | Budgeting app — requires active or trialing consumer subscription |
+| Marketing site | `/` | Coach-first home, `/about`, `/pricing`, `/for-coaches`, `/coaches/apply`, blog, resources, `/signup`, `/login`, `/contact` |
+| Customer app | `/app/*` | Budgeting app — requires active or trialing consumer subscription OR an active coach subscription (coach plans bundle the consumer app) |
 | Coach platform | `/coach/*` | B2B coach dashboard — requires role coach/admin AND approved `coach_profiles` AND active `coach_subscriptions` row |
 | Platform admin | `/admin/*` | User + subscription + coach management — requires role admin AND email match `ADMIN_EMAIL` |
 
-The marketing site drives discovery and email capture. Users log in via magic link and land in the `/app/*` budgeting experience. Auth is handled by Supabase. Financial data is pulled via Plaid.
+The marketing site drives coach applications first and self-serve signups second. Users log in via magic link and land in the `/app/*` budgeting experience; approved coaches additionally see `/coach/*`. Auth is handled by Supabase. Financial data is pulled via Plaid.
 
 ---
 
@@ -142,25 +276,23 @@ The marketing site drives discovery and email capture. Users log in via magic li
 | Email marketing | ConvertKit or Beehiiv |
 | Video | YouTube (embedded, not self-hosted) |
 | Payments | Stripe (subscriptions) |
-| Error tracking | Workers tail logs + `error.tsx` digests — Sentry deferred until paid-user GA |
+| Error tracking | Sentry (server/worker via consumer-worker `withSentry` + main-worker forwarding) + Workers tail logs + `error.tsx` digests; client-side Sentry deferred |
 
 ---
 
 ## Site Structure
 
 ```
-/                    → Home (Compound app + Make It Compound coaching pitch)
-/pricing             → Pricing page for Compound (consumer)
+/                    → Home (coach-first pitch, individuals secondary)
+/pricing             → Coach plans primary ($49/$99/$199) + individual plans secondary ($12/$99)
 /signup              → Self-serve account creation (handles ?invite=<token>)
 /login               → Magic-link sign in
-/about               → Story, credentials, who you help
+/about               → Company story, what we believe, who we serve
 /blog                → SEO content, financial guides (Sanity CMS)
 /resources           → Free tools, calculators, lead magnets
-/courses             → Links out to Teachable
-/work-with-me        → Coaching packages and what to expect
-/for-coaches         → Marketing page for Compound for Coaches
+/for-coaches         → Deeper sales page for Compound for Coaches
 /coaches/apply       → Public coach-application form
-/book                → Calendly embed
+/contact             → FAQ + contact methods (apply / email / social)
 /studio              → Sanity Studio (dev only, blocked in prod)
 
 /app                 → Compound app root (requires consumer subscription)
@@ -184,7 +316,6 @@ The marketing site drives discovery and email capture. Users log in via magic li
 /admin/users         → All users
 /admin/coaches       → All coaches + per-coach drill-in
 /admin/applications  → Pending coach applications (approve/reject)
-/admin/feature-flags → Runtime toggles
 /admin/orphaned-items → Plaid Items belonging to cancelled subscriptions
 /admin/audit         → Audit log
 ```
@@ -197,7 +328,7 @@ The marketing site drives discovery and email capture. Users log in via magic li
 - Supabase handles magic link generation, delivery, and session management
 - After clicking magic link → lands on `/app/dashboard`
 - If new user → redirected through `/app/onboarding` first
-- Sessions expire after 30 minutes of inactivity
+- Sessions expire after 120 minutes of inactivity (sliding) with a hard 12-hour absolute lifetime cap — enforced by middleware via the HMAC-signed `mic-activity` cookie (`<issued>.<last_active>.<sig>`). A client-side `IdleWatcher` mounted in every portal layout shows a "you're about to be signed out" toast 1 minute before idle expiry and force-logs-out the tab if no activity. Logout broadcasts on a `BroadcastChannel('mic-auth')` so other open tabs unmount sensitive UI immediately
 - Refresh token rotation enabled — old tokens invalidated after use
 - Logout invalidates session server-side, not just client-side cookie
 - All `/app/*` routes protected via middleware — unauthenticated requests redirect to login
@@ -230,10 +361,16 @@ Plaid webhook arrives:
 - `TRANSACTIONS:INITIAL_UPDATE` / `HISTORICAL_UPDATE` / `DEFAULT_UPDATE`
   (legacy /transactions/get-era codes) → enqueue
 - The handler at `app/api/plaid/webhook/route.ts` writes a row to the
-  `webhook_events` idempotency table, then enqueues `transactions_sync_queue`
-- The cron-triggered worker at `/api/jobs/process` drains the queue
+  `webhook_events` idempotency table, then sends a message to the
+  `PLAID_QUEUE` Cloudflare Queue binding (`compound-plaid-queue`)
+- The **Cloudflare Queue consumer worker** (`src/workers/queue-consumer.ts`,
+  bound via `wrangler.consumer.jsonc`) auto-fires when messages arrive and
+  calls `lib/plaid/sync` directly — no cron, no polling
+- `/api/jobs/process` exists for the **reconciliation path** (drains the
+  `transactions_sync_queue` D1 table for stuck/stale jobs), but is NOT
+  what the webhook enqueues to
 - See `lib/plaid/sync.ts` for the actual sync flavours:
-  - First time (cursor IS NULL) → `/transactions/get` for 90 days → store empty cursor
+  - First time (cursor IS NULL) → `/transactions/get` for **24 months** → store empty cursor
   - Every subsequent run → `/transactions/sync` with the cursor, paginate, persist after each page
 
 **Never call Plaid from a page render or server action triggered by user
@@ -296,11 +433,15 @@ trace why a revocation happened from the audit log alone.
 | Transactions | $0.30 per connected account/month | ✅ |
 | Recurring Transactions | $0.15 per connected account/month | ❌ (in-app detection covers it for now) |
 | Transactions Refresh | $0.12 per successful call | ✅ (`/api/plaid/refresh-balance`, rate-limited 5/min/IP) |
+| Investments Holdings | $0.18 per connected account/month | ✅ (gated by `PLAID_INVESTMENTS_ENABLED`; `additional_consented_products`) |
+| Investments Transactions | $0.35 per connected account/month | ❌ TODO — see [lib/plaid/investments.ts](lib/plaid/investments.ts). Wires the `INVESTMENTS_TRANSACTIONS:DEFAULT_UPDATE` webhook + `/investments/transactions/get` sync to populate buy/sell/dividend rows into the main transactions table. |
+| Enrich | $2.00 per 1,000 enrich calls | ✅ (drain capped at 250/day; sandbox routing keeps dev free) |
 
 A typical Plaid Link brings 3-5 accounts per Item (checking + savings + CC
 + loans). At $0.30/account, a household with one Item averaging 4 accounts
 costs $1.20/month — about double the legacy $0.50/Item estimate. The
-admin cost dashboard reflects this.
+admin cost dashboard reflects this. Adding Investments Holdings on a
+broker Item with 3 accounts (brokerage + IRA + 401k) adds $0.54/mo.
 
 `PLAID_COST_PER_ACCOUNT` defaults to `0.30`. Legacy `PLAID_COST_PER_ITEM`
 env var is still read as a fallback so existing deploys don't break.
@@ -389,7 +530,7 @@ Legacy `user` / `client` role values exist in the enum for back-compat; migratio
 - A customer types a coach's `MIC-XXXXXX` code in `/app/settings/coach`.
 - `/api/coach/connect` validates the code (rate-limited 5 failed/hour/IP) and inserts an active `coach_connections` row.
 - `/api/coach/disconnect` flips status to `removed` and the coach loses access on the next request.
-- Coach view at `/coach/[customerId]` asserts an active connection on every render and writes to `coach_access_log`.
+- Coach view at `/coach/clients/[id]` asserts an active connection on every render and writes to `coach_access_log`.
 - RLS policies use `is_coach_of(user_id)` for SELECT only. Coach cannot INSERT/UPDATE/DELETE customer data.
 
 ### Database tables added by the pivot
@@ -489,7 +630,7 @@ Alerts sent to admin email via environment variable.
 
 ## Database Guidelines
 
-- **D1, not Postgres.** Auth identity comes from Supabase, but all data lives in four D1 databases: `compound-core`, `compound-ledger`, `compound-audit`, `compound-sessions`. D1 has no RLS — every query in app code must filter by `user_id` explicitly. The server-side `getUser()` helper from Supabase Auth is the only trusted source of identity.
+- **D1, not Postgres.** Auth identity comes from Supabase, but all data lives in six D1 databases: `compound-core` (live app state), `compound-ledger` (transactions + holdings + monthly summaries), `compound-audit` (audit_log + webhook_events + email_events + budget_reallocations), `compound-sessions`, `compound-cache` (global cross-user cache rows — `merchant_intelligence`, `fund_metrics`), and `compound-notifs` (per-user notifications). D1 has no RLS — every query in app code must filter by `user_id` explicitly. The server-side `getUser()` helper from Supabase Auth is the only trusted source of identity.
 - **Identity rule:** never accept `user_id` from a request body or URL param. Read it from the session via `await getUser()` inside the route/Server Action and use the verified value.
 - Indexes on all foreign keys and frequently queried columns
 - All IDs are UUIDs
@@ -724,7 +865,8 @@ a one-week project, not an emergency.
 ## Background Jobs
 
 - Transaction sync is async — never blocks a user request
-- `transactions_sync_queue` table tracks pending and completed syncs
+- Plaid webhooks enqueue to the `PLAID_QUEUE` Cloudflare Queue; the consumer worker (`src/workers/queue-consumer.ts`) auto-fires and calls `lib/plaid/sync` directly
+- `transactions_sync_queue` D1 table tracks jobs for the reconciliation path (`/api/jobs/process`), not the primary webhook path
 - Webhook processing is idempotent — duplicate webhooks processed only once
 - Raw webhook payloads stored before processing for replay capability
 - Failed webhooks retried 3 times then moved to `failed_webhooks` table with admin alert
@@ -737,7 +879,7 @@ a one-week project, not an emergency.
 - No `console.log` in production — all logging goes through structured logging utility
 - Logging utility: includes timestamp, severity, context — scrubs sensitive fields automatically
 - Verbose logging in development only
-- Sentry **deferred until paid-user GA** — see top of file. For now: Workers tail (`wrangler tail`) captures server logs at 100% sampling (configured in `wrangler.jsonc` observability block); client crashes show as `error.tsx` digests.
+- **Sentry — server/worker capture is LIVE; client-side is deferred.** The consumer worker is wrapped in `@sentry/cloudflare`'s `withSentry`; the main worker forwards `warn`/`error` events to it over the `CONSUMER` service binding via `lib/log.ts` (tagged `source_worker: "main"`), and `instrumentation.ts#onRequestError` routes Next server-side errors through that path. Direct `@sentry/nextjs` init on the main worker stays off because it pulls `@sentry/node` + `@opentelemetry/*`, which OpenNext can't bundle for Workers. Client-side Sentry (`instrumentation-client.ts`) is intentionally a no-op — browser crashes surface via `app/global-error.tsx` + per-segment `error.tsx` digests. Workers tail (`wrangler tail`) still captures structured logs at 100% sampling.
 - Slow API responses tracked (threshold: 2 seconds)
 - Health check endpoint at `/api/health` — gated by `x-health-token`; returns `{ status, timestamp }` only, never env or error details. Unauthorized callers see 404
 
@@ -810,7 +952,7 @@ PLAID_COST_PER_ACCOUNT=             # USD per active CONNECTED ACCOUNT per month
 PLAID_COST_REFRESH_PER_CALL=        # USD per /api/plaid/refresh-balance call. Default 0.12.
 
 # Encryption
-ENCRYPTION_KEY=                     # AES-256 key — generate with: openssl rand -hex 32
+DATA_ENCRYPTION_KEY=                # AES-256 key (64 hex chars) — generate with: openssl rand -hex 32. Code reads DATA_ENCRYPTION_KEY (see lib/encryption.ts); optional DATA_ENCRYPTION_KEY_V<N> + ENCRYPTION_KEY_VERSION support key rotation.
 
 # Sanity
 NEXT_PUBLIC_SANITY_PROJECT_ID=
@@ -848,6 +990,9 @@ STRIPE_COACH_STARTER_PRICE_ID=       # $49/mo — up to 10 clients
 STRIPE_COACH_GROWTH_PRICE_ID=        # $99/mo — up to 30 clients
 STRIPE_COACH_PRO_PRICE_ID=           # $199/mo — unlimited clients
 
+# Market data (investment projections)
+FMP_API_KEY=                         # Financial Modeling Prep key. Optional — used as fallback to Yahoo Finance via /stable/profile when Yahoo returns empty. Without it, Yahoo failures surface as "data unavailable" in the projection card. Free Basic tier (250 calls/day) is sufficient.
+
 # Monitoring
 SENTRY_DSN=
 SENTRY_AUTH_TOKEN=
@@ -855,7 +1000,7 @@ SENTRY_AUTH_TOKEN=
 
 **Rules:**
 - All secrets validated on startup via Zod — app will not start if any are missing
-- `SUPABASE_SERVICE_ROLE_KEY` and `ENCRYPTION_KEY` are server-side only — never prefixed with `NEXT_PUBLIC_`
+- `SUPABASE_SERVICE_ROLE_KEY` and `DATA_ENCRYPTION_KEY` are server-side only — never prefixed with `NEXT_PUBLIC_`
 - Separate values for development, staging, and production
 - Cloudflare Pages environment variables set per environment in the dashboard
 - `HEALTH_CHECK_SECRET` must also be configured as a GitHub Actions repository secret (Settings → Secrets and variables → Actions) so the post-deploy smoke test can call `/api/health`. Same value in CF Pages, GitHub Actions, and the uptime monitor.
@@ -894,7 +1039,8 @@ SENTRY_AUTH_TOKEN=
 - [ ] All `[PLACEHOLDER]` markers resolved — run `grep -rn "\[PLACEHOLDER" app/ components/` and replace each one (hero screenshot, testimonials, pricing finalization)
 - [ ] Pricing constants in `app/(main)/_home/pricing-constants.ts` match the Stripe Dashboard products
 - [ ] `STRIPE_MONTHLY_PRICE_ID` and `STRIPE_ANNUAL_PRICE_ID` env vars point to the live Stripe prices that match the displayed dollar amounts
-- [ ] Uptime monitoring configured
+- [x] Better Stack uptime monitors configured — health probe (prod + dev, 30s interval, `x-health-token` header) + functional monitors (homepage, login, pricing, 5min interval)
+- [x] Better Stack status page live at https://status.makeitcompound.com
 
 ---
 
@@ -903,6 +1049,19 @@ SENTRY_AUTH_TOKEN=
 The coach platform is the second product on this codebase. It shares
 infrastructure (auth, Supabase, Stripe, Plaid) with the consumer app but
 runs entirely separate billing, RLS surfaces, and user role logic.
+
+> **Planned — Pro-tier "covers connected clients" perk (not yet implemented).**
+> `coach_subscriptions.covers_client_subscriptions` exists (default 0) but is
+> currently unread. Phase 1 plan: when a coach is on the Pro plan, flip the
+> column to 1 in the Stripe webhook, then have `gateForApp` grant `/app`
+> access to any user with an active `coach_connections` row whose coach has
+> `covers_client_subscriptions = 1`. Surface "Your coach covers your
+> subscription" on `/app/settings/billing` for those clients (same bundled-
+> state panel pattern as the coach's own billing page). Pro pays ~$1.80/mo
+> Plaid per covered client; 30 clients = $54 cost vs $199 revenue (~73%
+> margin), still healthy. Per-seat metered billing for Starter/Growth
+> coaches is deferred until a real coach asks — premature without pricing
+> data from live customers.
 
 ### Subscription tiers + Stripe price IDs
 
@@ -917,20 +1076,34 @@ from consumer `subscriptions`. The Stripe webhook handler at
 [app/api/webhooks/stripe/route.ts](app/api/webhooks/stripe/route.ts) classifies
 events via `subscriptionKindForPriceId()` and writes to the correct table.
 
-### Coach application + approval flow
+### Coach signup flow (self-serve, 2026-05-25)
 
 1. Public submits at **`/coaches/apply`** (rate-limited 3/IP/day)
-2. Server creates an auth user via `inviteUserByEmail` if absent + inserts
-   `coach_profiles` row in `application_status='pending'`
-3. Applicant gets confirmation email; admin gets a notice with the form text
-4. Admin reviews at **`/admin/applications`** → approve or reject
-5. On approve: `lib/coach/applications.approveCoachApplication`
+2. `submitCoachApplication` creates the Supabase auth user (if absent) and
+   inserts the `coach_profiles` row with `application_status='pending'`,
+   storing background + motivation as `application_data`
+3. **Immediately auto-approved** — `submitCoachApplyForm` chains a call to
+   `approveCoachApplication(userId, userId)` which:
    - flips `coach_profiles.application_status` → `approved`
    - bumps `profiles.role` to `coach`
    - generates a `coach_connection_code` (`MIC-XXXXXX` format)
-   - sends welcome email with link to `/coach/onboarding`
-6. Coach lands at `/coach/onboarding`, picks a plan, completes Stripe Checkout
-7. Stripe webhook upserts `coach_subscriptions` row, layout unblocks `/coach/*`
+4. `sendCoachApprovedEmail` ("you're in") goes to the new coach with their
+   code + link to `/coach/onboarding`. Admin also gets a notification email
+   (informational only — no approval action needed)
+5. Coach signs in via magic-link → lands at `/coach/onboarding`, picks a plan,
+   completes Stripe Checkout
+6. Stripe webhook upserts `coach_subscriptions` row, layout unblocks `/coach/*`
+7. **Activation reminder cron** (`notifyCoachesWithoutSubscription` in
+   `src/workers/cron/daily.ts`) emails coaches once if they're 7+ days
+   approved with no active `coach_subscriptions`. Dedup via KV
+   (`coach:activation_reminder:<coachId>`, 1-year TTL — one reminder ever).
+
+The `/admin/applications` route still exists for ops visibility — applications
+no longer require approval action there, but admins can suspend/revoke coaches
+via the same surface. Re-approval / re-rejection helpers
+(`approveCoachApplication`, `rejectCoachApplication`) remain in
+`lib/coach/applications.ts` because rejected/suspended coaches can be flipped
+back manually.
 
 ### Client invitation flow
 
@@ -1067,40 +1240,16 @@ dedup ledger in `compound-audit`. Resetting an alert means deleting its row.
   helper used by hard-delete and the Stripe `subscription.deleted` webhook)
 - Resolved rows stay in the table as a historical audit trail
 
-### Feature flag conventions
+### Feature flags
 
-All runtime toggles live in the `public.feature_flags` table. Read at
-request time via `lib/features.ts` with a 5-minute in-process cache.
-
-```ts
-import { isFeatureEnabled, isFeatureEnabledFor } from "@/lib/features";
-
-// Global on/off
-if (await isFeatureEnabled("recurring_merchant_detection")) { ... }
-
-// Per-user canary
-if (await isFeatureEnabledFor("manual_balance_refresh", userId)) { ... }
-```
-
-Conventions:
-
-- **Key format**: lowercase, snake_case, `[a-z][a-z0-9_]{2,63}` (enforced by
-  the create action). Use the feature noun, not the implementation. Good:
-  `recurring_merchant_detection`. Bad: `enable_new_merchant_thing_v2`.
-- **Fallback**: pass `fallback: true` if removing the flag should preserve
-  the current behaviour (i.e. the flag was an opt-out); default `false` for
-  opt-in features.
-- **Allow-list**: `enabled_for_user_ids` allows a soft launch to specific
-  users before flipping global `enabled = true`. Keep it small (<100 ids)
-  — once the user count grows past that, flip global on instead.
-- **Lifecycle**: when a flag has been globally enabled for ≥ 1 release and
-  is unlikely to be flipped, **delete it** from both code and the table.
-  Stale flags are technical debt.
-- **Add a new flag**: insert the row at `/admin/feature-flags`, then read
-  it from code in the same PR. The migration in `0027` is the canonical
-  place to seed flags that *must exist* at deploy time.
-- **Toggle a flag**: admin only. The change propagates to all server
-  instances within 5 minutes (cache TTL) — never assume it's instant.
+Removed from the codebase (commits `5401435` + `05d3901`, 2026-05-26). The
+old `lib/features.ts` + `public.feature_flags` table + `/admin/feature-flags`
+admin page + `isFeatureEnabled()` callsites are all gone. Runtime toggling
+moved to **Cloudflare Flagship** (binding `FLAGS` in [wrangler.jsonc](wrangler.jsonc),
+app id in dash → Flagship). The binding is declared but currently has no
+in-code readers — re-introduce a thin wrapper around
+`env.FLAGS.getBooleanValue(key, defaultValue, { targetingKey: userId })`
+when the first gated feature lands.
 
 ### Bundle size baseline
 
@@ -1157,7 +1306,7 @@ explicit user action):
 |---|---|---|---|
 | `sanity` + studio | 2.3 MB | `/studio` (dev only) | none — keep gated |
 | `recharts` | 770 KB | `/app/analytics` | `chart.js` (~250 KB) or roll thin SVG charts |
-| `jspdf` + autotable | 500 KB | PDF export | **Move to server-side**: `GET /api/transactions/export-pdf` renders and streams a PDF from the Worker, removing the 500 KB chunk from the client entirely |
+| `jspdf` + autotable | 500 KB | PDF export | **Keep client-side (decision 2026-06-01).** Server-side via Cloudflare Browser Rendering was evaluated and deferred: the chunk is already lazy-loaded behind an explicit export click and never hits any user route's first-load budget, so the perf rationale is hollow — while Browser Rendering adds a recurring paid add-on, ~1–3s render latency, and a new failure mode on the coach **compliance** export path that currently works. Revisit ONLY on a product trigger (a coach wants prettier/branded compliance or snapshot PDFs) or if client-side jsPDF starts failing (e.g. mobile memory on huge exports); if so, scope it to the coach PDFs only and consider `pdf-lib` (runs in Workers, no paid browser) before Browser Rendering. |
 | `react-plaid-link` | 490 KB | `/app/accounts` Link button | none — required by Plaid |
 | `next-sanity` | ~120 KB | blog rendering | none — required |
 | `stripe` | ~100 KB (server) | `/api/webhooks/stripe` | server-only, no client impact |
@@ -1181,15 +1330,24 @@ Full details — models, surfaces, caching, cost estimates — in [docs/ai-usage
 
 ### Quick reference
 
+> **Dead AI modules removed (2026-06-01).** `lib/ai/spending-summary.ts`, `lib/ai/tax-suggest.ts`, `lib/ai/session-summary.ts`, and `lib/ai/session-note-summary.ts` were deleted — they routed through the gateway but had **zero callers** anywhere in the app (orphaned duplicates). The live "weekly spending insight" is `lib/ai/insights.ts` (`generateInsight`), NOT the old `spending-summary.ts`. The `/app/taxes` page uses local `TAX_LINES` constants + manual tax-line routes, never an AI suggester. No coach save path ever called `summarizeSessionNote`. Barrel exports in `lib/ai/index.ts` updated. The table below is the authoritative list of AI features that actually fire — anything not listed here is not wired.
+>
+> **Financial Q&A removed + health-narrative made lazy (2026-06-01, cost-at-scale pass).**
+> - **Financial Q&A deleted.** The `/api/chat/financial` route was already disabled (returned 404) with `FinancialChatCard` commented out of the dashboard. Removed `lib/ai/financial-qa.ts` (two AI calls/question — classify + narrate), the route, the component, and both test files. If re-introduced, cache the `classify` step separately — it depends only on question text + category names, not financial data, so it's far more cacheable than `narrate`.
+> - **Budget-health narrative is now lazy.** The weekly-score cron (`src/workers/cron/weekly-score.ts`) used to generate a one-sentence AI narrative for **every** scored user every Monday — the bulk of its AI cost, and most users never open the dashboard that week. Now the cron stores `narrative = NULL`; the narrative is generated on the **first** `/api/health-score/latest` read (`lib/ai/health-narrative.ts`) and persisted back to the row (`UPDATE … WHERE narrative IS NULL`, scoped by user_id+score_date). The AI call only fires for users who actually view their score. Switched the model from `8b-instruct-fast` → `3b-instruct` (one templated sentence doesn't need 8b). This is the pattern to copy for any other per-user-cron narrative (e.g. monthly_report) if its cost grows. The cron's `BATCH = 200` user cap still applies — fixing that to process all users will multiply nudge/monthly-report AI cost linearly, so make those lazy too before lifting the cap.
+
 | Feature | Model | Where | Cached? |
 |---|---|---|---|
 | Transaction auto-categorization | `llama-3.2-3b-instruct` | Plaid queue consumer | No |
-| Weekly spending insight | `llama-3.1-8b-instruct-fast` | Dashboard card | KV 8 days |
-| Tax-line suggestions | `llama-3.1-8b-instruct-fast` | `/app/taxes` | KV 30 days |
+| Weekly spending insight | `llama-3.1-8b-instruct-fast` | Dashboard card (`lib/ai/insights.ts`) | KV 7 days |
 | Forecast narrative | `llama-3.1-8b-instruct-fast` | `/app/forecast` low weeks | KV 7 days |
 | Anomaly narration | `llama-3.1-8b-instruct-fast` | Notification + email | No |
 | Re-engagement email copy | `llama-3.1-8b-instruct-fast` | Email queue consumer | KV 7 days |
-| Session note summary (coach) | `llama-3.1-8b-instruct-fast` | Coach platform | DB (on save) |
+| Budget-health narrative | `llama-3.2-3b-instruct` | **Lazy** — generated on first `/api/health-score/latest` read, persisted to the row (`lib/ai/health-narrative.ts`) | DB (per user/week) |
+| Mid-month nudge subject | `llama-3.2-3b-instruct` | Nudge cron → email | No (per-user prompt) |
+| Monthly report narrative | `llama-3.1-8b-instruct-fast` | Monthly-report cron → email + `/app/reports` | No (per-user prompt) |
+| Coach session brief | `llama-3.1-8b-instruct-fast` | `/coach/clients/[id]` | KV 4h |
+| Coach bulk outreach personalization | `llama-3.1-8b-instruct-fast` | `/coach/outreach` | No |
 | Semantic transaction search | `bge-base-en-v1.5` + Vectorize | Transaction search bar | Vectorize index |
 | Sanity content search | `bge-base-en-v1.5` + Vectorize | Marketing site search | Vectorize index |
 | Teen budget summary | `llama-3.1-8b-instruct-fast` | Family share link | KV 1 month |
@@ -1215,7 +1373,7 @@ mobile-relevant action has a parallel REST mirror.
 
 | Route | Purpose |
 |---|---|
-| `GET  /api/mobile/boot` | Single cold-start payload: user, profile, subscription, gate decision, feature flags, unread count, server time |
+| `GET  /api/mobile/boot` | Single cold-start payload: user, profile, subscription, gate decision, unread count, server time |
 | `GET  /api/mobile/version` | Soft + hard upgrade gate. Reads from KV `mobile:version:{ios,android}`; returns `{ minimum, latest, storeUrl, blocked, updateAvailable, message?, maintenance? }`. Public (pre-auth) |
 | `POST /api/devices/register` | Upsert FCM/APNs token for the caller. `{ platform, token, appVersion? }` |
 | `POST /api/devices/unregister` | Idempotent delete by `{ token }` |
@@ -1261,8 +1419,11 @@ up in the anomaly log.
   table (migration `0018`).
 - **Dispatch:** `lib/notifications.ts` `notify()` appends a fire-and-forget
   call to `dispatchPushIfTokens` (in `lib/notifications/push.ts`) after the
-  in-app row insert + WebSocket fanout. Gated by the `mobile_push_enabled`
-  feature flag (seeded by migration `0019`, default OFF).
+  in-app row insert + WebSocket fanout. Unconditional — no feature flag (the
+  whole `lib/features.ts` / `feature_flags` system was removed on main, moved
+  to Cloudflare Flagship which has no in-code readers). The dispatch no-ops
+  when the user has no registered `device_tokens`, so calling it for every
+  notification is safe for web-only users.
 - **Transport:** FCM HTTP v1 (covers Android natively + iOS via FCM→APNs
   proxy). One credential, one path. Auth via `FCM_SERVICE_ACCOUNT_JSON`
   wrangler secret — a service-account JSON, base64-encoded OR raw.
@@ -1305,12 +1466,14 @@ path — every `/api/*` route works exactly as the web does, just with
 
 ### Pre-launch checklist for mobile
 
-- [ ] Apply migrations 0018 + 0019 to all four D1 envs
+- [ ] Apply migration 0018 (`device_tokens`) to all four D1 envs (migration
+      0019 seeded the now-removed `mobile_push_enabled` flag — no longer needed)
 - [ ] `wrangler secret put FCM_SERVICE_ACCOUNT_JSON` on the main worker
 - [ ] Fill in iOS team ID + Android SHA-256 in `public/.well-known/*`
 - [ ] Set `mobile:version:ios` + `mobile:version:android` in KV with real values
 - [ ] Verify Universal Links via Apple's CDN validator
-- [ ] Flip `mobile_push_enabled` feature flag once a real device receives a test push
+- [ ] Send a test push to a real device to confirm the FCM path (push is
+      unconditional — no flag to flip)
 - [ ] App Store Reader-exemption form filed (or StoreKit fallback ready)
 
 ---

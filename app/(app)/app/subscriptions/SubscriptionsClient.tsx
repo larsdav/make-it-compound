@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useOptimistic, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { setRecurringOverride, clearRecurringOverride, setRecurringFrequency } from "@/app/(app)/actions";
+import { setRecurringOverride, clearRecurringOverride, setRecurringFrequency, setRecurringExpectedAmount, snoozeStaleSubscription } from "@/app/(app)/actions";
 
 interface PriceChange {
   prevCents:   number;
@@ -22,17 +22,80 @@ interface Subscription {
   monthlyFrequency: number;
   lastDate:         string;
   seenThisMonth:    boolean;
-  frequencyMonths:  number;
+  frequencyMonths:  number;        // 0 when frequencyDays is set
+  frequencyDays:    number | null; // 7=weekly, 14=biweekly, etc
   stale:            boolean;
   priceChange:      PriceChange | null;
+  /** User-pinned expected charge amount in cents; null when no override. */
+  expectedCents:    number | null;
+  /** ±% band around expectedCents; null when no override. */
+  tolerancePct:     number | null;
+  /** Latest charge fell outside expected ± tolerance band. */
+  amountOutOfBand:  boolean;
 }
 
-const FREQUENCY_OPTIONS: { value: number; label: string }[] = [
-  { value: 1,  label: "Monthly" },
-  { value: 3,  label: "Quarterly" },
-  { value: 6,  label: "Every 6 months" },
-  { value: 12, label: "Annual" },
+/**
+ * Each option encodes either a months- or days-based cadence in a single
+ * string value so the <select> stays simple. `selected:1` is the "Monthly"
+ * default — fires `setRecurringFrequency(merchant, null)` to clear the
+ * override entirely.
+ */
+type FreqOption =
+  | { value: string; label: string; clear: true }
+  | { value: string; label: string; days: number }
+  | { value: string; label: string; months: number };
+
+const FREQUENCY_OPTIONS: FreqOption[] = [
+  { value: "d:7",   label: "Weekly",            days: 7 },
+  { value: "d:14",  label: "Biweekly",          days: 14 },
+  { value: "m:1",   label: "Monthly",           clear: true },
+  { value: "m:2",   label: "Every 2 months",    months: 2 },
+  { value: "m:3",   label: "Quarterly",         months: 3 },
+  { value: "m:4",   label: "Every 4 months",    months: 4 },
+  { value: "m:6",   label: "Every 6 months",    months: 6 },
+  { value: "m:12",  label: "Annual",            months: 12 },
 ];
+
+function freqValueFor(sub: Subscription): string {
+  if (sub.frequencyDays) return `d:${sub.frequencyDays}`;
+  return `m:${sub.frequencyMonths || 1}`;
+}
+
+function freqLabelFor(sub: Subscription): string {
+  if (sub.frequencyDays === 7)  return "Weekly";
+  if (sub.frequencyDays === 14) return "Biweekly";
+  if (sub.frequencyDays)        return `Every ${sub.frequencyDays}d`;
+  if (sub.frequencyMonths === 3)  return "Quarterly";
+  if (sub.frequencyMonths === 6)  return "Every 6mo";
+  if (sub.frequencyMonths === 12) return "Annual";
+  if (sub.frequencyMonths > 1)    return `Every ${sub.frequencyMonths}mo`;
+  return "Monthly";
+}
+
+/** Days in a calendar month — keep in sync with subscriptions/page.tsx. */
+const DAYS_PER_MONTH = 30.4375;
+
+/** Mirrors setStaleSnoozed's formula: (expectedGap × 1.5) + 7. */
+function staleSnoozeDays(sub: Subscription): number {
+  const gap = sub.frequencyDays ?? Math.max(sub.frequencyMonths, 1) * 30;
+  return Math.round(gap * 1.5) + 7;
+}
+
+/** Monthly-equivalent cents — mirrors the server helper. Prefers the
+ *  user-pinned expectedCents over the computed avgCents when set. */
+function monthlyEquivalent(sub: Subscription): number {
+  const baseCents = sub.expectedCents ?? sub.avgCents;
+  if (sub.frequencyDays && sub.frequencyDays > 0) {
+    return Math.round(baseCents * (DAYS_PER_MONTH / sub.frequencyDays));
+  }
+  const months = sub.frequencyMonths > 0 ? sub.frequencyMonths : 1;
+  return Math.round(baseCents / months);
+}
+
+/** Per-charge amount the user sees — pinned override wins over computed. */
+function chargeCents(sub: Subscription): number {
+  return sub.expectedCents ?? sub.avgCents;
+}
 
 interface Candidate {
   merchant:  string;
@@ -43,6 +106,100 @@ interface Candidate {
 
 function fmt(cents: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+}
+
+/**
+ * Inline expected-amount editor. Two fields: a dollar amount (number
+ * input) + a tolerance select. Submit → onSave; Cancel → onCancel.
+ * Pre-fills with the user's current override OR the computed average
+ * so the first edit is a tweak, not a from-scratch entry.
+ */
+function AmountEditor({
+  sub, busy, onSave, onClear, onCancel,
+}: {
+  sub:      Subscription;
+  busy:     boolean;
+  onSave:   (dollars: string, tolerancePct: number) => void;
+  onClear:  () => void;
+  onCancel: () => void;
+}) {
+  const initialCents   = sub.expectedCents ?? sub.avgCents;
+  const initialDollars = (initialCents / 100).toFixed(2);
+  const [dollars, setDollars] = useState(initialDollars);
+  const [tolerance, setTolerance] = useState(sub.tolerancePct ?? 15);
+  const isOverridden = sub.expectedCents !== null;
+
+  return (
+    <div className="w-full mt-2 p-3 bg-stone-50 dark:bg-gray-800 rounded-lg flex flex-wrap items-end gap-3">
+      <div>
+        <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+          Expected amount
+        </label>
+        <div className="flex items-center">
+          <span className="text-sm text-slate-500 dark:text-slate-400 mr-1">$</span>
+          <input
+            type="number"
+            min="0.01"
+            step="0.01"
+            value={dollars}
+            onChange={(e) => setDollars(e.target.value)}
+            disabled={busy}
+            className="w-28 px-2 py-1 text-sm border border-stone-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
+            aria-label="Expected charge amount in dollars"
+            autoFocus
+          />
+        </div>
+      </div>
+      <div>
+        <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+          Tolerance ±
+        </label>
+        <select
+          value={tolerance}
+          onChange={(e) => setTolerance(Number.parseInt(e.target.value, 10))}
+          disabled={busy}
+          className="px-2 py-1 text-sm border border-stone-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-50"
+          aria-label="Tolerance percent"
+        >
+          {[5, 10, 15, 25, 50].map((p) => (
+            <option key={p} value={p}>{p}%</option>
+          ))}
+        </select>
+      </div>
+      <div className="flex items-center gap-2 ml-auto">
+        {isOverridden && (
+          <button
+            type="button"
+            onClick={onClear}
+            disabled={busy}
+            className="text-xs font-medium text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 px-2 py-1 rounded-md hover:bg-white dark:hover:bg-gray-900 disabled:opacity-50"
+            title="Remove the expected-amount override"
+          >
+            Clear
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={busy}
+          className="text-xs font-medium text-slate-500 px-2 py-1 rounded-md hover:bg-white dark:hover:bg-gray-900 disabled:opacity-50"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={() => onSave(dollars, tolerance)}
+          disabled={busy}
+          className="text-xs font-semibold text-white bg-brand-green hover:bg-emerald-800 px-3 py-1 rounded-md disabled:opacity-50"
+        >
+          {busy ? "Saving…" : "Save"}
+        </button>
+      </div>
+      <p className="w-full text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+        We&apos;ll flag any charge outside <strong>{fmt(Math.max(0, Math.round((Number.parseFloat(dollars) || 0) * 100 * (1 - tolerance / 100))))}</strong> – <strong>{fmt(Math.round((Number.parseFloat(dollars) || 0) * 100 * (1 + tolerance / 100)))}</strong>.
+      </p>
+    </div>
+  );
 }
 
 export default function SubscriptionsClient({
@@ -59,6 +216,18 @@ export default function SubscriptionsClient({
   const [busyMerchant, setBusyMerchant] = useState<string | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerFilter, setPickerFilter] = useState("");
+  // Which row's amount editor is open. null = none. Closing on save is
+  // handled by router.refresh re-render replacing the array.
+  const [editingAmount, setEditingAmount] = useState<string | null>(null);
+
+  // Optimistic removal: "Not a sub" / exclude drops the row the instant it's
+  // clicked instead of waiting on the server round-trip + refresh. useOptimistic
+  // auto-reverts when the transition ends without fresh props (i.e. on error,
+  // since we only router.refresh() on success), so no manual rollback needed.
+  const [optimisticSubs, hideSubOptimistically] = useOptimistic(
+    subscriptions,
+    (state: Subscription[], hiddenMerchant: string) => state.filter((s) => s.merchant !== hiddenMerchant),
+  );
 
   const forceIncludedSet = useMemo(() => new Set(forceIncludedMerchants), [forceIncludedMerchants]);
 
@@ -68,9 +237,17 @@ export default function SubscriptionsClient({
     return candidates.filter((c) => c.merchant.toLowerCase().includes(q)).slice(0, 30);
   }, [pickerFilter, candidates]);
 
-  function runOverride(merchant: string, fn: () => Promise<{ error?: string }>, successMsg: string) {
+  function runOverride(
+    merchant: string,
+    fn: () => Promise<{ error?: string }>,
+    successMsg: string,
+    opts?: { optimisticHide?: boolean },
+  ) {
     setBusyMerchant(merchant);
     startTransition(async () => {
+      // Optimistic updates must be dispatched inside the transition, before
+      // the await — the row vanishes immediately and reverts on error.
+      if (opts?.optimisticHide) hideSubOptimistically(merchant);
       const res = await fn();
       setBusyMerchant(null);
       if (res?.error) {
@@ -83,7 +260,7 @@ export default function SubscriptionsClient({
   }
 
   function exclude(merchant: string) {
-    runOverride(merchant, () => setRecurringOverride(merchant, "exclude"), `${merchant} removed`);
+    runOverride(merchant, () => setRecurringOverride(merchant, "exclude"), `${merchant} removed`, { optimisticHide: true });
   }
   function forceInclude(merchant: string) {
     runOverride(merchant, () => setRecurringOverride(merchant, "force_include"), `${merchant} added as subscription`);
@@ -93,20 +270,71 @@ export default function SubscriptionsClient({
   function clearOverride(merchant: string) {
     runOverride(merchant, () => clearRecurringOverride(merchant), `${merchant} restored to auto detection`);
   }
-  function changeFrequency(merchant: string, months: number) {
+  function saveExpectedAmount(merchant: string, dollars: string, tolerancePct: number) {
+    const n = Number.parseFloat(dollars);
+    if (!Number.isFinite(n) || n <= 0) {
+      toast.error("Enter a positive dollar amount");
+      return;
+    }
+    const cents = Math.round(n * 100);
     runOverride(
       merchant,
-      () => setRecurringFrequency(merchant, months === 1 ? null : months),
-      months === 1 ? `${merchant} set to monthly` : `${merchant} billed every ${months} month${months === 1 ? "" : "s"}`,
+      () => setRecurringExpectedAmount(merchant, { expectedCents: cents, tolerancePct }),
+      `${merchant} expected amount set to $${(cents / 100).toFixed(2)}`,
+    );
+    setEditingAmount(null);
+  }
+
+  function clearExpectedAmount(merchant: string) {
+    runOverride(
+      merchant,
+      () => setRecurringExpectedAmount(merchant, null),
+      `${merchant} expected amount cleared`,
+    );
+    setEditingAmount(null);
+  }
+
+  function snoozeStale(sub: Subscription) {
+    runOverride(
+      sub.merchant,
+      () => snoozeStaleSubscription(sub.merchant, sub.frequencyMonths, sub.frequencyDays),
+      `${sub.merchant} marked as still active — badge will re-check in ~${staleSnoozeDays(sub)} days`,
+    );
+  }
+
+  function changeFrequency(merchant: string, optionValue: string) {
+    const opt = FREQUENCY_OPTIONS.find((o) => o.value === optionValue);
+    if (!opt) return;
+    const payload =
+      "clear" in opt    ? null
+      : "days" in opt   ? { days: opt.days }
+      :                   { months: opt.months };
+    runOverride(
+      merchant,
+      () => setRecurringFrequency(merchant, payload),
+      `${merchant} set to ${opt.label.toLowerCase()}`,
     );
   }
 
   if (subscriptions.length === 0 && excludedMerchants.length === 0 && candidates.length === 0) {
     return (
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-8 text-center">
-        <p className="text-slate-400 text-sm">No recurring expenses detected yet — needs at least 3 months of transaction history.</p>
-        <Link href="/app/transactions" className="text-sm text-brand-green font-medium mt-3 inline-block hover:text-brand-gold transition-colors">
-          Add transactions →
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-8 text-center">
+        <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🔁</div>
+        <p className="text-base font-semibold text-brand-black dark:text-white mb-1">Nothing to show yet</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400 mb-4 max-w-md mx-auto leading-relaxed">
+          Compound looks for charges that repeat — monthly streaming, quarterly insurance,
+          annual domains — and groups them here. It needs at least 3 months of transaction
+          history to spot a pattern.
+        </p>
+        <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 max-w-md mx-auto">
+          Connect a bank account to start your history, or wait a few weeks if you just
+          connected — subscriptions will appear here as soon as a rhythm emerges.
+        </p>
+        <Link
+          href="/app/accounts"
+          className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 transition-colors"
+        >
+          Connect an account →
         </Link>
       </div>
     );
@@ -114,10 +342,10 @@ export default function SubscriptionsClient({
 
   // Roll up actionable items so the page leads with money-saving moments
   // before the full list. Stale = likely cancelled, priceChange = went up.
-  const staleSubs       = subscriptions.filter((s) => s.stale);
-  const priceUpSubs     = subscriptions.filter((s) => s.priceChange && !s.stale);
+  const staleSubs       = optimisticSubs.filter((s) => s.stale);
+  const priceUpSubs     = optimisticSubs.filter((s) => s.priceChange && !s.stale);
   const staleMonthlyOpp = staleSubs.reduce(
-    (s, sub) => s + Math.round(sub.avgCents / sub.frequencyMonths),
+    (s, sub) => s + monthlyEquivalent(sub),
     0,
   );
   const priceUpDelta = priceUpSubs.reduce(
@@ -128,14 +356,14 @@ export default function SubscriptionsClient({
   return (
     <>
       {/* Summary */}
-      {subscriptions.length > 0 && (
+      {optimisticSubs.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
           {[
-            { label: "Subscriptions found", value: subscriptions.length.toString() },
+            { label: "Subscriptions found", value: optimisticSubs.length.toString() },
             { label: "Est. monthly total",  value: fmt(totalMonthly) },
             { label: "Est. annual total",   value: fmt(totalMonthly * 12) },
           ].map(({ label, value }) => (
-            <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm px-5 py-4">
+            <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm px-5 py-4">
               <p className="text-xs text-slate-500 dark:text-slate-400 mb-1">{label}</p>
               <p className="text-xl font-bold text-brand-black dark:text-white">{value}</p>
             </div>
@@ -154,8 +382,23 @@ export default function SubscriptionsClient({
               <p className="text-sm font-semibold text-brand-black dark:text-white">
                 {priceUpSubs.length} subscription{priceUpSubs.length === 1 ? "" : "s"} went up — {fmt(priceUpDelta)}/mo more
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Scroll down to review and decide what to keep.
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-3">
+                Call or chat to negotiate — companies often discount rather than lose a customer.
+              </p>
+              <div className="space-y-1.5">
+                {priceUpSubs.slice(0, 3).map((sub) => (
+                  <div key={sub.merchant} className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-brand-black dark:text-white truncate">
+                      {sub.icon} {sub.merchant}
+                    </span>
+                    <span className="shrink-0 text-rose-600 dark:text-rose-400 font-semibold">
+                      +{fmt(sub.priceChange!.deltaCents)}/mo
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-3 border-t border-rose-200 dark:border-rose-900/40 pt-2">
+                Script: &ldquo;I noticed my price went up. I&apos;m considering cancelling — is there a loyalty rate available?&rdquo;
               </p>
             </div>
           )}
@@ -166,7 +409,7 @@ export default function SubscriptionsClient({
                 {staleSubs.length} subscription{staleSubs.length === 1 ? "" : "s"} haven&apos;t charged recently — {fmt(staleMonthlyOpp)}/mo
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                If you actually cancelled these, remove them to clean up the list.
+                Still paying? Hit <strong>STILL ACTIVE</strong> to dismiss for one cycle. Actually cancelled? Hit <strong>Not a sub</strong> to remove it.
               </p>
             </div>
           )}
@@ -174,74 +417,118 @@ export default function SubscriptionsClient({
       )}
 
       {/* Subscription list */}
-      {subscriptions.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+      {optimisticSubs.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
           <div className="divide-y divide-stone-100 dark:divide-gray-800">
-            {subscriptions.map(sub => {
+            {optimisticSubs.map(sub => {
               const isManual = forceIncludedSet.has(sub.merchant);
               const isBusy = busyMerchant === sub.merchant && pending;
+              const showStrip =
+                sub.stale ||
+                (!sub.stale && !sub.seenThisMonth && sub.frequencyMonths === 1 && !sub.frequencyDays) ||
+                isManual ||
+                sub.frequencyMonths > 1 ||
+                !!sub.frequencyDays ||
+                (!!sub.priceChange && !sub.stale) ||
+                sub.expectedCents !== null ||
+                (sub.amountOutOfBand && !sub.stale);
               return (
-                <div key={sub.merchant} className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 sm:px-6 py-4">
-                  <div
-                    className="w-10 h-10 rounded-xl flex items-center justify-center text-lg shrink-0"
-                    style={{ backgroundColor: `${sub.color}18` }}
-                  >
-                    {sub.icon}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <p className={`text-sm font-semibold ${sub.stale ? "text-slate-400 dark:text-slate-500 line-through decoration-1" : "text-brand-black dark:text-white"}`}>{sub.merchant}</p>
-                      {sub.stale && (
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 rounded-full" title={`No charge in over ${Math.round(sub.frequencyMonths * 1.5)} months — likely cancelled`}>Possibly cancelled</span>
-                      )}
-                      {!sub.stale && !sub.seenThisMonth && sub.frequencyMonths === 1 && (
-                        <span className="text-xs font-medium text-amber-600 bg-amber-50 dark:bg-amber-900/30 px-2 py-0.5 rounded-full">Due this month</span>
-                      )}
-                      {isManual && (
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full">Added by you</span>
-                      )}
-                      {sub.frequencyMonths > 1 && (
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full">
-                          {sub.frequencyMonths === 3 ? "Quarterly" : sub.frequencyMonths === 6 ? "Every 6mo" : sub.frequencyMonths === 12 ? "Annual" : `Every ${sub.frequencyMonths}mo`}
-                        </span>
-                      )}
-                      {sub.priceChange && !sub.stale && (
-                        <span
-                          className="text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 px-2 py-0.5 rounded-full"
-                          title={`Was ${fmt(sub.priceChange.prevCents)} → now ${fmt(sub.priceChange.newCents)} (+${Math.round(sub.priceChange.pctUp * 100)}%)`}
-                        >
-                          ▲ Price up {fmt(sub.priceChange.deltaCents)}
-                        </span>
-                      )}
+                <div key={sub.merchant} className="px-3 sm:px-5 py-3">
+                  {/* Top row: icon + name + amount — always single line */}
+                  <div className="flex items-center gap-3">
+                    <div
+                      className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0"
+                      style={{ backgroundColor: `${sub.color}18` }}
+                    >
+                      {sub.icon}
                     </div>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      {sub.category} · Last charged {new Date(sub.lastDate + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                    </p>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p className={`text-sm font-bold ${sub.stale ? "text-slate-400 dark:text-slate-500" : "text-brand-black dark:text-white"}`}>
-                      {fmt(Math.round(sub.avgCents / sub.frequencyMonths))}
-                      <span className="text-xs font-normal text-slate-400">/mo</span>
-                    </p>
-                    {/* For non-monthly cadences show BOTH the per-charge
-                        amount and the annualized total so the user can
-                        compare apples-to-apples with monthly subs. */}
-                    {sub.frequencyMonths > 1 ? (
-                      <p className="text-xs text-slate-400">
-                        {fmt(sub.avgCents)} every {sub.frequencyMonths}mo
-                        <span className="mx-1">·</span>
-                        {fmt(Math.round(sub.avgCents * (12 / sub.frequencyMonths)))}/yr
+
+                    {/* Name + meta */}
+                    <div className="flex-1 min-w-0">
+                      <p className={`text-sm font-semibold leading-tight truncate ${sub.stale ? "text-slate-500 dark:text-slate-400 line-through decoration-1" : "text-brand-black dark:text-white"}`}>
+                        {sub.merchant}
                       </p>
-                    ) : (
-                      <p className="text-xs text-slate-400">{fmt(sub.avgCents * 12)}/yr</p>
-                    )}
+                      <p className="text-[11px] text-slate-400 leading-tight mt-0.5 truncate">
+                        {sub.category} · Last {new Date(sub.lastDate + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                      </p>
+                    </div>
+
+                    {/* Amount — right-aligned, always visible */}
+                    <div className="text-right shrink-0">
+                      <p className={`text-sm font-bold leading-tight ${sub.stale ? "text-slate-500 dark:text-slate-400" : "text-brand-black dark:text-white"}`}>
+                        {fmt(monthlyEquivalent(sub))}<span className="text-[11px] font-normal text-slate-400">/mo</span>
+                      </p>
+                      <p className="text-[11px] text-slate-400 leading-tight mt-0.5">
+                        {sub.frequencyDays
+                          ? `${fmt(chargeCents(sub))} / ${sub.frequencyDays === 7 ? "wk" : sub.frequencyDays === 14 ? "2wk" : `${sub.frequencyDays}d`}`
+                          : sub.frequencyMonths > 1
+                            ? `${fmt(chargeCents(sub))} / ${sub.frequencyMonths}mo`
+                            : `${fmt(chargeCents(sub) * 12)} / yr`}
+                      </p>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 w-full sm:w-auto justify-end shrink-0">
+
+                  {/* Bottom row: badges + controls — only rendered when there's something to show */}
+                  {showStrip && <div className="mt-2 ml-12 flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
+                    {/* Status badges */}
+                    {sub.stale && (
+                      <>
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full shrink-0" title="No charge in 1.5x the expected gap — likely cancelled">Possibly cancelled</span>
+                        <button
+                          onClick={() => snoozeStale(sub)}
+                          disabled={isBusy}
+                          className="text-[10px] font-semibold text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/50 px-2 py-0.5 rounded-full transition-colors disabled:opacity-40 shrink-0 min-h-[24px]"
+                          title={`Mark as still active — badge will re-check in ~${staleSnoozeDays(sub)} days`}
+                        >
+                          STILL ACTIVE
+                        </button>
+                      </>
+                    )}
+                    {!sub.stale && !sub.seenThisMonth && sub.frequencyMonths === 1 && !sub.frequencyDays && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-600 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full shrink-0">Due this month</span>
+                    )}
+                    {isManual && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full shrink-0">Added by you</span>
+                    )}
+                    {(sub.frequencyMonths > 1 || sub.frequencyDays) && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full shrink-0">
+                        {freqLabelFor(sub)}
+                      </span>
+                    )}
+                    {sub.priceChange && !sub.stale && (
+                      <span
+                        className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 px-2 py-0.5 rounded-full shrink-0"
+                        title={`Was ${fmt(sub.priceChange.prevCents)} → now ${fmt(sub.priceChange.newCents)} (+${Math.round(sub.priceChange.pctUp * 100)}%)`}
+                      >
+                        ▲ Price up {fmt(sub.priceChange.deltaCents)}
+                      </span>
+                    )}
+                    {sub.expectedCents !== null && (
+                      <span
+                        className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 px-2 py-0.5 rounded-full shrink-0"
+                        title={`Expected ${fmt(sub.expectedCents)} ± ${sub.tolerancePct ?? 15}%`}
+                      >
+                        Amount set
+                      </span>
+                    )}
+                    {sub.amountOutOfBand && !sub.stale && (
+                      <span
+                        className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full shrink-0"
+                        title={`Latest charge fell outside ${fmt(sub.expectedCents ?? 0)} ± ${sub.tolerancePct ?? 15}%`}
+                      >
+                        ⚠ Off expected
+                      </span>
+                    )}
+
+                    {/* Spacer pushes controls to the right on desktop */}
+                    <span className="flex-1 hidden sm:block" />
+
+                    {/* Controls */}
                     <select
-                      value={sub.frequencyMonths}
-                      onChange={(e) => changeFrequency(sub.merchant, parseInt(e.target.value, 10))}
+                      value={freqValueFor(sub)}
+                      onChange={(e) => changeFrequency(sub.merchant, e.target.value)}
                       disabled={isBusy}
-                      className="text-xs px-2 py-1 border border-stone-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-30"
+                      className="text-[11px] px-2 py-0.5 border border-stone-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-30 shrink-0"
                       aria-label={`Billing frequency for ${sub.merchant}`}
                       title="Billing frequency"
                     >
@@ -250,14 +537,32 @@ export default function SubscriptionsClient({
                       ))}
                     </select>
                     <button
+                      onClick={() => setEditingAmount((m) => m === sub.merchant ? null : sub.merchant)}
+                      disabled={isBusy}
+                      className="text-[11px] font-medium text-slate-400 hover:text-brand-green px-2 py-0.5 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 shrink-0 min-h-[28px]"
+                      title="Set expected charge amount"
+                      aria-expanded={editingAmount === sub.merchant}
+                    >
+                      Edit $
+                    </button>
+                    <button
                       onClick={() => isManual ? clearOverride(sub.merchant) : exclude(sub.merchant)}
                       disabled={isBusy}
-                      className="text-xs font-medium text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 px-2 py-1 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30"
+                      className="text-[11px] font-medium text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 px-2 py-0.5 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 shrink-0 min-h-[28px]"
                       title={isManual ? "Undo — let auto detection handle this merchant" : "Hide — this is not a subscription"}
                     >
                       {isBusy ? "…" : isManual ? "Undo" : "Not a sub"}
                     </button>
-                  </div>
+                  </div>}
+                  {editingAmount === sub.merchant && (
+                    <AmountEditor
+                      sub={sub}
+                      busy={isBusy}
+                      onSave={(d, t) => saveExpectedAmount(sub.merchant, d, t)}
+                      onClear={() => clearExpectedAmount(sub.merchant)}
+                      onCancel={() => setEditingAmount(null)}
+                    />
+                  )}
                 </div>
               );
             })}
@@ -266,7 +571,7 @@ export default function SubscriptionsClient({
       )}
 
       {/* Mark merchant as subscription */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
         <div className="px-4 sm:px-6 py-4 border-b border-stone-100 dark:border-gray-800 flex items-center justify-between gap-3">
           <div>
             <p className="text-sm font-semibold text-brand-black dark:text-white">Missing a subscription?</p>
@@ -322,7 +627,7 @@ export default function SubscriptionsClient({
 
       {/* Excluded list */}
       {excludedMerchants.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
           <div className="px-4 sm:px-6 py-3 border-b border-stone-100 dark:border-gray-800">
             <p className="text-sm font-semibold text-brand-black dark:text-white">Hidden from this list</p>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Merchants you&apos;ve marked as &ldquo;not a subscription.&rdquo;</p>

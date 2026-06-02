@@ -16,6 +16,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, forbidden } from "@/lib/api-error";
 import { categorizePlaidTransactions } from "@/lib/ai/categorize";
+import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 
 const SAMPLE = [
   { plaid_transaction_id: "test-1", merchant_name: "Starbucks",      amount: 4.50  },
@@ -40,7 +41,7 @@ export async function GET() {
     const out = (await env.AI.run("@cf/mistral/mistral-7b-instruct-v0.1", {
       messages:   [{ role: "user", content: "Reply with the single word: pong" }],
       max_tokens: 8,
-    })) as { response?: string };
+    }, aiRunGatewayOpts("admin_ai_test", 0))) as { response?: string };
     directResponse = (out.response ?? "").trim();
     directOk = directResponse.length > 0;
   } catch (err) {

@@ -1,0 +1,185 @@
+/**
+ * GET /api/transactions/export-pdf?month=YYYY-MM
+ *
+ * Server-rendered PDF version of the monthly transaction report. Replaces
+ * the client-side jsPDF generator in [TransactionsActionsMenu](app/(app)/app/transactions/ActionsMenu.tsx)
+ * — removes ~500 KB from the client bundle.
+ *
+ * Mirrors the CSV export at /api/transactions/export for data loading:
+ * household-scoped, falls back to R2 archive past the 24-month hot window.
+ */
+
+import { NextRequest, NextResponse } from "next/server";
+import type { R2Bucket } from "@cloudflare/workers-types";
+import { getApiUser } from "@/lib/auth/api-user";
+import { getEnvAsync } from "@/lib/cf-context";
+import { decryptAccountMask } from "@/lib/encryption";
+import { detectReadRateBurst } from "@/lib/anomaly";
+import { validateQuery } from "@/lib/validate";
+import { transactionExportQuerySchema } from "@/schemas/api";
+import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { unauthorized, serverError } from "@/lib/api-error";
+import { renderHtmlToPdf } from "@/lib/pdf/render";
+import { renderTransactionsMonthlyHtml } from "@/lib/pdf/templates";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.transactions.export-pdf" });
+
+const HOT_WINDOW_MONTHS = 24;
+
+function isArchivedMonth(month: string): boolean {
+  const now = new Date();
+  const cutoff = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - HOT_WINDOW_MONTHS, 1))
+    .toISOString().slice(0, 7);
+  return month <= cutoff;
+}
+
+interface ArchivedRow {
+  id:             string;
+  date:           string;
+  name:           string;
+  merchant_name:  string | null;
+  amount_cents:   number;
+  pending:        number;
+  notes:          string | null;
+  category_id:    string | null;
+  account_id:     string;
+}
+
+async function loadFromArchive(r2: R2Bucket, userId: string, month: string): Promise<ArchivedRow[]> {
+  const gzKey = `archives/transactions/${userId}/${month}.ndjson.gz`;
+  const rawKey = `archives/transactions/${userId}/${month}.ndjson`;
+  let obj = await r2.get(gzKey);
+  if (!obj) obj = await r2.get(rawKey);
+  if (!obj) return [];
+  const text = obj.httpMetadata?.contentEncoding === "gzip"
+    ? await new Response(
+        (obj.body as unknown as ReadableStream).pipeThrough(new DecompressionStream("gzip") as unknown as ReadableWritablePair<Uint8Array, Uint8Array>) as unknown as ReadableStream,
+      ).text()
+    : await obj.text();
+  const out: ArchivedRow[] = [];
+  for (const line of text.split("\n")) {
+    if (!line) continue;
+    try { out.push(JSON.parse(line) as ArchivedRow); } catch { /* skip */ }
+  }
+  out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  return out;
+}
+
+export async function GET(req: NextRequest) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  const parsed = validateQuery(req.nextUrl.searchParams, transactionExportQuerySchema);
+  if (!parsed.ok) return parsed.response;
+  const { month } = parsed.data;
+
+  const [year, mon] = month.split("-").map(Number) as [number, number];
+  const monthStart = `${year}-${String(mon).padStart(2, "0")}-01`;
+  const monthEnd = new Date(Date.UTC(year, mon, 0)).toISOString().split("T")[0]!;
+  const monthLabel = new Date(Date.UTC(year, mon - 1, 1))
+    .toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+
+  const env = await getEnvAsync();
+
+  type RawTxn = {
+    id: string; date: string; name: string; merchant_name: string | null;
+    amount_cents: number; pending: number; notes: string | null;
+    category_id: string | null; account_id: string;
+  };
+
+  let txns: RawTxn[];
+  try {
+    const scope = await getHouseholdReadScope(user.id, env);
+    const txnSc = householdScopeSql(scope, "user_id");
+    const res = await env.DB_LEDGER
+      .prepare(
+        `SELECT id, date, name, merchant_name, amount_cents, pending, notes,
+                category_id, account_id
+         FROM transactions
+         WHERE ${txnSc.whereClause} AND date >= ? AND date <= ?
+         ORDER BY date DESC, created_at DESC
+         LIMIT 5000`,
+      )
+      .bind(...txnSc.binds, monthStart, monthEnd)
+      .all<RawTxn>();
+    txns = res.results ?? [];
+
+    if (txns.length === 0 && isArchivedMonth(month)) {
+      const perUser = await Promise.all(
+        scope.userIds.map((uid) => loadFromArchive(env.R2, uid, month)),
+      );
+      txns = perUser.flat();
+    }
+  } catch {
+    return serverError("Could not load transactions.");
+  }
+
+  const catIds = Array.from(new Set(txns.map((t) => t.category_id).filter((x): x is string => !!x)));
+  const accountIds = Array.from(new Set(txns.map((t) => t.account_id)));
+  const catMap = new Map<string, string>();
+  const accMap = new Map<string, { name: string; mask: string | null }>();
+
+  const catPh = catIds.map(() => "?").join(",");
+  const accPh = accountIds.map(() => "?").join(",");
+  const [catRes, accRes] = await Promise.all([
+    catIds.length > 0
+      ? env.DB_CORE.prepare(`SELECT id, name FROM categories WHERE id IN (${catPh})`).bind(...catIds).all<{ id: string; name: string }>()
+      : Promise.resolve({ results: [] as { id: string; name: string }[] }),
+    accountIds.length > 0
+      ? env.DB_CORE.prepare(`SELECT id, name, mask FROM accounts WHERE id IN (${accPh})`).bind(...accountIds).all<{ id: string; name: string; mask: string | null }>()
+      : Promise.resolve({ results: [] as { id: string; name: string; mask: string | null }[] }),
+  ]);
+  for (const c of catRes.results ?? []) catMap.set(c.id, c.name);
+  for (const a of accRes.results ?? []) accMap.set(a.id, { name: a.name, mask: a.mask });
+
+  void detectReadRateBurst({
+    userId: user.id,
+    rowCount: txns.length,
+    resource: "transaction",
+    ip: req.headers.get("cf-connecting-ip") ?? req.headers.get("x-forwarded-for")?.split(",")[0]?.trim(),
+    userAgent: req.headers.get("user-agent"),
+  });
+
+  let totalIncomeCents = 0;
+  let totalSpendCents = 0;
+  for (const t of txns) {
+    if (t.amount_cents > 0) totalSpendCents += t.amount_cents;
+    else totalIncomeCents += -t.amount_cents;
+  }
+
+  const rows = txns.map((t) => {
+    const acct = accMap.get(t.account_id) ?? null;
+    return {
+      date: t.date,
+      merchantOrName: t.merchant_name ?? t.name,
+      categoryName: t.category_id ? catMap.get(t.category_id) ?? "Uncategorized" : "Uncategorized",
+      accountLabel: acct
+        ? `${acct.name}${acct.mask ? ` ····${decryptAccountMask(acct.mask)}` : ""}`
+        : "—",
+      amountCents: t.amount_cents,
+    };
+  });
+
+  const html = renderTransactionsMonthlyHtml({
+    month,
+    monthLabel,
+    totalIncomeCents,
+    totalSpendCents,
+    transactions: rows,
+  });
+
+  try {
+    const pdf = await renderHtmlToPdf(env, html, { format: "A4" });
+    return new NextResponse(pdf as unknown as BodyInit, {
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="make-it-compound-${month}.pdf"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch (e) {
+    log.error("render_failed", { err: e });
+    return serverError("Could not generate PDF.");
+  }
+}

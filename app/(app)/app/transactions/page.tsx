@@ -6,9 +6,15 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getAccountsLiteForScope } from "@/lib/accounts-cache";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 import TransactionFilters from "./TransactionFilters";
 import TransactionList from "./TransactionList";
 import ActionsMenu from "./ActionsMenu";
+import SuggestionBanner from "./SuggestionBanner";
+import SuggestedTransfersCard from "./SuggestedTransfersCard";
+import ProactiveHint from "@/components/app/ProactiveHint";
+import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
 
 export const metadata: Metadata = {
   title: "Transactions",
@@ -20,11 +26,11 @@ const PAGE_SIZE = 50;
 export default async function TransactionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string; account?: string; q?: string; all?: string; cursor?: string; from?: string; to?: string }>;
+  searchParams: Promise<{ month?: string; account?: string; q?: string; all?: string; cursor?: string; from?: string; to?: string; category?: string }>;
 }) {
-  const { month, account, q, all, cursor, from, to } = await searchParams;
+  const { month, account, q, all, cursor, from, to, category } = await searchParams;
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
   const userId = user.id;
   const env = await getEnvAsync();
 
@@ -67,6 +73,7 @@ export default async function TransactionsPage({
     date: string;
     name: string;
     merchant_name: string | null;
+    merchant_name_normalized: string | null;
     amount_cents: number;
     pending: number;
     notes: string | null;
@@ -86,6 +93,14 @@ export default async function TransactionsPage({
   if (dateFrom) { filters.push("date >= ?"); params.push(dateFrom); }
   if (dateTo)   { filters.push("date <= ?"); params.push(dateTo); }
   if (account)  { filters.push("account_id = ?"); params.push(account); }
+  // category=uncategorized → rows with no category. Any other non-empty
+  // value is treated as a category id.
+  if (category === "uncategorized") {
+    filters.push("category_id IS NULL");
+  } else if (category) {
+    filters.push("category_id = ?");
+    params.push(category);
+  }
   if (cursorDate && cursorId) {
     // Composite cursor: paginate on (date, id) < (cursorDate, cursorId)
     // matching the ORDER BY date DESC, id DESC below. id breaks ties for
@@ -115,28 +130,53 @@ export default async function TransactionsPage({
   // Accounts + categories come from KV-cached helpers (10min and 1hr TTLs).
   // Two round-trips replaced by KV reads on the hot path.
   const recurringScope = householdScopeSql(scope, "user_id");
-  // Display-name lookup for household-shared transaction rows. Members
-  // other than the caller get a "Shared from X" badge in the UI.
-  const memberNames: Record<string, string> = {};
-  if (scope.isShared) {
-    const otherIds = scope.userIds.filter((id) => id !== userId);
-    if (otherIds.length > 0) {
-      const placeholders = otherIds.map(() => "?").join(",");
-      const { results: profiles } = await env.DB_CORE
-        .prepare(`SELECT id, full_name FROM profiles WHERE id IN (${placeholders})`)
+
+  // All independent reads fan out in parallel. Profiles (household name
+  // labels) and transfer_pairs (suggested-transfer badge) used to run
+  // sequentially around the big Promise.all; folding them in shaves two
+  // round-trips off TTFB.
+  const otherIds = scope.isShared ? scope.userIds.filter((id) => id !== userId) : [];
+  const profilesPromise = otherIds.length > 0
+    ? env.DB_CORE
+        .prepare(`SELECT id, full_name FROM profiles WHERE id IN (${otherIds.map(() => "?").join(",")})`)
         .bind(...otherIds)
-        .all<{ id: string; full_name: string | null }>();
-      for (const p of profiles ?? []) {
-        if (p.full_name) memberNames[p.id] = p.full_name;
-      }
-    }
-  }
-  const [accountsLite, cachedCategories, txnsRes, recurringRes] = await Promise.all([
+        .all<{ id: string; full_name: string | null }>()
+    : Promise.resolve({ results: [] as { id: string; full_name: string | null }[] });
+
+  const transferPairsPromise = scope.userIds.length > 0
+    ? env.DB_LEDGER
+        .prepare(
+          `SELECT outflow_txn_id, inflow_txn_id FROM transfer_pairs
+           WHERE user_id IN (${scope.userIds.map(() => "?").join(",")}) AND status = 'suggested'`,
+        )
+        .bind(...scope.userIds)
+        .all<{ outflow_txn_id: string | null; inflow_txn_id: string | null }>()
+    : Promise.resolve({ results: [] as { outflow_txn_id: string | null; inflow_txn_id: string | null }[] });
+
+  const monthsPromise = env.DB_LEDGER
+    .prepare(
+      `SELECT DISTINCT substr(date, 1, 7) AS month
+       FROM transactions WHERE ${txnScope.whereClause}
+       ORDER BY month DESC LIMIT 24`,
+    )
+    .bind(...txnScope.binds)
+    .all<{ month: string }>();
+
+  const [
+    accountsLite,
+    cachedCategories,
+    txnsRes,
+    recurringRes,
+    dismissedHints,
+    profilesRes,
+    transferPairsRes,
+    monthsRes,
+  ] = await Promise.all([
     getAccountsLiteForScope(scope.userIds, env),
     getCategoriesForScope(scope.userIds, env),
     env.DB_LEDGER
       .prepare(
-        `SELECT id, user_id, date, name, merchant_name, amount_cents, pending, notes,
+        `SELECT id, user_id, date, name, merchant_name, merchant_name_normalized, amount_cents, pending, notes,
                 category_id, account_id, is_manual, ai_confidence, merchant_logo_url
          FROM transactions WHERE ${whereSql}
          ORDER BY date DESC, id DESC
@@ -155,10 +195,30 @@ export default async function TransactionsPage({
       )
       .bind(...recurringScope.binds, threeMonthsAgo)
       .all<{ name: string; merchant_name: string | null; amount_cents: number; date: string }>(),
+    getDismissedHints(userId, env).catch(() => new Set<string>()),
+    profilesPromise,
+    transferPairsPromise,
+    monthsPromise,
   ]);
 
   const allCategories = cachedCategories;
   const recurringData = recurringRes.results ?? [];
+
+  // Display-name lookup for household-shared transaction rows. Members
+  // other than the caller get a "Shared from X" badge in the UI.
+  const memberNames: Record<string, string> = {};
+  for (const p of profilesRes.results ?? []) {
+    if (p.full_name) memberNames[p.id] = p.full_name;
+  }
+
+  // Suggested-transfer hint: every txn id that's part of a pending
+  // (status='suggested') transfer_pair row for any user in the scope.
+  // Powers the inline "Looks like a transfer" badge on TransactionRow.
+  const suggestedTransferIds = new Set<string>();
+  for (const p of transferPairsRes.results ?? []) {
+    if (p.outflow_txn_id) suggestedTransferIds.add(p.outflow_txn_id);
+    if (p.inflow_txn_id)  suggestedTransferIds.add(p.inflow_txn_id);
+  }
 
   // Hydrate join shapes the rendering code expects.
   const catById = new Map(allCategories.map((c) => [c.id, c]));
@@ -208,12 +268,21 @@ export default async function TransactionsPage({
   }
   const recurringSet = Array.from(recurringMerchants);
 
-  const months = Array.from({ length: 6 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    const label = d.toLocaleDateString("en-US", { month: "long", year: "numeric" });
-    return { value, label };
-  });
+  // Month picker shows only months that ACTUALLY contain transactions.
+  // No empty options — if a user backfilled 3 months but skipped a
+  // middle month due to bank-side gaps, that empty month doesn't appear.
+  // The current month is always included even when empty so the user
+  // can land on it after a fresh signup with no syncs yet.
+  const monthValues = new Set<string>((monthsRes.results ?? []).map((r) => r.month));
+  monthValues.add(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`);
+  const months = Array.from(monthValues)
+    .sort((a, b) => b.localeCompare(a))
+    .map((value) => {
+      const [y, m] = value.split("-").map(Number) as [number, number];
+      const d = new Date(y, m - 1, 1);
+      const label = d.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+      return { value, label };
+    });
 
   const totalSpend  = txns.filter(t => t.amount_cents > 0).reduce((s, t) => s + t.amount_cents, 0);
   const totalIncome = txns.filter(t => t.amount_cents < 0).reduce((s, t) => s + Math.abs(t.amount_cents), 0);
@@ -224,6 +293,42 @@ export default async function TransactionsPage({
     grouped[t.date]!.push(t);
   }
   const dates = Object.keys(grouped).sort((a, b) => b.localeCompare(a));
+
+  // ── Smart bulk-suggestion banner ──────────────────────────────────────────
+  // Group AI-categorized transactions (confidence in {medium, high}) by
+  // (normalized merchant, category_id). When ≥3 share the same pairing,
+  // surface a one-tap banner: "12 Starbucks transactions look like Coffee
+  // — apply to all?" The bulk-apply path reuses the existing category
+  // action so each row goes through the same rule-write + back-apply
+  // logic that catches the pass-through-merchant amount-bound case.
+  type Suggestion = { merchantKey: string; merchantLabel: string; categoryId: string; categoryName: string; ids: string[] };
+  const suggestionMap = new Map<string, Suggestion>();
+  for (const t of txns) {
+    if (!t.category_id) continue;
+    if (t.ai_confidence !== "medium" && t.ai_confidence !== "high") continue;
+    const rawMerchant = t.merchant_name ?? t.name ?? "";
+    const merchantKey = rawMerchant.toLowerCase().trim();
+    if (!merchantKey) continue;
+    const key = `${merchantKey}::${t.category_id}`;
+    const cat = t.categories;
+    const existing = suggestionMap.get(key);
+    if (existing) {
+      existing.ids.push(t.id);
+    } else {
+      suggestionMap.set(key, {
+        merchantKey,
+        merchantLabel: rawMerchant,
+        categoryId:    t.category_id,
+        categoryName:  cat?.name ?? "this category",
+        ids:           [t.id],
+      });
+    }
+  }
+  // Only suggest when there's a meaningful batch — and only the top one,
+  // to avoid wallpapering the page with banners.
+  const topSuggestion = Array.from(suggestionMap.values())
+    .filter((s) => s.ids.length >= 3)
+    .sort((a, b) => b.ids.length - a.ids.length)[0] ?? null;
 
   // Duplicate detection: same merchant + same amount within 3 days
   const duplicateIds = new Set<string>();
@@ -243,29 +348,27 @@ export default async function TransactionsPage({
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-      <div className="mb-6 flex items-start justify-between gap-4">
-        <div>
-          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Transactions</p>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-white">Transaction history</h1>
-        </div>
-        <div className="flex items-center gap-2 mt-1 shrink-0">
+    <PageShell width="standard">
+      <PageHeader
+        eyebrow="Money"
+        title="Transaction History"
+        action={
           <ActionsMenu
             month={activeMonth}
             categories={allCategories}
             accounts={decryptedAccounts.map(a => ({ id: a.id, name: a.name, mask: a.mask }))}
-            transactions={txns}
-            totalIncome={totalIncome}
-            totalSpend={totalSpend}
+            hasTransactions={txns.length > 0}
           />
-        </div>
-      </div>
+        }
+      />
 
       <TransactionFilters
         months={months}
         accounts={decryptedAccounts}
+        categories={allCategories.map((c) => ({ id: c.id, name: c.name, icon: c.icon }))}
         activeMonth={activeMonth}
         activeAccount={account ?? ""}
+        activeCategory={category ?? ""}
         activeSearch={q ?? ""}
         totalIncome={totalIncome}
         totalSpend={totalSpend}
@@ -273,6 +376,34 @@ export default async function TransactionsPage({
         activeFrom={from ?? ""}
         activeTo={to ?? ""}
       />
+
+      {/* First-time "what is this badge?" hint. Fires when the user first
+          sees the ✨ Check category badge on this page. Dismissed
+          permanently once they get it. */}
+      {txns.some((t) => t.ai_confidence === "low") && !dismissedHints.has(HINT_KEYS.lowAiConfidence) && (
+        <ProactiveHint
+          hintKey={HINT_KEYS.lowAiConfidence}
+          tone="info"
+          title="The ✨ Check category badge means we want a second opinion"
+          learnMoreHref="/help/categorization-rules"
+        >
+          A few of your transactions are flagged for review. The auto-categorizer
+          wasn&apos;t sure, so we&apos;re asking you. Tap the category and pick the right one
+          — Compound will remember the merchant and skip the guess next time.
+        </ProactiveHint>
+      )}
+
+      {topSuggestion && (
+        <SuggestionBanner
+          merchantLabel={topSuggestion.merchantLabel}
+          categoryName={topSuggestion.categoryName}
+          categoryId={topSuggestion.categoryId}
+          ids={topSuggestion.ids}
+        />
+      )}
+
+      <SuggestedTransfersCard userId={userId} />
+
 
       {txns.length === 0 ? (
         <div>
@@ -286,21 +417,18 @@ export default async function TransactionsPage({
             duplicateIds={new Set()}
             currentUserId={userId}
             memberNames={memberNames}
+            suggestedTransferIds={new Set()}
           />
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-10 text-center mt-4">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-10 text-center mt-4">
             <div className="w-12 h-12 rounded-2xl bg-stone-100 dark:bg-gray-800 flex items-center justify-center mx-auto mb-3 text-2xl">📋</div>
             <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No transactions yet</p>
-            <p className="text-xs text-slate-400 dark:text-slate-500 mb-4 max-w-xs mx-auto">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 max-w-xs mx-auto">
               {q || account ? "No results match your filters — try adjusting the month or search." : "Add your first transaction or change the month above."}
             </p>
             {!q && !account && (
-              <button
-                type="button"
-                onClick={undefined}
-                className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
-              >
-                ↑ Add a transaction above
-              </button>
+              <p className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-green">
+                ↑ Use the actions menu above to add a transaction
+              </p>
             )}
           </div>
         </div>
@@ -316,6 +444,7 @@ export default async function TransactionsPage({
             duplicateIds={duplicateIds}
             currentUserId={userId}
             memberNames={memberNames}
+            suggestedTransferIds={suggestedTransferIds}
           />
 
           {/* Cursor pagination: forward-only by design (D1 has no native
@@ -359,6 +488,6 @@ export default async function TransactionsPage({
       )}
       {/* Scope the transactions subscription to this user's rows server-side
           so the broadcast itself is filtered, not just RLS at the client. */}
-    </div>
+    </PageShell>
   );
 }

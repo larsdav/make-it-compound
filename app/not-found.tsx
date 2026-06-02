@@ -38,7 +38,7 @@ export default function NotFound() {
             {[
               { label: "Home", href: "/" },
               { label: "Blog", href: "/blog" },
-              { label: "Book a Call", href: "/book" },
+              { label: "Pricing", href: "/pricing" },
             ].map(({ label, href }) => (
               <Link
                 key={href}
@@ -58,15 +58,6 @@ export default function NotFound() {
             Back to Home
           </Link>
 
-          {/* Secondary link */}
-          <p className="mt-6">
-            <Link
-              href="/free-budget-kit"
-              className="text-brand-green text-sm hover:text-brand-gold transition-colors"
-            >
-              Or grab the free Family Budget Starter Kit while you&apos;re here →
-            </Link>
-          </p>
         </div>
       </div>
 

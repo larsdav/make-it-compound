@@ -6,6 +6,10 @@ import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { gateForApp, isPathAlwaysAllowed } from "@/schemas/domain/subscription";
 import { verifyAccessTokenFast } from "@/lib/auth/jwt-fast";
 import { buildCsp } from "@/lib/csp";
+import { timingSafeEqualStr } from "@/lib/crypto";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "middleware" });
 
 /**
  * Runs on every request matched by `config.matcher` below.
@@ -20,14 +24,29 @@ import { buildCsp } from "@/lib/csp";
  */
 const AUTH_PATHS = ["/auth/callback", "/auth/mfa", "/api/auth/"];
 
-/** Sets the CSP response header (plus the nonce for server components). */
+/** Sets the CSP response header (plus the nonce for server components) and the
+ *  Reporting-Endpoints header that maps the CSP `report-to` group to our
+ *  same-origin violation collector. */
 function applyNonceCsp(response: NextResponse, nonce: string): NextResponse {
   response.headers.set("Content-Security-Policy", buildCsp(nonce));
+  response.headers.set("Reporting-Endpoints", 'csp-endpoint="/api/csp-report"');
   return response;
 }
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // ── Strip spoofable internal headers ─────────────────────────────────────
+  // `x-mic-*` headers are an internal channel: middleware stamps the
+  // locally-verified user + assurance level so server components can read
+  // them via getRequestUser()/headers() instead of re-hitting Supabase.
+  // A client could send these on the inbound request to impersonate a user
+  // or forge an AAL2 claim (MFA bypass). Delete them up front so a present
+  // value can ONLY have come from middleware below — any conditional `set`
+  // that doesn't fire leaves the header absent, not attacker-controlled.
+  request.headers.delete("x-mic-user-id");
+  request.headers.delete("x-mic-user-email");
+  request.headers.delete("x-mic-aal");
 
   // ── Dev environment IP allowlist ────────────────────────────────────────
   // When ENVIRONMENT=development AND DEV_IP_ALLOWLIST is set (comma-
@@ -58,6 +77,26 @@ export async function middleware(request: NextRequest) {
   // call so server components can read it via headers().get('x-nonce').
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   request.headers.set("x-nonce", nonce);
+  // Expose the request pathname to Server Components via headers(). Next 16
+  // no longer surfaces x-invoke-path on the CF Workers runtime, so layouts
+  // that need to whitelist specific paths (e.g. app/(coach)/layout.tsx)
+  // depend on this being set explicitly.
+  request.headers.set("x-pathname", pathname);
+  // Strip any client-supplied identity/profile headers before any branching.
+  // These are server-stamped further down on authenticated portal requests and
+  // read via getRequestUser() / getRequestProfile() — which trust them for the
+  // verified user id, email, role, and household_id. getRequestUser() only
+  // falls back to a real Supabase check when the header is ABSENT, so a
+  // spoofed-but-present value would be trusted verbatim. A missed branch (auth
+  // user with no profiles row, error path, an unauthenticated non-portal route
+  // that renders a server component, future code change) would otherwise let a
+  // crafted request impersonate another user or role='admin'. Deletion here
+  // makes the trust boundary not depend on every branch remembering to
+  // overwrite — the id/email/profile are re-stamped only from the verified
+  // session below.
+  request.headers.delete("x-mic-user-id");
+  request.headers.delete("x-mic-user-email");
+  request.headers.delete("x-mic-profile");
 
   // ── /studio production guard ────────────────────────────────────────────
   // SECURITY: /studio is the embedded Sanity Studio. Dev-only. We return
@@ -130,24 +169,28 @@ export async function middleware(request: NextRequest) {
 
   const isHealthProbe = pathname === "/api/health" || pathname.startsWith("/api/health/");
 
-  if (!isHealthProbe) {
+  // Precise prefix match — `/coach` and `/coach/*`, NOT `/coaches/*`
+  // which is the public marketing surface (/coaches/apply).
+  const isAppOrPortalForMaintenance =
+    pathname.startsWith("/app") ||
+    pathname === "/coach" || pathname.startsWith("/coach/") ||
+    pathname.startsWith("/admin");
+
+  // Skip the KV read entirely for marketing pages — they're never gated by
+  // maintenance mode. Saves ~5-10ms per marketing request.
+  if (!isHealthProbe && isAppOrPortalForMaintenance) {
     try {
       const { getCloudflareContext } = await import("@opennextjs/cloudflare");
       const ctx = await getCloudflareContext({ async: true });
       const kv = (ctx.env as unknown as { KV_CACHE?: { get: (k: string) => Promise<string | null> } }).KV_CACHE;
       const flag = kv ? await kv.get("app:maintenance:active") : null;
 
-      const isAppOrPortal =
-        pathname.startsWith("/app") ||
-        pathname.startsWith("/coach") ||
-        pathname.startsWith("/admin");
-
-      if (flag && isAppOrPortal) {
+      if (flag) {
         // Bypass via query param — validate against the server-side secret,
         // then set the cookie so subsequent requests pass through silently.
         const expected = process.env.MAINTENANCE_BYPASS_TOKEN;
         const presented = request.nextUrl.searchParams.get(BYPASS_PARAM);
-        if (expected && presented && presented === expected) {
+        if (expected && presented && timingSafeEqualStr(presented, expected)) {
           // Strip the query param so the URL bar stays clean.
           const cleanUrl = request.nextUrl.clone();
           cleanUrl.searchParams.delete(BYPASS_PARAM);
@@ -205,19 +248,43 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
   const isAppRoute   = pathname.startsWith("/app");
   const isAdminRoute = pathname.startsWith("/admin");
-  const isCoachRoute = pathname.startsWith("/coach");
+  // Precise prefix match — `/coach` and `/coach/*` only. Without the
+  // trailing-slash check, `/coaches/apply` (public marketing) would 404
+  // for anyone without the coach/admin role.
+  const isCoachRoute = pathname === "/coach" || pathname.startsWith("/coach/");
+
+  // ── Public / marketing short-circuit ──────────────────────────────────────
+  // Marketing + other public pages never read the session server-side
+  // (verified: nothing under app/(main) or the shared marketing layout calls
+  // getUser/getRequestUser/getRequestProfile — the auth-aware header is a
+  // client component). Returning here BEFORE the Supabase slow-path means:
+  //   • no Supabase round-trip on these requests (faster origin render), and
+  //   • the response carries no auth Set-Cookie, so it is eligible for the
+  //     Cloudflare edge cache (see docs/marketing-edge-cache.md for the Cache
+  //     Rule that actually enables HTML caching — CF won't cache HTML by
+  //     default even with s-maxage). On a cache fill the full response —
+  //     body + its matching CSP nonce — is stored together, so the
+  //     per-window shared nonce stays internally consistent; these pages have
+  //     no injection surface to exploit a predictable nonce.
+  // Auth pages (/login, /auth/*) and the auth rate-limited endpoints are
+  // excluded so their existing session flow is untouched.
+  const isAuthArea =
+    pathname === "/login" || pathname.startsWith("/auth/") || isAuthEndpoint;
+  if (!isAppRoute && !isAdminRoute && !isCoachRoute && !isAuthArea) {
+    return applyNonceCsp(NextResponse.next({ request }), nonce);
+  }
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
   // If Supabase env vars are not configured, still protect /app, /admin, /coach
   // so unauthenticated users can't slip through to portal pages in production.
   if (!supabaseUrl || !supabaseAnonKey) {
     if (isAppRoute || isAdminRoute || isCoachRoute) {
       const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = "/auth/sign-in";
+      redirectUrl.pathname = "/login";
       redirectUrl.searchParams.set("next", pathname);
       return NextResponse.redirect(redirectUrl);
     }
@@ -284,6 +351,12 @@ export async function middleware(request: NextRequest) {
   if (user) {
     request.headers.set("x-mic-user-id",    user.id);
     request.headers.set("x-mic-user-email", user.email ?? "");
+    // Stamp the assurance level from the locally-verified JWT so the
+    // /auth/mfa page can decide whether to short-circuit-redirect an
+    // already-aal2 user without a fresh getAuthenticatorAssuranceLevel()
+    // call. Only set when the fast path produced it; the slow path
+    // (token refresh) leaves it unset and the page falls back.
+    if (fast) request.headers.set("x-mic-aal", fast.aal);
     response = NextResponse.next({ request });
 
     // Refresh active_sessions.last_active_at for this device. The helper
@@ -311,6 +384,10 @@ export async function middleware(request: NextRequest) {
   }
 
   if (!isAppRoute && !isAdminRoute && !isCoachRoute) {
+    // Auth-area routes (/login, /auth/*) land here after the session
+    // refresh above — they need the live session flow, so unlike the
+    // marketing short-circuit earlier they are NOT edge-cached. Pure
+    // marketing/public routes already returned before the Supabase work.
     return applyNonceCsp(response, nonce);
   }
 
@@ -327,26 +404,36 @@ export async function middleware(request: NextRequest) {
       redirectUrl.searchParams.set("next", pathname);
       return NextResponse.redirect(redirectUrl);
     }
+    // Non-enumerable portal surfaces: /admin and /coach must return 404 — not
+    // a login redirect — for anonymous callers, so an unauthenticated request
+    // can't confirm the route exists. This matches the 404 (not 403) the
+    // role gates below already return for authenticated-but-unauthorized
+    // callers. /app keeps the login redirect: its existence is expected and
+    // the redirect is the intended sign-in UX.
+    if (isAdminRoute || isCoachRoute) {
+      return new NextResponse("Not found", { status: 404 });
+    }
     const redirectUrl = request.nextUrl.clone();
-    redirectUrl.pathname = "/auth/sign-in";
+    redirectUrl.pathname = "/login";
     redirectUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(redirectUrl);
   }
 
-  // ── Idle session timeout ────────────────────────────────────────────────
-  // 30-min inactivity timeout on top of Supabase JWT expiry — required for
-  // SOC2 CC6.1. The check is gated by SESSION_TIMEOUT_SECRET; if unset
-  // (dev/test), the check is bypassed. Refreshes the activity cookie on
-  // every authenticated portal request.
+  // ── Idle session timeout + absolute session lifetime ───────────────────
+  // 120-min inactivity timeout + 12h absolute cap on top of Supabase JWT
+  // expiry — required for SOC2 CC6.1. The check is gated by
+  // SESSION_TIMEOUT_SECRET; if unset (dev/test), the check is bypassed.
+  // Refreshes the activity cookie on every authenticated portal request
+  // while preserving the original issued-at timestamp.
   {
     const { checkAndRefreshActivity, ACTIVITY_COOKIE_NAME, COOKIE_MAX_AGE_S } = await import("@/lib/session-timeout");
     const activityResult = await checkAndRefreshActivity(
       request.cookies.get(ACTIVITY_COOKIE_NAME)?.value,
       process.env.SESSION_TIMEOUT_SECRET,
     );
-    if (!activityResult.valid && activityResult.reason === "expired") {
+    if (!activityResult.valid && (activityResult.reason === "expired" || activityResult.reason === "max_session")) {
       const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = "/auth/sign-in";
+      redirectUrl.pathname = "/login";
       redirectUrl.searchParams.set("next", pathname);
       redirectUrl.searchParams.set("reason", "session_timeout");
       const res = NextResponse.redirect(redirectUrl);
@@ -404,7 +491,7 @@ export async function middleware(request: NextRequest) {
     // during that window will throw "getCloudflareContext not initialized".
     // We catch it and let the request continue with null profile/sub so
     // route handlers can render — they'll do their own auth/data checks.
-    let profile:      { role: string | null; onboarding_completed_at: string | null; deletion_scheduled_at: string | null } | null = null;
+    let profile:      { role: string | null; onboarding_completed_at: string | null; deletion_scheduled_at: string | null; full_name: string | null; preferred_timezone: string | null; avatar_r2_key: string | null; household_id: string | null } | null = null;
     let subscription: { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null } | null = null;
     // coach_subscriptions row for the same user. Used by gateForApp to
     // grant /app/* access while a coach is paying for the practice
@@ -413,55 +500,154 @@ export async function middleware(request: NextRequest) {
     let coachSubscription:
       | { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }
       | null = null;
+    // Household-owner subscription + membership flag. For a non-owner member,
+    // gateForApp grants /app/* access while the owner's sub is active/trialing
+    // (household bundling). Owners and solo users leave these null/false.
+    let householdOwnerSub:
+      | { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }
+      | null = null;
+    let isHouseholdMember = false;
     try {
       const { getCloudflareContext } = await import("@opennextjs/cloudflare");
       const ctx = await getCloudflareContext({ async: true });
-      const env = ctx.env as unknown as { DB_CORE: D1Database };
+      const env = ctx.env as unknown as { DB_CORE: D1Database; KV_CACHE: import("@cloudflare/workers-types").KVNamespace };
 
-      const reads: Promise<unknown>[] = [
-        env.DB_CORE
-          .prepare(
-            "SELECT role, onboarding_completed_at, deletion_scheduled_at " +
-            "FROM profiles WHERE id = ? LIMIT 1",
-          )
-          .bind(user.id)
-          .first<{
-            role: string | null;
-            onboarding_completed_at: string | null;
-            deletion_scheduled_at: string | null;
-          }>(),
-        env.DB_CORE
-          .prepare("SELECT status, trial_ends_at FROM subscriptions WHERE user_id = ? LIMIT 1")
-          .bind(user.id)
-          .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }>(),
-      ];
-      if (isAppRoute) {
-        reads.push(
-          env.DB_CORE
-            .prepare("SELECT status, trial_ends_at FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
-            .bind(user.id)
-            .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }>(),
-        );
-      }
-      const results = await Promise.all(reads);
-      profile = results[0] as {
+      // Try the 60s KV cache for subscription gate rows first. Profile is
+      // never cached — it's used to drive header-stamped state on every
+      // request, and onboarding/deletion bits change synchronously with
+      // user action so cache invalidation is messier than it's worth.
+      const { getCachedGateRows, setCachedGateRows, getCachedProfile, setCachedProfile } = await import("@/lib/subscription");
+      const [cachedProfile, cachedGate] = await Promise.all([
+        getCachedProfile(env.KV_CACHE, user.id),
+        getCachedGateRows(env.KV_CACHE, user.id),
+      ]);
+
+      type ProfileShape = {
         role: string | null;
         onboarding_completed_at: string | null;
         deletion_scheduled_at: string | null;
-      } | null;
-      subscription = results[1] as {
-        status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
-        trial_ends_at: string | null;
-      } | null;
-      coachSubscription = (results[2] as {
-        status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
-        trial_ends_at: string | null;
-      } | null | undefined) ?? null;
+        full_name: string | null;
+        preferred_timezone: string | null;
+        avatar_r2_key: string | null;
+        household_id: string | null;
+      };
+
+      // Profile: served from the 30s KV cache when present, else a single
+      // indexed read. The common-read shape is stamped onto x-mic-profile
+      // below so /app/* pages don't re-fetch these columns. Kept in the same
+      // Promise.all as the gate reads so a double cache-miss is still one
+      // round-trip. Gate-relevant writes bust this key via
+      // invalidateProfileCache(); onboarding is also cookie-guarded below.
+      const profilePromise: Promise<ProfileShape | null> = cachedProfile
+        ? Promise.resolve(cachedProfile)
+        : env.DB_CORE
+            .prepare(
+              "SELECT role, onboarding_completed_at, deletion_scheduled_at, " +
+              "       full_name, preferred_timezone, avatar_r2_key, household_id " +
+              "FROM profiles WHERE id = ? LIMIT 1",
+            )
+            .bind(user.id)
+            .first<ProfileShape>();
+
+      // Only hit D1 for sub/coachSub when the KV gate cache missed. The fresh
+      // values are written back to KV after the read so the next request
+      // in the 60s window short-circuits the D1 hop entirely.
+      const gateReads: Promise<unknown>[] = [];
+      if (!cachedGate) {
+        gateReads.push(
+          env.DB_CORE
+            .prepare("SELECT status, trial_ends_at FROM subscriptions WHERE user_id = ? LIMIT 1")
+            .bind(user.id)
+            .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }>(),
+        );
+        if (isAppRoute) {
+          gateReads.push(
+            env.DB_CORE
+              .prepare("SELECT status, trial_ends_at FROM coach_subscriptions WHERE coach_id = ? LIMIT 1")
+              .bind(user.id)
+              .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }>(),
+          );
+        }
+      }
+
+      const [profileResult, ...gateResults] = await Promise.all([profilePromise, ...gateReads]);
+      profile = profileResult;
+
+      // Backfill the profile cache on a miss (non-null only — never cache a
+      // transient null from a dev binding hiccup).
+      if (!cachedProfile && profile) {
+        void setCachedProfile(env.KV_CACHE, user.id, profile);
+      }
+      // Stamp the profile shape on the request so server components can
+      // pick it up via getRequestProfile() and skip a per-page round-trip.
+      // Keep the payload compact — header size limit is generous but we're
+      // adding to every authenticated portal request.
+      if (profile) {
+        request.headers.set(
+          "x-mic-profile",
+          JSON.stringify({
+            r:  profile.role ?? null,
+            tz: profile.preferred_timezone ?? null,
+            fn: profile.full_name ?? null,
+            av: profile.avatar_r2_key ?? null,
+            hh: profile.household_id ?? null,
+          }),
+        );
+        response = NextResponse.next({ request });
+      }
+      if (cachedGate) {
+        subscription      = cachedGate.sub;
+        coachSubscription = cachedGate.coachSub;
+        householdOwnerSub = cachedGate.householdOwnerSub ?? null;
+        isHouseholdMember = cachedGate.isHouseholdMember ?? false;
+      } else {
+        subscription = (gateResults[0] as {
+          status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
+          trial_ends_at: string | null;
+        } | null) ?? null;
+        coachSubscription = (gateResults[1] as {
+          status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
+          trial_ends_at: string | null;
+        } | null | undefined) ?? null;
+
+        // Household members ride on the owner's subscription. The LEFT JOIN
+        // returns a row whenever the caller belongs to a household they do
+        // NOT own (owner_id != self) — that's our "is a member" signal; the
+        // owner's sub columns are null when the owner has no subscriptions
+        // row. Cache-miss + member only, so the extra hop is rare.
+        if (isAppRoute && profile?.household_id) {
+          const ownerRow = await env.DB_CORE
+            .prepare(
+              "SELECT s.status AS owner_status, s.trial_ends_at AS owner_trial " +
+              "FROM households h " +
+              "LEFT JOIN subscriptions s ON s.user_id = h.owner_id " +
+              "WHERE h.id = ? AND h.owner_id != ? LIMIT 1",
+            )
+            .bind(profile.household_id, user.id)
+            .first<{ owner_status: "trialing" | "active" | "past_due" | "cancelled" | "paused" | null; owner_trial: string | null }>();
+          if (ownerRow) {
+            isHouseholdMember = true;
+            householdOwnerSub = ownerRow.owner_status
+              ? { status: ownerRow.owner_status, trial_ends_at: ownerRow.owner_trial }
+              : null;
+          }
+        }
+
+        // Backfill the cache (fire-and-forget) so the next request hits KV.
+        // Note: when isAppRoute=false we don't read coach_subscriptions, so
+        // we store null for it; an /app/* request shortly after will repopulate.
+        void setCachedGateRows(env.KV_CACHE, user.id, {
+          sub:               subscription,
+          coachSub:          isAppRoute ? coachSubscription : null,
+          householdOwnerSub: isAppRoute ? householdOwnerSub : null,
+          isHouseholdMember: isAppRoute ? isHouseholdMember : false,
+        });
+      }
     } catch (err) {
       // Dev-only race: OpenNext bindings not ready yet. In production this
       // shouldn't happen; if it does we'd rather log and let the page render
       // than 500 the whole request.
-      console.error("[middleware] profile/sub lookup failed:", err instanceof Error ? err.message : err);
+      log.error("profile_sub_lookup_failed", { err });
     }
 
     // ── Scheduled-deletion gate ─────────────────────────────────────────────
@@ -480,16 +666,40 @@ export async function middleware(request: NextRequest) {
     }
 
     // ── Onboarding gate ─────────────────────────────────────────────────────
-    // Block direct-URL access to portal pages until the wizard is complete.
+    // Block direct-URL access to portal pages until onboarding is complete.
+    // Coaches bypass the customer wizard once they have an active coach
+    // subscription (Compound is bundled). Coaches without a subscription land
+    // at /coach/onboarding (plan selection) first.
+    //
+    // mic-onboarding-done is a 60 s cookie set by completeOnboarding() to
+    // bridge the window where D1 replication lag might make the middleware
+    // read a stale onboarding_completed_at = null from a read replica.
+    const onboardingDoneCookie = request.cookies.has("mic-onboarding-done");
     if (
       isAppRoute &&
       !profile?.onboarding_completed_at &&
+      !onboardingDoneCookie &&
       !isOnboardingRoute
     ) {
-      const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = "/app/onboarding";
-      redirectUrl.search   = "";
-      return NextResponse.redirect(redirectUrl);
+      const isCoachOrAdmin = profile?.role === "coach" || profile?.role === "admin";
+      const hasActiveCoachSub =
+        coachSubscription?.status === "active" ||
+        coachSubscription?.status === "trialing";
+
+      if (isCoachOrAdmin && hasActiveCoachSub) {
+        // Active coach subscription — let them use the app without the
+        // customer wizard. They can set up their personal budgeting later.
+      } else if (isCoachOrAdmin) {
+        const redirectUrl = request.nextUrl.clone();
+        redirectUrl.pathname = "/coach/onboarding";
+        redirectUrl.search   = "";
+        return NextResponse.redirect(redirectUrl);
+      } else {
+        const redirectUrl = request.nextUrl.clone();
+        redirectUrl.pathname = "/app/onboarding";
+        redirectUrl.search   = "";
+        return NextResponse.redirect(redirectUrl);
+      }
     }
 
     // ── Subscription gate ───────────────────────────────────────────────────
@@ -497,7 +707,11 @@ export async function middleware(request: NextRequest) {
     // /pricing. Bypassed for paths that should remain reachable even on a
     // lapsed sub (settings/billing so they can pay; onboarding handled above).
     if (isAppRoute && !isOnboardingRoute) {
-      const decision = gateForApp(subscription, { coachSubscription });
+      const decision = gateForApp(subscription, {
+        coachSubscription,
+        householdOwnerSubscription: householdOwnerSub,
+        isHouseholdMember,
+      });
 
       if (!decision.allow && !isPathAlwaysAllowed(pathname)) {
         const redirectUrl = request.nextUrl.clone();

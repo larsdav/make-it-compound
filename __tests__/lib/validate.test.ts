@@ -46,7 +46,7 @@ describe("validateBody", () => {
     if (!result.ok) {
       expect(result.response.status).toBe(400);
       expect(result.issues.length).toBeGreaterThanOrEqual(2);
-      const body = await result.response.json();
+      const body = await result.response.json() as { error: string; issues: Array<{ path: string }> };
       expect(body.error).toBe("Validation failed.");
       expect(body.issues).toBeDefined();
       expect(body.issues.some((i: { path: string }) => i.path === "name")).toBe(true);
@@ -65,7 +65,7 @@ describe("validateBody", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.response.status).toBe(400);
-      const body = await result.response.json();
+      const body = await result.response.json() as { error: string };
       expect(body.error).toBe("Invalid JSON.");
     }
   });
@@ -104,8 +104,8 @@ describe("validateQuery", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.response.status).toBe(400);
-      const body = await result.response.json();
-      expect(body.issues[0].path).toBe("month");
+      const body = await result.response.json() as { issues: Array<{ path: string }> };
+      expect(body.issues[0]!.path).toBe("month");
     }
   });
 });

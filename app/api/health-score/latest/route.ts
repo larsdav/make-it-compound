@@ -14,6 +14,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
 import type { ScoreComponents } from "@/lib/health-score";
+import { generateHealthNarrative } from "@/lib/ai/health-narrative";
 import { getHouseholdReadScope } from "@/lib/household";
 
 export async function GET() {
@@ -30,7 +31,7 @@ export async function GET() {
   const idsPh = scope.userIds.map(() => "?").join(",");
   const { results } = await env.DB_CORE
     .prepare(
-      `SELECT score, score_date, components, narrative
+      `SELECT user_id, score, score_date, components, narrative
        FROM budget_health_scores
        WHERE user_id IN (${idsPh})
        ORDER BY score_date DESC
@@ -38,6 +39,7 @@ export async function GET() {
     )
     .bind(...scope.userIds)
     .all<{
+      user_id:    string;
       score:      number;
       score_date: string;
       components: string;
@@ -58,12 +60,33 @@ export async function GET() {
   const [latest, previous] = results;
   const components: ScoreComponents = JSON.parse(latest!.components);
 
+  // Lazy narrative: the weekly cron stores the score with narrative=NULL to
+  // avoid generating a sentence for every scored user (most never open the
+  // dashboard). Generate it here on first view, then persist it so repeat
+  // reads — and the household's other members — reuse the same one. The AI
+  // call only fires for users who actually look at their score.
+  let narrative = latest!.narrative;
+  if (!narrative) {
+    narrative = await generateHealthNarrative(env, latest!.score, components);
+    // Best-effort write-back. Scope by (user_id, score_date) of the row we
+    // read so a concurrent cron re-run can't clobber the wrong week. If the
+    // write loses a race the worst case is a second cheap regeneration.
+    await env.DB_CORE
+      .prepare(
+        `UPDATE budget_health_scores SET narrative = ?
+         WHERE user_id = ? AND score_date = ? AND narrative IS NULL`,
+      )
+      .bind(narrative, latest!.user_id, latest!.score_date)
+      .run()
+      .catch(() => { /* non-fatal — narrative still returned to the caller */ });
+  }
+
   // Health score updates weekly via cron. 10min fresh + 6hr stale is safe.
   return jsonPrivate({
     score:         latest!.score,
     previousScore: previous?.score ?? null,
     delta:         previous ? latest!.score - previous.score : null,
-    narrative:     latest!.narrative,
+    narrative,
     components,
     scoreDate:     latest!.score_date,
   }, { maxAge: 600, staleWhileRevalidate: 21600 });

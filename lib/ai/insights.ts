@@ -12,6 +12,11 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import type { BiggestStress } from "@/schemas/domain/lifecycle";
+import { aiRunGatewayOpts } from "./gateway";
+import { withAiBudget } from "./budget";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "ai.insights" });
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -51,7 +56,7 @@ function buildPrompt(input: InsightInput): string {
     .map((c) => `${c.category}: $${Math.round(c.dollars)}`)
     .join(", ") || "no transaction data yet";
 
-  const stressBlurb: Record<string, string> = {
+  const stressBlurb: Record<BiggestStress, string> = {
     not_enough_month:  "they feel like there's not enough month at the end of the money",
     credit_card_debt:  "they're carrying credit card debt they want to pay down",
     no_emergency_fund: "they don't yet have an emergency fund",
@@ -66,7 +71,7 @@ function buildPrompt(input: InsightInput): string {
     ? "This is their first session — be warm and motivating."
     : "This is their weekly check-in — be direct and practical.";
 
-  return `You are a friendly financial coach. Write ONE insight sentence and ONE action sentence (two sentences total, no markdown, no bullets, no preamble). Be specific with numbers. Be encouraging but honest.
+  return `You are a friendly financial data observer. Write TWO observation sentences (no markdown, no bullets, no preamble): the first notes a specific pattern in their spending with a number, the second adds context or a related trend. Be specific with numbers. Be encouraging but never give financial advice, recommendations, or tell them what to do — only observe what the data shows.
 
 User context:
 - Monthly take-home: ${income}
@@ -81,17 +86,24 @@ export async function generateInsight(
   env:   CompoundEnv,
 ): Promise<InsightResult | null> {
   try {
-    const out = (await env.AI.run(MODEL, {
-      messages: [{ role: "user", content: buildPrompt(input) }],
-      max_tokens: 160,
-    })) as { response?: string };
+    // Global AI-budget guard — returns null (caller renders the templated
+    // fallbackInsight) without calling the model when the daily cap is hit.
+    const out = await withAiBudget(
+      env,
+      "insights",
+      () => env.AI.run(MODEL, {
+        messages: [{ role: "user", content: buildPrompt(input) }],
+        max_tokens: 160,
+      }, aiRunGatewayOpts("insights", 60 * 60 * 24 * 7)) as Promise<{ response?: string }>,
+      () => ({ response: "" }),
+    );
 
     const text = (out.response ?? "").trim();
     if (!text) return null;
 
     return { insight: text, insightType: stressToType(input.biggestStress) };
   } catch (err) {
-    console.error("[ai/insights] generation failed:", err instanceof Error ? err.message : err);
+    log.error("generation_failed", { userId: input.userId, model: MODEL, variant: input.variant, err });
     return null;
   }
 }
@@ -101,7 +113,7 @@ export async function generateInsight(
  * UX honest — never a blank screen.
  */
 export function fallbackInsight(stress: BiggestStress | null | undefined): InsightResult {
-  const text: Record<string, string> = {
+  const text: Record<BiggestStress, string> = {
     not_enough_month:  "The first month is about getting visibility — once your transactions roll in, you'll see exactly where every dollar goes. From there we can start tightening the leaky spots together.",
     credit_card_debt:  "Paying down credit card debt is a guaranteed return — every extra dollar saves you 18-25% in interest. We'll find that extra dollar this month.",
     no_emergency_fund: "A starter $1,000 emergency fund changes everything — it stops one bad month from becoming a debt spiral. We'll get you there over the next few weeks.",
@@ -109,7 +121,7 @@ export function fallbackInsight(stress: BiggestStress | null | undefined): Insig
     just_curious:      "Knowing where the money goes is step one. Next month you'll have a full picture and the start of real patterns to act on.",
   };
   return {
-    insight: text[stress ?? "just_curious"] ?? text.just_curious!,
+    insight: text[stress ?? "just_curious"],
     insightType: stressToType(stress),
   };
 }

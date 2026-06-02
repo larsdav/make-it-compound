@@ -38,7 +38,9 @@ export interface ClientInvitation {
   invited_email: string;
   personal_message: string | null;
   status: ClientInvitationStatus;
-  token: string;
+  // SHA-256 hash of the issued token, not the raw token. Optional because
+  // list queries omit it from SELECT — the hash isn't useful to consumers.
+  token?: string;
   expires_at: string;
   accepted_at: string | null;
   accepted_by_user_id: string | null;
@@ -60,6 +62,7 @@ export type NotificationType =
   | "subscription_payment_failed"
   | "subscription_trial_ending"
   | "spending_anomaly"
+  | "monthly_report"
   | "system";
 
 export interface Notification {

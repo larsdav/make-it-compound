@@ -23,13 +23,12 @@ import { validateBody } from "@/lib/validate";
 import { accountDeleteRequestSchema } from "@/schemas/api";
 import { scheduleDeletion } from "@/lib/lifecycle/deletion";
 import { requireRecentMfa } from "@/lib/mfa/step-up";
+import { unauthorized, serverError } from "@/lib/api-error";
 
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
 
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  if (!user) return unauthorized();
 
   // Step-up — account deletion is the most destructive action a user can
   // take. Require a fresh MFA proof when an MFA factor is enrolled. Users
@@ -43,7 +42,7 @@ export async function POST(req: NextRequest) {
       metadata: { for: "account_deletion" },
     });
     return NextResponse.json(
-      { error: "Confirm with your authenticator app to continue.", stepUpUrl: stepUp.redirectTo },
+      { error: "Confirm with your authenticator app to continue.", code: "step_up_required", stepUpUrl: stepUp.redirectTo },
       { status: 401 },
     );
   }
@@ -76,9 +75,6 @@ export async function POST(req: NextRequest) {
       success:      false,
       metadata:     { reason: err instanceof Error ? err.message : "unknown" },
     });
-    return NextResponse.json(
-      { error: "Could not schedule deletion. Please try again or contact support." },
-      { status: 500 },
-    );
+    return serverError("Could not schedule deletion. Please try again or contact support.");
   }
 }

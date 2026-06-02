@@ -1,10 +1,10 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { updateProfile } from "@/app/(app)/actions";
-import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/validation";
+import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/form-validation";
 
 interface Props {
   fullName: string | null;
@@ -20,7 +20,7 @@ const inputErrCls = "w-full px-4 py-2.5 border border-rose-400 rounded-xl text-s
 const labelCls = "block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1.5";
 const errCls = "text-xs text-rose-600 mt-1";
 
-export default function SettingsForm({ fullName, householdSize, monthlyIncomeCents, email }: Props) {
+export default function SettingsForm({ fullName, householdSize, monthlyIncomeCents }: Props) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -54,7 +54,17 @@ export default function SettingsForm({ fullName, householdSize, monthlyIncomeCen
       monthly_income: incomeVal,
     });
     setSaving(false);
-    if (result.error) { toast.error(result.error); setServerError(result.error); return; }
+    if (result.error) {
+      // If the server flagged specific fields (defense-in-depth — the client
+      // already validated), surface those inline; otherwise show the top-level
+      // banner.
+      if ("fieldErrors" in result && result.fieldErrors) {
+        setFieldErrors((prev) => ({ ...prev, ...result.fieldErrors }));
+      }
+      toast.error(result.error);
+      setServerError(result.error);
+      return;
+    }
     toast.success("Profile saved");
     setSaved(true);
     router.refresh();
@@ -81,7 +91,7 @@ export default function SettingsForm({ fullName, householdSize, monthlyIncomeCen
         />
         {fieldErrors.full_name && <p id="sf-full-name-err" className={errCls} role="alert">{fieldErrors.full_name}</p>}
       </div>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label htmlFor="sf-household" className={labelCls}>Household size</label>
           <input

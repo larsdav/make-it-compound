@@ -1,4 +1,10 @@
-import { withSentryConfig } from "@sentry/nextjs";
+// withSentryConfig from @sentry/nextjs is intentionally NOT used here.
+// The main worker runs on Cloudflare Workers via OpenNext, where bundling
+// @sentry/nextjs drags @sentry/node + @opentelemetry/* into the worker
+// (esbuild can't resolve their Node-only imports — os, util, perf_hooks,
+// child_process). Sentry on the main worker is re-introduced by wrapping
+// the OpenNext output with `withSentry` from @sentry/cloudflare at the
+// worker entry point — see worker-entry.mjs.
 import type { NextConfig } from "next";
 import bundleAnalyzer from "@next/bundle-analyzer";
 
@@ -62,14 +68,6 @@ const marketingCache = [
 ];
 
 const nextConfig: NextConfig = {
-  experimental: {
-    // View Transitions API — Next wraps client navigations in
-    // `document.startViewTransition()` when supported (Chrome/Edge 111+,
-    // Safari 18+). Smooths the route swap with a built-in cross-fade and
-    // unlocks named-element morphing via CSS view-transition-name.
-    // Gracefully degrades to instant navigation when unsupported.
-    viewTransition: true,
-  },
   // Stable Server Action IDs across deploys.
   //
   // Next.js reads `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` directly from the
@@ -86,6 +84,14 @@ const nextConfig: NextConfig = {
       {
         protocol: "https",
         hostname: "cdn.sanity.io",
+      },
+      {
+        protocol: "https",
+        hostname: "assets.makeitcompound.com",
+      },
+      {
+        protocol: "https",
+        hostname: "dev-assets.makeitcompound.com",
       },
     ],
     formats: ["image/avif", "image/webp"],
@@ -111,10 +117,15 @@ const nextConfig: NextConfig = {
       { source: "/favicon.ico",         headers: iconCache },
       { source: "/icon.jpg",            headers: iconCache },
       { source: "/apple-icon.jpg",      headers: iconCache },
-      // Marketing pages — no user data, safe for a short CDN cache.
+      // Marketing + static public pages — no user data (verified: nothing under
+      // app/(main) reads the session server-side), safe for a short CDN cache.
       { source: "/",                    headers: marketingCache },
-      { source: "/(about|pricing|resources|courses|work-with-me|book|for-coaches|cookies)", headers: marketingCache },
+      { source: "/(about|pricing|resources|for-coaches|cookies|privacy|terms|disclaimer|contact|thank-you|unsubscribed|help)", headers: marketingCache },
       { source: "/blog/:path*",         headers: marketingCache },
+      { source: "/help/:path*",         headers: marketingCache },
+      { source: "/resources/:path*",    headers: marketingCache },
+      // Public, indexable coach landing pages (/c/<slug>) — acquisition surface.
+      { source: "/c/:path*",            headers: marketingCache },
       { source: "/coaches/apply",       headers: marketingCache },
       // iOS Universal Links + Android App Links manifests. Must be served
       // as application/json — Apple is strict about the MIME on the
@@ -169,45 +180,4 @@ const withBundleAnalyzer = bundleAnalyzer({
   openAnalyzer: false,
 });
 
-export default withSentryConfig(withBundleAnalyzer(nextConfig), {
-  // See https://www.npmjs.com/package/@sentry/webpack-plugin#options
-  org:     "make-it-compound",
-  project: "javascript-nextjs",
-
-  // Quiet build logs everywhere. Sentry's default chatter adds ~30s and
-  // shows "no auth token" warnings that aren't actionable.
-  silent: true,
-
-  // Don't phone home with build metrics. Sentry's own telemetry pings
-  // (separate from our error reporting) add three network calls per build
-  // — Node, Edge, Client — which contributed to a build timeout in CI.
-  telemetry: false,
-
-  // Source map upload only works when SENTRY_AUTH_TOKEN is set. Without
-  // it the plugin does nothing useful; opt out so we don't pay the plugin
-  // cost in CI where we don't set the token today.
-  sourcemaps: {
-    disable: !process.env.SENTRY_AUTH_TOKEN,
-  },
-
-  // Smaller, faster builds. The "wider" upload bundles extra client files
-  // for prettier stack traces but adds 30-90s to CI runs — skip it.
-  widenClientFileUpload: false,
-
-  webpack: {
-    // We're on Cloudflare Workers, not Vercel — skip Vercel cron
-    // instrumentation. (Our cron monitoring lives on the consumer worker.)
-    automaticVercelMonitors: false,
-    // Disable Sentry's React component annotation — adds wrapper code to
-    // every component and we don't use the feature.
-    reactComponentAnnotation: { enabled: false },
-    // Tree-shake Sentry debug logging out of production bundles.
-    treeshake: {
-      removeDebugLogging: true,
-    },
-  },
-
-  // tunnelRoute deliberately NOT set — adds Worker CPU on every browser
-  // request to proxy Sentry POSTs. Only worth it if ad-blockers are
-  // suppressing client errors in volume; revisit if Sentry shows a gap.
-});
+export default withBundleAnalyzer(nextConfig);

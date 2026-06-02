@@ -49,9 +49,9 @@ function asciiBar(percent: number): string {
 export default function ReportsList({ items }: { items: ListItem[] }) {
   if (items.length === 0) {
     return (
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-10 text-center">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-10 text-center">
         <div className="text-4xl mb-3" aria-hidden="true">📅</div>
-        <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">No reports yet</h2>
+        <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">No Reports Yet</h2>
         <p className="text-sm text-slate-500 dark:text-slate-400">
           Your first monthly report lands the 1st of next month.
         </p>
@@ -96,7 +96,7 @@ function ReportCard({ item }: { item: ListItem }) {
     : "text-slate-400";
 
   return (
-    <li className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+    <li className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
       <button
         onClick={toggle}
         aria-expanded={expanded}

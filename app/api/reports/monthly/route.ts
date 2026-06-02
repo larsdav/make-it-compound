@@ -35,16 +35,17 @@ export async function GET(req: NextRequest) {
 
   const sorted = (listed.objects ?? []).sort((a, b) => b.key.localeCompare(a.key)).slice(0, limit);
 
-  const reports = [];
-  for (const obj of sorted) {
+  // Fetch all R2 objects concurrently — each is an independent network
+  // call, and serial awaits would multiply latency by `limit` (up to 12).
+  const fetched = await Promise.all(sorted.map(async (obj) => {
     try {
       const r = await env.R2.get(obj.key);
-      if (!r) continue;
+      if (!r) return null;
       const json = await r.json();
       const parsedReport = monthlyReportSchema.safeParse(json);
-      if (!parsedReport.success) continue;
+      if (!parsedReport.success) return null;
       const data = parsedReport.data;
-      reports.push({
+      return {
         month:       data.month,
         label:       data.label,
         headline:    data.headline,
@@ -53,11 +54,13 @@ export async function GET(req: NextRequest) {
         totalSaved:  data.totalSavedCents,
         healthScore: data.healthScore,
         r2Key:       obj.key,
-      });
+      };
     } catch {
       // Skip malformed objects rather than failing the list.
+      return null;
     }
-  }
+  }));
+  const reports = fetched.filter((r): r is NonNullable<typeof r> => r !== null);
 
   // Ensure r2Key matches the canonical computed key (defensive).
   return NextResponse.json({

@@ -41,27 +41,43 @@ async function handleUnsubscribe(token: string | null, channel: Channel): Promis
 
   const env = await getEnvAsync();
   const profile = await env.DB_CORE
-    .prepare("SELECT id, notification_prefs FROM profiles WHERE unsubscribe_token = ? LIMIT 1")
+    .prepare("SELECT id FROM profiles WHERE unsubscribe_token = ? LIMIT 1")
     .bind(token)
-    .first<{ id: string; notification_prefs: string }>();
+    .first<{ id: string }>();
 
   // Always render the same confirmation so existence isn't observable.
   if (profile) {
-    let existingPrefs: Record<string, boolean> = {};
-    try {
-      const parsed = JSON.parse(profile.notification_prefs);
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        existingPrefs = parsed as Record<string, boolean>;
-      }
-    } catch { /* leave empty */ }
-    const nextPrefs = JSON.stringify({ ...existingPrefs, [channel]: false });
+    // Marketing channels are canonicalised on notification_preferences now
+    // (migration 0054). Upsert a defaults row then flip the requested column.
+    const col = channel === "product_updates" ? "product_updates_enabled" : "newsletter_enabled";
     await env.DB_CORE
       .prepare(
-        "UPDATE profiles SET notification_prefs = ?, " +
-        "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?",
+        `INSERT INTO notification_preferences (id, user_id) VALUES (?, ?)
+         ON CONFLICT(user_id) DO NOTHING`,
       )
-      .bind(nextPrefs, profile.id)
+      .bind(crypto.randomUUID(), profile.id)
       .run();
+    await env.DB_CORE
+      .prepare(
+        `UPDATE notification_preferences SET ${col} = 0,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE user_id = ?`,
+      )
+      .bind(profile.id)
+      .run();
+
+    // Best-effort ConvertKit mirror so the mail actually stops. Resolve the
+    // user's email via Supabase admin; CK failures are swallowed inside the
+    // helper. Never block the confirmation render on this.
+    try {
+      const { createAdminClient } = await import("@/lib/auth/admin");
+      const { data } = await createAdminClient().auth.admin.getUserById(profile.id);
+      const email = data.user?.email;
+      if (email) {
+        const { syncConvertKitChannel } = await import("@/lib/convertkit");
+        await syncConvertKitChannel(email, channel, false);
+      }
+    } catch { /* best-effort — local opt-out already persisted */ }
   }
 
   return {

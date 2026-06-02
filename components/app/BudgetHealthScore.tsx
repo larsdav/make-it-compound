@@ -34,12 +34,17 @@ function colorForScore(score: number): string {
   return "#e11d48";                    // rose-600
 }
 
-export function BudgetHealthScore() {
-  const [data, setData]       = useState<Payload | null>(null);
-  const [loading, setLoading] = useState(true);
+export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
+  const [data, setData]       = useState<Payload | null>(initialData ?? null);
+  const [loading, setLoading] = useState(!initialData);
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
+    // Seeded server-side (score row exists with a persisted narrative) —
+    // skip the client fetch. The fetch path remains for the cold case
+    // (no score yet, or narrative not yet generated), which is the only
+    // path that may spend the lazy AI narrative call.
+    if (initialData) return;
     let cancelled = false;
     (async () => {
       try {
@@ -55,11 +60,11 @@ export function BudgetHealthScore() {
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [initialData]);
 
   if (loading) {
     return (
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5 sm:p-6 h-full min-h-[200px] animate-pulse flex items-center gap-4 sm:gap-5">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5 sm:p-6 h-full min-h-[200px] animate-pulse flex items-center gap-4 sm:gap-5">
         <div className="h-24 w-24 sm:h-28 sm:w-28 rounded-full bg-stone-200 dark:bg-gray-700 shrink-0" />
         <div className="flex-1 min-w-0 space-y-2">
           <div className="h-3 w-24 bg-stone-200 dark:bg-gray-700 rounded" />
@@ -70,16 +75,12 @@ export function BudgetHealthScore() {
     );
   }
 
-  // First-time user — gentle empty state, not a "0".
+  // First-time user — gentle empty state with an on-demand compute. The
+  // weekly cron runs Mondays at 09:00 UTC; this button lets users who
+  // signed up after Monday morning (or whose first eligible week landed
+  // mid-week) get a score without waiting until next Monday.
   if (!data || data.score === null) {
-    return (
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5 sm:p-6 h-full min-h-[200px] flex flex-col items-center justify-center text-center">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider mb-1">Budget health score</h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400">
-          Your first score lands next Monday morning.
-        </p>
-      </div>
-    );
+    return <EmptyStateWithCompute onComputed={() => window.location.reload()} />;
   }
 
   const { score, delta, narrative, components } = data;
@@ -87,66 +88,221 @@ export function BudgetHealthScore() {
   const arcPct = (score / 100) * 360;
 
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-5 sm:p-6 h-full flex flex-col">
-      <div className="flex items-start gap-4 sm:gap-5 flex-1 min-h-0">
-        <button
-          type="button"
-          onClick={() => setExpanded((e) => !e)}
-          aria-expanded={expanded}
-          aria-label={`Health score ${score} of 100 — tap for breakdown`}
-          className="relative shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-brand-green focus:ring-offset-2 dark:focus:ring-offset-gray-900"
-        >
-          <div
-            className="h-24 w-24 sm:h-28 sm:w-28 rounded-full grid place-items-center transition-all duration-500"
-            style={{
-              background: `conic-gradient(${color} ${arcPct}deg, #e7e5e4 ${arcPct}deg)`,
-            }}
-            role="progressbar"
-            aria-label="Budget health score"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={score}
-            aria-valuetext={`${score} out of 100`}
+    <>
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5 sm:p-6 h-full flex flex-col">
+        <div className="flex items-start gap-4 sm:gap-5 flex-1 min-h-0">
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            aria-label={`Health score ${score} of 100 — tap to open breakdown`}
+            className="relative shrink-0 rounded-full focus:outline-none focus:ring-2 focus:ring-brand-green focus:ring-offset-2 dark:focus:ring-offset-gray-900"
           >
-            <div className="h-[72px] w-[72px] sm:h-20 sm:w-20 rounded-full bg-white dark:bg-gray-900 grid place-items-center">
-              <div>
-                <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-white leading-none">{score}</p>
-                <p className="text-[10px] text-slate-400 text-center uppercase tracking-wider mt-0.5">/ 100</p>
+            <div
+              className="h-24 w-24 sm:h-28 sm:w-28 rounded-full grid place-items-center transition-all duration-500"
+              style={{
+                background: `conic-gradient(${color} ${arcPct}deg, #e7e5e4 ${arcPct}deg)`,
+              }}
+              role="progressbar"
+              aria-label="Budget health score"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={score}
+              aria-valuetext={`${score} out of 100`}
+            >
+              <div className="h-[72px] w-[72px] sm:h-20 sm:w-20 rounded-full bg-white dark:bg-gray-900 grid place-items-center">
+                <div>
+                  <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-white leading-none">{score}</p>
+                  <p className="text-[10px] text-slate-400 text-center uppercase tracking-wider mt-0.5">/ 100</p>
+                </div>
               </div>
             </div>
-          </div>
-        </button>
+          </button>
 
-        <div className="flex-1 min-w-0">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mb-1.5">
-            <h2 className="text-xs sm:text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider">Health score</h2>
-            {delta !== null && delta !== 0 && (
-              <span className={`text-[11px] sm:text-xs font-semibold ${delta > 0 ? "text-emerald-600" : "text-rose-600"}`}>
-                {delta > 0 ? "↑" : "↓"} {Math.abs(delta)} vs last week
-              </span>
+          <div className="flex-1 min-w-0 flex flex-col">
+            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 mb-1.5">
+              <h2 className="text-xs sm:text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider">Health score</h2>
+              {delta !== null && delta !== 0 && (
+                <span className={`text-[11px] sm:text-xs font-semibold ${delta > 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                  {delta > 0 ? "↑" : "↓"} {Math.abs(delta)} vs last week
+                </span>
+              )}
+            </div>
+            {narrative && (
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3 flex-1">{narrative}</p>
             )}
+            <button
+              type="button"
+              onClick={() => setExpanded(true)}
+              className="self-start mt-2 text-xs font-semibold text-brand-green dark:text-brand-gold underline underline-offset-2 hover:opacity-100 opacity-80 focus:outline-none focus:opacity-100 focus:ring-2 focus:ring-current rounded transition-opacity"
+            >
+              Show more →
+            </button>
           </div>
-          {narrative && (
-            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-4">{narrative}</p>
-          )}
-          <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-2">Tap the dial for the breakdown</p>
         </div>
       </div>
 
-      {expanded && components && (
-        <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-3 pt-5 border-t border-stone-100 dark:border-gray-800">
-          {[
-            { label: "Spending vs. budget",   value: components.spendingVsBudget },
-            { label: "Savings rate",          value: components.savingsRate },
-            { label: "Category consistency",  value: components.categoryConsistency },
-            { label: "Engagement",            value: components.engagement },
-          ].map((row) => (
-            <div key={row.label} className="flex items-center justify-between">
-              <dt className="text-xs text-slate-500 dark:text-slate-400">{row.label}</dt>
-              <dd className="text-sm font-semibold text-brand-black dark:text-white">{row.value} / 25</dd>
+      {expanded && (
+        <HealthScoreModal
+          score={score}
+          color={color}
+          arcPct={arcPct}
+          delta={delta}
+          narrative={narrative}
+          components={components}
+          onClose={() => setExpanded(false)}
+        />
+      )}
+    </>
+  );
+}
+
+interface ModalProps {
+  score:      number;
+  color:      string;
+  arcPct:     number;
+  delta:      number | null;
+  narrative:  string | null;
+  components: Components | null;
+  onClose:    () => void;
+}
+
+/**
+ * Modal that holds the full narrative + the components breakdown. Matches
+ * the InsightModal pattern from SpendingInsightCard: backdrop click and
+ * Escape both close; body scroll locks while open. Mobile-first sizing:
+ * full-bleed margins, scroll-y if narrative is long, large tap targets.
+ */
+function HealthScoreModal({ score, color, arcPct, delta, narrative, components, onClose }: ModalProps) {
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) { if (e.key === "Escape") onClose(); }
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="health-modal-title"
+      className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative max-w-md w-full bg-white dark:bg-gray-900 rounded-t-3xl sm:rounded-2xl shadow-xl max-h-[90vh] overflow-y-auto"
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close"
+          className="absolute top-3 right-3 w-11 h-11 grid place-items-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-green rounded-lg z-10"
+        >
+          <span aria-hidden="true" className="text-xl">✕</span>
+        </button>
+
+        <div className="p-6 sm:p-8">
+          <h2 id="health-modal-title" className="text-xs sm:text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider mb-1">Budget health score</h2>
+          {delta !== null && delta !== 0 && (
+            <p className={`text-xs font-semibold mb-4 ${delta > 0 ? "text-emerald-600" : "text-rose-600"}`}>
+              {delta > 0 ? "↑" : "↓"} {Math.abs(delta)} vs last week
+            </p>
+          )}
+
+          {/* Bigger dial for the modal */}
+          <div className="flex justify-center mb-6">
+            <div
+              className="h-32 w-32 rounded-full grid place-items-center"
+              style={{ background: `conic-gradient(${color} ${arcPct}deg, #e7e5e4 ${arcPct}deg)` }}
+              role="img"
+              aria-label={`${score} out of 100`}
+            >
+              <div className="h-24 w-24 rounded-full bg-white dark:bg-gray-900 grid place-items-center">
+                <div>
+                  <p className="text-4xl font-bold text-brand-black dark:text-white leading-none text-center">{score}</p>
+                  <p className="text-[10px] text-slate-400 text-center uppercase tracking-wider mt-1">/ 100</p>
+                </div>
+              </div>
             </div>
-          ))}
-        </dl>
+          </div>
+
+          {narrative && (
+            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-6">{narrative}</p>
+          )}
+
+          {components && (
+            <>
+              <h3 className="text-xs font-bold text-brand-black dark:text-white uppercase tracking-wider mb-3">Breakdown</h3>
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 mb-2">
+                {[
+                  { label: "Spending vs. budget",   value: components.spendingVsBudget },
+                  { label: "Savings rate",          value: components.savingsRate },
+                  { label: "Category consistency",  value: components.categoryConsistency },
+                  { label: "Engagement",            value: components.engagement },
+                ].map((row) => (
+                  <div key={row.label} className="flex items-center justify-between py-1.5 border-b border-stone-100 dark:border-gray-800 last:border-0 sm:border-0">
+                    <dt className="text-xs text-slate-500 dark:text-slate-400">{row.label}</dt>
+                    <dd className="text-sm font-semibold text-brand-black dark:text-white">{row.value} / 25</dd>
+                  </div>
+                ))}
+              </dl>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Empty-state card with a "Calculate now" button. Hits
+ * POST /api/health-score/compute, then reloads to pull the new score
+ * through the same `/api/health-score/latest` fetch the main component
+ * uses on mount. Rate-limited server-side to 5/user/hour.
+ */
+function EmptyStateWithCompute({ onComputed }: { onComputed: () => void }) {
+  const [busy, setBusy]   = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function compute() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/health-score/compute", { method: "POST" });
+      if (!res.ok) {
+        const j = (await res.json().catch(() => ({}))) as { error?: string };
+        setError(j.error ?? "Could not compute score");
+        return;
+      }
+      onComputed();
+    } catch {
+      setError("Network error — try again");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5 sm:p-6 h-full min-h-[200px] flex flex-col items-center justify-center text-center">
+      <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider mb-1">Budget health score</h2>
+      <p className="text-sm text-slate-500 dark:text-slate-400 mb-4 max-w-xs">
+        Your weekly score lands every Monday morning. Want it now? Calculate the current week on demand.
+      </p>
+      <button
+        type="button"
+        onClick={compute}
+        disabled={busy}
+        aria-busy={busy}
+        className="px-4 py-2 rounded-xl bg-brand-green text-white text-sm font-semibold hover:bg-emerald-800 transition-colors disabled:opacity-50 min-h-[44px]"
+      >
+        {busy ? "Calculating…" : "Calculate now"}
+      </button>
+      {error && (
+        <p className="text-xs text-rose-600 dark:text-rose-400 mt-3" role="alert">{error}</p>
       )}
     </div>
   );

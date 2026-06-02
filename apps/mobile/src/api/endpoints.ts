@@ -246,7 +246,7 @@ export const inviteToHousehold = (email: string) =>
   api("/api/household/invite", { method: "POST", body: { email } });
 
 export const removeHouseholdMember = (userId: string) =>
-  api(`/api/household/members/${userId}`, { method: "DELETE" });
+  api("/api/household/members", { method: "DELETE", body: { memberId: userId } });
 
 // ── Plaid ──────────────────────────────────────────────────────────────────
 

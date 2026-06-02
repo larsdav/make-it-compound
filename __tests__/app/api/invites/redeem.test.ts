@@ -59,7 +59,7 @@ describe("GET /api/invites/redeem", () => {
     mockGetUser.mockResolvedValue({ data: { user: null } });
     const { GET } = await import("@/app/api/invites/redeem/route");
     const res = await GET(buildRequest({ token: "a".repeat(32) }));
-    expect(res.headers.get("location")).toContain("/auth/sign-in");
+    expect(res.headers.get("location")).toContain("/login");
   });
 
   it("redirects to /app after successfully redeeming a valid invite", async () => {

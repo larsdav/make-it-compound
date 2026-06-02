@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "How Make It Compound uses cookies and similar technologies on its website.",
 };
 
-const LAST_UPDATED = "May 13, 2026";
+const LAST_UPDATED = "May 27, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 const cookieRows = [
@@ -43,18 +43,28 @@ const cookieRows = [
     duration: "Session",
   },
   {
-    name: "[ConvertKit cookies]",
-    provider: "ConvertKit",
-    purpose: "Email form functionality and subscriber tracking",
-    duration: "Varies — see ConvertKit Privacy Policy",
-    placeholder: true,
+    name: "ck_subscriber_id",
+    provider: "ConvertKit (Kit)",
+    purpose: "Identifies a known newsletter subscriber when an embedded form loads",
+    duration: "5 years",
   },
   {
-    name: "[Calendly cookies]",
+    name: "ck_form_*",
+    provider: "ConvertKit (Kit)",
+    purpose: "Tracks which embedded form a visitor has interacted with",
+    duration: "1 year",
+  },
+  {
+    name: "__Host-launch_darkly",
     provider: "Calendly",
-    purpose: "Booking widget functionality and session management",
-    duration: "Varies — see Calendly Privacy Policy",
-    placeholder: true,
+    purpose: "Feature-flag routing for the booking widget",
+    duration: "Session",
+  },
+  {
+    name: "_calendly_session",
+    provider: "Calendly",
+    purpose: "Maintains booking-flow session state",
+    duration: "21 days",
   },
 ];
 
@@ -117,7 +127,7 @@ export default function Cookies() {
             {/* 2. How We Use Cookies */}
             <h2>2. How We Use Cookies</h2>
 
-            <h3>Essential cookies</h3>
+            <h3>Essential Cookies</h3>
             <p>
               Some cookies are necessary for the Site to function correctly. These
               include cookies set by Cloudflare for security and bot detection purposes.
@@ -125,7 +135,7 @@ export default function Cookies() {
               without affecting site functionality.
             </p>
 
-            <h3>Analytics cookies</h3>
+            <h3>Analytics Cookies</h3>
             <p>
               We use <strong>Google Analytics</strong> to understand how visitors find
               and use our Site. These cookies collect aggregate, anonymous information
@@ -159,8 +169,9 @@ export default function Cookies() {
             <p>
               The table below lists the cookies currently in use on{" "}
               <a href="https://makeitcompound.com">makeitcompound.com</a>. Third-party
-              cookies marked as placeholders should be confirmed against the respective
-              provider&apos;s documentation before launch.
+              providers may update their cookie names from time to time; the
+              authoritative reference is each provider&apos;s own privacy policy
+              linked from <Link href="/privacy">our Privacy Policy</Link>.
             </p>
 
           </div>
@@ -181,11 +192,8 @@ export default function Cookies() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
-                {cookieRows.map(({ name, provider, purpose, duration, placeholder }) => (
-                  <tr
-                    key={name}
-                    className={placeholder ? "bg-amber-50/50" : "bg-white"}
-                  >
+                {cookieRows.map(({ name, provider, purpose, duration }) => (
+                  <tr key={name} className="bg-white">
                     <td className="px-4 py-3 font-mono text-xs text-brand-black whitespace-nowrap">
                       {name}
                     </td>
@@ -205,11 +213,6 @@ export default function Cookies() {
           </div>
 
           <div className="prose prose-slate max-w-none prose-headings:font-bold prose-headings:text-brand-black prose-a:text-brand-green prose-a:no-underline hover:prose-a:underline prose-strong:text-brand-black">
-
-            <p className="text-xs text-slate-400 -mt-4">
-              Rows with a highlighted background are placeholders — verify exact cookie
-              names against provider documentation before publishing.
-            </p>
 
             {/* 4. Managing Cookies */}
             <h2>4. Managing Cookies</h2>
@@ -265,8 +268,26 @@ export default function Cookies() {
               .
             </p>
 
-            {/* 6. Changes */}
-            <h2>6. Changes to This Policy</h2>
+            {/* 6. EU/UK note */}
+            <h2>6. Visitors from the EU, UK, and Switzerland</h2>
+            <p>
+              Make It Compound is operated from the United States and our
+              marketing site is primarily intended for U.S. visitors. If you
+              access the Site from the EU, UK, Switzerland, or another
+              jurisdiction that requires prior consent for non-essential
+              cookies (for example, ePrivacy Directive countries), the
+              analytics and embedded-vendor cookies described in the table
+              above are <strong>not</strong> set until you choose to interact
+              with the corresponding tool (e.g., load the Calendly widget,
+              submit a ConvertKit form). You may control or block any cookie
+              using the browser instructions in Section 4. If you have a
+              specific request to confirm or remove cookies set by your visit,
+              email{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+            </p>
+
+            {/* 7. Changes */}
+            <h2>7. Changes to This Policy</h2>
             <p>
               We may update this Cookie Policy from time to time as our use of cookies
               or applicable regulations change. When we do, we will revise the
@@ -274,8 +295,8 @@ export default function Cookies() {
               you to review this page periodically to stay informed.
             </p>
 
-            {/* 7. Contact */}
-            <h2>7. Contact Us</h2>
+            {/* 8. Contact */}
+            <h2>8. Contact Us</h2>
             <p>
               If you have questions about our use of cookies, please contact us:
             </p>

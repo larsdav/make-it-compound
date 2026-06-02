@@ -1,0 +1,266 @@
+"use client";
+
+import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { nudgeClient } from "./actions";
+
+export interface ClientRow {
+  customerId:   string;
+  fullName:     string | null;
+  connectedAt:  string;
+  lastActiveAt: string | null;
+  plaidStatus:  "healthy" | "needs_reauth" | "no_connection";
+  hasBudget:    boolean;
+  budgetHealth: "on_track" | "needs_attention" | "no_data";
+}
+
+type Filter = "all" | "active" | "needs_attention" | "inactive";
+
+function fmtDate(iso: string | null): string {
+  if (!iso) return "—";
+  return new Date(iso).toLocaleDateString("en-US", {
+    month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
+  });
+}
+
+function daysAgo(iso: string | null): number | null {
+  if (!iso) return null;
+  return Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
+}
+
+export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
+  const router = useRouter();
+  const [filter, setFilter] = useState<Filter>("all");
+  const [query,  setQuery]  = useState("");
+  const [pendingNudge, startTransition] = useTransition();
+  const [nudgingId, setNudgingId] = useState<string | null>(null);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return rows
+      .filter((r) => {
+        if (filter === "all") return true;
+        const d = daysAgo(r.lastActiveAt);
+        if (filter === "active")          return d !== null && d <= 7;
+        if (filter === "needs_attention") return r.budgetHealth === "needs_attention" || r.plaidStatus === "needs_reauth";
+        if (filter === "inactive")        return d === null || d > 30;
+        return true;
+      })
+      .filter((r) => !q || (r.fullName ?? "").toLowerCase().includes(q));
+  }, [rows, filter, query]);
+
+  function counts() {
+    let a = 0, n = 0, i = 0;
+    for (const r of rows) {
+      const d = daysAgo(r.lastActiveAt);
+      if (d !== null && d <= 7) a++;
+      if (r.budgetHealth === "needs_attention" || r.plaidStatus === "needs_reauth") n++;
+      if (d === null || d > 30) i++;
+    }
+    return { all: rows.length, active: a, needs_attention: n, inactive: i };
+  }
+  const c = counts();
+
+  function handleNudge(customerId: string) {
+    setNudgingId(customerId);
+    startTransition(async () => {
+      const res = await nudgeClient(customerId);
+      setNudgingId(null);
+      if (res.ok) {
+        toast.success("Check-in email sent");
+        router.refresh();
+      } else {
+        toast.error(res.error);
+      }
+    });
+  }
+
+  const filters: { id: Filter; label: string; count: number }[] = [
+    { id: "all",             label: "All",              count: c.all },
+    { id: "active",          label: "Active 7d",        count: c.active },
+    { id: "needs_attention", label: "Needs attention",  count: c.needs_attention },
+    { id: "inactive",        label: "Inactive 30+",     count: c.inactive },
+  ];
+
+  return (
+    <div>
+      {/* Filter chips + search */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3 mb-4">
+        <div className="flex flex-wrap gap-2">
+          {filters.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFilter(f.id)}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                filter === f.id
+                  ? "bg-brand-green text-white border-brand-green"
+                  : "bg-white dark:bg-gray-900 border-stone-200 dark:border-gray-700 text-slate-500 dark:text-slate-400 hover:border-brand-green hover:text-brand-green"
+              }`}
+            >
+              {f.label} <span className="opacity-70">({f.count})</span>
+            </button>
+          ))}
+        </div>
+        <div className="sm:ml-auto">
+          <label htmlFor="coach-clients-search" className="sr-only">
+            Search clients by name
+          </label>
+          <input
+            id="coach-clients-search"
+            type="search"
+            placeholder="Search by name…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="w-full sm:w-64 rounded-xl border border-stone-200 dark:border-gray-700 px-3 py-1.5 text-sm bg-white dark:bg-gray-900 text-brand-black dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-green"
+          />
+        </div>
+      </div>
+
+      {visible.length === 0 ? (
+        <div className="bg-white dark:bg-gray-900 rounded-2xl p-10 text-center text-sm text-slate-500" role="status">
+          No clients match this filter.
+        </div>
+      ) : (
+        <>
+          {/* Mobile: card stack — the table's min-width forces horizontal
+              scrolling on phones, so below md we render the same data as
+              tappable cards instead. */}
+          <ul className="md:hidden space-y-3">
+            {visible.map((c) => {
+              const d = daysAgo(c.lastActiveAt);
+              const stale = d === null || d > 14;
+              return (
+                <li key={c.customerId} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-brand-black dark:text-white truncate">
+                        {c.fullName ?? <span className="text-slate-400 font-normal">(no name set)</span>}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Last active {c.lastActiveAt ? fmtDate(c.lastActiveAt) : "never"}
+                      </p>
+                    </div>
+                    <Link
+                      href={`/coach/clients/${c.customerId}`}
+                      className="shrink-0 text-sm font-semibold text-brand-green hover:underline"
+                    >
+                      View →
+                    </Link>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 mt-3">
+                    <BudgetBadge health={c.budgetHealth} />
+                    <PlaidBadge status={c.plaidStatus} />
+                    {stale && (
+                      <button
+                        type="button"
+                        onClick={() => handleNudge(c.customerId)}
+                        disabled={pendingNudge && nudgingId === c.customerId}
+                        className="ml-auto text-xs font-semibold text-brand-gold hover:underline disabled:opacity-50 min-h-[32px]"
+                        title="Send a check-in email"
+                      >
+                        {pendingNudge && nudgingId === c.customerId ? "Sending…" : "Nudge"}
+                      </button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+
+          {/* Desktop: full table */}
+          <div className="hidden md:block bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
+            <table className="w-full min-w-[720px]" aria-label="Connected clients">
+            <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-slate-500">
+              <tr>
+                <th className="text-left px-6 py-3">Client</th>
+                <th className="text-left px-6 py-3">Connected</th>
+                <th className="text-left px-6 py-3">Last active</th>
+                <th className="text-left px-6 py-3">Budget health</th>
+                <th className="text-left px-6 py-3">Sync</th>
+                <th className="text-right px-6 py-3"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((c) => {
+                const d = daysAgo(c.lastActiveAt);
+                const stale = d === null || d > 14;
+                return (
+                  <tr key={c.customerId} className="border-t border-stone-100 dark:border-gray-800">
+                    <td className="px-6 py-4 text-sm text-brand-black dark:text-white">
+                      {c.fullName ?? <span className="text-slate-400">(no name set)</span>}
+                    </td>
+                    <td className="px-6 py-4 text-sm text-slate-500">{fmtDate(c.connectedAt)}</td>
+                    <td className="px-6 py-4 text-sm text-slate-500">
+                      {c.lastActiveAt ? fmtDate(c.lastActiveAt) : <span className="text-slate-400">never</span>}
+                    </td>
+                    <td className="px-6 py-4 text-sm"><BudgetBadge health={c.budgetHealth} /></td>
+                    <td className="px-6 py-4 text-sm"><PlaidBadge status={c.plaidStatus} /></td>
+                    <td className="px-6 py-4 text-right whitespace-nowrap">
+                      {stale && (
+                        <button
+                          type="button"
+                          onClick={() => handleNudge(c.customerId)}
+                          disabled={pendingNudge && nudgingId === c.customerId}
+                          className="mr-3 text-xs font-semibold text-brand-gold hover:underline disabled:opacity-50"
+                          title="Send a check-in email"
+                        >
+                          {pendingNudge && nudgingId === c.customerId ? "Sending…" : "Nudge"}
+                        </button>
+                      )}
+                      <Link
+                        href={`/coach/clients/${c.customerId}`}
+                        className="text-sm font-semibold text-brand-green hover:underline"
+                      >
+                        View →
+                      </Link>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function BudgetBadge({ health }: { health: ClientRow["budgetHealth"] }) {
+  const styles = {
+    on_track:        "bg-emerald-100 text-emerald-700",
+    needs_attention: "bg-amber-100 text-amber-700",
+    no_data:         "bg-stone-100 text-slate-500",
+  } as const;
+  const label = {
+    on_track:        "on track",
+    needs_attention: "needs attention",
+    no_data:         "no data",
+  } as const;
+  return (
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${styles[health]}`}>
+      {label[health]}
+    </span>
+  );
+}
+
+function PlaidBadge({ status }: { status: ClientRow["plaidStatus"] }) {
+  const styles = {
+    healthy:        "bg-emerald-100 text-emerald-700",
+    needs_reauth:   "bg-rose-100 text-rose-700",
+    no_connection:  "bg-stone-100 text-slate-500",
+  } as const;
+  const label = {
+    healthy:        "synced",
+    needs_reauth:   "needs reauth",
+    no_connection:  "no bank",
+  } as const;
+  return (
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${styles[status]}`}>
+      {label[status]}
+    </span>
+  );
+}

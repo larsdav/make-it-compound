@@ -24,7 +24,7 @@ OTP; every `/api/*` request rides the existing bearer path
 - **Auth:** Supabase JS SDK with `expo-secure-store` for the refresh token + `AsyncStorage` for the access token. Magic-link OTP flow (no passwords).
 - **Data:** React Query end-to-end. Every screen uses `useQuery` / `useMutation` from `@tanstack/react-query`. Mutations invalidate the right query-key slice automatically.
 - **Realtime:** WebSocket to `consumer.makeitcompound.com`'s `NotificationHub`. Server-side `pushInvalidate` events fan into React Query cache invalidations.
-- **Push:** `expo-notifications` registers FCM/APNs tokens via `/api/devices/register` on cold start; the server's `lib/notifications.ts` fans them out via FCM HTTP v1 (gated by `mobile_push_enabled` feature flag).
+- **Push:** `expo-notifications` registers FCM/APNs tokens via `/api/devices/register` on cold start; the server's `lib/notifications.ts` fans them out via FCM HTTP v1 (unconditional — no feature flag; no-ops for users with no registered device tokens).
 - **Plaid Link:** `react-native-plaid-link-sdk` (dev-client only — not Expo Go). `/api/plaid/link-token/create` + `/api/plaid/exchange` already exist.
 - **Stripe Checkout:** `expo-web-browser` `openAuthSessionAsync`. Customer Portal for paid users. Designed for the App Store "Reader app" exemption: no in-app pricing.
 - **Biometric lock:** `expo-local-authentication` (Face ID / Touch ID / fingerprint / passcode fallback). Toggle in Settings → Security.
@@ -90,12 +90,13 @@ OTA JS-only updates: `npx eas update --branch production`.
 ## Pre-launch checklist
 
 **Server-side (main repo):**
-- [ ] Migrations `0018_device_tokens.sql` + `0019_mobile_push_feature_flag.sql` applied to prod + dev D1s
+- [ ] Migration `0018_device_tokens.sql` applied to prod + dev D1s (the
+      `0019_mobile_push_feature_flag.sql` flag was removed — push is unconditional)
 - [ ] `wrangler secret put FCM_SERVICE_ACCOUNT_JSON` on the main worker
 - [ ] Bundle ID filled in `public/.well-known/apple-app-site-association` (Apple Team ID)
 - [ ] SHA-256 filled in `public/.well-known/assetlinks.json` (Play upload key fingerprint)
 - [ ] KV `mobile:version:ios` + `mobile:version:android` populated
-- [ ] `mobile_push_enabled` flag flipped on once a test push lands on a real device
+- [ ] Test push confirmed landing on a real device (push is unconditional — no flag)
 
 **Mobile-side (here):**
 - [ ] `supabaseUrl` + `supabaseAnonKey` set in `app.json` `extra` (or via app.config.ts + env)

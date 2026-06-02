@@ -13,12 +13,17 @@
  * future bug in id resolution can never widen access.
  */
 
-import { getEnvAsync } from "@/lib/cf-context";
+import { getEnvAsync, waitUntil } from "@/lib/cf-context";
 import type { Json, Notification, NotificationType } from "@/lib/types/db";
-import { isFeatureEnabled } from "@/lib/features";
 import { dispatchPushIfTokens } from "@/lib/notifications/push";
+import { getNotificationPrefs, gateForNotificationType } from "@/lib/notification-prefs";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "notifications" });
 
 const RECENT_LIMIT = 50;
+
+let warnedMissingConsumerConfig = false;
 
 export interface NotifyInput {
   userId: string;
@@ -27,31 +32,77 @@ export interface NotifyInput {
   body?: string;
   actionUrl?: string;
   metadata?: Json;
+  /**
+   * Deterministic id for once-ever dedup, scoped however the caller wants
+   * (e.g. per-(user, month)). When set, the row is keyed by this id and
+   * inserted with INSERT OR IGNORE — so it fires at most once regardless of
+   * whether an earlier copy was already read or dismissed. Without it,
+   * dedup falls back to "skip if an unread+undismissed row of the same type
+   * already exists", which lets a new copy reappear after the user clears
+   * the first. Mirrors the `bill_due_<sha>` pattern in the bills cron.
+   */
+  dedupeId?: string;
 }
 
 /**
- * Insert-if-no-unread-duplicate. Replaces the Postgres `upsert_notification`
- * RPC with a TS-level check.
+ * Cheap existence check for a deterministic-id notification, so callers can
+ * skip expensive work (e.g. an AI narration) when the row would be deduped
+ * away anyway. Same (user_id, id) lookup `notify` runs in deterministic mode.
+ */
+export async function notificationExists(userId: string, dedupeId: string): Promise<boolean> {
+  const env = await getEnvAsync();
+  const seen = await env.DB_NOTIFS
+    .prepare(`SELECT 1 FROM notifications WHERE user_id = ? AND id = ? LIMIT 1`)
+    .bind(userId, dedupeId)
+    .first();
+  return seen != null;
+}
+
+/**
+ * Insert-if-no-duplicate. Replaces the Postgres `upsert_notification` RPC
+ * with a TS-level check. Two dedup modes — see `NotifyInput.dedupeId`.
  */
 export async function notify(input: NotifyInput): Promise<string | null> {
   try {
     const env = await getEnvAsync();
 
-    const existing = await env.DB_CORE
-      .prepare(
-        `SELECT id FROM notifications
-         WHERE user_id = ? AND type = ? AND read_at IS NULL AND dismissed_at IS NULL
-         LIMIT 1`,
-      )
-      .bind(input.userId, input.type)
-      .first<{ id: string }>();
-    if (existing) return existing.id;
+    // Honor the user's notification preferences. Bell categories the user has
+    // muted (e.g. inapp_plaid_enabled = 0) are dropped before any write or
+    // live-push. Always-on types (security `unusual_activity`, lifecycle,
+    // billing) have a null gate and fall straight through. Fail-open: a prefs
+    // read error returns the all-enabled defaults inside getNotificationPrefs,
+    // so a transient D1 blip never suppresses a wanted alert.
+    const gate = gateForNotificationType(input.type);
+    if (gate) {
+      const prefs = await getNotificationPrefs(env.DB_CORE, input.userId);
+      if (!gate(prefs)) return null;
+    }
 
-    const id = crypto.randomUUID();
+    if (input.dedupeId) {
+      // Deterministic-id mode: once-ever, survives read/dismiss.
+      const seen = await env.DB_NOTIFS
+        .prepare(`SELECT 1 FROM notifications WHERE user_id = ? AND id = ? LIMIT 1`)
+        .bind(input.userId, input.dedupeId)
+        .first();
+      if (seen) return input.dedupeId;
+    } else {
+      // Unread-duplicate mode: skip only if a live copy of the same type exists.
+      const existing = await env.DB_NOTIFS
+        .prepare(
+          `SELECT id FROM notifications
+           WHERE user_id = ? AND type = ? AND read_at IS NULL AND dismissed_at IS NULL
+           LIMIT 1`,
+        )
+        .bind(input.userId, input.type)
+        .first<{ id: string }>();
+      if (existing) return existing.id;
+    }
+
+    const id = input.dedupeId ?? crypto.randomUUID();
     const createdAt = new Date().toISOString();
-    await env.DB_CORE
+    await env.DB_NOTIFS
       .prepare(
-        `INSERT INTO notifications
+        `INSERT OR IGNORE INTO notifications
            (id, user_id, type, title, body, action_url, metadata)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
@@ -67,35 +118,34 @@ export async function notify(input: NotifyInput): Promise<string | null> {
       .run();
 
     // Live-push to any open WebSocket on the consumer worker's
-    // NotificationHub DO. Fire-and-forget — a delivery hiccup falls back
-    // to the next polled bell refresh.
-    void pushToConsumer({
-      userId: input.userId,
-      notification: {
-        id,
-        user_id: input.userId,
-        type: input.type,
-        title: input.title,
-        body: input.body ?? null,
-        action_url: input.actionUrl ?? null,
-        metadata: input.metadata ?? null,
-        read_at: null,
-        dismissed_at: null,
-        created_at: createdAt,
-      },
-    }).catch((err) =>
-      console.error("[notifications] push failed:", err instanceof Error ? err.message : err),
+    // NotificationHub DO. Routed through ctx.waitUntil — on Workers a
+    // bare `void promise` is killed at response teardown, which silently
+    // dropped the push for nearly every notify() call.
+    waitUntil(
+      pushToConsumer({
+        userId: input.userId,
+        notification: {
+          id,
+          user_id: input.userId,
+          type: input.type,
+          title: input.title,
+          body: input.body ?? null,
+          action_url: input.actionUrl ?? null,
+          metadata: input.metadata ?? null,
+          read_at: null,
+          dismissed_at: null,
+          created_at: createdAt,
+        },
+      }).catch((err) =>
+        log.error("push_failed", { userId: input.userId, type: input.type, err }),
+      ),
     );
 
     // Native push fan-out (FCM HTTP v1) — same fire-and-forget contract
-    // as the WebSocket path. Gated by the `mobile_push_enabled` feature
-    // flag so we can dark-launch infra (FCM credentials, device-token
-    // registration) before flipping delivery on. No-ops when no device
-    // tokens are registered (web-only users), so this is safe to call
-    // for every notification once the flag is on.
+    // as the WebSocket path. No-ops when no device tokens are registered
+    // (web-only users), so this is safe to call for every notification.
     void (async () => {
       try {
-        if (!(await isFeatureEnabled("mobile_push_enabled"))) return;
         await dispatchPushIfTokens(
           input.userId,
           {
@@ -115,7 +165,7 @@ export async function notify(input: NotifyInput): Promise<string | null> {
     })();
     return id;
   } catch (err) {
-    console.error("[notifications] threw:", err instanceof Error ? err.message : err);
+    log.error("notify_threw", { userId: input.userId, type: input.type, err });
     return null;
   }
 }
@@ -126,9 +176,18 @@ export async function notify(input: NotifyInput): Promise<string | null> {
  * used by the cron jobs (`JOBS_TRIGGER_SECRET`).
  */
 async function pushToConsumer(payload: { userId: string; notification: Notification }): Promise<void> {
-  const consumerUrl = process.env.CONSUMER_WORKER_URL;
-  const secret = process.env.JOBS_TRIGGER_SECRET;
-  if (!consumerUrl || !secret) return; // not configured (dev), skip silently
+  const env = await getEnvAsync();
+  const consumerUrl = env.CONSUMER_WORKER_URL;
+  const secret = env.JOBS_TRIGGER_SECRET;
+  if (!consumerUrl || !secret) {
+    // process.env was unreliable on Workers — we now read from the CF binding env.
+    // Loud-once warn so a missing var is visible without spamming logs.
+    if (!warnedMissingConsumerConfig) {
+      warnedMissingConsumerConfig = true;
+      log.warn("consumer_config_missing");
+    }
+    return;
+  }
 
   const res = await fetch(`${consumerUrl.replace(/\/$/, "")}/__notify-internal`, {
     method: "POST",
@@ -166,7 +225,7 @@ function hydrate(r: RawNotification): Notification {
 
 export async function listNotifications(userId: string): Promise<Notification[]> {
   const env = await getEnvAsync();
-  const { results } = await env.DB_CORE
+  const { results } = await env.DB_NOTIFS
     .prepare(
       `SELECT id, user_id, type, title, body, action_url, metadata,
               read_at, dismissed_at, created_at
@@ -182,7 +241,7 @@ export async function listNotifications(userId: string): Promise<Notification[]>
 
 export async function countUnread(userId: string): Promise<number> {
   const env = await getEnvAsync();
-  const row = await env.DB_CORE
+  const row = await env.DB_NOTIFS
     .prepare(
       `SELECT COUNT(*) AS n FROM notifications
        WHERE user_id = ? AND read_at IS NULL AND dismissed_at IS NULL`,
@@ -197,7 +256,7 @@ export async function markRead(userId: string, id?: string): Promise<{ ok: boole
   const now = new Date().toISOString();
   try {
     if (id) {
-      await env.DB_CORE
+      await env.DB_NOTIFS
         .prepare(
           `UPDATE notifications SET read_at = ?
            WHERE user_id = ? AND id = ? AND read_at IS NULL`,
@@ -205,7 +264,7 @@ export async function markRead(userId: string, id?: string): Promise<{ ok: boole
         .bind(now, userId, id)
         .run();
     } else {
-      await env.DB_CORE
+      await env.DB_NOTIFS
         .prepare(
           `UPDATE notifications SET read_at = ?
            WHERE user_id = ? AND read_at IS NULL`,
@@ -215,7 +274,7 @@ export async function markRead(userId: string, id?: string): Promise<{ ok: boole
     }
     return { ok: true };
   } catch (err) {
-    console.error("[notifications] markRead failed:", err instanceof Error ? err.message : err);
+    log.error("mark_read_failed", { userId, notificationId: id, err });
     return { ok: false };
   }
 }
@@ -224,7 +283,7 @@ export async function dismiss(userId: string, id: string): Promise<{ ok: boolean
   const env = await getEnvAsync();
   const now = new Date().toISOString();
   try {
-    await env.DB_CORE
+    await env.DB_NOTIFS
       .prepare(
         `UPDATE notifications SET dismissed_at = ?, read_at = ?
          WHERE user_id = ? AND id = ?`,
@@ -233,7 +292,7 @@ export async function dismiss(userId: string, id: string): Promise<{ ok: boolean
       .run();
     return { ok: true };
   } catch (err) {
-    console.error("[notifications] dismiss failed:", err instanceof Error ? err.message : err);
+    log.error("dismiss_failed", { userId, notificationId: id, err });
     return { ok: false };
   }
 }
@@ -243,7 +302,7 @@ export async function dismissAll(userId: string): Promise<{ ok: boolean }> {
   const env = await getEnvAsync();
   const now = new Date().toISOString();
   try {
-    await env.DB_CORE
+    await env.DB_NOTIFS
       .prepare(
         `UPDATE notifications SET dismissed_at = ?, read_at = COALESCE(read_at, ?)
          WHERE user_id = ? AND dismissed_at IS NULL`,
@@ -252,7 +311,7 @@ export async function dismissAll(userId: string): Promise<{ ok: boolean }> {
       .run();
     return { ok: true };
   } catch (err) {
-    console.error("[notifications] dismissAll failed:", err instanceof Error ? err.message : err);
+    log.error("dismiss_all_failed", { userId, err });
     return { ok: false };
   }
 }

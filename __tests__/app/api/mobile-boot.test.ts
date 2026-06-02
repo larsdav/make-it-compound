@@ -7,9 +7,8 @@
  *   4. subscription camelCased; null when no row
  *   5. gate is "allow" for trialing sub; "redirect" otherwise (+ gateRedirect)
  *   6. coach trialing sub overrides cancelled consumer sub (coach bundling)
- *   7. Feature flags echoed back per-user
- *   8. unreadCount surfaces from notifications
- *   9. Cache-Control is no-store
+ *   7. unreadCount surfaces from notifications
+ *   8. Cache-Control is no-store
  */
 
 import { createMockEnv } from "../../../__mocks__/cfEnvMock";
@@ -25,11 +24,6 @@ jest.mock("@/lib/auth/server", () => ({
   createClient: jest.fn().mockResolvedValue({
     auth: { getUser: mockGetUser },
   }),
-}));
-
-const featureMock = jest.fn();
-jest.mock("@/lib/features", () => ({
-  isFeatureEnabledFor: (...args: unknown[]) => featureMock(...args),
 }));
 
 const subMock = jest.fn();
@@ -48,7 +42,6 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockGetUser.mockResolvedValue({ data: { user: { id: USER_A, email: "a@test.com" } } });
   unreadMock.mockResolvedValue(0);
-  featureMock.mockResolvedValue(false);
   subMock.mockResolvedValue({
     id: "s1", user_id: USER_A,
     stripe_customer_id: null, stripe_subscription_id: null,
@@ -151,15 +144,6 @@ describe("GET /api/mobile/boot", () => {
     const { GET } = await import("@/app/api/mobile/boot/route");
     const json = await (await GET()).json();
     expect(json.gate).toBe("allow");
-  });
-
-  it("returns the feature-flag snapshot keyed by name", async () => {
-    featureMock.mockImplementation((key: string) =>
-      Promise.resolve(key === "mobile_push_enabled"));
-    const { GET } = await import("@/app/api/mobile/boot/route");
-    const json = await (await GET()).json();
-    expect(json.features.mobile_push_enabled).toBe(true);
-    expect(json.features.family_share_enabled).toBe(false);
   });
 
   it("surfaces unreadCount and server.time", async () => {

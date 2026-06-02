@@ -47,27 +47,63 @@ const NAV: NavItem[] = [
   { label: "Reports",      href: "/app/reports",      icon: ReportIcon,   section: "planning" },
   { label: "Analytics",    href: "/app/analytics",    icon: ChartIcon,    section: "planning" },
   { label: "Forecast",     href: "/app/forecast",     icon: ForecastIcon, section: "planning" },
+  // { label: "Retirement",   href: "/app/retirement",   icon: ChartIcon,    section: "planning" }, // disabled — holdings/projection feature paused
   { label: "Subscriptions",href: "/app/subscriptions",icon: RepeatIcon,   section: "planning" },
 
   { label: "Tax Summary",  href: "/app/taxes",        icon: TaxIcon,      section: "taxes" },
   { label: "Interest paid",href: "/app/interest",     icon: InterestIcon, section: "taxes" },
 
   { label: "Find a coach", href: "/app/find-a-coach", icon: CoachIcon,    section: "account" },
+  { label: "Coach Messages", href: "/app/coach-thread", icon: CoachIcon,  section: "account" },
   { label: "Settings",     href: "/app/settings",     icon: GearIcon,     section: "account" },
+  { label: "Help",         href: "/help",             icon: HelpIcon,     section: "account" },
 
-  { label: "Coach view",      href: "/coach", icon: ShieldIcon, section: "staff", roles: ["coach", "admin"] },
-  { label: "Admin Dashboard", href: "/admin", icon: ShieldIcon, section: "staff", roles: ["admin"] },
+  { label: "Coach Dashboard", href: "/coach",                 icon: ShieldIcon, section: "staff", roles: ["coach", "admin"] },
+  { label: "Coach Insights",  href: "/coach/insights",        icon: ChartIcon,  section: "staff", roles: ["coach", "admin"] },
+  { label: "Outreach",        href: "/coach/outreach",        icon: InviteIcon, section: "staff", roles: ["coach", "admin"] },
+  { label: "Invite Clients",  href: "/coach/invite",          icon: InviteIcon, section: "staff", roles: ["coach"] },
+  { label: "Coach Settings",  href: "/coach/settings",        icon: GearIcon,   section: "staff", roles: ["coach"] },
+  { label: "Admin Dashboard", href: "/admin",                 icon: ShieldIcon, section: "staff", roles: ["admin"] },
+  { label: "My Clients",      href: "/admin/clients",         icon: CoachIcon,  section: "staff", roles: ["admin"] },
+  { label: "Coaches",         href: "/admin/coaches",         icon: CoachIcon,  section: "staff", roles: ["admin"] },
+  { label: "All Users",       href: "/admin/users",           icon: ListIcon,   section: "staff", roles: ["admin"] },
+  { label: "Subscriptions",   href: "/admin/subscriptions",   icon: RepeatIcon, section: "staff", roles: ["admin"] },
+  { label: "Invites",         href: "/admin/invites",         icon: InviteIcon, section: "staff", roles: ["admin"] },
+  { label: "Audit Log",       href: "/admin/audit",           icon: ReportIcon, section: "staff", roles: ["admin"] },
+  { label: "Orphaned Items",  href: "/admin/orphaned-items",  icon: BankIcon,   section: "staff", roles: ["admin"] },
 ];
 
-/** Active when the path matches exactly OR is a descendant (with `/app` carve-out). */
+/** Active when the path matches exactly OR is a descendant (with root carve-outs). */
 function isActiveRoute(pathname: string, href: string): boolean {
   if (pathname === href) return true;
-  // /app/accounts shouldn't light up "Dashboard" (/app) — root needs exact match.
-  return href !== "/app" && pathname.startsWith(href);
+  // Root routes (/app, /coach, /admin) need exact match so sub-pages don't
+  // also light up the root dashboard item.
+  if (href === "/app" || href === "/coach" || href === "/admin") return false;
+  return pathname.startsWith(href);
 }
 
 function visibleFor(role: NavRole): NavItem[] {
-  return NAV.filter((item) => !item.roles || item.roles.includes(role));
+  // Admin can access every coach route via admin-bypass, so surface coach
+  // items in the nav too. Otherwise standard role match.
+  return NAV.filter((item) => {
+    if (!item.roles) return true;
+    if (item.roles.includes(role)) return true;
+    if (role === "admin" && item.roles.includes("coach")) return true;
+    return false;
+  });
+}
+
+// Simple tooltip that appears to the right of an icon in collapsed mode.
+function Tooltip({ label }: { label: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute left-full top-1/2 -translate-y-1/2 ml-3 px-2.5 py-1.5 bg-gray-900 dark:bg-gray-700 text-white text-xs font-medium rounded-lg whitespace-nowrap opacity-0 group-hover/tip:opacity-100 transition-opacity z-[200] shadow-lg"
+    >
+      {label}
+      <span className="absolute right-full top-1/2 -translate-y-1/2 border-[5px] border-transparent border-r-gray-900 dark:border-r-gray-700" />
+    </div>
+  );
 }
 
 interface NavLinksProps {
@@ -77,90 +113,263 @@ interface NavLinksProps {
   userEmail: string;
   userFullName: string | null;
   avatarKey: string | null;
+  collapsed: boolean;
   onNavigate?: () => void;
   onSignOut: () => void;
 }
 
-function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarKey, onNavigate, onSignOut }: NavLinksProps) {
+function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarKey, collapsed, onNavigate, onSignOut }: NavLinksProps) {
   const role: NavRole = isAdmin ? "admin" : isCoach ? "coach" : "customer";
   const items = visibleFor(role);
+  const showSwitcher = isCoach || isAdmin;
+
+  // Collapsible section state. A section renders if it's in openSections OR
+  // contains the active route (so navigating never hides the current page).
+  // Persisted in localStorage so state survives page reloads.
+  const [openSections, setOpenSections] = useState<Set<NavSection>>(new Set);
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("mic-sidebar-open-sections");
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (stored) setOpenSections(new Set(JSON.parse(stored) as NavSection[]));
+    } catch { /* noop */ }
+  }, []);
+
+  function toggleSection(section: NavSection) {
+    setOpenSections(prev => {
+      const next = new Set(prev);
+      if (next.has(section)) next.delete(section); else next.add(section);
+      try { localStorage.setItem("mic-sidebar-open-sections", JSON.stringify([...next])); } catch { /* noop */ }
+      return next;
+    });
+  }
+
+  function isSectionOpen(section: NavSection, sectionItems: NavItem[]) {
+    return openSections.has(section) || sectionItems.some(i => isActiveRoute(pathname, i.href));
+  }
+
+  // Derive context from pathname so the switcher stays in sync with navigation.
+  // Admins see three contexts (client / coach / admin); coaches see two.
+  type NavContext = "client" | "coach" | "admin";
+  const navContext: NavContext = pathname.startsWith("/admin")
+    ? "admin"
+    : pathname.startsWith("/coach")
+      ? "coach"
+      : "client";
+
+  // Show only the items that belong to the active context. In staff sections,
+  // separate coach-path items from admin-path items by URL prefix so the
+  // Coaching pill never includes /admin links and vice versa.
+  const contextItems = showSwitcher
+    ? items.filter((i) => {
+        if (navContext === "client") return i.section !== "staff";
+        if (i.section !== "staff") return false;
+        if (navContext === "admin") return i.href.startsWith("/admin");
+        return i.href.startsWith("/coach");
+      })
+    : items;
 
   // Group items by section preserving SECTION_ORDER. Empty sections drop out.
   const grouped: { section: NavSection; items: NavItem[] }[] = SECTION_ORDER
-    .map((section) => ({ section, items: items.filter((i) => i.section === section) }))
+    .map((section) => ({ section, items: contextItems.filter((i) => i.section === section) }))
     .filter((g) => g.items.length > 0);
 
   return (
     <>
-      <nav aria-label="Portal navigation" className="flex-1 px-3 py-4 overflow-y-auto">
+      <nav aria-label="Portal navigation" className="flex-1 py-4 overflow-y-auto overflow-x-hidden">
+
+        {/* ── Context switcher (coaches + admins only) ── */}
+        {showSwitcher && (() => {
+          const tabs: { ctx: NavContext; href: string; label: string; icon: () => React.ReactElement }[] = [
+            { ctx: "client", href: "/app",    label: "My Finances", icon: HomeIcon   },
+            ...(isCoach || isAdmin ? [{ ctx: "coach" as const, href: "/coach", label: "Coaching", icon: CoachIcon }] : []),
+            ...(isAdmin            ? [{ ctx: "admin" as const, href: "/admin", label: "Admin",    icon: ShieldIcon }] : []),
+          ];
+          return collapsed ? (
+            // Icon-only switcher in collapsed mode
+            <div className="flex flex-col items-center gap-1 mb-4 px-2">
+              {tabs.map(({ ctx, href, label, icon: Icon }) => {
+                const active = navContext === ctx;
+                const isStaff = ctx !== "client";
+                const cls = isStaff
+                  ? active ? "bg-amber-100 dark:bg-gray-700 text-brand-gold" : "text-slate-500 dark:text-slate-400 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
+                  : active ? "bg-stone-200 dark:bg-gray-700 text-brand-black dark:text-white" : "text-slate-500 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-gray-800";
+                return (
+                  <div key={ctx} className="relative group/tip w-full">
+                    <Link
+                      href={href}
+                      onClick={onNavigate}
+                      aria-label={label}
+                      className={`flex items-center justify-center h-9 w-9 mx-auto rounded-xl transition-all ${cls}`}
+                    >
+                      <Icon />
+                    </Link>
+                    <Tooltip label={label} />
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            // Full-width pill switcher in expanded mode
+            <div className="flex rounded-xl bg-stone-100 dark:bg-gray-800 p-1 mb-4 mx-3" role="tablist" aria-label="Navigation context">
+              {tabs.map(({ ctx, href, label }) => {
+                const active = navContext === ctx;
+                const isStaff = ctx !== "client";
+                const cls = active
+                  ? isStaff
+                    ? "bg-white dark:bg-gray-700 text-brand-gold shadow-sm"
+                    : "bg-white dark:bg-gray-700 text-brand-black dark:text-white shadow-sm"
+                  : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300";
+                return (
+                  <Link
+                    key={ctx}
+                    href={href}
+                    onClick={onNavigate}
+                    role="tab"
+                    aria-selected={active}
+                    className={`flex-1 text-center text-xs font-semibold py-1.5 rounded-lg transition-all ${cls}`}
+                  >
+                    {label}
+                  </Link>
+                );
+              })}
+            </div>
+          );
+        })()}
+
+        {/* ── Nav sections ── */}
         {grouped.map(({ section, items: sectionItems }, idx) => {
           const isStaff = section === "staff";
-          const label   = isStaff ? (isAdmin ? "Admin" : "Coach") : SECTION_LABELS[section];
+          const label = (isStaff && showSwitcher) ? "" : isStaff ? (isAdmin ? "Admin" : "Coach") : SECTION_LABELS[section];
+          // Sections with a label can be collapsed when the sidebar is expanded.
+          const canCollapse = !!label && !collapsed;
+          const sectionOpen = !canCollapse || isSectionOpen(section, sectionItems);
           return (
             <div
               key={section}
-              className={idx > 0 ? "pt-4 mt-3 border-t border-stone-100 dark:border-gray-800" : ""}
+              className={`${idx > 0 ? "mt-3 pt-3 border-t border-stone-100 dark:border-gray-800" : ""} ${collapsed ? "px-2" : "px-3"}`}
             >
-              {label && (
-                <p className="px-3 pb-1 text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+              {/* Section label — toggle button when expanded, hidden when collapsed */}
+              {label && !collapsed && (
+                <button
+                  type="button"
+                  onClick={() => toggleSection(section)}
+                  aria-expanded={sectionOpen}
+                  className="w-full flex items-center justify-between px-3 pb-1.5 pt-0.5 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest hover:text-slate-500 dark:hover:text-slate-400 transition-colors group/sec"
+                >
                   {label}
-                </p>
+                  <svg
+                    aria-hidden="true"
+                    className={`w-3 h-3 transition-transform duration-200 ${sectionOpen ? "rotate-180" : ""}`}
+                    fill="none" stroke="currentColor" viewBox="0 0 24 24"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
               )}
-              <div className="space-y-0.5">
+
+              {sectionOpen && <div className="space-y-0.5">
                 {sectionItems.map(({ label: itemLabel, href, icon: Icon }) => {
                   const active = isActiveRoute(pathname, href);
+
+                  if (collapsed) {
+                    const iconColorClass = isStaff
+                      ? active ? "bg-brand-gold/10 text-brand-gold" : "text-slate-500 dark:text-slate-400 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
+                      : active ? "bg-brand-green text-white" : "text-slate-500 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-gray-800 hover:text-brand-green";
+                    return (
+                      <div key={href} className="relative group/tip">
+                        <Link
+                          href={href}
+                          onClick={onNavigate}
+                          aria-label={itemLabel}
+                          aria-current={active ? "page" : undefined}
+                          className={`flex items-center justify-center h-9 w-9 mx-auto rounded-xl transition-colors ${iconColorClass}`}
+                        >
+                          <Icon />
+                        </Link>
+                        <Tooltip label={itemLabel} />
+                      </div>
+                    );
+                  }
+
                   const baseClass = "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group";
                   const stateClass = isStaff
-                    ? active
-                      ? "bg-brand-gold/10 text-brand-gold"
-                      : "text-slate-600 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
-                    : active
-                      ? "bg-brand-green text-white"
-                      : "text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 hover:text-brand-black dark:hover:text-white";
+                    ? active ? "bg-brand-gold/10 text-brand-gold" : "text-slate-600 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
+                    : active ? "bg-brand-green text-white" : "text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 hover:text-brand-black dark:hover:text-white";
                   const iconClass = isStaff
                     ? "text-brand-gold"
-                    : active
-                      ? "text-white"
-                      : "text-slate-400 dark:text-slate-500 group-hover:text-brand-green transition-colors";
+                    : active ? "text-white" : "text-slate-500 dark:text-slate-400 group-hover:text-brand-green transition-colors";
                   return (
                     <Link
                       key={href}
                       href={href}
-                      prefetch={false}
                       onClick={onNavigate}
                       aria-current={active ? "page" : undefined}
                       className={`${baseClass} ${stateClass}`}
                     >
-                      <span aria-hidden="true" className={iconClass}>
-                        <Icon />
-                      </span>
+                      <span aria-hidden="true" className={iconClass}><Icon /></span>
                       {itemLabel}
                     </Link>
                   );
                 })}
-              </div>
+              </div>}
             </div>
           );
         })}
       </nav>
 
-      <div className="border-t border-stone-100 dark:border-gray-800 px-4 py-4">
-        <div className="flex items-center gap-3 mb-3">
-          <UserAvatar avatarKey={avatarKey} email={userEmail} name={userFullName} size={32} />
-          <p className="text-xs text-slate-500 dark:text-slate-400 truncate min-w-0">{userEmail}</p>
-        </div>
-        <div className="flex items-center justify-between">
-          <button
-            type="button"
-            onClick={onSignOut}
-            className="flex items-center gap-2 text-xs text-slate-400 dark:text-slate-500 hover:text-rose-500 transition-colors"
-          >
-            <SignOutIcon />
-            Sign out
-          </button>
+      {/* ── User footer ── */}
+      {collapsed ? (
+        <div className="border-t border-stone-100 dark:border-gray-800 py-4 flex flex-col items-center gap-3">
+          <div className="relative group/tip">
+            <div className="cursor-default">
+              <UserAvatar avatarKey={avatarKey} email={userEmail} name={userFullName} size={32} />
+            </div>
+            <Tooltip label={userEmail} />
+          </div>
+          <div className="relative group/tip">
+            <button
+              type="button"
+              onClick={onSignOut}
+              aria-label="Sign out"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 dark:text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+            >
+              <SignOutIcon />
+            </button>
+            <Tooltip label="Sign out" />
+          </div>
           <ThemeToggle />
         </div>
-      </div>
+      ) : (
+        <div className="border-t border-stone-100 dark:border-gray-800 px-4 py-4">
+          <div className="flex items-center gap-3 mb-3">
+            <UserAvatar avatarKey={avatarKey} email={userEmail} name={userFullName} size={32} />
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate min-w-0">{userEmail}</p>
+          </div>
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={onSignOut}
+              className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 hover:text-rose-500 transition-colors"
+            >
+              <SignOutIcon />
+              Sign out
+            </button>
+            <ThemeToggle />
+          </div>
+          <p className="mt-3 text-[10px] leading-snug text-slate-400 dark:text-slate-500">
+            Compound is a budgeting tool, not financial advice.{" "}
+            <Link
+              href="/disclaimer"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline underline-offset-2 hover:text-brand-green transition-colors"
+            >
+              Disclaimer
+            </Link>
+          </p>
+        </div>
+      )}
     </>
   );
 }
@@ -171,17 +380,42 @@ export default function PortalSidebar({
   userEmail,
   userFullName = null,
   avatarKey = null,
+  coachBranding = null,
 }: {
   isAdmin: boolean;
   isCoach?: boolean;
   userEmail: string;
   userFullName?: string | null;
   avatarKey?: string | null;
+  coachBranding?: { displayName: string; brandTagline: string | null } | null;
 }) {
   const pathname = usePathname();
+  const portalSubtitle = pathname.startsWith("/coach")
+    ? "Coach Dashboard"
+    : pathname.startsWith("/admin")
+      ? "Admin Console"
+      : coachBranding
+        ? (coachBranding.brandTagline || `Coached by ${coachBranding.displayName}`)
+        : "Client Portal";
+
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
+
+  // Restore collapsed state from localStorage after mount. The cascading re-render
+  // is intentional — we can't read localStorage during SSR without a hydration
+  // mismatch, and a cookie round-trip just for sidebar width isn't worth it.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (localStorage.getItem("mic-sidebar-collapsed") === "true") setCollapsed(true);
+  }, []);
+
+  function toggleCollapsed() {
+    const next = !collapsed;
+    setCollapsed(next);
+    localStorage.setItem("mic-sidebar-collapsed", String(next));
+  }
 
   useEffect(() => {
     if (!mobileOpen) return;
@@ -202,21 +436,23 @@ export default function PortalSidebar({
   }, [mobileOpen]);
 
   async function signOut() {
+    // Tell other tabs to bail BEFORE we hit the server so they unmount
+    // sensitive UI right away rather than after their next navigation.
+    try {
+      const bc = new BroadcastChannel("mic-auth");
+      bc.postMessage({ type: "logout" });
+      bc.close();
+    } catch { /* noop */ }
     await fetch("/api/auth/sign-out", { method: "POST" });
     window.location.href = "/auth/sign-in";
   }
 
   return (
     <>
-      {/* Mobile bottom nav — derived from NAV (`mobile: "primary"`).
-          Short labels are tuned for the cramped bottom-bar (e.g. "Txns"
-          instead of "Transactions"). */}
+      {/* Mobile bottom nav */}
       <nav aria-label="Mobile navigation" className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-gray-900 border-t border-stone-200 dark:border-gray-700 flex items-stretch h-16 safe-area-bottom">
         {NAV.filter((n) => n.mobile === "primary").map(({ label, href, icon: Icon }) => {
           const active = isActiveRoute(pathname, href);
-          // Bottom-nav uses abbreviated labels to fit four items + the More button
-          // across narrow viewports. Keep this map close to the data so adding a
-          // new primary entry forces a deliberate label decision.
           const shortLabel = ({
             "/app":              "Home",
             "/app/transactions": "Spend",
@@ -227,9 +463,8 @@ export default function PortalSidebar({
             <Link
               key={href}
               href={href}
-              prefetch={false}
               className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium transition-colors ${
-                active ? "text-brand-green" : "text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300"
+                active ? "text-brand-green" : "text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
               }`}
               aria-current={active ? "page" : undefined}
             >
@@ -244,7 +479,7 @@ export default function PortalSidebar({
           onClick={() => setMobileOpen(true)}
           aria-haspopup="dialog"
           aria-expanded={mobileOpen}
-          className="flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+          className="flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
         >
           <span aria-hidden="true"><HamburgerIcon /></span>
           More
@@ -252,16 +487,48 @@ export default function PortalSidebar({
       </nav>
 
       {/* Desktop sidebar */}
-      <aside aria-label="Main navigation" className="hidden lg:flex flex-col w-60 shrink-0 bg-white dark:bg-gray-900 border-r border-stone-200 dark:border-gray-700 min-h-screen sticky top-0 h-screen overflow-y-auto">
-        <div className="px-5 py-5 border-b border-stone-100 dark:border-gray-800">
-          <Link href="/" className="block">
-            <span className="text-base font-bold text-brand-black dark:text-white tracking-tight">
-              Make It <span className="text-brand-green">Compound</span>
-            </span>
-            <span className="block text-xs text-slate-400 dark:text-slate-500 mt-0.5">Client Portal</span>
-          </Link>
+      <aside
+        aria-label="Main navigation"
+        className={`hidden lg:flex flex-col shrink-0 bg-white dark:bg-gray-900 border-r border-stone-200 dark:border-gray-700 min-h-screen sticky top-0 h-screen overflow-y-auto transition-[width] duration-200 ease-in-out ${
+          collapsed ? "w-[60px]" : "w-60"
+        }`}
+      >
+        {/* Sidebar header */}
+        <div className={`border-b border-stone-100 dark:border-gray-800 flex items-center shrink-0 ${collapsed ? "justify-center py-[18px] px-2" : "px-5 py-5 gap-2"}`}>
+          {collapsed ? (
+            // Collapsed: just the "C" monogram
+            <Link href="/" aria-label="Make It Compound" className="text-base font-bold text-brand-green">
+              C
+            </Link>
+          ) : (
+            <Link href="/" className="flex-1 min-w-0 block">
+              <span className="text-base font-bold text-brand-black dark:text-white tracking-tight">
+                Make It <span className="text-brand-green">Compound</span>
+              </span>
+              <span className="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">{portalSubtitle}</span>
+            </Link>
+          )}
+          {/* Collapse toggle */}
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className={`shrink-0 flex items-center justify-center w-6 h-6 rounded-md text-slate-500 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-gray-800 hover:text-slate-600 dark:hover:text-slate-300 transition-colors ${collapsed ? "mt-1" : ""}`}
+          >
+            {collapsed ? <ChevronRightIcon /> : <ChevronLeftIcon />}
+          </button>
         </div>
-        <NavLinks pathname={pathname} isAdmin={isAdmin} isCoach={isCoach} userEmail={userEmail} userFullName={userFullName} avatarKey={avatarKey} onSignOut={signOut} />
+
+        <NavLinks
+          pathname={pathname}
+          isAdmin={isAdmin}
+          isCoach={isCoach}
+          userEmail={userEmail}
+          userFullName={userFullName}
+          avatarKey={avatarKey}
+          collapsed={collapsed}
+          onSignOut={signOut}
+        />
       </aside>
 
       {/* Mobile top bar */}
@@ -309,22 +576,35 @@ export default function PortalSidebar({
             <span className="text-base font-bold text-brand-black dark:text-white tracking-tight">
               Make It <span className="text-brand-green">Compound</span>
             </span>
-            <span className="block text-xs text-slate-400 dark:text-slate-500 mt-0.5">Client Portal</span>
+            <span className="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">{portalSubtitle}</span>
           </Link>
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
-            className="p-2 rounded-lg text-slate-400 dark:text-slate-500 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
+            className="p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
             aria-label="Close menu"
           >
             <XIcon />
           </button>
         </div>
-        <NavLinks pathname={pathname} isAdmin={isAdmin} isCoach={isCoach} userEmail={userEmail} userFullName={userFullName} avatarKey={avatarKey} onNavigate={() => setMobileOpen(false)} onSignOut={signOut} />
+        {/* Mobile drawer always uses expanded layout (collapsed = false) */}
+        <NavLinks
+          pathname={pathname}
+          isAdmin={isAdmin}
+          isCoach={isCoach}
+          userEmail={userEmail}
+          userFullName={userFullName}
+          avatarKey={avatarKey}
+          collapsed={false}
+          onNavigate={() => setMobileOpen(false)}
+          onSignOut={signOut}
+        />
       </div>
     </>
   );
 }
+
+// ── Icons ────────────────────────────────────────────────────────────────────
 
 function HamburgerIcon() {
   return (
@@ -337,6 +617,20 @@ function XIcon() {
   return (
     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+    </svg>
+  );
+}
+function ChevronLeftIcon() {
+  return (
+    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+    </svg>
+  );
+}
+function ChevronRightIcon() {
+  return (
+    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
     </svg>
   );
 }
@@ -451,6 +745,20 @@ function CoachIcon() {
   return (
     <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+    </svg>
+  );
+}
+function HelpIcon() {
+  return (
+    <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093M12 17h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+    </svg>
+  );
+}
+function InviteIcon() {
+  return (
+    <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
     </svg>
   );
 }

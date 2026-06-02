@@ -6,8 +6,6 @@ import { PortableText, type PortableTextComponents } from "@portabletext/react";
 import { client, urlFor } from "@/lib/sanity";
 import Avatar from "@/components/ui/Avatar";
 import Button from "@/components/ui/Button";
-import LeadMagnetCard from "@/components/marketing/LeadMagnetCard";
-import LeadMagnetInline from "@/components/marketing/LeadMagnetInline";
 import ShareButtons from "@/components/blog/ShareButtons";
 import JsonLd from "@/components/seo/JsonLd";
 import TableOfContents, { type TocEntry } from "@/components/blog/TableOfContents";
@@ -187,8 +185,6 @@ export default async function BlogPost({
   const related = await getRelatedPosts(post._id, categoryTitles);
 
   const bodyArr = (post.body ?? []) as Parameters<typeof PortableText>[0]["value"];
-  const firstChunk = Array.isArray(bodyArr) ? bodyArr.slice(0, 3) : [];
-  const restChunk = Array.isArray(bodyArr) ? bodyArr.slice(3) : bodyArr;
   const hasBody = Array.isArray(bodyArr) ? bodyArr.length > 0 : !!bodyArr;
   const toc = Array.isArray(post.body) ? extractToc(post.body) : [];
 
@@ -352,17 +348,9 @@ export default async function BlogPost({
               )}
 
               {hasBody ? (
-                <>
-                  <div className="prose prose-lg prose-slate max-w-none prose-headings:font-bold prose-headings:text-brand-black prose-a:text-brand-green prose-a:no-underline hover:prose-a:underline">
-                    <PortableText value={firstChunk} components={portableTextComponents} />
-                  </div>
-
-                  <LeadMagnetInline />
-
-                  <div className="prose prose-lg prose-slate max-w-none prose-headings:font-bold prose-headings:text-brand-black prose-a:text-brand-green prose-a:no-underline hover:prose-a:underline">
-                    <PortableText value={restChunk} components={portableTextComponents} />
-                  </div>
-                </>
+                <div className="prose prose-lg prose-slate max-w-none prose-headings:font-bold prose-headings:text-brand-black prose-a:text-brand-green prose-a:no-underline hover:prose-a:underline">
+                  <PortableText value={bodyArr} components={portableTextComponents} />
+                </div>
               ) : (
                 <p className="text-slate-400 italic">This post has no body content yet.</p>
               )}
@@ -407,9 +395,6 @@ export default async function BlogPost({
               {/* Table of contents */}
               <TableOfContents entries={toc} />
 
-              {/* Lead magnet */}
-              <LeadMagnetCard />
-
               {/* Related posts */}
               {related.length > 0 && (
                 <div className="bg-white rounded-2xl p-6 shadow-sm">
@@ -438,19 +423,19 @@ export default async function BlogPost({
                 </div>
               )}
 
-              {/* Work With Me CTA */}
+              {/* Try Compound CTA */}
               <div className="bg-white rounded-2xl p-6 shadow-sm border-t-4 border-brand-gold">
                 <p className="text-xs font-bold text-brand-gold uppercase tracking-wider mb-2">
-                  Work With Me
+                  Try Compound
                 </p>
                 <h3 className="text-base font-bold text-brand-black leading-snug mb-3">
-                  Ready to build a real financial plan?
+                  Put what you just read into practice.
                 </h3>
                 <p className="text-sm text-slate-600 leading-relaxed mb-4">
-                  Book a free 30-minute call and let&apos;s map out exactly what your next step should be.
+                  Start a 7-day free trial of Compound — connect your bank, build a real budget, and watch your numbers come to life.
                 </p>
-                <Button href="/book" variant="secondary" size="sm" className="w-full">
-                  Book a Free Call
+                <Button href="/signup" variant="secondary" size="sm" className="w-full">
+                  Try Compound Free
                 </Button>
               </div>
             </aside>

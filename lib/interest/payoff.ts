@@ -41,6 +41,17 @@ export function amortize(
 
   const monthsRaw = -Math.log(1 - (balanceCents * r) / monthlyPaymentCents) / Math.log(1 + r);
   const months = Math.ceil(monthsRaw);
-  const interestCents = Math.max(0, Math.round(monthlyPaymentCents * months - balanceCents));
+
+  // The final month is a partial payment, not a full `monthlyPaymentCents`.
+  // Using `payment × months − balance` overcounts interest by the difference.
+  // Compute the remaining balance after the (months − 1) full payments via the
+  // closed-form amortization trajectory, then the final payment is whatever is
+  // left plus that month's interest.
+  const fullPayments = months - 1;
+  const growth = Math.pow(1 + r, fullPayments);
+  const balanceBeforeFinal = balanceCents * growth - monthlyPaymentCents * ((growth - 1) / r);
+  const finalPayment = Math.max(0, balanceBeforeFinal * (1 + r));
+  const totalPaid = monthlyPaymentCents * fullPayments + finalPayment;
+  const interestCents = Math.max(0, Math.round(totalPaid - balanceCents));
   return { months, interestCents };
 }

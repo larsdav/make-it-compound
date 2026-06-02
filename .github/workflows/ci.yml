@@ -139,6 +139,75 @@ jobs:
           key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - run: npm audit --omit=dev --audit-level=high
 
+  # ── Secret scanning (gitleaks) ───────────────────────────────────────────
+  # Fails the build if a credential is committed anywhere in history. Catches
+  # the class of mistake where a token/key lands in a file (the `npm audit`
+  # job above only covers vulnerable dependencies, not leaked secrets).
+  secret-scan:
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # full history — a secret in any past commit is a finding
+      - name: Scan for committed secrets (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Personal repos need nothing extra. GitHub *organization* repos
+          # additionally require a (free) license key from gitleaks.io:
+          #   GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+          # If gitleaks flags a historical secret: rotate it, then either
+          # remediate the history or allowlist a confirmed false-positive in a
+          # committed `.gitleaks.toml` / `.gitleaksignore`.
+
+  # ── E2E tests (Playwright against next dev) ──────────────────────────────
+  # Targets http://localhost:3000 (next dev, auto-started by webServer config).
+  # Tests that need D1/KV/CF bindings skip themselves via requiresCfRuntime().
+  # Auth fixtures are created from SUPABASE_SERVICE_ROLE_KEY_E2E when present;
+  # if the secret is absent or a placeholder, global-setup writes stub files
+  # and only unauthenticated tests run — all 88 are in that category.
+  # TEMPORARILY COMMENTED OUT
+  # test_e2e:
+  #   name: E2E tests (Playwright / next dev)
+  #   needs: setup
+  #   runs-on: ubuntu-latest
+  #   timeout-minutes: 15
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-node@v4
+  #       with: { node-version: 22 }
+  #     - uses: actions/cache@v4
+  #       with:
+  #         path: node_modules
+  #         key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+  #
+  #     - name: Install Playwright browsers
+  #       run: npx playwright install --with-deps chromium
+  #
+  #     - name: Run E2E tests
+  #       env:
+  #         # Real Supabase creds for auth fixture creation (optional).
+  #         # Without this secret the 88 unauthenticated tests still run; auth-
+  #         # dependent tests are skipped (requiresCfRuntime guard).
+  #         SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY_E2E }}
+  #         NEXT_PUBLIC_SUPABASE_URL:  ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+  #         NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+  #         SUPABASE_JWT_SECRET:       ${{ secrets.SUPABASE_JWT_SECRET }}
+  #         # Force fresh auth-file creation every CI run (no stale cookies).
+  #         PLAYWRIGHT_FORCE_SETUP: "1"
+  #         CI: "true"
+  #       run: npm run test:e2e
+  #
+  #     - name: Upload Playwright report on failure
+  #       if: failure()
+  #       uses: actions/upload-artifact@v4
+  #       with:
+  #         name: playwright-report-${{ github.sha }}
+  #         path: playwright-report/
+  #         retention-days: 7
+
   # ── Build + bundle ───────────────────────────────────────────────────────
   # On push (any branch): full OpenNext bundle → artifact for the deploy job.
   # On PRs: just `next build --webpack` to validate, no artifact needed.
@@ -358,3 +427,8 @@ jobs:
           CLOUDFLARE_API_TOKEN:  ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: npx wrangler deploy --config wrangler.consumer.jsonc
+
+      # Post-deploy /api/health smoke test removed 2026-06-02 — external
+      # uptime monitoring (Better Stack + Down Detector) covers prod liveness,
+      # and the in-CI probe was being 403'd by the Cloudflare edge from the
+      # GitHub Actions runner. See docs/health-check.md for the monitor setup.

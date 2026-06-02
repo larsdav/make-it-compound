@@ -25,7 +25,7 @@ export async function requestExport(input: { format: "json" | "csv" }) {
 
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
   if (!user.email) return { error: "Your account has no email on file. Please contact support." };
 
   // Step-up gate. If the user has MFA enrolled and the cookie is stale

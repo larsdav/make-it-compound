@@ -89,17 +89,32 @@ export async function buildSharedSummary(
   const transferIds = await getTransferCategoryIds(link.user_id, env);
   const excl = transferExclusionClause(transferIds);
 
-  const { results } = await env.DB_LEDGER
-    .prepare(
-      `SELECT category_id, SUM(amount_cents) AS total_cents
-       FROM transactions
-       WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0${excl.sql}
-       GROUP BY category_id
-       ORDER BY total_cents DESC
-       LIMIT 5`,
-    )
-    .bind(link.user_id, monthStart.toISOString().slice(0, 10), monthEnd.toISOString().slice(0, 10), ...excl.binds)
-    .all<{ category_id: string | null; total_cents: number }>();
+  const monthStartStr = monthStart.toISOString().slice(0, 10);
+  const monthEndStr   = monthEnd.toISOString().slice(0, 10);
+
+  const [{ results }, totalRow] = await Promise.all([
+    env.DB_LEDGER
+      .prepare(
+        `SELECT category_id, SUM(amount_cents) AS total_cents
+         FROM transactions
+         WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0${excl.sql}
+         GROUP BY category_id
+         ORDER BY total_cents DESC
+         LIMIT 5`,
+      )
+      .bind(link.user_id, monthStartStr, monthEndStr, ...excl.binds)
+      .all<{ category_id: string | null; total_cents: number }>(),
+    // Total spend across ALL categories (not just the top 5) — otherwise
+    // `remainingBudget` is overstated for users with >5 spending categories.
+    env.DB_LEDGER
+      .prepare(
+        `SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
+         FROM transactions
+         WHERE user_id = ? AND date >= ? AND date < ? AND amount_cents > 0${excl.sql}`,
+      )
+      .bind(link.user_id, monthStartStr, monthEndStr, ...excl.binds)
+      .first<{ total_cents: number }>(),
+  ]);
 
   const catIds = (results ?? []).map((r) => r.category_id).filter((x): x is string => !!x);
   const nameById = new Map<string, string>();
@@ -121,7 +136,7 @@ export async function buildSharedSummary(
     };
   });
 
-  const totalSpent = topCategories.reduce((s, c) => s + c.amount, 0);
+  const totalSpent = (totalRow?.total_cents ?? 0) / 100;
 
   return {
     ownerFirstName: firstName,

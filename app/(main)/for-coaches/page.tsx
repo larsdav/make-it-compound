@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { COACH_TIERS } from "@/app/(main)/_home/pricing-constants";
 
 export const metadata: Metadata = {
   title: "Compound for Coaches — your clients' real numbers, right in your corner",
@@ -13,20 +14,6 @@ export const metadata: Metadata = {
   },
 };
 
-interface PlanTier {
-  name:        string;
-  priceUsd:    number;
-  cap:         string;
-  description: string;
-  featured?:   boolean;
-}
-
-const PLAN_TIERS: PlanTier[] = [
-  { name: "Starter", priceUsd: 49,  cap: "up to 10 clients",  description: "Solo practitioners getting started." },
-  { name: "Growth",  priceUsd: 99,  cap: "up to 30 clients",  description: "A growing book of business.", featured: true },
-  { name: "Pro",     priceUsd: 199, cap: "unlimited clients", description: "Full practice with a team or large roster." },
-];
-
 export default function ForCoachesPage() {
   return (
     <main className="text-brand-black">
@@ -39,7 +26,7 @@ export default function ForCoachesPage() {
             <span className="text-brand-green">Right in your corner.</span>
           </h1>
           <p className="mt-6 text-lg lg:text-xl text-slate-700 max-w-2xl mx-auto leading-relaxed">
-            Compound for Coaches gives you a live view of every client&apos;s budget and transactions — so every
+            Compound for Coaches gives you a read-only view of every client&apos;s budget and transactions, updated throughout the day — so every
             session starts with facts, not guesses.
           </p>
           <div className="mt-10 flex flex-col sm:flex-row gap-3 justify-center">
@@ -47,22 +34,23 @@ export default function ForCoachesPage() {
               href="/coaches/apply"
               className="px-8 py-4 rounded-xl bg-brand-green text-white font-bold text-sm hover:bg-brand-green/85"
             >
-              Apply to Join
+              Start Free Trial
             </Link>
             <Link
               href="#pricing"
               className="px-8 py-4 rounded-xl border-2 border-brand-black/10 bg-white font-bold text-sm hover:bg-stone-50"
             >
-              See pricing
+              See Pricing
             </Link>
           </div>
+          <p className="mt-4 text-xs text-slate-500">7-day free trial · no credit card required · cancel any time</p>
         </div>
       </section>
 
       {/* ── Problem ──────────────────────────────────────────────────────── */}
       <section className="bg-white">
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
-          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-10">Sound familiar?</h2>
+          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-10">Sound Familiar?</h2>
           <ul className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {[
               "Clients tell you they're budgeting but can't show you the numbers.",
@@ -81,10 +69,10 @@ export default function ForCoachesPage() {
       {/* ── How it works ─────────────────────────────────────────────────── */}
       <section className="bg-brand-cream">
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
-          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-12">How Compound works for coaches</h2>
+          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-12">How Compound Works for Coaches</h2>
           <ol className="grid grid-cols-1 md:grid-cols-4 gap-6">
             {[
-              { n: 1, title: "Apply and get approved",      body: "Tell us about your practice. We review every application by hand." },
+              { n: 1, title: "Sign up in two minutes",      body: "Tell us about your practice and you’re in. Two minutes to your dashboard." },
               { n: 2, title: "Invite your clients",          body: "Send an email — they set up their free Compound account in minutes." },
               { n: 3, title: "See every client's live data", body: "Budgets, accounts, transactions — read-only, updated in real time." },
               { n: 4, title: "Walk into every session ready", body: "Start every conversation already knowing where they stand." },
@@ -104,11 +92,11 @@ export default function ForCoachesPage() {
       {/* ── Features ─────────────────────────────────────────────────────── */}
       <section className="bg-white">
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
-          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-12">What you get</h2>
+          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-12">What You Get</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {[
               { title: "Live client dashboard",         body: "See every client at a glance — connection status, budget health, last activity." },
-              { title: "Real transaction data",         body: "Not self-reported estimates. Actual bank transactions, categorised and current." },
+              { title: "Real transaction data",         body: "Not self-reported estimates. Actual bank transactions, categorised and updated throughout the day via Plaid." },
               { title: "Session notes",                 body: "Private notes attached to each client. Encrypted at rest. Clients never see them." },
               { title: "Client invitation system",      body: "Onboard existing clients in minutes — one email, one signup link." },
               { title: "Read-only access",              body: "You see everything. You change nothing. Clients keep full control of their data." },
@@ -126,9 +114,9 @@ export default function ForCoachesPage() {
       {/* ── Trust ────────────────────────────────────────────────────────── */}
       <section className="bg-brand-green text-white">
         <div className="max-w-3xl mx-auto px-6 lg:px-10 py-16 text-center">
-          <h2 className="text-2xl lg:text-3xl font-bold mb-4">Built by a financial coach, for financial coaches.</h2>
+          <h2 className="text-2xl lg:text-3xl font-bold mb-4">Built for the Way Coaches Actually Work.</h2>
           <p className="text-base lg:text-lg leading-relaxed opacity-90">
-            Make It Compound&apos;s own coaching practice runs on Compound. It was built because this tool didn&apos;t exist.
+            Compound exists because the tool every financial coach wanted didn&apos;t exist yet — live client data, encrypted session notes, and a real budgeting app the client actually uses.
           </p>
         </div>
       </section>
@@ -136,10 +124,10 @@ export default function ForCoachesPage() {
       {/* ── Pricing ──────────────────────────────────────────────────────── */}
       <section id="pricing" className="bg-white">
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
-          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-2">Coach plans</h2>
-          <p className="text-sm text-slate-500 text-center mb-12">Cancel any time. All plans include unlimited sessions and notes.</p>
+          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-2">Coach Plans</h2>
+          <p className="text-sm text-slate-500 text-center mb-12">7-day free trial on every plan · cancel any time · all plans include unlimited sessions and notes</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {PLAN_TIERS.map((tier) => (
+            {COACH_TIERS.map((tier) => (
               <div
                 key={tier.name}
                 className={`rounded-2xl p-8 border-2 ${tier.featured ? "border-brand-green bg-brand-green-light" : "border-stone-200 bg-white"}`}
@@ -163,7 +151,7 @@ export default function ForCoachesPage() {
       {/* ── FAQ ──────────────────────────────────────────────────────────── */}
       <section className="bg-brand-cream">
         <div className="max-w-3xl mx-auto px-6 lg:px-10 py-20">
-          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-10">Common questions</h2>
+          <h2 className="text-3xl lg:text-4xl font-bold text-center mb-10">Common Questions</h2>
           <div className="space-y-5">
             {[
               { q: "What do my clients see vs. what I see?",
@@ -176,8 +164,8 @@ export default function ForCoachesPage() {
                 a: "Each client pays $12/month for the Compound consumer app. Your coach plan covers the platform fee for you, separate from their subscription." },
               { q: "What happens to my clients if I cancel?",
                 a: "Their data is untouched. They keep their Compound account. The coach connection stays in our records but you lose dashboard access until you resubscribe." },
-              { q: "Is this only for Make It Compound coaches?",
-                a: "No — Compound for Coaches is for any approved financial coach. We review every application to keep the bar high." },
+              { q: "Who can sign up?",
+                a: "Any financial coach, advisor, or planner. We collect a short profile (background + how you work with clients) when you sign up — used to populate your directory card. Self-serve sign-up; no approval window." },
             ].map((item) => (
               <details key={item.q} className="bg-white rounded-2xl p-6 group">
                 <summary className="font-bold cursor-pointer list-none flex items-center justify-between">
@@ -194,13 +182,14 @@ export default function ForCoachesPage() {
       {/* ── Final CTA ────────────────────────────────────────────────────── */}
       <section className="bg-white">
         <div className="max-w-3xl mx-auto px-6 lg:px-10 py-20 text-center">
-          <h2 className="text-3xl lg:text-4xl font-bold mb-6">Ready to upgrade your coaching practice?</h2>
+          <h2 className="text-3xl lg:text-4xl font-bold mb-6">Ready to Upgrade Your Coaching Practice?</h2>
           <Link
             href="/coaches/apply"
             className="inline-block px-10 py-5 rounded-xl bg-brand-green text-white font-bold text-base hover:bg-brand-green/85"
           >
-            Apply to Join as a Coach
+            Start Your Free Trial
           </Link>
+          <p className="mt-4 text-xs text-slate-500">7 days free · no credit card required</p>
         </div>
       </section>
     </main>

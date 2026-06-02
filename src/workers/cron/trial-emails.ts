@@ -5,12 +5,12 @@
  * cheap range queries on `subscriptions.trial_ends_at` is much lighter than
  * three separate cron jobs and avoids triple-firing risk.
  *
- *   • Day 11 of 14 → ~3 days before trial_ends_at → "3 days left"
- *   • Day 13 of 14 → ~1 day  before trial_ends_at → "Last day"
- *   • Day 14       → trial ended today           → "Your trial has ended"
+ *   • Day 4 of 7 → ~3 days before trial_ends_at → "3 days left"
+ *   • Day 6 of 7 → ~1 day  before trial_ends_at → "Last day"
+ *   • Day 7       → trial ended today           → "Your trial has ended"
  *
  * Dedup via `notification_log.notification_type` rows tagged
- * `trial_day_11` / `trial_day_13` / `trial_day_14`.
+ * `trial_day_4` / `trial_day_6` / `trial_day_7`.
  *
  * IMPORTANT: notification_type column has a CHECK constraint listing only
  * mid_month_nudge / win_of_week / monthly_report / reengagement — we map
@@ -19,13 +19,16 @@
  */
 
 import type { D1Database, Queue } from "@cloudflare/workers-types";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "cron.trial-emails" });
 
 interface TrialEmailEnv {
   DB_CORE:     D1Database;
   EMAIL_QUEUE: Queue<unknown>;
 }
 
-type Stage = "day_11" | "day_13" | "day_14";
+type Stage = "day_4" | "day_6" | "day_7";
 
 interface Candidate {
   user_id:       string;
@@ -34,15 +37,15 @@ interface Candidate {
 }
 
 const STAGE_OFFSET_DAYS: Record<Stage, number> = {
-  day_11:  3,   // 3 days before trial end
-  day_13:  1,
-  day_14:  0,
+  day_4: 3,   // 3 days before trial end
+  day_6: 1,
+  day_7: 0,
 };
 
 const STAGE_SUBJECT: Record<Stage, (firstName: string) => string> = {
-  day_11: (n) => `3 days left in your trial, ${n}`,
-  day_13: ()  => `Last day of your Compound trial`,
-  day_14: ()  => `Your trial has ended`,
+  day_4: (n) => `3 days left in your trial, ${n}`,
+  day_6: ()  => `Last day of your Compound trial`,
+  day_7: ()  => `Your trial has ended`,
 };
 
 async function alreadySent(
@@ -66,16 +69,33 @@ async function pickCandidates(env: TrialEmailEnv, stage: Stage): Promise<Candida
   target.setUTCDate(target.getUTCDate() + STAGE_OFFSET_DAYS[stage]);
   const yyyy_mm_dd = target.toISOString().slice(0, 10);
 
+  // Exclude household members whose owner already covers them (read-time
+  // bundling in gateForApp). Their personal trial is irrelevant to access, so
+  // nagging them about it — and flipping their row to `cancelled` on day 7 —
+  // would contradict the "covered by your household / Active" state they see
+  // on their billing page. Coverage = the member belongs to a household they
+  // don't own AND that owner's sub is active, or trialing and not yet expired
+  // (same rule as gateForApp's household bundling).
+  const nowIso = new Date().toISOString();
   const { results } = await env.DB_CORE
     .prepare(
       `SELECT s.user_id, p.full_name, s.trial_ends_at
        FROM subscriptions s
        JOIN profiles p ON p.id = s.user_id
+       LEFT JOIN households h ON h.id = p.household_id AND h.owner_id <> p.id
+       LEFT JOIN subscriptions os ON os.user_id = h.owner_id
        WHERE s.status = 'trialing'
          AND s.trial_ends_at LIKE ?
+         AND NOT (
+           h.id IS NOT NULL
+           AND (
+             os.status = 'active'
+             OR (os.status = 'trialing' AND os.trial_ends_at > ?)
+           )
+         )
        LIMIT 500`,
     )
-    .bind(`${yyyy_mm_dd}%`)
+    .bind(`${yyyy_mm_dd}%`, nowIso)
     .all<Candidate>();
   return results ?? [];
 }
@@ -90,7 +110,7 @@ async function sendStage(env: TrialEmailEnv, stage: Stage): Promise<number> {
 
       await env.EMAIL_QUEUE.send({
         type:    "trial_email",
-        stage,                       // day_11 | day_13 | day_14
+        stage,
         userId:  c.user_id,
         firstName,
         subject: STAGE_SUBJECT[stage](firstName),
@@ -110,12 +130,12 @@ async function sendStage(env: TrialEmailEnv, stage: Stage): Promise<number> {
         )
         .run();
 
-      // On day-14, flip status to `cancelled` so admin metrics + UI reflect
+      // On day-7, flip status to `cancelled` so admin metrics + UI reflect
       // the lapse. The gate's date check (`trial_ends_at < now`) is the
       // authoritative cut-off so a missed cron run doesn't leave access
       // open — this just keeps the row consistent with reality. Only
       // touches subs that haven't been upgraded to a paid Stripe plan.
-      if (stage === "day_14") {
+      if (stage === "day_7") {
         await env.DB_CORE
           .prepare(
             `UPDATE subscriptions
@@ -132,17 +152,17 @@ async function sendStage(env: TrialEmailEnv, stage: Stage): Promise<number> {
 
       sent++;
     } catch (err) {
-      console.error(`[trial-emails:${stage}] user=${c.user_id} failed:`, err instanceof Error ? err.message : err);
+      log.error("user_stage_failed", { stage, userId: c.user_id, err });
     }
   }
   return sent;
 }
 
 export async function runTrialEmailSequence(env: TrialEmailEnv): Promise<void> {
-  const [d11, d13, d14] = await Promise.all([
-    sendStage(env, "day_11"),
-    sendStage(env, "day_13"),
-    sendStage(env, "day_14"),
+  const [d4, d6, d7] = await Promise.all([
+    sendStage(env, "day_4"),
+    sendStage(env, "day_6"),
+    sendStage(env, "day_7"),
   ]);
-  console.log(`[trial-emails] day_11=${d11} day_13=${d13} day_14=${d14}`);
+  log.info("sequence_complete", { day_4: d4, day_6: d6, day_7: d7 });
 }

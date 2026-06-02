@@ -73,7 +73,8 @@ export default async function OrphanedItemsPage() {
       </header>
 
       <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
-        <table className="w-full text-sm">
+        <div className="overflow-x-auto">
+        <table className="w-full min-w-[560px] text-sm">
           <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-slate-500">
             <tr>
               <th className="text-left px-6 py-3">User</th>
@@ -125,6 +126,7 @@ export default async function OrphanedItemsPage() {
             )}
           </tbody>
         </table>
+        </div>
       </section>
     </div>
   );

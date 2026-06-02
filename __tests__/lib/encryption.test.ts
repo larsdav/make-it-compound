@@ -72,6 +72,32 @@ describe("plaintext passthrough when key is absent", () => {
   });
 });
 
+describe("fail-closed in production when key is absent", () => {
+  // @types/node types NODE_ENV as a readonly literal — cast through a plain
+  // record to mutate it for the test.
+  const env = process.env as Record<string, string | undefined>;
+  const ORIGINAL_NODE_ENV = env.NODE_ENV;
+
+  afterEach(() => {
+    // jest sets NODE_ENV=test; restore it after mutating.
+    env.NODE_ENV = ORIGINAL_NODE_ENV;
+  });
+
+  it("encrypt throws rather than persisting plaintext", () => {
+    delete process.env.DATA_ENCRYPTION_KEY;
+    env.NODE_ENV = "production";
+    expect(() => encrypt(PLAINTEXT, "plaid_access_token")).toThrow(/DATA_ENCRYPTION_KEY/);
+  });
+
+  it("decrypt still returns the raw value (read path stays lenient)", () => {
+    delete process.env.DATA_ENCRYPTION_KEY;
+    env.NODE_ENV = "production";
+    // Read path must not throw — a missing key on read degrades gracefully so
+    // a key-rotation gap doesn't 500 every page; only the WRITE path is hard.
+    expect(decrypt(PLAINTEXT, "account_mask")).toBe(PLAINTEXT);
+  });
+});
+
 describe("isEncrypted", () => {
   it("returns true for enc:v1: prefixed values", () => {
     const ciphertext = encrypt(PLAINTEXT, "account_mask");

@@ -124,6 +124,8 @@ export function createMockEnv() {
     DB_LEDGER:   mockD1Database(),
     DB_AUDIT:    mockD1Database(),
     DB_SESSIONS: mockD1Database(),
+    DB_NOTIFS:   mockD1Database(),
+    DB_CACHE:    mockD1Database(),
     KV_CACHE:    mockKVNamespace(),
     PLAID_QUEUE:  mockQueue(),
     STRIPE_QUEUE: mockQueue(),
@@ -158,6 +160,8 @@ export function createMockEnv() {
     STRIPE_COACH_STARTER_PRICE_ID: "price_starter",
     STRIPE_COACH_GROWTH_PRICE_ID: "price_growth",
     STRIPE_COACH_PRO_PRICE_ID: "price_pro",
+    FMP_API_KEY: undefined as string | undefined,
+    PLAID_INVESTMENTS_ENABLED: undefined as string | undefined,
   };
 }
 

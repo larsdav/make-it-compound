@@ -10,6 +10,8 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { aiRunGatewayOpts } from "./gateway";
+import { withAiBudget } from "./budget";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
@@ -29,7 +31,7 @@ function fingerprint(ctx: ForecastWeekContext): string {
 function fallback(ctx: ForecastWeekContext): string {
   const total = ctx.bills.reduce((s, b) => s + b.cents, 0);
   const dollars = Math.round(total / 100);
-  return `This week stacks ${ctx.bills.length} recurring charges totaling $${dollars} against a tight balance — consider shifting a discretionary bill if you can.`;
+  return `This week stacks ${ctx.bills.length} recurring charges totaling $${dollars} against a tight balance.`;
 }
 
 export async function narrateForecastWeek(
@@ -47,13 +49,18 @@ export async function narrateForecastWeek(
     .join(", ");
 
   const prompt =
-`A user's projected checking balance dips to $${Math.round(ctx.endBalanceCents / 100)} the week of ${ctx.weekStartDate}. Bills hitting that week: ${billsLine}. In ONE sentence (no markdown, no bullets, no preamble), tell them why and suggest ONE specific bill to shift. Be kind, not alarmist.`;
+`A user's projected checking balance dips to $${Math.round(ctx.endBalanceCents / 100)} the week of ${ctx.weekStartDate}. Bills hitting that week: ${billsLine}. In ONE sentence (no markdown, no bullets, no preamble), explain what is causing the squeeze — observe the pattern, do not give financial advice or tell them what to do. Be kind, not alarmist.`;
 
   try {
-    const out = (await env.AI.run(MODEL, {
-      messages:   [{ role: "user", content: prompt }],
-      max_tokens: 80,
-    })) as { response?: string };
+    const out = await withAiBudget(
+      env,
+      "forecast_narrative",
+      () => env.AI.run(MODEL, {
+        messages:   [{ role: "user", content: prompt }],
+        max_tokens: 80,
+      }, aiRunGatewayOpts("forecast_narrative", 60 * 60 * 24 * 7)) as Promise<{ response?: string }>,
+      () => ({ response: fallback(ctx) }),
+    );
     const text = (out.response ?? "").trim();
     const result = text || fallback(ctx);
     await env.KV_CACHE.put(cacheKey, result, { expirationTtl: TTL_SECONDS });

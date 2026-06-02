@@ -17,7 +17,6 @@
  *     } | null,
  *     gate:       "allow" | "redirect" | "block",   // result of gateForApp
  *     gateReason: string | null,                    // if redirect/block
- *     features:   { mobile_push_enabled, family_share_enabled, ... },
  *     unreadCount: number,
  *     server: {
  *       time:     "2026-05-24T...",                 // for clock-drift detection
@@ -27,10 +26,6 @@
  * Subscription gate is computed server-side using the same `gateForApp`
  * the middleware runs for the web. Mobile gets the same answer without
  * round-tripping through subscription tables itself.
- *
- * Feature flags listed are the union of flags the mobile UI actually
- * consults — keep this small so the boot payload stays light. Add new
- * keys to MOBILE_FLAGS as the UI starts depending on them.
  */
 
 import { NextResponse } from "next/server";
@@ -38,7 +33,6 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getSubscription } from "@/lib/subscription";
 import { gateForApp } from "@/schemas/domain/subscription";
-import { isFeatureEnabledFor } from "@/lib/features";
 import { countUnread } from "@/lib/notifications";
 import { unauthorized, serverError } from "@/lib/api-error";
 
@@ -46,14 +40,6 @@ interface CoachSubLite {
   status:         "trialing" | "active" | "past_due" | "cancelled" | "paused";
   trial_ends_at:  string | null;
 }
-
-// Flags the mobile UI actually branches on. Adding a key here adds it
-// to every boot response — keep the list small.
-const MOBILE_FLAGS = [
-  "mobile_push_enabled",
-  "family_share_enabled",
-  "ai_insights_enabled",
-] as const;
 
 interface ProfileRow {
   full_name:                string | null;
@@ -74,10 +60,9 @@ export async function GET() {
   let subscription: Awaited<ReturnType<typeof getSubscription>> | null;
   let coachSub:     CoachSubLite | null;
   let unread:       number;
-  let flagResults:  boolean[];
 
   try {
-    [profile, subscription, coachSub, unread, flagResults] = await Promise.all([
+    [profile, subscription, coachSub, unread] = await Promise.all([
       env.DB_CORE
         .prepare(
           `SELECT full_name, avatar_r2_key, onboarding_completed_at,
@@ -99,7 +84,6 @@ export async function GET() {
           trial_ends_at: row.trial_ends_at,
         }) : null),
       countUnread(user.id),
-      Promise.all(MOBILE_FLAGS.map((k) => isFeatureEnabledFor(k, user.id))),
     ]);
   } catch (err) {
     console.error("[api/mobile/boot] fan-out failed:", err instanceof Error ? err.message : err);
@@ -114,9 +98,6 @@ export async function GET() {
   const gate = gateForApp(subForGate, { coachSubscription: coachSub });
   const gateKind: "allow" | "redirect" =
     gate.allow ? "allow" : "redirect";
-
-  const features: Record<string, boolean> = {};
-  MOBILE_FLAGS.forEach((k, i) => { features[k] = flagResults[i]!; });
 
   return NextResponse.json({
     user: {
@@ -139,7 +120,6 @@ export async function GET() {
     gate:         gateKind,
     gateReason:   gate.allow ? null : gate.reason,
     gateRedirect: gate.allow ? null : gate.redirectTo,
-    features,
     unreadCount: unread,
     server: {
       time: new Date().toISOString(),

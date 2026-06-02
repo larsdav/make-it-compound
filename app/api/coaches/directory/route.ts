@@ -15,6 +15,7 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, forbidden } from "@/lib/api-error";
 import { jsonPrivate } from "@/lib/http-cache";
+import { r2Url } from "@/lib/r2-public-url";
 
 const QuerySchema = z.object({
   specialty: z.string().trim().min(1).max(50).optional(),
@@ -107,7 +108,7 @@ export async function GET(req: NextRequest) {
       bio,
       specialties,
       bookingUrl:   c.booking_url ?? "",
-      avatarUrl:    c.avatar_r2_key ? `/api/r2/${encodeURIComponent(c.avatar_r2_key)}` : null,
+      avatarUrl:    c.avatar_r2_key ? r2Url(c.avatar_r2_key) : null,
     };
   });
 

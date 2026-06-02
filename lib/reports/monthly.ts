@@ -14,7 +14,10 @@
 import type { D1Database, Ai } from "@cloudflare/workers-types";
 import { z } from "zod";
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { resolveGoalCurrentCents } from "@/lib/goals";
 import type { CompoundEnv } from "@/lib/db/env";
+import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -66,12 +69,17 @@ export function priorMonthRange(now = new Date()): { from: string; to: string; k
   };
 }
 
-async function aiOneSentence(ai: Ai, prompt: string, fallback: string): Promise<string> {
+async function aiOneSentence(ai: Ai, prompt: string, fallback: string, useAi = true): Promise<string> {
+  // Activity gate: skip the model entirely for inactive users (the cron
+  // passes useAi=false). They still get the report — with the deterministic
+  // fallback copy — so we keep the touchpoint without paying inference for
+  // someone who hasn't opened the app.
+  if (!useAi) return fallback;
   try {
     const out = (await ai.run(MODEL, {
       messages:   [{ role: "user", content: prompt }],
       max_tokens: 80,
-    })) as { response?: string };
+    }, aiRunGatewayOpts("monthly_report", 60 * 60 * 24))) as { response?: string };
     const text = (out.response ?? "").trim().replace(/^["']|["']$/g, "");
     return text || fallback;
   } catch {
@@ -82,6 +90,11 @@ async function aiOneSentence(ai: Ai, prompt: string, fallback: string): Promise<
 export async function assembleMonthlyReport(
   userId: string,
   env:    AssembleDeps,
+  /** When false, AI narrative lines fall back to deterministic copy with no
+   *  model call. The cron passes the user's recent-activity flag here so we
+   *  don't pay inference for inactive users. Defaults true for the on-demand
+   *  / admin-regenerate path. */
+  useAi:  boolean = true,
 ): Promise<MonthlyReport | null> {
   const { from, to, key, label } = priorMonthRange();
 
@@ -94,7 +107,6 @@ export async function assembleMonthlyReport(
   const txnSc = householdScopeSql(scope, "user_id");
   const { householdId } = await getHouseholdKey(userId, env as unknown as CompoundEnv);
   const budgetScope = sharedResourceWhere(householdId, userId);
-  const goalScope   = sharedResourceWhere(householdId, userId);
 
   // ── Totals ─────────────────────────────────────────────────────────────
   // Household income = sum of every member's declared monthly_income_cents.
@@ -105,13 +117,16 @@ export async function assembleMonthlyReport(
     .bind(...scope.userIds).first<{ total: number }>();
   const totalIncomeCents = profiles?.total ?? 0;
 
+  const transferIds = await getTransferCategoryIds(userId, env as unknown as CompoundEnv);
+  const xSc = transferExclusionClause(transferIds);
+
   const spendRow = await env.DB_LEDGER
     .prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS total
        FROM transactions
-       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0`,
+       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0${xSc.sql}`,
     )
-    .bind(...txnSc.binds, from, to).first<{ total: number }>();
+    .bind(...txnSc.binds, from, to, ...xSc.binds).first<{ total: number }>();
   const totalSpentCents = spendRow?.total ?? 0;
   const totalSavedCents = Math.max(totalIncomeCents - totalSpentCents, 0);
 
@@ -120,10 +135,10 @@ export async function assembleMonthlyReport(
     .prepare(
       `SELECT category_id, SUM(amount_cents) AS spent
        FROM transactions
-       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0
+       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0${xSc.sql}
        GROUP BY category_id ORDER BY spent DESC LIMIT 3`,
     )
-    .bind(...txnSc.binds, from, to).all<{ category_id: string | null; spent: number }>();
+    .bind(...txnSc.binds, from, to, ...xSc.binds).all<{ category_id: string | null; spent: number }>();
   const catIds = (catSpend.results ?? []).map((r) => r.category_id).filter((x): x is string => !!x);
   const meta = new Map<string, { name: string; amount: number }>();
   if (catIds.length > 0) {
@@ -167,20 +182,31 @@ export async function assembleMonthlyReport(
   // ── Goal progress ──────────────────────────────────────────────────────
   const goalsRes = await env.DB_CORE
     .prepare(
-      `SELECT name, current_amount_cents, target_amount_cents
-       FROM goals
-       WHERE user_id = ? AND status = 'active' AND archived_at IS NULL
-       ORDER BY created_at DESC LIMIT 5`,
+      `SELECT g.name, g.current_amount_cents, g.target_amount_cents,
+              g.account_id, g.starting_balance_cents,
+              a.current_balance_cents AS account_balance_cents
+       FROM goals g
+       LEFT JOIN accounts a ON a.id = g.account_id
+       WHERE g.user_id = ? AND g.status = 'active' AND g.archived_at IS NULL
+       ORDER BY g.created_at DESC LIMIT 5`,
     )
-    .bind(userId).all<{ name: string; current_amount_cents: number; target_amount_cents: number }>();
-  const goalProgress = (goalsRes.results ?? []).map((g) => ({
-    title:        g.name,
-    currentCents: g.current_amount_cents,
-    targetCents:  g.target_amount_cents,
-    percent:      g.target_amount_cents > 0
-      ? Math.min(Math.round((g.current_amount_cents / g.target_amount_cents) * 100), 100)
-      : 0,
-  }));
+    .bind(userId).all<{ name: string; current_amount_cents: number; target_amount_cents: number; account_id: string | null; starting_balance_cents: number | null; account_balance_cents: number | null }>();
+  const goalProgress = (goalsRes.results ?? []).map((g) => {
+    const currentCents = resolveGoalCurrentCents({
+      accountId:            g.account_id,
+      startingBalanceCents: g.starting_balance_cents,
+      accountBalanceCents:  g.account_balance_cents,
+      currentAmountCents:   g.current_amount_cents,
+    });
+    return {
+      title:        g.name,
+      currentCents,
+      targetCents:  g.target_amount_cents,
+      percent:      g.target_amount_cents > 0
+        ? Math.min(Math.round((currentCents / g.target_amount_cents) * 100), 100)
+        : 0,
+    };
+  });
 
   // ── Health score trend ─────────────────────────────────────────────────
   const scores = await env.DB_CORE
@@ -206,6 +232,7 @@ export async function assembleMonthlyReport(
       env.AI,
       `Write ONE actionable financial tip (one sentence, no markdown) for someone whose top category last month was ${topCategories[0]?.name ?? "general spending"}.`,
       "Spend ten minutes this week reviewing one recurring subscription you haven't touched in 90 days.",
+      useAi,
     );
   }
 
@@ -215,11 +242,13 @@ export async function assembleMonthlyReport(
     env.AI,
     `Write ONE punchy email headline (under 90 chars, no preamble, no quotes) summarizing this user's month. They had ${biggestWin ? `a win: ${biggestWin.title}.` : "no specific win."} Top spending: ${topCategories[0]?.name ?? "n/a"}. Saved: $${Math.round(totalSavedCents / 100)}.`,
     `${label} — your month in numbers.`,
+    useAi,
   );
   const nextMonthPreview = await aiOneSentence(
     env.AI,
     `In ONE sentence (no markdown, no preamble), suggest one focus area for the user's next month. Over-budget categories were: ${overCats}. Most recent win: ${biggestWin?.title ?? "none"}.`,
     `Aim to keep your top category 10% under last month — small wins compound.`,
+    useAi,
   );
 
   return {

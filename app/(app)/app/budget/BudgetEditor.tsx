@@ -1,12 +1,14 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { upsertBudgets, deleteBudget, copyLastMonthBudget, toggleBudgetRollover } from "@/app/(app)/actions";
-import Tooltip, { InfoIcon } from "@/components/portal/Tooltip";
-import { validateAmount } from "@/lib/validation";
+import { upsertBudgets, deleteBudget, copyLastMonthBudget, toggleBudgetRollover, getBudgetCategoryTransactions } from "@/app/(app)/actions";
+import Tooltip from "@/components/portal/Tooltip";
+import { validateAmount } from "@/lib/form-validation";
 import CoverFromCategoryModal from "./CoverFromCategoryModal";
+import CategoryOptions from "@/components/app/CategoryOptions";
+import { recordRecentCategory } from "@/lib/ui/category-sort";
 
 type BudgetRow = {
   id: string;
@@ -70,20 +72,39 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
   const [addAmount, setAddAmount] = useState("");
   // Cover-from-category modal state — open when the user taps "Cover" on
   // an overspent row. Holds the destination row + suggested shortage.
-  const [coverTarget, setCoverTarget] = useState<{ row: BudgetRow; shortCents: number } | null>(null);
+  const [coverTarget, setCoverTarget] = useState<{ row: BudgetRow; shortCents: number; spentCents: number } | null>(null);
 
   const budgetedCatIds = new Set(budgets.map(b => b.category_id));
   const incomeBudgetedCatIds = new Set(incomeBudgets.map(b => b.category_id));
   const unbudgetedCats = allCategories.filter(c => !c.is_income && !budgetedCatIds.has(c.id));
   const unbudgetedIncomeCats = allCategories.filter(c => c.is_income && !incomeBudgetedCatIds.has(c.id));
 
+  const [incomeEditMode, setIncomeEditMode] = useState(false);
   const [incomeAmounts, setIncomeAmounts] = useState<Record<string, string>>(
     Object.fromEntries(incomeBudgets.map(b => [b.category_id, (b.amount_cents / 100).toFixed(2)]))
   );
+  const [incomeSaving, setIncomeSaving] = useState(false);
   const [addIncomeCatId, setAddIncomeCatId] = useState("");
   const [addIncomeAmount, setAddIncomeAmount] = useState("");
   const [addRowError, setAddRowError] = useState<string | null>(null);
   const [addIncomeRowError, setAddIncomeRowError] = useState<string | null>(null);
+
+  type DrillTxn = { id: string; date: string; name: string; merchant_name: string | null; amount_cents: number };
+  const [openDrill, setOpenDrill] = useState<string | null>(null);
+  const [drillData, setDrillData] = useState<Record<string, DrillTxn[]>>({});
+  const [drillLoading, setDrillLoading] = useState<Record<string, boolean>>({});
+
+  async function toggleDrill(categoryId: string) {
+    if (openDrill === categoryId) { setOpenDrill(null); return; }
+    setOpenDrill(categoryId);
+    if (drillData[categoryId]) return;
+    setDrillLoading(p => ({ ...p, [categoryId]: true }));
+    const [yr, mo] = (month as string).split("-").map(Number) as [number, number];
+    const monthEnd = new Date(yr, mo, 0).toISOString().split("T")[0]!;
+    const result = await getBudgetCategoryTransactions(categoryId, monthStart, monthEnd);
+    setDrillLoading(p => ({ ...p, [categoryId]: false }));
+    setDrillData(p => ({ ...p, [categoryId]: result.data }));
+  }
 
   async function handleSave() {
     setSaving(true); setError("");
@@ -94,18 +115,28 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
         month: monthStart,
         amount_cents: Math.round(parseFloat(amounts[b.category_id] || "0") * 100),
       }));
-    const incomeItems = incomeBudgets
+    const result = await upsertBudgets(expenseItems);
+    setSaving(false);
+    if (result.error) { toast.error(result.error); setError(result.error); return; }
+    toast.success("Budget saved");
+    setEditMode(false);
+    router.refresh();
+  }
+
+  async function handleSaveIncome() {
+    setIncomeSaving(true);
+    const items = incomeBudgets
       .filter(b => incomeAmounts[b.category_id] !== undefined)
       .map(b => ({
         category_id: b.category_id,
         month: monthStart,
         amount_cents: Math.round(parseFloat(incomeAmounts[b.category_id] || "0") * 100),
       }));
-    const result = await upsertBudgets([...expenseItems, ...incomeItems]);
-    setSaving(false);
-    if (result.error) { toast.error(result.error); setError(result.error); return; }
-    toast.success("Budget saved");
-    setEditMode(false);
+    const result = await upsertBudgets(items);
+    setIncomeSaving(false);
+    if (result.error) { toast.error(result.error); return; }
+    toast.success("Income updated");
+    setIncomeEditMode(false);
     router.refresh();
   }
 
@@ -171,9 +202,35 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
   const remaining = totalBudgeted - totalSpent;
   const unallocated = totalIncome - totalBudgeted;
 
+  const noBudgetsYet = budgets.length === 0 && incomeBudgets.length === 0 && !editMode;
+
   return (
     <div className="space-y-3">
       {error && <p role="alert" className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">{error}</p>}
+
+      {/* First-time empty state. Explains the mental model + offers the two
+          fast paths to a working budget: copy last month or build from scratch.
+          Hidden in edit mode and once any category is added. */}
+      {noBudgetsYet && (
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-7 text-center">
+          <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">📊</div>
+          <p className="text-base font-semibold text-brand-black dark:text-white mb-1">No budget for {new Date(monthStart + "T12:00:00").toLocaleDateString("en-US", { month: "long" })} yet</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 max-w-md mx-auto leading-relaxed">
+            Give every dollar a job. Pick a few categories you care about — rent, groceries,
+            one fun category — and set a monthly limit. Compound tracks spending against each
+            limit automatically.
+          </p>
+          <button
+            onClick={() => setEditMode(true)}
+            className="inline-flex items-center gap-1.5 px-5 py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 transition-colors"
+          >
+            <span className="text-lg leading-none" aria-hidden="true">+</span> Build your first budget
+          </button>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-3">
+            …or use <span className="font-medium">Copy last month</span> below if you already had one.
+          </p>
+        </div>
+      )}
 
       {/* Ready to budget banner */}
       {totalIncome > 0 && (
@@ -216,21 +273,55 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
 
       {/* 1. Income section */}
       {(incomeBudgets.length > 0 || unbudgetedIncomeCats.length > 0) && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
           <div className="flex items-center justify-between px-6 py-3.5 bg-emerald-50 dark:bg-emerald-950/30 border-b border-emerald-100 dark:border-emerald-900/40">
             <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-widest">Income</p>
             <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-              <span className="font-semibold text-brand-green">
-                {fmt(Object.values(incomeByCat).reduce((s, v) => s + v, 0))}
-              </span>
-              <span>of {fmt(incomeBudgets.reduce((s, b) => s + b.amount_cents, 0))} expected</span>
+              {!incomeEditMode && (
+                <>
+                  <span className="font-semibold text-brand-green">
+                    {fmt(Object.values(incomeByCat).reduce((s, v) => s + v, 0))}
+                  </span>
+                  <span>of {fmt(incomeBudgets.reduce((s, b) => s + b.amount_cents, 0))} expected</span>
+                </>
+              )}
+              {incomeBudgets.length > 0 && (
+                incomeEditMode ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => { setIncomeEditMode(false); setIncomeAmounts(Object.fromEntries(incomeBudgets.map(b => [b.category_id, (b.amount_cents / 100).toFixed(2)]))); }}
+                      className="text-xs text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={handleSaveIncome}
+                      disabled={incomeSaving}
+                      className="text-xs font-semibold text-white bg-brand-green px-2.5 py-1 rounded-lg hover:bg-emerald-800 transition-colors disabled:opacity-50"
+                    >
+                      {incomeSaving ? "Saving…" : "Save"}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => setIncomeEditMode(true)}
+                    className="flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-300 transition-colors"
+                    aria-label="Edit income budgets"
+                  >
+                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                    </svg>
+                    Edit
+                  </button>
+                )
+              )}
             </div>
           </div>
           <div className="divide-y divide-stone-50 dark:divide-gray-800">
             {incomeBudgets.map(b => {
               const cat = b.categories!;
               const received = incomeByCat[b.category_id] ?? 0;
-              const budgetAmt = editMode
+              const budgetAmt = incomeEditMode
                 ? Math.round(parseFloat(incomeAmounts[b.category_id] || "0") * 100)
                 : b.amount_cents;
               const pct = budgetAmt > 0 ? Math.min((received / budgetAmt) * 100, 100) : 0;
@@ -244,7 +335,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-semibold text-brand-green">{fmt(received)}</span>
                       <span className="text-slate-300 dark:text-slate-600 text-sm">/</span>
-                      {editMode ? (
+                      {incomeEditMode ? (
                         <div className="relative w-28">
                           <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs" aria-hidden="true">$</span>
                           <input
@@ -258,7 +349,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                       ) : (
                         <span className="text-slate-500 dark:text-slate-400 text-sm">{fmt(b.amount_cents)}</span>
                       )}
-                      {editMode && (
+                      {incomeEditMode && (
                         <button onClick={() => handleDelete(b.id)} className="p-2 text-slate-300 dark:text-slate-600 hover:text-rose-500 transition-colors rounded min-w-[36px] min-h-[36px] flex items-center justify-center" aria-label={`Remove ${b.categories?.name ?? "income category"} from budget`}>
                           <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -267,8 +358,8 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                       )}
                     </div>
                   </div>
-                  {!editMode && (
-                    <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-1.5">
+                  {!incomeEditMode && (
+                    <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-1.5">
                       <div className="h-1.5 rounded-full bg-brand-green transition-all" style={{ width: `${pct}%` }} />
                     </div>
                   )}
@@ -280,11 +371,11 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                 <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
                   <div className="flex-1">
                     <label htmlFor="add-income-cat-select" className="sr-only">Income category</label>
-                    <select id="add-income-cat-select" value={addIncomeCatId} onChange={e => { setAddIncomeCatId(e.target.value); setAddIncomeRowError(null); }}
+                    <select id="add-income-cat-select" value={addIncomeCatId} onChange={e => { setAddIncomeCatId(e.target.value); setAddIncomeRowError(null); if (e.target.value) recordRecentCategory(e.target.value); }}
                       aria-describedby={addIncomeRowError ? "add-income-row-err" : undefined}
                       className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green">
                       <option value="">Add income category…</option>
-                      {unbudgetedIncomeCats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
+                      <CategoryOptions categories={unbudgetedIncomeCats} />
                     </select>
                   </div>
                   <div className="flex gap-2">
@@ -308,7 +399,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
       )}
 
       {/* 2. Overall remaining bar */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-4">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-4">
         <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mb-2">
           <span>{fmt(totalSpent)} of {fmt(totalBudgeted)} spent</span>
           <span className={remaining < 0 ? "text-rose-600 font-semibold" : ""}>
@@ -316,7 +407,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
           </span>
         </div>
         <div
-          className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2.5"
+          className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-2.5"
           role="progressbar"
           aria-label="Overall budget usage"
           aria-valuemin={0}
@@ -333,16 +424,16 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
 
       {/* 3. Add category to budget */}
       {unbudgetedCats.length > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-6 py-4">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-4">
           <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3" id="add-cat-label">Add category to budget</p>
           <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
             <div className="flex-1">
               <label htmlFor="add-cat-select" className="sr-only">Category</label>
-              <select id="add-cat-select" value={addCatId} onChange={e => { setAddCatId(e.target.value); setAddRowError(null); }}
+              <select id="add-cat-select" value={addCatId} onChange={e => { setAddCatId(e.target.value); setAddRowError(null); if (e.target.value) recordRecentCategory(e.target.value); }}
                 aria-describedby={addRowError ? "add-row-err" : undefined}
                 className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green">
                 <option value="">Select a category…</option>
-                {unbudgetedCats.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
+                <CategoryOptions categories={unbudgetedCats} />
               </select>
             </div>
             <div className="flex gap-2">
@@ -409,7 +500,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
         const groupBudgeted = group.rows.reduce((s, b) => s + b.amount_cents, 0);
         const groupSpent    = group.rows.reduce((s, b) => s + (spendByCat[b.category_id] ?? 0), 0);
         return (
-          <div key={group.label} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+          <div key={group.label} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
             <div className="flex items-center justify-between px-6 py-3.5 bg-stone-50 dark:bg-gray-800 border-b border-stone-100 dark:border-gray-700">
               <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">{group.label}</p>
               <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
@@ -440,14 +531,22 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                       <div className="flex items-center gap-2 flex-wrap min-w-0">
                         <span className="text-lg w-6 text-center shrink-0">{cat.icon}</span>
                         <span className="text-sm font-medium text-brand-black dark:text-white truncate">{cat.name}</span>
-                        {!editMode && b.rollover && (
+                        {/* Show the rollover badge when the row has rollover
+                            enabled OR when a credit was actually carried in
+                            from last month. The carried credit can exist even
+                            if THIS month's row has rollover=0 (e.g. it was
+                            re-created via "Copy last month", which doesn't
+                            preserve the flag) — so keying solely off
+                            `b.rollover` would hide the "+$X carried" badge the
+                            hint banner promises. */}
+                        {!editMode && (b.rollover || (b.rollover_cents ?? 0) > 0) && (
                           <span
                             className="text-xs font-medium text-brand-green bg-brand-green/10 px-1.5 py-0.5 rounded-md"
                             title={(b.rollover_cents ?? 0) > 0
                               ? `+${fmt(b.rollover_cents ?? 0)} carried from last month`
                               : "Unspent budget rolls forward each month"}
                           >
-                            ↻{(b.rollover_cents ?? 0) > 0 ? ` +${fmt(b.rollover_cents ?? 0)}` : ""}
+                            ↻{(b.rollover_cents ?? 0) > 0 ? ` +${fmt(b.rollover_cents ?? 0)} carried` : ""}
                           </span>
                         )}
                       </div>
@@ -495,32 +594,66 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                     </div>
                     {!editMode && (
                       <>
-                        <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-1.5">
+                        <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-1.5">
                           <div className={`h-1.5 rounded-full transition-all ${over ? "bg-rose-500" : "bg-brand-green"}`} style={{ width: `${pct}%` }} />
                         </div>
                         <div className="flex items-center justify-between mt-1.5">
                           <div className="flex items-center gap-2">
-                            <p className={`text-xs ${over ? "text-rose-500 font-medium" : "text-slate-400 dark:text-slate-500"}`}>
+                            <p className={`text-xs ${over ? "text-rose-500 font-medium" : "text-slate-500 dark:text-slate-400"}`}>
                               {over ? `${fmt(Math.abs(left))} over` : `${fmt(left)} left`}
                             </p>
                             {over && (
-                              <button
-                                type="button"
-                                onClick={() => setCoverTarget({ row: b, shortCents: Math.abs(left) })}
-                                className="text-xs font-semibold text-brand-green hover:text-emerald-800 underline-offset-2 hover:underline transition-colors"
-                              >
-                                Cover →
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setCoverTarget({ row: b, shortCents: Math.abs(left), spentCents: spent })}
+                                  className="text-xs font-semibold text-brand-green hover:text-emerald-800 underline-offset-2 hover:underline transition-colors"
+                                >
+                                  Cover →
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleDrill(b.category_id)}
+                                  className="text-xs text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white underline-offset-2 hover:underline transition-colors"
+                                >
+                                  {openDrill === b.category_id ? "Hide" : "See why"}
+                                </button>
+                              </>
                             )}
                           </div>
                           {delta !== null && (
-                            <p className={`text-xs ${delta === 0 ? "text-slate-400 dark:text-slate-500" : delta > 0 ? "text-rose-400" : "text-emerald-500"}`}>
+                            <p className={`text-xs ${delta === 0 ? "text-slate-500 dark:text-slate-400" : delta > 0 ? "text-rose-400" : "text-emerald-500"}`}>
                               {delta === 0
                                 ? "same as last mo"
                                 : `${delta > 0 ? "+" : ""}${fmt(Math.abs(delta))} vs last mo`}
                             </p>
                           )}
                         </div>
+
+                        {/* Drill-down: transactions that drove the overspend */}
+                        {openDrill === b.category_id && (
+                          <div className="mt-3 pt-3 border-t border-stone-100 dark:border-gray-700">
+                            {drillLoading[b.category_id] ? (
+                              <p className="text-xs text-slate-500 dark:text-slate-400 py-1">Loading transactions…</p>
+                            ) : (drillData[b.category_id] ?? []).length === 0 ? (
+                              <p className="text-xs text-slate-500 dark:text-slate-400 py-1">No transactions found.</p>
+                            ) : (
+                              <div className="space-y-0.5">
+                                {(drillData[b.category_id] ?? []).map(t => (
+                                  <div key={t.id} className="flex items-center justify-between py-1.5 gap-3">
+                                    <div className="flex-1 min-w-0">
+                                      <p className="text-xs font-medium text-brand-black dark:text-white truncate">
+                                        {t.merchant_name ?? t.name}
+                                      </p>
+                                      <p className="text-[10px] text-slate-500 dark:text-slate-400">{t.date}</p>
+                                    </div>
+                                    <p className="text-xs font-semibold text-rose-500 shrink-0 tabular-nums">{fmt(t.amount_cents)}</p>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </>
                     )}
                   </div>
@@ -544,6 +677,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
               && !b.categories?.is_income,
           )}
           defaultShortCents={coverTarget.shortCents}
+          toSpentCents={coverTarget.spentCents}
           month={monthStart}
         />
       )}

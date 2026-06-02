@@ -1,0 +1,128 @@
+/**
+ * Merchants where transaction amounts vary wildly across charges — so the
+ * 3-of-6-months recurring heuristic mistakenly flags them as subscriptions
+ * even though each charge is a one-off shopping trip.
+ *
+ * Why a hard list rather than relying purely on amount-variance: a user
+ * who orders the same $35.99 thing from Amazon four months in a row would
+ * pass any variance gate, but it's still not a "subscription" in the
+ * sense the bill calendar / forecast care about. Better to skip the
+ * whole category and let the user force-include the merchant via
+ * /app/subscriptions if they actually treat it that way.
+ *
+ * Compared against the NORMALIZED merchant key (uppercase, prefix-stripped)
+ * via lib/merchants/normalize. Add entries here in their normalized form.
+ */
+const VARIABLE_SPEND_MERCHANTS = new Set<string>([
+  "AMAZON",
+  "AMZN MKTP US",
+  "AMZN MKTP",
+  "AMZN",
+  "AMAZON.COM",
+  "WALMART",
+  "WALMART.COM",
+  "WAL-MART",
+  "TARGET",
+  "TARGET.COM",
+  "COSTCO",
+  "COSTCO WHOLESALE",
+  "SAM'S CLUB",
+  "SAMS CLUB",
+  "KROGER",
+  "WHOLE FOODS",
+  "WHOLE FOODS MARKET",
+  "TRADER JOE'S",
+  "TRADER JOES",
+  "ALDI",
+  "PUBLIX",
+  "SAFEWAY",
+  "WEGMANS",
+  "HEB",
+  "H-E-B",
+  "MEIJER",
+  "HOME DEPOT",
+  "THE HOME DEPOT",
+  "LOWES",
+  "LOWE'S",
+  "BEST BUY",
+  "EBAY",
+  "ETSY",
+  "PAYPAL",
+  "VENMO",
+  "ZELLE",
+  "CASH APP",
+  "APPLE CASH",
+]);
+
+/** True when the merchant's amounts vary too much for it to be a subscription. */
+export function isKnownVariableSpend(normalizedMerchant: string): boolean {
+  if (!normalizedMerchant) return false;
+  return VARIABLE_SPEND_MERCHANTS.has(normalizedMerchant);
+}
+
+/**
+ * Payment-network merchants — the wire, not the purchase. A single
+ * "VENMO" string covers rent, daycare, friend repayments, and gifts.
+ * Categorizing one of these merchant-wide would blanket-tag every
+ * unrelated charge from the same network, so the rule-write + match
+ * paths bind to (merchant, amount) for this set only.
+ *
+ * Distinct from the broader VARIABLE_SPEND_MERCHANTS list, which also
+ * includes retailers (Amazon, Walmart, etc). Retailers are excluded
+ * from recurring-detection but SHOULD get a single merchant-wide
+ * category rule — a "Walmart → Groceries" rule that catches every
+ * Walmart charge is what the user expects from "Apply to all".
+ */
+const PAYMENT_NETWORK_MERCHANTS = new Set<string>([
+  "PAYPAL",
+  "VENMO",
+  "ZELLE",
+  "CASH APP",
+  "APPLE CASH",
+]);
+
+/** True when the merchant is a money-movement wire whose category depends on amount. */
+export function isPaymentNetwork(normalizedMerchant: string): boolean {
+  if (!normalizedMerchant) return false;
+  return PAYMENT_NETWORK_MERCHANTS.has(normalizedMerchant);
+}
+
+/**
+ * Amount-variance gate as a backstop for merchants not on the explicit list.
+ *
+ * Replaces the original max/min > 4 spread heuristic, which silently
+ * dropped legit subscriptions whose annual fee was much larger than the
+ * monthly (e.g. $9.99/mo Spotify with a $99 once-a-year promo charge =
+ * 10× spread). The modal-cluster check treats a merchant as recurring as
+ * long as a dominant "typical charge" exists, even when occasional
+ * outliers throw off the spread.
+ *
+ * Method: bucket charges into clusters where every member is within ±20%
+ * of a representative amount. If the largest cluster covers ≥60% of the
+ * data points, the merchant has a clear typical charge — recurring.
+ * Anything more diffuse than that is variable spend.
+ *
+ * Returns true when the merchant looks variable (caller skips it).
+ * Trivial samples (1-2 charges, or all charges < $5) are NOT flagged.
+ */
+export function hasUnstableAmounts(amounts: number[]): boolean {
+  if (amounts.length < 2) return false;
+  const positive = amounts.filter((a) => a > 500); // ignore sub-$5 noise
+  if (positive.length < 2) return false;
+
+  // Greedy cluster pass: for each candidate (each unique amount), count
+  // how many points fall within ±20%. Track the largest cluster.
+  const tol = 0.2;
+  let bestCount = 0;
+  for (const center of positive) {
+    const lo = center * (1 - tol);
+    const hi = center * (1 + tol);
+    let count = 0;
+    for (const a of positive) {
+      if (a >= lo && a <= hi) count += 1;
+    }
+    if (count > bestCount) bestCount = count;
+  }
+  const dominance = bestCount / positive.length;
+  return dominance < 0.6;
+}

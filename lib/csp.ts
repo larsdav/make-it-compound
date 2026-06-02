@@ -54,6 +54,17 @@ export function buildCsp(nonce: string): string {
       "https://*.stripe.com",
       "https://www.google-analytics.com",
       "https://assets.calendly.com",
+      // Merchant logos — written to transactions.merchant_logo_url during
+      // Plaid sync from Plaid Enrich's merchant_intelligence cache or the
+      // transaction-level logo_url. Without this, MerchantAvatar falls back
+      // to category emojis silently and CSP-violation noise floods the
+      // console on /app/transactions.
+      "https://plaid-merchant-logos.plaid.com",
+      // User + coach avatars served from R2 via the /api/r2/ proxy which
+      // streams from the R2 bucket bound to assets.makeitcompound.com (prod)
+      // or dev-assets.makeitcompound.com (dev).
+      "https://assets.makeitcompound.com",
+      "https://dev-assets.makeitcompound.com",
     ],
     "font-src": ["'self'", "data:", "https://fonts.gstatic.com"],
     "connect-src": [
@@ -90,6 +101,10 @@ export function buildCsp(nonce: string): string {
       "https://calendly.com",
     ],
     "frame-ancestors": ["'none'"],
+    // Service worker (/sw.js). Workers are checked against worker-src first;
+    // without this they fall back to script-src, where 'strict-dynamic' ignores
+    // 'self' and blocks serviceWorker.register() (not a nonced <script>).
+    "worker-src":   ["'self'"],
     "form-action":  ["'self'"],
     "base-uri":     ["'self'"],
     "object-src":   ["'none'"],
@@ -100,6 +115,13 @@ export function buildCsp(nonce: string): string {
     // origin redirect violates default-src. Allow Access auth host so
     // the manifest can resolve through the redirect on dev.
     "manifest-src": ["'self'", "https://makeitcompound.cloudflareaccess.com"],
+    // CSP violation reporting — browsers POST blocked-resource reports to this
+    // same-origin endpoint. `report-uri` is the legacy form (still honored by
+    // all browsers); `report-to` is the modern form whose `csp-endpoint` group
+    // is declared via the `Reporting-Endpoints` response header set in
+    // middleware. Surfaces injection attempts + third-party/policy drift.
+    "report-uri": ["/api/csp-report"],
+    "report-to": ["csp-endpoint"],
     "upgrade-insecure-requests": [],
   };
 

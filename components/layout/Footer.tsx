@@ -42,9 +42,9 @@ export default function Footer() {
             <div className="text-xl font-bold text-brand-black mb-3">
               Make It <span className="text-brand-green">Compound</span>
             </div>
-            <p className="text-sm text-slate-500 leading-relaxed">
-              Empowering middle-income families to build the knowledge, habits,
-              and confidence to turn everyday dollars into lasting wealth.
+            <p className="text-sm text-slate-600 leading-relaxed">
+              The budgeting app built for financial coaches and the clients
+              they work with.
             </p>
           </div>
 
@@ -59,7 +59,7 @@ export default function Footer() {
                   <li key={href}>
                     <Link
                       href={href}
-                      className="text-sm text-slate-500 hover:text-brand-green transition-colors"
+                      className="text-sm text-slate-600 hover:text-brand-green transition-colors"
                     >
                       {label}
                     </Link>
@@ -86,8 +86,8 @@ export default function Footer() {
                         rel="noopener noreferrer"
                         className={`text-sm transition-colors ${
                           i === 0
-                            ? "text-brand-gold font-semibold hover:text-amber-500"
-                            : "text-slate-500 hover:text-brand-green"
+                            ? "text-amber-700 font-semibold hover:text-amber-800"
+                            : "text-slate-600 hover:text-brand-green"
                         }`}
                       >
                         {label}
@@ -97,8 +97,8 @@ export default function Footer() {
                         href={href}
                         className={`text-sm transition-colors ${
                           i === 0
-                            ? "text-brand-gold font-semibold hover:text-amber-500"
-                            : "text-slate-500 hover:text-brand-green"
+                            ? "text-amber-700 font-semibold hover:text-amber-800"
+                            : "text-slate-600 hover:text-brand-green"
                         }`}
                       >
                         {label}
@@ -125,25 +125,25 @@ export default function Footer() {
                     aria-label={`Follow on ${label}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-slate-400 hover:text-brand-green transition-colors"
+                    className="text-slate-600 hover:text-brand-green transition-colors"
                   >
                     <Icon />
                   </a>
                 ))}
             </div>
-            <p className="text-sm text-slate-500 mb-3">
-              Not ready for coaching? Start with our free budget kit.
+            <p className="text-sm text-slate-600 mb-3">
+              Coach a book of clients? Apply to join.
             </p>
             <Link
-              href="/free-budget-kit"
+              href="/coaches/apply"
               className="inline-block bg-brand-gold text-brand-black text-sm font-semibold px-5 py-2.5 rounded-2xl hover:bg-amber-400 transition-colors"
             >
-              Get the Free Kit →
+              Sign Up as a Coach →
             </Link>
           </div>
         </div>
 
-        <div className="border-t border-stone-200 mt-12 pt-6 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-slate-400">
+        <div className="border-t border-stone-200 mt-12 pt-6 flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-slate-600">
           <p>© {new Date().getFullYear()} Make It Compound. All rights reserved.</p>
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
             <Link href="/help" className="hover:text-brand-green transition-colors">
@@ -164,6 +164,17 @@ export default function Footer() {
             <Link href="/disclaimer" className="hover:text-brand-green transition-colors">
               Disclaimer
             </Link>
+            <Link href="/subprocessors" className="hover:text-brand-green transition-colors">
+              Sub-processors
+            </Link>
+            <a
+              href="https://status.makeitcompound.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-brand-green transition-colors"
+            >
+              System Status
+            </a>
           </div>
         </div>
       </div>

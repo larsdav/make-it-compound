@@ -28,6 +28,21 @@ import {
   sendSubscriptionRenewedEmail,
 } from "@/lib/email";
 import type { SubscriptionStatus } from "@/lib/types/db";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.webhooks.stripe" });
+
+/**
+ * Read `current_period_end` from either the SubscriptionItem (modern SDK)
+ * or the Subscription itself (older SDK) — Stripe moved this field across
+ * versions and we accept both shapes.
+ */
+function readPeriodEndSec(sub: Stripe.Subscription): number | null {
+  const item = sub.items?.data?.[0] as (Stripe.SubscriptionItem & { current_period_end?: number }) | undefined;
+  const fromItem = item?.current_period_end;
+  const fromSub  = (sub as Stripe.Subscription & { current_period_end?: number }).current_period_end;
+  return fromItem ?? fromSub ?? null;
+}
 
 function statusFromStripe(s: Stripe.Subscription.Status): SubscriptionStatus {
   switch (s) {
@@ -77,13 +92,11 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
   const existingUserId = await userIdForCustomer(customerId);
   const userId         = existingUserId ?? metaUserId;
   if (!userId) {
-    console.error("[stripe/webhook] cannot resolve user_id for customer", customerId);
+    log.error("cannot_resolve_user_id", { customerId });
     return;
   }
 
-  const item                = sub.items?.data?.[0];
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const currentPeriodEndSec = (item as any)?.current_period_end ?? (sub as any).current_period_end;
+  const currentPeriodEndSec = readPeriodEndSec(sub);
   const currentPeriodEndsAt = currentPeriodEndSec ? new Date(currentPeriodEndSec * 1000).toISOString() : null;
   const trialEndsAt         = sub.trial_end   ? new Date(sub.trial_end   * 1000).toISOString() : null;
   const cancelledAt         = sub.canceled_at ? new Date(sub.canceled_at * 1000).toISOString() : null;
@@ -119,9 +132,12 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
       )
       .run();
   } catch (err) {
-    console.error("[stripe/webhook] subscription upsert failed:", err instanceof Error ? err.message : err);
+    log.error("subscription_upsert_failed", { err });
     throw err;
   }
+  // Fan out to household members — they ride on this (owner's) consumer sub.
+  const { invalidateHouseholdGateCaches } = await import("@/lib/subscription");
+  await invalidateHouseholdGateCaches(env, userId);
 }
 
 async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice) {
@@ -133,15 +149,64 @@ async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice) {
   const periodEnd = (invoice as unknown as { period_end?: number }).period_end;
   if (!periodEnd) return;
 
+  const periodEndIso = new Date(periodEnd * 1000).toISOString();
+
+  // Update whichever subscription table owns this stripe_subscription_id.
+  // coach_subscriptions and subscriptions are separate tables — both need
+  // to handle invoice.payment_succeeded to flip trialing → active.
+  //
+  // Exclude `cancelled` rows from the flip: a catchup invoice arriving
+  // for a subscription the user already cancelled (final-period billing,
+  // a delayed retry, etc.) must NOT resurrect them as `active`. Stripe's
+  // own cancel-at-period-end semantics already keep them in a useful
+  // state until period_end; reviving a hard-cancel here would corrupt
+  // gating + send the user back into the app for a period they didn't
+  // intend to pay for.
+  await env.DB_CORE
+    .prepare(
+      `UPDATE coach_subscriptions
+       SET status = 'active', current_period_ends_at = ?,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE stripe_subscription_id = ? AND status != 'cancelled'`,
+    )
+    .bind(periodEndIso, stripeSubId)
+    .run();
+
   await env.DB_CORE
     .prepare(
       `UPDATE subscriptions
        SET status = 'active', current_period_ends_at = ?,
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-       WHERE stripe_subscription_id = ?`,
+       WHERE stripe_subscription_id = ? AND status != 'cancelled'`,
     )
-    .bind(new Date(periodEnd * 1000).toISOString(), stripeSubId)
+    .bind(periodEndIso, stripeSubId)
     .run();
+
+  await invalidateCacheByStripeSubId(env, stripeSubId);
+}
+
+/**
+ * Resolve the user_id for whichever subscription table owns this
+ * stripe_subscription_id and drop the cached gate row. Two-table lookup
+ * because subscription kind isn't passed in to invoice handlers.
+ */
+async function invalidateCacheByStripeSubId(
+  env:         Awaited<ReturnType<typeof getEnvAsync>>,
+  stripeSubId: string,
+): Promise<void> {
+  const { invalidateGateCache, invalidateHouseholdGateCaches } = await import("@/lib/subscription");
+  const consumerRow = await env.DB_CORE
+    .prepare("SELECT user_id FROM subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
+    .bind(stripeSubId)
+    .first<{ user_id: string }>();
+  // Consumer sub change fans out to household members (owner bundling);
+  // coach sub change does not (coach bundling is unrelated to households).
+  if (consumerRow?.user_id) await invalidateHouseholdGateCaches(env, consumerRow.user_id);
+  const coachRow = await env.DB_CORE
+    .prepare("SELECT coach_id FROM coach_subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
+    .bind(stripeSubId)
+    .first<{ coach_id: string }>();
+  if (coachRow?.coach_id) await invalidateGateCache(env.KV_CACHE, coachRow.coach_id);
 }
 
 async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
@@ -165,10 +230,12 @@ async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
     .bind(stripeSubId)
     .run();
 
+  await invalidateCacheByStripeSubId(env, stripeSubId);
+
   if (subRow?.user_id) {
     const { data: userRes } = await admin.auth.admin.getUserById(subRow.user_id);
     const email = userRes?.user?.email;
-    if (email) void sendPaymentFailedEmail(email).catch(() => undefined);
+    if (email) void sendPaymentFailedEmail(email).catch((err) => log.error("payment_failed_email_failed", { err }));
   }
 }
 
@@ -188,6 +255,7 @@ async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
       )
       .bind(new Date().toISOString(), sub.id)
       .run();
+    await invalidateCacheByStripeSubId(env, sub.id);
     return;
   }
 
@@ -201,6 +269,8 @@ async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
     .bind(new Date().toISOString(), sub.id)
     .run();
 
+  await invalidateCacheByStripeSubId(env, sub.id);
+
   const subRow = await env.DB_CORE
     .prepare("SELECT user_id FROM subscriptions WHERE stripe_subscription_id = ? LIMIT 1")
     .bind(sub.id)
@@ -212,13 +282,12 @@ async function handleSubscriptionDeleted(sub: Stripe.Subscription) {
     const { revokeAllUserPlaidItems } = await import("@/lib/plaid/revoke");
     await revokeAllUserPlaidItems(subRow.user_id, "subscription_cancelled")
       .catch((err) => {
-        console.error("[stripe/webhook] plaid revocation failed:",
-          err instanceof Error ? err.message : err);
+        log.error("plaid_revocation_failed", { err });
       });
 
     const { data: userRes } = await admin.auth.admin.getUserById(subRow.user_id);
     const email = userRes?.user?.email;
-    if (email) void sendSubscriptionCancelledEmail(email).catch(() => undefined);
+    if (email) void sendSubscriptionCancelledEmail(email).catch((err) => log.error("cancelled_email_failed", { err }));
   }
 }
 
@@ -232,7 +301,7 @@ async function handleTrialWillEnd(sub: Stripe.Subscription) {
   if (!email) return;
 
   const trialEnd = sub.trial_end ? new Date(sub.trial_end * 1000).toISOString() : null;
-  void sendTrialEndingEmail(email, trialEnd).catch(() => undefined);
+  void sendTrialEndingEmail(email, trialEnd).catch((err) => log.error("trial_ending_email_failed", { err }));
 }
 
 // â”€â”€ Coach subscription upsert â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -245,7 +314,7 @@ async function upsertCoachSubscription(
   const env = await getEnvAsync();
   const coachPlan = coachPlanForPriceId(priceId);
   if (!coachPlan) {
-    console.error("[stripe/webhook] coach price id did not resolve to a plan:", priceId);
+    log.error("coach_price_id_unknown", { priceId });
     return;
   }
 
@@ -260,14 +329,12 @@ async function upsertCoachSubscription(
     coachId = (sub.metadata?.coach_id as string | undefined) ?? null;
   }
   if (!coachId) {
-    console.error("[stripe/webhook] cannot resolve coach_id for customer", customerId);
+    log.error("cannot_resolve_coach_id", { customerId });
     return;
   }
 
   const status      = statusFromStripe(sub.status);
-  const item        = sub.items?.data?.[0];
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const periodEnd   = (item as any)?.current_period_end ?? (sub as any).current_period_end;
+  const periodEnd   = readPeriodEndSec(sub);
   const trialEnd    = sub.trial_end   ? new Date(sub.trial_end   * 1000).toISOString() : null;
   const cancelledAt = sub.canceled_at ? new Date(sub.canceled_at * 1000).toISOString() : null;
   const limit       = clientLimitForPlan(coachPlan);
@@ -303,6 +370,8 @@ async function upsertCoachSubscription(
       cancelledAt,
     )
     .run();
+  const { invalidateGateCache } = await import("@/lib/subscription");
+  await invalidateGateCache(env.KV_CACHE, coachId);
 
   // Keep coach_profiles.client_limit in lockstep.
   await env.DB_CORE
@@ -331,25 +400,27 @@ async function alreadyProcessed(eventId: string): Promise<boolean> {
 
 async function recordProcessed(event: Stripe.Event, rawBody: string): Promise<void> {
   const env = await getEnvAsync();
-  try {
-    await env.DB_AUDIT
-      .prepare(
-        `INSERT INTO webhook_events
-           (id, source, payload_hash, webhook_type, raw_payload, status, processed_at)
-         VALUES (?, 'stripe', ?, ?, ?, 'processed', ?)
-         ON CONFLICT (source, payload_hash) DO NOTHING`,
-      )
-      .bind(
-        crypto.randomUUID(),
-        event.id,
-        event.type,
-        rawBody,
-        new Date().toISOString(),
-      )
-      .run();
-  } catch (err) {
-    console.error("[stripe/webhook] recordProcessed failed:", err instanceof Error ? err.message : err);
-  }
+  // Throws on D1 failure. Side effects with their own dedup keys (subscription
+  // upserts, gate-cache invalidation) are idempotent and already committed by
+  // the time we get here — but emails like sendSubscriptionRenewedEmail have
+  // no per-event idempotency, so a dropped recordProcessed must surface as a
+  // 500 and let Stripe retry the whole envelope rather than silently allow
+  // the next replay to send a duplicate renewal email.
+  await env.DB_AUDIT
+    .prepare(
+      `INSERT INTO webhook_events
+         (id, source, payload_hash, webhook_type, raw_payload, status, processed_at)
+       VALUES (?, 'stripe', ?, ?, ?, 'processed', ?)
+       ON CONFLICT (source, payload_hash) DO NOTHING`,
+    )
+    .bind(
+      crypto.randomUUID(),
+      event.id,
+      event.type,
+      rawBody,
+      new Date().toISOString(),
+    )
+    .run();
 }
 
 // â”€â”€ Route handler â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -360,9 +431,9 @@ export async function POST(req: NextRequest) {
 
   let event: Stripe.Event;
   try {
-    event = verifyStripeSignature(rawBody, sig);
+    event = await verifyStripeSignature(rawBody, sig);
   } catch (err) {
-    console.error("[stripe/webhook] signature verification failed:", err instanceof Error ? err.message : err);
+    log.error("signature_verification_failed", { err });
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
@@ -370,21 +441,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ received: true, duplicate: true });
   }
 
-  // Mirror to the Cloudflare Queue (consumer worker uses this for observability
-  // + future async work). Best-effort — inline handling below still runs the
-  // canonical state transitions. Phase 7 cutover moves them to the consumer.
-  try {
-    const env = await getEnvAsync();
-    await env.STRIPE_QUEUE.send({
-      eventId:    event.id,
-      eventType:  event.type,
-      rawPayload: rawBody,
-      receivedAt: new Date().toISOString(),
-    });
-  } catch (err) {
-    console.error("[stripe/webhook] CF Queue send failed:", err instanceof Error ? err.message : err);
-  }
-
+  // Order is deliberately: HANDLE → RECORD → MIRROR.
+  //   • Handle first so any thrown error short-circuits BEFORE we mark the
+  //     event processed (the previous order let a thrown handler land
+  //     between mirror + recordProcessed, marking the event processed
+  //     without state actually being applied — replay would not catch it).
+  //   • Mirror last so that the Cloudflare Queue is a downstream observer,
+  //     not a precondition for canonical state.
   try {
     switch (event.type) {
       case "customer.subscription.created":
@@ -410,7 +473,7 @@ export async function POST(req: NextRequest) {
             if (subRow?.user_id) {
               const { data: u } = await admin.auth.admin.getUserById(subRow.user_id);
               const email = u?.user?.email;
-              if (email) void sendSubscriptionRenewedEmail(email).catch(() => undefined);
+              if (email) void sendSubscriptionRenewedEmail(email).catch((err) => log.error("renewed_email_failed", { err }));
             }
           }
         }
@@ -427,6 +490,24 @@ export async function POST(req: NextRequest) {
     }
 
     await recordProcessed(event, rawBody);
+
+    // Mirror to the Cloudflare Queue last — purely an observer. A queue
+    // send failure here must not undo the state changes already applied
+    // and recorded above, hence best-effort + caught. Logged with the
+    // event id so a missing downstream consumer is reconcilable from
+    // Workers tail against the webhook_events table.
+    try {
+      const env = await getEnvAsync();
+      await env.STRIPE_QUEUE.send({
+        eventId:    event.id,
+        eventType:  event.type,
+        rawPayload: rawBody,
+        receivedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      log.error("queue_mirror_failed", { eventId: event.id, eventType: event.type, err });
+    }
+
     void writeAuditLog(req, {
       userId:       null,
       action:       "subscription.updated",
@@ -438,7 +519,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ received: true });
   } catch (err) {
-    console.error("[stripe/webhook] handler error:", err instanceof Error ? err.message : err);
+    log.error("handler_error", { eventId: event.id, eventType: event.type, err });
     return NextResponse.json({ error: "Processing failed" }, { status: 500 });
   }
 }

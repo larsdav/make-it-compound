@@ -90,8 +90,8 @@ export function HouseholdSharePanel({ initialLinks, maxLinks }: Props) {
   const atCap = links.length >= maxLinks;
 
   return (
-    <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
-      <h2 className="text-lg font-bold text-brand-black dark:text-white mb-1">Share with household</h2>
+    <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6">
+      <h2 className="text-lg font-bold text-brand-black dark:text-white mb-1">Share with Household</h2>
       <p className="text-sm text-slate-500 dark:text-slate-400 mb-5">
         Generate a read-only link your partner can open in any browser — no account needed.
         Shows the current month&apos;s budget summary only (no individual transactions).

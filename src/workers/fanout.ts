@@ -1,0 +1,213 @@
+/**
+ * Per-user fanout queue consumer.
+ *
+ * Replaces the daily-cron's sequential `for (user of LIMIT 500) { work }`
+ * inner loops with one message per user, processed across many parallel
+ * batches. CF Queues handles retries / DLQ; this handler just dispatches
+ * by `kind` and runs the unit of work for one user.
+ *
+ * Add a new kind: extend FanoutQueueMessage in schemas/domain/fanout-queue.ts
+ * AND add a case below. Keep each handler small — single-message CPU
+ * budget is the consumer worker's 10s cap minus dispatch overhead.
+ */
+
+import type { MessageBatch } from "@cloudflare/workers-types";
+import type { FanoutQueueMessage } from "@/schemas/domain/fanout-queue";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "fanout" });
+
+// Locally-typed env shape — narrow what we actually touch.
+interface FanoutEnv {
+  DB_CORE:    import("@cloudflare/workers-types").D1Database;
+  DB_LEDGER:  import("@cloudflare/workers-types").D1Database;
+  DB_NOTIFS:  import("@cloudflare/workers-types").D1Database;
+  KV_CACHE:   import("@cloudflare/workers-types").KVNamespace;
+  RESEND_API_KEY?: string;
+  // Push delivery for proactive bill reminders (live DO + Web Push).
+  NOTIFICATION_HUB: import("@cloudflare/workers-types").DurableObjectNamespace;
+  VAPID_PUBLIC_KEY?:  string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?:     string;
+  ADMIN_ALERT_EMAIL?: string;
+}
+
+export async function handleFanoutBatch(
+  batch: MessageBatch<FanoutQueueMessage>,
+  env:   FanoutEnv,
+): Promise<void> {
+  // Process the whole batch in parallel — each message is independent.
+  // CF acks individually, so a per-message failure retries just that one.
+  await Promise.all(
+    batch.messages.map(async (m) => {
+      try {
+        await dispatchFanout(m.body, env);
+        m.ack();
+      } catch (err) {
+        log.error("dispatch_failed", { kind: m.body.kind, err });
+        m.retry();
+      }
+    }),
+  );
+}
+
+async function dispatchFanout(msg: FanoutQueueMessage, env: FanoutEnv): Promise<void> {
+  switch (msg.kind) {
+    case "bill_reminders":
+      return runBillReminders(msg.userId, msg.runDate, env);
+    case "transfer_pairing":
+      return runTransferPairing(msg.userId, env);
+    case "coach_activation_reminder":
+      return runCoachActivationReminder(msg.coachId, msg.runDate, env);
+  }
+}
+
+// ── bill_reminders ─────────────────────────────────────────────────────────
+//
+// Lifted from runDailyCron.notifyUpcomingBills, scoped to one user. Idempotent
+// via deterministic notification id + INSERT OR IGNORE.
+
+const BILL_NOTIFY_LOOKAHEAD = 3;
+
+async function runBillReminders(userId: string, runDate: string, env: FanoutEnv): Promise<void> {
+  // Respect the user's bill-reminder opt-out. These rows are written directly
+  // to DB_NOTIFS (not via notify(), whose `system`-type gate is always-on),
+  // so the check lives here against the dedicated column.
+  const { getNotificationPrefs } = await import("@/lib/notification-prefs");
+  const prefs = await getNotificationPrefs(env.DB_CORE, userId);
+  if (!prefs.emailBillRemindersEnabled) return;
+
+  // Use the cached wrapper, not the raw compute: the daily run already pays
+  // the CPU for the 6-month recurring scan, so persisting it into KV (25h
+  // TTL) means the user's next /app/bills + dashboard render is a cache hit
+  // instead of re-running the 2000-row scan + per-row merchant-normalize
+  // regex on the CPU-bound worker. Profiling (workersInvocationsAdaptive)
+  // showed wall≈CPU at every percentile — this scan is real render CPU, not
+  // I/O wait, so moving it off the request path is the actual win.
+  const { getRecurringBillsForUser, getRecurringForUser } = await import("@/lib/recurring");
+
+  const bills = await getRecurringBillsForUser(
+    userId,
+    env as unknown as Parameters<typeof getRecurringBillsForUser>[1],
+  );
+
+  // Warm the dashboard's separate 3-month "Due this month" cache key too
+  // (recurring:* — distinct from bills:*). Best-effort; a failure here must
+  // not block the reminder write below.
+  await getRecurringForUser(
+    userId,
+    env as unknown as Parameters<typeof getRecurringForUser>[1],
+  ).catch(() => undefined);
+
+  const now    = new Date(runDate);
+  const today  = now.getUTCDate();
+  const month  = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+  const cutoff = today + BILL_NOTIFY_LOOKAHEAD;
+
+  const due = bills.filter((b) =>
+    !b.seenThisMonth
+    && b.typicalDay >= today
+    && b.typicalDay <= cutoff
+    && b.frequencyMonths === 1,
+  );
+  if (due.length === 0) return;
+
+  for (const bill of due) {
+    const idSeed = `${userId}|${month}|${bill.merchant}`;
+    const idHash = await hashId(idSeed);
+    const id     = `bill_due_${idHash}`;
+    const title  = `Bill coming up: ${bill.merchant}`;
+    const body   = `${bill.merchant} (≈ $${(bill.typicalCents / 100).toFixed(2)}) typically charges around day ${bill.typicalDay}.`;
+    const ins = await env.DB_NOTIFS
+      .prepare(
+        `INSERT OR IGNORE INTO notifications
+           (id, user_id, type, title, body, action_url, metadata)
+         VALUES (?, ?, 'system', ?, ?, '/app/bills', ?)`,
+      )
+      .bind(
+        id, userId,
+        title,
+        body,
+        JSON.stringify({ subtype: "bill_due", merchant: bill.merchant, month, typical_day: bill.typicalDay }),
+      )
+      .run();
+
+    // Only deliver (live DO + Web Push) when this is a NEW row — INSERT OR
+    // IGNORE returns 0 changes on a re-run within the same month, so reminders
+    // never re-push. Best-effort: a push failure must not abort the loop.
+    if ((ins.meta?.changes ?? 0) > 0) {
+      const { deliverNotification } = await import("./push-delivery");
+      await deliverNotification(env, userId, {
+        id, type: "system", title, body, actionUrl: "/app/bills",
+      }).catch(() => undefined);
+    }
+  }
+}
+
+// ── transfer_pairing ───────────────────────────────────────────────────────
+//
+// One user's pairing pass over the last 14 days of transactions. Pulled from
+// runDailyCron.retryTransferPairing.
+
+async function runTransferPairing(userId: string, env: FanoutEnv): Promise<void> {
+  const { runPairingForUser } = await import("@/lib/plaid/sync");
+  await runPairingForUser(userId, env as unknown as Parameters<typeof runPairingForUser>[1]);
+}
+
+// ── coach_activation_reminder ──────────────────────────────────────────────
+//
+// Per-coach activation nudge. Dedup via KV — one reminder per coach, ever.
+
+async function runCoachActivationReminder(
+  coachId: string,
+  _runDate: string,
+  env: FanoutEnv,
+): Promise<void> {
+  const dedupKey = `coach:activation_reminder:${coachId}`;
+  const already  = await env.KV_CACHE.get(dedupKey);
+  if (already) return;
+
+  const row = await env.DB_CORE
+    .prepare(
+      `SELECT cp.id, cp.display_name, cp.approved_at, cp.email, p.full_name
+         FROM coach_profiles cp
+         LEFT JOIN profiles p ON p.id = cp.id
+        WHERE cp.id = ? LIMIT 1`,
+    )
+    .bind(coachId)
+    .first<{ id: string; display_name: string; approved_at: string | null; email: string | null; full_name: string | null }>();
+  if (!row || !row.approved_at) return;
+
+  let email = row.email;
+  if (!email) {
+    // Fallback for pre-0048 rows. Lazy-import the admin client.
+    const { createAdminClient } = await import("@/lib/auth/admin");
+    const admin = createAdminClient();
+    const userRes = await admin.auth.admin.getUserById(coachId).catch(() => null);
+    email = userRes?.data?.user?.email ?? null;
+  }
+  if (!email) return;
+
+  const daysApproved = Math.floor((Date.now() - new Date(row.approved_at).getTime()) / 86_400_000);
+  const { sendCoachActivationReminderEmail } = await import("@/lib/email");
+  await sendCoachActivationReminderEmail({
+    email,
+    coachName:    row.full_name ?? row.display_name,
+    daysApproved,
+  });
+
+  // 1-year TTL — effectively a "once ever" marker.
+  await env.KV_CACHE.put(dedupKey, new Date().toISOString(), {
+    expirationTtl: 365 * 86_400,
+  });
+}
+
+// ── helpers ────────────────────────────────────────────────────────────────
+
+async function hashId(seed: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(seed));
+  return Array.from(new Uint8Array(buf))
+    .slice(0, 8)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}

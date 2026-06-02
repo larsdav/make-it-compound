@@ -15,6 +15,10 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
+import { resolveDebtBalanceCents } from "@/lib/debts";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.debts" });
 
 interface DebtRow {
   id:                     string;
@@ -26,15 +30,23 @@ interface DebtRow {
   min_payment_cents:      number;
   payoff_strategy:        string;
   account_id:             string | null;
+  account_balance_cents:  number | null;
   created_at:             string;
 }
 
 function serialize(d: DebtRow) {
+  // For account-linked debts the live account balance IS the amount owed;
+  // balance_cents is only the fallback for manually-tracked debts.
+  const balanceCents = resolveDebtBalanceCents({
+    accountId:           d.account_id,
+    accountBalanceCents: d.account_balance_cents,
+    balanceCents:        d.balance_cents,
+  });
   return {
     id:                   d.id,
     name:                 d.name,
     type:                 d.type,
-    balanceCents:         d.balance_cents,
+    balanceCents,
     originalBalanceCents: d.original_balance_cents,
     aprBasisPoints:       d.apr_basis_points,
     minPaymentCents:      d.min_payment_cents,
@@ -52,17 +64,24 @@ export async function GET() {
   try {
     const res = await env.DB_CORE
       .prepare(
-        `SELECT id, name, type, balance_cents, original_balance_cents,
-                apr_basis_points, min_payment_cents, payoff_strategy,
-                account_id, created_at
-         FROM debts WHERE user_id = ?
-         ORDER BY balance_cents DESC`,
+        `SELECT d.id, d.name, d.type, d.balance_cents, d.original_balance_cents,
+                d.apr_basis_points, d.min_payment_cents, d.payoff_strategy,
+                d.account_id, d.created_at,
+                a.current_balance_cents AS account_balance_cents
+         FROM debts d
+         LEFT JOIN accounts a ON a.id = d.account_id
+         WHERE d.user_id = ?`,
       )
       .bind(user.id)
       .all<DebtRow>();
-    return NextResponse.json({ debts: (res.results ?? []).map(serialize) });
+    // Sort by the resolved (live) balance, descending — the raw column can be
+    // stale for account-linked debts, so ordering in SQL on it is unreliable.
+    const debts = (res.results ?? [])
+      .map(serialize)
+      .sort((a, b) => b.balanceCents - a.balanceCents);
+    return NextResponse.json({ debts });
   } catch (err) {
-    console.error("[api/debts] GET failed:", err instanceof Error ? err.message : err);
+    log.error("get_failed", { userId: user.id, err });
     return serverError();
   }
 }
@@ -73,7 +92,7 @@ const createSchema = z.object({
   balanceCents:          z.number().int().min(0).max(10_000_000_00),
   originalBalanceCents:  z.number().int().min(0).max(10_000_000_00),
   aprBasisPoints:        z.number().int().min(0).max(10_000),
-  minPaymentCents:       z.number().int().min(0).max(1_000_000_00),
+  minPaymentCents:       z.number().int().min(1).max(1_000_000_00),
   payoffStrategy:        z.enum(["avalanche", "snowball"]).default("avalanche"),
   accountId:             z.string().uuid().nullable().optional(),
 });
@@ -120,7 +139,7 @@ export async function POST(req: NextRequest) {
       )
       .run();
   } catch (err) {
-    console.error("[api/debts] POST failed:", err instanceof Error ? err.message : err);
+    log.error("post_failed", { userId: user.id, name: d.name, err });
     return serverError();
   }
 

@@ -3,9 +3,12 @@
  *
  *   • scheduleDeletion(userId)  — mark grace window + revoke sessions + email
  *   • cancelDeletion(userId)    — clear grace fields if still within window
- *   • hardDeleteUser(userId)    — revoke Plaid, sign out, delete auth user
- *     Used by the cron worker and by direct admin tooling.
- *     Idempotent: missing rows / sessions / Plaid items are not errors.
+ *   • hardDeleteUser(userId)    — sequential wrapper (admin tooling)
+ *   • Step functions exported individually so the AccountDeletionWorkflow
+ *     can drive each phase as a durable step.
+ *
+ * Every step is idempotent: missing rows / sessions / Plaid items are not
+ * errors. The Workflow relies on this to retry safely after partial failure.
  */
 
 import { createAdminClient } from "@/lib/auth/admin";
@@ -13,7 +16,11 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { revokeAllUserPlaidItems } from "@/lib/plaid/revoke";
 import { sendDeletionScheduledEmail, sendDeletionCompletedEmail } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
+import { invalidateProfileCache } from "@/lib/subscription";
 import { DELETION_GRACE_PERIOD_MS } from "@/schemas/domain/lifecycle";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "lifecycle.deletion" });
 
 // ── scheduleDeletion ─────────────────────────────────────────────────────────
 
@@ -23,16 +30,10 @@ export interface ScheduleDeletionResult {
   alreadyScheduled: boolean;
 }
 
-/**
- * Move the user into the 7-day soft-delete grace window.
- * Idempotent — re-scheduling preserves the original scheduled date so
- * the deadline never extends.
- */
 export async function scheduleDeletion(userId: string, email: string): Promise<ScheduleDeletionResult> {
   const env = await getEnvAsync();
   const admin = createAdminClient();
 
-  // Check current state. If a future scheduled time exists, return it.
   const existing = await env.DB_CORE
     .prepare("SELECT deletion_scheduled_at FROM profiles WHERE id = ? LIMIT 1")
     .bind(userId)
@@ -60,9 +61,12 @@ export async function scheduleDeletion(userId: string, email: string): Promise<S
     throw new Error(`scheduleDeletion update failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  // Revoke all sessions so the user is signed out everywhere immediately.
-  await admin.auth.admin.signOut(userId, "global").catch(() => {
-    // Best-effort — the audit trail captures success/failure.
+  // Bust the cached profile so the middleware deletion gate sees the new
+  // deletion_scheduled_at on the next request rather than up to 30s later.
+  await invalidateProfileCache(env.KV_CACHE, userId);
+
+  await admin.auth.admin.signOut(userId, "global").catch((err) => {
+    log.warn("sign_out_failed_during_schedule", { err, userId });
   });
 
   void auditAction({
@@ -74,9 +78,8 @@ export async function scheduleDeletion(userId: string, email: string): Promise<S
     metadata:     { scheduled_at: scheduledAt },
   });
 
-  // Confirmation email is best-effort.
   void sendDeletionScheduledEmail(email, scheduledAt).catch((err) => {
-    console.error("[deletion] confirmation email failed:", err instanceof Error ? err.message : err);
+    log.error("confirmation_email_failed", { err });
   });
 
   return { ok: true, scheduledAt, alreadyScheduled: false };
@@ -89,10 +92,6 @@ export interface CancelDeletionResult {
   reason?: "not_scheduled" | "grace_period_expired";
 }
 
-/**
- * Clear the deletion grace fields if the user is still within the window.
- * Returns ok=false if there was nothing scheduled or the deadline has passed.
- */
 export async function cancelDeletion(userId: string): Promise<CancelDeletionResult> {
   const env = await getEnvAsync();
 
@@ -123,6 +122,10 @@ export async function cancelDeletion(userId: string): Promise<CancelDeletionResu
     throw new Error(`cancelDeletion update failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 
+  // Bust the cached profile so the user isn't bounced to the deletion-
+  // scheduled page for up to 30s after cancelling.
+  await invalidateProfileCache(env.KV_CACHE, userId);
+
   void auditAction({
     userId,
     action:       "account_deletion.canceled",
@@ -132,6 +135,126 @@ export async function cancelDeletion(userId: string): Promise<CancelDeletionResu
   });
 
   return { ok: true };
+}
+
+// ── Deletion step functions ──────────────────────────────────────────────────
+//
+// Each function below corresponds to one durable step in
+// AccountDeletionWorkflow. They are exported so the workflow's per-step
+// dispatch endpoint (/api/internal/account-deletion/step) can call them
+// individually, and so the sequential hardDeleteUser() wrapper can reuse
+// them.
+//
+// CONTRACT: every step is idempotent and safe to call N times. The wrapper
+// + the workflow both rely on this for retry semantics.
+
+export interface LookupResult {
+  exists: boolean;
+  email:  string | null;
+}
+
+/** Step 1: look up auth user. Read-only. */
+export async function lookupAuthUserForDeletion(userId: string): Promise<LookupResult> {
+  const admin = createAdminClient();
+  const { data } = await admin.auth.admin.getUserById(userId);
+  if (!data?.user) return { exists: false, email: null };
+  return { exists: true, email: data.user.email ?? null };
+}
+
+/** Step 2: revoke every Plaid item. Idempotent — already-disconnected items skipped. */
+export async function revokePlaidForUser(userId: string): Promise<{ revoked: number; failed: number }> {
+  const r = await revokeAllUserPlaidItems(userId, "account_deletion");
+  return { revoked: r.revoked, failed: r.failed };
+}
+
+/** Step 3: no-op — transaction Vectorize pipeline removed. */
+export async function deleteUserVectorizeEmbeddings(_userId: string): Promise<{ count: number }> {
+  return { count: 0 };
+}
+
+/** Step 4: sign out every session. Idempotent. */
+export async function signOutUserSessions(userId: string): Promise<void> {
+  const admin = createAdminClient();
+  await admin.auth.admin.signOut(userId, "global").catch((err) => {
+    log.warn("sign_out_failed", { err, userId });
+  });
+}
+
+/** Step 5: delete user-owned rows across D1 dbs. compound-core cascade does the bulk.
+ *
+ *  Throws on any per-DB failure so the calling Workflow step's retry kicks in.
+ *  A previous version used Promise.allSettled + a swallowing try/catch, which
+ *  let the workflow proceed to delete the Supabase auth user while ledger /
+ *  sessions rows were still present — silent data leak with no audit trail.
+ */
+export async function deleteUserD1Rows(userId: string): Promise<void> {
+  const env = await getEnvAsync();
+  const ops: Array<{ label: string; run: () => Promise<unknown> }> = [
+    { label: "core.profiles",            run: () => env.DB_CORE.prepare("DELETE FROM profiles WHERE id = ?").bind(userId).run() },
+    { label: "ledger.transactions",      run: () => env.DB_LEDGER.prepare("DELETE FROM transactions WHERE user_id = ?").bind(userId).run() },
+    { label: "sessions.session_notes",   run: () => env.DB_SESSIONS.prepare("DELETE FROM session_notes WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run() },
+    { label: "sessions.client_invitations", run: () => env.DB_SESSIONS.prepare("DELETE FROM client_invitations WHERE coach_id = ? OR accepted_by_user_id = ?").bind(userId, userId).run() },
+  ];
+
+  const results = await Promise.allSettled(ops.map((o) => o.run()));
+  const failures = results
+    .map((r, i) => ({ r, label: ops[i]!.label }))
+    .filter((x): x is { r: PromiseRejectedResult; label: string } => x.r.status === "rejected");
+
+  if (failures.length > 0) {
+    const summary = failures
+      .map(({ label, r }) => `${label}: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`)
+      .join("; ");
+    log.error("d1_wipe_failed", { summary });
+    throw new Error(`deleteUserD1Rows failed: ${summary}`);
+  }
+}
+
+/** Step 6: delete the Supabase auth user. Treats not-found as success (idempotent). */
+export async function deleteAuthUserAndAudit(userId: string, email: string | null): Promise<{ idempotent: boolean }> {
+  const admin = createAdminClient();
+  const { error } = await admin.auth.admin.deleteUser(userId);
+
+  if (error) {
+    if (/not.?found|no rows|user_not_found/i.test(error.message)) {
+      void auditAction({
+        userId: null,
+        action: "account_deletion.completed",
+        resourceType: "user",
+        resourceId:   userId,
+        success:      true,
+        metadata:     { idempotent: true, deleted_user_id: userId },
+      });
+      return { idempotent: true };
+    }
+    void auditAction({
+      userId,
+      action:       "account_deletion.failed",
+      resourceType: "user",
+      resourceId:   userId,
+      success:      false,
+      metadata:     { reason: error.message },
+    });
+    throw new Error(`deleteAuthUser failed: ${error.message}`);
+  }
+
+  void auditAction({
+    userId: null,
+    action: "account_deletion.completed",
+    resourceType: "user",
+    resourceId:   userId,
+    success:      true,
+    metadata:     { deleted_user_id: userId, email },
+  });
+  return { idempotent: false };
+}
+
+/** Step 7: final confirmation email. Best-effort. */
+export async function sendDeletionCompletedNotification(email: string | null): Promise<void> {
+  if (!email) return;
+  await sendDeletionCompletedEmail(email).catch((err) => {
+    log.error("completion_email_failed", { err });
+  });
 }
 
 // ── hardDeleteUser ───────────────────────────────────────────────────────────
@@ -144,139 +267,41 @@ export interface HardDeleteResult {
 }
 
 /**
- * Final, irreversible delete:
- *   1. Revoke every Plaid access token belonging to the user
- *   2. Sign out all sessions
- *   3. Delete the auth user (CASCADE wipes every owned row)
- *   4. Send the final confirmation email (best-effort)
+ * Sequential wrapper used by admin tooling. Each step throws on failure so
+ * a partial revocation or DB wipe never reaches the auth-user delete (which
+ * would orphan rows + leave Plaid billing for a user that no longer exists).
  *
- * Idempotent: a user that no longer exists is a no-op success. Plaid
- * revocation failures don't block the local delete — Plaid tokens expire
- * on their own and the local records must be gone.
+ * Prefer the AccountDeletionWorkflow path for production cron use — it has
+ * per-step durable retry. This wrapper is for ad-hoc ops only.
  */
 export async function hardDeleteUser(userId: string): Promise<HardDeleteResult> {
-  const admin = createAdminClient();
-
-  // Look up the user's email + role for the final email + audit context.
-  // Fetching from auth.users since profiles will cascade-disappear.
-  const { data: userResp } = await admin.auth.admin.getUserById(userId);
-  if (!userResp?.user) {
-    // Already deleted — emit a no-op success so the cron worker can move on.
+  const lookup = await lookupAuthUserForDeletion(userId);
+  if (!lookup.exists) {
     return { ok: true, reason: "user_not_found", plaidItemsRevoked: 0, plaidItemsFailed: 0 };
   }
-  const email = userResp.user.email ?? null;
 
-  // ── Step 1: Revoke Plaid items ─────────────────────────────────────────────
-  // Delegated to revokeAllUserPlaidItems so the same logic is used by the
-  // Stripe cancel webhook. Audit logging happens inside that helper.
-  const revoke = await revokeAllUserPlaidItems(userId, "account_deletion");
-  const plaidItemsRevoked = revoke.revoked;
-  const plaidItemsFailed  = revoke.failed;
-
-  // ── Step 1b: Delete the user's transaction embeddings from Vectorize ───────
-  // Fetch every internal transaction id, then deleteByIds. We do this before
-  // auth.deleteUser because the cascade in step 3 will wipe the ledger rows
-  // (no more way to enumerate ids after that).
-  try {
-    const env = await getEnvAsync();
-    const { results } = await env.DB_LEDGER
-      .prepare("SELECT id FROM transactions WHERE user_id = ?")
-      .bind(userId)
-      .all<{ id: string }>();
-    const ids = (results ?? []).map((r) => r.id);
-    if (ids.length > 0) {
-      const { deleteTransactionEmbeddings } = await import("@/lib/ai/embeddings");
-      await deleteTransactionEmbeddings(ids, env).catch(() => undefined);
-    }
-  } catch {
-    // Vectorize cleanup is best-effort — never block account deletion.
+  const revoke = await revokePlaidForUser(userId);
+  if (revoke.failed > 0) {
+    // Stop before touching Supabase identity — any failed Plaid revocation
+    // means we'd be deleting the user record while Plaid keeps billing for
+    // their Items. Caller can re-run; revokeAllUserPlaidItems is idempotent
+    // (already-disconnected items are skipped).
+    throw new Error(
+      `hardDeleteUser aborted: ${revoke.failed} Plaid item(s) failed to revoke for user ${userId}. ` +
+      `Resolve at /admin/orphaned-items and rerun.`,
+    );
   }
+  await deleteUserVectorizeEmbeddings(userId);
+  await signOutUserSessions(userId);
+  await deleteUserD1Rows(userId);
+  await deleteAuthUserAndAudit(userId, lookup.email);
+  await sendDeletionCompletedNotification(lookup.email);
 
-  // ── Step 2: Sign out all sessions ──────────────────────────────────────────
-  await admin.auth.admin.signOut(userId, "global").catch(() => {/* best effort */});
-
-  // ── Step 3: Delete D1 rows ─────────────────────────────────────────────────
-  // auth.users (Supabase) and profiles (D1) live in separate databases —
-  // there is NO cross-system cascade. We have to delete from D1 explicitly.
-  //
-  // Within compound-core, every owned table (subscriptions, accounts,
-  // categories, budgets, goals, debts, coach_*, plaid_items, …) has
-  // `REFERENCES profiles(id) ON DELETE CASCADE`, so a single DELETE on
-  // profiles wipes the whole graph in one statement.
-  //
-  // compound-ledger (transactions) and compound-sessions (session_notes,
-  // client_invitations) are separate DBs — we delete from them directly.
-  // compound-audit (audit_log) is intentionally retained per the retention
-  // policy and gets anonymized on schedule by the nightly cron rather than
-  // hard-deleted here.
-  try {
-    const env = await getEnvAsync();
-    await Promise.allSettled([
-      // compound-core cascade — single DELETE wipes the user's whole row graph.
-      env.DB_CORE.prepare("DELETE FROM profiles WHERE id = ?").bind(userId).run(),
-      env.DB_LEDGER.prepare("DELETE FROM transactions WHERE user_id = ?").bind(userId).run(),
-      env.DB_SESSIONS.prepare("DELETE FROM session_notes WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run(),
-      env.DB_SESSIONS.prepare("DELETE FROM client_invitations WHERE coach_id = ? OR accepted_by_user_id = ?").bind(userId, userId).run(),
-    ]);
-  } catch (err) {
-    // Log but don't abort — auth.users will still be deleted below so the
-    // user is effectively gone. Orphan rows in D1 are recoverable via a
-    // cleanup script if needed.
-    console.error("[deletion] D1 wipe failed:", err instanceof Error ? err.message : err);
-  }
-
-  // ── Step 4: Delete the auth user (last — point of no return) ───────────────
-  const { error: deleteError } = await admin.auth.admin.deleteUser(userId);
-  if (deleteError) {
-    // Treat "user not found" as success — supports idempotency under retries.
-    if (/not.?found|no rows|user_not_found/i.test(deleteError.message)) {
-      void auditAction({
-        userId: null,
-        action: "account_deletion.completed",
-        resourceType: "user",
-        resourceId:   userId,
-        success:      true,
-        metadata:     { idempotent: true, deleted_user_id: userId },
-      });
-      return { ok: true, plaidItemsRevoked, plaidItemsFailed };
-    }
-
-    void auditAction({
-      userId,
-      action:       "account_deletion.failed",
-      resourceType: "user",
-      resourceId:   userId,
-      success:      false,
-      metadata:     { reason: deleteError.message },
-    });
-    throw new Error(`hardDeleteUser deleteUser failed: ${deleteError.message}`);
-  }
-
-  void auditAction({
-    userId: null,
-    action: "account_deletion.completed",
-    resourceType: "user",
-    resourceId:   userId,
-    success:      true,
-    metadata:     { deleted_user_id: userId, email },
-  });
-
-  // ── Step 4: Final confirmation email ───────────────────────────────────────
-  if (email) {
-    void sendDeletionCompletedEmail(email).catch((err) => {
-      console.error("[deletion] completion email failed:", err instanceof Error ? err.message : err);
-    });
-  }
-
-  return { ok: true, plaidItemsRevoked, plaidItemsFailed };
+  return { ok: true, plaidItemsRevoked: revoke.revoked, plaidItemsFailed: revoke.failed };
 }
 
 // ── findDueDeletions ─────────────────────────────────────────────────────────
 
-/**
- * Returns userIds whose deletion grace period has expired. The cron worker
- * iterates these and calls hardDeleteUser() for each.
- */
 export async function findDueDeletions(limit = 50): Promise<string[]> {
   const env = await getEnvAsync();
   try {

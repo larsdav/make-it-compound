@@ -23,5 +23,5 @@ export async function POST(req: NextRequest) {
     void writeAuditLog(req, { userId: user.id, action: "auth.logout", success: true });
   }
 
-  return NextResponse.redirect(new URL("/auth/sign-in", req.url), { status: 303 });
+  return NextResponse.redirect(new URL("/login", req.url), { status: 303 });
 }

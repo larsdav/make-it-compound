@@ -1,11 +1,16 @@
 import { notFound, redirect } from "next/navigation";
 import { headers } from "next/headers";
-import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
+import { getRequestUser } from "@/lib/auth/request-user";
+import { getRequestProfile } from "@/lib/auth/request-profile";
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import { ThemeProvider } from "@/components/portal/ThemeProvider";
+import IdleWatcher from "@/components/portal/IdleWatcher";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "coach.layout" });
 
 /**
  * /coach/* gate.
@@ -19,32 +24,34 @@ import { ThemeProvider } from "@/components/portal/ThemeProvider";
  *
  * Whitelisted paths that should be reachable WITHOUT an active subscription
  * (so the coach can pay or read their own status):
- *   • /coach/onboarding      — plan selection
- *   • /coach/settings        — profile editing
- *   • /coach/settings/billing — Stripe checkout / portal
+ *   • /coach/onboarding — plan selection
+ *   • /coach/settings   — profile + billing tabs (billing tab has the Stripe checkout)
  */
 const SUBSCRIPTION_OPTIONAL_PATHS = [
   "/coach/onboarding",
   "/coach/settings",
-  "/coach/settings/billing",
 ];
 
 export default async function CoachLayout({ children }: { children: React.ReactNode }) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getRequestUser();
   if (!user) redirect("/login");
 
-  // Fail closed on a transient remote-binding proxy hiccup — treat any
-  // error as "no role" which leads to notFound() below (anti-enumeration).
-  let profile: { role: string } | null = null;
   const env = await getEnvAsync();
-  try {
-    profile = await env.DB_CORE
-      .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
-      .bind(user.id)
-      .first<{ role: string }>();
-  } catch (err) {
-    console.error("[(coach)/layout] profile lookup failed:", err instanceof Error ? err.message : err);
+
+  // Role comes from the middleware-stamped profile header (no D1 read). Fall
+  // back to a direct read only if the header is missing; fail closed on a
+  // transient proxy hiccup — any error → "no role" → notFound() below
+  // (anti-enumeration).
+  let profile: { role: string | null } | null = await getRequestProfile();
+  if (!profile) {
+    try {
+      profile = await env.DB_CORE
+        .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+        .bind(user.id)
+        .first<{ role: string }>();
+    } catch (err) {
+      log.error("profile_lookup_failed", { userId: user.id, err });
+    }
   }
 
   if (profile?.role !== "coach" && profile?.role !== "admin") {
@@ -73,16 +80,22 @@ export default async function CoachLayout({ children }: { children: React.ReactN
 
   return (
     <ThemeProvider>
+      <IdleWatcher />
       <div className="min-h-screen flex bg-stone-50 dark:bg-gray-950">
         <PortalSidebar
           isAdmin={profile.role === "admin"}
+          isCoach={profile.role === "coach" || profile.role === "admin"}
           userEmail={user.email ?? ""}
         />
-        <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 pt-14 lg:pt-0 outline-none relative">
-          <div className="absolute top-2 right-4 z-30 lg:top-4 lg:right-6">
+        <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 pt-14 lg:pt-0 outline-none relative flex flex-col">
+          {/* Notifications bell — single mount, positioned responsively.
+              Mobile: fixed into the existing top bar. Desktop: an in-flow
+              sticky utility bar that owns the bell so it never overlaps a
+              page's own top-right header action. Mirrors app/(app)/layout.tsx. */}
+          <div className="fixed top-[10px] right-[104px] z-50 flex items-center gap-1 lg:sticky lg:top-0 lg:right-auto lg:z-30 lg:h-14 lg:px-8 lg:justify-end lg:border-b lg:border-stone-200/70 lg:bg-stone-50/80 lg:backdrop-blur-sm dark:lg:border-gray-800/60 dark:lg:bg-gray-950/80">
             <NotificationsBellMount userId={user.id} />
           </div>
-          {children}
+          <div className="flex-1">{children}</div>
         </main>
       </div>
     </ThemeProvider>

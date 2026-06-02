@@ -23,6 +23,9 @@ import { decryptAccountMask, encryptAccountMask } from "@/lib/encryption";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.accounts" });
 
 interface AccountRow {
   id:                  string;
@@ -61,7 +64,7 @@ export async function GET() {
       .all<AccountRow>();
     rows = res.results ?? [];
   } catch (err) {
-    console.error("[api/accounts] query failed:", err instanceof Error ? err.message : err);
+    log.error("query_failed", { userId: user.id, err });
     return serverError();
   }
 

@@ -3,10 +3,12 @@ import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { decryptAccountMask } from "@/lib/encryption";
-import { projectGoal } from "@/lib/goals";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { loadLinksForScope } from "@/lib/transaction-links";
+import { getRecurringBillsForUser } from "@/lib/recurring";
 import GoalsDebtsManager from "./GoalsDebtsManager";
-import VisualGoals from "./VisualGoals";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title: "Goals & Debts",
@@ -15,7 +17,7 @@ export const metadata: Metadata = {
 
 export default async function GoalsPage() {
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   const env = await getEnvAsync();
 
@@ -32,6 +34,8 @@ export default async function GoalsPage() {
     target_date: string | null;
     status: string;
     account_id: string | null;
+    starting_balance_cents: number | null;
+    account_balance_cents: number | null;
   };
   type DebtRow = {
     id: string;
@@ -43,14 +47,10 @@ export default async function GoalsPage() {
     apr_basis_points: number;
     min_payment_cents: number;
     payoff_strategy: string;
+    account_id: string | null;
+    account_balance_cents: number | null;
   };
-  type AccountRow = { id: string; name: string; mask: string | null };
-
-  // Date math is intentionally per-request — the cutoff for "recent
-  // contributions" shifts daily. Server-component render purity rule
-  // doesn't apply to time-of-request reads.
-  // eslint-disable-next-line react-hooks/purity
-  const sixtyDaysAgoIso = new Date(Date.now() - 60 * 86_400_000).toISOString();
+  type AccountRow = { id: string; name: string; mask: string | null; current_balance_cents: number | null };
 
   // Account/Plaid scope stays user_id-based (accounts are per-user owned).
   // Budgets/goals/debts/contributions use the new shared scope.
@@ -60,25 +60,31 @@ export default async function GoalsPage() {
   const { householdId } = await getHouseholdKey(user.id, env);
   const goalScope = sharedResourceWhere(householdId, user.id);
   const debtScope = sharedResourceWhere(householdId, user.id);
-  const contribScope = sharedResourceWhere(householdId, user.id);
 
-  const [goalsRes, debtsRes, accountsRes, paceRes] = await Promise.all([
+  const [goalsRes, debtsRes, accountsRes, links, recurringBills] = await Promise.all([
     env.DB_CORE
       .prepare(
-        `SELECT id, user_id, name, type, emoji, color, is_family_visible,
-                target_amount_cents, current_amount_cents,
-                target_date, status, account_id
-         FROM goals WHERE ${goalScope.sql} AND status = 'active' AND archived_at IS NULL
-         ORDER BY created_at`,
+        `SELECT g.id, g.user_id, g.name, g.type, g.emoji, g.color, g.is_family_visible,
+                g.target_amount_cents, g.current_amount_cents,
+                g.target_date, g.status, g.account_id, g.starting_balance_cents,
+                a.current_balance_cents AS account_balance_cents
+         FROM goals g
+         LEFT JOIN accounts a ON a.id = g.account_id
+         WHERE ${goalScope.sql.replace(/\buser_id\b/g, "g.user_id").replace(/\bhousehold_id\b/g, "g.household_id")}
+           AND g.status = 'active' AND g.archived_at IS NULL
+         ORDER BY g.created_at`,
       )
       .bind(...goalScope.binds)
       .all<GoalRow>(),
     env.DB_CORE
       .prepare(
-        `SELECT id, user_id, name, type, balance_cents, original_balance_cents,
-                apr_basis_points, min_payment_cents, payoff_strategy
-         FROM debts WHERE ${debtScope.sql}
-         ORDER BY apr_basis_points DESC`,
+        `SELECT d.id, d.user_id, d.name, d.type, d.balance_cents, d.original_balance_cents,
+                d.apr_basis_points, d.min_payment_cents, d.payoff_strategy, d.account_id,
+                a.current_balance_cents AS account_balance_cents
+         FROM debts d
+         LEFT JOIN accounts a ON a.id = d.account_id
+         WHERE ${debtScope.sql.replace(/\buser_id\b/g, "d.user_id").replace(/\bhousehold_id\b/g, "d.household_id")}
+         ORDER BY d.apr_basis_points DESC`,
       )
       .bind(...debtScope.binds)
       .all<DebtRow>(),
@@ -86,7 +92,7 @@ export default async function GoalsPage() {
       .prepare(
         // Only offer live accounts in the "link to account" dropdown —
         // a disconnected bank shouldn't be a valid goal target.
-        `SELECT id, name, mask FROM accounts
+        `SELECT id, name, mask, current_balance_cents FROM accounts
          WHERE ${aSc.whereClause}
            AND (plaid_item_id IS NULL
                 OR plaid_item_id NOT IN (
@@ -96,26 +102,28 @@ export default async function GoalsPage() {
       )
       .bind(...aSc.binds, ...piSc.binds)
       .all<AccountRow>(),
-    env.DB_CORE
-      .prepare(
-        `SELECT goal_id, SUM(amount_cents) AS recent
-         FROM savings_goal_contributions
-         WHERE ${contribScope.sql} AND contributed_at >= ?
-         GROUP BY goal_id`,
-      )
-      .bind(...contribScope.binds, sixtyDaysAgoIso)
-      .all<{ goal_id: string; recent: number }>(),
+    loadLinksForScope(env.DB_CORE, user.id, householdId),
+    getRecurringBillsForUser(user.id, env),
   ]);
 
-  const debts       = debtsRes.results ?? [];
-  const accountList = accountsRes.results ?? [];
-  const paceByGoal  = new Map((paceRes.results ?? []).map((r) => [r.goal_id, Math.round(r.recent / 2)]));
+  // Merchant options for the auto-link picker — de-duped recurring bill names
+  // with their typical charge (used to pre-fill the "fixed amount" hint).
+  const recurringMerchants = Array.from(
+    new Map(recurringBills.map((b) => [b.merchant, b.typicalCents])).entries(),
+  ).map(([merchant, typicalCents]) => ({ merchant, typicalCents }));
 
-  // Hydrate account name onto each goal for the legacy GoalsDebtsManager.
+  const accountList = accountsRes.results ?? [];
+
+  // Hydrate account name onto each goal/debt so the manager can render the
+  // linked-account label without a second lookup.
   const accountById = new Map(accountList.map((a) => [a.id, a.name]));
   const goals = (goalsRes.results ?? []).map((g) => ({
     ...g,
     accounts: g.account_id ? { name: accountById.get(g.account_id) ?? "" } : null,
+  }));
+  const debts = (debtsRes.results ?? []).map((d) => ({
+    ...d,
+    accounts: d.account_id ? { name: accountById.get(d.account_id) ?? "" } : null,
   }));
 
   const decryptedAccounts = accountList.map((a) => ({
@@ -123,52 +131,17 @@ export default async function GoalsPage() {
     mask: a.mask ? decryptAccountMask(a.mask) : null,
   }));
 
-  // Visual goals payload — matches /api/goals shape so the client component
-  // can re-fetch via that endpoint after mutations.
-  const visualGoals = (goalsRes.results ?? []).map((g) => ({
-    id:              g.id,
-    userId:          g.user_id,
-    title:           g.name,
-    type:            g.type,
-    emoji:           g.emoji,
-    color:           g.color,
-    targetAmount:    g.target_amount_cents,
-    currentAmount:   g.current_amount_cents,
-    targetDate:      g.target_date,
-    isFamilyVisible: g.is_family_visible === 1,
-    status:          g.status,
-    percentComplete: g.target_amount_cents > 0
-      ? Math.min(Math.round((g.current_amount_cents / g.target_amount_cents) * 100), 100)
-      : 0,
-    projection: projectGoal({
-      targetCents:        g.target_amount_cents,
-      currentCents:       g.current_amount_cents,
-      targetDate:         g.target_date,
-      recentMonthlyCents: paceByGoal.get(g.id) ?? 0,
-    }),
-  }));
-
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-10">
-      <div>
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Savings</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Goals</h1>
-      </div>
+    <PageShell width="standard" className="space-y-6">
+      <PageHeader eyebrow="Planning" title="Goals & Debts" />
 
-      {/* Family-friendly visual goals — the main surface. */}
-      <VisualGoals initialGoals={visualGoals} />
-
-      {/* Debts section — under the legacy manager for now. */}
-      {debts.length > 0 && (
-        <div className="border-t border-stone-200 dark:border-gray-800 pt-8">
-          <h2 className="text-lg font-bold text-brand-black dark:text-white mb-4">Debts</h2>
-          <GoalsDebtsManager
-            goals={goals}
-            debts={debts}
-            accounts={decryptedAccounts}
-          />
-        </div>
-      )}
-    </div>
+      <GoalsDebtsManager
+        goals={goals}
+        debts={debts}
+        accounts={decryptedAccounts}
+        links={links}
+        recurringMerchants={recurringMerchants}
+      />
+    </PageShell>
   );
 }

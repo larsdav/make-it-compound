@@ -1,0 +1,152 @@
+/**
+ * notification_preferences — single source of truth for every notification
+ * channel (bell, transactional-ish alert emails, marketing tags).
+ *
+ * This helper is the read side of that table. It is intentionally
+ * binding-first (takes a `D1Database` rather than reaching for
+ * getCloudflareContext) so it works identically in:
+ *   • the main Next.js worker  — pass env.DB_CORE from getEnvAsync()
+ *   • the consumer/cron worker — pass the env.DB_CORE injected into the handler
+ *
+ * Opt-out model: when a user has no prefs row yet, every channel defaults to
+ * ENABLED. Gating is fail-open — a read error returns the all-enabled
+ * defaults so a transient D1 blip never silently suppresses an alert the user
+ * actually wants. Only an explicit `0` in the row mutes a channel.
+ *
+ * Channels that are required to operate the account (magic link, billing,
+ * security) are NOT represented here — they always send and have no column.
+ */
+
+import type { D1Database } from "@cloudflare/workers-types";
+import type { NotificationType } from "@/lib/types/db";
+
+export interface NotificationPrefsRow {
+  nudgesEnabled:               boolean;
+  nudgeFrequency:              "weekly" | "biweekly" | "off";
+  preferredDay:                string;
+  emailWinsEnabled:            boolean;
+  emailMonthlyReportEnabled:   boolean;
+  inappPlaidEnabled:           boolean;
+  inappAnomalyEnabled:         boolean;
+  emailAnomalyEnabled:         boolean;
+  emailReauthEnabled:          boolean;
+  emailBillRemindersEnabled:   boolean;
+  inappMonthlyReportEnabled:   boolean;
+  newsletterEnabled:           boolean;
+  productUpdatesEnabled:       boolean;
+}
+
+/** All channels enabled — used as the fallback for a missing row or a read error. */
+export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefsRow = {
+  nudgesEnabled:             true,
+  nudgeFrequency:            "weekly",
+  preferredDay:              "wednesday",
+  emailWinsEnabled:          true,
+  emailMonthlyReportEnabled: true,
+  inappPlaidEnabled:         true,
+  inappAnomalyEnabled:       true,
+  emailAnomalyEnabled:       true,
+  emailReauthEnabled:        true,
+  emailBillRemindersEnabled: true,
+  inappMonthlyReportEnabled: true,
+  newsletterEnabled:         true,
+  productUpdatesEnabled:     true,
+};
+
+interface RawPrefsRow {
+  nudges_enabled:               number;
+  nudge_frequency:              string;
+  preferred_day:                string;
+  email_wins_enabled:           number;
+  email_monthly_report_enabled: number;
+  inapp_plaid_enabled:          number;
+  inapp_anomaly_enabled:        number;
+  email_anomaly_enabled:        number;
+  email_reauth_enabled:         number;
+  email_bill_reminders_enabled: number;
+  inapp_monthly_report_enabled: number;
+  newsletter_enabled:           number;
+  product_updates_enabled:      number;
+}
+
+const SELECT_COLS =
+  `nudges_enabled, nudge_frequency, preferred_day,
+   email_wins_enabled, email_monthly_report_enabled,
+   inapp_plaid_enabled, inapp_anomaly_enabled,
+   email_anomaly_enabled, email_reauth_enabled, email_bill_reminders_enabled,
+   inapp_monthly_report_enabled,
+   newsletter_enabled, product_updates_enabled`;
+
+function hydrate(r: RawPrefsRow): NotificationPrefsRow {
+  return {
+    nudgesEnabled:             !!r.nudges_enabled,
+    nudgeFrequency:            (r.nudge_frequency as NotificationPrefsRow["nudgeFrequency"]) ?? "weekly",
+    preferredDay:              r.preferred_day ?? "wednesday",
+    emailWinsEnabled:          !!r.email_wins_enabled,
+    emailMonthlyReportEnabled: !!r.email_monthly_report_enabled,
+    inappPlaidEnabled:         !!r.inapp_plaid_enabled,
+    inappAnomalyEnabled:       !!r.inapp_anomaly_enabled,
+    emailAnomalyEnabled:       !!r.email_anomaly_enabled,
+    emailReauthEnabled:        !!r.email_reauth_enabled,
+    emailBillRemindersEnabled: !!r.email_bill_reminders_enabled,
+    inappMonthlyReportEnabled: !!r.inapp_monthly_report_enabled,
+    newsletterEnabled:         !!r.newsletter_enabled,
+    productUpdatesEnabled:     !!r.product_updates_enabled,
+  };
+}
+
+/**
+ * Read a user's notification preferences. Returns the all-enabled defaults
+ * when no row exists or on any read error (fail-open — never silently mute).
+ */
+export async function getNotificationPrefs(
+  db: D1Database,
+  userId: string,
+): Promise<NotificationPrefsRow> {
+  try {
+    const row = await db
+      .prepare(`SELECT ${SELECT_COLS} FROM notification_preferences WHERE user_id = ? LIMIT 1`)
+      .bind(userId)
+      .first<RawPrefsRow>();
+    return row ? hydrate(row) : { ...DEFAULT_NOTIFICATION_PREFS };
+  } catch {
+    return { ...DEFAULT_NOTIFICATION_PREFS };
+  }
+}
+
+/**
+ * Maps an in-app NotificationType to the prefs column that gates it. Returns
+ * a predicate selecting the boolean from a prefs row, or null when the type
+ * is always-on (never gated — e.g. security `unusual_activity`, lifecycle
+ * `system`, billing). Keeping the always-on cases explicit means a NEW
+ * NotificationType that forgets to add a mapping defaults to "send" rather
+ * than being silently suppressed.
+ */
+export function gateForNotificationType(
+  type: NotificationType,
+): ((p: NotificationPrefsRow) => boolean) | null {
+  switch (type) {
+    case "plaid_reauth_required":
+    case "plaid_sync_failed":
+    case "plaid_connected":
+      return (p) => p.inappPlaidEnabled;
+    case "spending_anomaly":
+      return (p) => p.inappAnomalyEnabled;
+    case "monthly_report":
+      return (p) => p.inappMonthlyReportEnabled;
+    // Always-on — required to operate the account or a security signal the
+    // user can't opt out of:
+    case "unusual_activity":
+    case "data_export_ready":
+    case "account_deletion_scheduled":
+    case "account_deletion_cancelled":
+    case "coach_connected":
+    case "coach_disconnected":
+    case "subscription_payment_failed":
+    case "subscription_trial_ending":
+    case "system":
+      return null;
+    default:
+      return null;
+  }
+}

@@ -1,4 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "node:crypto";
+import { isProduction } from "@/lib/prod-guard";
+import { logger } from "@/lib/log";
 
 /**
  * AES-256-GCM field-level encryption for sensitive values stored in D1.
@@ -81,7 +83,18 @@ export function encrypt(plaintext: string, domain: Domain): string {
   if (!plaintext) return plaintext;
   const version = currentVersion();
   const key = deriveKey(domain, version);
-  if (!key) return plaintext; // no key configured — store plaintext
+  if (!key) {
+    // Fail closed in production: never silently persist a sensitive value
+    // (Plaid token, account mask, session note) as plaintext just because the
+    // key env var is missing or malformed. Dev/CI keep the passthrough so
+    // tests and local runs don't require a key.
+    if (isProduction()) {
+      throw new Error(
+        `DATA_ENCRYPTION_KEY is not configured — refusing to store '${domain}' value as plaintext in production.`,
+      );
+    }
+    return plaintext; // dev/test only — no key configured
+  }
 
   const iv = randomBytes(12); // 96-bit IV for GCM
   const cipher = createCipheriv(ALGORITHM, key, iv);
@@ -115,9 +128,19 @@ export function decrypt(stored: string, domain: Domain): string {
     const decipher = createDecipheriv(ALGORITHM, key, iv);
     decipher.setAuthTag(tag);
     return decipher.update(ct).toString("utf8") + decipher.final("utf8");
-  } catch {
-    // Wrong key, corrupt ciphertext, or format mismatch — return raw value so
-    // callers can decide whether to surface an error or degrade gracefully.
+  } catch (err) {
+    // The value carried a valid `enc:v<N>:` prefix and we had a key for that
+    // version, yet decryption failed (wrong key, corrupt/tampered ciphertext,
+    // or auth-tag mismatch). This is NOT a benign plaintext passthrough — it
+    // means a stored secret can't be recovered. Previously this was fully
+    // silent, so a corrupt Plaid token surfaced only as a confusing
+    // downstream Plaid error. Log it (without ever logging the ciphertext or
+    // key material) while still degrading gracefully for the caller.
+    logger.warn("decrypt_failed", {
+      domain,
+      version,
+      reason: err instanceof Error ? err.name : "unknown",
+    });
     return stored;
   }
 }
@@ -131,6 +154,25 @@ export function isEncrypted(value: string): boolean {
 
 export const encryptPlaidAccessToken = (v: string) => encrypt(v, "plaid_access_token");
 export const decryptPlaidAccessToken = (v: string) => decrypt(v, "plaid_access_token");
+
+/**
+ * Decrypt a Plaid access token that may be stored in either of two formats:
+ *   • New (since /api/plaid/exchange refactor): `enc:v<N>:...` stored directly.
+ *   • Legacy: hex-encoded UTF-8 wrapping of the `enc:v<N>:...` string.
+ * Detection is by the `enc:v<N>:` prefix — never a valid hex string. We match
+ * ANY version (not just v1) so that rotating ENCRYPTION_KEY_VERSION to v2+
+ * doesn't make freshly-stored `enc:v2:...` tokens look like legacy hex and
+ * get corrupted by Buffer.from(raw, "hex").
+ *
+ * Consolidates a snippet that was duplicated in lib/plaid/sync.ts and
+ * lib/plaid/revoke.ts. If a new storage format is added, update here once.
+ */
+export function decryptStoredPlaidAccessToken(raw: string): string {
+  const encrypted = PREFIX_RE.test(raw)
+    ? raw
+    : Buffer.from(raw, "hex").toString("utf8");
+  return decryptPlaidAccessToken(encrypted);
+}
 
 export const encryptPlaidCursor = (v: string) => encrypt(v, "plaid_cursor");
 export const decryptPlaidCursor = (v: string) => decrypt(v, "plaid_cursor");

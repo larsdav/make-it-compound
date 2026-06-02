@@ -7,6 +7,11 @@ import { sendInviteEmail } from "@/lib/email";
 import { validateBody } from "@/lib/validate";
 import { adminInviteRequestSchema } from "@/schemas/api";
 import { rateLimit } from "@/lib/rate-limit";
+import { sha256Hex } from "@/lib/crypto";
+import { unauthorized, forbidden, rateLimited, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.admin.invite" });
 
 /**
  * POST /api/admin/invite
@@ -19,9 +24,7 @@ import { rateLimit } from "@/lib/rate-limit";
 export async function POST(request: NextRequest) {
   // 1. Verify caller is an admin via their authenticated session
   const user = await getApiUser();
-  if (!user) {
-    return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
-  }
+  if (!user) return unauthorized("Not authenticated");
 
   const env = await getEnvAsync();
   const profile = await env.DB_CORE
@@ -34,17 +37,15 @@ export async function POST(request: NextRequest) {
   const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
   const userEmail  = user.email?.toLowerCase();
   if (profile?.role !== "admin" || !adminEmail || userEmail !== adminEmail) {
-    return NextResponse.json({ error: "Not authorized" }, { status: 403 });
+    return forbidden("Not authorized");
   }
 
   // Cap invite throughput. Combined with the email-binding check above,
   // this caps the blast radius even if the admin's session is hijacked.
   const rl = rateLimit(`admin-invite:${user.id}`, 20, 60 * 60 * 1000);
   if (!rl.allowed) {
-    return NextResponse.json(
-      { error: "Too many invitations. Try again later." },
-      { status: 429, headers: { "Retry-After": String(Math.ceil((rl.resetAt - Date.now()) / 1000)) } },
-    );
+    const retryAfter = Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000));
+    return rateLimited(retryAfter, "Too many invitations. Try again later.");
   }
 
   // 2. Validate body via shared schema
@@ -55,8 +56,14 @@ export async function POST(request: NextRequest) {
   const lastName      = parsed.data.last_name      ?? null;
   const householdSize = parsed.data.household_size ?? null;
 
-  // 3. Generate URL-safe single-use token + insert row using service role
+  // 3. Generate URL-safe single-use token. We store the SHA-256 hash, not
+  // the raw token — a DB or audit-dump leak would otherwise hand the
+  // attacker live, redeemable invites. The raw token goes in the email URL
+  // only; redeem hashes the URL token and compares against `token` (which
+  // stores the hash, despite the column name — matches the same convention
+  // used for household_invitations.token).
   const token = randomBytes(32).toString("base64url");
+  const tokenHash = await sha256Hex(token);
   const expiresAt = new Date(Date.now() + INVITE_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString();
 
   try {
@@ -69,7 +76,7 @@ export async function POST(request: NextRequest) {
       .bind(
         crypto.randomUUID(),
         email,
-        token,
+        tokenHash,
         user.id,
         expiresAt,
         firstName,
@@ -78,10 +85,8 @@ export async function POST(request: NextRequest) {
       )
       .run();
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "insert failed" },
-      { status: 500 },
-    );
+    log.error("insert_failed", { err });
+    return serverError("Could not create invite.");
   }
 
   await env.DB_AUDIT
@@ -102,7 +107,7 @@ export async function POST(request: NextRequest) {
     await sendInviteEmail(email, inviteUrl, firstName);
   } catch (emailErr) {
     // Email failure is non-fatal — admin can still share the link manually
-    console.error("[invite] email send failed:", emailErr instanceof Error ? emailErr.message : "unknown error");
+    log.error("email_send_failed", { err: emailErr });
     return NextResponse.json({ inviteUrl, expiresAt, emailSent: false });
   }
 

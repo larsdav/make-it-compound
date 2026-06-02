@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 
 export default async function AccountSettingsPage() {
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
   const env = await getEnvAsync();
 
   const profile = await env.DB_CORE
@@ -30,7 +30,7 @@ export default async function AccountSettingsPage() {
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-0 space-y-6">
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-5">Profile</h2>
         <div className="mb-5 pb-5 border-b border-stone-100 dark:border-gray-800">
           <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-2">Picture</p>
@@ -43,7 +43,7 @@ export default async function AccountSettingsPage() {
         <div className="mb-5 pb-5 border-b border-stone-100 dark:border-gray-800">
           <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1">Email</p>
           <p className="text-sm text-brand-black dark:text-white">{user.email}</p>
-          <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">Email cannot be changed here. Contact your coach to update it.</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Email cannot be changed here. Contact your coach to update it.</p>
         </div>
         <SettingsForm
           fullName={profile?.full_name ?? null}

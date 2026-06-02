@@ -12,17 +12,39 @@
 
 import { getEnvAsync } from "@/lib/cf-context";
 import { narrateAnomaly } from "@/lib/ai/anomaly-narration";
-import { notify } from "@/lib/notifications";
+import { notify, notificationExists } from "@/lib/notifications";
+import { getNotificationPrefs } from "@/lib/notification-prefs";
 import { createAdminClient } from "@/lib/auth/admin";
-import { sendUnusualActivityEmail } from "@/lib/email";
+import { sendSpendingAnomalyEmail } from "@/lib/email";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { sha256Hex } from "@/lib/crypto";
+import { logger } from "@/lib/log";
 
-const THRESHOLD_PERCENT = 25;
+const log = logger.child({ module: "anomaly-spending" });
+
 const MIN_CURRENT_CENTS = 5000;  // $50 — ignore noise on tiny categories
 const MIN_AVERAGE_CENTS = 2000;  // need a real baseline to compare against
 
-interface CategoryRow {
-  category: string;
+// Escalation tiers (% over the 3-month average). A category alerts once at
+// the first band it crosses, then again only when it later crosses a HIGHER
+// band — so a category that keeps climbing within a month re-pings instead of
+// being silenced by the first crossing, but a category hovering around one
+// band doesn't spam. The lowest tier (25) is the detection floor. Highest-
+// first so we pick the top band crossed. Dedupe is keyed by
+// (member, month, category, tier).
+const ESCALATION_TIERS = [100, 50, 25] as const;
+
+/** The highest escalation band `pct` has crossed, or null if below the floor. */
+function tierFor(pct: number): number | null {
+  for (const tier of ESCALATION_TIERS) {
+    if (pct >= tier) return tier;
+  }
+  return null;
+}
+
+interface CategoryAggRow {
+  category_id: string;
   current_cents: number;
   prev_3mo_cents: number;
 }
@@ -41,34 +63,78 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
     // duplicates if multiple member syncs fire the same anomaly).
     const scope = await getHouseholdReadScope(userId, env);
     const txnSc = householdScopeSql(scope, "t.user_id");
+    // Exclude transfer-kind categories — a savings move spike isn't a spending anomaly.
+    const transferIds = await getTransferCategoryIds(userId, env);
+    const xSc = transferExclusionClause(transferIds);
+    // The helper's "category_id" column needs to be qualified for this query.
+    const xSql = xSc.sql.replace(/category_id/g, "t.category_id");
+
+    // Aggregate by category_id in DB_LEDGER. D1 has no cross-DB joins, so
+    // category names are fetched from DB_CORE in a second query below.
     const { results } = await env.DB_LEDGER
       .prepare(
         `SELECT
-           c.name AS category,
+           t.category_id,
            COALESCE(SUM(CASE WHEN t.date >= ? THEN t.amount_cents ELSE 0 END), 0) AS current_cents,
            COALESCE(SUM(CASE WHEN t.date >= ? AND t.date < ? THEN t.amount_cents ELSE 0 END), 0) AS prev_3mo_cents
          FROM transactions t
-         JOIN categories c ON c.id = t.category_id
          WHERE ${txnSc.whereClause}
            AND t.date >= ?
            AND t.amount_cents > 0
-           AND c.is_income = 0
-         GROUP BY c.name
+           AND t.category_id IS NOT NULL${xSql}
+         GROUP BY t.category_id
          HAVING current_cents >= ? AND prev_3mo_cents >= ?`,
       )
-      .bind(monthStart, threeMonthsAgo, monthStart, ...txnSc.binds, threeMonthsAgo, MIN_CURRENT_CENTS, MIN_AVERAGE_CENTS * 3)
-      .all<CategoryRow>();
+      .bind(monthStart, threeMonthsAgo, monthStart, ...txnSc.binds, threeMonthsAgo, ...xSc.binds, MIN_CURRENT_CENTS, MIN_AVERAGE_CENTS * 3)
+      .all<CategoryAggRow>();
 
-    const triggered: { category: string; pct: number; narration: string }[] = [];
+    // Fetch names + metadata from DB_CORE for the matched category IDs.
+    const catIds = (results ?? []).map((r) => r.category_id);
+    const catMap = new Map<string, { name: string; is_income: number; kind: string }>();
+    if (catIds.length > 0) {
+      const ph = catIds.map(() => "?").join(",");
+      const catRows = await env.DB_CORE
+        .prepare(`SELECT id, name, is_income, kind FROM categories WHERE id IN (${ph})`)
+        .bind(...catIds)
+        .all<{ id: string; name: string; is_income: number; kind: string }>();
+      for (const c of catRows.results ?? []) catMap.set(c.id, c);
+    }
+
+    const triggered: { category: string; pct: number; tier: number; narration: string }[] = [];
 
     for (const row of results ?? []) {
+      const cat = catMap.get(row.category_id);
+      if (!cat || cat.is_income || cat.kind === "transfer") continue;
+
       const averageMonthly = row.prev_3mo_cents / 3;
       const pct = Math.round(((row.current_cents - averageMonthly) / averageMonthly) * 100);
-      if (pct < THRESHOLD_PERCENT) continue;
+      const tier = tierFor(pct);
+      if (tier === null) continue;
+
+      // Resolve the per-member dedupe ids FIRST and find which members
+      // haven't already been notified at this escalation tier this month.
+      // The notification + email + AI narration are all dedup'd per
+      // (member, month, category, tier), so a re-sync that doesn't cross a
+      // higher band would discard them anyway — narrating before this check
+      // meant paying for a Workers AI call on every sync only to throw the
+      // result away. Skip the whole category when every member is already
+      // covered at this tier. Crossing a HIGHER band later yields a new tier
+      // and thus a fresh alert.
+      const monthKey = monthStart.slice(0, 7); // YYYY-MM
+      const members = await Promise.all(scope.userIds.map(async (memberId) => ({
+        memberId,
+        dedupeId: `spend_anom_${await sha256Hex(`${memberId}|${monthKey}|${row.category_id}|t${tier}`)}`,
+      })));
+      const pending = (
+        await Promise.all(
+          members.map(async (m) => ((await notificationExists(m.memberId, m.dedupeId)) ? null : m)),
+        )
+      ).filter((m): m is { memberId: string; dedupeId: string } => m !== null);
+      if (pending.length === 0) continue; // already notified this month — no AI call needed
 
       const body = await narrateAnomaly(
         {
-          category: row.category,
+          category: cat.name,
           percentAbove: pct,
           currentSpend: row.current_cents,
           averageSpend: averageMonthly,
@@ -76,19 +142,21 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
         env,
       );
 
-      // Fan out the in-app notification to EVERY household member.
-      // notify() coalesces duplicates per-user by (user, type), so two
-      // syncs in quick succession won't pile up.
-      await Promise.all(scope.userIds.map((memberId) => notify({
+      // Fan out the in-app notification to the members who don't yet have it.
+      // Deterministic id keeps it once-per-(member, month, category, tier) so
+      // it can't reappear after read/dismiss, and a higher band later still
+      // gets through. Mirrors the bill_due pattern in the bills cron.
+      await Promise.all(pending.map(({ memberId, dedupeId }) => notify({
         userId: memberId,
         type:   "spending_anomaly",
-        title:  `${row.category} spending is up this month`,
+        title:  `${cat.name} spending is up this month`,
         body,
         actionUrl: "/app/transactions",
-        metadata:  { category: row.category, percentAbove: pct, currentCents: row.current_cents },
+        metadata:  { category: cat.name, percentAbove: pct, currentCents: row.current_cents, tier },
+        dedupeId,
       })));
 
-      triggered.push({ category: row.category, pct, narration: body });
+      triggered.push({ category: cat.name, pct, tier, narration: body });
     }
 
     // Email every household member when something fired. Cheap (Resend
@@ -102,17 +170,29 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
           ? `${top.narration} (up ${top.pct}% from your 3-month average)`
           : `${top.category} is up ${top.pct}% and ${triggered.length - 1} other categor${triggered.length - 1 === 1 ? "y is" : "ies are"} also trending high.`;
         const category = triggered.length === 1 ? top.category : "Spending up across categories";
+        // Tier signature folds into the email's monthly idempotency key so a
+        // category crossing a higher band later in the month sends a fresh
+        // email, while a re-sync at the same set of tiers stays deduped.
+        // Sorted category|tier pairs make it order-independent.
+        const tierSig = triggered
+          .map((t) => `${t.category}t${t.tier}`)
+          .sort()
+          .join(",");
         await Promise.all(scope.userIds.map(async (memberId) => {
+          // Respect the per-member email opt-out. The in-app bell notification
+          // above is gated separately (inapp_anomaly_enabled) inside notify().
+          const prefs = await getNotificationPrefs(env.DB_CORE, memberId);
+          if (!prefs.emailAnomalyEnabled) return;
           const { data } = await admin.auth.admin.getUserById(memberId);
           const email = data.user?.email;
           if (!email) return;
-          await sendUnusualActivityEmail({ email, category, detail });
+          await sendSpendingAnomalyEmail({ email, category, detail, tierSig });
         }));
       } catch (err) {
-        console.error("[anomaly-spending] email send failed:", err instanceof Error ? err.message : err);
+        log.error("email_send_failed", { err });
       }
     }
   } catch (err) {
-    console.error("[anomaly-spending] detection failed:", err instanceof Error ? err.message : err);
+    log.error("detection_failed", { err });
   }
 }

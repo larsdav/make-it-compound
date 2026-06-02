@@ -15,21 +15,21 @@ import {
 
 describe("subscribeRequestSchema", () => {
   it("accepts a valid email with optional firstName", () => {
-    expect(subscribeRequestSchema.safeParse({ email: "a@b.co", firstName: "Ada" }).success).toBe(true);
-    expect(subscribeRequestSchema.safeParse({ email: "a@b.co" }).success).toBe(true);
+    expect(subscribeRequestSchema.safeParse({ email: "a@b.co", firstName: "Ada", audience: "consumer" }).success).toBe(true);
+    expect(subscribeRequestSchema.safeParse({ email: "a@b.co", audience: "consumer" }).success).toBe(true);
   });
 
   it("rejects missing email", () => {
-    expect(subscribeRequestSchema.safeParse({}).success).toBe(false);
+    expect(subscribeRequestSchema.safeParse({ audience: "consumer" }).success).toBe(false);
   });
 
   it("rejects firstName over 60 chars", () => {
-    const r = subscribeRequestSchema.safeParse({ email: "a@b.co", firstName: "x".repeat(61) });
+    const r = subscribeRequestSchema.safeParse({ email: "a@b.co", firstName: "x".repeat(61), audience: "consumer" });
     expect(r.success).toBe(false);
   });
 
   it("lowercases the email", () => {
-    const r = subscribeRequestSchema.parse({ email: "USER@EXAMPLE.COM" });
+    const r = subscribeRequestSchema.parse({ email: "USER@EXAMPLE.COM", audience: "consumer" });
     expect(r.email).toBe("user@example.com");
   });
 });

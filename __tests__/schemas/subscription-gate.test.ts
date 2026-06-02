@@ -136,6 +136,94 @@ describe("gateForApp — coach bundling", () => {
   });
 });
 
+describe("gateForApp — household bundling", () => {
+  it("allows a member when the household owner's sub is active", () => {
+    const r = gateForApp(null, {
+      householdOwnerSubscription: { status: "active" },
+      isHouseholdMember: true,
+    });
+    expect(r).toEqual({ allow: true });
+  });
+
+  it("allows a member when the owner is trialing and not expired", () => {
+    const now = new Date("2026-06-01T00:00:00Z");
+    const r = gateForApp(null, {
+      householdOwnerSubscription: { status: "trialing", trial_ends_at: "2026-06-10T00:00:00Z" },
+      isHouseholdMember: true,
+      now,
+    });
+    expect(r).toEqual({ allow: true });
+  });
+
+  it("falls through to the member's own sub when the owner's trial has expired", () => {
+    const now = new Date("2026-06-01T00:00:00Z");
+    // Owner trial expired, but the member is independently active → allowed.
+    const r = gateForApp(
+      { status: "active" },
+      {
+        householdOwnerSubscription: { status: "trialing", trial_ends_at: "2026-05-15T00:00:00Z" },
+        isHouseholdMember: true,
+        now,
+      },
+    );
+    expect(r).toEqual({ allow: true });
+  });
+
+  it("keeps a member with their own active sub when the owner cancels (OR semantics)", () => {
+    const r = gateForApp(
+      { status: "active" },
+      { householdOwnerSubscription: { status: "cancelled" }, isHouseholdMember: true },
+    );
+    expect(r).toEqual({ allow: true });
+  });
+
+  it("sends a member with no sub of their own to the coverage-ended page when owner cancels", () => {
+    const r = gateForApp(null, {
+      householdOwnerSubscription: { status: "cancelled" },
+      isHouseholdMember: true,
+    });
+    expect(r.allow).toBe(false);
+    if (!r.allow) {
+      expect(r.redirectTo).toBe("/app/household-coverage-ended");
+      expect(r.reason).toBe("household_coverage_lapsed");
+    }
+  });
+
+  it("sends a member to the coverage-ended page when the owner is past_due", () => {
+    const r = gateForApp(null, {
+      householdOwnerSubscription: { status: "past_due" },
+      isHouseholdMember: true,
+    });
+    expect(r.allow).toBe(false);
+    if (!r.allow) expect(r.redirectTo).toBe("/app/household-coverage-ended");
+  });
+
+  it("sends a member whose own trial expired to coverage-ended when owner lapsed", () => {
+    const now = new Date("2026-06-01T00:00:00Z");
+    const r = gateForApp(
+      { status: "trialing", trial_ends_at: "2026-05-15T00:00:00Z" },
+      { householdOwnerSubscription: null, isHouseholdMember: true, now },
+    );
+    expect(r.allow).toBe(false);
+    if (!r.allow) {
+      expect(r.redirectTo).toBe("/app/household-coverage-ended");
+      expect(r.reason).toBe("household_coverage_lapsed");
+    }
+  });
+
+  it("owners are unaffected — no member flag, gated by their own sub", () => {
+    // Owner with a cancelled sub still goes to billing (reactivation), not the
+    // coverage-ended page. Middleware never sets isHouseholdMember for owners.
+    const r = gateForApp({ status: "cancelled" }, {});
+    expect(r.allow).toBe(false);
+    if (!r.allow) expect(r.redirectTo).toBe("/app/settings/billing");
+  });
+
+  it("coverage-ended page is always reachable while gated", () => {
+    expect(isPathAlwaysAllowed("/app/household-coverage-ended")).toBe(true);
+  });
+});
+
 describe("isPathAlwaysAllowed", () => {
   it("lets past_due users reach the billing page", () => {
     expect(isPathAlwaysAllowed("/app/settings/billing")).toBe(true);

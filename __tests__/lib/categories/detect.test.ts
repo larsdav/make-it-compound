@@ -9,7 +9,12 @@ import {
   type DetectInput,
 } from "@/lib/categories/detect";
 
-const sys = { ccPaymentId: "ccpay-id", interestId: "interest-id" };
+const sys = {
+  ccPaymentId:       "ccpay-id",
+  accountTransferId: "acct-xfer-id",
+  interestId:        "interest-id",
+  rewardId:          "reward-id",
+};
 
 function input(partial: Partial<DetectInput>): DetectInput {
   return {
@@ -55,17 +60,17 @@ describe("detectSystemCategory — interest", () => {
 });
 
 describe("detectSystemCategory — transfers", () => {
-  it("flags Plaid TRANSFER_OUT as cc payment", () => {
+  it("flags Plaid TRANSFER_OUT as account transfer", () => {
     const r = detectSystemCategory(input({ plaid_pfc_primary: "TRANSFER_OUT" }), "depository", sys);
-    expect(r).toBe(sys.ccPaymentId);
+    expect(r).toBe(sys.accountTransferId);
   });
 
-  it("flags Plaid TRANSFER_IN as cc payment", () => {
-    const r = detectSystemCategory(input({ plaid_pfc_primary: "TRANSFER_IN" }), "credit", sys);
-    expect(r).toBe(sys.ccPaymentId);
+  it("flags Plaid TRANSFER_IN as account transfer", () => {
+    const r = detectSystemCategory(input({ plaid_pfc_primary: "TRANSFER_IN" }), "depository", sys);
+    expect(r).toBe(sys.accountTransferId);
   });
 
-  it("flags Plaid LOAN_PAYMENTS as cc payment", () => {
+  it("flags Plaid LOAN_PAYMENTS as credit-card / loan payment (kept separate from account transfers)", () => {
     const r = detectSystemCategory(input({ plaid_pfc_primary: "LOAN_PAYMENTS" }), "depository", sys);
     expect(r).toBe(sys.ccPaymentId);
   });

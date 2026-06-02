@@ -38,6 +38,16 @@
       "binding": "DB_SESSIONS",
       "database_name": "compound-sessions",
       "database_id": "0d0d491a-32d6-4357-841d-ef1d39067c6b"
+    },
+    {
+      "binding": "DB_CACHE",
+      "database_name": "compound-cache",
+      "database_id": "c03bd0a5-60a3-4fcd-84fc-9a610bb410a9"
+    },
+    {
+      "binding": "DB_NOTIFS",
+      "database_name": "compound-notifs",
+      "database_id": "3a0852ec-3435-4d77-86f2-007e82f7fb7d"
     }
   ],
   "kv_namespaces": [
@@ -48,9 +58,18 @@
   ],
   "queues": {
     "producers": [
-      { "binding": "PLAID_QUEUE",  "queue": "compound-plaid-queue" },
-      { "binding": "STRIPE_QUEUE", "queue": "compound-stripe-queue" },
-      { "binding": "EMAIL_QUEUE",  "queue": "compound-email-queue" }
+      { "binding": "PLAID_QUEUE",        "queue": "compound-plaid-queue" },
+      { "binding": "STRIPE_QUEUE",       "queue": "compound-stripe-queue" },
+      { "binding": "EMAIL_QUEUE",        "queue": "compound-email-queue" },
+      // Per-user fan-out for daily-cron tasks that used to run as a
+      // sequential 500-user inner loop inside runDailyCron. Producers
+      // are the cron itself (src/workers/cron/daily.ts); consumer is
+      // handleFanoutBatch in queue-consumer.ts.
+      { "binding": "FANOUT_QUEUE",       "queue": "compound-fanout-queue" },
+      // Re-declared here so the consumer worker can also enqueue wake
+      // signals (e.g. the */30 backstop cron could re-trigger one if it
+      // finds work — not used yet but the binding is free to declare).
+      { "binding": "SYNC_TRIGGER_QUEUE", "queue": "compound-sync-trigger-queue" }
     ],
     "consumers": [
       {
@@ -70,6 +89,26 @@
         "max_batch_size": 25,
         "max_batch_timeout": 10,
         "max_retries": 3
+      },
+      {
+        // Larger batches OK — each fanout message is one user's lookup
+        // + at most a handful of D1 writes. Tight 5s timeout favours
+        // freshness over throughput.
+        "queue": "compound-fanout-queue",
+        "max_batch_size": 25,
+        "max_batch_timeout": 5,
+        "max_retries": 3
+      },
+      {
+        // Wake-signal queue. Each message is a tiny { jobId } payload;
+        // the handler dispatches ONE call to /api/jobs/process per batch
+        // (not per message) so a webhook storm that enqueues 100 syncs
+        // collapses into a few drain cycles. Big batch size + short
+        // timeout keeps wake-up latency low while bounding overhead.
+        "queue": "compound-sync-trigger-queue",
+        "max_batch_size": 50,
+        "max_batch_timeout": 2,
+        "max_retries": 3
       }
     ]
   },
@@ -80,6 +119,11 @@
     { "binding": "VECTORIZE", "index_name": "compound-embeddings" }
   ],
   "ai": { "binding": "AI" },
+  // Cloudflare Flagship — feature flags. Same namespace as the main worker.
+  "flagship":[ {
+    "binding": "FLAGS",
+    "app_id": "3eaec252-0aa7-4e46-afeb-0351901efdac"
+  }],
   // Analytics Engine — same dataset as the main worker so cron-fired events
   // (monthly_report sent, win detected, etc.) join with API-fired events.
   "analytics_engine_datasets": [
@@ -95,6 +139,24 @@
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["NotificationHub"] }
+  ],
+
+  // Cloudflare Workflows — durable multi-step executions. Class is exported
+  // from src/workers/workflows/account-deletion.ts (re-exported through the
+  // consumer entry). The main worker binds to this same workflow via
+  // `script_name` in wrangler.jsonc so /api/jobs/hard-delete can create()
+  // instances without hosting the class itself.
+  "workflows": [
+    {
+      "binding":    "WORKFLOW_ACCOUNT_DELETION",
+      "name":       "account-deletion",
+      "class_name": "AccountDeletionWorkflow"
+    },
+    {
+      "binding":    "WORKFLOW_PLAID_ONBOARDING",
+      "name":       "plaid-onboarding",
+      "class_name": "PlaidOnboardingWorkflow"
+    }
   ],
 
   // Realistic CPU budget. Default Workers Paid limit is 30s; we trim to
@@ -114,13 +176,20 @@
     "crons": [
       "0 2 * * *",         // daily archive + cost monitoring (runDailyCron)
       "0 9 * * *",         // 09:00 dispatcher (trial emails always, plus weekday-keyed work)
-      "*/30 * * * *",      // reconcile (self-heal Plaid pipeline)
-      "*/5 * * * *",       // drain data_exports queue
-      "*/2 * * * *"        // drain transactions_sync_queue
+      "0 * * * *",         // hourly — pre-session brief emails (~24h before session)
+      "*/30 * * * *",      // reconcile (self-heal Plaid pipeline) + sync backstop
+      "*/5 * * * *"        // drain data_exports queue
+      // Old "*/2 * * * *" sync drain retired — enqueueSync now sends a
+      // best-effort message to compound-sync-trigger-queue so the
+      // consumer drains within seconds. The */30 reconcile cron above
+      // is the safety net: it re-claims stuck `processing` rows and
+      // re-fires drains for any pending jobs the queue dropped.
     ]
   },
-  // Full observability — captures invocation traces + console logs at 100%
-  // sampling. Explicit so dashboard toggles persist across deploys.
+  // Observability — logs stay at 100% (queue consumers + crons benefit from
+  // full tail coverage) but traces drop to 10% sampling and don't persist.
+  // Persisted traces multiply by every queue message + every cron tick, so
+  // they're the dominant observability cost on this worker.
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,
@@ -130,8 +199,8 @@
     },
     "traces": {
       "enabled": true,
-      "persist": true,
-      "head_sampling_rate": 1
+      "persist": false,
+      "head_sampling_rate": 0.1
     }
   },
   "vars": {
@@ -144,7 +213,20 @@
     "PLAID_COST_PER_ACCOUNT":      "0.30",
     "PLAID_COST_REFRESH_PER_CALL": "0.12",
     "PLAID_COST_PER_ITEM":         "0.30",
+    // Gates lib/plaid/investments.syncInvestmentHoldings (consumer worker
+    // runs the queue handler for HOLDINGS:*UPDATE webhook events).
+    // DISABLED — Holdings/Projection UI is paused (see CLAUDE.md). Mirrors
+    // the same flip on the main worker (wrangler.jsonc) so a new Plaid
+    // Link doesn't request the product AND existing items don't bill the
+    // monthly Holdings fee for data we don't render.
+    "PLAID_INVESTMENTS_ENABLED": "false",
     "NEXT_PUBLIC_SITE_URL": "https://makeitcompound.com",
+    // Sentry DSN — public by design (safe to commit). Required here because
+    // Cloudflare Workers have no process.env at runtime; withSentry reads
+    // env.NEXT_PUBLIC_SENTRY_DSN from the vars object, not process.env.
+    // Without this entry the DSN is undefined and Sentry stays disabled.
+    "NEXT_PUBLIC_SENTRY_DSN": "https://bf927ebe80a9fde25483b56b98f66358@o4511429637767168.ingest.us.sentry.io/4511429641830400",
+    "ENVIRONMENT": "production",
   },
   // ── Dev environment ────────────────────────────────────────────────────
   // Deploy: `npm run consumer:deploy:dev`. Lives at
@@ -165,21 +247,27 @@
         { "binding": "DB_CORE",     "database_name": "compound-core-dev",     "database_id": "a4581e9e-0149-40ff-bab2-794771305d8a" },
         { "binding": "DB_LEDGER",   "database_name": "compound-ledger-dev",   "database_id": "89dbeb91-1c0b-4d42-b53e-50e7552ed692" },
         { "binding": "DB_AUDIT",    "database_name": "compound-audit-dev",    "database_id": "e70fa777-cf28-4c4f-bc5f-90cc3b0aef52" },
-        { "binding": "DB_SESSIONS", "database_name": "compound-sessions-dev", "database_id": "e146474d-b28d-477a-957a-dbcf1ad85d73" }
+        { "binding": "DB_SESSIONS", "database_name": "compound-sessions-dev", "database_id": "e146474d-b28d-477a-957a-dbcf1ad85d73" },
+        { "binding": "DB_CACHE",    "database_name": "compound-cache-dev",    "database_id": "f97bdcd3-cc0e-4fa4-b189-dfec58853155" },
+        { "binding": "DB_NOTIFS",   "database_name": "compound-notifs-dev",   "database_id": "55062663-80ea-4a12-ab6c-643e3062c3a8" }
       ],
       "kv_namespaces": [
         { "binding": "KV_CACHE", "id": "040c65e78fb24701be58b52d2d39008f" }
       ],
       "queues": {
         "producers": [
-          { "binding": "PLAID_QUEUE",  "queue": "compound-plaid-queue-dev" },
-          { "binding": "STRIPE_QUEUE", "queue": "compound-stripe-queue-dev" },
-          { "binding": "EMAIL_QUEUE",  "queue": "compound-email-queue-dev" }
+          { "binding": "PLAID_QUEUE",        "queue": "compound-plaid-queue-dev" },
+          { "binding": "STRIPE_QUEUE",       "queue": "compound-stripe-queue-dev" },
+          { "binding": "EMAIL_QUEUE",        "queue": "compound-email-queue-dev" },
+          { "binding": "FANOUT_QUEUE",       "queue": "compound-fanout-queue-dev" },
+          { "binding": "SYNC_TRIGGER_QUEUE", "queue": "compound-sync-trigger-queue-dev" }
         ],
         "consumers": [
-          { "queue": "compound-plaid-queue-dev",  "max_batch_size": 10, "max_batch_timeout": 5,  "max_retries": 3 },
-          { "queue": "compound-stripe-queue-dev", "max_batch_size": 10, "max_batch_timeout": 5,  "max_retries": 3 },
-          { "queue": "compound-email-queue-dev",  "max_batch_size": 25, "max_batch_timeout": 10, "max_retries": 3 }
+          { "queue": "compound-plaid-queue-dev",         "max_batch_size": 10, "max_batch_timeout": 5,  "max_retries": 3 },
+          { "queue": "compound-stripe-queue-dev",        "max_batch_size": 10, "max_batch_timeout": 5,  "max_retries": 3 },
+          { "queue": "compound-email-queue-dev",         "max_batch_size": 25, "max_batch_timeout": 10, "max_retries": 3 },
+          { "queue": "compound-fanout-queue-dev",        "max_batch_size": 25, "max_batch_timeout": 5,  "max_retries": 3 },
+          { "queue": "compound-sync-trigger-queue-dev",  "max_batch_size": 50, "max_batch_timeout": 2,  "max_retries": 3 }
         ]
       },
       "r2_buckets": [
@@ -189,6 +277,12 @@
         { "binding": "VECTORIZE", "index_name": "compound-embeddings" }
       ],
       "ai": { "binding": "AI" },
+      "flagship": [
+        {
+        "binding": "FLAGS",
+        "app_id": "80a6f9f6-2877-407c-b1d6-3dd74ea6c433",
+        }
+    ],
       "analytics_engine_datasets": [
         { "binding": "ANALYTICS", "dataset": "compound_events_dev" }
       ],
@@ -199,6 +293,18 @@
       },
       "migrations": [
         { "tag": "v1", "new_sqlite_classes": ["NotificationHub"] }
+      ],
+      "workflows": [
+        {
+          "binding":    "WORKFLOW_ACCOUNT_DELETION",
+          "name":       "account-deletion-dev",
+          "class_name": "AccountDeletionWorkflow"
+        },
+        {
+          "binding":    "WORKFLOW_PLAID_ONBOARDING",
+          "name":       "plaid-onboarding-dev",
+          "class_name": "PlaidOnboardingWorkflow"
+        }
       ],
       "limits": { "cpu_ms": 10000 },
       // Custom domain route — same pattern as the prod consumer
@@ -216,16 +322,18 @@
         "crons": [
           "0 2 * * *",
           "0 9 * * *",
+          "0 * * * *",
           "*/30 * * * *",
-          "*/5 * * * *",
-          "*/2 * * * *"
+          "*/5 * * * *"
+          // "*/2 * * * *" retired — see prod env comment above.
         ]
       },
       "observability": {
+        // Dev — cheapest tier. Bump when actively debugging.
         "enabled": true,
-        "head_sampling_rate": 1,
+        "head_sampling_rate": 0.1,
         "logs":   { "enabled": true, "invocation_logs": true },
-        "traces": { "enabled": true, "persist": true, "head_sampling_rate": 1 }
+        "traces": { "enabled": true, "persist": false, "head_sampling_rate": 0.01 }
       },
       "vars": {
         "CLOUDFLARE_ACCOUNT_ID": "64aa1ee0afc40580ee580b68139fd0ed",
@@ -238,7 +346,11 @@
         "PLAID_COST_PER_ITEM":         "0.30",
         "NEXT_PUBLIC_SITE_URL": "https://dev.makeitcompound.com",
         "PLAID_ENV": "sandbox",
-        "ENVIRONMENT": "development"
+        "ENVIRONMENT": "development",
+        "NEXT_PUBLIC_SENTRY_DSN": "",
+        // Off in dev — sandbox investment data is fake + don't risk
+        // billable calls from a sandbox environment.
+        "PLAID_INVESTMENTS_ENABLED": "false"
       }
     }
   }

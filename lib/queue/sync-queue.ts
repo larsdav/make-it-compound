@@ -1,9 +1,23 @@
 /**
- * transactions_sync_queue helpers — D1 edition (bridge layer).
+ * transactions_sync_queue helpers.
  *
- * NOTE: This table is a temporary bridge. Phase 5 replaces it with
- * Cloudflare Queues (compound-plaid-queue). Keep the API stable so
- * the cutover only touches this file.
+ * D1 is still the authoritative store — dedup (`status IN
+ * pending|processing`), retry tracking (`attempts`, `last_error`,
+ * exponential `rescheduleJob`), cursor lineage (`cursor_before/after`),
+ * and admin diagnostics all live on the row. CF Queues do NOT replace
+ * the table.
+ *
+ * What CF Queues DO replace: the every-2-min polling cron. After
+ * `enqueueSync` writes the row, it sends a best-effort `{ jobId }`
+ * message to `SYNC_TRIGGER_QUEUE`. The consumer drains a batch by
+ * invoking the existing /api/jobs/process endpoint (same code path the
+ * old cron used). Wake-up latency drops from ~2 min to seconds; D1
+ * dedup logic is untouched.
+ *
+ * If the queue send fails, enqueueSync still returns success — the
+ * 30-min reconcile cron picks up any pending rows the queue dropped,
+ * so a dead queue degrades to "up to 30 min" latency rather than data
+ * loss.
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
@@ -13,6 +27,9 @@ import type {
   SyncJobTrigger,
 } from "@/lib/types/db";
 import type { SyncStats } from "@/schemas/domain/queue";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "queue.sync-queue" });
 
 const COLUMNS =
   "id, plaid_item_id, user_id, trigger, webhook_event_id, status, " +
@@ -100,24 +117,50 @@ export async function enqueueSync(input: EnqueueSyncInput): Promise<{
   } catch (err) {
     throw new Error(`enqueueSync failed: ${err instanceof Error ? err.message : String(err)}`);
   }
+
+  // Best-effort wake signal. Never throw — D1 is authoritative; the */30
+  // reconcile cron is the backstop. delaySeconds > 0 jobs skip the
+  // immediate wake because the consumer would just re-defer them.
+  if (env.SYNC_TRIGGER_QUEUE && !input.delaySeconds) {
+    try {
+      await env.SYNC_TRIGGER_QUEUE.send({ jobId: id, plaidItemId: input.plaidItemId });
+    } catch (err) {
+      log.warn("wake_signal_send_failed", { err });
+    }
+  }
+
   return { enqueued: true, jobId: id };
 }
 
 // â”€â”€ Claim â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 /**
- * Atomic claim. Replaces the Postgres `claim_next_sync_job` SECURITY DEFINER
- * with a SELECT-then-conditional-UPDATE. If another worker beats us, recurse.
+ * Atomic claim via SELECT-then-conditional-UPDATE (D1/SQLite has no
+ * SELECT FOR UPDATE SKIP LOCKED). The conditional UPDATE only flips
+ * status when it's still 'pending', so concurrent workers cannot
+ * double-claim — the loser retries with a fresh candidate.
+ *
+ * `depth` bounds the contention retry. Under heavy concurrency many
+ * workers see the same head-of-queue candidate; bounded recursion
+ * prevents a pathological stampede from running up D1 reads. The 30-min
+ * reconciliation cron picks up anything left in `processing` so a
+ * dropped claim is never permanently lost.
  */
-export async function claimNextJob(): Promise<TransactionsSyncJob | null> {
+const CLAIM_MAX_DEPTH = 5;
+
+export async function claimNextJob(depth = 0): Promise<TransactionsSyncJob | null> {
+  if (depth >= CLAIM_MAX_DEPTH) return null;
   const env = await getEnvAsync();
   const now = new Date().toISOString();
 
+  // RANDOM() tiebreaker so concurrent workers don't all race for the exact
+  // same head-of-queue row. Ordering primarily by scheduled_at keeps FIFO
+  // for distinct schedules; only ties get spread.
   const candidate = await env.DB_CORE
     .prepare(
       `SELECT id FROM transactions_sync_queue
        WHERE status = 'pending' AND scheduled_at <= ?
-       ORDER BY scheduled_at ASC LIMIT 1`,
+       ORDER BY scheduled_at ASC, random() LIMIT 1`,
     )
     .bind(now)
     .first<{ id: string }>();
@@ -132,7 +175,7 @@ export async function claimNextJob(): Promise<TransactionsSyncJob | null> {
     .bind(now, candidate.id)
     .run();
   if ((claim.meta?.changes ?? 0) === 0) {
-    return claimNextJob();
+    return claimNextJob(depth + 1);
   }
 
   const row = await env.DB_CORE
@@ -195,6 +238,28 @@ export async function rescheduleJob(jobId: string, attempt: number): Promise<voi
       "UPDATE transactions_sync_queue SET status = 'pending', scheduled_at = ? WHERE id = ?",
     )
     .bind(scheduledAt, jobId)
+    .run();
+}
+
+/**
+ * Resolve a job that can never succeed (e.g. the plaid_items row no longer
+ * exists — an orphaned Item at Plaid). We mark it `completed` because that
+ * is the only terminal, non-retrying status, but stash the reason in
+ * `last_error` and write empty stats so admin diagnostics can tell a real
+ * sync from a skip. No retry, no dead-letter, no admin alert.
+ */
+export async function skipJob(jobId: string, reason: string): Promise<void> {
+  const env = await getEnvAsync();
+  await env.DB_CORE
+    .prepare(
+      `UPDATE transactions_sync_queue SET
+         status = 'completed',
+         completed_at = ?,
+         stats = '{"skipped":true}',
+         last_error = ?
+       WHERE id = ?`,
+    )
+    .bind(new Date().toISOString(), reason, jobId)
     .run();
 }
 

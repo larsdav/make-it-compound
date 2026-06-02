@@ -1,0 +1,21 @@
+/**
+ * Versioned legal-document identifiers.
+ *
+ * Each acceptance we record on profiles (terms_version, privacy_version,
+ * coach_agreement_version) stores the value of the corresponding constant
+ * here. When a document materially changes, bump its version — code that
+ * compares the stored value against the current one can detect users on
+ * the previous version and re-prompt for acceptance.
+ *
+ * Bump rules:
+ *   - Typo / formatting / clarification only → DO NOT bump.
+ *   - Any substantive change (new obligation, scope change, new data use,
+ *     liability change, fee change) → bump to today's date in YYYY-MM-DD.
+ *
+ * The "Last updated" strings on the rendered pages should track these
+ * dates so users see the same version they're being asked to accept.
+ */
+
+export const TERMS_VERSION           = "2026-05-29";
+export const PRIVACY_VERSION         = "2026-05-29";
+export const COACH_AGREEMENT_VERSION = "2026-05-27";

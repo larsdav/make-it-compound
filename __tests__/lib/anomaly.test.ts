@@ -11,9 +11,11 @@ jest.mock("@/lib/cf-context", () => ({
   getEnvAsync: () => Promise.resolve(env),
 }));
 
-const mockEmailSend = jest.fn().mockResolvedValue({ error: null });
+const mockEmailSend = jest.fn().mockResolvedValue(undefined);
 jest.mock("@/lib/email", () => ({
-  createResendClient: () => ({ emails: { send: mockEmailSend } }),
+  createResendClient: () => ({ emails: { send: jest.fn().mockResolvedValue({ error: null }) } }),
+  trackedSend:        (input: unknown) => mockEmailSend(input),
+  htmlToText:         (s: string) => s,
 }));
 
 jest.mock("@/lib/constants", () => ({

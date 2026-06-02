@@ -2,27 +2,35 @@ import { NextRequest, NextResponse } from "next/server";
 import { validateBody } from "@/lib/validate";
 import { subscribeRequestSchema } from "@/schemas/api";
 import { rateLimit } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/request";
+import { apiError, rateLimited } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.subscribe" });
 
 /**
  * POST /api/subscribe — intentionally PUBLIC (newsletter capture from the
  * marketing homepage). Auth is N/A; we rate-limit per IP and per email so
  * scrapers can't spam ConvertKit's API on our dime.
+ *
+ * Uses the CK Tags API (POST /v3/tags/:id/subscribe) which creates-or-updates
+ * the subscriber AND applies the audience tag in one call. The tag ID is
+ * chosen by the `audience` field so coaches and consumers land in separate
+ * segments from the very first touch.
  */
 export async function POST(request: NextRequest) {
-  const ip =
-    request.headers.get("cf-connecting-ip") ??
-    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    "unknown";
+  const ip = getClientIp(request.headers);
   // 10 requests per IP per 15 minutes — generous for a real user, kills bots.
   const ipLimit = rateLimit(`subscribe:ip:${ip}`, 10, 15 * 60 * 1000);
   if (!ipLimit.allowed) {
-    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+    const retryAfter = Math.max(1, Math.ceil((ipLimit.resetAt - Date.now()) / 1000));
+    return rateLimited(retryAfter);
   }
 
   const parsed = await validateBody(request, subscribeRequestSchema);
   if (!parsed.ok) return parsed.response;
 
-  const { email, firstName } = parsed.data;
+  const { email, firstName, audience, signupSource } = parsed.data;
 
   // Per-email limit — stops an attacker from churning through the same
   // address (e.g. trying to flood a victim's inbox via ConvertKit).
@@ -33,15 +41,17 @@ export async function POST(request: NextRequest) {
   }
 
   const apiKey = process.env.CONVERTKIT_API_KEY;
-  const formId = process.env.NEXT_PUBLIC_CONVERTKIT_FORM_ID;
+  const tagId  = audience === "coach"
+    ? process.env.CONVERTKIT_TAG_ID_AUDIENCE_COACH
+    : process.env.CONVERTKIT_TAG_ID_AUDIENCE_CONSUMER;
 
-  if (!apiKey || !formId) {
-    console.error("[subscribe] ConvertKit env vars not configured");
-    return NextResponse.json({ error: "Service temporarily unavailable" }, { status: 503 });
+  if (!apiKey || !tagId) {
+    log.error("convertkit_unconfigured", { audience });
+    return apiError(503, "Service temporarily unavailable", { code: "unconfigured" });
   }
 
   const ckRes = await fetch(
-    `https://api.convertkit.com/v3/forms/${formId}/subscribe`,
+    `https://api.convertkit.com/v3/tags/${tagId}/subscribe`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -49,6 +59,7 @@ export async function POST(request: NextRequest) {
         api_key:    apiKey,
         email,
         first_name: firstName ?? "",
+        ...(signupSource && { fields: { signup_source: signupSource } }),
       }),
     }
   );
@@ -56,8 +67,8 @@ export async function POST(request: NextRequest) {
   if (!ckRes.ok) {
     // Log only the status code — not the response body which may contain
     // API-internal details or reflect user input back.
-    console.error(`[subscribe] ConvertKit responded ${ckRes.status}`);
-    return NextResponse.json({ error: "Subscription failed, please try again" }, { status: 502 });
+    log.error("convertkit_upstream_failed", { status: ckRes.status });
+    return apiError(502, "Subscription failed, please try again", { code: "upstream_failed" });
   }
 
   return NextResponse.json({ success: true });

@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { listConnectedCustomers } from "@/lib/coach/access";
 import { COACH_PLAN_DISPLAY } from "@/lib/coach/billing";
-import type { CoachSubscriptionPlan, SubscriptionStatus, CoachApplicationStatus } from "@/lib/types/db";
+import type { CoachSubscriptionPlan, SubscriptionStatus } from "@/lib/types/db";
 
 export const metadata: Metadata = {
   title: "Admin · Coach detail",
@@ -25,7 +25,7 @@ function formatDate(iso: string | null): string {
  *   • Effective client limit + utilisation
  *   • Counts of session notes (never the contents — privacy boundary)
  *   • Counts of invitations (pending / accepted / expired)
- *   • Connected clients list with link to /admin/clients/[id]
+ *   • Connected Clients list with link to /admin/clients/[id]
  *
  * Session-note CONTENT remains hidden from admin even though admin has
  * SELECT rights via RLS — we deliberately don't fetch the bodies, only
@@ -66,8 +66,7 @@ export default async function AdminCoachDetailPage({
     env.DB_CORE
       .prepare(
         `SELECT display_name, bio, specialties, website, application_status,
-                is_accepting_clients, client_limit, approved_at,
-                rejected_at, rejection_reason
+                is_accepting_clients, client_limit, approved_at
          FROM coach_profiles WHERE id = ? LIMIT 1`,
       )
       .bind(coachId)
@@ -76,12 +75,10 @@ export default async function AdminCoachDetailPage({
         bio: string | null;
         specialties: string;
         website: string | null;
-        application_status: CoachApplicationStatus;
+        application_status: string;
         is_accepting_clients: number;
         client_limit: number;
         approved_at: string | null;
-        rejected_at: string | null;
-        rejection_reason: string | null;
       }>(),
     env.DB_CORE
       .prepare(
@@ -121,8 +118,6 @@ export default async function AdminCoachDetailPage({
     is_accepting_clients: rawCoachProfile.is_accepting_clients === 1,
     client_limit: rawCoachProfile.client_limit,
     approved_at: rawCoachProfile.approved_at,
-    rejected_at: rawCoachProfile.rejected_at,
-    rejection_reason: rawCoachProfile.rejection_reason,
   };
   const sessionNoteCount = sessionNoteCountRow?.n ?? 0;
   const invitations = invitationRows.results ?? [];
@@ -134,7 +129,7 @@ export default async function AdminCoachDetailPage({
   const email = authUserRes?.user?.email ?? "—";
 
   // Effective client limit prefers the active subscription's limit, falling
-  // back to the coach_profiles default (used during application / trial).
+  // back to the coach_profiles default (used before a plan is selected).
   const effectiveLimit = subscription?.status === "active" || subscription?.status === "trialing"
     ? subscription.client_limit
     : (coachProfile?.client_limit ?? 0);
@@ -164,10 +159,9 @@ export default async function AdminCoachDetailPage({
         {coachProfile && (
           <div className="mt-3 flex items-center gap-2">
             <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${
-              coachProfile.application_status === "approved"  ? "bg-emerald-100 text-emerald-700"
-              : coachProfile.application_status === "pending" ? "bg-amber-100 text-amber-700"
-              : coachProfile.application_status === "rejected" ? "bg-rose-100 text-rose-700"
-              : "bg-stone-100 text-slate-600"
+              coachProfile.application_status === "approved"
+                ? "bg-emerald-100 text-emerald-700"
+                : "bg-rose-100 text-rose-700"
             }`}>
               {coachProfile.application_status}
             </span>
@@ -187,16 +181,9 @@ export default async function AdminCoachDetailPage({
         <Stat label="Invitations"     value={String(invitations.length)} sub={`${inviteStatus.pending ?? 0} pending`} />
       </div>
 
-      {coachProfile?.application_status === "rejected" && coachProfile.rejection_reason && (
-        <section className="mb-8 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 rounded-2xl p-5">
-          <p className="text-xs font-bold text-rose-700 uppercase tracking-wider mb-1">Rejection reason</p>
-          <p className="text-sm text-rose-800 dark:text-rose-300 whitespace-pre-wrap">{coachProfile.rejection_reason}</p>
-        </section>
-      )}
-
       {coachProfile && (coachProfile.bio || coachProfile.specialties.length > 0 || coachProfile.website) && (
         <section className="mb-8 bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
-          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Public profile</h2>
+          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Public Profile</h2>
           {coachProfile.bio && <p className="text-sm text-slate-600 dark:text-slate-300 mb-3 whitespace-pre-wrap">{coachProfile.bio}</p>}
           {coachProfile.website && (
             <p className="text-xs mb-2"><strong className="text-slate-600">Website:</strong>{" "}
@@ -227,12 +214,13 @@ export default async function AdminCoachDetailPage({
         </section>
       )}
 
-      <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Connected clients</h2>
+      <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Connected Clients</h2>
       <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
         {customers.length === 0 ? (
           <p className="px-6 py-8 text-sm text-slate-500 text-center">No active clients.</p>
         ) : (
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[480px] text-sm">
             <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="text-left px-6 py-3">Client</th>
@@ -257,6 +245,7 @@ export default async function AdminCoachDetailPage({
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>

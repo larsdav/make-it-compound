@@ -17,6 +17,11 @@ html {
   scroll-behavior: smooth;
 }
 
+/* Bottom nav safe-area on notched iPhones / Android */
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 /* Visible keyboard focus for interactive elements that don't already have it */
 a:focus-visible,
 button:focus-visible,

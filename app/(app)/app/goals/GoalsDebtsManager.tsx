@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { startTransition, useOptimistic, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -8,7 +8,12 @@ import {
   createDebt, updateDebt, deleteDebt,
   type GoalInput, type DebtInput,
 } from "@/app/(app)/actions";
-import { validateRequired, validateAmount, validateApr, hasErrors } from "@/lib/validation";
+import { validateRequired, validateAmount, validateApr, hasErrors } from "@/lib/form-validation";
+import { resolveGoalCurrentCents } from "@/lib/goals";
+import { resolveDebtBalanceCents } from "@/lib/debts";
+import LedgerHistory from "@/components/app/LedgerHistory";
+import AutoLinkPanel from "@/components/app/AutoLinkPanel";
+import type { TransactionLink } from "@/lib/transaction-links";
 
 function celebrate(name: string) {
   // Lightweight CSS particle burst — no library needed.
@@ -51,6 +56,9 @@ type Goal = {
   id: string; user_id?: string; name: string; type: string;
   target_amount_cents: number; current_amount_cents: number;
   target_date: string | null; status: string;
+  account_id: string | null;
+  starting_balance_cents: number | null;
+  account_balance_cents: number | null;
   accounts: { name: string } | null;
 };
 
@@ -59,9 +67,12 @@ type Debt = {
   balance_cents: number; original_balance_cents: number;
   apr_basis_points: number; min_payment_cents: number;
   payoff_strategy: string;
+  account_id: string | null;
+  account_balance_cents: number | null;
+  accounts: { name: string } | null;
 };
 
-type Account = { id: string; name: string; mask: string | null };
+type Account = { id: string; name: string; mask: string | null; current_balance_cents: number | null };
 
 type GoalFieldErrors = {
   name: string | null;
@@ -120,7 +131,7 @@ function calcPayoff(balanceCents: number, aprBp: number, minPaymentCents: number
 }
 
 function GoalFormCard({
-  formId, initial, accounts, onSave, onCancel, saving, fieldErrors, onFieldChange,
+  formId, initial, accounts, onCancel, saving, fieldErrors, onFieldChange,
 }: {
   formId: string;
   initial?: Partial<Goal>;
@@ -162,7 +173,25 @@ function GoalFormCard({
         </div>
         <div>
           <label htmlFor={`${formId}-account`} className={labelCls}>Linked account (optional)</label>
-          <select id={`${formId}-account`} name="account_id" form={formId} defaultValue="" className={inputCls}>
+          <select
+            id={`${formId}-account`}
+            name="account_id"
+            form={formId}
+            defaultValue={initial?.account_id ?? ""}
+            className={inputCls}
+            onChange={(e) => {
+              // Auto-fill "Current amount saved" with the account's current
+              // balance the moment a user links the goal to an account. The
+              // form is uncontrolled, so write the value imperatively.
+              const acct = accounts.find((a) => a.id === e.target.value);
+              const input = document.getElementById(`${formId}-current`) as HTMLInputElement | null;
+              if (!input) return;
+              if (acct && acct.current_balance_cents != null) {
+                input.value = (Math.max(0, acct.current_balance_cents) / 100).toFixed(2);
+                onFieldChange("current_amount");
+              }
+            }}
+          >
             <option value="">None</option>
             {accounts.map(a => <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ····${a.mask}` : ""}</option>)}
           </select>
@@ -248,7 +277,7 @@ function GoalFormCard({
 }
 
 function DebtFormCard({
-  formId, initial, accounts, onSave, onCancel, saving, fieldErrors, onFieldChange,
+  formId, initial, accounts, onCancel, saving, fieldErrors, onFieldChange,
 }: {
   formId: string;
   initial?: Partial<Debt>;
@@ -285,12 +314,30 @@ function DebtFormCard({
         <div>
           <label htmlFor={`${formId}-type`} className={labelCls}>Type</label>
           <select id={`${formId}-type`} name="type" form={formId} defaultValue={initial?.type ?? "credit_card"} className={inputCls}>
-            {DEBT_TYPES.map(t => <option key={t} value={t} className="capitalize">{t.replace(/_/g, " ")}</option>)}
+            {DEBT_TYPES.map(t => <option key={t} value={t}>{t.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</option>)}
           </select>
         </div>
         <div>
           <label htmlFor={`${formId}-account`} className={labelCls}>Linked account (optional)</label>
-          <select id={`${formId}-account`} name="account_id" form={formId} className={inputCls}>
+          <select
+            id={`${formId}-account`}
+            name="account_id"
+            form={formId}
+            defaultValue={initial?.account_id ?? ""}
+            className={inputCls}
+            onChange={(e) => {
+              // Auto-fill "Current balance" from the linked account. Plaid
+              // reports liability balances as positive numbers, but defensively
+              // take abs() in case any provider returns a signed value.
+              const acct = accounts.find((a) => a.id === e.target.value);
+              const input = document.getElementById(`${formId}-balance`) as HTMLInputElement | null;
+              if (!input) return;
+              if (acct && acct.current_balance_cents != null) {
+                input.value = (Math.abs(acct.current_balance_cents) / 100).toFixed(2);
+                onFieldChange("balance");
+              }
+            }}
+          >
             <option value="">None</option>
             {accounts.map(a => <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ····${a.mask}` : ""}</option>)}
           </select>
@@ -408,10 +455,20 @@ function DebtFormCard({
   );
 }
 
-export default function GoalsDebtsManager({ goals: initialGoals, debts: initialDebts, accounts }: {
+export default function GoalsDebtsManager({ goals: initialGoals, debts: initialDebts, accounts, links = [], recurringMerchants = [] }: {
   goals: Goal[]; debts: Debt[]; accounts: Account[];
+  links?: TransactionLink[];
+  recurringMerchants?: Array<{ merchant: string; typicalCents: number }>;
 }) {
   const router = useRouter();
+  // Group active links by their target so each card renders only its own.
+  const linksByTarget = new Map<string, TransactionLink[]>();
+  for (const l of links) {
+    const key = `${l.targetKind}:${l.targetId}`;
+    const arr = linksByTarget.get(key) ?? [];
+    arr.push(l);
+    linksByTarget.set(key, arr);
+  }
   // Same pattern as AccountsManager — read goals/debts straight from props so
   // router.refresh() + Realtime updates flow through automatically, and use
   // useOptimistic for the delete handlers so a row disappears the moment the
@@ -433,6 +490,9 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
   const [deletingGoalId, setDeletingGoalId] = useState<string | null>(null);
   const [deletingDebtId, setDeletingDebtId] = useState<string | null>(null);
   const [extraPayments, setExtraPayments] = useState<Record<string, string>>({});
+  const [contribAmounts, setContribAmounts] = useState<Record<string, string>>({});
+  const [payAmounts, setPayAmounts] = useState<Record<string, string>>({});
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [addGoalErrors, setAddGoalErrors] = useState<GoalFieldErrors>(BLANK_GOAL_ERRORS);
   const [editGoalErrors, setEditGoalErrors] = useState<GoalFieldErrors>(BLANK_GOAL_ERRORS);
   const [addDebtErrors, setAddDebtErrors] = useState<DebtFieldErrors>(BLANK_DEBT_ERRORS);
@@ -465,7 +525,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
       balance: validateAmount(fd.get("balance") as string ?? "", "Current balance", { allowZero: true }),
       original_balance: origBalance.trim() ? validateAmount(origBalance, "Original balance", { allowZero: true }) : null,
       apr: validateApr(fd.get("apr") as string ?? ""),
-      min_payment: minPayment.trim() ? validateAmount(minPayment, "Min payment", { allowZero: true }) : null,
+      min_payment: validateAmount(minPayment, "Min payment"),
     };
   }
 
@@ -583,7 +643,78 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
     });
   }
 
-  const totalDebt = debts.reduce((s, d) => s + d.balance_cents, 0);
+  async function handleAddContribution(goalId: string, goalName: string) {
+    const raw = contribAmounts[goalId] ?? "";
+    const dollars = parseFloat(raw);
+    if (!raw.trim() || isNaN(dollars) || dollars <= 0) {
+      toast.error("Enter an amount greater than $0");
+      return;
+    }
+    const amount = Math.round(dollars * 100);
+    setBusyId(goalId); setServerError("");
+    try {
+      const res = await fetch(`/api/goals/${goalId}/contribute`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({})) as { error?: string };
+        throw new Error(data.error ?? "Could not add money");
+      }
+      const data = await res.json() as { completed?: boolean };
+      setContribAmounts(prev => ({ ...prev, [goalId]: "" }));
+      if (data.completed) celebrate(goalName);
+      else toast.success(`Added ${fmt(amount)} to ${goalName}`);
+      startTransition(() => router.refresh());
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not add money";
+      toast.error(msg); setServerError(msg);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleLogPayment(debtId: string, debtName: string) {
+    const raw = payAmounts[debtId] ?? "";
+    const dollars = parseFloat(raw);
+    if (!raw.trim() || isNaN(dollars) || dollars <= 0) {
+      toast.error("Enter an amount greater than $0");
+      return;
+    }
+    const amount = Math.round(dollars * 100);
+    setBusyId(debtId); setServerError("");
+    try {
+      const res = await fetch(`/api/debts/${debtId}/pay`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({})) as { error?: string };
+        throw new Error(data.error ?? "Could not log payment");
+      }
+      const data = await res.json() as { paidOff?: boolean };
+      setPayAmounts(prev => ({ ...prev, [debtId]: "" }));
+      if (data.paidOff) celebrate(debtName + " paid off");
+      else toast.success(`Logged ${fmt(amount)} payment to ${debtName}`);
+      startTransition(() => router.refresh());
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not log payment";
+      toast.error(msg); setServerError(msg);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const totalDebt = debts.reduce(
+    (s, d) => s + resolveDebtBalanceCents({
+      accountId: d.account_id,
+      accountBalanceCents: d.account_balance_cents,
+      balanceCents: d.balance_cents,
+    }),
+    0,
+  );
   const totalMinPayment = debts.reduce((s, d) => s + d.min_payment_cents, 0);
 
   return (
@@ -597,7 +728,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
       {/* ── Goals ── */}
       <section aria-label="Savings goals">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-bold text-brand-black dark:text-white">Savings goals</h2>
+          <h2 className="text-lg font-bold text-brand-black dark:text-white">Savings Goals</h2>
           <button
             onClick={() => { setShowAddGoal(true); setEditGoalId(null); setAddGoalErrors(BLANK_GOAL_ERRORS); }}
             className="flex items-center gap-1.5 text-sm font-semibold text-brand-green hover:text-brand-gold transition-colors"
@@ -622,10 +753,10 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
         )}
 
         {goals.length === 0 && !showAddGoal ? (
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-10 text-center">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-10 text-center">
             <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🎯</div>
             <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No goals yet</p>
-            <p className="text-xs text-slate-400 dark:text-slate-500 mb-5 max-w-xs mx-auto">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-5 max-w-xs mx-auto">
               Set a savings target — emergency fund, vacation, home down payment — and track your progress month by month.
             </p>
             <button
@@ -638,9 +769,19 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {goals.map(g => {
-              const progress = pct(g.current_amount_cents, g.target_amount_cents);
+              // For account-linked goals, progress is the live balance delta
+              // (account_balance - starting_balance), matching /api/goals and
+              // resolveGoalCurrentCents. current_amount_cents is only the
+              // running total for non-linked goals.
+              const currentCents = resolveGoalCurrentCents({
+                accountId:            g.account_id,
+                startingBalanceCents: g.starting_balance_cents,
+                accountBalanceCents:  g.account_balance_cents,
+                currentAmountCents:   g.current_amount_cents,
+              });
+              const progress = pct(currentCents, g.target_amount_cents);
               const mos = g.target_date ? monthsUntil(g.target_date) : null;
-              const needed = Math.max(0, g.target_amount_cents - g.current_amount_cents);
+              const needed = Math.max(0, g.target_amount_cents - currentCents);
               const monthlyAmt = mos && mos > 0 ? Math.ceil(needed / mos) : null;
 
               if (editGoalId === g.id) {
@@ -662,14 +803,14 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
               }
 
               return (
-                <div key={g.id} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6 flex flex-col gap-4">
+                <div key={g.id} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6 flex flex-col gap-4">
                   <div className="flex items-start justify-between">
                     <div>
                       <p className="font-bold text-brand-black dark:text-white">{g.name}</p>
-                      {g.accounts && <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">{g.accounts.name}</p>}
+                      {g.accounts && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{g.accounts.name}</p>}
                     </div>
                     <div className="flex items-center gap-1">
-                      <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${GOAL_TYPE_COLOR[g.type] ?? "bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300"}`}>
+                      <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${GOAL_TYPE_COLOR[g.type] ?? "bg-stone-100 dark:bg-gray-800 text-slate-600 dark:text-slate-300"}`}>
                         {GOAL_TYPE_LABEL[g.type] ?? g.type}
                       </span>
                       <button
@@ -694,17 +835,59 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                   </div>
                   <div>
                     <div className="flex justify-between items-end mb-2">
-                      <span className="text-2xl font-bold text-brand-black dark:text-white">{fmt(g.current_amount_cents)}</span>
-                      <span className="text-sm text-slate-400 dark:text-slate-500">of {fmt(g.target_amount_cents)}</span>
+                      <span className="text-2xl font-bold text-brand-black dark:text-white">{fmt(currentCents)}</span>
+                      <span className="text-sm text-slate-500 dark:text-slate-400">of {fmt(g.target_amount_cents)}</span>
                     </div>
-                    <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2.5" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`${g.name} progress`}>
+                    <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-2.5" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`${g.name} progress`}>
                       <div className="h-2.5 rounded-full bg-brand-green" style={{ width: `${progress}%` }} />
                     </div>
-                    <div className="flex justify-between text-xs text-slate-400 dark:text-slate-500 mt-1.5">
+                    <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mt-1.5">
                       <span>{progress}% funded</span>
                       <span>{fmt(needed)} to go</span>
                     </div>
                   </div>
+                  {g.account_id ? (
+                    <p className="text-xs text-slate-400 dark:text-slate-500 -mt-1">
+                      Synced from {g.accounts?.name || "linked account"} — progress updates automatically.
+                    </p>
+                  ) : (
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+                        <input
+                          type="number"
+                          min="0.01"
+                          max="999999999"
+                          step="0.01"
+                          placeholder="Add money"
+                          value={contribAmounts[g.id] ?? ""}
+                          onChange={e => setContribAmounts(prev => ({ ...prev, [g.id]: e.target.value }))}
+                          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); handleAddContribution(g.id, g.name); } }}
+                          aria-label={`Add money to ${g.name}`}
+                          disabled={busyId === g.id}
+                          className={`${inputCls} pl-7 py-1.5`}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleAddContribution(g.id, g.name)}
+                        disabled={busyId === g.id}
+                        className="px-4 py-1.5 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {busyId === g.id ? "Adding…" : "Add"}
+                      </button>
+                    </div>
+                  )}
+                  {!g.account_id && <LedgerHistory kind="goal" id={g.id} />}
+                  {!g.account_id && (
+                    <AutoLinkPanel
+                      targetKind="goal"
+                      targetId={g.id}
+                      targetName={g.name}
+                      links={linksByTarget.get(`goal:${g.id}`) ?? []}
+                      merchants={recurringMerchants}
+                    />
+                  )}
                   {g.target_date && (
                     <div className="bg-brand-green/5 border border-brand-green/10 rounded-xl px-4 py-3 text-xs space-y-1">
                       <div className="flex justify-between text-slate-600 dark:text-slate-300">
@@ -730,7 +913,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
       <section aria-label="Debt payoff">
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h2 className="text-lg font-bold text-brand-black dark:text-white">Debt payoff</h2>
+            <h2 className="text-lg font-bold text-brand-black dark:text-white">Debt Payoff</h2>
             {debts.length > 0 && (
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                 Total: <span className="font-semibold text-rose-600">{fmt(totalDebt)}</span>
@@ -762,10 +945,10 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
         )}
 
         {debts.length === 0 && !showAddDebt ? (
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-10 text-center">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-10 text-center">
             <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">💳</div>
             <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No debts tracked</p>
-            <p className="text-xs text-slate-400 dark:text-slate-500 mb-5 max-w-xs mx-auto">
+            <p className="text-xs text-slate-500 dark:text-slate-400 mb-5 max-w-xs mx-auto">
               Add your credit cards, loans, and other debts to see your payoff timeline and choose the best strategy.
             </p>
             <button
@@ -776,9 +959,16 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
             </button>
           </div>
         ) : (
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none divide-y divide-stone-100 dark:divide-gray-800 overflow-hidden">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none divide-y divide-stone-100 dark:divide-gray-800 overflow-hidden">
             {debts.map(d => {
-              const paid = d.original_balance_cents - d.balance_cents;
+              // Linked debts track the live account balance; non-linked use
+              // the stored balance (maintained by the edit form + /pay).
+              const displayBalance = resolveDebtBalanceCents({
+                accountId: d.account_id,
+                accountBalanceCents: d.account_balance_cents,
+                balanceCents: d.balance_cents,
+              });
+              const paid = d.original_balance_cents - displayBalance;
               const progress = pct(paid, d.original_balance_cents);
               const apr = (d.apr_basis_points / 100).toFixed(2);
 
@@ -800,11 +990,11 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                 );
               }
 
-              const projection = calcPayoff(d.balance_cents, d.apr_basis_points, d.min_payment_cents);
+              const projection = calcPayoff(displayBalance, d.apr_basis_points, d.min_payment_cents);
               const extraDollars = parseFloat(extraPayments[d.id] ?? "") || 0;
               const extraCents = Math.round(extraDollars * 100);
               const projectionExtra = extraCents > 0
-                ? calcPayoff(d.balance_cents, d.apr_basis_points, d.min_payment_cents + extraCents)
+                ? calcPayoff(displayBalance, d.apr_basis_points, d.min_payment_cents + extraCents)
                 : null;
               const monthsSaved = projection && projectionExtra ? projection.months - projectionExtra.months : null;
               const interestSaved = projection && projectionExtra ? projection.totalInterestCents - projectionExtra.totalInterestCents : null;
@@ -815,19 +1005,19 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                     <div>
                       <p className="font-semibold text-brand-black dark:text-white">{d.name}</p>
                       <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-xs text-slate-400 dark:text-slate-500 capitalize">{d.type.replace(/_/g, " ")}</span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400">{d.type.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</span>
                         {d.apr_basis_points > 0 && (
                           <><span className="text-slate-200 dark:text-slate-700" aria-hidden="true">·</span>
                           <span className={`text-xs font-semibold ${d.apr_basis_points > 1500 ? "text-rose-600" : "text-slate-500 dark:text-slate-400"}`}>{apr}% APR</span></>
                         )}
                         <span className="text-slate-200 dark:text-slate-700" aria-hidden="true">·</span>
-                        <span className="text-xs px-1.5 py-0.5 rounded bg-stone-100 dark:bg-gray-700 text-slate-500 dark:text-slate-400 capitalize">{d.payoff_strategy}</span>
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-stone-100 dark:bg-gray-800 text-slate-500 dark:text-slate-400">{d.payoff_strategy.charAt(0).toUpperCase() + d.payoff_strategy.slice(1)}</span>
                       </div>
                     </div>
                     <div className="flex items-start gap-1">
                       <div className="text-right mr-2">
-                        <p className="font-bold text-rose-600">{fmt(d.balance_cents)}</p>
-                        <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Min: {fmt(d.min_payment_cents)}/mo</p>
+                        <p className="font-bold text-rose-600">{fmt(displayBalance)}</p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Min: {fmt(d.min_payment_cents)}/mo</p>
                       </div>
                       <button
                         onClick={() => { setEditDebtId(d.id); setShowAddDebt(false); setEditDebtErrors(BLANK_DEBT_ERRORS); }}
@@ -849,16 +1039,65 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       </button>
                     </div>
                   </div>
-                  <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-2" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`${d.name} payoff progress`}>
+                  <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-2" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`${d.name} payoff progress`}>
                     <div className="h-2 rounded-full bg-rose-400" style={{ width: `${progress}%` }} />
                   </div>
-                  <div className="flex justify-between text-xs text-slate-400 dark:text-slate-500 mt-1.5">
+                  <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mt-1.5">
                     <span>{progress}% paid off</span>
-                    <span>{fmt(paid)} of {fmt(d.original_balance_cents)} paid</span>
+                    <span>{fmt(Math.max(0, paid))} of {fmt(d.original_balance_cents)} paid</span>
                   </div>
 
+                  {d.account_id ? (
+                    <p className="mt-3 text-xs text-slate-400 dark:text-slate-500">
+                      Synced from {d.accounts?.name || "linked account"} — balance updates automatically.
+                    </p>
+                  ) : (
+                    <div className="mt-3 flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+                        <input
+                          type="number"
+                          min="0.01"
+                          max="999999999"
+                          step="0.01"
+                          placeholder="Log a payment"
+                          value={payAmounts[d.id] ?? ""}
+                          onChange={e => setPayAmounts(prev => ({ ...prev, [d.id]: e.target.value }))}
+                          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); handleLogPayment(d.id, d.name); } }}
+                          aria-label={`Log a payment for ${d.name}`}
+                          disabled={busyId === d.id}
+                          className={`${inputCls} pl-7 py-1.5`}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleLogPayment(d.id, d.name)}
+                        disabled={busyId === d.id}
+                        className="px-4 py-1.5 text-sm font-semibold bg-brand-green text-white rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50 whitespace-nowrap"
+                      >
+                        {busyId === d.id ? "Saving…" : "Pay"}
+                      </button>
+                    </div>
+                  )}
+
+                  {!d.account_id && (
+                    <div className="mt-2">
+                      <LedgerHistory kind="debt" id={d.id} />
+                    </div>
+                  )}
+
+                  {!d.account_id && (
+                    <AutoLinkPanel
+                      targetKind="debt"
+                      targetId={d.id}
+                      targetName={d.name}
+                      links={linksByTarget.get(`debt:${d.id}`) ?? []}
+                      merchants={recurringMerchants}
+                    />
+                  )}
+
                   {projection && (
-                    <div className="mt-3 bg-rose-50 dark:bg-rose-950/20 border border-rose-100 dark:border-rose-900/40 rounded-xl px-4 py-3 text-xs space-y-1.5">
+                    <div className="mt-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-100 dark:border-rose-900/40 rounded-xl px-4 py-3 text-xs space-y-1.5">
                       <p className="font-semibold text-rose-700 dark:text-rose-400 mb-1">Payoff projection · min payments only</p>
                       <div className="flex justify-between text-slate-600 dark:text-slate-300">
                         <span>Paid off in</span>
@@ -899,7 +1138,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                         aria-label={`Extra monthly payment for ${d.name}`}
                         className="w-24 px-2 py-1 border border-stone-200 dark:border-gray-600 rounded-lg text-xs text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-gray-800"
                       />
-                      <span className="text-xs text-slate-400 dark:text-slate-500">extra/mo</span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">extra/mo</span>
                     </div>
                     {projectionExtra && monthsSaved !== null && interestSaved !== null && (
                       <div className="mt-2 space-y-1">
@@ -926,6 +1165,11 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       </div>
                     )}
                   </div>
+                  {projection && (
+                    <p className="mt-2 text-[10px] leading-snug text-slate-400 dark:text-slate-500">
+                      Estimate only — assumes a fixed APR and that you keep paying at least the minimum each month. Not financial advice.
+                    </p>
+                  )}
                 </div>
               );
             })}

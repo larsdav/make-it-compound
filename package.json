@@ -22,7 +22,12 @@
     "maintenance:on": "wrangler kv key put --binding=KV_CACHE --remote --preview false \"app:maintenance:active\" \"true\"",
     "maintenance:off": "wrangler kv key delete --binding=KV_CACHE --remote --preview false \"app:maintenance:active\"",
     "migrate:export": "tsx scripts/migrate-supabase-to-cloudflare.ts",
-    "migrate:apply": "node scripts/apply-migrations.mjs"
+    "migrate:apply": "node scripts/apply-migrations.mjs",
+    "backfill:household-coverage": "node scripts/backfill-household-coverage.mjs",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:debug": "playwright test --debug",
+    "seed:e2e": "tsx e2e/seed-d1.ts"
   },
   "dependencies": {
     "@marsidev/react-turnstile": "^1.5.2",
@@ -30,6 +35,7 @@
     "@sanity/icons": "^3.7.4",
     "@sanity/image-url": "^2.1.1",
     "@sanity/table": "^2.0.1",
+    "@sentry/cloudflare": "^10.55.0",
     "@sentry/nextjs": "^10.53.1",
     "@supabase/ssr": "^0.10.3",
     "@supabase/supabase-js": "^2.105.4",
@@ -49,11 +55,13 @@
     "sanity": "^5.25.1",
     "sonner": "^2.0.7",
     "stripe": "^22.1.1",
+    "styled-components": "^6.4.2",
     "zod": "^4.4.3"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260519.1",
-    "@next/bundle-analyzer": "^15.5.18",
+    "@next/bundle-analyzer": "^16.2.6",
+    "@playwright/test": "^1.60.0",
     "@sanity/vision": "^5.25.1",
     "@tailwindcss/postcss": "^4",
     "@testing-library/jest-dom": "^6.9.1",

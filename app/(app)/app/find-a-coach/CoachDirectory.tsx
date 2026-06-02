@@ -7,6 +7,7 @@
  */
 
 import { useMemo, useState } from "react";
+import Image from "next/image";
 import Link from "next/link";
 
 interface Coach {
@@ -34,20 +35,20 @@ export default function CoachDirectory({
 
   if (initialCoaches.length === 0) {
     return (
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-10 text-center">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-10 text-center">
         <div className="text-4xl mb-3" aria-hidden="true">👋</div>
         <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
           We&apos;re onboarding coaches now
         </h2>
         <p className="text-sm text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
-          The directory will fill up soon. In the meantime, you can book directly
-          with David below.
+          The directory will fill up soon. Check back, or reach out and we&apos;ll
+          match you with a coach when one is available.
         </p>
         <Link
-          href="/book"
+          href="/contact"
           className="inline-block mt-5 px-5 py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors"
         >
-          Book a free intro call
+          Get in touch
         </Link>
       </div>
     );
@@ -85,14 +86,15 @@ export default function CoachDirectory({
 
       <ul className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {visible.map((c) => (
-          <li key={c.id} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+          <li key={c.id} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
             <div className="flex items-start gap-4 mb-3">
               {c.avatarUrl ? (
-                // Plain <img> for R2-served bytes — next/image needs config.
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
+                <Image
                   src={c.avatarUrl}
-                  alt=""
+                  alt={`${c.firstName} ${c.lastInitial}.`}
+                  width={48}
+                  height={48}
+                  unoptimized
                   className="w-12 h-12 rounded-full object-cover shrink-0 bg-stone-100"
                 />
               ) : (
@@ -127,7 +129,7 @@ export default function CoachDirectory({
               </a>
             ) : (
               <Link
-                href="/book"
+                href="/contact"
                 className="inline-block w-full text-center px-4 py-2 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
               >
                 Get in touch

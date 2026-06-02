@@ -30,9 +30,9 @@ export default function AvatarUpload({ currentAvatarKey, email, fullName }: Prop
       const fd = new FormData();
       fd.append("image", file);
       const res = await fetch("/api/profile/avatar", { method: "POST", body: fd });
-      const json = await res.json().catch(() => ({}));
+      const json = (await res.json().catch(() => ({}))) as { error?: string; key?: string };
       if (!res.ok) { toast.error(json.error ?? "Upload failed"); return; }
-      setLocalKey(json.key as string);
+      setLocalKey(json.key ?? null);
       toast.success("Avatar updated");
       router.refresh();
     } catch (err) {

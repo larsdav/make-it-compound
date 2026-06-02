@@ -1,13 +1,16 @@
 /**
  * The one-line wiring in lib/notifications.ts → dispatchPushIfTokens.
  *
- *   1. Default (mobile_push_enabled flag off): push helper is NEVER called.
- *   2. Flag on: push helper is called once per new notification with the
- *      correct payload shape (title, body, url, collapseKey=type).
- *   3. Flag on + helper throws: notify() still returns the inserted id;
- *      the surrounding fire-and-forget catch absorbs it.
- *   4. Flag on + duplicate unread row: helper is NOT called (notify
- *      short-circuits before the insert path).
+ *   1. Push helper is called once per new notification with the correct
+ *      payload shape (title, body, url, collapseKey=type).
+ *   2. Helper throws: notify() still returns the inserted id; the
+ *      surrounding fire-and-forget catch absorbs it.
+ *   3. Duplicate unread row: helper is NOT called (notify short-circuits
+ *      before the insert path).
+ *
+ * Push is unconditional now — there is no feature flag. It no-ops on the
+ * server when the user has no registered device tokens, so calling it for
+ * every notification is safe.
  */
 
 import { createMockEnv } from "../../__mocks__/cfEnvMock";
@@ -16,11 +19,13 @@ const env = createMockEnv();
 jest.mock("@/lib/cf-context", () => ({
   getEnv:      () => env,
   getEnvAsync: () => Promise.resolve(env),
+  waitUntil:   (p: Promise<unknown>) => { void p; },
 }));
 
-const featureMock = jest.fn();
-jest.mock("@/lib/features", () => ({
-  isFeatureEnabled: (...args: unknown[]) => featureMock(...args),
+// Notification prefs gate: default all-enabled so notify() never drops.
+jest.mock("@/lib/notification-prefs", () => ({
+  getNotificationPrefs: () => Promise.resolve({}),
+  gateForNotificationType: () => null,
 }));
 
 const dispatchMock = jest.fn();
@@ -33,8 +38,6 @@ import type { NotificationType } from "@/lib/types/db";
 
 /** Wait for fire-and-forget microtasks queued during notify(). */
 async function flush() {
-  // Two macrotask + microtask flushes — covers the void async IIFE plus
-  // the inner awaits inside dispatchPushIfTokens.
   await new Promise((r) => setTimeout(r, 0));
   await Promise.resolve();
   await new Promise((r) => setTimeout(r, 0));
@@ -42,28 +45,16 @@ async function flush() {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  const stmt = env.DB_CORE._stmt;
-  env.DB_CORE.prepare.mockReturnValue(stmt);
+  const stmt = env.DB_NOTIFS._stmt;
+  env.DB_NOTIFS.prepare.mockReturnValue(stmt);
   stmt.bind.mockReturnValue(stmt);
   stmt.first.mockResolvedValue(null);                // no existing unread
   stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
-  featureMock.mockResolvedValue(false);
   dispatchMock.mockResolvedValue({ sent: 0, pruned: 0 });
 });
 
 describe("notify() → dispatchPushIfTokens wiring", () => {
-  it("does NOT call the push helper when mobile_push_enabled is off (default)", async () => {
-    // `bill_due` / `weekly_summary` are post-launch additions to NotificationType
-    // referenced by the wiring test ahead of the type-union update. The cast keeps
-    // the wiring assertion expressive without coupling these tests to the union order.
-    await notify({ userId: "u1", type: "bill_due" as NotificationType, title: "T", body: "B" });
-    await flush();
-    expect(featureMock).toHaveBeenCalledWith("mobile_push_enabled");
-    expect(dispatchMock).not.toHaveBeenCalled();
-  });
-
-  it("calls the push helper exactly once with the expected payload shape when flag is on", async () => {
-    featureMock.mockResolvedValue(true);
+  it("calls the push helper exactly once with the expected payload shape", async () => {
     const id = await notify({
       userId:    "u1",
       type:      "bill_due" as NotificationType,
@@ -87,14 +78,12 @@ describe("notify() → dispatchPushIfTokens wiring", () => {
   });
 
   it("collapses on `type` so a backlog of the same notification only buzzes once on-device", async () => {
-    featureMock.mockResolvedValue(true);
     await notify({ userId: "u1", type: "weekly_summary" as NotificationType, title: "Weekly summary" });
     await flush();
     expect(dispatchMock.mock.calls[0][1].collapseKey).toBe("weekly_summary");
   });
 
   it("notify() still returns the id when the push helper throws (fire-and-forget)", async () => {
-    featureMock.mockResolvedValue(true);
     dispatchMock.mockRejectedValue(new Error("FCM exploded"));
     const spy = jest.spyOn(console, "error").mockImplementation(() => {});
     const id = await notify({ userId: "u1", type: "system", title: "T" });
@@ -104,8 +93,7 @@ describe("notify() → dispatchPushIfTokens wiring", () => {
   });
 
   it("does NOT call the push helper when notify() short-circuits on an unread duplicate", async () => {
-    featureMock.mockResolvedValue(true);
-    env.DB_CORE._stmt.first.mockResolvedValueOnce({ id: "existing" });
+    env.DB_NOTIFS._stmt.first.mockResolvedValueOnce({ id: "existing" });
     const id = await notify({ userId: "u1", type: "system", title: "T" });
     expect(id).toBe("existing");
     await flush();
@@ -113,7 +101,6 @@ describe("notify() → dispatchPushIfTokens wiring", () => {
   });
 
   it("falls back to empty body when input.body is undefined", async () => {
-    featureMock.mockResolvedValue(true);
     await notify({ userId: "u1", type: "system", title: "T" });
     await flush();
     expect(dispatchMock.mock.calls[0][1].body).toBe("");

@@ -66,7 +66,7 @@ export default function DeleteAccountPanel() {
           Delete my account
         </button>
       ) : (
-        <div className="border border-rose-200 dark:border-rose-800 rounded-xl p-5 space-y-4 bg-rose-50/40 dark:bg-rose-950/20">
+        <div className="border border-rose-200 dark:border-rose-800 rounded-xl p-5 space-y-4 bg-rose-50/40 dark:bg-rose-950/30">
           <div>
             <p className="text-sm font-semibold text-rose-700 dark:text-rose-400 mb-1">After the 7-day grace period, this will permanently delete:</p>
             <ul className="text-sm text-rose-600 dark:text-rose-400 list-disc list-inside space-y-0.5 opacity-80">

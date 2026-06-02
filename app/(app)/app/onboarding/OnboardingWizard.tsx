@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -6,8 +6,7 @@ import Link from "next/link";
 import { updateProfile } from "@/app/(app)/actions";
 import { setOnboardingStep, completeOnboarding, saveOnboardingAnswers } from "./actions";
 import type { BiggestStress, EmergencyFund } from "@/schemas/domain/lifecycle";
-import { STRESS_VALUES, EMERGENCY_FUND_VALUES } from "@/schemas/domain/lifecycle";
-import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/validation";
+import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/form-validation";
 import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
 
 interface Props {
@@ -101,8 +100,12 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
       setServerError(result.error);
       return;
     }
+    // completeOnboarding() calls redirect("/app") server-side when onboarding
+    // is newly completed — the browser follows that redirect automatically.
+    // We only reach here on the early-return path (already completed).
+    // Do NOT call router.refresh() here — it would re-render the onboarding
+    // page (resetting to step 0) while the navigation to /app is in flight.
     router.push("/app");
-    router.refresh();
   }
 
   const progressPct = Math.round((step / (STEPS.length - 1)) * 100);
@@ -111,7 +114,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
     <div className="w-full max-w-lg">
       {/* Progress */}
       <div className="mb-8" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100} aria-label={`Onboarding step ${step + 1} of ${STEPS.length}`}>
-        <div className="flex justify-between text-xs text-slate-400 dark:text-slate-500 mb-2">
+        <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mb-2">
           <span>Step {step + 1} of {STEPS.length}</span>
           <span>{STEPS[step]}</span>
         </div>
@@ -123,7 +126,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
         </div>
       </div>
 
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-5 sm:p-8">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-5 sm:p-8">
         {/* Step 0: Welcome + ToS */}
         {step === 0 && (
           <div className="space-y-5">
@@ -133,7 +136,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
               <p className="text-slate-500 dark:text-slate-400 leading-relaxed mt-2">
                 Let&apos;s get your financial dashboard set up. It only takes a few minutes.
               </p>
-              <p className="text-xs text-slate-400 dark:text-slate-500 mt-1">Signed in as {email}</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Signed in as {email}</p>
             </div>
 
             <div className="bg-stone-50 dark:bg-gray-800 rounded-xl p-4 border border-stone-200 dark:border-gray-700 space-y-3">
@@ -182,7 +185,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
         {step === 1 && (
           <div className="space-y-5">
             <div>
-              <h2 className="text-xl font-bold text-brand-black dark:text-white mb-1">Tell us about yourself</h2>
+              <h2 className="text-xl font-bold text-brand-black dark:text-white mb-1">Tell Us About Yourself</h2>
               <p className="text-sm text-slate-500 dark:text-slate-400">This helps personalize your financial picture.</p>
             </div>
 
@@ -316,7 +319,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
         {step === 2 && (
           <div className="space-y-5">
             <div>
-              <h2 className="text-xl font-bold text-brand-black dark:text-white mb-1">Add your accounts</h2>
+              <h2 className="text-xl font-bold text-brand-black dark:text-white mb-1">Add Your Accounts</h2>
               <p className="text-sm text-slate-500 dark:text-slate-400">Track your checking, savings, and credit cards in one place.</p>
             </div>
 
@@ -433,7 +436,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
         {step === 3 && (
           <div className="space-y-5">
             <div>
-              <h2 className="text-xl font-bold text-brand-black dark:text-white mb-1">Set your budget</h2>
+              <h2 className="text-xl font-bold text-brand-black dark:text-white mb-1">Set Your Budget</h2>
               <p className="text-sm text-slate-500 dark:text-slate-400">Assign monthly spending limits to your categories.</p>
             </div>
 

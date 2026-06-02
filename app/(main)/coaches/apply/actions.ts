@@ -2,21 +2,35 @@
 
 import { headers } from "next/headers";
 import { z } from "zod";
-import { rateLimit } from "@/lib/rate-limit";
-import { submitCoachApplication } from "@/lib/coach/applications";
-import {
-  sendCoachApplicationReceivedEmail,
-  sendCoachApplicationAdminNotice,
-} from "@/lib/email";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { rateLimitKv } from "@/lib/rate-limit";
+import { getEnvAsync } from "@/lib/cf-context";
+import { verifyTurnstileToken } from "@/lib/turnstile";
+import { submitCoachApplication, approveCoachApplication } from "@/lib/coach/applications";
+import { sendCoachApprovedEmail } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
 
-const ApplicationSchema = z.object({
-  email:               z.string().email().max(254),
-  fullName:            z.string().trim().min(2).max(120),
-  website:             z.string().trim().max(300).optional().nullable(),
-  background:          z.string().trim().min(20).max(4000),
-  motivation:          z.string().trim().min(20).max(4000),
-  existingClientCount: z.coerce.number().int().min(0).max(10_000),
+const log = logger.child({ module: "coaches.apply.actions" });
+import {
+  TERMS_VERSION,
+  PRIVACY_VERSION,
+  COACH_AGREEMENT_VERSION,
+} from "@/lib/legal/versions";
+
+const acceptedFlag = z
+  .unknown()
+  .refine((v) => v === "on" || v === "true" || v === true, {
+    message: "You must accept all three agreements to sign up as a coach.",
+  });
+
+const SignupSchema = z.object({
+  email:                z.string().email().max(254),
+  fullName:             z.string().trim().min(2).max(120),
+  acceptTerms:          acceptedFlag,
+  acceptPrivacy:        acceptedFlag,
+  acceptCoachAgreement: acceptedFlag,
+  captchaToken:         z.string().max(2048).optional(),
 });
 
 export type CoachApplyResult =
@@ -24,67 +38,117 @@ export type CoachApplyResult =
   | { ok: false; error: string };
 
 export async function submitCoachApplyForm(formData: FormData): Promise<CoachApplyResult> {
-  // ── Rate limit: 3 applications per IP per 24 hours. The bucket key uses
-  // the client IP — Cloudflare's `cf-connecting-ip` header is authoritative
-  // in our deployment; fall back to forwarded-for so local dev still works.
   const headersList = await headers();
   const ip =
     headersList.get("cf-connecting-ip") ??
     headersList.get("x-forwarded-for")?.split(",")[0]?.trim() ??
     "unknown";
 
-  const limit = rateLimit(`coach-apply:${ip}`, 3, 24 * 60 * 60 * 1000);
-  if (!limit.allowed) {
-    return { ok: false, error: "Too many applications from this network. Try again tomorrow." };
+  const env = await getEnvAsync();
+  const ipLimit = await rateLimitKv(env.KV_CACHE, `coach-apply:ip:${ip}`, 3, 24 * 60 * 60 * 1000);
+  if (!ipLimit.allowed) {
+    return { ok: false, error: "Too many signups from this network. Try again tomorrow." };
   }
 
-  const parsed = ApplicationSchema.safeParse({
-    email:               formData.get("email"),
-    fullName:            formData.get("fullName"),
-    website:             formData.get("website"),
-    background:          formData.get("background"),
-    motivation:          formData.get("motivation"),
-    existingClientCount: formData.get("existingClientCount"),
+  const parsed = SignupSchema.safeParse({
+    email:                formData.get("email"),
+    fullName:             formData.get("fullName"),
+    acceptTerms:          formData.get("acceptTerms"),
+    acceptPrivacy:        formData.get("acceptPrivacy"),
+    acceptCoachAgreement: formData.get("acceptCoachAgreement"),
+    captchaToken:         formData.get("captchaToken") ?? undefined,
   });
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid form input." };
   }
 
-  const result = await submitCoachApplication({
-    email:               parsed.data.email,
-    fullName:            parsed.data.fullName,
-    website:             parsed.data.website?.trim() || null,
-    background:          parsed.data.background,
-    motivation:          parsed.data.motivation,
-    existingClientCount: parsed.data.existingClientCount,
-  });
-
-  if (!result.ok) return { ok: false, error: result.error ?? "Could not submit application." };
-
-  // Fire off confirmation + admin-notice emails — failures are logged but
-  // do not block success because the row is already in the DB.
-  void sendCoachApplicationReceivedEmail(parsed.data.email, parsed.data.fullName).catch((e) =>
-    console.error("[coach-apply] applicant email failed:", e instanceof Error ? e.message : e),
-  );
-  const adminEmail = process.env.ADMIN_ALERT_EMAIL ?? process.env.ADMIN_EMAIL;
-  if (adminEmail) {
-    void sendCoachApplicationAdminNotice({
-      adminEmail,
-      applicantName:  parsed.data.fullName,
-      applicantEmail: parsed.data.email,
-      background:     parsed.data.background,
-      motivation:     parsed.data.motivation,
-    }).catch((e) => console.error("[coach-apply] admin email failed:", e instanceof Error ? e.message : e));
+  const captcha = await verifyTurnstileToken(parsed.data.captchaToken, env.TURNSTILE_SECRET_KEY, ip);
+  if (!captcha.ok) {
+    return { ok: false, error: captcha.error };
   }
 
-  void auditAction({
-    userId:       result.userId ?? null,
-    action:       "coach.application_submitted",
-    resourceType: "coach_application",
+  // Per-email cap: 1 signup per email per week. Protects NAT'd networks
+  // (school, office) where the IP-only limit would lock out unrelated
+  // legitimate signups, and slows targeted account-takeover attempts.
+  const emailKey = parsed.data.email.toLowerCase();
+  const emailLimit = await rateLimitKv(env.KV_CACHE, `coach-apply:email:${emailKey}`, 1, 7 * 24 * 60 * 60 * 1000);
+  if (!emailLimit.allowed) {
+    return { ok: false, error: "An account for that email was already created. Check your inbox or sign in." };
+  }
+
+  const acceptedAt = new Date().toISOString();
+
+  const result = await submitCoachApplication({
+    email:    parsed.data.email,
+    fullName: parsed.data.fullName,
+    acceptance: {
+      termsVersion:          TERMS_VERSION,
+      privacyVersion:        PRIVACY_VERSION,
+      coachAgreementVersion: COACH_AGREEMENT_VERSION,
+      acceptedAt,
+    },
+  });
+
+  if (!result.ok || !result.userId) return { ok: false, error: result.error ?? "Could not create account." };
+
+  const approval = await approveCoachApplication(result.userId, result.userId);
+  if (!approval.ok || !approval.connectionCode) {
+    return { ok: false, error: approval.error ?? "Account created but setup failed. Email support." };
+  }
+
+  const cfCtx = await getCloudflareContext({ async: true });
+
+  const welcome = sendCoachApprovedEmail({
+    email:          parsed.data.email,
+    coachName:      parsed.data.fullName,
+    connectionCode: approval.connectionCode,
+  }).catch((e) =>
+    log.error("welcome_email_failed", { err: e }),
+  );
+  if (cfCtx.ctx?.waitUntil) cfCtx.ctx.waitUntil(welcome);
+
+  const auditSignup = auditAction({
+    userId:       result.userId,
+    action:       "coach.signup",
+    resourceType: "coach_profile",
     resourceId:   result.userId,
     success:      true,
-    metadata:     { existing_client_count: parsed.data.existingClientCount, ip },
+    // Don't store the raw connection code in audit metadata — a leaked audit
+    // dump would otherwise allow connecting to coach accounts. The code is
+    // already persisted on profiles.coach_connection_code where the coach
+    // can fetch it themselves.
+    metadata:     { ip },
   });
+  const auditTerms = auditAction({
+    userId:       result.userId,
+    action:       "legal.terms_accepted",
+    resourceType: "profile",
+    resourceId:   result.userId,
+    success:      true,
+    metadata:     { version: TERMS_VERSION, accepted_at: acceptedAt, ip, surface: "coach_signup" },
+  });
+  const auditPrivacy = auditAction({
+    userId:       result.userId,
+    action:       "legal.privacy_accepted",
+    resourceType: "profile",
+    resourceId:   result.userId,
+    success:      true,
+    metadata:     { version: PRIVACY_VERSION, accepted_at: acceptedAt, ip, surface: "coach_signup" },
+  });
+  const auditCoachAgr = auditAction({
+    userId:       result.userId,
+    action:       "legal.coach_agreement_accepted",
+    resourceType: "profile",
+    resourceId:   result.userId,
+    success:      true,
+    metadata:     { version: COACH_AGREEMENT_VERSION, accepted_at: acceptedAt, ip, surface: "coach_signup" },
+  });
+  if (cfCtx.ctx?.waitUntil) {
+    cfCtx.ctx.waitUntil(auditSignup);
+    cfCtx.ctx.waitUntil(auditTerms);
+    cfCtx.ctx.waitUntil(auditPrivacy);
+    cfCtx.ctx.waitUntil(auditCoachAgr);
+  }
 
   return { ok: true };
 }

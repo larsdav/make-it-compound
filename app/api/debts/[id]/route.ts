@@ -1,6 +1,7 @@
 /**
  * /api/debts/[id]
  *
+ *   GET    — debt summary + manual payment history
  *   PATCH  — update a debt (partial)
  *   DELETE — remove a debt
  *
@@ -13,9 +14,76 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
+import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { resolveDebtBalanceCents } from "@/lib/debts";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.debts.id" });
 import { auditAction } from "@/lib/audit";
 
 const idSchema = z.string().uuid();
+
+export async function GET(
+  _req: NextRequest,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  const { id } = await params;
+  if (!idSchema.safeParse(id).success) return badRequest("Invalid id");
+
+  const env = await getEnvAsync();
+  const { householdId } = await getHouseholdKey(user.id, env);
+  const scope = sharedResourceWhere(householdId, user.id);
+
+  const debt = await env.DB_CORE
+    .prepare(
+      `SELECT d.id, d.name, d.type, d.balance_cents, d.original_balance_cents, d.account_id,
+              a.current_balance_cents AS account_balance_cents
+       FROM debts d
+       LEFT JOIN accounts a ON a.id = d.account_id
+       WHERE d.id = ? AND ${scope.sql.replace(/\buser_id\b/g, "d.user_id").replace(/\bhousehold_id\b/g, "d.household_id")} LIMIT 1`,
+    )
+    .bind(id, ...scope.binds)
+    .first<{
+      id: string; name: string; type: string;
+      balance_cents: number; original_balance_cents: number;
+      account_id: string | null;
+      account_balance_cents: number | null;
+    }>();
+
+  if (!debt) return notFound("Debt not found");
+
+  // Account-linked debts report the live account balance as the amount owed;
+  // balance_cents is only the fallback for manually-tracked debts.
+  const balanceCents = resolveDebtBalanceCents({
+    accountId:           debt.account_id,
+    accountBalanceCents: debt.account_balance_cents,
+    balanceCents:        debt.balance_cents,
+  });
+
+  const { results: payments } = await env.DB_CORE
+    .prepare(
+      `SELECT id, amount_cents, note, paid_at
+       FROM debt_payments
+       WHERE debt_id = ?
+       ORDER BY paid_at DESC
+       LIMIT 100`,
+    )
+    .bind(id)
+    .all<{ id: string; amount_cents: number; note: string | null; paid_at: string }>();
+
+  return NextResponse.json({
+    id:            debt.id,
+    name:          debt.name,
+    type:          debt.type,
+    balanceCents,
+    originalCents: debt.original_balance_cents,
+    accountId:     debt.account_id,
+    payments:      payments ?? [],
+  });
+}
 
 const patchSchema = z.object({
   name:                  z.string().min(1).max(100).optional(),
@@ -23,7 +91,7 @@ const patchSchema = z.object({
   balanceCents:          z.number().int().min(0).max(10_000_000_00).optional(),
   originalBalanceCents:  z.number().int().min(0).max(10_000_000_00).optional(),
   aprBasisPoints:        z.number().int().min(0).max(10_000).optional(),
-  minPaymentCents:       z.number().int().min(0).max(1_000_000_00).optional(),
+  minPaymentCents:       z.number().int().min(1).max(1_000_000_00).optional(),
   payoffStrategy:        z.enum(["avalanche", "snowball"]).optional(),
   accountId:             z.string().uuid().nullable().optional(),
 });
@@ -86,7 +154,7 @@ export async function PATCH(
       .run();
     if ((res.meta?.changes ?? 0) === 0) return notFound("Debt not found");
   } catch (err) {
-    console.error("[api/debts/:id] PATCH failed:", err instanceof Error ? err.message : err);
+    log.error("patch_failed", { userId: user.id, debtId: id, err });
     return serverError();
   }
 
@@ -115,7 +183,7 @@ export async function DELETE(
       .run();
     if ((res.meta?.changes ?? 0) === 0) return notFound("Debt not found");
   } catch (err) {
-    console.error("[api/debts/:id] DELETE failed:", err instanceof Error ? err.message : err);
+    log.error("delete_failed", { userId: user.id, debtId: id, err });
     return serverError();
   }
 

@@ -1,8 +1,17 @@
 # Make It Compound — Blog Content Strategy
 
-**Audience:** Married couples in their 30s, middle-income families who want to take control of their finances and stop living paycheck to paycheck.
+> **2026-05-25 pivot note.** Compound's marketing now leads with a coach-first pitch (the budgeting app for financial coaches; individuals as the secondary path). This blog strategy was written for a consumer-coaching practice that no longer exists. Until it's rewritten, treat the topical pillars + SEO research below as still-useful but rewrite each post's CTAs to the current funnel:
+>
+> - **Anywhere the old strategy says** `/work-with-me`, `/book`, or `/courses` — those routes return 404. Substitute `/coaches/apply` (for "want to coach families with this?") or `/signup` (for "try the app for yourself") depending on the post's intent.
+> - **Anywhere the old strategy says** "work with David" or "1-on-1 coaching" — reframe to either: "try Compound to do this yourself" OR "find a coach inside Compound" (`/app/find-a-coach`).
+> - **A new pillar to add when this is rewritten:** "For Coaches" — practice growth, client-onboarding playbooks, how to price a coaching package, why visibility beats spreadsheets. That's the audience the brand sells to now.
+> - **Audience reframe:** original audience below stays valid as the *end user* of Compound (individuals + coach clients). The *buyer* the brand markets to is now the coach.
 
-**Brand voice:** Motivational, warm, conversational. Think "coach in your corner," not professor at a lectern. No jargon without explanation. Real talk, real numbers.
+**Audience:** Two audiences now —
+- **Primary buyer:** Financial coaches, advisors, and planners with a book of personal-finance clients.
+- **End user of the content:** Middle-income families and individuals — same demographic the original strategy was built for. They land on the blog via SEO and become either self-serve trial signups or future coaching clients of a coach already on Compound.
+
+**Brand voice:** Motivational, warm, conversational. Real talk, real numbers. For posts intended to reach coaches, lean more practitioner-to-practitioner — less "you've got this," more "here's what works with clients."
 
 ---
 
@@ -90,7 +99,7 @@
 - What to do when you go over budget (it's not the end)
 - The one tool that makes budgeting easier (→ link to `/free-budget-kit`)
 
-**Internal Links:** `/free-budget-kit`, `/courses`
+**Internal Links:** `/free-budget-kit`, `/signup`
 **Lead Magnet:** Promote Free Family Budget Starter Kit prominently in-post and in sidebar.
 
 ---
@@ -107,7 +116,7 @@
 - How to handle one partner who is a spender and one who is a saver
 - The 5-question money conversation every couple should have
 
-**Internal Links:** `/work-with-me`, Month 1 post, `/free-budget-kit`
+**Internal Links:** `/coaches/apply`, Month 1 post, `/free-budget-kit`
 **Lead Magnet:** Mention the budget kit as a good starting point for couples to work through together.
 
 ---
@@ -124,7 +133,7 @@
 - If you have debt: the math on which to attack
 - If you're already stable: the investing case
 
-**Internal Links:** Month 1 post, Month 2 post, `/courses`
+**Internal Links:** Month 1 post, Month 2 post, `/signup`
 **Lead Magnet:** Sidebar CTA for budget kit.
 
 ---
@@ -141,7 +150,7 @@
 - The psychology: why the snowball works for most real people
 - How to pick the method you'll actually stick with
 
-**Internal Links:** Month 1 post, `/work-with-me`
+**Internal Links:** Month 1 post, `/coaches/apply`
 **Lead Magnet:** Budget kit includes a debt payoff planner — mention it naturally.
 
 ---
@@ -175,7 +184,7 @@
 - Common objections answered (what if income varies?)
 - How to set up zero-based budgeting in a weekend
 
-**Internal Links:** Month 1 post, `/free-budget-kit`, `/courses`
+**Internal Links:** Month 1 post, `/free-budget-kit`, `/signup`
 **Lead Magnet:** Strong CTA for the free budget kit — this post is a direct feeder.
 
 ---
@@ -192,7 +201,7 @@
 - How to automate your investing so you never have to think about it
 - Starting with $50/month: the real math over 30 years
 
-**Internal Links:** Month 8 (retirement), `/courses`, `/work-with-me`
+**Internal Links:** Month 8 (retirement), `/signup`, `/coaches/apply`
 **Lead Magnet:** Sidebar CTA to courses.
 
 ---
@@ -209,7 +218,7 @@
 - The priority order most financial coaches recommend
 - What to do if you can only afford one
 
-**Internal Links:** Month 7 post, `/courses`, `/work-with-me`
+**Internal Links:** Month 7 post, `/signup`, `/coaches/apply`
 **Lead Magnet:** Work With Me CTA — retirement planning is a common coaching topic.
 
 ---
@@ -243,7 +252,7 @@
 - Tracking your progress to stay motivated month by month
 - What to do with the money once the debt is gone
 
-**Internal Links:** Month 4 post, Month 1 post, `/work-with-me`, `/courses`
+**Internal Links:** Month 4 post, Month 1 post, `/coaches/apply`, `/signup`
 **Lead Magnet:** Work With Me CTA — debt payoff coaching is the most common entry point.
 
 ---
@@ -260,7 +269,7 @@
 - Why closing old credit cards often hurts more than it helps
 - The 90-day plan most people can follow
 
-**Internal Links:** Month 10 post, `/work-with-me`
+**Internal Links:** Month 10 post, `/coaches/apply`
 **Lead Magnet:** Sidebar budget kit CTA.
 
 ---
@@ -277,8 +286,8 @@
 - The one-hour money date that sets your whole year up for success
 - When it's time to get a financial coach involved
 
-**Internal Links:** Month 2 post, Month 1 post, `/work-with-me`, `/book`
-**Lead Magnet:** Strong Work With Me CTA — December is peak "new year" coaching inquiry time.
+**Internal Links:** Month 2 post, Month 1 post, `/coaches/apply`, `/signup`
+**Lead Magnet:** Strong "Apply to Join" CTA for coaches — December is peak "new year" coaching inquiry time, so reach the coaches who'll absorb those clients.
 
 ---
 
@@ -420,7 +429,7 @@ Most families can get started with a good template and some honest conversations
 
 If you've tried budgeting and keep ending up in the same place, if you and your partner can't get aligned on money, or if you're not sure how to balance debt payoff, saving, and investing all at once — that's exactly what financial coaching is for.
 
-At Make It Compound, we work with middle-income families in all of those situations. You can learn more about how we work together on our [Work With Me page](/work-with-me), or if you want to go deeper on the skills side, check out our [self-paced courses](/courses) on budgeting, debt payoff, and investing.
+At Make It Compound, we work with middle-income families in all of those situations. You can learn more about how we work together on our [Apply to Coach on Compound](/coaches/apply), or if you want to go deeper on the skills side, check out our [Compound](/signup) on budgeting, debt payoff, and investing.
 
 ## Download the Free Family Budget Template
 
@@ -441,7 +450,7 @@ The best budget is the one you'll actually use. Start simple, stay consistent, a
 
 ---
 
-*Have questions about budgeting for your family's specific situation? [Book a free 30-minute call](/book) and let's figure out your next step together.*
+*Have questions about budgeting for your family's specific situation? [Try Compound free](/signup) and let's figure out your next step together.*
 
 ---
 
@@ -507,9 +516,9 @@ H2: (section 6 — CTA / download / next step)
 - Link to at least 3 internal pages naturally within the body
 - Required links for this post:
   - [ ] /free-budget-kit (where relevant)
-  - [ ] /work-with-me (where coaching is the next step)
-  - [ ] /courses (where learning more is the next step)
-  - [ ] /book (where booking a call is the CTA)
+  - [ ] /signup (the primary CTA for end-user posts)
+  - [ ] /coaches/apply (the primary CTA for coach-audience posts)
+  - [ ] /app/find-a-coach (when the post intent is "match me with a coach")
   - [ ] Related blog posts (list by title):
 
 ### 8. Lead Magnet and CTA Placement

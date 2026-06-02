@@ -5,113 +5,119 @@ import {
   PRICE_MONTHLY_USD as MONTHLY_USD,
   PRICE_ANNUAL_USD  as ANNUAL_USD,
   PRICE_ANNUAL_SAVINGS_PCT as SAVINGS_PCT,
-  PRICE_ANNUAL_SAVINGS_USD as SAVINGS_USD,
+  COACH_TIERS,
 } from "@/app/(main)/_home/pricing-constants";
 
 export const metadata: Metadata = {
-  title: "Pricing — Compound",
-  description: "Simple pricing for Compound. Start with a 14-day free trial — no credit card required.",
+  title: "Pricing — Compound for Coaches",
+  description: "Coach plans from $49/mo. Your subscription covers your own Compound app and gives you read-only access to every client.",
   alternates: { canonical: "/pricing" },
 };
 
-const FEATURES = [
+
+const COACH_FEATURES = [
+  "Live read-only dashboard for every client",
+  "Encrypted, coach-private session notes",
+  "One-click client invitation system",
+  "Per-client cash-flow trends and budget-health scores",
+  "Client activity feed between sessions",
+  "Full transparency log — clients see every access",
+  "Your own Compound app included (no extra subscription)",
+  "Cancel any time",
+];
+
+const CLIENT_FEATURES = [
   "Connect unlimited bank accounts via Plaid",
-  "Auto-categorise transactions",
-  "Monthly budgets with rollover",
-  "Track savings goals and debt payoff",
-  "Cash-flow analytics",
-  "Connect an optional financial coach (read-only)",
+  "Auto-categorise transactions with AI",
+  "Monthly budgets with rollover and cover-from-category",
+  "Savings goals, debt payoff, sinking funds",
+  "12-week cash-flow forecast",
+  "Year-end tax category map",
+  "Optional read-only access for a coach",
   "Export your data any time",
 ];
 
 const FAQ = [
   {
-    q: "What is Plaid and is it safe?",
-    a: "Plaid is a regulated service used by Venmo, Robinhood, and thousands of other apps to securely connect bank accounts. Your bank credentials go directly to Plaid — we never see them. We only receive read-only balances and transactions.",
+    q: "Who is the coach plan for?",
+    a: "Financial coaches, advisors, planners — anyone running a money-coaching practice with a book of clients. Self-serve sign-up — two minutes to your dashboard.",
   },
   {
-    q: "Can I cancel anytime?",
-    a: "Yes. Cancel from your settings any time and you keep access through the end of the billing period. After that your account becomes read-only and you can export your data; nothing is deleted unless you explicitly request it.",
+    q: "Does my coach plan include my own Compound app?",
+    a: "Yes. Every coach plan includes your own Compound subscription so you can use the tool on your own money, side-by-side with your clients.",
   },
   {
-    q: "What happens when my trial ends?",
-    a: "We'll prompt you to add a payment method 3 days before your 14-day trial ends. If you don't, your access pauses until you subscribe — your data stays safe.",
+    q: "How does client billing work?",
+    a: `Each client pays $${MONTHLY_USD}/month (or $${ANNUAL_USD}/year) for the Compound consumer app. Or you can include their subscription in your coaching package and pay on their behalf — either way works.`,
   },
   {
-    q: "What does a financial coach connection do?",
-    a: "Optional. If you work with one of our coaches, they can view your budget and transactions (read-only) so coaching sessions focus on decisions. They can never make changes. You can disconnect any time.",
+    q: "What happens if I cancel?",
+    a: "Your clients keep their Compound accounts untouched. You lose dashboard access. The coach connection stays in our records and is restored if you resubscribe.",
   },
   {
-    q: "Is my financial data secure?",
-    a: "Everything is encrypted at rest and in transit. Plaid access tokens use field-level encryption. We're built on Supabase with row-level security on every table — no engineer can casually access your data.",
+    q: "Can I use Compound just for myself, without coaching?",
+    a: `Yes. Compound is a complete budgeting app on its own — start a ${TRIAL_DAYS}-day free trial at $${MONTHLY_USD}/month. The coach features are entirely separate.`,
+  },
+  {
+    q: "Is client financial data secure?",
+    a: "Plaid access tokens are encrypted with AES-256-GCM. Session notes are encrypted at rest. Queries are scoped per-user — only the customer, their connected coach, and the platform admin can read their rows.",
   },
 ];
 
 export default function PricingPage() {
   return (
     <main className="bg-brand-cream min-h-screen">
+      {/* ── Hero ──────────────────────────────────────────── */}
       <section className="px-6 pt-16 pb-12 text-center">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-3">Pricing</p>
+        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-3">Coach plans</p>
         <h1 className="text-4xl lg:text-5xl font-bold text-brand-black mb-4 max-w-2xl mx-auto leading-tight">
-          Simple pricing for Compound. Free for {TRIAL_DAYS} days.
+          Pricing built around your client load.
         </h1>
         <p className="text-lg text-slate-600 max-w-xl mx-auto">
-          No credit card required to start. Cancel anytime.
+          Cancel any time. Your subscription covers your own Compound app too.
         </p>
       </section>
 
+      {/* ── Coach tiers ───────────────────────────────────── */}
       <section className="px-6 pb-16">
-        <div className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-6">
-          {/* Annual first — anchor on the better-value plan. */}
-          <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-sm border-2 border-brand-green relative">
-            <span className="absolute -top-3 left-6 bg-brand-green text-white text-xs font-bold px-3 py-1 rounded-full">
-              Most popular
-            </span>
-            <span className="absolute -top-3 right-6 bg-brand-gold text-brand-black text-xs font-bold px-3 py-1 rounded-full">
-              Save ${SAVINGS_USD}/year
-            </span>
-            <h2 className="text-xl font-bold text-brand-black mb-1">Annual</h2>
-            <p className="text-sm text-slate-500 mb-6">Best value · {SAVINGS_PCT}% off</p>
-            <p className="mb-1">
-              <span className="text-5xl font-bold text-brand-black">${ANNUAL_USD}</span>
-              <span className="text-slate-500 text-sm ml-1">/ year</span>
-            </p>
-            <p className="text-sm text-slate-400 mb-2">
-              Just ${(ANNUAL_USD / 12).toFixed(2)}/mo, billed annually
-            </p>
-            <p className="text-xs text-brand-green font-semibold mb-6">
-              🔒 Lock in today&apos;s price
-            </p>
-            <Link
-              href="/signup?plan=annual"
-              className="block w-full py-3 text-center bg-brand-green text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors"
+        <div className="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-3 gap-6">
+          {COACH_TIERS.map((tier) => (
+            <div
+              key={tier.name}
+              className={`bg-white rounded-2xl p-8 shadow-sm border-2 relative flex flex-col ${
+                tier.featured ? "border-brand-green" : "border-stone-100"
+              }`}
             >
-              Start free trial
-            </Link>
-            <p className="text-xs text-slate-400 mt-3 text-center">14 days free</p>
-          </div>
-
-          <div className="bg-white rounded-2xl p-6 sm:p-8 shadow-sm border border-stone-100">
-            <h2 className="text-xl font-bold text-brand-black mb-1">Monthly</h2>
-            <p className="text-sm text-slate-500 mb-6">Most flexible</p>
-            <p className="mb-8">
-              <span className="text-5xl font-bold text-brand-black">${MONTHLY_USD}</span>
-              <span className="text-slate-500 text-sm ml-1">/ month</span>
-            </p>
-            <Link
-              href="/signup?plan=monthly"
-              className="block w-full py-3 text-center bg-stone-100 text-brand-black rounded-xl font-semibold text-sm hover:bg-stone-200 transition-colors"
-            >
-              Start free trial
-            </Link>
-            <p className="text-xs text-slate-400 mt-3 text-center">14 days free</p>
-          </div>
+              {tier.featured && (
+                <span className="absolute -top-3 left-6 bg-brand-green text-white text-xs font-bold px-3 py-1 rounded-full">
+                  Most popular
+                </span>
+              )}
+              <h2 className="text-xl font-bold text-brand-black mb-1">{tier.name}</h2>
+              <p className="text-sm text-slate-500 mb-6">{tier.cap}</p>
+              <p className="mb-1">
+                <span className="text-5xl font-bold text-brand-black">${tier.priceUsd}</span>
+                <span className="text-slate-500 text-sm ml-1">/ month</span>
+              </p>
+              <p className="text-xs text-slate-500 mb-6">{tier.description}</p>
+              <Link
+                href="/coaches/apply"
+                className={`block w-full py-3 text-center rounded-xl font-semibold text-sm transition-colors mt-auto ${
+                  tier.featured
+                    ? "bg-brand-green text-white hover:bg-brand-green/90"
+                    : "bg-stone-100 text-brand-black hover:bg-stone-200"
+                }`}
+              >
+                Sign Up as a Coach
+              </Link>
+            </div>
+          ))}
         </div>
 
         <div className="max-w-2xl mx-auto mt-10 bg-white rounded-2xl p-8 shadow-sm">
-          <h3 className="text-sm font-bold text-brand-black uppercase tracking-wider mb-4">Both plans include</h3>
+          <h3 className="text-sm font-bold text-brand-black uppercase tracking-wider mb-4">Every coach plan includes</h3>
           <ul className="space-y-2.5">
-            {FEATURES.map((f) => (
+            {COACH_FEATURES.map((f) => (
               <li key={f} className="flex items-start gap-3 text-sm text-slate-700">
                 <span className="text-brand-green mt-0.5" aria-hidden="true">✓</span>
                 {f}
@@ -121,12 +127,77 @@ export default function PricingPage() {
         </div>
       </section>
 
+      {/* ── Individuals ───────────────────────────────────── */}
+      <section className="px-6 pb-16">
+        <div className="max-w-4xl mx-auto bg-brand-green-light rounded-3xl p-8 lg:p-12">
+          <div className="flex flex-col lg:flex-row gap-10 items-start">
+            <div className="flex-1">
+              <p className="text-xs font-bold text-brand-green uppercase tracking-widest mb-3">For individuals</p>
+              <h2 className="text-2xl lg:text-3xl font-bold text-brand-black mb-4">
+                Just want the app for yourself?
+              </h2>
+              <p className="text-slate-600 leading-relaxed mb-6">
+                Compound is a serious budgeting app on its own. Start a {TRIAL_DAYS}-day
+                free trial — no credit card, no coach required. Connect a coach
+                later if you want one.
+              </p>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+                <div className="bg-white rounded-2xl p-5">
+                  <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Monthly</p>
+                  <p className="mb-3">
+                    <span className="text-3xl font-bold text-brand-black">${MONTHLY_USD}</span>
+                    <span className="text-slate-500 text-sm ml-1">/mo</span>
+                  </p>
+                  <Link
+                    href="/signup?plan=monthly"
+                    className="block text-center py-2 bg-stone-100 text-brand-black rounded-xl font-semibold text-xs hover:bg-stone-200"
+                  >
+                    Start Free Trial
+                  </Link>
+                </div>
+                <div className="bg-white rounded-2xl p-5 border-2 border-brand-green">
+                  <p className="text-xs font-bold text-brand-green uppercase tracking-wider mb-2">Annual · save {SAVINGS_PCT}%</p>
+                  <p className="mb-3">
+                    <span className="text-3xl font-bold text-brand-black">${ANNUAL_USD}</span>
+                    <span className="text-slate-500 text-sm ml-1">/yr</span>
+                  </p>
+                  <Link
+                    href="/signup?plan=annual"
+                    className="block text-center py-2 bg-brand-green text-white rounded-xl font-semibold text-xs hover:bg-brand-green/90"
+                  >
+                    Start Free Trial
+                  </Link>
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-500">
+                {TRIAL_DAYS} days free · no card required · cancel anytime
+              </p>
+            </div>
+
+            <div className="lg:w-72 shrink-0 bg-white rounded-2xl p-6">
+              <p className="text-xs font-bold text-brand-black uppercase tracking-wider mb-3">Both individual plans include</p>
+              <ul className="space-y-2 text-sm text-slate-700">
+                {CLIENT_FEATURES.map((f) => (
+                  <li key={f} className="flex items-start gap-2">
+                    <span className="text-brand-green mt-0.5" aria-hidden="true">✓</span>
+                    {f}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ── FAQ ──────────────────────────────────────────── */}
       <section className="px-6 pb-24">
         <div className="max-w-2xl mx-auto">
-          <h2 className="text-2xl font-bold text-brand-black text-center mb-8">Frequently asked questions</h2>
+          <h2 className="text-2xl font-bold text-brand-black text-center mb-8">Frequently Asked Questions</h2>
           <div className="space-y-3">
-            {FAQ.map((item, i) => (
-              <details key={i} className="bg-white rounded-xl p-5 shadow-sm group">
+            {FAQ.map((item) => (
+              <details key={item.q} className="bg-white rounded-xl p-5 shadow-sm group">
                 <summary className="font-semibold text-brand-black cursor-pointer list-none flex justify-between items-center">
                   {item.q}
                   <span className="text-slate-400 group-open:rotate-180 transition-transform" aria-hidden="true">▾</span>

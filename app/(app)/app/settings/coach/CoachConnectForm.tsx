@@ -2,22 +2,31 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Turnstile } from "@marsidev/react-turnstile";
 
 export default function CoachConnectForm() {
   const router = useRouter();
   const [code, setCode]       = useState("");
   const [busy, setBusy]       = useState(false);
   const [error, setError]     = useState<string | null>(null);
+  const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+  const [captchaToken, setCaptchaToken] = useState<string | null>(() =>
+    !siteKey ? "dev" : null,
+  );
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!captchaToken) return;
     setBusy(true);
     setError(null);
     try {
       const res = await fetch("/api/coach/connect", {
         method:  "POST",
         headers: { "Content-Type": "application/json" },
-        body:    JSON.stringify({ code: code.trim().toUpperCase() }),
+        body:    JSON.stringify({
+          code: code.trim().toUpperCase(),
+          ...(siteKey && captchaToken && captchaToken !== "dev" ? { captchaToken } : {}),
+        }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -58,9 +67,18 @@ export default function CoachConnectForm() {
         </p>
       )}
 
+      {siteKey && (
+        <Turnstile
+          siteKey={siteKey}
+          onSuccess={(token) => setCaptchaToken(token)}
+          onExpire={() => setCaptchaToken(null)}
+          options={{ theme: "light" }}
+        />
+      )}
+
       <button
         type="submit"
-        disabled={busy || !code.trim()}
+        disabled={busy || !code.trim() || !captchaToken}
         className="px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
       >
         {busy ? "Connecting…" : "Connect with my coach"}

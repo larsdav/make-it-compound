@@ -67,7 +67,7 @@ describe("POST /api/debts", () => {
       method: "POST", body: JSON.stringify(validDebt), headers: { "Content-Type": "application/json" },
     }));
     expect(res.status).toBe(201);
-    const body = await res.json();
+    const body = await res.json() as { id: string };
     expect(body.id).toMatch(/^[0-9a-f]{8}-/);
     expect(env.DB_CORE._stmt.bind.mock.calls.at(-1)).toContain(USER_A);
   });

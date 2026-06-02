@@ -4,8 +4,18 @@ import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { getTransferCategoryIds, transferExclusionClause, getRewardCategoryIds } from "@/lib/categories/system";
+import { loadSplitsInRange } from "@/lib/transactions/splits";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 import BudgetMonthPicker from "./BudgetMonthPicker";
 import BudgetEditor from "./BudgetEditor";
+import ReadyToAssign from "@/components/app/ReadyToAssign";
+import CategoryTargetsPanel, { type TargetItem } from "./CategoryTargetsPanel";
+import { loadCategoryTargets, computeTargetProgress } from "@/lib/category-targets";
+import HelpHint from "@/components/ui/HelpHint";
+import ProactiveHint from "@/components/app/ProactiveHint";
+import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
 
 export const metadata: Metadata = {
   title: "Budget",
@@ -35,11 +45,11 @@ export default async function BudgetPage({
   const prevMonthEnd   = new Date(prevDate.getFullYear(), prevDate.getMonth() + 1, 0).toISOString().split("T")[0]!;
 
   const user = await getRequestUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   const env = await getEnvAsync();
 
-  type RawBudget = { id: string; user_id: string; amount_cents: number; category_id: string; rollover: number };
+  type RawBudget = { id: string; user_id: string; amount_cents: number; category_id: string; rollover: number; rollover_cents: number };
   type SpendRow = { category_id: string | null; amount_cents: number };
 
   // Budgets are household-shared (migration 0010). Transactions are
@@ -56,11 +66,22 @@ export default async function BudgetPage({
   // household's previous-month budget is visible to all members.
   const prevBudgetScope = sharedResourceWhere(householdId, user.id);
 
+  // Transfer-category exclusion: keep account-to-account transfers out of
+  // every spending aggregate so a $5k savings move doesn't show up as a
+  // $5k red bar against your Other budget.
+  const transferIds = await getTransferCategoryIds(user.id, env);
+  const xSc         = transferExclusionClause(transferIds);
+  // Card rewards / statement credits: not real income — exclude from the
+  // income aggregation below. They never count as spending either, so
+  // they're effectively invisible to the budget (net worth handles them
+  // via account balance).
+  const rewardIdSet = new Set(await getRewardCategoryIds(user.id, env));
+
   // Categories from KV cache. Budgets + spend stay in D1 (per-month data).
   const [rawBudgetsRes, spendRowsRes, allCategories, prevSpendRowsRes, prevBudgetsRes] = await Promise.all([
     env.DB_CORE
       .prepare(
-        `SELECT id, user_id, amount_cents, category_id, rollover
+        `SELECT id, user_id, amount_cents, category_id, rollover, rollover_cents
          FROM budgets WHERE ${budgetScope.sql} AND month = ?`,
       )
       .bind(...budgetScope.binds, monthStart)
@@ -68,17 +89,20 @@ export default async function BudgetPage({
     env.DB_LEDGER
       .prepare(
         `SELECT category_id, amount_cents FROM transactions
-         WHERE ${tSc.whereClause} AND date >= ? AND date <= ?`,
+         WHERE ${tSc.whereClause} AND date >= ? AND date <= ?${xSc.sql}`,
       )
-      .bind(...tSc.binds, monthStart, monthEnd)
+      .bind(...tSc.binds, monthStart, monthEnd, ...xSc.binds)
       .all<SpendRow>(),
     getCategoriesForScope(scope.userIds, env),
     env.DB_LEDGER
       .prepare(
+        // No amount_cents > 0 filter — refunds (negative rows in expense
+        // categories) need to come back so the JS aggregation can net
+        // them against the original purchase.
         `SELECT category_id, amount_cents FROM transactions
-         WHERE ${pSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0`,
+         WHERE ${pSc.whereClause} AND date >= ? AND date <= ?${xSc.sql}`,
       )
-      .bind(...pSc.binds, prevMonthStart, prevMonthEnd)
+      .bind(...pSc.binds, prevMonthStart, prevMonthEnd, ...xSc.binds)
       .all<SpendRow>(),
     env.DB_CORE
       .prepare(
@@ -95,6 +119,14 @@ export default async function BudgetPage({
   // month AND that budget had rollover=1, carry forward the leftover
   // (budget - actual spend, floored at 0). Overspending NEVER carries
   // forward as a debt — that punishes the user for a one-off splurge.
+  //
+  // Snapshot semantics: the leftover is computed once (on first view of
+  // the new month) and persisted into `budgets.rollover_cents` for the
+  // CURRENT month's row. Subsequent renders read the persisted value, so
+  // editing last-month's budget on May 5 doesn't retroactively change
+  // May's rollover credit. If the current-month row is missing the
+  // rollover_cents column will be backfilled the first time the user
+  // creates that category's budget for this month.
   const prevSpendByCatLocal: Record<string, number> = {};
   for (const row of prevSpendRowsRes.results ?? []) {
     if (row.category_id) {
@@ -102,11 +134,49 @@ export default async function BudgetPage({
     }
   }
   const rolloverCredit: Record<string, number> = {};
+  // First — prefer persisted snapshots on the current-month budget rows.
+  // These were locked on first render of the current month and shouldn't
+  // be recomputed even if last month's budget gets edited later.
+  for (const cb of rawBudgetsRes.results ?? []) {
+    if (cb.rollover_cents > 0) rolloverCredit[cb.category_id] = cb.rollover_cents;
+  }
+  // Backfill: for any rollover=1 prev-month budget that has no snapshot
+  // on the current row yet, compute + persist now. We only write when
+  // we're viewing the actual current month (not a historical look-back)
+  // so historical views don't accidentally create rows.
+  type WriteStmt = ReturnType<typeof env.DB_CORE.prepare>;
+  const writes: WriteStmt[] = [];
+  const realNow = new Date();
+  const realMonthStart = `${realNow.getFullYear()}-${String(realNow.getMonth() + 1).padStart(2, "0")}-01`;
+  const viewingCurrentMonth = monthStart === realMonthStart;
+  const currBudgetByCat = new Map(
+    (rawBudgetsRes.results ?? []).map((b) => [b.category_id, b]),
+  );
   for (const pb of prevBudgetsRes.results ?? []) {
     if (pb.rollover !== 1) continue;
+    if (rolloverCredit[pb.category_id] !== undefined) continue;
     const spent = prevSpendByCatLocal[pb.category_id] ?? 0;
     const leftover = pb.amount_cents - spent;
-    if (leftover > 0) rolloverCredit[pb.category_id] = leftover;
+    if (leftover <= 0) continue;
+    rolloverCredit[pb.category_id] = leftover;
+    const curr = currBudgetByCat.get(pb.category_id);
+    if (viewingCurrentMonth && curr) {
+      writes.push(
+        env.DB_CORE
+          .prepare(
+            `UPDATE budgets
+               SET rollover_cents = ?,
+                   updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE id = ? AND rollover_cents = 0`,
+          )
+          .bind(leftover, curr.id),
+      );
+    }
+  }
+  if (writes.length > 0) {
+    // Fire-and-forget: snapshotting is a write-amplification optimization
+    // that improves the next render but isn't load-bearing for this one.
+    try { await env.DB_CORE.batch(writes); } catch { /* best-effort */ }
   }
 
   // Budgets are household-shared: every member sees + edits the same
@@ -123,31 +193,72 @@ export default async function BudgetPage({
   const spendRows = spendRowsRes.results ?? [];
   const prevSpendRows = prevSpendRowsRes.results ?? [];
 
+  // Splits: pull category-attributed shares of any split parent in the
+  // current + previous month so they show up in spendByCat instead of
+  // vanishing under the nulled parent row.
+  const [splitRowsCurr, splitRowsPrev] = await Promise.all([
+    loadSplitsInRange(env, scope.userIds, monthStart, monthEnd),
+    loadSplitsInRange(env, scope.userIds, prevMonthStart, prevMonthEnd),
+  ]);
+
+  // Refunds: a return appears as a NEGATIVE row in an expense category
+  // (e.g. -$50 in Shopping). Letting it reduce the category total nets
+  // the original purchase correctly. Floor at 0 so a category with more
+  // refunds than spend doesn't display as a negative bar.
   const spendByCat: Record<string, number> = {};
   for (const row of spendRows) {
-    if (row.category_id && row.amount_cents > 0) {
-      spendByCat[row.category_id] = (spendByCat[row.category_id] ?? 0) + row.amount_cents;
-    }
+    if (!row.category_id) continue;
+    const cat = catById.get(row.category_id);
+    if (cat?.is_income) continue;  // income rows handled below
+    spendByCat[row.category_id] = (spendByCat[row.category_id] ?? 0) + row.amount_cents;
+  }
+  for (const row of splitRowsCurr) {
+    if (!row.category_id) continue;
+    if (transferIds.includes(row.category_id)) continue;
+    const cat = catById.get(row.category_id);
+    if (cat?.is_income) continue;
+    spendByCat[row.category_id] = (spendByCat[row.category_id] ?? 0) + row.amount_cents;
+  }
+  for (const k of Object.keys(spendByCat)) {
+    if (spendByCat[k]! < 0) spendByCat[k] = 0;
   }
 
-  // Last month's spend per category
+  // Last month's spend per category — same net-refund treatment.
   const prevSpendByCat: Record<string, number> = {};
   for (const row of prevSpendRows) {
-    if (row.category_id) {
-      prevSpendByCat[row.category_id] = (prevSpendByCat[row.category_id] ?? 0) + row.amount_cents;
-    }
+    if (!row.category_id) continue;
+    const cat = catById.get(row.category_id);
+    if (cat?.is_income) continue;
+    prevSpendByCat[row.category_id] = (prevSpendByCat[row.category_id] ?? 0) + row.amount_cents;
+  }
+  for (const row of splitRowsPrev) {
+    if (!row.category_id) continue;
+    if (transferIds.includes(row.category_id)) continue;
+    const cat = catById.get(row.category_id);
+    if (cat?.is_income) continue;
+    prevSpendByCat[row.category_id] = (prevSpendByCat[row.category_id] ?? 0) + row.amount_cents;
+  }
+  for (const k of Object.keys(prevSpendByCat)) {
+    if (prevSpendByCat[k]! < 0) prevSpendByCat[k] = 0;
   }
 
   const expenseBudgets = budgets.filter((b) => !b.categories?.is_income);
   const incomeBudgets  = budgets.filter((b) => b.categories?.is_income);
 
+  // Income: only count rows whose category is_income. Use the raw signed
+  // amount (income is negative in our sign convention) — negate to get a
+  // positive display value. This intentionally lets a "refunded income"
+  // reduce the income total.
   const incomeByCat: Record<string, number> = {};
   for (const row of spendRows) {
     if (!row.category_id) continue;
+    if (rewardIdSet.has(row.category_id)) continue;
     const cat = catById.get(row.category_id);
-    if (cat?.is_income) {
-      incomeByCat[row.category_id] = (incomeByCat[row.category_id] ?? 0) + Math.abs(row.amount_cents);
-    }
+    if (!cat?.is_income) continue;
+    incomeByCat[row.category_id] = (incomeByCat[row.category_id] ?? 0) + (-row.amount_cents);
+  }
+  for (const k of Object.keys(incomeByCat)) {
+    if (incomeByCat[k]! < 0) incomeByCat[k] = 0;
   }
 
   // totalBudgeted includes carried-over credit so the user sees their
@@ -168,15 +279,85 @@ export default async function BudgetPage({
     return { value, label };
   });
 
+  // Fire the rollover-carried hint the first time the user views a month
+  // where at least one rollover budget actually carried a credit forward.
+  // `viewingCurrentMonth` is already defined above for the snapshot-write
+  // path — reuse it so historical-month views don't show the hint.
+  const carriedCount = Object.values(rolloverCredit).filter((c) => c > 0).length;
+
+  // Sinking-fund targets (migration 0059). "Saved so far" = the category's
+  // rollover carry — the existing mechanism for accumulating irregular-expense
+  // funds. Suggested monthly is computed server-side and passed to the panel.
+  const targets = await loadCategoryTargets(env.DB_CORE, budgetScope.sql, budgetScope.binds);
+  const currentBudgetByCat = new Map(expenseBudgets.map((b) => [b.category_id, b.amount_cents]));
+  const targetCatIds = new Set(targets.map((t) => t.categoryId));
+  const targetItems: TargetItem[] = targets
+    .map((t): TargetItem | null => {
+      const cat = catById.get(t.categoryId);
+      if (!cat) return null;
+      const saved = rolloverCredit[t.categoryId] ?? 0;
+      return {
+        categoryId: t.categoryId,
+        name: cat.name,
+        icon: cat.icon,
+        color: cat.color,
+        targetCents: t.targetCents,
+        targetDate: t.targetDate,
+        note: t.note,
+        currentBudgetCents: currentBudgetByCat.get(t.categoryId) ?? 0,
+        progress: computeTargetProgress(t.targetCents, saved, t.targetDate, now),
+      };
+    })
+    .filter((x): x is TargetItem => x !== null);
+  const availableTargetCategories = allCategories
+    .filter((c) => !c.is_income && !targetCatIds.has(c.id))
+    .map((c) => ({ id: c.id, name: c.name, icon: c.icon }));
+
+  const dismissedHints = await getDismissedHints(user.id, env);
+  const showRolloverHint =
+    viewingCurrentMonth &&
+    carriedCount > 0 &&
+    !dismissedHints.has(HINT_KEYS.rolloverCarried);
+
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Budget</p>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-white">{displayMonth}</h1>
-        </div>
-        <BudgetMonthPicker months={months} activeMonth={activeMonth} />
-      </div>
+    <PageShell width="standard" className="space-y-6">
+      <PageHeader
+        eyebrow={
+          <>
+            Budget
+            <HelpHint label="How budgets work" side="bottom" learnMoreHref="/help/rollover-budgets">
+              Each category gets a monthly limit. Spending counts toward it automatically as
+              transactions land. Toggle <em>rollover</em> on a row to carry any unspent
+              balance forward to next month — useful for irregular categories like car
+              maintenance or holiday gifts.
+            </HelpHint>
+          </>
+        }
+        title={displayMonth}
+        action={<BudgetMonthPicker months={months} activeMonth={activeMonth} />}
+      />
+
+      {/* First-time rollover-carried hint. Confirms the carried credit is
+          working as intended the first time the user sees a +$X carried
+          badge on a budget row. */}
+      {showRolloverHint && (
+        <ProactiveHint
+          hintKey={HINT_KEYS.rolloverCarried}
+          tone="celebrate"
+          title={`${carriedCount === 1 ? "A budget" : `${carriedCount} budgets`} just carried unspent money forward`}
+          learnMoreHref="/help/rollover-budgets"
+        >
+          You turned on rollover for {carriedCount === 1 ? "a category" : "these categories"}, and last
+          month&apos;s leftover became this month&apos;s bonus — added on top of the normal limit.
+          You&apos;ll see it as a <strong>+$X carried</strong> badge on each affected row. Great for
+          irregular spending like car maintenance or gifts.
+        </ProactiveHint>
+      )}
+
+      {/* Ready-to-assign — the "give every dollar a job" reframe. Sits above
+          the read-only summary cards because it's the action, not the recap.
+          Only renders once there's income or a budget for the month. */}
+      <ReadyToAssign incomeCents={totalIncome} budgetedCents={totalBudgeted} />
 
       {/* Summary cards */}
       <div className="grid grid-cols-3 gap-3">
@@ -185,7 +366,7 @@ export default async function BudgetPage({
           { label: "Spent",     value: totalSpent,    color: totalSpent > totalBudgeted ? "text-rose-600" : "text-brand-black dark:text-white" },
           { label: "Remaining", value: remaining,     color: remaining >= 0 ? "text-brand-green" : "text-rose-600" },
         ].map(({ label, value, color }) => (
-          <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none px-3 py-3 sm:px-5 sm:py-4">
+          <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-3 py-3 sm:px-5 sm:py-4">
             <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 mb-0.5 sm:mb-1">{label}</p>
             <p className={`text-base sm:text-xl font-bold truncate ${color}`}>{fmt(Math.abs(value))}</p>
           </div>
@@ -205,6 +386,11 @@ export default async function BudgetPage({
         month={activeMonth}
         monthStart={monthStart}
       />
-    </div>
+
+      {/* Sinking funds — per-category savings targets with a suggested monthly
+          set-aside. Progress tracks the rollover carry. Editor above is left
+          untouched; this is its own section. */}
+      <CategoryTargetsPanel items={targetItems} availableCategories={availableTargetCategories} />
+    </PageShell>
   );
 }

@@ -15,20 +15,27 @@ export const metadata: Metadata = {
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; error?: string }>;
+  searchParams: Promise<{ next?: string; error?: string; eid?: string }>;
 }) {
-  const { next, error: errorCode } = await searchParams;
+  const { next, error: errorCode, eid } = await searchParams;
 
   const ERROR_MESSAGES: Record<string, string> = {
-    link_invalid: "That sign-in link has expired or already been used. Request a new one below.",
-    missing_code: "The sign-in link was incomplete. Please request a new one.",
+    link_invalid:       "That sign-in link couldn't be verified. Request a new one below.",
+    link_expired:       "That sign-in link expired. Links are valid for 1 hour — request a new one below.",
+    link_already_used:  "That sign-in link has already been used. Request a fresh one below.",
+    link_cross_browser: "Open the email in the same browser where you requested the link. If your mail app previews links, open it in a real browser tab and request a new one below.",
+    link_state_lost:    "Your browser dropped the secure session for that link. Open this page in a normal (non-incognito) tab in the same browser, then request a new one.",
+    missing_code:       "The sign-in link was incomplete. Please request a new one.",
   };
-  const initialError = errorCode ? (ERROR_MESSAGES[errorCode] ?? "Something went wrong. Please try signing in again.") : undefined;
+  const baseMessage = errorCode
+    ? (ERROR_MESSAGES[errorCode] ?? "Something went wrong. Please try signing in again.")
+    : undefined;
+  const initialError = baseMessage && eid ? `${baseMessage} (Ref: ${eid})` : baseMessage;
 
   return (
     <div className="w-full max-w-md">
       <div className="bg-white rounded-3xl shadow-sm p-8 lg:p-10">
-        <h1 className="text-2xl font-bold text-brand-black mb-2">Welcome back</h1>
+        <h1 className="text-2xl font-bold text-brand-black mb-2">Welcome Back</h1>
         <p className="text-sm text-slate-600 leading-relaxed mb-8">
           Enter your email and we&apos;ll send you a sign-in link.
         </p>

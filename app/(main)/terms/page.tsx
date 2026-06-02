@@ -8,7 +8,9 @@ export const metadata: Metadata = {
     "Terms and conditions governing your use of Make It Compound — including the client portal, coaching services, and bank connection features.",
 };
 
-const LAST_UPDATED = "May 22, 2026";
+import { TERMS_VERSION, COACH_AGREEMENT_VERSION } from "@/lib/legal/versions";
+
+const LAST_UPDATED = "May 29, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Terms() {
@@ -25,7 +27,10 @@ export default function Terms() {
             ← Make It Compound
           </Link>
           <h1 className="text-3xl font-bold text-brand-black">Terms &amp; Conditions</h1>
-          <p className="text-slate-500 text-sm mt-2">Last updated: {LAST_UPDATED}</p>
+          <p className="text-slate-500 text-sm mt-2">
+            Last updated: {LAST_UPDATED}{" "}
+            <span className="text-slate-400">· Terms version {TERMS_VERSION} · Coach Agreement version {COACH_AGREEMENT_VERSION}</span>
+          </p>
         </div>
       </div>
 
@@ -46,7 +51,14 @@ export default function Terms() {
             <p>
               These Terms apply to all visitors, newsletter subscribers, course students,
               coaching clients, and client portal users. We reserve the right to update these
-              Terms at any time — see Section 13 for details.
+              Terms at any time — see Section 15 for details.
+            </p>
+            <p>
+              <strong>Age requirement.</strong> You must be at least{" "}
+              <strong>18 years old</strong> to create an account or purchase any
+              service from Make It Compound. By accepting these Terms, you represent
+              that you are 18 or older. If you are under 18, do not create an account
+              or submit any information to us.
             </p>
 
             {/* 2. About Our Services */}
@@ -77,13 +89,26 @@ export default function Terms() {
 
             <h3>Access</h3>
             <p>
-              The client portal is available only to individuals who have received an
-              invitation from Make It Compound. Access is tied to an active coaching
-              relationship. Portal access may be removed at the end of a coaching
-              engagement or at our discretion (see Section 11 — Termination).
+              The Compound app at <code>/app</code> is available to anyone who
+              creates a Compound account and maintains an active subscription —
+              either a consumer subscription (Compound, $12/month or $99/year) or
+              an active Compound for Coaches subscription (which includes the
+              consumer app). You can sign up at{" "}
+              <Link href="/signup">makeitcompound.com/signup</Link>. No invitation
+              is required.
+            </p>
+            <p>
+              The Compound for Coaches platform at <code>/coach</code> is available
+              to approved coaches with an active coach subscription. Coaches apply
+              at{" "}
+              <Link href="/coaches/apply">makeitcompound.com/coaches/apply</Link>.
+            </p>
+            <p>
+              Portal access may be suspended or terminated at our discretion for
+              the reasons described in Section 10 — Termination.
             </p>
 
-            <h3>Account security</h3>
+            <h3>Account Security</h3>
             <p>
               You are responsible for maintaining the confidentiality of your account.
               The portal uses magic-link email authentication — never share a sign-in link
@@ -92,20 +117,33 @@ export default function Terms() {
               unauthorized access to your account.
             </p>
 
-            <h3>Acceptable use</h3>
+            <h3>Acceptable Use</h3>
             <p>
               You may use the client portal only for your own personal financial
-              management and coaching relationship. You agree <strong>not</strong> to:
+              management. You agree <strong>not</strong> to:
             </p>
             <ul>
-              <li>Share your portal access with any other person</li>
+              <li>Share your portal access with any other person (household members have their own accounts)</li>
               <li>Use the portal for any commercial, business, or third-party purpose</li>
               <li>Attempt to access any other user&apos;s data</li>
-              <li>Probe, scan, or test the security of the portal</li>
+              <li>Probe, scan, or test the security of the portal without our prior written authorization</li>
               <li>Introduce malicious code, scripts, or automated bots</li>
               <li>Reverse-engineer, copy, or redistribute any part of the portal software</li>
               <li>Use the portal in any way that violates applicable law</li>
             </ul>
+
+            <h3>Security research and vulnerability disclosure</h3>
+            <p>
+              We welcome good-faith security research. If you discover a
+              vulnerability in our systems, please report it to{" "}
+              <a href="mailto:security@makeitcompound.com">security@makeitcompound.com</a>{" "}
+              before disclosing it publicly. We ask that you: (a) give us reasonable
+              time to investigate and fix the issue before public disclosure; (b) avoid
+              accessing, modifying, or exfiltrating data beyond what is necessary to
+              demonstrate the vulnerability; and (c) not perform denial-of-service
+              testing or social engineering. We will not take legal action against
+              researchers who follow these guidelines in good faith.
+            </p>
 
             {/* 4. Bank Connections and Plaid */}
             <h2>4. Bank Connections and Plaid</h2>
@@ -123,7 +161,7 @@ export default function Terms() {
               in addition to these Terms.
             </p>
 
-            <h3>How it works</h3>
+            <h3>How It Works</h3>
             <p>
               When you connect a bank account, you are redirected to a secure Plaid-hosted
               interface where you authenticate directly with your bank. Make It Compound
@@ -133,7 +171,7 @@ export default function Terms() {
               your portal.
             </p>
 
-            <h3>Data usage limitations</h3>
+            <h3>Data Usage Limitations</h3>
             <p>
               Data obtained through Plaid is used <strong>solely</strong> to power your
               personal financial dashboard. We do not:
@@ -174,6 +212,39 @@ export default function Terms() {
               figures.
             </p>
 
+            <h3>5.1 Artificial intelligence features</h3>
+            <p>
+              Certain features of the Compound app use artificial intelligence models
+              (collectively, <strong>&ldquo;AI Features&rdquo;</strong>) to generate
+              content based on your financial data. AI Features currently include, but
+              are not limited to: personalized spending observations displayed on the
+              dashboard, cash-flow forecast observations, transaction auto-categorization
+              suggestions, spending change summaries, natural-language answers to questions
+              about your transaction history, spending anomaly alerts, and — for coaches —
+              pre-session brief summaries and personalized client outreach email copy.
+            </p>
+            <p>
+              <strong>
+                AI-generated content is informational only. It does not constitute
+                financial, tax, investment, accounting, or legal advice of any kind.
+              </strong>{" "}
+              AI outputs may be inaccurate, incomplete, out of date, or unsuitable for
+              your circumstances. AI models can make mistakes, and no AI-generated
+              content has been reviewed by a licensed financial professional.
+            </p>
+            <p>
+              You are solely responsible for any financial decision you make, regardless
+              of whether AI-generated content influenced that decision. We strongly
+              encourage you to verify any financially significant figures or suggestions
+              directly with a qualified professional before acting on them.
+            </p>
+            <p>
+              We reserve the right to add, modify, or remove AI Features at any time.
+              Where we label content as AI-generated within the app, that label is
+              provided for transparency and does not imply any additional warranty about
+              the accuracy of that content.
+            </p>
+
             {/* 6. Coaching Services */}
             <h2>6. Coaching Services</h2>
 
@@ -188,11 +259,18 @@ export default function Terms() {
               a calendar confirmation email.
             </p>
 
-            <h3>Payment</h3>
+            <h3>Platform subscriptions</h3>
             <p>
-              Coaching services are invoiced directly via email. Payment is due before
-              or at the time of service unless otherwise agreed in writing. We reserve
-              the right to withhold services until payment is received.
+              Access to Compound and Compound for Coaches is billed via
+              <strong> Stripe</strong> on an automatically renewing subscription
+              basis, as described in detail in Section 10b. If you engaged Make It
+              Compound for personalized 1:1 coaching services arranged outside the
+              platform (for example, a coaching package agreed before the
+              self-serve platform existed), those services may be invoiced
+              separately by email under a written agreement between you and Make It
+              Compound. Platform subscriptions are governed by Section 10b and
+              Stripe&apos;s terms; any separately-invoiced coaching engagements are
+              governed by the written agreement for that engagement.
             </p>
 
             <h3>Cancellations &amp; Rescheduling</h3>
@@ -214,10 +292,10 @@ export default function Terms() {
             {/* 8. Free Resources */}
             <h2>7. Free Resources</h2>
             <p>
-              Free downloads, including the Family Budget Starter Kit and any other
-              templates, guides, or checklists offered on this Site, are provided for
-              your personal, non-commercial use only. You may not resell, redistribute,
-              or publish these materials as your own without our written permission.
+              Free downloads, including any templates, guides, or checklists offered on
+              this Site, are provided for your personal, non-commercial use only. You may
+              not resell, redistribute, or publish these materials as your own without our
+              written permission.
             </p>
             <p>
               Free resources are provided &ldquo;as is.&rdquo; While we strive for
@@ -241,6 +319,48 @@ export default function Terms() {
               <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
             </p>
 
+            <h3>8.1 Your content &mdash; ownership and license to us</h3>
+            <p>
+              You retain all ownership rights in the content you submit to
+              or generate through the Site or portal, including manually-
+              entered transactions, budgets, goals, profile fields,
+              messages, session-note content authored by you, and any
+              content you upload or import (collectively, <strong>&ldquo;Your
+              Content&rdquo;</strong>). You grant Make It Compound a
+              worldwide, non-exclusive, royalty-free, fully paid-up
+              license to <strong>host, store, reproduce, display,
+              transmit, and create derivative works of</strong> Your
+              Content solely as necessary to (a) operate, secure, and
+              improve the Site, portal, and our services for you and any
+              users you have authorized (for example, a connected coach or
+              household member), (b) generate aggregated or de-identified
+              data that does not identify you, and (c) comply with law.
+              This license terminates when Your Content is deleted from
+              our systems, except for: (i) backup copies retained for a
+              reasonable period for disaster-recovery purposes; (ii)
+              aggregated or de-identified data; and (iii) records we are
+              required to retain by law.
+            </p>
+            <p>
+              You represent and warrant that Your Content does not
+              infringe any third party&apos;s rights and that you have
+              all rights necessary to grant the license above.
+            </p>
+            <p>
+              <strong>DMCA / copyright complaints.</strong> If you believe
+              content on the Site infringes a copyright you own or
+              control, send a notice that complies with 17 U.S.C.
+              &sect;512(c) to{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> with
+              the subject line &ldquo;DMCA Notice.&rdquo; The notice must
+              identify the copyrighted work, the allegedly infringing
+              material (with a URL or sufficient detail to locate it),
+              your contact information, a good-faith statement that the
+              use is not authorized, a statement under penalty of perjury
+              that the information is accurate and you are authorized to
+              act, and your physical or electronic signature.
+            </p>
+
             {/* 10. Email List */}
             <h2>9. Email List</h2>
             <p>
@@ -261,19 +381,30 @@ export default function Terms() {
             </p>
             <ul>
               <li>
-                <strong>By you, from within the app.</strong> Go to{" "}
+                <strong>By you — account deletion.</strong> Go to{" "}
                 <em>Settings &rarr; Data &amp; privacy</em> and follow the
                 account-deletion prompt. Your account enters a 7-day grace
                 period during which you can cancel from a banner in the app;
-                after that, your account, financial data, and bank
-                connections are permanently erased automatically.
+                after that, your account, financial data, and bank connections
+                are permanently erased automatically.
               </li>
-              <li>At the end of an active coaching engagement.</li>
               <li>
-                If you violate these Terms — including misuse of the portal, unauthorized
-                access attempts, or conduct that poses a security risk.
+                <strong>By you — subscription cancellation.</strong> Cancelling
+                your subscription (Settings &rarr; Billing) ends access at the
+                close of the current paid period. Your Plaid bank connections are
+                revoked at that point to stop further data retrieval; your cached
+                transaction history is deleted within 30 days of access ending.
+                This is separate from account deletion — cancelled subscribers can
+                resubscribe and reconnect their banks without losing access to
+                historical data that has not yet been purged.
               </li>
-              <li>If the portal service is discontinued.</li>
+              <li>
+                If you violate these Terms — including misuse of the portal,
+                unauthorized access attempts, or conduct that poses a security risk.
+                In serious cases we may terminate without notice and revoke Plaid
+                access immediately.
+              </li>
+              <li>If the portal service is discontinued (reasonable notice provided).</li>
             </ul>
             <p>
               Upon termination, your financial data will be deleted in accordance with
@@ -282,30 +413,70 @@ export default function Terms() {
             </p>
 
             {/* 10b. Compound app subscription (consumer billing) */}
-            <h2>10b. Compound App Subscription</h2>
+            <h2>10b. Compound App Subscription &mdash; Automatic Renewal</h2>
             <p>
-              The Compound budgeting app at <code>/app</code> is offered on a
-              paid subscription with a free trial. Current trial length and
-              pricing are displayed on the pricing page; you authorize all
-              charges through Stripe (our payment processor) at signup or
-              when you upgrade from trial. Subscription details:
+              <strong>Please read this section carefully.</strong> The
+              Compound budgeting app at <code>/app</code> and the Compound
+              for Coaches platform are sold on{" "}
+              <strong>automatically renewing subscriptions</strong>. By
+              clicking &ldquo;Subscribe,&rdquo; &ldquo;Start trial,&rdquo;
+              or an equivalent button at checkout, you authorize Make It
+              Compound, through our payment processor Stripe, to charge
+              your selected payment method on a recurring basis at the
+              price and cadence (monthly or annual) shown on the pricing
+              page until you cancel.
             </p>
+
+            <h3>Pricing, trial, and renewal cadence</h3>
+            <p>
+              The current price, billing cadence, and any introductory
+              trial length are displayed on the{" "}
+              <Link href="/pricing">pricing page</Link> and on the checkout
+              screen before you confirm. Monthly plans renew every month on
+              the same day; annual plans renew every twelve months on the
+              same day. If you started on a free trial, your paid
+              subscription begins automatically at the end of the trial at
+              the price shown at signup.
+            </p>
+
+            <h3>How to cancel &mdash; one click, online</h3>
+            <p>
+              You can cancel your subscription at any time, online,
+              <strong> without contacting support</strong>: open the app,
+              go to <em>Settings &rarr; Billing</em>, and click
+              &ldquo;Cancel subscription.&rdquo; Cancellation takes effect
+              at the end of the current paid period; you retain access
+              through that date and are not charged again. You may also
+              email us at{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> to
+              request cancellation in writing.
+            </p>
+
+            <h3>Renewal reminders</h3>
+            <p>
+              For <strong>annual subscriptions</strong>, we will send you a
+              renewal reminder email between <strong>15 and 45 days</strong>{" "}
+              before each automatic renewal. The reminder will identify
+              the subscription, the renewal date and amount, and the
+              one-click cancellation link. For monthly subscriptions, we
+              do not send a per-cycle reminder, but every monthly charge
+              is followed by an emailed receipt that includes the same
+              cancellation link.
+            </p>
+
+            <h3>Other terms</h3>
             <ul>
               <li>
-                Plans renew automatically until cancelled. You can cancel
-                from <em>Settings &rarr; Billing</em> at any time;
-                cancellation takes effect at the end of the current paid
-                period, and you retain access through that date.
-              </li>
-              <li>
                 Subscription fees are non-refundable except where required
-                by law.
+                by law (including California Civil Code &sect;1671 et seq.
+                where applicable).
               </li>
               <li>
                 If a coach has paid for the Compound for Coaches platform
                 while you are connected to them, your Compound app
                 subscription is included for the duration of their
-                subscription — you do not pay separately while connected.
+                subscription &mdash; you are not separately charged the
+                consumer fee while connected.
               </li>
               <li>
                 Failed payments enter a brief grace period during which
@@ -313,16 +484,56 @@ export default function Terms() {
                 is marked past-due and portal access is restricted to the
                 billing page until payment succeeds.
               </li>
+              <li>
+                If we change the price of an existing subscription, we
+                will notify you by email at least <strong>30 days</strong>{" "}
+                before the new price takes effect; the new price will
+                apply only to renewals occurring after the notice period
+                ends and you may cancel before then to avoid the price
+                change.
+              </li>
             </ul>
+            <p className="text-sm text-slate-600">
+              <strong>California, New York, Oregon, North Carolina, and
+              other jurisdictions with automatic-renewal laws:</strong>{" "}
+              The disclosures in this Section 10b, together with the
+              checkout-page summary you confirmed at signup and your
+              emailed receipt, are intended to comply with the applicable
+              automatic-renewal-law conspicuous-disclosure, acknowledgement,
+              easy-cancellation, and renewal-reminder requirements
+              (including California Bus. &amp; Prof. Code &sect;17602 and
+              N.Y. Gen. Bus. Law &sect;527-a).
+            </p>
 
             {/* 12. Limitation of Liability */}
-            <h2>11. Limitation of Liability</h2>
+            <h2>11. Disclaimer of Warranties &amp; Limitation of Liability</h2>
+
+            <h3>11.1 Disclaimer of warranties</h3>
             <p>
-              To the fullest extent permitted by law, Make It Compound and its owner
-              shall not be liable for any indirect, incidental, special, consequential,
-              or punitive damages arising out of or related to your use of this Site,
-              the client portal, our courses, or our coaching services — including but
-              not limited to:
+              The Site, the client portal, our courses, and our coaching
+              services are provided <strong>&ldquo;as is&rdquo; and
+              &ldquo;as available&rdquo;</strong> without warranties of
+              any kind, whether express, implied, or statutory. To the
+              maximum extent permitted by law, Make It Compound disclaims
+              all implied warranties, including warranties of
+              merchantability, fitness for a particular purpose, title,
+              and non-infringement. We make no warranty that the Site or
+              portal will be error-free, uninterrupted, secure, or free
+              of harmful components, or that any financial data displayed
+              in the portal will be complete, accurate, or current.
+            </p>
+
+            <h3>11.2 Exclusion of indirect damages</h3>
+            <p>
+              To the fullest extent permitted by law, Make It Compound
+              and its owners, officers, employees, and contractors shall
+              not be liable for any{" "}
+              <strong>indirect, incidental, special, consequential,
+              exemplary, or punitive damages</strong>, or for any loss of
+              profits, revenue, data, goodwill, or business opportunity,
+              arising out of or related to your use of the Site, the
+              portal, our courses, or our coaching services &mdash;
+              including but not limited to:
             </p>
             <ul>
               <li>Financial losses resulting from decisions made based on our content or guidance</li>
@@ -330,88 +541,483 @@ export default function Terms() {
               <li>Interruption or unavailability of the portal or bank connection services</li>
               <li>Unauthorized access to your account due to actions outside our reasonable control</li>
             </ul>
-            <p>
-              In all cases, our total liability to you shall not exceed the total fees
-              you have paid to Make It Compound in the <strong>three months</strong>{" "}
-              preceding the claim.
-            </p>
-            <p>
-              You use this Site, the portal, and our services at your own risk. We make
-              no warranty that the Site or portal will be error-free, uninterrupted, or
-              free of harmful components.
-            </p>
 
-            {/* 13. Governing Law */}
-            <h2>12. Governing Law</h2>
-
+            <h3>11.3 Aggregate liability cap</h3>
             <p>
-              Any disputes arising from these Terms or your use of the Site shall be
-              resolved through good-faith negotiation. If negotiation fails, disputes
-              shall be subject to the exclusive jurisdiction of the courts located in
-              Minnesota.
+              Subject to Section 11.4 below, our total cumulative liability
+              arising out of or related to your use of the Site, Compound,
+              Compound for Coaches, our courses, or our coaching services
+              shall not exceed the greater of (i) the total fees you have
+              paid to Make It Compound in the{" "}
+              <strong>twelve (12) months</strong> preceding the event
+              giving rise to the claim, or (ii) <strong>USD&nbsp;$100</strong>.
             </p>
 
-            {/* 13. Compound for Coaches — B2B platform */}
-            <h2>13. Compound for Coaches</h2>
+            <h3>11.4 Carve-outs</h3>
             <p>
-              Compound for Coaches is our paid B2B platform for approved financial
-              coaches. Acceptance into the platform is at our sole discretion and
-              requires submission of the application at <code>/coaches/apply</code>.
-              We may refuse, suspend, or revoke a coach&apos;s access at any time for
-              cause, including but not limited to: violating these Terms, misusing
-              client data, or providing financial advice outside the scope of
-              coaching as defined below.
+              The exclusions and limitations in Sections 11.2 and 11.3 do{" "}
+              <strong>not</strong> apply to: (a) liability arising from
+              our gross negligence or willful misconduct; (b) our
+              indemnification obligations expressly set forth in these
+              Terms; (c) liability that cannot be limited or excluded
+              under applicable law (including consumer-protection
+              statutes, product-liability law, or laws governing
+              fraudulent misrepresentation); or (d) your obligation to
+              pay fees due to us.
             </p>
 
-            <h3>13.1 Approved coaches&apos; responsibilities</h3>
+            <h3>11.5 Allocation of risk</h3>
             <p>
-              By accepting these Terms as a coach you confirm that you will:
+              You acknowledge that the pricing of our services reflects
+              the allocation of risk set out in this Section 11 and that
+              the limitations and exclusions are a fundamental basis of
+              the bargain between you and us. The limitations and
+              exclusions in this Section 11 will apply even if a limited
+              remedy fails of its essential purpose.
+            </p>
+
+            {/* 13. Governing Law / Disputes */}
+            <h2>12. Governing Law &amp; Dispute Resolution</h2>
+
+            <h3>12.1 Governing law</h3>
+            <p>
+              These Terms and any dispute arising out of or related to
+              these Terms, the Site, the portal, or our services are
+              governed by the laws of the State of{" "}
+              <strong>Minnesota</strong>, without regard to its conflict-
+              of-laws principles. The U.N. Convention on Contracts for the
+              International Sale of Goods does not apply.
+            </p>
+
+            <h3>12.2 Informal dispute resolution first</h3>
+            <p>
+              Before filing a claim, you agree to attempt to resolve the
+              dispute informally by emailing{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> with
+              a description of the dispute and the relief sought. We will
+              attempt in good faith to resolve the matter within thirty
+              (30) days. If the dispute is not resolved within that period,
+              either party may proceed under Section 12.3.
+            </p>
+
+            <h3>12.3 Binding individual arbitration</h3>
+            <p>
+              <strong>Please read this Section carefully. It affects your
+              legal rights, including your right to file a lawsuit in
+              court.</strong>{" "}
+              Except for the carve-outs in Section 12.6, you and Make It
+              Compound agree that any dispute, claim, or controversy
+              arising out of or related to these Terms or our services
+              will be resolved by{" "}
+              <strong>binding individual arbitration</strong>{" "}
+              administered by the American Arbitration Association
+              (&ldquo;AAA&rdquo;) under its Consumer Arbitration Rules,
+              as modified by these Terms. The arbitration will be conducted
+              by a single arbitrator. The seat of arbitration is
+              Minneapolis, Minnesota; you may elect to attend the hearing
+              by video, telephone, or, if the amount in controversy is
+              under $10,000, on the basis of written submissions only.
+              The arbitrator may award the same individual relief
+              available in court, including injunctive relief tailored to
+              you. Judgment on the award may be entered in any court of
+              competent jurisdiction. The Federal Arbitration Act governs
+              the interpretation and enforcement of this Section.
+            </p>
+
+            <h3>12.4 Class-action &amp; jury-trial waiver</h3>
+            <p>
+              <strong>You and Make It Compound agree that each may bring
+              claims against the other only on an individual basis and
+              not as a plaintiff or class member in any class,
+              consolidated, or representative action.</strong>{" "}
+              The arbitrator may not consolidate more than one
+              person&apos;s claims and may not preside over any form of
+              class proceeding. <strong>You and Make It Compound waive
+              the right to a trial by jury.</strong>{" "}
+              If this class-action waiver is found unenforceable as to a
+              particular claim, that claim (and only that claim) will be
+              severed from arbitration and brought in the courts
+              identified in Section 12.7; the remainder of this Section
+              12 will remain in force.
+            </p>
+
+            <h3>12.5 30-day right to opt out of arbitration</h3>
+            <p>
+              You may opt out of the arbitration agreement and
+              class-action waiver in Sections 12.3 and 12.4 by emailing{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>{" "}
+              with the subject line &ldquo;Arbitration Opt-Out&rdquo; and
+              your account email within <strong>30 days</strong> of first
+              accepting these Terms (or of a material amendment to this
+              Section 12). Opting out has no effect on any other provision
+              of these Terms.
+            </p>
+
+            <h3>12.6 Carve-outs</h3>
+            <p>
+              Notwithstanding Sections 12.3 and 12.4, either party may:
+              (a) bring an individual action in <strong>small-claims
+              court</strong> for any dispute within that court&apos;s
+              jurisdiction, so long as the action remains in that court
+              and on an individual basis; (b) seek injunctive or other
+              equitable relief in court to prevent actual or threatened
+              infringement, misappropriation, or violation of intellectual
+              property or confidentiality rights; and (c) participate in a
+              public-enforcement action where a private waiver of that
+              right is unenforceable under applicable law.
+            </p>
+
+            <h3>12.7 Forum for non-arbitrable claims</h3>
+            <p>
+              Any claim that, under Section 12.6 or applicable law, is not
+              subject to arbitration shall be brought exclusively in the
+              state or federal courts located in <strong>Hennepin County,
+              Minnesota</strong>, and you consent to personal jurisdiction
+              and venue there.
+            </p>
+
+            <h3>12.8 One-year limitations period</h3>
+            <p>
+              To the extent permitted by applicable law, any claim
+              arising out of or related to these Terms or our services
+              must be filed within <strong>one (1) year</strong> after
+              the cause of action accrues; otherwise the claim is
+              permanently barred.
+            </p>
+
+            {/* 13. Coach Agreement — the legally binding terms a coach accepts at signup */}
+            <h2 id="coach-agreement">13. Coach Agreement</h2>
+            <p>
+              <strong>
+                This Section 13 is the &ldquo;Coach Agreement.&rdquo; If you sign up via{" "}
+                <code>/coaches/apply</code>, the checkbox you tick at signup
+                records your acceptance of these terms as the legally binding
+                agreement governing your use of Compound for Coaches. The
+                current version is{" "}
+                <span className="font-mono">{COACH_AGREEMENT_VERSION}</span>.
+              </strong>
+            </p>
+            <p>
+              Compound for Coaches is our paid B2B platform for financial
+              coaches, advisors, and planners. Account creation is self-serve;
+              we may suspend or revoke a coach&apos;s access at any time for
+              cause, including but not limited to: violating these Terms,
+              misusing client data, providing financial advice outside the
+              scope of coaching as defined below, or any conduct that creates
+              a security or compliance risk to our platform or other coaches&apos;
+              clients.
+            </p>
+
+            <h3>13.1 Coach responsibilities and warranties</h3>
+            <p>
+              By accepting this Coach Agreement, you represent, warrant, and
+              agree that you will:
             </p>
             <ul>
-              <li>Provide coaching services only — not regulated financial advice,
-                  investment management, tax preparation, or legal counsel — unless
-                  separately and properly licensed.</li>
-              <li>Use client data exclusively to inform the coaching relationship.</li>
-              <li>Never share, export, or republish client financial data outside the
-                  platform without that client&apos;s explicit written consent.</li>
-              <li>Maintain confidentiality of all coach-private session notes; not
-                  disclose contents to third parties.</li>
-              <li>Notify us promptly if you suspect a security incident affecting any
-                  client&apos;s data.</li>
-              <li>Comply with applicable laws in your jurisdiction governing financial
-                  coaching and consumer-data handling.</li>
+              <li>
+                <strong>Provide coaching only.</strong> You will provide financial
+                <em> coaching </em>only — not regulated financial advice,
+                discretionary investment management, securities recommendations,
+                tax preparation, or legal counsel — unless you are separately
+                and properly licensed for those activities and operate that
+                practice independently of this platform.
+              </li>
+              <li>
+                <strong>No fiduciary representation from the platform.</strong>{" "}
+                You will not represent to clients, in marketing, on{" "}
+                <code>/c/&lt;slug&gt;</code> landing pages, or anywhere else,
+                that Make It Compound is a fiduciary, registered investment
+                advisor, broker-dealer, or licensed advisor in any
+                jurisdiction.
+              </li>
+              <li>
+                <strong>Authority to coach.</strong> You hold any certifications,
+                licences, or registrations that you publicly claim, and you have
+                the legal authority in your jurisdiction to provide financial
+                coaching services for compensation.
+              </li>
+              <li>
+                <strong>Client data — purpose limitation.</strong> You will
+                access and use client data exclusively to inform the coaching
+                relationship with that specific client. You will not use
+                aggregated or de-identified client data for any commercial
+                purpose without our prior written consent.
+              </li>
+              <li>
+                <strong>No export without consent.</strong> You will not
+                export, copy, screenshot, transmit, or republish client
+                financial data outside the platform — including via the
+                compliance-export PDF or session-snapshot PDF — except as
+                required for your professional compliance file or with the
+                client&apos;s explicit written consent. The compliance export
+                is provided for your professional record-keeping, not
+                redistribution.
+              </li>
+              <li>
+                <strong>Confidentiality of session notes.</strong> Coach-private
+                session notes are encrypted at rest and visible only to you.
+                You will keep their contents confidential and will not disclose
+                them to third parties absent a court order, a legal obligation,
+                or the affected client&apos;s explicit written consent.
+              </li>
+              <li>
+                <strong>Security incident notification.</strong> You will
+                notify us at <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>{" "}
+                within 72 hours of discovering any actual or reasonably suspected
+                security incident affecting any client&apos;s data accessed
+                through the platform — including but not limited to credential
+                compromise, unauthorised access to your coach account, or loss
+                of a device with an active session.
+              </li>
+              <li>
+                <strong>Legal compliance.</strong> You will comply with all laws
+                applicable to you in your jurisdiction governing financial
+                coaching, advertising of financial services, consumer-data
+                handling, and (where relevant) consumer-protection and
+                anti-discrimination law.
+              </li>
+              <li>
+                <strong>Content you author.</strong> You are solely responsible
+                for the content of your public profile page, slug-based landing
+                page, action items, messages, goal proposals, session notes,
+                and all other content you author on the platform. You warrant
+                that this content does not infringe any third party&apos;s
+                rights, is not defamatory, and does not violate any law.
+              </li>
+              <li>
+                <strong>No misrepresentation of results.</strong> You will not
+                claim or imply guaranteed financial outcomes, specific returns,
+                or specific timelines for any client, on the platform or in
+                marketing that links to it.
+              </li>
             </ul>
 
-            <h3>13.2 Subscription and billing</h3>
+            <h3>13.2 Platform access model — read-only by design</h3>
             <p>
-              Compound for Coaches is sold on three monthly subscription tiers
-              (Starter $49 / Growth $99 / Pro $199) which set the maximum number of
-              clients a coach may have actively connected at any one time. Plans
-              renew automatically until cancelled. We use Stripe as our payment
-              processor; you authorise charges via the Stripe Customer Portal.
-              Subscription fees are non-refundable except where required by law.
+              The platform grants coaches <strong>read-only</strong> access to
+              connected clients&apos; financial data. Coaches cannot
+              initiate transactions, move money, change client settings, link
+              or unlink bank accounts, or alter a client&apos;s underlying
+              financial records through the platform. The action items, goal
+              proposals, and messages you send to a client are independent
+              records on top of the client&apos;s data; the client must
+              accept goal proposals, mark action items complete, etc. on
+              their own. You acknowledge that you have no custodial or
+              fiduciary relationship with the client by virtue of the
+              platform.
             </p>
 
-            <h3>13.3 Effect of cancellation</h3>
+            <h3>13.3 Client data &mdash; joint roles</h3>
             <p>
-              If a coach cancels or fails to pay their subscription, the coach loses
-              access to the coach dashboard but their connected clients&apos; accounts
-              are not affected. Coach-private session notes are retained for a
-              minimum of 90 days after cancellation and are then permanently deleted
-              unless we have a legal obligation to retain them longer.
+              Make It Compound and the coach act as{" "}
+              <strong>independent controllers</strong> with respect to
+              client data accessed through the platform, each for the
+              purposes for which it determines the means of processing
+              (subject, where GDPR or UK GDPR applies, to a joint-controller
+              analysis under Art. 26): Make It Compound determines the
+              means and purposes of operating the platform itself, including
+              authentication, sync, storage, and security; the coach
+              determines the means and purposes of the coaching engagement
+              and how client data is interpreted, recorded in session
+              notes, and used in coach-authored content (action items,
+              messages, goal proposals).
+            </p>
+            <p>
+              Make It Compound collects client data directly from each
+              client under the consents and lawful bases described in our{" "}
+              <a href="/privacy">Privacy Policy</a>, and provides the
+              coach with view access subject to the client&apos;s
+              affirmative connection. We will process client data only as
+              needed to provide the platform, comply with law, and protect
+              platform security; we will not sell, license, or use client
+              data for advertising. Where your professional regulator or
+              applicable law (including GDPR Art. 28 or a U.S. state
+              privacy law) requires a formal Data Processing Agreement,
+              Business Associate Addendum, or joint-controller arrangement
+              for the client data you handle through the platform, email{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> to
+              request one &mdash; this Coach Agreement is not, by itself,
+              that addendum.
             </p>
 
-            <h3>13.4 Limits of coaching services</h3>
+            <h3>13.4 Subscription, billing, and client limits</h3>
             <p>
-              Compound for Coaches is a software platform; coaches operate as
-              independent providers and not as agents, employees, or representatives
-              of Make It Compound. Nothing on the platform constitutes investment,
-              tax, or legal advice. Coaches are solely responsible for the content
-              of their coaching engagements with clients.
+              Compound for Coaches is sold on three monthly subscription
+              tiers (Starter $49 / Growth $99 / Pro $199) which set the
+              maximum number of clients a coach may have actively connected
+              at any one time. Plans renew automatically until cancelled. We
+              use Stripe as our payment processor; you authorise charges via
+              the Stripe Customer Portal. Subscription fees are non-refundable
+              except where required by law. Your own Compound app is included
+              for the duration of an active subscription — you are not billed
+              the consumer fee separately while your coach subscription is
+              active.
             </p>
 
-            {/* 14. Changes to These Terms */}
-            <h2>14. Changes to These Terms</h2>
+            <h3>13.5 Effect of cancellation, suspension, and termination</h3>
+            <p>
+              If a coach cancels or fails to pay their subscription, the coach
+              loses access to the coach dashboard but their connected
+              clients&apos; accounts are not affected — clients retain their
+              own data and may connect to a different coach. Coach-private
+              session notes are retained for a minimum of 90 days after
+              cancellation (so a returning coach can resume their work) and
+              are then permanently deleted unless we have a legal obligation
+              to retain them longer. We may immediately suspend an account on
+              reasonable suspicion of a breach of Section 13.1 pending
+              investigation.
+            </p>
+
+            <h3>13.6 Limits of coaching services and disclaimers</h3>
+            <p>
+              Compound for Coaches is a software platform; coaches operate
+              as independent providers and not as agents, employees, or
+              representatives of Make It Compound. Make It Compound is not
+              a party to the coaching agreement between you and your client
+              and disclaims any responsibility for the content or outcome of
+              that engagement. Nothing on the platform constitutes
+              investment, tax, or legal advice from Make It Compound to you
+              or to your clients. To the fullest extent permitted by law,
+              you will indemnify and hold harmless Make It Compound from any
+              claim arising out of your coaching services, your statements
+              to clients, or your use of client data, except to the extent
+              caused by our own gross negligence or wilful misconduct.
+            </p>
+
+            <h3>13.7 Changes to this Coach Agreement</h3>
+            <p>
+              We may revise this Coach Agreement from time to time. The
+              current version identifier is shown at the top of this page
+              and stored against your acceptance record. When we make
+              material changes we will bump the version identifier and
+              notify active coaches by email; if you do not accept the new
+              version within a reasonable window, we may suspend your
+              coach access until you do.
+            </p>
+
+            <h3>13.8 Acceptance and acceptance record</h3>
+            <p>
+              <strong>
+                By clicking &ldquo;I agree,&rdquo; &ldquo;Sign Up as a
+                Coach,&rdquo; or an equivalent button at <code>/coaches/apply</code>{" "}
+                (or in any later in-app re-acceptance flow), you confirm
+                that you have read, understood, and agree to be bound by
+                this Coach Agreement, version{" "}
+                <span className="font-mono">{COACH_AGREEMENT_VERSION}</span>,
+                together with the rest of these Terms and the{" "}
+                <Link href="/privacy">Privacy Policy</Link>.
+              </strong>{" "}
+              We record the version identifier, your account identifier,
+              the timestamp, and the IP address from which acceptance was
+              submitted as evidence of your assent.
+            </p>
+
+            {/* 14. Miscellaneous */}
+            <h2>14. General Provisions</h2>
+
+            <h3>14.1 Entire agreement</h3>
+            <p>
+              These Terms (together with the Privacy Policy, Cookie
+              Policy, and any order form, checkout-page disclosures, or
+              additional terms expressly referenced) constitute the
+              entire agreement between you and Make It Compound regarding
+              the Site and our services and supersede all prior
+              agreements and understandings.
+            </p>
+
+            <h3>14.2 Severability</h3>
+            <p>
+              If any provision of these Terms is held invalid, illegal, or
+              unenforceable, the remaining provisions remain in full force
+              and effect, and the invalid provision will be modified only
+              to the minimum extent necessary to render it enforceable
+              while preserving its intent.
+            </p>
+
+            <h3>14.3 No waiver</h3>
+            <p>
+              Our failure to enforce any provision of these Terms is not a
+              waiver of our right to enforce it later. A waiver of any
+              breach is not a waiver of any subsequent breach.
+            </p>
+
+            <h3>14.4 Assignment</h3>
+            <p>
+              You may not assign or transfer these Terms or any of your
+              rights or obligations under them without our prior written
+              consent. Make It Compound may assign these Terms, in whole
+              or in part, to an affiliate or to a successor in connection
+              with a merger, acquisition, financing, corporate
+              reorganization, or sale of substantially all of its assets,
+              on notice to you. These Terms bind and benefit the parties
+              and their respective successors and permitted assigns.
+            </p>
+
+            <h3>14.5 Force majeure</h3>
+            <p>
+              Neither party will be liable for any failure or delay in
+              performance to the extent caused by events beyond its
+              reasonable control, including acts of God, war, terrorism,
+              civil unrest, labor disputes, government action, internet
+              or telecommunications outages, third-party service-provider
+              failures (including Plaid, Stripe, Supabase, or Cloudflare),
+              cyber-attacks, or natural disasters. This Section does not
+              excuse your obligation to pay fees due.
+            </p>
+
+            <h3>14.6 Notices</h3>
+            <p>
+              We may give you notice by email to the address associated
+              with your account, by in-app message, or by posting on the
+              Site. You consent to receive notices from us electronically.
+              Notices to us must be sent by email to{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> and
+              are deemed delivered when we acknowledge receipt.
+            </p>
+
+            <h3>14.7 Electronic signatures &amp; records (E-SIGN / UETA)</h3>
+            <p>
+              You consent to the use of electronic records and electronic
+              signatures in connection with these Terms and our services
+              under the U.S. Electronic Signatures in Global and National
+              Commerce Act and the Uniform Electronic Transactions Act
+              (UETA). You may withdraw this consent by closing your
+              account, but doing so will end your ability to use our
+              services. You may obtain a paper copy of any electronic
+              record by emailing us at{" "}
+              <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>; we
+              may charge a reasonable fee for paper copies.
+            </p>
+
+            <h3>14.8 Export and sanctions</h3>
+            <p>
+              You represent that you are not located in a country subject
+              to a U.S. Government embargo or designated as a
+              terrorist-supporting country, and that you are not on any
+              U.S. Government list of prohibited or restricted parties.
+              You will not use the Site or our services in violation of
+              U.S. export-control or sanctions laws.
+            </p>
+
+            <h3>14.9 Survival</h3>
+            <p>
+              The following Sections survive termination of these Terms:
+              5 (Financial Data and Portal Content, including 5.1 AI Features), 8 (Intellectual
+              Property) including any license granted to us under 8.1, 11
+              (Disclaimer &amp; Limitation of Liability), 12 (Governing
+              Law &amp; Dispute Resolution), 13.6 (indemnification by
+              coaches), and 14 (General Provisions).
+            </p>
+
+            <h3>14.10 Headings &amp; interpretation</h3>
+            <p>
+              Section headings are for convenience and do not affect
+              interpretation. &ldquo;Including&rdquo; means &ldquo;including
+              without limitation.&rdquo;
+            </p>
+
+            {/* 15. Changes to These Terms */}
+            <h2>15. Changes to These Terms</h2>
             <p>
               We may update these Terms &amp; Conditions at any time. When we do, we
               will revise the &ldquo;Last updated&rdquo; date at the top of this page.
@@ -420,8 +1026,8 @@ export default function Terms() {
               are posted constitutes your acceptance of the updated Terms.
             </p>
 
-            {/* 15. Contact */}
-            <h2>15. Contact Us</h2>
+            {/* 16. Contact */}
+            <h2>16. Contact Us</h2>
             <p>
               If you have questions about these Terms &amp; Conditions, please contact us:
             </p>
@@ -430,6 +1036,8 @@ export default function Terms() {
               <br />
               Email:{" "}
               <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+              <br />
+              Mailing address: 12527 Central Ave NE #256, Blaine, MN 55434
               <br />
               Website:{" "}
               <a href="https://makeitcompound.com">makeitcompound.com</a>
@@ -450,8 +1058,8 @@ export default function Terms() {
             <Link href="/contact" className="hover:text-brand-green transition-colors">
               Contact
             </Link>
-            <Link href="/book" className="hover:text-brand-green transition-colors">
-              Book a Call
+            <Link href="/coaches/apply" className="hover:text-brand-green transition-colors">
+              Sign Up as a Coach
             </Link>
           </div>
         </div>

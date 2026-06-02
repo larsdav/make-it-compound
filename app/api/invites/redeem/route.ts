@@ -1,7 +1,27 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { invalidateProfileCache } from "@/lib/subscription";
 import { invitesRedeemQuerySchema } from "@/schemas/api";
+import { sha256Hex } from "@/lib/crypto";
+
+interface InviteRow {
+  id: string;
+  email: string;
+  expires_at: string;
+  redeemed_at: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  household_size: number | null;
+  invited_by: string | null;
+}
+
+function isInviteRedeemable(invite: InviteRow | null, userEmail: string | undefined): invite is InviteRow {
+  if (!invite) return false;
+  if (invite.redeemed_at) return false;
+  if (new Date(invite.expires_at) <= new Date()) return false;
+  return invite.email.toLowerCase() === userEmail?.toLowerCase();
+}
 
 /**
  * Marks an invite as redeemed for the currently-signed-in user.
@@ -22,34 +42,22 @@ export async function GET(request: NextRequest) {
   const user = await getApiUser();
 
   if (!user) {
-    return NextResponse.redirect(`${origin}/auth/sign-in`);
+    return NextResponse.redirect(`${origin}/login`);
   }
 
   const env = await getEnvAsync();
+  // `invites.token` stores the SHA-256 hash; the URL carries the raw value.
+  const tokenHash = await sha256Hex(token);
   const invite = await env.DB_CORE
     .prepare(
       `SELECT id, email, expires_at, redeemed_at, first_name, last_name,
               household_size, invited_by
        FROM invites WHERE token = ? LIMIT 1`,
     )
-    .bind(token)
-    .first<{
-      id: string;
-      email: string;
-      expires_at: string;
-      redeemed_at: string | null;
-      first_name: string | null;
-      last_name: string | null;
-      household_size: number | null;
-      invited_by: string | null;
-    }>();
+    .bind(tokenHash)
+    .first<InviteRow>();
 
-  if (
-    invite &&
-    !invite.redeemed_at &&
-    new Date(invite.expires_at) > new Date() &&
-    invite.email.toLowerCase() === user.email?.toLowerCase()
-  ) {
+  if (isInviteRedeemable(invite, user.email)) {
     const fullName = [invite.first_name, invite.last_name].filter(Boolean).join(" ") || null;
     const now = new Date().toISOString();
 
@@ -70,6 +78,9 @@ export async function GET(request: NextRequest) {
           )
           .bind(fullName, invite.household_size, invite.invited_by, user.id),
       ]);
+      // full_name is a cached profile column — bust so the sidebar/header
+      // pick it up immediately instead of after the 30s TTL.
+      await invalidateProfileCache(env.KV_CACHE, user.id);
     } catch {
       // Non-fatal: user is authenticated; redirect to app and let onboarding handle any gaps
     }

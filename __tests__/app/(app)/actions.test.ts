@@ -86,21 +86,24 @@ describe("updateProfile", () => {
     setupAuthUser();
     const { updateProfile } = await import("@/app/(app)/actions");
     const res = await updateProfile({ full_name: "a".repeat(101), household_size: "4", monthly_income: "5000" });
-    expect(res).toEqual({ error: "Invalid input" });
+    expect(res.error).toBeDefined();
+    expect(res.fieldErrors).toMatchObject({ full_name: expect.any(String) });
   });
 
   it("returns error for non-numeric household_size", async () => {
     setupAuthUser();
     const { updateProfile } = await import("@/app/(app)/actions");
     const res = await updateProfile({ full_name: "David", household_size: "abc", monthly_income: "5000" });
-    expect(res).toEqual({ error: "Invalid input" });
+    expect(res.error).toBeDefined();
+    expect(res.fieldErrors).toMatchObject({ household_size: expect.any(String) });
   });
 
   it("returns error for invalid monthly_income", async () => {
     setupAuthUser();
     const { updateProfile } = await import("@/app/(app)/actions");
     const res = await updateProfile({ full_name: "David", household_size: "2", monthly_income: "not-a-number" });
-    expect(res).toEqual({ error: "Invalid input" });
+    expect(res.error).toBeDefined();
+    expect(res.fieldErrors).toMatchObject({ monthly_income: expect.any(String) });
   });
 
   it("accepts valid input", async () => {
@@ -116,6 +119,51 @@ describe("updateProfile", () => {
     await expect(
       updateProfile({ full_name: "David", household_size: "2", monthly_income: "5000" }),
     ).rejects.toThrow("redirect");
+  });
+});
+
+// ── saveTimezone ─────────────────────────────────────────────────────────────
+
+describe("saveTimezone", () => {
+  it("accepts a valid IANA timezone and calls DB update", async () => {
+    setupAuthUser();
+    const { saveTimezone } = await import("@/app/(app)/actions");
+    await saveTimezone("America/New_York");
+    expect(env.DB_CORE._stmt.run).toHaveBeenCalled();
+  });
+
+  it("accepts UTC explicitly", async () => {
+    setupAuthUser();
+    const { saveTimezone } = await import("@/app/(app)/actions");
+    await saveTimezone("UTC");
+    expect(env.DB_CORE._stmt.run).toHaveBeenCalled();
+  });
+
+  it("rejects a timezone string that fails the IANA format guard", async () => {
+    setupAuthUser();
+    const { saveTimezone } = await import("@/app/(app)/actions");
+    await saveTimezone("'; DROP TABLE profiles; --");
+    expect(env.DB_CORE._stmt.run).not.toHaveBeenCalled();
+  });
+
+  it("rejects an empty string", async () => {
+    setupAuthUser();
+    const { saveTimezone } = await import("@/app/(app)/actions");
+    await saveTimezone("");
+    expect(env.DB_CORE._stmt.run).not.toHaveBeenCalled();
+  });
+
+  it("rejects a plain word without a slash (not valid IANA)", async () => {
+    setupAuthUser();
+    const { saveTimezone } = await import("@/app/(app)/actions");
+    await saveTimezone("Eastern");
+    expect(env.DB_CORE._stmt.run).not.toHaveBeenCalled();
+  });
+
+  it("redirects when not authenticated", async () => {
+    setupNoUser();
+    const { saveTimezone } = await import("@/app/(app)/actions");
+    await expect(saveTimezone("America/Chicago")).rejects.toThrow("redirect");
   });
 });
 

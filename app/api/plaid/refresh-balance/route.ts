@@ -39,9 +39,13 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { validateBody } from "@/lib/validate";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimit, rateLimitKv } from "@/lib/rate-limit";
 import { refreshAccountBalances } from "@/lib/plaid/sync";
 import { classifyPlaidError } from "@/lib/plaid";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.plaid.refresh-balance" });
+import { apiError, unauthorized, rateLimited } from "@/lib/api-error";
 
 const schema = z.object({
   itemId: z.string().min(1).max(200),
@@ -82,27 +86,35 @@ function envFloat(name: string, fallback: number): number {
 
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return unauthorized();
+
+  const env = await getEnvAsync();
+  // KV binding (cross-isolate). When present, the IP + per-user limits use
+  // it so an attacker can't get N× the cap by spreading requests across edge
+  // locations — these gates protect a paid $0.12 Plaid call. Falls back to
+  // the per-isolate limiter in dev where KV may be unbound.
+  const kvBinding = (env as unknown as { KV_CACHE?: import("@cloudflare/workers-types").KVNamespace }).KV_CACHE;
 
   // Layer 1 — IP rate limit (button-mash defense).
-  const ipLimit = rateLimit(`plaid-refresh:ip:${getIp(req)}`, 5, 60_000);
+  const ipLimit = kvBinding
+    ? await rateLimitKv(kvBinding, `plaid-refresh:ip:${getIp(req)}`, 5, 60_000)
+    : rateLimit(`plaid-refresh:ip:${getIp(req)}`, 5, 60_000);
   if (!ipLimit.allowed) {
-    return NextResponse.json(
-      { error: "Too many refresh attempts. Try again in a minute." },
-      { status: 429 },
-    );
+    const retryAfter = Math.max(1, Math.ceil((ipLimit.resetAt - Date.now()) / 1000));
+    return rateLimited(retryAfter, "Too many refresh attempts. Try again in a minute.");
   }
 
   // Layer 2 — per-user daily cap.
   const perUserCap = envInt("PLAID_REFRESH_DAILY_PER_USER", PER_USER_DAILY_DEFAULT);
-  const userLimit = rateLimit(`plaid-refresh:user:${user.id}`, perUserCap, 24 * 60 * 60 * 1000);
+  const userLimit = kvBinding
+    ? await rateLimitKv(kvBinding, `plaid-refresh:user:${user.id}`, perUserCap, 24 * 60 * 60 * 1000)
+    : rateLimit(`plaid-refresh:user:${user.id}`, perUserCap, 24 * 60 * 60 * 1000);
   if (!userLimit.allowed) {
-    return NextResponse.json(
-      {
-        error: `You've used today's ${perUserCap} balance refreshes. Cached balances are still accurate — they refresh automatically when transactions sync.`,
-        code:  "user_daily_cap",
-      },
-      { status: 429 },
+    const retryAfter = Math.max(1, Math.ceil((userLimit.resetAt - Date.now()) / 1000));
+    return apiError(
+      429,
+      `You've used today's ${perUserCap} balance refreshes. Cached balances are still accurate — they refresh automatically when transactions sync.`,
+      { code: "user_daily_cap", headers: { "Retry-After": String(retryAfter) } },
     );
   }
 
@@ -112,7 +124,6 @@ export async function POST(req: NextRequest) {
 
   // Ownership check — confirm this Plaid item belongs to the calling user.
   // Also pull the local PK so we can scope the cooldown query.
-  const env = await getEnvAsync();
   const item = await env.DB_CORE
     .prepare("SELECT id, user_id FROM plaid_items WHERE item_id = ? LIMIT 1")
     .bind(itemId)
@@ -159,17 +170,11 @@ export async function POST(req: NextRequest) {
     const counterKey = `plaid-refresh:global:${utcDateKey()}`;
     const current = parseInt((await kv.get(counterKey)) ?? "0", 10) || 0;
     if (current >= globalCapCalls) {
-      console.warn("[plaid-refresh] global daily cap hit", {
-        current,
-        cap: globalCapCalls,
-        capUsd: globalCapUsd,
-      });
-      return NextResponse.json(
-        {
-          error: "Refresh is temporarily disabled. Cached balances are still accurate — they update automatically when transactions sync.",
-          code:  "global_daily_cap",
-        },
-        { status: 503, headers: { "Retry-After": "3600" } },
+      log.warn("global_daily_cap_hit", { current, cap: globalCapCalls, capUsd: globalCapUsd });
+      return apiError(
+        503,
+        "Refresh is temporarily disabled. Cached balances are still accurate — they update automatically when transactions sync.",
+        { code: "global_daily_cap", headers: { "Retry-After": "3600" } },
       );
     }
   }
@@ -189,9 +194,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, accountsUpdated: result.accountsUpdated });
   } catch (err) {
     const info = classifyPlaidError(err);
-    return NextResponse.json(
-      { error: info.userMessage, code: info.errorCode },
-      { status: info.category === "needs_reauth" ? 409 : 500 },
+    return apiError(
+      info.category === "needs_reauth" ? 409 : 500,
+      info.userMessage,
+      { code: info.errorCode },
     );
   }
 }

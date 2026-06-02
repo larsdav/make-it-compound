@@ -15,12 +15,17 @@ jest.mock("@/lib/cf-context", () => ({
   getEnvAsync: () => Promise.resolve(env),
 }));
 
-import { ensureSubscription, getSubscription } from "@/lib/subscription";
+import {
+  ensureSubscription,
+  getSubscription,
+  invalidateHouseholdGateCaches,
+} from "@/lib/subscription";
 
 const dbCore = env.DB_CORE as unknown as MockD1;
+const kv = env.KV_CACHE as unknown as { delete: jest.Mock };
 
 const NOW_ISH = Date.now();
-const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -53,7 +58,7 @@ describe("ensureSubscription", () => {
       user_id: "user-1",
       plan: "free_trial",
       status: "trialing",
-      trial_ends_at: new Date(NOW_ISH + FOURTEEN_DAYS_MS).toISOString(),
+      trial_ends_at: new Date(NOW_ISH + SEVEN_DAYS_MS).toISOString(),
     };
     // First SELECT → null (no row), INSERT succeeds, second SELECT → inserted.
     dbCore._stmt.first
@@ -66,13 +71,13 @@ describe("ensureSubscription", () => {
     expect(dbCore._stmt.run).toHaveBeenCalledTimes(1);
   });
 
-  it("sets trial_ends_at ~14 days in the future", async () => {
+  it("sets trial_ends_at ~7 days in the future", async () => {
     const before = Date.now();
     dbCore._stmt.first
       .mockResolvedValueOnce(null) // no existing
       .mockResolvedValueOnce({     // re-fetch after insert
         id: "x", user_id: "user-1", plan: "free_trial", status: "trialing",
-        trial_ends_at: new Date(before + FOURTEEN_DAYS_MS).toISOString(),
+        trial_ends_at: new Date(before + SEVEN_DAYS_MS).toISOString(),
       });
 
     await ensureSubscription("user-1");
@@ -87,8 +92,8 @@ describe("ensureSubscription", () => {
         (a: unknown) => typeof a === "string" && /^\d{4}-\d{2}-\d{2}T/.test(a),
       ) as string,
     ).getTime();
-    expect(trialEnds).toBeGreaterThan(before + FOURTEEN_DAYS_MS - 5_000);
-    expect(trialEnds).toBeLessThan(before + FOURTEEN_DAYS_MS + 5_000);
+    expect(trialEnds).toBeGreaterThan(before + SEVEN_DAYS_MS - 5_000);
+    expect(trialEnds).toBeLessThan(before + SEVEN_DAYS_MS + 5_000);
   });
 
   it("handles race condition — duplicate insert returns existing row", async () => {
@@ -126,5 +131,48 @@ describe("getSubscription", () => {
   it("returns null when no row", async () => {
     dbCore._stmt.first.mockResolvedValueOnce(null);
     expect(await getSubscription("user-1")).toBeNull();
+  });
+});
+
+describe("invalidateHouseholdGateCaches", () => {
+  it("busts only the user's own gate cache when they own no household", async () => {
+    // households lookup → null (not an owner).
+    dbCore._stmt.first.mockResolvedValueOnce(null);
+
+    await invalidateHouseholdGateCaches(env as never, "solo-user");
+
+    expect(kv.delete).toHaveBeenCalledTimes(1);
+    expect(kv.delete).toHaveBeenCalledWith("sub-gate:solo-user");
+  });
+
+  it("busts the owner + every member when the user owns a household", async () => {
+    // households lookup → owned household; member list → owner + 2 members.
+    dbCore._stmt.first.mockResolvedValueOnce({ id: "hh-1" });
+    dbCore._stmt.all.mockResolvedValueOnce({
+      results: [{ id: "owner-1" }, { id: "member-1" }, { id: "member-2" }],
+      meta: {}, success: true,
+    });
+
+    await invalidateHouseholdGateCaches(env as never, "owner-1");
+
+    const keys = kv.delete.mock.calls.map((c) => c[0]).sort();
+    expect(keys).toEqual([
+      "sub-gate:member-1",
+      "sub-gate:member-2",
+      "sub-gate:owner-1",
+    ]);
+  });
+
+  it("never double-deletes the owner's own key", async () => {
+    dbCore._stmt.first.mockResolvedValueOnce({ id: "hh-1" });
+    dbCore._stmt.all.mockResolvedValueOnce({
+      results: [{ id: "owner-1" }, { id: "member-1" }],
+      meta: {}, success: true,
+    });
+
+    await invalidateHouseholdGateCaches(env as never, "owner-1");
+
+    const ownerDeletes = kv.delete.mock.calls.filter((c) => c[0] === "sub-gate:owner-1");
+    expect(ownerDeletes).toHaveLength(1);
   });
 });

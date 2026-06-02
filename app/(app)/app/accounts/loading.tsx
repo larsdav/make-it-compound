@@ -23,10 +23,10 @@ export default function AccountsLoading() {
 
       {/* Account institution group cards */}
       {[1, 2].map((g) => (
-        <div key={g} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+        <div key={g} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
           <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-gray-800">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 bg-stone-100 dark:bg-gray-700 rounded-xl" />
+              <div className="w-9 h-9 bg-stone-100 dark:bg-gray-800 rounded-xl" />
               <div className="h-4 bg-stone-200 dark:bg-gray-700 rounded w-32" />
             </div>
             <div className="h-4 bg-stone-200 dark:bg-gray-700 rounded w-20" />
@@ -36,12 +36,12 @@ export default function AccountsLoading() {
               <div key={i} className="flex items-center gap-4 px-6 py-4">
                 <div className="flex-1 space-y-1.5">
                   <div className="h-3.5 bg-stone-200 dark:bg-gray-700 rounded w-36" />
-                  <div className="h-3 bg-stone-100 dark:bg-gray-700 rounded w-20" />
+                  <div className="h-3 bg-stone-100 dark:bg-gray-800 rounded w-20" />
                 </div>
-                <div className="hidden sm:block w-[72px] h-[22px] bg-stone-100 dark:bg-gray-700 rounded" />
+                <div className="hidden sm:block w-[72px] h-[22px] bg-stone-100 dark:bg-gray-800 rounded" />
                 <div className="text-right space-y-1.5 shrink-0">
                   <div className="h-4 bg-stone-200 dark:bg-gray-700 rounded w-20" />
-                  <div className="h-2.5 bg-stone-100 dark:bg-gray-700 rounded w-16" />
+                  <div className="h-2.5 bg-stone-100 dark:bg-gray-800 rounded w-16" />
                 </div>
               </div>
             ))}

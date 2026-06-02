@@ -1,7 +1,7 @@
 /**
  * Subscription helpers — server-side only.
  *
- *   • ensureSubscription(userId) — idempotently creates a 14-day free trial
+ *   • ensureSubscription(userId) — idempotently creates a 7-day free trial
  *     row if the user has no subscription.
  *   • getSubscription(userId)    — D1 read of the current row.
  *   • gateForApp(subscription)   — pure function (re-exported from
@@ -39,6 +39,190 @@ export interface EnsureSubscriptionResult {
   created: boolean;
 }
 
+// ── Subscription-gate KV cache ───────────────────────────────────────────
+//
+// Middleware reads both `subscriptions` and `coach_subscriptions` on every
+// authenticated portal request to call gateForApp(). At ~100 page loads /
+// user / day, 10k MAU = 2M D1 reads/day just for gating. Cache the gate
+// inputs for 60s; invalidate explicitly on every write (Stripe webhook
+// branches + billing helpers). The cache key is keyed only to userId, so
+// rolling over a row to a fresh subscription_id still hits the same key.
+
+export type GateRow = {
+  status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
+  trial_ends_at: string | null;
+} | null;
+
+export interface GateCacheShape {
+  sub:      GateRow;
+  coachSub: GateRow;
+  // Household-owner bundling inputs (see gateForApp). For owners and solo
+  // users these are null/false. Legacy cached entries predating this field
+  // deserialize with these undefined — callers must treat that as null/false
+  // (the 60s TTL flushes them shortly regardless).
+  householdOwnerSub?: GateRow;
+  isHouseholdMember?: boolean;
+}
+
+const GATE_CACHE_PREFIX = "sub-gate:";
+const GATE_CACHE_TTL    = 60; // seconds — short, so eventual consistency is fine
+
+function gateCacheKey(userId: string): string {
+  return `${GATE_CACHE_PREFIX}${userId}`;
+}
+
+import type { KVNamespace } from "@cloudflare/workers-types";
+
+export async function getCachedGateRows(
+  kv:     KVNamespace,
+  userId: string,
+): Promise<GateCacheShape | null> {
+  try {
+    const raw = await kv.get(gateCacheKey(userId));
+    if (!raw) return null;
+    return JSON.parse(raw) as GateCacheShape;
+  } catch {
+    return null;
+  }
+}
+
+export async function setCachedGateRows(
+  kv:    KVNamespace,
+  userId: string,
+  rows:  GateCacheShape,
+): Promise<void> {
+  try {
+    await kv.put(gateCacheKey(userId), JSON.stringify(rows), {
+      expirationTtl: GATE_CACHE_TTL,
+    });
+  } catch {
+    // Cache write failure is non-fatal — middleware just hits D1 next time.
+  }
+}
+
+/**
+ * Drop the cached gate for a user. Call from every code path that writes
+ * subscriptions OR coach_subscriptions. Stripe webhooks, billing helpers,
+ * trial bootstrap, manual admin overrides — all must call this.
+ */
+export async function invalidateGateCache(
+  kv:     KVNamespace,
+  userId: string,
+): Promise<void> {
+  try {
+    await kv.delete(gateCacheKey(userId));
+  } catch {
+    // Non-fatal — stale entry will TTL out in <60s.
+  }
+}
+
+// ── Profile KV cache ──────────────────────────────────────────────────────
+//
+// Middleware reads the profile row (role + onboarding/deletion gate columns +
+// the header-stamped display fields) on EVERY authenticated portal request.
+// Cache it for 30s so rapid in-app navigation skips the D1 point-lookup.
+// Every gate-relevant write path also busts the key via invalidateProfileCache()
+// for immediate consistency; the onboarding redirect is additionally guarded by
+// the `mic-onboarding-done` bridge cookie, so a stale "not onboarded" entry can
+// never wrongly bounce a user who just finished the wizard. Cosmetic columns
+// (name/tz/avatar) tolerate the 30s TTL even if a write path forgets to bust.
+
+export interface CachedProfile {
+  role:                    string | null;
+  onboarding_completed_at: string | null;
+  deletion_scheduled_at:   string | null;
+  full_name:               string | null;
+  preferred_timezone:      string | null;
+  avatar_r2_key:           string | null;
+  household_id:            string | null;
+}
+
+const PROFILE_CACHE_PREFIX = "profile:";
+const PROFILE_CACHE_TTL    = 30; // seconds
+
+function profileCacheKey(userId: string): string {
+  return `${PROFILE_CACHE_PREFIX}${userId}`;
+}
+
+export async function getCachedProfile(
+  kv:     KVNamespace,
+  userId: string,
+): Promise<CachedProfile | null> {
+  try {
+    const raw = await kv.get(profileCacheKey(userId));
+    if (!raw) return null;
+    return JSON.parse(raw) as CachedProfile;
+  } catch {
+    return null;
+  }
+}
+
+export async function setCachedProfile(
+  kv:      KVNamespace,
+  userId:  string,
+  profile: CachedProfile,
+): Promise<void> {
+  try {
+    await kv.put(profileCacheKey(userId), JSON.stringify(profile), {
+      expirationTtl: PROFILE_CACHE_TTL,
+    });
+  } catch {
+    // Non-fatal — middleware just reads D1 next time.
+  }
+}
+
+/**
+ * Drop the cached profile for a user. Call from every path that writes a
+ * cached column: role, onboarding_completed_at, deletion_scheduled_at,
+ * full_name, preferred_timezone, avatar_r2_key, household_id.
+ */
+export async function invalidateProfileCache(
+  kv:     KVNamespace,
+  userId: string,
+): Promise<void> {
+  try {
+    await kv.delete(profileCacheKey(userId));
+  } catch {
+    // Non-fatal — stale entry TTLs out in <=30s.
+  }
+}
+
+/**
+ * Invalidate the gate cache for a user AND — if that user owns a household —
+ * every member of it. Household members ride on the owner's subscription
+ * (gateForApp household bundling), so any change to the owner's consumer sub
+ * must bust the members' cached gate rows too, or they'd see stale access for
+ * up to 60s. Call this instead of `invalidateGateCache` from every path that
+ * writes a CONSUMER `subscriptions` row (Stripe webhooks). Coach-sub writes
+ * stay on `invalidateGateCache` — coach bundling is unrelated to households.
+ */
+export async function invalidateHouseholdGateCaches(
+  env: { KV_CACHE: KVNamespace; DB_CORE: import("@cloudflare/workers-types").D1Database },
+  userId: string,
+): Promise<void> {
+  await invalidateGateCache(env.KV_CACHE, userId);
+
+  const owned = await env.DB_CORE
+    .prepare("SELECT id FROM households WHERE owner_id = ? LIMIT 1")
+    .bind(userId)
+    .first<{ id: string }>()
+    .catch(() => null);
+  if (!owned?.id) return;
+
+  const members = await env.DB_CORE
+    .prepare("SELECT id FROM profiles WHERE household_id = ? LIMIT 20")
+    .bind(owned.id)
+    .all<{ id: string }>()
+    .catch(() => null);
+
+  await Promise.all(
+    (members?.results ?? [])
+      .map((r) => r.id)
+      .filter((id) => id !== userId)
+      .map((id) => invalidateGateCache(env.KV_CACHE, id)),
+  );
+}
+
 const SELECT_COLS =
   "id, user_id, stripe_customer_id, stripe_subscription_id, plan, status, " +
   "trial_ends_at, current_period_ends_at, cancelled_at, created_at, updated_at";
@@ -74,6 +258,9 @@ export async function ensureSubscription(userId: string): Promise<EnsureSubscrip
     [userId],
   );
   if (!row) throw new Error("ensureSubscription: insert and refetch both failed");
+  // Drop any stale "no subscription" gate-cache entry from before the trial
+  // bootstrap so the next middleware pass sees the trialing row.
+  await invalidateGateCache(env.KV_CACHE, userId);
   return { subscription: row, created: row.id === id };
 }
 

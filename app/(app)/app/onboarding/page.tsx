@@ -13,13 +13,13 @@ export const metadata: Metadata = {
 export default async function OnboardingPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   const env = await getEnvAsync();
   const profile = await env.DB_CORE
     .prepare(
       `SELECT full_name, monthly_income_cents, household_size,
-              onboarding_step, onboarding_completed_at
+              onboarding_step, onboarding_completed_at, role
        FROM profiles WHERE id = ? LIMIT 1`,
     )
     .bind(user.id)
@@ -29,10 +29,13 @@ export default async function OnboardingPage() {
       household_size: number | null;
       onboarding_step: number;
       onboarding_completed_at: string | null;
+      role: string | null;
     }>();
 
-  // If the user has already finished onboarding, don't trap them here.
-  if (profile?.onboarding_completed_at) redirect("/app");
+  // Coaches have their own onboarding at /coach/onboarding (plan selection).
+  if (profile?.role === "coach" || profile?.role === "admin") {
+    redirect("/coach/onboarding");
+  }
 
   const [accountRow, budgetRow] = await Promise.all([
     env.DB_CORE.prepare("SELECT COUNT(*) AS n FROM accounts WHERE user_id = ?")
@@ -43,11 +46,20 @@ export default async function OnboardingPage() {
   const accountCount = accountRow?.n ?? 0;
   const budgetCount = budgetRow?.n ?? 0;
 
+  // If onboarding is already complete AND the user has data, send them home.
+  // If they finished the wizard but have no accounts (e.g. disconnected the
+  // only one), they came here via the empty-state "Get started" CTA on /app —
+  // let them re-run the wizard from step 0 instead of bouncing them back.
+  if (profile?.onboarding_completed_at && accountCount > 0) redirect("/app");
+
   // Resume on the recorded step, clamped to the valid range.
-  const resumeStep = Math.min(
-    Math.max(profile?.onboarding_step ?? 0, 0),
-    ONBOARDING_TOTAL_STEPS - 1,
-  );
+  // Re-entry after completion restarts at step 0.
+  const resumeStep = profile?.onboarding_completed_at
+    ? 0
+    : Math.min(
+        Math.max(profile?.onboarding_step ?? 0, 0),
+        ONBOARDING_TOTAL_STEPS - 1,
+      );
 
   return (
     <div className="min-h-screen bg-brand-cream flex items-start justify-center px-4 py-12">

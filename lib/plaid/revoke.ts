@@ -21,13 +21,17 @@
 
 import { getEnvAsync } from "@/lib/cf-context";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
-import { decryptPlaidAccessToken } from "@/lib/encryption";
+import { decryptStoredPlaidAccessToken } from "@/lib/encryption";
 import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "plaid.revoke" });
 
 export interface RevokeAllResult {
-  attempted: number;
-  revoked:   number;
-  failed:    number;
+  attempted:   number;
+  revoked:     number;
+  failed:      number;
+  skippedDev:  number;
 }
 
 /**
@@ -50,7 +54,7 @@ export async function revokeAllUserPlaidItems(
     .all<{ id: string; item_id: string; access_token_encrypted: string }>();
 
   if (!items || items.length === 0) {
-    return { attempted: 0, revoked: 0, failed: 0 };
+    return { attempted: 0, revoked: 0, failed: 0, skippedDev: 0 };
   }
 
   let plaidClient: ReturnType<typeof createPlaidClient> | null = null;
@@ -61,22 +65,30 @@ export async function revokeAllUserPlaidItems(
     plaidClient = null;
   }
 
-  let revoked = 0;
-  let failed  = 0;
+  // Loud guard: in production a missing Plaid client means we're flipping
+  // status locally without actually telling Plaid to stop billing. The old
+  // code counted these as `revoked++` which masked the misconfiguration in
+  // every audit + summary. Log the failure mode so on-call can spot it.
+  const isProd = !!(env as unknown as { PLAID_ENV?: string }).PLAID_ENV
+    && (env as unknown as { PLAID_ENV?: string }).PLAID_ENV === "production";
+  if (!plaidClient && isProd) {
+    log.error("prod_revocation_no_client", {
+      userId,
+      itemCount: items.length,
+      note: "items flipped locally but Plaid will keep billing",
+    });
+  }
+
+  let revoked    = 0;
+  let failed     = 0;
+  let skippedDev = 0;
 
   for (const item of items) {
     let plaidRevoked = false;
 
     if (plaidClient) {
       try {
-        // Two formats supported (same as lib/plaid/sync.ts loadItem):
-        //   • Legacy hex-wrapped UTF-8 of "enc:v1:..."
-        //   • New: "enc:v1:..." stored directly
-        const raw = item.access_token_encrypted as unknown as string;
-        const encrypted = raw.startsWith("enc:v1:")
-          ? raw
-          : Buffer.from(raw, "hex").toString("utf8");
-        const accessToken = decryptPlaidAccessToken(encrypted);
+        const accessToken = decryptStoredPlaidAccessToken(item.access_token_encrypted);
         await callPlaid(() => plaidClient!.itemRemove({ access_token: accessToken }));
         plaidRevoked = true;
         revoked++;
@@ -93,8 +105,9 @@ export async function revokeAllUserPlaidItems(
         });
       }
     } else {
-      // No Plaid client available — treat as a local-only disconnect.
-      revoked++;
+      // No Plaid client — local-only disconnect. Don't count toward
+      // `revoked` because the Plaid API was never actually called.
+      skippedDev++;
     }
 
     // Local disconnect regardless of Plaid outcome.
@@ -118,5 +131,5 @@ export async function revokeAllUserPlaidItems(
     }
   }
 
-  return { attempted: items.length, revoked, failed };
+  return { attempted: items.length, revoked, failed, skippedDev };
 }

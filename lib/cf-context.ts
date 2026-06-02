@@ -26,3 +26,21 @@ export async function getEnvAsync(): Promise<CompoundEnv> {
   const ctx = await getCloudflareContext({ async: true });
   return ctx.env as unknown as CompoundEnv;
 }
+
+/**
+ * Schedule a promise to run past response teardown. On Cloudflare Workers
+ * a floating promise after the response returns is killed; callers that
+ * want fire-and-forget semantics (audit writes, push notifications,
+ * counter bumps) must route through `ctx.waitUntil`. Falls back to a
+ * plain `.catch` when no execution context is available (tests, dev).
+ */
+export function waitUntil(promise: Promise<unknown>): void {
+  try {
+    const ctx = getCloudflareContext();
+    if (ctx?.ctx?.waitUntil) {
+      ctx.ctx.waitUntil(promise.catch(() => undefined));
+      return;
+    }
+  } catch { /* no context — fall through */ }
+  void promise.catch(() => undefined);
+}

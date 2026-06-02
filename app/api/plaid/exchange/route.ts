@@ -27,6 +27,10 @@ import { encryptPlaidAccessToken, encryptAccountMask, decryptAccountMask } from 
 import type { D1PreparedStatement } from "@cloudflare/workers-types";
 import { auditAction } from "@/lib/audit";
 import { track } from "@/lib/analytics/track";
+import { triggerInitialSync } from "@/lib/plaid/trigger-initial-sync";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.plaid.exchange" });
 
 const BodySchema = z.object({
   publicToken:     z.string().min(10),
@@ -83,20 +87,32 @@ export async function POST(req: NextRequest) {
     return apiError(502, info.userMessage, { code: info.errorCode });
   }
 
+  // Once the exchange succeeds Plaid has created a live, billable Item bound
+  // to `accessToken`. If ANY subsequent step fails before we persist the
+  // plaid_items row, we must release that Item at Plaid — otherwise it's
+  // orphaned: we hold no token to ever sync or remove it, yet Plaid keeps
+  // billing us per connected account and firing webhooks that can only
+  // dead-letter (the "plaid_items row not found" failure mode). Best-effort:
+  // a /item/remove failure is logged but doesn't change the error we return.
+  async function releaseOrphanedItem(stage: string): Promise<void> {
+    try {
+      await callPlaid(() => client.itemRemove({ access_token: accessToken }));
+      log.warn("orphaned_item_released", { plaidItemId, stage });
+    } catch (removeErr) {
+      log.error("orphaned_item_release_failed", { plaidItemId, stage, removeErr });
+    }
+  }
+
   // 2. Check for an existing Item with the same plaid item_id (idempotent re-link).
   const existing = await env.DB_CORE
     .prepare("SELECT id FROM plaid_items WHERE item_id = ? AND user_id = ? LIMIT 1")
     .bind(plaidItemId, user.id)
     .first<{ id: string }>();
   if (existing) {
-    // Already linked — kick a fresh sync via the Cloudflare Queue and
-    // short-circuit. The consumer auto-fires on message arrival.
-    await env.PLAID_QUEUE.send({
-      kind:       "initial_link",
-      itemId:     plaidItemId,
-      userId:     user.id,
-      receivedAt: new Date().toISOString(),
-    });
+    // Already linked — kick a fresh sync. triggerInitialSync starts the durable
+    // PlaidOnboardingWorkflow (default), falling back to PLAID_QUEUE if the
+    // binding isn't deployed in this env. The consumer drains either path.
+    await triggerInitialSync(env, plaidItemId, user.id);
     return NextResponse.json({ itemId: existing.id, reLinked: true });
   }
 
@@ -124,6 +140,7 @@ export async function POST(req: NextRequest) {
     if (data.item.institution_id && !institutionId) institutionId = data.item.institution_id;
   } catch (err) {
     const info = classifyPlaidError(err);
+    await releaseOrphanedItem("accounts_get");
     return apiError(502, info.userMessage, { code: info.errorCode });
   }
 
@@ -231,21 +248,24 @@ export async function POST(req: NextRequest) {
       );
     }
   }
-  await env.DB_CORE.batch(stmts);
+  try {
+    await env.DB_CORE.batch(stmts);
+  } catch (err) {
+    // Persisting the Item failed — release it at Plaid so it doesn't orphan.
+    await releaseOrphanedItem("persist_batch");
+    log.error("exchange_persist_failed", { plaidItemId, err });
+    return apiError(500, "We connected your bank but couldn't save it. Please try again.");
+  }
   if (repointed > 0) {
-    console.log(`[plaid/exchange] re-link: repointed ${repointed} accounts to new item ${itemRowId}`);
+    log.info("relink_repointed_accounts", { repointed, itemRowId });
   }
 
-  // 5. Initial transactions sync — send to the Cloudflare Queue. The
-  // consumer worker auto-fires on message arrival, runs lib/plaid/sync
-  // with its own env, and writes transactions into compound-ledger. No
-  // cron, no D1 bridge — the queue is the source of work.
-  await env.PLAID_QUEUE.send({
-    kind:       "initial_link",
-    itemId:     plaidItemId,
-    userId:     user.id,
-    receivedAt: new Date().toISOString(),
-  });
+  // 5. Initial transactions sync. triggerInitialSync starts the durable
+  // PlaidOnboardingWorkflow (the default), falling back to the PLAID_QUEUE
+  // message when the workflow binding isn't deployed in this env, or if
+  // create() fails. Either way the consumer runs lib/plaid/sync with its own
+  // env and writes into compound-ledger — no cron, no D1 bridge.
+  await triggerInitialSync(env, plaidItemId, user.id);
 
   void auditAction({
     userId:       user.id,
@@ -274,7 +294,7 @@ export async function POST(req: NextRequest) {
       institutionName,
       accountCount:    accounts.length,
     }).catch((err) => {
-      console.error("[plaid/exchange] connection-success email failed:", err instanceof Error ? err.message : err);
+      log.error("connection_success_email_failed", { err });
     });
   }
 

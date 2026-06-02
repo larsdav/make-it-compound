@@ -8,6 +8,9 @@ import { createCoachInvitation, resendInvitation } from "@/lib/coach/invitations
 import { sendClientInvitationEmail } from "@/lib/email";
 import { SITE_URL } from "@/lib/constants";
 import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "coach.invite.actions" });
 
 const InviteSchema = z.object({
   email:           z.string().email().max(254),
@@ -75,7 +78,7 @@ export async function sendCoachInvite(formData: FormData): Promise<InviteResult>
     });
   } catch (e) {
     emailError = e instanceof Error ? e.message : String(e);
-    console.error("[coach/invite] email failed:", emailError);
+    log.error("invite_email_failed", { err: emailError });
   }
 
   void auditAction({
@@ -134,7 +137,7 @@ export async function resendCoachInvite(formData: FormData): Promise<InviteResul
     });
   } catch (e) {
     emailError = e instanceof Error ? e.message : String(e);
-    console.error("[coach/invite] resend email failed:", emailError);
+    log.error("resend_invite_email_failed", { err: emailError });
   }
 
   void auditAction({

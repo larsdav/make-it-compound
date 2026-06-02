@@ -68,6 +68,9 @@ function makeGoal(over: Partial<Goal> = {}): Goal {
     current_amount_cents: over.current_amount_cents ?? 100_000,
     target_date:         over.target_date ?? null,
     status:              over.status ?? "active",
+    account_id:          over.account_id ?? null,
+    starting_balance_cents: over.starting_balance_cents ?? null,
+    account_balance_cents:  over.account_balance_cents ?? null,
     accounts:            over.accounts ?? null,
   };
 }
@@ -82,6 +85,9 @@ function makeDebt(over: Partial<Debt> = {}): Debt {
     apr_basis_points:       over.apr_basis_points ?? 2400,
     min_payment_cents:      over.min_payment_cents ?? 5_000,
     payoff_strategy:        over.payoff_strategy ?? "avalanche",
+    account_id:             over.account_id ?? null,
+    account_balance_cents:  over.account_balance_cents ?? null,
+    accounts:               over.accounts ?? null,
   };
 }
 

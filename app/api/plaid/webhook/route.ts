@@ -26,21 +26,15 @@ import { plaidVerificationKeySchema } from "@/schemas/plaid";
 import { plaidWebhookEnvelopeSchema } from "@/schemas/api";
 import { recordWebhookEvent } from "@/lib/queue/webhook-events";
 import { getEnvAsync } from "@/lib/cf-context";
+import { sha256Hex } from "@/lib/crypto";
+import { getClientIp } from "@/lib/request";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.plaid.webhook" });
 
 function getIp(req: NextRequest): string | null {
-  return (
-    req.headers.get("cf-connecting-ip") ??
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-    null
-  );
-}
-
-/** SHA-256 of the raw body bytes, hex-encoded. Used as the idempotency key. */
-async function sha256Hex(body: string): Promise<string> {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
-  return Array.from(new Uint8Array(buf))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
+  const ip = getClientIp(req.headers);
+  return ip === "unknown" ? null : ip;
 }
 
 /**
@@ -60,8 +54,13 @@ async function verifyPlaidSignature(
   try {
     plaid = createPlaidClient();
   } catch {
-    // Plaid not configured — skip verification in dev environments. We still
-    // compute the hash so idempotency works in dev.
+    // Plaid not configured. In production this must fail closed — an
+    // unverified webhook can flip plaid_items state (e.g. needs_reauth), so we
+    // never accept one we can't authenticate. In dev we skip verification but
+    // still compute the hash so idempotency works.
+    if (process.env.NODE_ENV === "production") {
+      return { valid: false, reason: "plaid_client_unavailable" };
+    }
     const bodyHash = await sha256Hex(rawBody);
     return { valid: true, bodyHash, token };
   }
@@ -100,7 +99,10 @@ export async function POST(req: NextRequest) {
   // ── 1. Signature verification ───────────────────────────────────────────────
   const verification = await verifyPlaidSignature(req, rawBody);
   if (!verification.valid) {
-    void detectPlaidWebhookTamper({ ip, userAgent, reason: verification.reason });
+    log.warn("signature_invalid", { reason: verification.reason, ip, userAgent });
+    if (process.env.NODE_ENV === "production") {
+      void detectPlaidWebhookTamper({ ip, userAgent, reason: verification.reason });
+    }
     return NextResponse.json({ error: "Invalid webhook signature" }, { status: 400 });
   }
 
@@ -109,11 +111,13 @@ export async function POST(req: NextRequest) {
   try {
     rawPayload = JSON.parse(rawBody);
   } catch {
+    log.warn("json_parse_failed", { ip, bodyLength: rawBody.length });
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
   const envelope = plaidWebhookEnvelopeSchema.safeParse(rawPayload);
   if (!envelope.success) {
+    log.warn("envelope_schema_invalid", { issues: envelope.error.issues.map((i) => i.message), ip });
     return NextResponse.json({ error: "Invalid webhook payload" }, { status: 400 });
   }
 
@@ -138,7 +142,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     // If we can't even store the event, we shouldn't acknowledge it —
     // Plaid will redeliver, which is the right behaviour here.
-    console.error("[plaid/webhook] failed to record event:", err instanceof Error ? err.message : err);
+    log.error("record_event_failed", { err });
     return NextResponse.json({ error: "Failed to record webhook" }, { status: 500 });
   }
 
@@ -157,9 +161,11 @@ export async function POST(req: NextRequest) {
   });
 
   if (record.isDuplicate) {
-    // Idempotent ACK — the original delivery is the system of record.
+    log.info("webhook_duplicate", { webhookType, webhookCode, itemId: item_id, eventId: record.eventId });
     return NextResponse.json({ received: true, duplicate: true });
   }
+
+  log.info("webhook_received", { webhookType, webhookCode, itemId: item_id, eventId: record.eventId });
 
   // ── 4. Enqueue work based on webhook type ───────────────────────────────────
   // Sync only ever triggers via this branch — there is no scheduled
@@ -191,11 +197,33 @@ export async function POST(req: NextRequest) {
             webhookEventId: record.eventId,
             receivedAt:     new Date().toISOString(),
           }).catch((err) => {
-            console.error("[plaid/webhook] CF Queue send failed:", err instanceof Error ? err.message : err);
+            log.error("queue_send_failed", { itemId: item_id, err });
           });
         }
         // TRANSACTIONS_REMOVED also arrives via /sync's removed[] payload
         // so no extra handler needed here.
+        break;
+
+      case "HOLDINGS":
+        // Plaid Investments — Plaid pings us when holdings change
+        // (typically daily post-market-close) or after the initial pull
+        // completes. Both webhook codes mean "call /investments/holdings/
+        // get to refresh". The consumer worker routes to
+        // syncInvestmentHoldings. Gated by PLAID_INVESTMENTS_ENABLED in
+        // the sync function itself.
+        if (webhookCode === "DEFAULT_UPDATE" || webhookCode === "HISTORICAL_UPDATE") {
+          const env = await getEnvAsync();
+          await env.PLAID_QUEUE.send({
+            kind:           "webhook",
+            webhookType,
+            webhookCode,
+            itemId:         item_id,
+            webhookEventId: record.eventId,
+            receivedAt:     new Date().toISOString(),
+          }).catch((err) => {
+            log.error("queue_send_failed_holdings", { itemId: item_id, err });
+          });
+        }
         break;
 
       case "ITEM":
@@ -236,6 +264,7 @@ async function handleItemError(plaidItemId: string, errorCode: string, errorMess
   const now = new Date().toISOString();
 
   if (errorCode === "ITEM_LOGIN_REQUIRED") {
+    log.warn("item_login_required", { plaidItemId, errorCode });
     await env.DB_CORE
       .prepare(
         `UPDATE plaid_items SET
@@ -252,6 +281,7 @@ async function handleItemError(plaidItemId: string, errorCode: string, errorMess
   }
 
   // Record + leave status alone — sync attempts will retry.
+  log.warn("item_error_recorded", { plaidItemId, errorCode, errorMessage });
   await env.DB_CORE
     .prepare(
       `UPDATE plaid_items SET last_error = ?, last_error_at = ?,
@@ -263,6 +293,7 @@ async function handleItemError(plaidItemId: string, errorCode: string, errorMess
 }
 
 async function flagItemNeedsReauth(plaidItemId: string, reason: string): Promise<void> {
+  log.warn("item_needs_reauth", { plaidItemId, reason });
   const { getEnvAsync } = await import("@/lib/cf-context");
   const env = await getEnvAsync();
   const now = new Date().toISOString();

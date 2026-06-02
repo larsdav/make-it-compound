@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Compound is having a moment</title>
+  <style>
+    /* Self-contained: no external fonts/assets — this page must render even when the app is down. */
+    :root {
+      --brand-green: #085041;
+      --brand-gold: #EF9F27;
+      --brand-cream: #FAF8F4;
+      --brand-black: #1A1A18;
+      --brand-green-light: #F0F7F4;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      background: var(--brand-cream);
+      color: var(--brand-black);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .card {
+      width: 100%;
+      max-width: 480px;
+      text-align: center;
+    }
+    .wordmark {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin-bottom: 40px;
+    }
+    .wordmark .compound { color: var(--brand-green); }
+    h1 {
+      font-size: 26px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      margin: 0 0 12px;
+    }
+    p {
+      font-size: 16px;
+      color: #475569;
+      margin: 0 auto 28px;
+      max-width: 38ch;
+    }
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      align-items: center;
+    }
+    @media (min-width: 420px) {
+      .actions { flex-direction: row; justify-content: center; }
+    }
+    .btn {
+      display: inline-block;
+      padding: 12px 22px;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      min-height: 44px;
+      line-height: 20px;
+    }
+    .btn-primary {
+      background: var(--brand-green);
+      color: #fff;
+    }
+    .btn-primary:hover { background: #0a6351; }
+    .btn-secondary {
+      background: #fff;
+      color: var(--brand-green);
+      border-color: #d8e3de;
+    }
+    .btn-secondary:hover { background: var(--brand-green-light); }
+    .ray {
+      margin-top: 36px;
+      font-size: 12px;
+      color: #94a3b8;
+    }
+    /* Cloudflare injects diagnostic detail (Ray ID, error code) into this box. */
+    .ray-box { margin-top: 8px; }
+    .ray-box :is(table, td, th, span, div) {
+      font-size: 12px !important;
+      color: #94a3b8 !important;
+    }
+    @media (prefers-color-scheme: dark) {
+      body { background: var(--brand-black); color: var(--brand-cream); }
+      h1 { color: var(--brand-cream); }
+      p { color: #b8b8b3; }
+      .wordmark { color: var(--brand-cream); }
+      .wordmark .compound { color: #4fbfa0; }
+      .btn-secondary { background: #26261f; color: #4fbfa0; border-color: #3a3a30; }
+      .btn-secondary:hover { background: #2f2f26; }
+    }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="wordmark">Make It <span class="compound">Compound</span></div>
+
+    <h1>We're having a moment</h1>
+    <p>
+      Compound is temporarily unavailable while we sort things out. Your data is
+      safe — please try again in a minute.
+    </p>
+
+    <div class="actions">
+      <a class="btn btn-primary" href="javascript:location.reload()">Try again</a>
+      <a class="btn btn-secondary" href="https://status.makeitcompound.com" target="_blank" rel="noopener">Check status</a>
+    </div>
+
+    <div class="ray">
+      <div class="ray-box">::CLOUDFLARE_ERROR_500S_BOX::</div>
+    </div>
+  </main>
+</body>
+</html>

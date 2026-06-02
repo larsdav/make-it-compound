@@ -10,6 +10,10 @@ import { NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getStripe } from "@/lib/stripe";
+import { apiError, unauthorized, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.stripe.portal" });
 
 function appUrl(): string {
   return process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
@@ -17,9 +21,7 @@ function appUrl(): string {
 
 export async function POST() {
   const user = await getApiUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  if (!user) return unauthorized();
 
   const env = await getEnvAsync();
   const sub = await env.DB_CORE
@@ -30,17 +32,14 @@ export async function POST() {
   if (!sub?.stripe_customer_id) {
     // User hasn't done their first checkout — there's no Stripe customer to
     // open a portal for. Send them to /pricing to start one.
-    return NextResponse.json(
-      { error: "No billing record yet. Start your subscription first." },
-      { status: 409 },
-    );
+    return apiError(409, "No billing record yet. Start your subscription first.", { code: "no_customer" });
   }
 
   let stripe: ReturnType<typeof getStripe>;
   try {
     stripe = getStripe();
   } catch {
-    return NextResponse.json({ error: "Billing not configured" }, { status: 503 });
+    return apiError(503, "Billing not configured", { code: "billing_unconfigured" });
   }
 
   try {
@@ -50,7 +49,7 @@ export async function POST() {
     });
     return NextResponse.json({ url: session.url });
   } catch (err) {
-    console.error("[stripe/portal] failed:", err instanceof Error ? err.message : err);
-    return NextResponse.json({ error: "Could not open billing portal." }, { status: 500 });
+    log.error("portal_failed", { err });
+    return serverError("Could not open billing portal.");
   }
 }

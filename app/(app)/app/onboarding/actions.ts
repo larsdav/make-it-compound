@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
@@ -13,6 +14,7 @@ import {
   ONBOARDING_TOTAL_STEPS,
   type OnboardingAnswers,
 } from "@/schemas/domain/lifecycle";
+import { TERMS_VERSION, PRIVACY_VERSION } from "@/lib/legal/versions";
 
 /**
  * Onboarding state lives on the profiles row so a user who drops off
@@ -24,7 +26,7 @@ import {
 async function requireUser() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
   const env = await getEnvAsync();
   return { supabase, user, db: env.DB_CORE };
 }
@@ -96,18 +98,43 @@ export async function completeOnboarding() {
 
   const completedAt = new Date().toISOString();
   try {
+    // Stamp terms + privacy acceptance against the row at the same
+    // moment we mark onboarding complete. The wizard required the TOS
+    // checkbox at step 0 — this write is the durable record of that
+    // consent. COALESCE so re-runs (post-completion re-entry) don't
+    // overwrite the original acceptance timestamp.
     await db
       .prepare(
-        `UPDATE profiles SET onboarding_step = ?,
-           onboarding_completed_at = ?,
+        `UPDATE profiles SET
+           onboarding_step           = ?,
+           onboarding_completed_at   = ?,
+           terms_accepted_at         = COALESCE(terms_accepted_at,   ?),
+           terms_version             = COALESCE(terms_version,       ?),
+           privacy_accepted_at       = COALESCE(privacy_accepted_at, ?),
+           privacy_version           = COALESCE(privacy_version,     ?),
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ?`,
       )
-      .bind(ONBOARDING_TOTAL_STEPS - 1, completedAt, user.id)
+      .bind(
+        ONBOARDING_TOTAL_STEPS - 1,
+        completedAt,
+        completedAt, TERMS_VERSION,
+        completedAt, PRIVACY_VERSION,
+        user.id,
+      )
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+
+  // Bust the cached profile so the middleware onboarding gate sees the
+  // completion immediately (belt-and-suspenders alongside the
+  // mic-onboarding-done bridge cookie set by the wizard).
+  try {
+    const env = await getEnvAsync();
+    const { invalidateProfileCache } = await import("@/lib/subscription");
+    await invalidateProfileCache(env.KV_CACHE, user.id);
+  } catch { /* non-fatal — 30s TTL + bridge cookie cover it */ }
 
   void auditAction({
     userId: user.id,
@@ -116,6 +143,27 @@ export async function completeOnboarding() {
     resourceId: user.id,
     success: true,
     metadata: { completed_at: completedAt },
+  });
+  // Versioned legal-acceptance audit entries. Always written on the
+  // completion path — even if the profiles row already had a prior
+  // acceptance stamp, this records the user re-affirmed by completing
+  // the wizard again. The hash-chained audit log is the legally durable
+  // proof; the profiles row is the convenient lookup.
+  void auditAction({
+    userId:       user.id,
+    action:       "legal.terms_accepted",
+    resourceType: "profile",
+    resourceId:   user.id,
+    success:      true,
+    metadata:     { version: TERMS_VERSION, accepted_at: completedAt, surface: "onboarding" },
+  });
+  void auditAction({
+    userId:       user.id,
+    action:       "legal.privacy_accepted",
+    resourceType: "profile",
+    resourceId:   user.id,
+    success:      true,
+    metadata:     { version: PRIVACY_VERSION, accepted_at: completedAt, surface: "onboarding" },
   });
 
   // Welcome email + in-app notification. Fire-and-forget so a Resend hiccup
@@ -129,8 +177,9 @@ export async function completeOnboarding() {
 
   if (email) {
     const { sendWelcomeEmail } = await import("@/lib/email");
-    void sendWelcomeEmail(email, firstName).catch((e) =>
-      console.error("[onboarding] welcome email failed:", e instanceof Error ? e.message : e),
+    const { logger } = await import("@/lib/log");
+    void sendWelcomeEmail(email, firstName).catch((err) =>
+      logger.error("onboarding.welcome_email_failed", { err, module: "onboarding.actions" }),
     );
   }
   const { notify } = await import("@/lib/notifications");
@@ -144,11 +193,24 @@ export async function completeOnboarding() {
 
   revalidatePath("/app");
   revalidatePath("/app/onboarding");
-  // Server-side redirect. router.push() from the client after a server
-  // action races the middleware's onboarding gate read — the new
-  // onboarding_completed_at hasn't propagated to the next RSC render yet
-  // and middleware redirects back to /app/onboarding. Letting Next perform
-  // the redirect from the action itself avoids that race.
+
+  // Set a short-lived cookie so the middleware's onboarding gate doesn't
+  // send the user back to /app/onboarding if the D1 write hasn't propagated
+  // to the read replica by the time the next request arrives (D1 eventual
+  // consistency). 60 s is plenty — the cookie is cleared on the next
+  // successful profile read in middleware once the replica catches up.
+  const cookieStore = await cookies();
+  cookieStore.set("mic-onboarding-done", "1", {
+    path:     "/",
+    httpOnly: true,
+    secure:   true,
+    sameSite: "lax",
+    maxAge:   60,
+  });
+
+  // Server-side redirect so the browser follows the redirect before the
+  // client code after `await completeOnboarding()` can fire router.refresh()
+  // (which would re-render the onboarding page at step 0).
   redirect("/app");
 }
 

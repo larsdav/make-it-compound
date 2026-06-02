@@ -24,6 +24,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { notify } from "@/lib/notifications";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.webhooks.resend" });
 
 const REPLAY_WINDOW_SECONDS = 5 * 60;
 
@@ -83,12 +86,16 @@ function verifySvixSignature(rawBody: string, headers: Headers, secret: string):
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
+  // Read CF env first — secrets are NOT available via process.env on the
+  // Cloudflare Workers runtime; they must come from the context binding.
+  const env = await getEnvAsync();
+
   // Rotation support: accept current + previous secret. Set
   // RESEND_WEBHOOK_SECRET_PREVIOUS during the rotation window; leave it
   // unset once the new endpoint is fully cut over.
   const secrets = [
-    process.env.RESEND_WEBHOOK_SECRET,
-    process.env.RESEND_WEBHOOK_SECRET_PREVIOUS,
+    env.RESEND_WEBHOOK_SECRET,
+    env.RESEND_WEBHOOK_SECRET_PREVIOUS,
   ].filter((s): s is string => typeof s === "string" && s.length > 0);
   // No secret configured = no webhook accepted. 404 instead of 503 so the
   // route can't be enumerated.
@@ -100,6 +107,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!signatureValid) {
     // Distinct status so legitimate misconfiguration shows up in our logs
     // without giving an attacker enumeration signal.
+    log.warn("signature_invalid", { svixId: req.headers.get("svix-id") });
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
@@ -107,11 +115,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
     event = JSON.parse(rawBody) as ResendEvent;
   } catch {
+    log.warn("json_parse_failed", { svixId: req.headers.get("svix-id"), bodyLength: rawBody.length });
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
-
-  const env = await getEnvAsync();
   const recipient = Array.isArray(event.data?.to) ? event.data?.to[0] : event.data?.to;
+
+  log.info("event_received", { svixId: req.headers.get("svix-id"), eventType: event.type, emailId: event.data?.email_id, recipient });
 
   // Use svix-id as the row id so a duplicate webhook delivery (Svix
   // retries on any non-2xx) silently no-ops via INSERT OR IGNORE.
@@ -136,7 +145,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       .run();
     inserted = (res.meta?.changes ?? 0) > 0;
   } catch (err) {
-    console.error("[resend/webhook] insert failed:", err instanceof Error ? err.message : String(err));
+    log.error("insert_failed", { err });
   }
 
   // Bump the monthly send counter on the first delivery of an `email.sent`
@@ -156,13 +165,19 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         .bind(month)
         .run();
     } catch (err) {
-      console.error("[resend/webhook] counter bump failed:", err instanceof Error ? err.message : String(err));
+      log.error("counter_bump_failed", { err });
     }
   }
 
   // Bounce / complaint → in-app admin alert.
   if (event.type === "email.bounced" || event.type === "email.complained") {
-    const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
+    log.warn("email_deliverability_event", {
+      eventType:  event.type,
+      emailId:    event.data?.email_id,
+      recipient,
+      subject:    event.data?.subject,
+    });
+    const adminEmail = env.ADMIN_EMAIL?.toLowerCase();
     if (adminEmail) {
       const admin = createAdminClient();
       const { data: { users } } = await admin.auth.admin.listUsers({ perPage: 1000 });

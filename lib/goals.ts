@@ -3,6 +3,37 @@
  * UI so projection math lives in one place. Pure functions only.
  */
 
+/**
+ * Compute a goal's current progress in cents.
+ *
+ * For account-linked goals (accountId set + the linked account's current
+ * balance is known) progress is the BALANCE DELTA since goal creation:
+ * `max(0, account_balance - starting_balance)`. That makes transfers into
+ * the linked account auto-update the goal without writing manual
+ * contribution rows, and avoids double-counting against the user's budget
+ * (transfers are excluded from spending aggregates by transferExclusionClause).
+ *
+ * For goals without a linked account, fall back to the denormalized running
+ * total in `goals.current_amount_cents`, which is maintained by the
+ * /contribute endpoint.
+ *
+ * Floor at 0 — if the account balance dips below the starting snapshot
+ * (e.g. user spent from the linked savings account), progress shouldn't
+ * go negative on the card.
+ */
+export function resolveGoalCurrentCents(input: {
+  accountId:               string | null;
+  startingBalanceCents:    number | null;
+  accountBalanceCents:     number | null;
+  currentAmountCents:      number;
+}): number {
+  if (input.accountId && input.accountBalanceCents !== null) {
+    const start = input.startingBalanceCents ?? 0;
+    return Math.max(0, input.accountBalanceCents - start);
+  }
+  return input.currentAmountCents;
+}
+
 export interface GoalProjection {
   /** Months until target_date, or null if unset / already past. */
   monthsRemaining: number | null;

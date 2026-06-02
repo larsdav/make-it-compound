@@ -18,10 +18,17 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { validateBody } from "@/lib/validate";
+import { invalidateBrandingForClient } from "@/lib/coach/branding";
 import { connectCoachInputSchema } from "@/schemas/domain/coach";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimitKv } from "@/lib/rate-limit";
+import { enforceClientLimit } from "@/lib/coach/limits";
+import { verifyTurnstileToken } from "@/lib/turnstile";
 import { writeAuditLog, auditAction } from "@/lib/audit";
 import { sendCoachConnectedEmail } from "@/lib/email";
+import { apiError, unauthorized, badRequest, notFound, rateLimited, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.coach.connect" });
 
 const HOUR_MS = 60 * 60 * 1000;
 const MAX_FAILED_PER_HOUR = 5;
@@ -36,16 +43,19 @@ function getIp(req: NextRequest): string {
 
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
-  if (!user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  if (!user) return unauthorized();
 
   const parsed = await validateBody(req, connectCoachInputSchema);
   if (!parsed.ok) return parsed.response;
-  const { code } = parsed.data;
+  const { code, captchaToken } = parsed.data;
 
   const env = await getEnvAsync();
   const admin = createAdminClient();
+
+  const captcha = await verifyTurnstileToken(captchaToken, env.TURNSTILE_SECRET_KEY, getIp(req));
+  if (!captcha.ok) {
+    return badRequest(captcha.error);
+  }
 
   // Resolve code → coach.
   const coach = await env.DB_CORE
@@ -59,7 +69,7 @@ export async function POST(req: NextRequest) {
 
   if (!coach) {
     // Rate-limit failed lookups by IP.
-    const limit = rateLimit(`coach-connect-fail:ip:${getIp(req)}`, MAX_FAILED_PER_HOUR, HOUR_MS);
+    const limit = await rateLimitKv(env.KV_CACHE, `coach-connect-fail:ip:${getIp(req)}`, MAX_FAILED_PER_HOUR, HOUR_MS);
     void writeAuditLog(req, {
       userId:       user.id,
       action:       "coach.code_lookup_failed",
@@ -68,16 +78,28 @@ export async function POST(req: NextRequest) {
       metadata:     { code_attempted: code, remaining: limit.remaining },
     });
     if (!limit.allowed) {
-      return NextResponse.json(
-        { error: "Too many invalid code attempts. Please try again later." },
-        { status: 429 },
-      );
+      const retryAfter = Math.max(1, Math.ceil((limit.resetAt - Date.now()) / 1000));
+      return rateLimited(retryAfter, "Too many invalid code attempts. Please try again later.");
     }
-    return NextResponse.json({ error: "That code didn't match a coach. Double-check and try again." }, { status: 404 });
+    return notFound("That code didn't match a coach. Double-check and try again.");
   }
 
   if (coach.id === user.id) {
-    return NextResponse.json({ error: "You can't connect to yourself." }, { status: 400 });
+    return badRequest("You can't connect to yourself.");
+  }
+
+  // Enforce the coach's plan client-cap on this self-serve path too. The
+  // invitation flow already gates on enforceClientLimit; the public-code
+  // connect path must as well, or a Starter coach's MIC code lets clients
+  // connect past the cap (and even connect to a coach with no active
+  // subscription). Fail closed on anything but { ok: true }.
+  const limitState = await enforceClientLimit(coach.id);
+  if (!limitState.ok) {
+    const message =
+      limitState.reason === "client_limit_reached"
+        ? "This coach has reached their client limit. Ask them to upgrade their plan."
+        : "This coach isn't accepting new clients right now.";
+    return apiError(409, message, { code: "coach_unavailable" });
   }
 
   // Refuse if there's already an active connection (for this customer).
@@ -88,10 +110,7 @@ export async function POST(req: NextRequest) {
     .bind(user.id)
     .first<{ id: string }>();
   if (existing) {
-    return NextResponse.json(
-      { error: "You already have a coach connected. Disconnect them first." },
-      { status: 409 },
-    );
+    return apiError(409, "You already have a coach connected. Disconnect them first.", { code: "conflict" });
   }
 
   const connectionId = crypto.randomUUID();
@@ -106,9 +125,13 @@ export async function POST(req: NextRequest) {
       .bind(connectionId, user.id, coach.id, now, now)
       .run();
   } catch {
-    return NextResponse.json({ error: "Could not connect. Please try again." }, { status: 500 });
+    return serverError("Could not connect. Please try again.");
   }
   const inserted = { id: connectionId };
+
+  // Drop the cached branding so a Pro coach's "Coached by …" subtitle can
+  // appear on the client's next render instead of after the 5-minute TTL.
+  void invalidateBrandingForClient(user.id);
 
   void auditAction({
     userId:       user.id,
@@ -116,7 +139,9 @@ export async function POST(req: NextRequest) {
     resourceType: "coach_connection",
     resourceId:   inserted.id,
     success:      true,
-    metadata:     { coach_id: coach.id, code },
+    // Don't store the raw code in metadata — it remains live + reusable until
+    // the coach rotates it. The coach_id is enough to reconstruct the link.
+    metadata:     { coach_id: coach.id },
   });
 
   // Customer + coach name/email lookup for notifications.
@@ -135,10 +160,10 @@ export async function POST(req: NextRequest) {
   const coachName     = coach.full_name ?? "your coach";
 
   if (customerEmail) {
-    void sendCoachConnectedEmail(customerEmail, coachName, "customer").catch(() => undefined);
+    void sendCoachConnectedEmail(customerEmail, coachName, "customer").catch((err) => log.error("connected_email_customer_failed", { err }));
   }
   if (coachEmail) {
-    void sendCoachConnectedEmail(coachEmail, customerName, "coach").catch(() => undefined);
+    void sendCoachConnectedEmail(coachEmail, customerName, "coach").catch((err) => log.error("connected_email_coach_failed", { err }));
   }
 
   return NextResponse.json({ ok: true, connectionId: inserted.id, coachName });

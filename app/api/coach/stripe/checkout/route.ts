@@ -5,6 +5,10 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { createCoachCheckoutSession } from "@/lib/coach/billing";
 import { auditAction } from "@/lib/audit";
 import { SITE_URL } from "@/lib/constants";
+import { apiError, unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.coach.stripe.checkout" });
 
 const BodySchema = z.object({
   plan: z.enum(["starter", "growth", "pro"]),
@@ -19,7 +23,7 @@ const BodySchema = z.object({
  */
 export async function POST(req: NextRequest): Promise<NextResponse> {
   const user = await getApiUser();
-  if (!user) return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+  if (!user) return unauthorized();
 
   const env = await getEnvAsync();
   const profile = await env.DB_CORE
@@ -30,16 +34,22 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   if (!profile || profile.application_status !== "approved") return new NextResponse(null, { status: 404 });
 
   const parsed = BodySchema.safeParse(await req.json().catch(() => ({})));
-  if (!parsed.success) return NextResponse.json({ ok: false, error: "invalid_plan" }, { status: 400 });
+  if (!parsed.success) return badRequest("invalid_plan", parsed.error.issues);
 
-  const result = await createCoachCheckoutSession({
-    coachId:    user.id,
-    coachEmail: user.email ?? "",
-    plan:       parsed.data.plan,
-    successUrl: `${SITE_URL}/coach?welcome=true`,
-    cancelUrl:  `${SITE_URL}/coach/onboarding`,
-  });
-  if (!result.url) return NextResponse.json({ ok: false, error: result.error ?? "checkout_failed" }, { status: 500 });
+  let result: { url: string | null; error?: string };
+  try {
+    result = await createCoachCheckoutSession({
+      coachId:    user.id,
+      coachEmail: user.email ?? "",
+      plan:       parsed.data.plan,
+      successUrl: `${SITE_URL}/coach?welcome=true`,
+      cancelUrl:  `${SITE_URL}/coach/onboarding`,
+    });
+  } catch (err) {
+    log.error("checkout_session_failed", { coachId: user.id, plan: parsed.data.plan, err });
+    return serverError("Could not start checkout. Please try again.");
+  }
+  if (!result.url) return apiError(500, result.error ?? "checkout_failed", { code: "checkout_failed" });
 
   void auditAction({
     userId:       user.id,

@@ -17,18 +17,32 @@ import type {
   D1Database,
   KVNamespace,
   R2Bucket,
-  VectorizeIndex,
 } from "@cloudflare/workers-types";
 import { checkCostThresholds } from "./cost-alerts";
+import { checkAuditChainIntegrity } from "./audit-integrity";
+import { runEnrichDrainCron } from "./enrich-drain";
+import type { AuditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "cron.daily" });
+// Holdings & projection feature is paused — fund metrics drain disabled so
+// we stop pulling Yahoo/FMP data in the background. Restore the import +
+// the Promise.allSettled entry below when the feature is brought back.
+// import { runFundMetricsDrainCron } from "./fund-metrics-drain";
 
 interface DailyCronEnv {
   DB_CORE: D1Database;
+  DB_NOTIFS: D1Database;
   DB_LEDGER: D1Database;
   DB_AUDIT: D1Database;
   DB_SESSIONS: D1Database;
+  DB_CACHE: D1Database;
   KV_CACHE: KVNamespace;
   R2: R2Bucket;
-  VECTORIZE: VectorizeIndex;
+  // Per-user fan-out queue. Bill reminders, transfer pairing, and coach
+  // activation reminders all enqueue one message per affected user and
+  // are processed by handleFanoutBatch in the consumer worker.
+  FANOUT_QUEUE: import("@cloudflare/workers-types").Queue<unknown>;
   // Account-scoped CF API token (D1:Read). Optional — size check is skipped
   // if not configured.
   CLOUDFLARE_API_TOKEN?: string;
@@ -41,13 +55,63 @@ interface DailyCronEnv {
   // Admin email + Resend key for proactive cost-threshold alerts.
   ADMIN_ALERT_EMAIL?: string;
   RESEND_API_KEY?: string;
+  // Cache-drain crons. Both no-op without their respective API key set.
+  PLAID_CLIENT_ID?: string;
+  PLAID_SECRET?: string;
+  FMP_API_KEY?: string;
 }
 
 const D1_WARN_GB = 8;
 const D1_AUTO_SHARD_GB = 9.5;
 const D1_LIMIT_BYTES = 10 * 1024 * 1024 * 1024;
-const VECTORIZE_WARN = 4_500_000;
 const AUDIT_RETENTION_DAYS = 90;
+
+// D1 binds at most 100 parameters per statement. Chunk every IN(...) DELETE
+// at 80 to leave headroom for any other bound values on the same statement.
+const D1_DELETE_CHUNK = 80;
+
+/**
+ * Gzip-compress a UTF-8 string and write it to R2 with the right
+ * Content-Encoding header. NDJSON archives compress 8–12× — meaningful as
+ * archive prefixes accumulate over years. Reading back: any HTTP client
+ * that respects Content-Encoding will auto-decompress; the export
+ * fallback in lib/transactions/archive-fallback.ts calls
+ * stream.pipeThrough(new DecompressionStream("gzip")) explicitly.
+ */
+async function putGzippedNdjson(
+  bucket: R2Bucket,
+  key:    string,
+  body:   string,
+  customMetadata?: Record<string, string>,
+): Promise<void> {
+  const encoded = new TextEncoder().encode(body);
+  const gzStream = new Response(encoded).body!.pipeThrough(
+    new CompressionStream("gzip"),
+  );
+  const gz = new Uint8Array(await new Response(gzStream).arrayBuffer());
+  await bucket.put(key, gz, {
+    httpMetadata: {
+      contentType:     "application/x-ndjson",
+      contentEncoding: "gzip",
+    },
+    ...(customMetadata ? { customMetadata } : {}),
+  });
+}
+
+async function deleteByIdsChunked(
+  db: D1Database,
+  table: string,
+  ids: string[],
+): Promise<void> {
+  for (let i = 0; i < ids.length; i += D1_DELETE_CHUNK) {
+    const chunk = ids.slice(i, i + D1_DELETE_CHUNK);
+    const placeholders = chunk.map(() => "?").join(",");
+    await db
+      .prepare(`DELETE FROM ${table} WHERE id IN (${placeholders})`)
+      .bind(...chunk)
+      .run();
+  }
+}
 
 // Transactions older than this are moved from compound-ledger to R2 cold
 // storage. 24 months keeps year-over-year comparisons working on raw data
@@ -61,17 +125,219 @@ const TRANSACTION_HOT_WINDOW_MONTHS = 24;
 const TRANSACTION_ARCHIVE_MAX_GROUPS = 200;
 
 export async function runDailyCron(env: DailyCronEnv): Promise<void> {
+  // Stamp a run id into audit_log so we can prove the cron actually fired,
+  // distinguish runs in postmortems, and tie sub-task outcomes together.
+  // Writes go straight to DB_AUDIT — the consumer worker doesn't run inside
+  // a Next.js context, so writeAuditLog()'s getEnvAsync() path isn't safe.
+  const runId    = crypto.randomUUID();
+  const startedAt = new Date().toISOString();
+  await writeCronAudit(env, runId, "cron.daily.started", { startedAt }).catch(
+    (err) => log.error("audit_start_failed", { runId, err }),
+  );
+
   // checkD1Sizes runs first because checkCostThresholds reads its KV output
   // (`metrics:dbSizeBytes`) to decide whether to fire the D1 size alert.
   await checkD1Sizes(env);
-  await Promise.allSettled([
+  const results = await Promise.allSettled([
     archiveOldAuditLogs(env),
+    archiveOldCoachAccessLog(env),
     archiveOldTransactions(env),
-    checkVectorizeQuota(env),
     cleanupNotifications(env),
     checkCostThresholds(env),
+    checkAuditChainIntegrity(env),
     notifyUpcomingBills(env),
+    notifyCoachesWithoutSubscription(env),
+    retryTransferPairing(env),
+    runEnrichDrainCron(env as unknown as import("@/lib/db/env").CompoundEnv),
+    refreshD1QueryPlanner(env),
+    // runFundMetricsDrainCron(env as unknown as import("@/lib/db/env").CompoundEnv), // paused with holdings feature
   ]);
+
+  const fulfilled = results.filter((r) => r.status === "fulfilled").length;
+  const rejected  = results.length - fulfilled;
+  const finishedAt = new Date().toISOString();
+  const action: AuditAction = rejected > 0 ? "cron.daily.failed" : "cron.daily.completed";
+  await writeCronAudit(env, runId, action, {
+    startedAt,
+    finishedAt,
+    durationMs: Date.parse(finishedAt) - Date.parse(startedAt),
+    tasksFulfilled: fulfilled,
+    tasksRejected:  rejected,
+  }).catch((err) => log.error("audit_end_failed", { runId, err }));
+}
+
+/**
+ * Write a single audit_log row from the consumer-worker cron context.
+ * Bypasses lib/audit.ts because that module relies on the Next.js
+ * Cloudflare-context accessor, which isn't available here. prev_hash /
+ * row_hash are left NULL — the chain verifier (verifyAuditChain) skips
+ * NULL-hashed rows, so cron entries don't break integrity proofs.
+ */
+async function writeCronAudit(
+  env:      DailyCronEnv,
+  runId:    string,
+  action:   AuditAction,
+  metadata: Record<string, unknown>,
+): Promise<void> {
+  await env.DB_AUDIT
+    .prepare(
+      `INSERT INTO audit_log
+         (id, user_id, action, resource_type, resource_id,
+          ip_address, user_agent, success, metadata, created_at)
+       VALUES (?, NULL, ?, 'cron_run', ?, NULL, NULL, ?, ?, ?)`,
+    )
+    .bind(
+      crypto.randomUUID(),
+      action,
+      runId,
+      action === "cron.daily.failed" ? 0 : 1,
+      JSON.stringify(metadata),
+      new Date().toISOString(),
+    )
+    .run();
+}
+
+// ── D1 ANALYZE (weekly query-planner refresh) ──────────────────────────────
+//
+// SQLite's planner relies on sqlite_stat1 to pick efficient index paths.
+// On D1 those stats go stale as tables grow + archive — without periodic
+// ANALYZE, the planner can fall back to full scans on indexed columns.
+// Running ANALYZE rewrites the stats; queries against the largest tables
+// (transactions, audit_log, webhook_events) speed up measurably.
+//
+// Runs only on Sundays to keep the daily cron CPU budget free, and uses
+// PRAGMA analysis_limit to bound work on big tables.
+
+async function refreshD1QueryPlanner(env: DailyCronEnv): Promise<void> {
+  const today = new Date();
+  if (today.getUTCDay() !== 0) return; // Sundays only
+
+  const targets: Array<{ name: string; db: D1Database }> = [
+    { name: "core",     db: env.DB_CORE },
+    { name: "ledger",   db: env.DB_LEDGER },
+    { name: "audit",    db: env.DB_AUDIT },
+    { name: "sessions", db: env.DB_SESSIONS },
+    { name: "cache",    db: env.DB_CACHE },
+    { name: "notifs",   db: env.DB_NOTIFS },
+  ];
+  for (const { name, db } of targets) {
+    try {
+      // analysis_limit caps per-index sampling so ANALYZE on a multi-GB
+      // ledger doesn't blow the worker CPU budget.
+      //
+      // D1's exec() splits a multi-statement string on "\n" — both statements
+      // must be on their own line. A single-line "PRAGMA ...; ANALYZE;" is
+      // parsed as ONE statement and throws. Keep them in one exec() call (one
+      // connection) so analysis_limit actually scopes the ANALYZE.
+      await db.exec("PRAGMA analysis_limit=1000;\nANALYZE;");
+      log.info("analyze_ok", { db: name });
+    } catch (err) {
+      log.error("analyze_failed", { db: name, err });
+    }
+  }
+}
+
+// ── Transfer pairing retry ──────────────────────────────────────────────────
+//
+// The pairing pass at the end of each Plaid sync only sees txns ingested
+// in that sync. If leg A arrived in yesterday's sync and leg B arrives
+// in today's, neither pass would catch the pair on its own. This cron
+// re-runs the pairing logic across the last 14 days for any user who
+// had transactions in the last day. Bounded at 500 users/run; if backlog
+// grows, raise the bound or move to a queue.
+
+async function retryTransferPairing(env: DailyCronEnv): Promise<void> {
+  try {
+    const since = new Date(Date.now() - 1 * 86_400_000).toISOString().split("T")[0]!;
+    // Only pair for users with >= 2 transactions yesterday — a single
+    // outflow can't have a matching transfer pair, so fanning out for
+    // those users guarantees the consumer does a 14-day scan that finds
+    // nothing. Cuts the daily queue volume by ~60% on a typical day.
+    const { results } = await env.DB_LEDGER
+      .prepare(
+        `SELECT user_id FROM transactions
+         WHERE date >= ?
+         GROUP BY user_id
+         HAVING COUNT(*) >= 2
+         LIMIT 20000`,
+      )
+      .bind(since)
+      .all<{ user_id: string }>();
+    if (!results?.length) return;
+
+    const runDate = new Date().toISOString();
+    await sendFanoutBatch(env.FANOUT_QUEUE, results.map((r) => ({
+      kind: "transfer_pairing" as const,
+      userId: r.user_id,
+      runDate,
+    })));
+    log.info("transfer_pairing_enqueued", { users: results.length });
+  } catch (err) {
+    log.error("transfer_pairing_failed", { err });
+  }
+}
+
+/**
+ * Queue.sendBatch is capped at 100 messages per call. Helper chunks large
+ * lists into 100-message batches.
+ */
+async function sendFanoutBatch(
+  queue:    import("@cloudflare/workers-types").Queue<unknown>,
+  messages: Array<import("@/schemas/domain/fanout-queue").FanoutQueueMessage>,
+): Promise<void> {
+  const CHUNK = 100;
+  for (let i = 0; i < messages.length; i += CHUNK) {
+    const slice = messages.slice(i, i + CHUNK);
+    await queue.sendBatch(slice.map((body) => ({ body })));
+  }
+}
+
+// ── Coach activation reminder ───────────────────────────────────────────────
+//
+// Coaches sign up self-serve at /coaches/apply and are auto-approved. If they
+// never pick a plan at /coach/onboarding their dashboard stays gated. Once
+// they've been approved 7+ days with no active coach_subscriptions row, send
+// a single email reminding them to pick a plan. Dedup via KV — one reminder
+// per coach, ever, no follow-ups.
+
+async function notifyCoachesWithoutSubscription(env: DailyCronEnv): Promise<void> {
+  try {
+    const cutoff = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    const { results } = await env.DB_CORE
+      .prepare(
+        `SELECT cp.id AS coach_id
+           FROM coach_profiles cp
+          WHERE cp.application_status = 'approved'
+            AND cp.approved_at IS NOT NULL
+            AND cp.approved_at <= ?
+            AND NOT EXISTS (
+              SELECT 1 FROM coach_subscriptions cs
+               WHERE cs.coach_id = cp.id
+                 AND cs.status IN ('active','trialing','past_due')
+            )
+          LIMIT 2000`,
+      )
+      .bind(cutoff)
+      .all<{ coach_id: string }>();
+
+    if (!results?.length) return;
+
+    // Filter dedup before enqueueing — KV check is cheap and avoids
+    // burning queue messages on already-notified coaches. The consumer
+    // re-checks under its own KV write so a race doesn't double-send.
+    const runDate = new Date().toISOString();
+    const pending: Array<import("@/schemas/domain/fanout-queue").FanoutQueueMessage> = [];
+    for (const row of results) {
+      const already = await env.KV_CACHE.get(`coach:activation_reminder:${row.coach_id}`);
+      if (already) continue;
+      pending.push({ kind: "coach_activation_reminder", coachId: row.coach_id, runDate });
+    }
+    if (pending.length === 0) return;
+    await sendFanoutBatch(env.FANOUT_QUEUE, pending);
+    log.info("coach_activation_enqueued", { coaches: pending.length });
+  } catch (err) {
+    log.error("coach_activation_failed", { err });
+  }
 }
 
 // ── Upcoming bill reminders ─────────────────────────────────────────────────
@@ -85,91 +351,39 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
 // cadence and a 3-day look-ahead, every user gets covered within ~1-2 days
 // even at the cap.
 
-const BILL_NOTIFY_USER_CAP   = 500;
-const BILL_NOTIFY_LOOKAHEAD  = 3;     // days from today
-
 async function notifyUpcomingBills(env: DailyCronEnv): Promise<void> {
   try {
-    // Lazy imports — recurring.ts is heavy and only needed here. Keeps the
-    // cron worker startup time small.
-    const { computeAllRecurring } = await import("@/lib/recurring");
-
-    // Pull distinct user_ids that had ANY transaction in the last 60 days.
-    // Users with no recent activity won't have meaningful recurring data.
-    const sixtyDaysAgo = new Date(Date.now() - 60 * 86_400_000)
+    // Pull user_ids with recurring-shaped activity: 30-day window (tighter
+    // than the prior 60d — users idle for a month won't engage with a bill
+    // reminder anyway) AND >= 5 transactions in that window. The 5-txn floor
+    // filters out trial accounts with a single test charge whose
+    // computeAllRecurring run would return empty, eliminating the dominant
+    // class of wasted fan-out messages.
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000)
       .toISOString().split("T")[0]!;
     const { results: activeUsers } = await env.DB_LEDGER
       .prepare(
-        `SELECT DISTINCT user_id FROM transactions
-         WHERE date >= ? LIMIT ?`,
+        `SELECT user_id FROM transactions
+         WHERE date >= ?
+         GROUP BY user_id
+         HAVING COUNT(*) >= 5
+         LIMIT 20000`,
       )
-      .bind(sixtyDaysAgo, BILL_NOTIFY_USER_CAP)
+      .bind(thirtyDaysAgo)
       .all<{ user_id: string }>();
 
     if (!activeUsers || activeUsers.length === 0) return;
 
-    const now      = new Date();
-    const today    = now.getUTCDate();
-    const month    = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
-    const cutoffDay = today + BILL_NOTIFY_LOOKAHEAD;
-
-    let notified = 0;
-    for (const { user_id } of activeUsers) {
-      try {
-        const bills = await computeAllRecurring(user_id, env as unknown as Parameters<typeof computeAllRecurring>[1]);
-        const due = bills.filter((b) =>
-          !b.seenThisMonth
-          && b.typicalDay >= today
-          && b.typicalDay <= cutoffDay
-          && b.frequencyMonths === 1, // only monthly bills — others handled by forecast
-        );
-        if (due.length === 0) continue;
-
-        for (const bill of due) {
-          // Deterministic id derived from (user, month, merchant). Stable
-          // across re-runs so INSERT OR IGNORE keeps the dedup honest.
-          const idSeed = `${user_id}|${month}|${bill.merchant}`;
-          const idHash = await hashId(idSeed);
-          const id     = `bill_due_${idHash}`;
-          const body   = `${bill.merchant} (≈ $${(bill.typicalCents / 100).toFixed(2)}) typically charges around day ${bill.typicalDay}.`;
-
-          await env.DB_CORE
-            .prepare(
-              `INSERT OR IGNORE INTO notifications
-                 (id, user_id, type, title, body, action_url, metadata)
-               VALUES (?, ?, 'system', ?, ?, '/app/bills', ?)`,
-            )
-            .bind(
-              id, user_id,
-              `Bill coming up: ${bill.merchant}`,
-              body,
-              JSON.stringify({ subtype: "bill_due", merchant: bill.merchant, month, typical_day: bill.typicalDay }),
-            )
-            .run();
-          notified++;
-        }
-      } catch (err) {
-        console.error("[daily-cron] bill reminder for user failed:", user_id, err instanceof Error ? err.message : err);
-      }
-    }
-
-    console.log(`[daily-cron] bill reminders: notified=${notified} across users=${activeUsers.length}`);
+    const runDate = new Date().toISOString();
+    await sendFanoutBatch(env.FANOUT_QUEUE, activeUsers.map((u) => ({
+      kind: "bill_reminders" as const,
+      userId: u.user_id,
+      runDate,
+    })));
+    log.info("bill_reminders_enqueued", { users: activeUsers.length });
   } catch (err) {
-    console.error("[daily-cron] notifyUpcomingBills failed:", err instanceof Error ? err.message : err);
+    log.error("notify_upcoming_bills_failed", { err });
   }
-}
-
-/**
- * Stable short hash for a notification id seed. Uses Web Crypto SHA-256
- * (available in Workers runtime) and takes the first 16 hex chars — plenty
- * of entropy for per-(user, month, merchant) dedup.
- */
-async function hashId(seed: string): Promise<string> {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(seed));
-  return Array.from(new Uint8Array(buf))
-    .slice(0, 8)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
 }
 
 // ── Notifications retention ─────────────────────────────────────────────────
@@ -190,27 +404,26 @@ async function cleanupNotifications(env: DailyCronEnv): Promise<void> {
     const dismissedCutoff = new Date(Date.now() - NOTIFICATIONS_DISMISSED_RETENTION_DAYS * 86_400_000).toISOString();
     const staleCutoff     = new Date(Date.now() - NOTIFICATIONS_STALE_UNREAD_DAYS         * 86_400_000).toISOString();
 
-    const dismissed = await env.DB_CORE
+    const dismissed = await env.DB_NOTIFS
       .prepare(
         "DELETE FROM notifications WHERE dismissed_at IS NOT NULL AND dismissed_at < ?",
       )
       .bind(dismissedCutoff)
       .run();
 
-    const stale = await env.DB_CORE
+    const stale = await env.DB_NOTIFS
       .prepare(
         "DELETE FROM notifications WHERE dismissed_at IS NULL AND created_at < ?",
       )
       .bind(staleCutoff)
       .run();
 
-    console.log(
-      "[daily-cron] notifications cleanup:",
-      "dismissed_purged=" + (dismissed.meta?.changes ?? 0),
-      "stale_purged=" + (stale.meta?.changes ?? 0),
-    );
+    log.info("notifications_cleanup", {
+      dismissedPurged: dismissed.meta?.changes ?? 0,
+      stalePurged: stale.meta?.changes ?? 0,
+    });
   } catch (err) {
-    console.error("[daily-cron] notifications cleanup failed:", err instanceof Error ? err.message : err);
+    log.error("notifications_cleanup_failed", { err });
   }
 }
 
@@ -245,7 +458,7 @@ async function checkD1Sizes(env: DailyCronEnv): Promise<void> {
         await flagSizeWarning(env, db.name, bytes);
       }
     } catch (err) {
-      console.error(`[daily-cron] D1 size check ${db.name}:`, err instanceof Error ? err.message : err);
+      log.error("d1_size_check_failed", { db: db.name, err });
     }
   }
 
@@ -255,7 +468,7 @@ async function checkD1Sizes(env: DailyCronEnv): Promise<void> {
     "metrics:dbSizeBytes",
     JSON.stringify({ bytes: totalBytes, at: new Date().toISOString() }),
     { expirationTtl: 60 * 60 * 36 }, // 36h cushion — survives a missed cron
-  ).catch(() => undefined);
+  ).catch((err) => log.warn("kv_put_db_size_failed", { err }));
 }
 
 async function fetchD1Size(env: DailyCronEnv, databaseId: string): Promise<number> {
@@ -292,35 +505,39 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
   const cutoffISO = cutoff.toISOString();
 
   // Loop in batches of 1000 — D1 quotas favour many small statements.
+  // Each iteration is wrapped in try/catch so a transient R2 failure on
+  // one batch doesn't abort the entire daily cron task (the catch in the
+  // parent `runDailyCron` would let other tasks continue, but until this
+  // function returned we'd lose observability of which batch failed).
   for (let i = 0; i < 50; i++) {
-    const { results } = await env.DB_AUDIT
-      .prepare(
-        `SELECT id, user_id, action, target_user_id, metadata, resource_type,
-                resource_id, ip_address, user_agent, success, created_at
-         FROM audit_log
-         WHERE created_at < ?
-         ORDER BY created_at ASC
-         LIMIT 1000`,
-      )
-      .bind(cutoffISO)
-      .all<Record<string, unknown>>();
-    if (!results || results.length === 0) break;
+    try {
+      const { results } = await env.DB_AUDIT
+        .prepare(
+          `SELECT id, user_id, action, target_user_id, metadata, resource_type,
+                  resource_id, ip_address, user_agent, success, created_at
+           FROM audit_log
+           WHERE created_at < ?
+           ORDER BY created_at ASC
+           LIMIT 1000`,
+        )
+        .bind(cutoffISO)
+        .all<Record<string, unknown>>();
+      if (!results || results.length === 0) break;
 
-    const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
-    const now = new Date();
-    const key = `archives/audit/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/audit-${Date.now()}-${i}.ndjson`;
-    await env.R2.put(key, ndjson, {
-      httpMetadata: { contentType: "application/x-ndjson" },
-    });
+      const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
+      const now = new Date();
+      const key = `archives/audit/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/audit-${Date.now()}-${i}.ndjson.gz`;
+      await putGzippedNdjson(env.R2, key, ndjson);
 
-    const ids = results.map((r) => r.id as string);
-    const placeholders = ids.map(() => "?").join(",");
-    await env.DB_AUDIT
-      .prepare(`DELETE FROM audit_log WHERE id IN (${placeholders})`)
-      .bind(...ids)
-      .run();
+      await deleteByIdsChunked(env.DB_AUDIT, "audit_log", results.map((r) => r.id as string));
 
-    if (results.length < 1000) break;
+      if (results.length < 1000) break;
+    } catch (err) {
+      log.error("archive_audit_batch_failed", { batch: i, err });
+      // Bail to avoid an infinite retry loop on the same poison batch; the
+      // next cron tick re-tries from scratch with whatever rows remain.
+      break;
+    }
   }
 
   // Archive only PROCESSED webhook_events older than the cutoff. Failed,
@@ -344,17 +561,10 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
 
     const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
     const now = new Date();
-    const key = `archives/webhooks/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/webhooks-${Date.now()}-${i}.ndjson`;
-    await env.R2.put(key, ndjson, {
-      httpMetadata: { contentType: "application/x-ndjson" },
-    });
+    const key = `archives/webhooks/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/webhooks-${Date.now()}-${i}.ndjson.gz`;
+    await putGzippedNdjson(env.R2, key, ndjson);
 
-    const ids = results.map((r) => r.id as string);
-    const placeholders = ids.map(() => "?").join(",");
-    await env.DB_AUDIT
-      .prepare(`DELETE FROM webhook_events WHERE id IN (${placeholders})`)
-      .bind(...ids)
-      .run();
+    await deleteByIdsChunked(env.DB_AUDIT, "webhook_events", results.map((r) => r.id as string));
 
     if (results.length < 1000) break;
   }
@@ -373,7 +583,7 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
     .bind(cutoffISO)
     .run();
   if ((flagged.meta?.changes ?? 0) > 0) {
-    console.log(`[daily-cron] flagged ${flagged.meta?.changes} stale webhook_events for review`);
+    log.info("webhook_events_flagged", { count: flagged.meta?.changes });
   }
 
   // ── email_events retention ─────────────────────────────────────────────
@@ -406,17 +616,48 @@ async function archiveOldAuditLogs(env: DailyCronEnv): Promise<void> {
 
     const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
     const now = new Date();
-    const key = `archives/email-events/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/email-events-${Date.now()}-${i}.ndjson`;
-    await env.R2.put(key, ndjson, {
-      httpMetadata: { contentType: "application/x-ndjson" },
-    });
+    const key = `archives/email-events/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/email-events-${Date.now()}-${i}.ndjson.gz`;
+    await putGzippedNdjson(env.R2, key, ndjson);
 
-    const ids = results.map((r) => r.id as string);
-    const placeholders = ids.map(() => "?").join(",");
-    await env.DB_AUDIT
-      .prepare(`DELETE FROM email_events WHERE id IN (${placeholders})`)
-      .bind(...ids)
-      .run();
+    await deleteByIdsChunked(env.DB_AUDIT, "email_events", results.map((r) => r.id as string));
+
+    if (results.length < 1000) break;
+  }
+}
+
+// ── coach_access_log archive (>90 days → R2) ───────────────────────────────
+//
+// Coach read events are append-only and grow linearly with engagement
+// (~5 reads/client/day at scale). The dashboard only ever shows recent
+// activity, so anything older than the audit retention window moves to
+// R2 alongside the audit_log archive. Schema is in compound-core, not
+// compound-audit — keep the archive prefix distinct so consumers can tell
+// the two apart.
+
+async function archiveOldCoachAccessLog(env: DailyCronEnv): Promise<void> {
+  const cutoff = new Date();
+  cutoff.setUTCDate(cutoff.getUTCDate() - AUDIT_RETENTION_DAYS);
+  const cutoffISO = cutoff.toISOString();
+
+  for (let i = 0; i < 20; i++) {
+    const { results } = await env.DB_CORE
+      .prepare(
+        `SELECT id, coach_id, customer_id, action, metadata, created_at
+         FROM coach_access_log
+         WHERE created_at < ?
+         ORDER BY created_at ASC
+         LIMIT 1000`,
+      )
+      .bind(cutoffISO)
+      .all<Record<string, unknown>>();
+    if (!results || results.length === 0) break;
+
+    const ndjson = results.map((r) => JSON.stringify(r)).join("\n");
+    const now = new Date();
+    const key = `archives/coach-access/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/coach-access-${Date.now()}-${i}.ndjson.gz`;
+    await putGzippedNdjson(env.R2, key, ndjson);
+
+    await deleteByIdsChunked(env.DB_CORE, "coach_access_log", results.map((r) => r.id as string));
 
     if (results.length < 1000) break;
   }
@@ -508,24 +749,37 @@ async function archiveOldTransactions(env: DailyCronEnv): Promise<void> {
       } catch (err) {
         // Log + skip this group — a partial failure shouldn't poison the
         // whole batch. The group will be retried on the next cron run.
-        console.error(
-          `[daily-cron] archive ${g.user_id}/${g.month} failed:`,
-          err instanceof Error ? err.message : err,
-        );
+        log.error("archive_user_month_failed", { userId: g.user_id, month: g.month, err });
       }
     }
 
-    console.log(
-      "[daily-cron] transactions archive:",
-      `groups=${groupsProcessed}`,
-      `rows=${rowsArchived}`,
-      `cutoff=${cutoffDate}`,
-    );
+    // Visibility for backlog drift — if groupsRemaining stays > 0 for many
+    // days in a row, raise TRANSACTION_ARCHIVE_MAX_GROUPS or move to a queue.
+    const backlogRow = await env.DB_LEDGER
+      .prepare(
+        `SELECT COUNT(*) AS n FROM (
+           SELECT 1 FROM transactions
+           WHERE date < ?
+           GROUP BY user_id, substr(date, 1, 7)
+         )`,
+      )
+      .bind(cutoffDate)
+      .first<{ n: number }>();
+    const groupsRemaining = backlogRow?.n ?? 0;
+    await env.KV_CACHE.put(
+      "metrics:archiveBacklogGroups",
+      JSON.stringify({ groupsRemaining, at: new Date().toISOString() }),
+      { expirationTtl: 60 * 60 * 36 },
+    ).catch((err) => log.warn("kv_put_archive_backlog_failed", { err }));
+
+    log.info("transactions_archive", {
+      groups: groupsProcessed,
+      rows: rowsArchived,
+      backlog: groupsRemaining,
+      cutoff: cutoffDate,
+    });
   } catch (err) {
-    console.error(
-      "[daily-cron] transactions archive failed:",
-      err instanceof Error ? err.message : err,
-    );
+    log.error("transactions_archive_failed", { err });
   }
 }
 
@@ -553,18 +807,18 @@ async function archiveOneUserMonth(
 
   if (!rows || rows.length === 0) return 0;
 
-  // 1. Write to R2 as NDJSON. Key is deterministic — re-running overwrites
-  //    cleanly, and a half-finished archive is recovered on the next tick.
+  // 1. Write to R2 as gzipped NDJSON. Key is deterministic — re-running
+  //    overwrites cleanly, and a half-finished archive is recovered on the
+  //    next tick. Both `.ndjson` (legacy uncompressed) and `.ndjson.gz`
+  //    (current) are written to deterministic keys; the read-side fallback
+  //    in lib/transactions/archive-fallback.ts probes for .gz first.
   const ndjson = rows.map((r) => JSON.stringify(r)).join("\n");
-  const key = `archives/transactions/${userId}/${month}.ndjson`;
-  await env.R2.put(key, ndjson, {
-    httpMetadata: { contentType: "application/x-ndjson" },
-    customMetadata: {
-      userId,
-      month,
-      rowCount: String(rows.length),
-      archivedAt: new Date().toISOString(),
-    },
+  const key = `archives/transactions/${userId}/${month}.ndjson.gz`;
+  await putGzippedNdjson(env.R2, key, ndjson, {
+    userId,
+    month,
+    rowCount: String(rows.length),
+    archivedAt: new Date().toISOString(),
   });
 
   // 2. Compute per-category summary. Plaid sign convention: positive =
@@ -603,34 +857,8 @@ async function archiveOneUserMonth(
   }
 
   // 4. Delete the raw rows. FTS5 triggers cascade the index automatically.
-  //    Chunk to keep each DELETE statement under D1's parameter limit (100).
-  const ids = rows.map((r) => r.id);
-  const CHUNK = 80;
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const chunk = ids.slice(i, i + CHUNK);
-    const placeholders = chunk.map(() => "?").join(",");
-    await env.DB_LEDGER
-      .prepare(`DELETE FROM transactions WHERE id IN (${placeholders})`)
-      .bind(...chunk)
-      .run();
-  }
+  await deleteByIdsChunked(env.DB_LEDGER, "transactions", rows.map((r) => r.id));
 
   return rows.length;
 }
 
-// ── Vectorize quota ─────────────────────────────────────────────────────────
-
-async function checkVectorizeQuota(env: DailyCronEnv): Promise<void> {
-  try {
-    const stats = await env.VECTORIZE.describe();
-    if (stats.vectorsCount > VECTORIZE_WARN) {
-      await env.KV_CACHE.put(
-        `alert:vectorize_quota:${new Date().toISOString().slice(0, 10)}`,
-        JSON.stringify({ vectorsCount: stats.vectorsCount, threshold: VECTORIZE_WARN }),
-        { expirationTtl: 60 * 60 * 24 * 7 },
-      );
-    }
-  } catch (err) {
-    console.error("[daily-cron] vectorize check failed:", err instanceof Error ? err.message : err);
-  }
-}

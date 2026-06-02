@@ -3,9 +3,15 @@
  *                                          a default row if none exists).
  * PATCH  /api/notifications/preferences — update one or more fields.
  *
- * `notification_preferences` is the canonical source for email cadence and
- * unsubscribe state. The unsubscribe link in every nudge writes to the
- * same row via /api/notifications/unsubscribe.
+ * `notification_preferences` is the canonical source for EVERY notification
+ * channel — email cadence, in-app bell categories, alert emails, and the
+ * ConvertKit-mirror marketing flags. The unsubscribe links in transactional
+ * emails write to the same row via /api/notifications/unsubscribe and
+ * /unsubscribe.
+ *
+ * Newsletter + product_updates also live in ConvertKit; toggling them here
+ * fires a best-effort CK sync (see lib/convertkit.ts) in addition to
+ * persisting locally, so an in-app unsubscribe actually stops the mail.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
@@ -13,6 +19,10 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest } from "@/lib/api-error";
+import { syncConvertKitChannel } from "@/lib/convertkit";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.notification-preferences" });
 
 interface PrefsRow {
   nudges_enabled:               number;
@@ -20,6 +30,14 @@ interface PrefsRow {
   preferred_day:                string;
   email_wins_enabled:           number;
   email_monthly_report_enabled: number;
+  inapp_plaid_enabled:          number;
+  inapp_anomaly_enabled:        number;
+  email_anomaly_enabled:        number;
+  email_reauth_enabled:         number;
+  email_bill_reminders_enabled: number;
+  inapp_monthly_report_enabled: number;
+  newsletter_enabled:           number;
+  product_updates_enabled:      number;
 }
 
 const DEFAULTS: PrefsRow = {
@@ -28,7 +46,23 @@ const DEFAULTS: PrefsRow = {
   preferred_day:                "wednesday",
   email_wins_enabled:           1,
   email_monthly_report_enabled: 1,
+  inapp_plaid_enabled:          1,
+  inapp_anomaly_enabled:        1,
+  email_anomaly_enabled:        1,
+  email_reauth_enabled:         1,
+  email_bill_reminders_enabled: 1,
+  inapp_monthly_report_enabled: 1,
+  newsletter_enabled:           1,
+  product_updates_enabled:      1,
 };
+
+const SELECT_COLS =
+  `nudges_enabled, nudge_frequency, preferred_day,
+   email_wins_enabled, email_monthly_report_enabled,
+   inapp_plaid_enabled, inapp_anomaly_enabled,
+   email_anomaly_enabled, email_reauth_enabled, email_bill_reminders_enabled,
+   inapp_monthly_report_enabled,
+   newsletter_enabled, product_updates_enabled`;
 
 function shape(row: PrefsRow) {
   return {
@@ -37,6 +71,14 @@ function shape(row: PrefsRow) {
     preferredDay:              row.preferred_day,
     emailWinsEnabled:          !!row.email_wins_enabled,
     emailMonthlyReportEnabled: !!row.email_monthly_report_enabled,
+    inappPlaidEnabled:         !!row.inapp_plaid_enabled,
+    inappAnomalyEnabled:       !!row.inapp_anomaly_enabled,
+    emailAnomalyEnabled:       !!row.email_anomaly_enabled,
+    emailReauthEnabled:        !!row.email_reauth_enabled,
+    emailBillRemindersEnabled: !!row.email_bill_reminders_enabled,
+    inappMonthlyReportEnabled: !!row.inapp_monthly_report_enabled,
+    newsletterEnabled:         !!row.newsletter_enabled,
+    productUpdatesEnabled:     !!row.product_updates_enabled,
   };
 }
 
@@ -46,11 +88,7 @@ export async function GET() {
 
   const env = await getEnvAsync();
   const row = await env.DB_CORE
-    .prepare(
-      `SELECT nudges_enabled, nudge_frequency, preferred_day,
-              email_wins_enabled, email_monthly_report_enabled
-       FROM notification_preferences WHERE user_id = ? LIMIT 1`,
-    )
+    .prepare(`SELECT ${SELECT_COLS} FROM notification_preferences WHERE user_id = ? LIMIT 1`)
     .bind(user.id)
     .first<PrefsRow>();
 
@@ -63,7 +101,33 @@ const PatchSchema = z.object({
   preferredDay:              z.string().regex(/^(monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/).optional(),
   emailWinsEnabled:          z.boolean().optional(),
   emailMonthlyReportEnabled: z.boolean().optional(),
-});
+  inappPlaidEnabled:         z.boolean().optional(),
+  inappAnomalyEnabled:       z.boolean().optional(),
+  emailAnomalyEnabled:       z.boolean().optional(),
+  emailReauthEnabled:        z.boolean().optional(),
+  emailBillRemindersEnabled: z.boolean().optional(),
+  inappMonthlyReportEnabled: z.boolean().optional(),
+  newsletterEnabled:         z.boolean().optional(),
+  productUpdatesEnabled:     z.boolean().optional(),
+}).strict();
+
+// camelCase API field → DB column. Booleans serialize to 0/1; nudgeFrequency
+// and preferredDay pass through as strings.
+const COLUMN_MAP: Record<string, string> = {
+  nudgesEnabled:             "nudges_enabled",
+  nudgeFrequency:            "nudge_frequency",
+  preferredDay:              "preferred_day",
+  emailWinsEnabled:          "email_wins_enabled",
+  emailMonthlyReportEnabled: "email_monthly_report_enabled",
+  inappPlaidEnabled:         "inapp_plaid_enabled",
+  inappAnomalyEnabled:       "inapp_anomaly_enabled",
+  emailAnomalyEnabled:       "email_anomaly_enabled",
+  emailReauthEnabled:        "email_reauth_enabled",
+  emailBillRemindersEnabled: "email_bill_reminders_enabled",
+  inappMonthlyReportEnabled: "inapp_monthly_report_enabled",
+  newsletterEnabled:         "newsletter_enabled",
+  productUpdatesEnabled:     "product_updates_enabled",
+};
 
 export async function PATCH(req: NextRequest) {
   const user = await getApiUser();
@@ -85,12 +149,12 @@ export async function PATCH(req: NextRequest) {
 
   const sets: string[] = [];
   const vals: Array<string | number> = [];
-  const d = body.data;
-  if (d.nudgesEnabled             !== undefined) { sets.push("nudges_enabled = ?");               vals.push(d.nudgesEnabled ? 1 : 0); }
-  if (d.nudgeFrequency            !== undefined) { sets.push("nudge_frequency = ?");              vals.push(d.nudgeFrequency); }
-  if (d.preferredDay              !== undefined) { sets.push("preferred_day = ?");                vals.push(d.preferredDay); }
-  if (d.emailWinsEnabled          !== undefined) { sets.push("email_wins_enabled = ?");           vals.push(d.emailWinsEnabled ? 1 : 0); }
-  if (d.emailMonthlyReportEnabled !== undefined) { sets.push("email_monthly_report_enabled = ?"); vals.push(d.emailMonthlyReportEnabled ? 1 : 0); }
+  for (const [field, col] of Object.entries(COLUMN_MAP)) {
+    const v = (body.data as Record<string, unknown>)[field];
+    if (v === undefined) continue;
+    sets.push(`${col} = ?`);
+    vals.push(typeof v === "boolean" ? (v ? 1 : 0) : (v as string));
+  }
 
   if (sets.length > 0) {
     sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
@@ -100,12 +164,26 @@ export async function PATCH(req: NextRequest) {
       .run();
   }
 
+  // Best-effort ConvertKit mirror for the marketing channels. Persisted
+  // locally above regardless; CK sync failures only log (never fail the save).
+  const d = body.data;
+  if (d.newsletterEnabled !== undefined || d.productUpdatesEnabled !== undefined) {
+    if (user.email) {
+      if (d.newsletterEnabled !== undefined) {
+        void syncConvertKitChannel(user.email, "newsletter", d.newsletterEnabled).catch((err) =>
+          log.warn("ck_newsletter_sync_failed", { err }),
+        );
+      }
+      if (d.productUpdatesEnabled !== undefined) {
+        void syncConvertKitChannel(user.email, "product_updates", d.productUpdatesEnabled).catch((err) =>
+          log.warn("ck_product_updates_sync_failed", { err }),
+        );
+      }
+    }
+  }
+
   const row = await env.DB_CORE
-    .prepare(
-      `SELECT nudges_enabled, nudge_frequency, preferred_day,
-              email_wins_enabled, email_monthly_report_enabled
-       FROM notification_preferences WHERE user_id = ? LIMIT 1`,
-    )
+    .prepare(`SELECT ${SELECT_COLS} FROM notification_preferences WHERE user_id = ? LIMIT 1`)
     .bind(user.id)
     .first<PrefsRow>();
 

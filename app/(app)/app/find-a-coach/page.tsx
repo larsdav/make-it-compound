@@ -3,9 +3,12 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import CoachDirectory from "./CoachDirectory";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
+import { r2Url } from "@/lib/r2-public-url";
 
 export const metadata: Metadata = {
-  title:  "Find a coach",
+  title:  "Find a Coach",
   robots: { index: false, follow: false },
 };
 
@@ -31,7 +34,7 @@ function splitName(displayName: string): { firstName: string; lastInitial: strin
 export default async function FindACoachPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/auth/sign-in");
+  if (!user) redirect("/login");
 
   const env = await getEnvAsync();
 
@@ -58,7 +61,7 @@ export default async function FindACoachPage() {
       bio,
       specialties,
       bookingUrl:  c.booking_url ?? "",
-      avatarUrl:   c.avatar_r2_key ? `/api/r2/${encodeURIComponent(c.avatar_r2_key)}` : null,
+      avatarUrl:   c.avatar_r2_key ? r2Url(c.avatar_r2_key) : null,
     };
   });
 
@@ -68,17 +71,14 @@ export default async function FindACoachPage() {
   ).sort();
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <div className="mb-6">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Coaches</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Find a coach</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-lg">
-          A coach can see your budget, help you set goals, and meet with you monthly.
-          Your first session is free.
-        </p>
-      </div>
+    <PageShell width="standard">
+      <PageHeader
+        eyebrow="Account"
+        title="Find a Coach"
+        description="A coach can see your budget, help you set goals, and meet with you regularly. Each coach sets their own pricing and availability."
+      />
 
       <CoachDirectory initialCoaches={coaches} specialties={allSpecialties} />
-    </div>
+    </PageShell>
   );
 }

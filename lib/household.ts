@@ -14,9 +14,16 @@
  *     goes through Plaid link themselves (separate Plaid Items).
  */
 
+import { cache } from "react";
 import type { CompoundEnv } from "@/lib/db/env";
 import { trackedSend } from "@/lib/email";
 import { SITE_URL } from "@/lib/constants";
+import { sha256Hex } from "@/lib/crypto";
+import { invalidateCategoriesForHousehold } from "@/lib/categories-cache";
+import { invalidateGateCache, invalidateProfileCache } from "@/lib/subscription";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "lib.household" });
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -150,6 +157,7 @@ export async function ensureHousehold(
       )
       .bind(id, userId),
   ]);
+  await invalidateHouseholdScopeCache([userId], env);
   return id;
 }
 
@@ -208,6 +216,7 @@ export async function createHouseholdInvitation(
   }
 
   const token     = crypto.randomUUID().replace(/-/g, "");
+  const tokenHash = await sha256Hex(token);
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
   const inviteId  = crypto.randomUUID();
 
@@ -217,7 +226,7 @@ export async function createHouseholdInvitation(
          (id, household_id, invited_email, invited_by, token, expires_at)
        VALUES (?, ?, ?, ?, ?, ?)`,
     )
-    .bind(inviteId, householdId, invitedEmail.toLowerCase(), ownerId, token, expiresAt)
+    .bind(inviteId, householdId, invitedEmail.toLowerCase(), ownerId, tokenHash, expiresAt)
     .run();
 
   const inviteUrl = `${SITE_URL}/signup?household_invite=${token}`;
@@ -258,13 +267,14 @@ export async function redeemHouseholdInvitation(
   userId: string,
   env:    CompoundEnv,
 ): Promise<InviteResult> {
+  const tokenHash = await sha256Hex(token);
   const inv = await env.DB_CORE
     .prepare(
       `SELECT id, household_id, invited_by, expires_at, accepted_at
        FROM household_invitations
        WHERE token = ? LIMIT 1`,
     )
-    .bind(token)
+    .bind(tokenHash)
     .first<{ id: string; household_id: string; invited_by: string; expires_at: string; accepted_at: string | null }>();
 
   if (!inv) return { ok: false, reason: "Invalid invitation token." };
@@ -285,7 +295,106 @@ export async function redeemHouseholdInvitation(
       .bind(inv.household_id, userId),
   ]);
 
+  // Migrate the new member's existing custom categories into the household
+  // scope so both members can use them immediately without re-creating.
+  await syncCustomCategoriesOnHouseholdJoin(userId, inv.household_id, env);
+
+  // Bust the scope cache for the new member AND every existing member —
+  // they all need to see the larger household on their next page render.
+  const { results: members } = await env.DB_CORE
+    .prepare("SELECT id FROM profiles WHERE household_id = ?")
+    .bind(inv.household_id)
+    .all<{ id: string }>();
+  await invalidateHouseholdScopeCache(
+    (members ?? []).map((m) => m.id),
+    env,
+  );
+  // Bust category caches for all members so the synced categories appear
+  // immediately on everyone's next render.
+  await invalidateCategoriesForHousehold(inv.household_id, env);
+
+  // Bust the new member's gate cache so they immediately pick up the owner's
+  // subscription bundling (household coverage) on their next request. The
+  // profile cache holds household_id, which the middleware member-bundling
+  // gate reads — bust it too so the join takes effect without a 30s lag.
+  await invalidateGateCache(env.KV_CACHE, userId);
+  await invalidateProfileCache(env.KV_CACHE, userId);
+
+  // Cancel the new member's own consumer Stripe subscription at period end —
+  // they're now covered by the household owner's plan and would otherwise
+  // double-pay. cancel_at_period_end lets the current paid period run out
+  // before billing stops; the Stripe webhook flips the D1 row to 'cancelled'
+  // when the period ends. Free-trial rows have no stripe_subscription_id so
+  // they're skipped. Best-effort: household join succeeds even if Stripe fails.
+  try {
+    const memberSub = await env.DB_CORE
+      .prepare(
+        "SELECT stripe_subscription_id, status FROM subscriptions WHERE user_id = ? LIMIT 1",
+      )
+      .bind(userId)
+      .first<{ stripe_subscription_id: string | null; status: string }>();
+
+    if (
+      memberSub?.stripe_subscription_id &&
+      (memberSub.status === "active" || memberSub.status === "trialing")
+    ) {
+      const { getStripe } = await import("@/lib/stripe");
+      await getStripe().subscriptions.update(memberSub.stripe_subscription_id, {
+        cancel_at_period_end: true,
+      });
+    }
+  } catch (err) {
+    log.warn("household_join_stripe_cancel_failed", { userId, err });
+  }
+
   return { ok: true };
+}
+
+/**
+ * When a new member joins a household, migrate their existing per-user
+ * custom categories into the household scope so both members can use
+ * them without re-creating them.
+ *
+ * Only non-system expense/income categories are synced. Categories whose
+ * name already exists in the household pool (case-insensitive) are left
+ * as user-scoped to avoid duplicate entries (e.g. the default "Groceries"
+ * both members have).
+ */
+async function syncCustomCategoriesOnHouseholdJoin(
+  newMemberId: string,
+  householdId: string,
+  env:         CompoundEnv,
+): Promise<void> {
+  const { results: memberCats } = await env.DB_CORE
+    .prepare(
+      `SELECT id, name FROM categories
+       WHERE user_id = ? AND kind IN ('expense','income')
+         AND household_id IS NULL`,
+    )
+    .bind(newMemberId)
+    .all<{ id: string; name: string }>();
+
+  if (!memberCats?.length) return;
+
+  const { results: existingCats } = await env.DB_CORE
+    .prepare(
+      `SELECT UPPER(TRIM(name)) AS n FROM categories WHERE household_id = ?`,
+    )
+    .bind(householdId)
+    .all<{ n: string }>();
+
+  const taken = new Set((existingCats ?? []).map((c) => c.n));
+  const toSync = memberCats.filter((c) => !taken.has(c.name.trim().toUpperCase()));
+
+  if (!toSync.length) return;
+
+  await env.DB_CORE.batch(
+    toSync.map((c) =>
+      env.DB_CORE
+        .prepare("UPDATE categories SET household_id = ? WHERE id = ?")
+        .bind(householdId, c.id),
+    ),
+  );
 }
 
 /** Remove a member from a household (owner action). */
@@ -294,10 +403,29 @@ export async function removeHouseholdMember(
   householdId: string,
   env:         CompoundEnv,
 ): Promise<void> {
+  // Snapshot membership BEFORE the update so we can invalidate every
+  // affected user's scope cache — the removed member AND everyone who
+  // remains (their household just shrunk).
+  const { results: before } = await env.DB_CORE
+    .prepare("SELECT id FROM profiles WHERE household_id = ?")
+    .bind(householdId)
+    .all<{ id: string }>();
+
   await env.DB_CORE
     .prepare("UPDATE profiles SET household_id = NULL, household_role = 'member' WHERE id = ? AND household_id = ?")
     .bind(memberId, householdId)
     .run();
+
+  await invalidateHouseholdScopeCache(
+    (before ?? []).map((m) => m.id),
+    env,
+  );
+
+  // Bust the removed member's gate + profile cache so they immediately lose
+  // the owner's subscription bundling (household_id cleared) — re-gated on
+  // their own sub on the next request.
+  await invalidateGateCache(env.KV_CACHE, memberId);
+  await invalidateProfileCache(env.KV_CACHE, memberId);
 }
 
 /**
@@ -321,12 +449,49 @@ export interface HouseholdReadScope {
   userIds:  string[];
   isShared: boolean;
   ownerId:  string | null;
+  /** The caller's `profiles.household_id`, or null when solo. Cached
+   *  alongside the scope so `getHouseholdKey` (used by recurring cache
+   *  keys, sync rule lookups, etc.) reads from KV instead of issuing its
+   *  own `profiles` D1 lookup on every call. */
+  householdId: string | null;
 }
 
-export async function getHouseholdReadScope(
+// 5 min TTL — household membership changes are rare (joins/leaves/transfers
+// are user-initiated events that go through explicit mutation paths, all of
+// which call invalidateHouseholdScopeCache). The TTL is the safety net for
+// "what if invalidation is missed on some path we haven't found yet" — a
+// stale scope at worst hides a newly-joined member's data for 5 min.
+const SCOPE_CACHE_TTL_S = 5 * 60;
+
+function scopeCacheKey(userId: string): string {
+  return `household:scope:${userId}`;
+}
+
+// Wrapped in React.cache so repeat calls within a single server render
+// (the page top + the several detectors/helpers that each re-resolve scope)
+// share one result instead of re-reading KV/D1. Outside a request scope
+// (cron, queue consumer, middleware) cache() is a transparent pass-through,
+// so background paths behave exactly as before.
+export const getHouseholdReadScope = cache(async function getHouseholdReadScope(
   userId: string,
   env:    CompoundEnv,
 ): Promise<HouseholdReadScope> {
+  const cacheKey = scopeCacheKey(userId);
+  const cached = await env.KV_CACHE.get(cacheKey).catch(() => null);
+  if (cached) {
+    try {
+      const parsed = JSON.parse(cached) as Partial<HouseholdReadScope>;
+      // Entries written before `householdId` was added to the shape lack
+      // the field — treat those as a miss so the field is populated rather
+      // than served as `undefined` (which would mis-key household callers).
+      if (parsed && Array.isArray(parsed.userIds) && "householdId" in parsed) {
+        return parsed as HouseholdReadScope;
+      }
+    } catch {
+      // malformed — fall through and recompute
+    }
+  }
+
   const profile = await env.DB_CORE
     .prepare(
       `SELECT p.household_id, h.owner_id
@@ -338,20 +503,40 @@ export async function getHouseholdReadScope(
     .bind(userId)
     .first<{ household_id: string | null; owner_id: string | null }>();
 
+  let scope: HouseholdReadScope;
   if (!profile?.household_id) {
-    return { userIds: [userId], isShared: false, ownerId: null };
+    scope = { userIds: [userId], isShared: false, ownerId: null, householdId: null };
+  } else {
+    const members = await env.DB_CORE
+      .prepare("SELECT id FROM profiles WHERE household_id = ? LIMIT 20")
+      .bind(profile.household_id)
+      .all<{ id: string }>();
+    const ids = (members.results ?? []).map((r) => r.id);
+    // Defensive — always include the caller even if a stale view leaves
+    // them out of the membership list. Avoids a "you can't see your own
+    // data" failure mode if anything else is wrong.
+    if (!ids.includes(userId)) ids.push(userId);
+    scope = { userIds: ids, isShared: ids.length > 1, ownerId: profile.owner_id, householdId: profile.household_id };
   }
 
-  const members = await env.DB_CORE
-    .prepare("SELECT id FROM profiles WHERE household_id = ?")
-    .bind(profile.household_id)
-    .all<{ id: string }>();
-  const ids = (members.results ?? []).map((r) => r.id);
-  // Defensive — always include the caller even if a stale view leaves
-  // them out of the membership list. Avoids a "you can't see your own
-  // data" failure mode if anything else is wrong.
-  if (!ids.includes(userId)) ids.push(userId);
-  return { userIds: ids, isShared: ids.length > 1, ownerId: profile.owner_id };
+  await env.KV_CACHE.put(cacheKey, JSON.stringify(scope), { expirationTtl: SCOPE_CACHE_TTL_S })
+    .catch(() => undefined);
+  return scope;
+});
+
+/**
+ * Bust the cached scope for every affected user. Call from any mutation
+ * that changes household membership: create, accept invite, remove member,
+ * transfer ownership. Cheap — KV deletes are fire-and-forget.
+ */
+export async function invalidateHouseholdScopeCache(
+  userIds: string[],
+  env:     CompoundEnv,
+): Promise<void> {
+  if (userIds.length === 0) return;
+  await Promise.all(
+    userIds.map((id) => env.KV_CACHE.delete(scopeCacheKey(id)).catch(() => undefined)),
+  );
 }
 
 /** Build a `WHERE … IN (?, ?, ?)` clause + bind list from a scope. */
@@ -383,11 +568,14 @@ export async function getHouseholdKey(
   userId: string,
   env:    CompoundEnv,
 ): Promise<{ householdId: string | null }> {
-  const row = await env.DB_CORE
-    .prepare("SELECT household_id FROM profiles WHERE id = ? LIMIT 1")
-    .bind(userId)
-    .first<{ household_id: string | null }>();
-  return { householdId: row?.household_id ?? null };
+  // Reads from the KV-cached read scope (5 min TTL, busted on every
+  // membership mutation via invalidateHouseholdScopeCache) instead of
+  // issuing its own `profiles` lookup. This used to be an uncached D1 read
+  // on every call — and it's called inside the recurring cache-key builder
+  // BEFORE the recurring KV cache is even checked, so a dashboard/forecast
+  // render paid 1-2 avoidable `profiles` reads per load even on a cache hit.
+  const scope = await getHouseholdReadScope(userId, env);
+  return { householdId: scope.householdId };
 }
 
 /**
@@ -431,7 +619,7 @@ export async function getHouseholdUserIds(
   // Owners + members both have profiles.household_id set, so one
   // filter is sufficient.
   const members = await env.DB_CORE
-    .prepare("SELECT id FROM profiles WHERE household_id = ?")
+    .prepare("SELECT id FROM profiles WHERE household_id = ? LIMIT 20")
     .bind(profile.household_id)
     .all<{ id: string }>();
 

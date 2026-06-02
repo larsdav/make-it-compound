@@ -23,6 +23,7 @@
  */
 
 import { cookies } from "next/headers";
+import { timingSafeEqualStr } from "@/lib/crypto";
 
 const COOKIE_NAME    = "mic-mfa-step";
 const COOKIE_MAX_AGE = 60 * 60 * 24;          // 24h — gate at use time
@@ -50,12 +51,6 @@ async function hmac(secret: string, message: string): Promise<string> {
     .join("");
 }
 
-function constantTimeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
 
 /**
  * Stamp the step-up cookie. Call after a successful TOTP verify (or
@@ -124,7 +119,7 @@ export async function requireRecentMfa(
   }
 
   const expected = await hmac(secret, tsPart);
-  if (!constantTimeEqual(expected, sigPart)) {
+  if (!timingSafeEqualStr(expected, sigPart)) {
     return { ok: false, reason: "bad_signature", redirectTo: stepUpUrl };
   }
 

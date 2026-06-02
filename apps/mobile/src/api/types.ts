@@ -22,7 +22,6 @@ export interface BootResponse {
   gate:         "allow" | "redirect";
   gateReason:   string | null;
   gateRedirect: string | null;
-  features:     Record<string, boolean>;
   unreadCount:  number;
   server: { time: string };
 }

@@ -11,6 +11,14 @@
  *   - totalBudgeted          = sum of expense-category budgets this month
  *   - totalSpentSoFar        = sum of positive transactions in this month
  *                              (excluding system/transfer categories)
+ *
+ * IMPORTANT — caller contract: `totalSpentCents` MUST be pre-filtered to
+ * exclude rows whose category has `kind='transfer'` (credit-card payments,
+ * account-to-account transfers). This helper does no filtering itself —
+ * it sums whatever the caller passes. Failing the contract inflates spend
+ * and shrinks safe-to-spend, e.g. a $5k checking→savings transfer would
+ * read as $5k of real spending. Use [[lib/categories/system]]'s
+ * `getTransferCategoryIds` + `transferExclusionClause` at the query site.
  *   - upcomingBillsThisMonth = sum of recurring bills whose typical day
  *                              is >= today AND haven't been seen this month
  *   - daysRemainingInMonth   = max(1, lastDay - today + 1)
@@ -23,8 +31,9 @@
 export interface SafeToSpendInput {
   /** Sum of expense-category budgets for the current month (cents). */
   totalBudgetedCents:  number;
-  /** Sum of positive transactions in the current month, excluding
-   *  transfers/interest (cents). */
+  /** Sum of positive transactions in the current month. MUST be
+   *  pre-filtered to exclude transfer-category rows (see file-level
+   *  contract). This helper trusts the caller — no internal filtering. */
   totalSpentCents:     number;
   /** Sum of recurring bills due later this month that haven't been
    *  charged yet (cents). */

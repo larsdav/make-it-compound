@@ -44,6 +44,9 @@ export type AuditAction =
   | "security.anomaly_detected"
   | "recurring.override_set"
   | "recurring.override_cleared"
+  | "planned_event.create"
+  | "planned_event.update"
+  | "planned_event.delete"
   // Financial reads
   | "account.read"
   | "transaction.read"
@@ -57,11 +60,17 @@ export type AuditAction =
   | "transaction.update"
   | "transaction.delete"
   | "transaction.bulk_update"
+  | "transfer.pair_confirmed"
+  | "transfer.pair_rejected"
+  | "transfer.pair_unlinked"
+  | "transfer.marked_manual"
   | "budget.upsert"
   | "budget.cover"
   | "goal.create"
   | "goal.update"
   | "goal.delete"
+  | "transaction_link.created"
+  | "transaction_link.removed"
   | "debt.create"
   | "debt.update"
   | "debt.delete"
@@ -71,9 +80,11 @@ export type AuditAction =
   | "plaid.sync"
   | "plaid.webhook_received"
   | "plaid.webhook_dead_lettered"
+  | "plaid.item_not_found"
   | "plaid.sync_job_completed"
   | "plaid.sync_job_failed"
   | "plaid.reconciliation"
+  | "plaid.history_backfill"
   // Profile / settings
   | "profile.update"
   | "profile.avatar.update"
@@ -83,6 +94,12 @@ export type AuditAction =
   | "onboarding.step_advanced"
   | "onboarding.completed"
   | "onboarding.answers_saved"
+  // Legal acceptance (versioned). The corresponding profiles row carries
+  // the durable {kind}_accepted_at + {kind}_version columns; this audit
+  // entry is the tamper-evident proof of when/what was accepted.
+  | "legal.terms_accepted"
+  | "legal.privacy_accepted"
+  | "legal.coach_agreement_accepted"
   // Household share links
   | "share_link.created"
   | "share_link.revoked"
@@ -118,10 +135,13 @@ export type AuditAction =
   | "admin.feature_flag.delete"
   | "admin.plaid_orphan.resolve"
   | "cost_alert.fired"
+  // Cron lifecycle — written by the consumer worker's scheduled handler so we
+  // can prove the daily cron actually ran (and which sub-tasks succeeded).
+  | "cron.daily.started"
+  | "cron.daily.completed"
+  | "cron.daily.failed"
   // Compound for Coaches
-  | "coach.application_submitted"
-  | "coach.application_approved"
-  | "coach.application_rejected"
+  | "coach.signup"
   | "coach.invitation_sent"
   | "coach.invitation_resent"
   | "coach.invitation_accepted"
@@ -133,6 +153,32 @@ export type AuditAction =
   | "coach.subscription.activated"
   | "coach.subscription.cancelled"
   | "coach.accepting_clients_toggled"
+  | "coach.avatar.update"
+  | "coach.avatar.delete"
+  | "coach.nudge_sent"
+  | "coach.activation_reminder_sent"
+  | "coach.action_item.created"
+  | "coach.action_item.updated"
+  | "coach.action_item.dismissed"
+  | "coach.action_item.completed"
+  | "coach.action_item.reopened"
+  | "client.action_item.completed"
+  | "client.action_item.reopened"
+  | "coach.slug.claimed"
+  | "coach.slug.released"
+  | "coach.compliance_export"
+  | "coach.message.sent"
+  | "coach.goal_proposal.created"
+  | "coach.goal_proposal.withdrawn"
+  | "client.goal_proposal.accepted"
+  | "client.goal_proposal.declined"
+  | "coach.cadence.updated"
+  | "client.message.sent"
+  | "coach.bulk_outreach.sent"
+  | "health_score.computed"
+  // Web Push subscription lifecycle
+  | "push.subscribed"
+  | "push.unsubscribed"
   | "ADMIN_coach.suspend"
   | "ADMIN_coach.client_limit_overridden";
 
@@ -142,6 +188,7 @@ export type ResourceType =
   | "budget"
   | "goal"
   | "debt"
+  | "transaction_link"
   | "plaid_item"
   | "profile"
   | "user"
@@ -159,9 +206,15 @@ export type ResourceType =
   | "coach_invitation"
   | "session_note"
   | "coach_subscription"
+  | "coach_profile"
+  | "client"
   | "share_link"
   | "active_session"
-  | "recurring_override";
+  | "recurring_override"
+  | "transfer_pair"
+  | "coach_action_item"
+  | "planned_event"
+  | "cron_run";
 
 export interface AuditEntry {
   userId: string | null;
@@ -365,37 +418,54 @@ export async function auditAction(entry: AuditEntry): Promise<void> {
   }
 }
 
-/**
- * Verify the integrity of the entire (or a window of the) audit log. Returns
- * a list of broken-chain row ids — empty list means the chain is intact.
- *
- * Usage: an admin script or a periodic SOC2 control-test job calls this and
- * alerts on any non-empty result. Read-only — safe to run any time.
- */
-export async function verifyAuditChain(limit = 10_000): Promise<{ ok: boolean; broken: string[] }> {
-  const env = await getEnvAsync() as unknown as AuditEnv & {
-    DB_AUDIT: { prepare: (sql: string) => { bind: (...p: unknown[]) => { all: <T>() => Promise<{ results?: T[] }> } } };
-  };
-  const { results = [] } = await env.DB_AUDIT
-    .prepare(
-      `SELECT id, user_id, action, resource_type, resource_id,
-              success, metadata, created_at, prev_hash, row_hash
-       FROM audit_log
-       WHERE row_hash IS NOT NULL
-       ORDER BY created_at ASC
-       LIMIT ?`,
-    )
-    .bind(limit)
-    .all<{
-      id: string; user_id: string | null; action: string;
-      resource_type: string | null; resource_id: string | null;
-      success: number; metadata: string; created_at: string;
-      prev_hash: string; row_hash: string;
-    }>();
+/** A hash-chained audit row, as read back for verification. */
+export interface AuditChainRow {
+  id:            string;
+  user_id:       string | null;
+  action:        string;
+  resource_type: string | null;
+  resource_id:   string | null;
+  success:       number;
+  metadata:      string;
+  created_at:    string;
+  prev_hash:     string;
+  row_hash:      string;
+}
 
+/** Columns needed to verify the chain — hoisted so the cron + Next paths agree. */
+export const AUDIT_CHAIN_COLUMNS =
+  "id, user_id, action, resource_type, resource_id, success, metadata, created_at, prev_hash, row_hash";
+
+/**
+ * Pure chain verifier over an already-fetched, created_at-ASC window of rows.
+ * No env dependency, so it's safe to call from the consumer-worker cron (which
+ * has no Next.js Cloudflare context) as well as from a request-context script.
+ * Returns the list of broken-chain row ids — empty means intact.
+ *
+ * A row is intact iff:
+ *   1. row_hash = SHA256(canonical_payload + prev_hash)   — per-row link
+ *   2. prev_hash matches some earlier row's row_hash, the genesis hash, or the
+ *      FIRST scanned row's prev_hash (the window boundary — see below).
+ *
+ * Two concurrent inserts can share a prev_hash, producing a branching DAG
+ * rather than a strict linear chain (read-then-write isn't serializable on
+ * D1); that's still tamper-evident. Tampering with any historical row breaks
+ * rule 1 on that row and rule 2 on every descendant.
+ *
+ * Window boundary: once the daily archive deletes rows >90d old, the earliest
+ * surviving row's prev_hash points at an archived (deleted) row. We seed that
+ * boundary hash as known so it isn't a false positive — the durable record of
+ * archived rows is the R2 NDJSON, not D1. Interior tampering is still caught.
+ */
+export async function verifyAuditChainRows(
+  rows: AuditChainRow[],
+): Promise<{ ok: boolean; broken: string[] }> {
   const broken: string[] = [];
-  let expectedPrev = GENESIS_HASH;
-  for (const row of results) {
+  const knownHashes = new Set<string>([GENESIS_HASH]);
+  // Anchor the window boundary so an archived predecessor isn't flagged.
+  if (rows.length > 0) knownHashes.add(rows[0]!.prev_hash);
+
+  for (const row of rows) {
     const recomputed = await computeRowHash(
       {
         id:            row.id,
@@ -409,9 +479,37 @@ export async function verifyAuditChain(limit = 10_000): Promise<{ ok: boolean; b
       },
       row.prev_hash,
     );
-    if (recomputed !== row.row_hash) broken.push(row.id);
-    if (row.prev_hash !== expectedPrev) broken.push(row.id);
-    expectedPrev = row.row_hash;
+    if (recomputed !== row.row_hash) {
+      broken.push(row.id);
+    } else if (!knownHashes.has(row.prev_hash)) {
+      // prev_hash refers to a row not in the scanned window and not the
+      // boundary anchor — tampering (a descendant of a deleted/edited row).
+      broken.push(row.id);
+    }
+    knownHashes.add(row.row_hash);
   }
   return { ok: broken.length === 0, broken };
+}
+
+/**
+ * Verify the integrity of a window of the audit log from a request context.
+ * Read-only — safe to run any time. The consumer-worker cron uses
+ * verifyAuditChainRows directly against its DB_AUDIT binding instead.
+ */
+export async function verifyAuditChain(limit = 10_000): Promise<{ ok: boolean; broken: string[] }> {
+  const env = await getEnvAsync() as unknown as AuditEnv & {
+    DB_AUDIT: { prepare: (sql: string) => { bind: (...p: unknown[]) => { all: <T>() => Promise<{ results?: T[] }> } } };
+  };
+  const { results = [] } = await env.DB_AUDIT
+    .prepare(
+      `SELECT ${AUDIT_CHAIN_COLUMNS}
+       FROM audit_log
+       WHERE row_hash IS NOT NULL
+       ORDER BY created_at ASC
+       LIMIT ?`,
+    )
+    .bind(limit)
+    .all<AuditChainRow>();
+
+  return verifyAuditChainRows(results);
 }

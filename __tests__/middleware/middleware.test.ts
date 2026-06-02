@@ -131,7 +131,7 @@ describe("middleware", () => {
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/app"));
     expect(mockNextResponseRedirect).toHaveBeenCalledWith(
-      expect.stringContaining("/auth/sign-in")
+      expect.stringContaining("/login")
     );
   });
 
@@ -140,7 +140,7 @@ describe("middleware", () => {
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/app/budget"));
     expect(mockNextResponseRedirect).toHaveBeenCalledWith(
-      expect.stringContaining("/auth/sign-in")
+      expect.stringContaining("/login")
     );
   });
 
@@ -158,6 +158,24 @@ describe("middleware", () => {
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/app"));
     expect(mockNextResponseRedirect).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 (not a login redirect) for anonymous user hitting /admin", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: null } });
+    const { middleware } = await import("@/middleware");
+    const res = await middleware(makeRequest("/admin"));
+    // Spec: /admin must be non-enumerable — anonymous callers get 404, not a
+    // /login redirect that would confirm the route exists.
+    expect(mockNextResponseRedirect).not.toHaveBeenCalled();
+    expect((res as unknown as { status: number }).status).toBe(404);
+  });
+
+  it("returns 404 (not a login redirect) for anonymous user hitting /coach", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: null } });
+    const { middleware } = await import("@/middleware");
+    const res = await middleware(makeRequest("/coach"));
+    expect(mockNextResponseRedirect).not.toHaveBeenCalled();
+    expect((res as unknown as { status: number }).status).toBe(404);
   });
 
   // Helper: per-test override of profile + subscription D1 rows.
@@ -271,7 +289,7 @@ describe("middleware", () => {
     await middleware(makeRequest("/app"));
     // With missing env vars, protected routes still redirect to sign-in
     expect(mockNextResponseRedirect).toHaveBeenCalledWith(
-      expect.stringContaining("/auth/sign-in")
+      expect.stringContaining("/login")
     );
   });
 

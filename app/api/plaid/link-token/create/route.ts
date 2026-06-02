@@ -22,7 +22,7 @@ import { apiError, unauthorized, badRequest, rateLimited, notFound } from "@/lib
 import { rateLimit } from "@/lib/rate-limit";
 import {
   createPlaidClient, callPlaid, classifyPlaidError,
-  PLAID_PRODUCTS, PLAID_COUNTRY_CODES,
+  PLAID_PRODUCTS, PLAID_ADDITIONAL_CONSENTED_PRODUCTS, PLAID_COUNTRY_CODES,
 } from "@/lib/plaid";
 import { decryptPlaidAccessToken } from "@/lib/encryption";
 import { CountryCode, Products } from "plaid";
@@ -74,9 +74,17 @@ export async function POST(req: NextRequest) {
     }
     request = { ...baseRequest, access_token: accessToken };
   } else {
+    // products = REQUIRED at link time; additional_consented_products =
+    // OPTIONAL "if this Item supports it" so brokers (Fidelity/Schwab/etc)
+    // can connect via the Investments product without making transactions
+    // a hard requirement. Plaid only bills the additional product when
+    // the Item actually exposes accounts for it.
     request = {
       ...baseRequest,
       products: PLAID_PRODUCTS as readonly string[] as Products[],
+      additional_consented_products:
+        PLAID_ADDITIONAL_CONSENTED_PRODUCTS as readonly string[] as Products[],
+      transactions: { days_requested: 730 },
     };
   }
 

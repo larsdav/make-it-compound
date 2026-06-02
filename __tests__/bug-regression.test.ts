@@ -1,0 +1,247 @@
+/**
+ * Regression tests for the 15 bugs fixed in the 2026-05-28 codesweep.
+ *
+ * Each test pins one specific bug to prevent silent reintroduction. For
+ * the SQL-fragment fixes (cron filters, conditional UPDATEs), we read the
+ * source file at test time and assert the guard string is present —
+ * primitive, but it catches the most likely regression (someone deleting
+ * the guard without thinking through why it was there).
+ *
+ * Behavioral tests are used wherever the bug surface is reachable in a
+ * unit-test harness (parallelism, counters, response handling).
+ */
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+function readSource(rel: string): string {
+  return readFileSync(join(process.cwd(), rel), "utf8");
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// #1 — Marketing pages must NOT set `Cache-Control: public` because a
+//      per-request CSP nonce is applied after the cache header. A shared
+//      cache would let every visitor in the cache window read one nonce.
+// ─────────────────────────────────────────────────────────────────────
+describe("#1 middleware never public-caches a nonce'd HTML response", () => {
+  it("middleware.ts must not set Cache-Control: public, s-maxage on marketing routes", () => {
+    const src = readSource("middleware.ts");
+    // Old buggy header signature — must be gone.
+    expect(src).not.toMatch(/Cache-Control[^\n]*public,\s*s-maxage/);
+    // And the marketing-route block must still call applyNonceCsp.
+    expect(src).toMatch(/applyNonceCsp\(response, nonce\)/);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// #2 — coverFromCategory must use a conditional UPDATE on the source
+//      budget so a concurrent double-spend cannot drive the row negative.
+// ─────────────────────────────────────────────────────────────────────
+describe("#2 coverFromCategory has atomic balance guard", () => {
+  it("source budget UPDATE includes `AND amount_cents >= ?`", () => {
+    const src = readSource("app/(app)/actions.ts");
+    // The guarded UPDATE must be present.
+    expect(src).toMatch(/UPDATE budgets[\s\S]*?WHERE id = \? AND amount_cents >= \?/);
+    // And the changes-check must follow it.
+    expect(src).toMatch(/results\[0\]\?\.meta\?\.changes/);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// #3 — Meeting-cadence cron must NOT re-fire every hour while the
+//      session is still in the future. The dedup predicate switched
+//      from `< next_session_at` to `< datetime(next_session_at, -25h)`.
+// ─────────────────────────────────────────────────────────────────────
+describe("#3 meeting-cadence cron dedup", () => {
+  it("uses a 25-hour window so a stamped row does not re-fire", () => {
+    const src = readSource("src/workers/cron/meeting-cadence.ts");
+    // strftime(...) instead of bare datetime() so the dedup compares
+    // identically-formatted ISO strings on both sides.
+    expect(src).toMatch(/next_session_at,\s*'-25 hours'/);
+    // And it must NOT use the old buggy `< next_session_at` predicate.
+    expect(src).not.toMatch(/last_brief_sent_at < next_session_at\b/);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// #4 — nudge cron must scope budget SUM to the current month, else the
+//      "budgeted" figure scales linearly with months of history.
+// ─────────────────────────────────────────────────────────────────────
+describe("#4 nudge.ts budget query scopes to month", () => {
+  it("budget query includes `AND month = ?`", () => {
+    const src = readSource("src/workers/cron/nudge.ts");
+    expect(src).toMatch(/FROM budgets WHERE user_id = \? AND month = \?/);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// #5 — weekly-score cron must scope budget SUM to the scored month.
+// ─────────────────────────────────────────────────────────────────────
+describe("#5 weekly-score.ts budget query scopes to month", () => {
+  it("budget JOIN query includes `AND b.month = ?`", () => {
+    const src = readSource("src/workers/cron/weekly-score.ts");
+    expect(src).toMatch(/AND b\.month = \?/);
+    // And the per-month variable is derived from scoreDate, not "today".
+    expect(src).toMatch(/scoreDate\.slice\(0,\s*7\)/);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// #6 — invoice.payment_succeeded must not resurrect cancelled rows.
+// ─────────────────────────────────────────────────────────────────────
+describe("#6 Stripe invoice handler excludes cancelled rows", () => {
+  it("both subscription tables exclude `status = 'cancelled'` from the flip", () => {
+    const src = readSource("app/api/webhooks/stripe/route.ts");
+    const matches = src.match(
+      /UPDATE (?:coach_subscriptions|subscriptions)[\s\S]*?WHERE stripe_subscription_id = \? AND status != 'cancelled'/g,
+    );
+    expect(matches).not.toBeNull();
+    expect(matches!.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// #7 — loadAllArchivedTransactions must fetch R2 objects in parallel.
+// ─────────────────────────────────────────────────────────────────────
+describe("#7 archived transactions fetched in parallel", () => {
+  it("uses Promise.all over listing.objects.map", () => {
+    const src = readSource("lib/lifecycle/data-export.ts");
+    // The parallel map block must exist within loadAllArchivedTransactions.
+    expect(src).toMatch(/await Promise\.all\(listing\.objects\.map/);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// #8 — revokeAllUserPlaidItems must NOT count dev-path no-ops as revoked.
+// ─────────────────────────────────────────────────────────────────────
+describe("#8 revokeAllUserPlaidItems separates dev path from real revocation", () => {
+  it("RevokeAllResult exposes a `skippedDev` counter", () => {
+    const src = readSource("lib/plaid/revoke.ts");
+    expect(src).toMatch(/skippedDev:\s*number/);
+    // The dev branch must increment skippedDev, NOT revoked.
+    expect(src).toMatch(/skippedDev\+\+/);
+    // And there must be a loud production-error log when client missing in prod.
+    expect(src).toMatch(/prod_revocation_no_client/);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// #9 — notify() must route the consumer push through ctx.waitUntil so it
+//      survives Worker response teardown. The waitUntil helper itself is
+//      tested separately.
+// ─────────────────────────────────────────────────────────────────────
+describe("#9 notifications push survives request teardown", () => {
+  it("notify() wraps pushToConsumer in waitUntil", () => {
+    const src = readSource("lib/notifications.ts");
+    // No bare `void pushToConsumer(...).catch(...)` allowed.
+    expect(src).not.toMatch(/void pushToConsumer\(/);
+    // Must use the waitUntil helper.
+    expect(src).toMatch(/waitUntil\(\s*pushToConsumer/);
+  });
+
+  it("waitUntil helper exists in lib/cf-context", () => {
+    const src = readSource("lib/cf-context.ts");
+    expect(src).toMatch(/export function waitUntil/);
+    expect(src).toMatch(/ctx\.ctx\.waitUntil/);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// #10 — month-end boundary must be computed in UTC.
+// ─────────────────────────────────────────────────────────────────────
+describe("#10 transactions export uses UTC month end", () => {
+  it("monthEnd uses Date.UTC(year, mon, 0), not new Date(year, mon, 0)", () => {
+    const src = readSource("app/api/transactions/export/route.ts");
+    expect(src).toMatch(/Date\.UTC\(year,\s*mon,\s*0\)/);
+    // The old buggy local-time construction must be gone.
+    expect(src).not.toMatch(/new Date\(year,\s*mon,\s*0\)\.toISOString/);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// #11 — CSV export must flip sign correctly: income positive, spend
+//       negative. The bug was that `toFixed` already preserves sign,
+//       so the prior ternary made every row negative.
+// ─────────────────────────────────────────────────────────────────────
+describe("#11 CSV export sign convention", () => {
+  it("uses absolute value + explicit sign per row", () => {
+    const src = readSource("app/api/transactions/export/route.ts");
+    expect(src).toMatch(/Math\.abs\(t\.amount_cents\)/);
+    expect(src).toMatch(/t\.amount_cents > 0 \?\s*`-\$\{absAmount\}`\s*:\s*absAmount/);
+    // The old broken ternary must be gone.
+    expect(src).not.toMatch(/t\.amount_cents < 0 \? amount : `-\$\{amount\}`/);
+  });
+
+  it("a spend (positive cents) becomes a negative CSV figure and income vice-versa", () => {
+    // Pure-function replica of the in-route formatter, to lock the contract.
+    const fmt = (amount_cents: number): string => {
+      const absAmount = (Math.abs(amount_cents) / 100).toFixed(2);
+      return amount_cents > 0 ? `-${absAmount}` : absAmount;
+    };
+    expect(fmt(500)).toBe("-5.00");      // $5 spend → -5.00
+    expect(fmt(-1000)).toBe("10.00");    // $10 income → 10.00
+    expect(fmt(0)).toBe("0.00");
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// #12 — bulk-email must process recipients in bounded-concurrency chunks
+//       so a 30-recipient batch can't blow the worker CPU budget.
+// ─────────────────────────────────────────────────────────────────────
+describe("#12 bulk-email uses bounded concurrency", () => {
+  it("source contains a chunked Promise.all loop", () => {
+    const src = readSource("lib/coach/bulk-email.ts");
+    expect(src).toMatch(/const CHUNK = \d+/);
+    expect(src).toMatch(/Promise\.all\(slice\.map/);
+    // And the old serial `for (const { member, email } of emails)` outer
+    // loop with inline `await trackedSend` must be gone.
+    expect(src).not.toMatch(/for \(const \{ member, email \} of emails\)/);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// #13 — claimNextExportJob must use a bounded retry loop, not unbounded
+//       recursion.
+// ─────────────────────────────────────────────────────────────────────
+describe("#13 claimNextExportJob is iterative + bounded", () => {
+  it("source has MAX_ATTEMPTS guard and no self-recursion", () => {
+    const src = readSource("lib/lifecycle/data-export.ts");
+    expect(src).toMatch(/MAX_ATTEMPTS/);
+    expect(src).toMatch(/for \(let attempt = 0; attempt < MAX_ATTEMPTS/);
+    // No tail-recursion call.
+    expect(src).not.toMatch(/return claimNextExportJob\(\);/);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// #14 — Stripe webhook order: HANDLE → RECORD → MIRROR. The queue send
+//       must happen AFTER recordProcessed, not before handle.
+// ─────────────────────────────────────────────────────────────────────
+describe("#14 Stripe webhook orders mirror after recordProcessed", () => {
+  it("source has recordProcessed call BEFORE STRIPE_QUEUE.send", () => {
+    const src = readSource("app/api/webhooks/stripe/route.ts");
+    // After signature verify + alreadyProcessed, the next thing must be
+    // the handler switch, then recordProcessed, then queue send.
+    const recordIdx = src.indexOf("await recordProcessed(event, rawBody)");
+    const sendIdx   = src.indexOf("env.STRIPE_QUEUE.send");
+    expect(recordIdx).toBeGreaterThan(0);
+    expect(sendIdx).toBeGreaterThan(recordIdx);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// #15 — archiveOldAuditLogs per-iteration try/catch prevents one bad
+//       batch from killing the whole daily cron task.
+// ─────────────────────────────────────────────────────────────────────
+describe("#15 archiveOldAuditLogs handles per-batch errors", () => {
+  it("the audit-log archive loop body is wrapped in try/catch", () => {
+    const src = readSource("src/workers/cron/daily.ts");
+    // Find the function body and check it has a per-iteration try/catch.
+    const fnStart = src.indexOf("async function archiveOldAuditLogs");
+    expect(fnStart).toBeGreaterThan(0);
+    // Inspect ~3 KB after the function start.
+    const body = src.slice(fnStart, fnStart + 3000);
+    expect(body).toMatch(/for \(let i = 0; i < 50; i\+\+\)\s*\{\s*try\s*\{/);
+    expect(body).toMatch(/archive_audit_batch_failed/);
+  });
+});

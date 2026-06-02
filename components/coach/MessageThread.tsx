@@ -1,0 +1,182 @@
+"use client";
+
+/**
+ * Shared coach<->client message thread.
+ *
+ *   • `viewer` flips the sender bubble + which action helpers fire.
+ *   • Optimistic send with rollback on failure.
+ *   • Auto-scrolls to bottom on mount + new message.
+ *   • Marks the thread read when opened (server action — fire-and-forget).
+ *   • Mobile-friendly: single-column, large tap targets, textarea grows.
+ *   • Empty state explains the boundary ("anything you wouldn't put in
+ *     a session note is fine here").
+ */
+
+import { useEffect, useRef, useState, useTransition } from "react";
+import { toast } from "sonner";
+import { useRouter } from "next/navigation";
+import type { CoachMessage } from "@/lib/coach/messages";
+import {
+  sendCoachMessage,
+  markCoachThreadRead,
+} from "@/app/(coach)/coach/clients/[id]/messages.actions";
+import {
+  sendClientMessage,
+  markClientThreadRead,
+} from "@/app/(app)/app/coach-messages.actions";
+
+interface Props {
+  viewer:           "coach" | "client";
+  customerId:       string;       // The client's user id (always — even when viewer="client")
+  counterpartyName: string | null;
+  initialMessages:  CoachMessage[];
+}
+
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+}
+function formatDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+}
+
+export default function MessageThread({ viewer, customerId, counterpartyName, initialMessages }: Props) {
+  const router = useRouter();
+  const [messages, setMessages] = useState<CoachMessage[]>(initialMessages);
+  const [draft, setDraft] = useState("");
+  const [pending, startTransition] = useTransition();
+  const endRef = useRef<HTMLDivElement>(null);
+
+  // Mark thread read on mount + scroll to bottom.
+  useEffect(() => {
+    void (viewer === "coach" ? markCoachThreadRead(customerId) : markClientThreadRead()).catch(() => {});
+    endRef.current?.scrollIntoView({ behavior: "auto" });
+  }, [viewer, customerId]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages.length]);
+
+  function onSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const body = draft.trim();
+    if (!body) return;
+    const tmpId = `tmp-${crypto.randomUUID()}`;
+    const optimistic: CoachMessage = {
+      id:         tmpId,
+      coachId:    "",
+      clientId:   customerId,
+      senderRole: viewer,
+      body,
+      readAt:     null,
+      createdAt:  new Date().toISOString(),
+    };
+    setMessages((prev) => [...prev, optimistic]);
+    setDraft("");
+
+    startTransition(async () => {
+      const action = viewer === "coach"
+        ? sendCoachMessage({ customerId, body })
+        : sendClientMessage({ body });
+      const res = await action;
+      if (!res.ok) {
+        setMessages((prev) => prev.filter((m) => m.id !== tmpId));
+        setDraft(body);                                                       // restore draft
+        toast.error(res.error);
+        return;
+      }
+      router.refresh();
+    });
+  }
+
+  let lastDateLabel = "";
+  return (
+    <section
+      className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm flex flex-col h-[520px] max-h-[80vh]"
+      aria-labelledby="message-thread-heading"
+    >
+      <header className="px-5 py-3 border-b border-stone-100 dark:border-gray-800">
+        <h2 id="message-thread-heading" className="text-sm font-bold text-brand-black dark:text-white">
+          Messages
+          {counterpartyName && (
+            <span className="ml-2 text-xs font-normal text-slate-500">with {counterpartyName}</span>
+          )}
+        </h2>
+        <p className="text-[11px] text-slate-400 mt-0.5">
+          Short check-ins. For private notes only you should see, use session notes instead.
+        </p>
+      </header>
+
+      <div
+        className="flex-1 overflow-y-auto px-4 py-4 space-y-2"
+        aria-live="polite"
+        aria-relevant="additions"
+      >
+        {messages.length === 0 ? (
+          <p className="text-sm text-slate-400 italic text-center py-8">
+            No messages yet — say hi 👋
+          </p>
+        ) : (
+          messages.map((m) => {
+            const dateLabel = formatDate(m.createdAt);
+            const showDate = dateLabel !== lastDateLabel;
+            lastDateLabel = dateLabel;
+            const mine = m.senderRole === viewer;
+            return (
+              <div key={m.id}>
+                {showDate && (
+                  <p className="text-[10px] uppercase tracking-wider text-slate-400 text-center my-3">{dateLabel}</p>
+                )}
+                <div className={`flex ${mine ? "justify-end" : "justify-start"}`}>
+                  <div
+                    className={`max-w-[80%] px-3 py-2 rounded-2xl text-sm whitespace-pre-wrap break-words ${
+                      mine
+                        ? "bg-brand-green text-white rounded-br-sm"
+                        : "bg-stone-100 dark:bg-gray-800 text-brand-black dark:text-white rounded-bl-sm"
+                    }`}
+                  >
+                    {m.body}
+                    <span
+                      className={`block text-[10px] mt-1 ${mine ? "text-white/70" : "text-slate-400"}`}
+                      title={new Date(m.createdAt).toLocaleString()}
+                    >
+                      {formatTime(m.createdAt)}
+                      {mine && m.readAt && <span className="ml-1.5" title={`Read ${new Date(m.readAt).toLocaleString()}`}>✓ read</span>}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+        <div ref={endRef} />
+      </div>
+
+      <form onSubmit={onSubmit} className="border-t border-stone-100 dark:border-gray-800 p-3 flex items-end gap-2">
+        <label htmlFor="message-input" className="sr-only">Message</label>
+        <textarea
+          id="message-input"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              onSubmit(e as unknown as React.FormEvent);
+            }
+          }}
+          placeholder="Type a message…"
+          rows={1}
+          maxLength={4000}
+          className="flex-1 resize-y min-h-[44px] max-h-32 rounded-xl border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm bg-white dark:bg-gray-950 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
+        />
+        <button
+          type="submit"
+          disabled={pending || !draft.trim()}
+          className="min-h-[44px] px-4 py-2 rounded-xl bg-brand-green text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-50"
+          title="Send (Enter)"
+        >
+          Send
+        </button>
+      </form>
+    </section>
+  );
+}

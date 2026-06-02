@@ -13,8 +13,13 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { invalidateProfileCache } from "@/lib/subscription";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
+import { logger } from "@/lib/log";
+import { r2Url } from "@/lib/r2-public-url";
+
+const log = logger.child({ module: "api.profile" });
 
 interface ProfileRow {
   id:                       string;
@@ -58,7 +63,7 @@ export async function GET() {
     role:                  row.role,
     householdSize:         row.household_size,
     monthlyIncomeCents:    row.monthly_income_cents,
-    avatarUrl:             row.avatar_r2_key ? `/api/r2/${row.avatar_r2_key}` : null,
+    avatarUrl:             row.avatar_r2_key ? r2Url(row.avatar_r2_key) : null,
     notificationPrefs:     safeParseJson(row.notification_prefs),
     onboardingCompletedAt: row.onboarding_completed_at,
     coachConnectionCode:   row.coach_connection_code,
@@ -110,9 +115,13 @@ export async function PATCH(req: NextRequest) {
       .bind(...args)
       .run();
   } catch (err) {
-    console.error("[api/profile] PATCH failed:", err instanceof Error ? err.message : err);
+    log.error("patch_failed", { userId: user.id, fields: entries.map(([k]) => k), err });
     return serverError();
   }
+
+  // Several edited columns (full_name, preferred_timezone) live in the cached
+  // profile — bust so the change is reflected on the next request.
+  await invalidateProfileCache(env.KV_CACHE, user.id);
 
   void auditAction({
     userId: user.id, action: "profile.update", resourceType: "profile", resourceId: user.id, success: true,

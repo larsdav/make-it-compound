@@ -29,25 +29,40 @@ import type {
   DurableObjectNamespace,
 } from "@cloudflare/workers-types";
 import { runDailyCron } from "./cron/daily";
+import { runMeetingCadenceCron } from "./cron/meeting-cadence";
 import { runStaleItemDetector } from "./cron/stale-items";
 import { runWeeklyScoreCron } from "./cron/weekly-score";
 import { runNudgeCron } from "./cron/nudge";
 import { runWinsCron } from "./cron/wins";
 import { runMonthlyReportCron } from "./cron/monthly-report";
 import { runTrialEmailSequence } from "./cron/trial-emails";
+import { handleFanoutBatch } from "./fanout";
+import type { FanoutQueueMessage } from "@/schemas/domain/fanout-queue";
+import { withSentry } from "@sentry/cloudflare";
+import { beforeSend } from "@/lib/sentry-config";
 import { jwtVerify } from "jose";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "queue-consumer" });
 
 export { NotificationHub } from "./notification-hub";
+export { AccountDeletionWorkflow } from "./workflows/account-deletion";
+export { PlaidOnboardingWorkflow } from "./workflows/plaid-onboarding";
 
 interface ConsumerEnv {
   DB_CORE: D1Database;
   DB_LEDGER: D1Database;
   DB_AUDIT: D1Database;
   DB_SESSIONS: D1Database;
+  DB_NOTIFS: D1Database;
+  DB_CACHE: D1Database;
+  FMP_API_KEY?: string;
   KV_CACHE: KVNamespace;
   PLAID_QUEUE: Queue<unknown>;
   STRIPE_QUEUE: Queue<unknown>;
   EMAIL_QUEUE: Queue<unknown>;
+  FANOUT_QUEUE: Queue<unknown>;
+  SYNC_TRIGGER_QUEUE?: Queue<unknown>;
   R2: R2Bucket;
   AI: Ai;
   VECTORIZE: VectorizeIndex;
@@ -73,6 +88,20 @@ interface ConsumerEnv {
   SUPABASE_SERVICE_ROLE_KEY: string;
   NEXT_PUBLIC_SUPABASE_URL: string;
   JOBS_TRIGGER_SECRET: string;
+
+  // Web Push (VAPID). Public key is also exposed to the browser via the main
+  // worker's /api/push/vapid. Private key is the raw P-256 scalar (secret).
+  // When unset, the web-push fan-out in handleInternalPush is a no-op and the
+  // in-app WebSocket bell still works.
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
+
+  // Sentry — public DSN is safe to ship as a var, but it's read here so the
+  // withSentry wrapper at the bottom of this file can configure error
+  // forwarding per-environment. Empty string disables Sentry entirely.
+  NEXT_PUBLIC_SENTRY_DSN?: string;
+  ENVIRONMENT?: "production" | "dev" | "preview";
 
   // Service binding to the main worker — used by the reconciliation cron
   // to invoke /api/jobs/reconcile. Optional so a deploy without the binding
@@ -115,7 +144,6 @@ interface StripeQueueMessage {
 }
 
 type EmailQueueMessage =
-  | { type: "reauth_required"; userId: string; email: string; institution: string }
   | { type: "bank_disconnect_warning"; userId: string; email: string; daysUntilDisconnect: number }
   | { type: "bank_disconnected_inactive"; userId: string; email: string }
   | { type: "reengage"; userId: string; email: string }
@@ -123,7 +151,37 @@ type EmailQueueMessage =
   | { type: "mid_month_nudge"; userId: string; subject: string; body: string; unsubToken: string }
   | { type: "win_of_week"; userId: string; firstName: string; subject: string; winTitle: string; winNarrative: string; unsubToken: string }
   | { type: "monthly_report"; userId: string; firstName: string; subject: string; report: unknown; unsubToken: string }
-  | { type: "trial_email"; userId: string; firstName: string; subject: string; stage: "day_11" | "day_13" | "day_14" };
+  | { type: "trial_email"; userId: string; firstName: string; subject: string; stage: "day_4" | "day_6" | "day_7" };
+
+// Wake-signal payload emitted by lib/queue/sync-queue.enqueueSync. The
+// handler doesn't actually need to read the fields — one call to
+// /api/jobs/process drains everything pending in the D1 table — but we
+// type them so the wire format is documented.
+interface SyncTriggerQueueMessage {
+  jobId: string;
+  plaidItemId: string;
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+/**
+ * Await `work` so that any logger.warn/error calls emitted inside the cron
+ * task are captured before the isolate can terminate.
+ *
+ * Why this is needed: the `scheduled` handler returns immediately after
+ * `ctx.waitUntil(work)`. `withSentry`'s `wrapScheduledHandler` already adds
+ * `flushAndDispose(client)` to `waitUntil` in its own `finally` block, which
+ * correctly waits for this promise to complete (via `_flushLock`) before
+ * flushing events. We must NOT call `Sentry.flush()` here — doing so creates
+ * a deadlock:
+ *   withSentryFlush waits for Sentry.flush
+ *   → client.flush waits for _flushLock.finalize() (pending > 0)
+ *   → _flushLock.finalize() waits for withSentryFlush to complete
+ *   → deadlock, worker is killed, outcome: "exception"
+ */
+async function withSentryFlush(work: Promise<unknown>): Promise<void> {
+  await work.catch(() => undefined);
+}
 
 // ── Top-level worker ─────────────────────────────────────────────────────────
 
@@ -142,14 +200,17 @@ const consumerWorker = {
    *                                 (JOBS_TRIGGER_SECRET). Body:
    *                                 { userId, notification }.
    */
-  async fetch(request: Request, env: ConsumerEnv): Promise<Response> {
+  async fetch(request: Request, env: ConsumerEnv, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
 
     if (request.method === "GET" && url.pathname === "/ws/notify") {
       return handleWsUpgrade(request, env, url);
     }
     if (request.method === "POST" && url.pathname === "/__notify-internal") {
-      return handleInternalPush(request, env);
+      return handleInternalPush(request, env, ctx);
+    }
+    if (request.method === "POST" && url.pathname === "/__sentry-forward") {
+      return handleSentryForward(request, env);
     }
     return new Response("not found", { status: 404 });
   },
@@ -172,11 +233,19 @@ const consumerWorker = {
       case "compound-email-queue":
         await handleEmailBatch(batch as MessageBatch<EmailQueueMessage>, env);
         return;
+      case "compound-fanout-queue":
+      case "compound-fanout-queue-dev":
+        await handleFanoutBatch(batch as MessageBatch<FanoutQueueMessage>, env);
+        return;
+      case "compound-sync-trigger-queue":
+      case "compound-sync-trigger-queue-dev":
+        await handleSyncTriggerBatch(batch as MessageBatch<SyncTriggerQueueMessage>, env);
+        return;
       default:
         // Unknown queue name — ack everything so we don't dead-letter
         // messages from a typo in wrangler config.
         for (const m of batch.messages) m.ack();
-        console.error(`[queue-consumer] unknown queue: ${batch.queue}`);
+        log.error("unknown_queue", { queue: batch.queue });
     }
   },
 
@@ -195,7 +264,7 @@ const consumerWorker = {
   ): Promise<void> {
     switch (controller.cron) {
       case "0 2 * * *":
-        ctx.waitUntil(runDailyCron(env));
+        ctx.waitUntil(withSentryFlush(runDailyCron(env)));
         return;
       case "0 9 * * *": {
         // Daily 09:00 UTC dispatcher — fans out to per-weekday + per-
@@ -233,7 +302,7 @@ const consumerWorker = {
         }
         // Promise.allSettled so one failing job doesn't abort the rest.
         // ctx.waitUntil keeps the worker alive until everything resolves.
-        ctx.waitUntil(Promise.allSettled(jobs));
+        ctx.waitUntil(withSentryFlush(Promise.allSettled(jobs)));
         return;
       }
       case "*/5 * * * *":
@@ -241,9 +310,9 @@ const consumerWorker = {
         // OpenNext's getEnvAsync (Next.js context) so we call the main
         // worker's /api/jobs/process-exports route via service binding,
         // same pattern as reconcile below.
-        ctx.waitUntil((async () => {
+        ctx.waitUntil(withSentryFlush((async () => {
           if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
-            console.warn("[consumer/scheduled] process-exports skipped — MAIN_APP binding or JOBS_TRIGGER_SECRET missing");
+            log.warn("process_exports_skipped", { reason: "missing MAIN_APP or JOBS_TRIGGER_SECRET" });
             return;
           }
           const res = await env.MAIN_APP.fetch("https://make-it-compound/api/jobs/process-exports", {
@@ -251,28 +320,19 @@ const consumerWorker = {
             headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
           });
           if (!res.ok) {
-            console.error(`[consumer/scheduled] process-exports failed ${res.status}: ${await res.text()}`);
+            log.error("process_exports_failed", { status: res.status, body: await res.text() });
           }
-        })());
+        })()));
         return;
-      case "*/2 * * * *":
-        // Drain transactions_sync_queue (D1 table). Reconcile + initial-link
-        // exchanges write to this table — without a cron to call
-        // /api/jobs/process the jobs sit there forever. Plaid webhooks go
-        // through PLAID_QUEUE separately and are unaffected.
-        ctx.waitUntil((async () => {
-          if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
-            console.warn("[consumer/scheduled] process skipped — MAIN_APP binding or JOBS_TRIGGER_SECRET missing");
-            return;
-          }
-          const res = await env.MAIN_APP.fetch("https://make-it-compound/api/jobs/process?max=20", {
-            method:  "POST",
-            headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
-          });
-          if (!res.ok) {
-            console.error(`[consumer/scheduled] process failed ${res.status}: ${await res.text()}`);
-          }
-        })());
+      // "*/2 * * * *" retired — wake signal now flows through
+      // compound-sync-trigger-queue. See handleSyncTriggerBatch + the
+      // CLAUDE.md note. The */30 reconcile cron remains as the backstop.
+      case "0 * * * *":
+        // Hourly — fires the pre-session brief email for any (coach, client)
+        // whose next_session_at is in the next 24 hours and hasn't been
+        // briefed yet. Hourly granularity keeps the brief landing within ~1h
+        // of the 24h mark instead of "sometime in the day after 02:00 UTC".
+        ctx.waitUntil(withSentryFlush(runMeetingCadenceCron(env)));
         return;
       case "*/30 * * * *":
         // Self-healing for the webhook-driven Plaid pipeline — see
@@ -280,9 +340,9 @@ const consumerWorker = {
         // We call the main worker via service binding because the
         // reconciliation helpers depend on OpenNext's getEnvAsync, which
         // doesn't resolve outside the Next.js worker context.
-        ctx.waitUntil((async () => {
+        ctx.waitUntil(withSentryFlush((async () => {
           if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
-            console.warn("[consumer/scheduled] reconcile skipped — MAIN_APP binding or JOBS_TRIGGER_SECRET missing");
+            log.warn("reconcile_skipped", { reason: "missing MAIN_APP or JOBS_TRIGGER_SECRET" });
             return;
           }
           const res = await env.MAIN_APP.fetch("https://make-it-compound/api/jobs/reconcile", {
@@ -290,17 +350,40 @@ const consumerWorker = {
             headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
           });
           if (!res.ok) {
-            console.error(`[consumer/scheduled] reconcile failed ${res.status}: ${await res.text()}`);
+            log.error("reconcile_failed", { status: res.status, body: await res.text() });
           }
-        })());
+        })()));
         return;
       default:
-        console.warn(`[consumer/scheduled] unknown cron pattern: ${controller.cron}`);
+        log.warn("unknown_cron_pattern", { cron: controller.cron });
     }
   },
 };
 
-export default consumerWorker;
+// Wrap the worker with @sentry/cloudflare so unhandled errors in fetch/
+// queue/scheduled handlers get captured automatically AND so calls to
+// captureException/captureMessage from lib/log.ts route to the active
+// Sentry client inside this Workers runtime. Tagged `worker: "consumer"`
+// so Sentry's UI can filter or alert per-worker.
+export default withSentry(
+  (env: ConsumerEnv) => ({
+    dsn:              env.NEXT_PUBLIC_SENTRY_DSN ?? "",
+    enabled:         (env.NEXT_PUBLIC_SENTRY_DSN ?? "").length > 0,
+    environment:      env.ENVIRONMENT ?? "production",
+    tracesSampleRate: 0,
+    sendDefaultPii:   false,
+    // Sentry Logs (separate ingest from Issues) — required for
+    // Sentry.logger.info/warn/error to ship under the "Logs" tab.
+    // Cost stays bounded because we only forward warn/error/info from
+    // app code (debug stays console-only).
+    enableLogs:       true,
+    beforeSend:       beforeSend as never,
+    initialScope: {
+      tags: { worker: "consumer" },
+    },
+  }),
+  consumerWorker,
+);
 
 // ── Plaid queue consumer ─────────────────────────────────────────────────────
 
@@ -313,7 +396,7 @@ async function handlePlaidBatch(
       await processPlaidWebhook(message.body, env);
       message.ack();
     } catch (err) {
-      console.error("[plaid-consumer] message failed:", err instanceof Error ? err.message : err);
+      log.error("plaid_message_failed", { err });
       message.retry();
     }
   }
@@ -339,11 +422,10 @@ async function processPlaidWebhook(msg: PlaidQueueMessage, env: ConsumerEnv): Pr
   }
 
   // ── webhook path ────────────────────────────────────────────────────────
-  // Only TRANSACTIONS-product webhooks trigger a sync today.
+  // TRANSACTIONS → /transactions/sync; HOLDINGS → /investments/holdings/get.
+  // Other products would land here too once wired (e.g. INVESTMENTS_TRANSACTIONS
+  // would route to a separate sync function — see CLAUDE.md TODO).
   const w = msg as Exclude<PlaidQueueMessage, { kind: "initial_link" }>;
-  if (w.webhookType !== "TRANSACTIONS") return;
-  const interesting = ["SYNC_UPDATES_AVAILABLE", "INITIAL_UPDATE", "HISTORICAL_UPDATE", "DEFAULT_UPDATE"];
-  if (!interesting.includes(w.webhookCode)) return;
 
   const item = await env.DB_CORE
     .prepare("SELECT user_id FROM plaid_items WHERE item_id = ? LIMIT 1")
@@ -353,7 +435,19 @@ async function processPlaidWebhook(msg: PlaidQueueMessage, env: ConsumerEnv): Pr
     await writeAudit(env, null, "plaid_item_not_found", { itemId: w.itemId });
     return;
   }
-  await runSyncForItem(w.itemId, item.user_id, env, w.webhookCode);
+
+  if (w.webhookType === "TRANSACTIONS") {
+    const interesting = ["SYNC_UPDATES_AVAILABLE", "INITIAL_UPDATE", "HISTORICAL_UPDATE", "DEFAULT_UPDATE"];
+    if (!interesting.includes(w.webhookCode)) return;
+    await runSyncForItem(w.itemId, item.user_id, env, w.webhookCode);
+    return;
+  }
+
+  if (w.webhookType === "HOLDINGS") {
+    if (w.webhookCode !== "DEFAULT_UPDATE" && w.webhookCode !== "HISTORICAL_UPDATE") return;
+    await runHoldingsSyncForItem(w.itemId, item.user_id, env, w.webhookCode);
+    return;
+  }
 }
 
 /**
@@ -362,6 +456,39 @@ async function processPlaidWebhook(msg: PlaidQueueMessage, env: ConsumerEnv): Pr
  * fallback) and the consumer worker (via explicit env injection) — single
  * source of truth, no D1 bridge required.
  */
+async function runHoldingsSyncForItem(
+  plaidItemId:  string,
+  userId:       string,
+  env:          ConsumerEnv,
+  triggerLabel: string,
+): Promise<void> {
+  const { syncInvestmentHoldings } = await import("@/lib/plaid/investments");
+  try {
+    const stats = await syncInvestmentHoldings(plaidItemId, env as unknown as Parameters<typeof syncInvestmentHoldings>[1]);
+    await writeAudit(env, userId, "plaid_holdings_sync_completed", {
+      itemId:  plaidItemId,
+      trigger: triggerLabel,
+      added:   stats.added,
+      updated: stats.updated,
+      skipped: stats.skipped,
+    });
+  } catch (err) {
+    const e = err as { message?: string; response?: { status?: number; data?: Record<string, unknown> } };
+    const data = e?.response?.data ?? {};
+    await writeAudit(env, userId, "plaid_holdings_sync_failed", {
+      itemId:       plaidItemId,
+      trigger:      triggerLabel,
+      error:        e?.message ?? String(err),
+      httpStatus:   e?.response?.status ?? null,
+      errorCode:    (data.error_code    as string | undefined) ?? null,
+      errorType:    (data.error_type    as string | undefined) ?? null,
+      errorMessage: (data.error_message as string | undefined) ?? null,
+      requestId:    (data.request_id    as string | undefined) ?? null,
+    });
+    throw err;
+  }
+}
+
 async function runSyncForItem(
   plaidItemId: string,
   userId:      string,
@@ -415,7 +542,7 @@ async function handleStripeBatch(
       await processStripeEvent(message.body, env);
       message.ack();
     } catch (err) {
-      console.error("[stripe-consumer] message failed:", err instanceof Error ? err.message : err);
+      log.error("stripe_message_failed", { err });
       message.retry();
     }
   }
@@ -442,7 +569,7 @@ async function handleEmailBatch(
       await sendQueuedEmail(message.body, env);
       message.ack();
     } catch (err) {
-      console.error("[email-consumer] message failed:", err instanceof Error ? err.message : err);
+      log.error("email_message_failed", { err });
       message.retry();
     }
   }
@@ -459,13 +586,24 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
     recipient = await lookupUserEmail(env, msg.userId);
   }
   if (!recipient) {
-    console.warn(`[email] no recipient for ${msg.type}; skipping`);
+    log.warn("email_no_recipient", { type: msg.type });
+    return;
+  }
+
+  // Resend plan-limit gate. Everything on this queue is a digest / nudge /
+  // re-engagement email — deferrable, not transactional (magic-link,
+  // billing, deletion go through the inline trackedSend path, NOT here). At
+  // >= 95% of the plan's monthly send allowance we DROP these so we don't
+  // tip into Resend overage billing on non-critical mail. The cost-alert
+  // cron already emails the admin at 80%, so this is the hard backstop.
+  if (await emailPlanLimitReached(env)) {
+    log.warn("email_plan_limit_skip", { type: msg.type });
     return;
   }
 
   const { subject, html } = await renderEmail(msg, env);
   if (!subject || !html) {
-    console.warn(`[email] no body for ${msg.type}; skipping`);
+    log.warn("email_no_body", { type: msg.type });
     return;
   }
 
@@ -491,8 +629,8 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   // Bump the monthly send counter so the admin cost dashboard sees the
   // traffic and the threshold alerter can warn before plan limits hit.
   // Fire-and-forget — never block the email send on bookkeeping.
-  void bumpEmailCounter(env).catch((e) =>
-    console.warn("[email] counter bump failed:", e instanceof Error ? e.message : e),
+  void bumpEmailCounter(env).catch((err) =>
+    log.warn("email_counter_bump_failed", { err }),
   );
 }
 
@@ -513,6 +651,38 @@ async function lookupUserEmail(env: ConsumerEnv, userId: string): Promise<string
     return j.email ?? null;
   } catch {
     return null;
+  }
+}
+
+// Resend plan limit + the fraction at which we stop sending deferrable mail.
+// Keep RESEND_PLAN_LIMIT in sync with src/workers/cron/cost-alerts.ts. The
+// limit is overridable via env for when the plan is upgraded.
+const RESEND_PLAN_LIMIT_DEFAULT = 3_000;
+const EMAIL_PLAN_STOP_FRACTION  = 0.95;
+
+/**
+ * True when this month's Resend send count is at/above 95% of plan. Reads the
+ * same email_send_counters row the admin dashboard + cost alerter use. Fails
+ * OPEN (returns false) on any error — a telemetry read must never silently
+ * suppress mail; the 80% admin alert is the early-warning layer.
+ */
+async function emailPlanLimitReached(env: ConsumerEnv): Promise<boolean> {
+  try {
+    const planLimit = (() => {
+      const raw = (env as unknown as { RESEND_PLAN_LIMIT?: string }).RESEND_PLAN_LIMIT;
+      const n = raw ? Number(raw) : NaN;
+      return Number.isFinite(n) && n > 0 ? n : RESEND_PLAN_LIMIT_DEFAULT;
+    })();
+    const month = new Date().toISOString().slice(0, 7);
+    const row = await env.DB_AUDIT
+      .prepare("SELECT count FROM email_send_counters WHERE period_month = ? LIMIT 1")
+      .bind(month)
+      .first<{ count: number }>();
+    const count = row?.count ?? 0;
+    return count >= planLimit * EMAIL_PLAN_STOP_FRACTION;
+  } catch (err) {
+    log.warn("email_plan_limit_check_failed", { err });
+    return false; // fail-open
   }
 }
 
@@ -539,11 +709,6 @@ ${footerHtml}
 </div></body></html>`;
 
   switch (msg.type) {
-    case "reauth_required":
-      return {
-        subject: `Action required: reconnect ${msg.institution}`,
-        html: wrap(`<p>Your bank connection with <strong>${escapeHtml(msg.institution)}</strong> needs to be reauthorized.</p><p><a href="${siteUrl}/app/accounts" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Reconnect now</a></p>`),
-      };
     case "bank_disconnect_warning":
       return {
         subject: `We'll disconnect your bank in ${msg.daysUntilDisconnect} days`,
@@ -600,13 +765,13 @@ ${footerHtml}
         ),
       };
     case "trial_email": {
-      const ctaUrl = msg.stage === "day_14" ? `${siteUrl}/app/settings/billing` : `${siteUrl}/pricing`;
-      const ctaLabel = msg.stage === "day_14" ? "Reactivate" : "Choose your plan";
-      const body = msg.stage === "day_11"
+      const ctaUrl = msg.stage === "day_7" ? `${siteUrl}/app/settings/billing` : `${siteUrl}/pricing`;
+      const ctaLabel = msg.stage === "day_7" ? "Reactivate" : "Choose your plan";
+      const body = msg.stage === "day_4"
         ? `Three days left in your free trial. Pick a plan and keep your budget rolling.`
-        : msg.stage === "day_13"
+        : msg.stage === "day_6"
         ? `Tomorrow your trial ends. Don't lose your budget data.`
-        : `Your 14 days are up. Your data is safe — reactivate in 30 seconds.`;
+        : `Your 7-day trial is up. Your data is safe — reactivate in 30 seconds.`;
       return {
         subject: msg.subject,
         html: wrap(`<p>Hey ${escapeHtml(msg.firstName)},</p><p>${body}</p><p><a href="${ctaUrl}" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">${ctaLabel}</a></p>`),
@@ -667,14 +832,14 @@ async function handleWsUpgrade(
  * NotificationHub DO. Idempotent: a duplicate push just broadcasts twice
  * which the client de-dupes on `id`.
  */
-async function handleInternalPush(request: Request, env: ConsumerEnv): Promise<Response> {
+async function handleInternalPush(request: Request, env: ConsumerEnv, ctx: ExecutionContext): Promise<Response> {
   const secret = request.headers.get("x-jobs-secret");
   if (!secret || secret !== env.JOBS_TRIGGER_SECRET) {
     return new Response(null, { status: 404 });
   }
   const body = await request.json().catch(() => null) as {
     userId?: string;
-    notification?: unknown;
+    notification?: NotificationForPush;
     invalidate?: { tables: string[] };
   } | null;
   if (!body?.userId || (!body.notification && !body.invalidate)) {
@@ -696,7 +861,136 @@ async function handleInternalPush(request: Request, env: ConsumerEnv): Promise<R
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
+
+  // Web Push fan-out to CLOSED tabs. Only for the `notification` shape (live-UI
+  // `invalidate` events have no user-facing message). Runs in waitUntil so the
+  // crypto + push-service round-trips never delay the 200 back to the main
+  // worker, which already called us inside its own waitUntil. Best-effort: a
+  // VAPID misconfig or push outage must never fail the notify() write.
+  // Web Push fan-out to CLOSED tabs (the DO broadcast above reached open ones).
+  // Shared helper applies the VAPID + quiet-hours gating; runs in waitUntil so
+  // the crypto + push round-trips never delay the 200 back to the main worker.
+  if (body.notification) {
+    const n = body.notification;
+    const userId = body.userId;
+    ctx.waitUntil((async () => {
+      try {
+        const { maybeWebPush } = await import("./push-delivery");
+        await maybeWebPush(env, userId, {
+          id:        typeof n.id === "string" ? n.id : crypto.randomUUID(),
+          type:      n.type ?? "system",
+          title:     n.title,
+          body:      n.body ?? null,
+          actionUrl: n.action_url ?? null,
+        });
+      } catch (err) {
+        log.warn("web_push_fanout_failed", { userId, err: err instanceof Error ? err.message : String(err) });
+      }
+    })());
+  }
+
   return res as unknown as Response;
+}
+
+// Minimal shape of the notification payload we read for Web Push.
+interface NotificationForPush {
+  id?:         string;
+  type?:       string;
+  title:       string;
+  body?:       string | null;
+  action_url?: string | null;
+}
+
+// ── Sentry forward — receives warn/error from the main worker ────────────────
+//
+// The main worker (Next.js via OpenNext) can't bundle @sentry/nextjs because
+// its transitive @sentry/node + @opentelemetry/* deps require Node-only
+// modules (os, util, perf_hooks, ...). Instead, lib/log.ts on the main worker
+// POSTs structured errors here over the CONSUMER service binding, and we
+// re-emit them through the @sentry/cloudflare client that withSentry has
+// already initialised in THIS worker. Events get tagged `worker: "main"` so
+// the Sentry UI can still split them.
+//
+// Auth: shared JOBS_TRIGGER_SECRET. Unauthorised calls 404 (no enumerable
+// route). Body shape (validated, ignored on mismatch):
+//   { level: "warn"|"error", event: string, fields?: object,
+//     err?: { name, msg, stack? } }
+//
+// Failures here are silent — losing one error event must never cascade.
+
+interface SentryForwardBody {
+  level:  "info" | "warn" | "error";
+  event:  string;
+  fields?: Record<string, unknown>;
+  err?:    { name?: string; msg?: string; stack?: string };
+}
+
+async function handleSentryForward(request: Request, env: ConsumerEnv): Promise<Response> {
+  const secret = request.headers.get("x-jobs-secret");
+  if (!secret || secret !== env.JOBS_TRIGGER_SECRET) {
+    return new Response(null, { status: 404 });
+  }
+
+  let body: SentryForwardBody | null = null;
+  try { body = (await request.json()) as SentryForwardBody; } catch { return new Response("bad body", { status: 400 }); }
+  if (!body || (body.level !== "info" && body.level !== "warn" && body.level !== "error") || typeof body.event !== "string") {
+    return new Response("bad body", { status: 400 });
+  }
+
+  try {
+    // Sentry SDK exposes `logger` (under Logs tab — enableLogs:true above)
+    // plus the classic captureException for Errors with grouping.
+    const Sentry = await import("@sentry/cloudflare") as typeof import("@sentry/cloudflare") & {
+      logger: {
+        info:  (msg: string, attrs?: Record<string, unknown>) => void;
+        warn:  (msg: string, attrs?: Record<string, unknown>) => void;
+        error: (msg: string, attrs?: Record<string, unknown>) => void;
+      };
+      flush: (timeoutMs?: number) => Promise<boolean>;
+    };
+
+    const attrs: Record<string, unknown> = {
+      ...(body.fields ?? {}),
+      // Side-channel attribute so the Logs UI can filter by origin.
+      source_worker: "main",
+    };
+
+    // Real Error instances also fingerprint as an Issue for grouping.
+    if (body.level === "error" && body.err) {
+      const tags: Record<string, string> = { evt: body.event, source_worker: "main" };
+      const mod = body.fields && typeof body.fields.module === "string" ? body.fields.module : undefined;
+      if (mod) tags.module = mod;
+
+      const synth = new Error(body.err.msg ?? body.event);
+      synth.name  = body.err.name ?? "Error";
+      if (body.err.stack) synth.stack = body.err.stack;
+      Sentry.captureException(synth, { level: "error", tags, extra: body.fields ?? {} });
+    }
+
+    // Always also ship the log line so it appears in the Logs tab —
+    // routine warns/infos that aren't tied to an Error still show up.
+    switch (body.level) {
+      case "info":  Sentry.logger.info (body.event, attrs); break;
+      case "warn":  Sentry.logger.warn (body.event, attrs); break;
+      case "error": Sentry.logger.error(body.event, attrs); break;
+    }
+
+    // CRITICAL: Sentry Logs are batched on a flush interval. On a short-
+    // lived Worker request the isolate can terminate before the batch
+    // ships, dropping the event silently. Explicit flush awaits the
+    // network round-trip before the response returns. 2 s ceiling so a
+    // Sentry outage can't stall the forward path indefinitely. errors
+    // captured via captureException flush on a separate path and don't
+    // need this — that's why Issues appear but Logs don't.
+    await Sentry.flush(2000).catch(() => undefined);
+    log.info("sentry_forward_ok", { evt: body.event, level: body.level });
+  } catch (err) {
+    // Never let logging-of-logging fail visibly. Emit a tail line so the
+    // failure is at least observable in Cloudflare Logs.
+    log.warn("sentry_forward_failed", { evt: body.event, err: err instanceof Error ? err.message : String(err) });
+  }
+
+  return new Response(null, { status: 204 });
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -721,5 +1015,46 @@ async function writeAudit(
     });
   } catch {
     /* never block on audit */
+  }
+}
+
+// ── Sync-trigger queue consumer ──────────────────────────────────────────────
+//
+// The producer (lib/queue/sync-queue.enqueueSync) writes the authoritative
+// row to D1 first, then sends a tiny { jobId, plaidItemId } payload here as
+// a wake signal. The handler doesn't need to read any individual message —
+// one call to /api/jobs/process drains every claimable row in the D1 table,
+// so a 50-message batch collapses to a single drain cycle.
+//
+// Batch-level retry: if the drain HTTP call fails, retry the whole batch so
+// the next attempt re-fires the drain. Individual messages are otherwise
+// always acked because their payload is informational — no message-specific
+// work is lost if a sibling fails.
+
+async function handleSyncTriggerBatch(
+  batch: MessageBatch<SyncTriggerQueueMessage>,
+  env:   ConsumerEnv,
+): Promise<void> {
+  if (!env.MAIN_APP || !env.JOBS_TRIGGER_SECRET) {
+    log.warn("sync_trigger_skipped", { reason: "missing MAIN_APP or JOBS_TRIGGER_SECRET" });
+    for (const m of batch.messages) m.ack();
+    return;
+  }
+
+  try {
+    const res = await env.MAIN_APP.fetch("https://make-it-compound/api/jobs/process?max=20", {
+      method:  "POST",
+      headers: { Authorization: `Bearer ${env.JOBS_TRIGGER_SECRET}` },
+    });
+    if (!res.ok) {
+      log.error("sync_trigger_drain_failed", { status: res.status, body: await res.text() });
+      // Retry the whole batch — CF exponential backoff handles the cadence.
+      for (const m of batch.messages) m.retry();
+      return;
+    }
+    for (const m of batch.messages) m.ack();
+  } catch (err) {
+    log.error("sync_trigger_drain_threw", { err });
+    for (const m of batch.messages) m.retry();
   }
 }

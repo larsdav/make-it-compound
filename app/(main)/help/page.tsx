@@ -4,7 +4,7 @@ import { ARTICLES, CATEGORY_ORDER, articlesByCategory } from "./_articles";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/help" },
-  title: "Help center",
+  title: "Help Center",
   description:
     "Guides for getting started with Compound, security, billing, coaching, and data — searchable articles for every common question.",
 };
@@ -22,7 +22,7 @@ export default function HelpIndex() {
           >
             ← Make It Compound
           </Link>
-          <h1 className="text-3xl font-bold text-brand-black">Help center</h1>
+          <h1 className="text-3xl font-bold text-brand-black">Help Center</h1>
           <p className="text-slate-500 text-sm mt-2">
             {ARTICLES.length} articles covering the most common questions. Can&apos;t find an answer?{" "}
             <Link href="/contact" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
@@ -72,7 +72,7 @@ export default function HelpIndex() {
 
         {/* Bottom CTA */}
         <div className="mt-10 bg-brand-green text-white rounded-2xl p-8 text-center">
-          <h3 className="text-xl font-bold mb-2">Still need help?</h3>
+          <h3 className="text-xl font-bold mb-2">Still Need Help?</h3>
           <p className="text-emerald-50 text-sm mb-5 leading-relaxed">
             We aim to reply within one business day. Coaching clients can also reach out
             directly through their coach.
@@ -85,10 +85,10 @@ export default function HelpIndex() {
               Contact support
             </Link>
             <Link
-              href="/book"
+              href="/pricing"
               className="inline-flex items-center justify-center bg-white text-brand-green font-bold text-sm px-6 py-3 rounded-xl hover:bg-stone-50 transition-colors"
             >
-              Book a call
+              See pricing
             </Link>
           </div>
         </div>

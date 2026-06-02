@@ -1,20 +1,48 @@
 # Runbook
 
-Step-by-step procedures for operational incidents and recurring ops tasks. Each section is a self-contained playbook — start at the heading that matches your situation.
+Step-by-step procedures for operational incidents and recurring ops tasks. Each
+section is a self-contained playbook — start at the heading that matches your
+situation.
 
-If you're in the middle of a SEV-1 security incident, see [SECURITY.md §4](SECURITY.md#4-incident-response) first.
+If you're in the middle of a SEV-1 security incident, see
+[SECURITY.md §4](SECURITY.md#4-incident-response-process) first for the policy
+(severity, evidence, notification); come back here for the executable steps.
+
+> **Architecture reminder.** Application data lives in **six Cloudflare D1
+> databases**, not Postgres. Supabase provides **auth/identity only**. Run
+> queries with the Wrangler CLI:
+>
+> ```bash
+> # Read (prod). Append `--env dev` and use the -dev DB name for dev.
+> npx wrangler d1 execute <db-name> --remote --command "SELECT ..."
+> # Apply a migration file:
+> npx wrangler d1 execute <db-name> --remote --file=src/db/migrations/NNNN_x.sql
+> ```
+>
+> | Binding | Database | Holds |
+> |---|---|---|
+> | `DB_CORE` | compound-core | profiles, accounts, plaid_items, subscriptions, coach_*, households, coach_access_log, transactions_sync_queue |
+> | `DB_LEDGER` | compound-ledger | transactions, transaction_monthly_summary, account_holdings |
+> | `DB_AUDIT` | compound-audit | audit_log, webhook_events, email_events, cost_alert_history |
+> | `DB_SESSIONS` | compound-sessions | session_notes, coach_messages, coach_action_items, goal_proposals |
+> | `DB_CACHE` | compound-cache | merchant_intelligence, fund_metrics |
+> | `DB_NOTIFS` | compound-notifs | notifications |
+>
+> SQLite (D1) date math uses `datetime('now','-24 hours')`, **not** Postgres
+> `now() - interval`.
 
 ---
 
 ## Contents
 
-1. [How to handle a Plaid outage](#1-plaid-outage)
-2. [How to handle a Supabase outage](#2-supabase-outage)
-3. [How to roll back a bad deployment](#3-roll-back-a-bad-deployment)
-4. [How to manually trigger a transaction sync](#4-manually-trigger-a-transaction-sync)
-5. [How to investigate a suspected security incident](#5-investigate-a-suspected-security-incident)
-6. [How to handle a user data deletion request](#6-handle-a-user-data-deletion-request)
-7. [Quick references](#7-quick-references)
+1. [Plaid outage](#1-plaid-outage)
+2. [Supabase (auth) outage](#2-supabase-auth-outage)
+3. [Roll back a bad deployment](#3-roll-back-a-bad-deployment)
+4. [Manually trigger a transaction sync](#4-manually-trigger-a-transaction-sync)
+5. [Investigate a suspected security incident](#5-investigate-a-suspected-security-incident)
+6. [Handle a user data deletion request](#6-handle-a-user-data-deletion-request)
+7. [Backups & restore (D1 Time Travel)](#7-backups--restore-d1-time-travel)
+8. [Quick references](#8-quick-references)
 
 ---
 
@@ -22,711 +50,499 @@ If you're in the middle of a SEV-1 security incident, see [SECURITY.md §4](SECU
 
 **Symptoms:**
 - `/app/transactions` shows stale data; new transactions stop appearing.
-- The Plaid sync indicator never disappears.
-- Admin dashboard shows the `failed` count climbing in `transactions_sync_queue`.
+- The admin dashboard shows the `failed` count climbing in `transactions_sync_queue`.
 - Plaid status page (https://status.plaid.com/) shows a red incident.
 
 **What's already protected automatically:**
 - Page renders never call Plaid, so the user-visible read path keeps working.
-- `callPlaid` retries with exponential backoff. After 5 consecutive failures the circuit breaker pauses for 60 s before retrying.
-- Jobs that exceed `MAX_JOB_ATTEMPTS` move to `dead_letter` so we stop hammering.
+- `callPlaid` retries with exponential backoff; after 5 consecutive failures the
+  circuit breaker pauses 60 s before retrying.
+- Sync runs only from the Cloudflare **Queue consumer** (webhook-driven) and the
+  reconcile path — there's no tight polling loop to hammer Plaid.
+- Jobs exceeding `MAX_JOB_ATTEMPTS` move to `dead_letter` so we stop retrying.
 
 **What to do:**
 
 ```bash
-# 1. Confirm it's Plaid, not us.
-#    Look at https://status.plaid.com/, then check our worker logs:
-#    Cloudflare Dashboard → Workers & Pages → make-it-compound → Logs
-#
-#    Look for `callPlaid` failures or `circuit_breaker_open` log lines.
+# 1. Confirm it's Plaid, not us. Check https://status.plaid.com/ then our logs:
+#    Cloudflare Dashboard → Workers & Pages → make-it-compound → Logs (and the
+#    consumer worker). Look for `callPlaid` failures or `circuit_breaker_open`.
 
-# 2. Lower the worker cadence so we don't burn rate limit when Plaid recovers.
-#    Cloudflare Dashboard → Workers & Pages → make-it-compound → Cron Triggers
-#    Temporarily change /api/jobs/process from `* * * * *` to `*/15 * * * *`.
-
-# 3. Surface the state to users — they may otherwise file support tickets.
-#    Run a one-off broadcast via the admin client:
-```
-
-```sql
--- In the Supabase SQL Editor, send an in-app notification to every active user.
--- Adjust the WHERE clause to scope by who you want to notify.
-INSERT INTO public.notifications (user_id, type, title, body)
-SELECT id, 'system', 'Bank sync delayed',
-       'Plaid is experiencing an outage. New transactions are paused; existing data is unaffected. Updates will resume automatically.'
-  FROM public.profiles
- WHERE id IN (SELECT user_id FROM public.subscriptions WHERE status IN ('active','trialing'));
+# 2. Surface the state to users (in-app notification — notifications live in
+#    compound-notifs). Scope to active subscribers via their user_ids from core.
 ```
 
 ```bash
-# 4. Once Plaid recovers (status page green):
-#    - Restore the cron cadence to */1 * * * *.
-#    - Run a one-shot reconciliation to catch missed webhooks:
+# Get active subscriber ids (compound-core):
+npx wrangler d1 execute compound-core --remote --command \
+  "SELECT user_id FROM subscriptions WHERE status IN ('active','trialing')"
+
+# Insert a system notification per user (compound-notifs). Script this over the
+# id list; one INSERT per user with a fresh uuid:
+npx wrangler d1 execute compound-notifs --remote --command \
+  "INSERT INTO notifications (id, user_id, type, title, body, created_at)
+   VALUES ('<uuid>', '<user-id>', 'system', 'Bank sync delayed',
+           'Plaid is experiencing an outage. New transactions are paused; existing data is unaffected. Updates resume automatically.',
+           strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
+```
+
+```bash
+# 3. Once Plaid recovers (status green), run a reconciliation to pick up any
+#    webhooks dropped during the outage:
 curl -X POST https://makeitcompound.com/api/jobs/reconcile \
   -H "Authorization: Bearer $JOBS_TRIGGER_SECRET"
 
-# 5. Manually drain any dead-lettered jobs that look retryable:
+# 4. Requeue dead-lettered jobs that look retryable (compound-core):
+npx wrangler d1 execute compound-core --remote --command \
+  "UPDATE transactions_sync_queue
+      SET status='pending', attempts=0, last_error=NULL
+    WHERE status='dead_letter'
+      AND created_at > datetime('now','-6 hours')"
+
+# 5. Drain the queue immediately rather than waiting for the cron:
+curl -X POST https://makeitcompound.com/api/jobs/process \
+  -H "Authorization: Bearer $JOBS_TRIGGER_SECRET"
 ```
 
-```sql
--- Move dead-letter jobs back to pending so the worker retries them.
--- Only run after Plaid is confirmed healthy.
-UPDATE public.transactions_sync_queue
-   SET status = 'pending', attempts = 0, last_error = NULL
- WHERE status = 'dead_letter'
-   AND created_at > now() - interval '6 hours';
-```
-
-```bash
-# 6. After 30 minutes of clean operation, send the all-clear notification (same pattern as step 3).
-```
-
-**If the outage exceeds 12 hours**, individual users will start receiving `plaid_sync_failed` notifications (sent by the worker after the per-Item dead-letter threshold). That's working as intended — users need to know their data is stale.
+If the outage exceeds the per-Item dead-letter threshold, affected users get a
+`plaid_sync_failed` notification — working as intended; they need to know their
+data is stale.
 
 ---
 
-## 2. Supabase outage
+## 2. Supabase (auth) outage
+
+Supabase is now **auth/identity only** — application data is in D1 and is
+unaffected by a Supabase outage. The impact is on sign-in and session refresh.
 
 **Symptoms:**
-- Every authenticated page render returns 500 or hangs.
-- Realtime subscriptions disconnect; bell stops updating.
-- Stripe webhooks accumulate retries (`webhook_events` rows stop appearing in our `received_at` timeline).
+- New magic-link sign-ins fail; session refresh fails.
+- Users with a valid, unexpired session cookie can still load pages (middleware
+  verifies the JWT locally via `verifyAccessTokenFast` — no Supabase round-trip
+  on the happy path).
 
 **What's already protected automatically:**
-- Cloudflare-cached statics (`/`, `/blog/*`, `/pricing`, etc.) stay up — they're prerendered.
-- Stripe retries its webhook for ~3 days, so a short outage doesn't lose billing events.
-- Plaid retries webhooks for ~24 hours.
+- Cloudflare-cached marketing pages stay up (prerendered, edge-cached).
+- Local JWT verification means an in-flight session survives a short Auth blip
+  until the token nears expiry (~1h).
+- Stripe retries webhooks ~3 days; Plaid ~24h — billing/sync events aren't lost.
 
 **What to do:**
 
 ```bash
-# 1. Confirm via the Supabase status page: https://status.supabase.com/
+# 1. Confirm via https://status.supabase.com/
 
-# 2. Surface a maintenance banner. Edit components/layout/Header.tsx (or equivalent)
-#    and push a no-DB-dependency banner. CF Pages can deploy with Supabase down.
-#    Alternative: flip CF "I'm Under Attack" mode → static page only.
+# 2. Surface a maintenance banner if sign-in is broadly failing. Either ship a
+#    no-DB banner (marketing pages deploy fine with Supabase down) or set the
+#    maintenance KV flag to gate the app:
+npx wrangler kv key put --binding=KV_CACHE "app:maintenance:active" "1" --remote
+#    (Bypass for yourself with ?mic-bypass=$MAINTENANCE_BYPASS_TOKEN.)
+#    Clear it on recovery:
+npx wrangler kv key delete --binding=KV_CACHE "app:maintenance:active" --remote
 
-# 3. If only Auth is down (DB still up), users with valid session cookies
-#    can still load pages. Magic-link sign-ins fail. Surface a banner
-#    suggesting they wait.
+# 3. On recovery:
+curl -X POST https://makeitcompound.com/api/jobs/reconcile \
+  -H "Authorization: Bearer $JOBS_TRIGGER_SECRET"
+#    Replay any Stripe events from the outage window if needed:
+#    Stripe Dashboard → Developers → Events → filter window → Resend on
+#    subscription.* / invoice.* events.
 
-# 4. If the DB is down entirely:
-#    - Don't try to write workarounds. The data layer is durable.
-#    - Monitor https://status.supabase.com/ and the project's metrics dashboard.
-#    - Once Supabase recovers:
-#      a. Trigger /api/jobs/reconcile to pick up any dropped Plaid webhooks.
-#      b. Manually replay any Stripe events that may not have retried during the outage:
-#         Stripe Dashboard → Developers → Events → filter to the outage window
-#         → ⋮ → "Resend" on critical events (subscription.* and invoice.*).
-
-# 5. Verify health after recovery:
-curl -H "x-health-token: $HEALTH_CHECK_SECRET" https://makeitcompound.com/api/health
-# Expect { status: "healthy", ... }.
+# 4. Verify health:
+curl -sH "x-health-token: $HEALTH_CHECK_SECRET" https://makeitcompound.com/api/health
 ```
 
-**If the outage is regional and recoverable** — Supabase rarely loses data. Wait for recovery rather than attempting a manual restore.
-
-**If Supabase loses data** — restore from the daily Supabase backup (Pro plan retains 7 days of point-in-time recovery). Coordinate with Supabase support via their dashboard.
+If Supabase loses **auth** data, restore from the Supabase project's
+point-in-time recovery (coordinate via Supabase support). Application data in D1
+is independent — see §7.
 
 ---
 
 ## 3. Roll back a bad deployment
 
-**Symptoms:**
-- A new deploy breaks a critical surface (sign-in, billing, dashboard).
-- Error rate climbs visibly in CF Pages metrics or browser console reports flood in.
+**Symptoms:** a new deploy breaks a critical surface (sign-in, billing,
+dashboard); error rate climbs in CF logs / Sentry.
 
-### Cloudflare Pages — code rollback
+### Worker code rollback (Cloudflare)
 
 ```
 1. Cloudflare Dashboard → Workers & Pages → make-it-compound → Deployments.
-2. Find the LAST KNOWN GOOD deployment. The one before the bad one usually
-   has a green check; the bad one has a red x or no users on it yet.
-3. Click ⋮ next to the good deployment → "Rollback to this deployment".
-4. Confirm. The rollback takes ~30 seconds.
-5. Refresh the bad surface. Verify the issue is gone.
+2. Find the last known-good deployment (the one before the bad one).
+3. ⋮ → "Rollback to this deployment" → confirm (~30 s).
+4. Repeat for the consumer worker (make-it-compound-consumer) if the bad change
+   touched queue/cron code.
+5. Refresh the broken surface; verify it's fixed.
 ```
 
 **Caveats:**
-- Rollback ONLY reverts the worker code. Env vars stay current.
-- If the bad deploy changed Stripe webhook handling AND a Stripe webhook fired during the window, the event is recorded in `webhook_events` with the OLD code's processing logic. You may need to re-run handlers manually after rollback.
+- Rollback reverts worker **code** only; env vars/secrets stay current.
+- If the bad deploy changed Stripe/Plaid webhook handling AND an event fired
+  during the window, that event is recorded in `webhook_events` (compound-audit);
+  you may need to re-run/replay it after rollback.
 
 ### Database migration rollback
 
-Migrations are designed to be additive — no down-migration files. If a migration broke the app:
+Migrations are **additive** — no down-migrations. If a migration broke the app:
 
 ```
-1. Don't `DROP COLUMN` or `DROP TABLE` reactively. Other rows may have already
-   been written that depend on the new structure.
-2. Write a new migration `00XX_revert_NNNN_<name>.sql` that undoes ONLY the
-   problematic part. Common patterns:
-   - Drop a new constraint that's rejecting legitimate writes.
-   - Add a default to a NOT-NULL column.
-   - Drop an index that's causing query plan regressions.
-3. Apply the revert migration to production: `supabase db push`.
+1. Do NOT reactively DROP a column/table — rows depending on the new structure
+   may already exist.
+2. Write a new forward migration `00XX_revert_NNNN_<name>.sql` that undoes ONLY
+   the problematic part (drop a bad constraint, add a default to a NOT NULL
+   column, drop a regressing index).
+3. Apply to EVERY environment (prod + dev), per the no-ad-hoc-DDL rule:
+   npx wrangler d1 execute <db> --remote --file=src/db/migrations/00XX_revert_*.sql
+   npx wrangler d1 execute <db>-dev --remote --file=src/db/migrations/00XX_revert_*.sql --env dev
+4. Audit parity afterward:
+   npx wrangler d1 execute <db> --remote --command \
+     "SELECT sql FROM sqlite_master WHERE type='table' AND name='<table>'"
 ```
 
 ### Coordinated rollback — code + schema
 
-If a bad deploy depends on a bad migration:
+If a bad deploy depends on a bad migration: roll back the worker code first (UI
+works again), confirm the UI doesn't read the bad migration's columns, then
+apply the schema revert.
 
-```
-1. Cloudflare Pages: roll back code first (UI works again).
-2. Verify the UI doesn't depend on the bad migration's columns. If it does,
-   you're in a partial-rollback state — write the schema revert URGENTLY.
-3. Apply the schema revert: `supabase db push`.
-4. Verify health: `/api/health` returns 200.
-```
+### Third-party config (Stripe/Plaid/Resend)
 
-### Stripe / Plaid / Resend product config
-
-These services hold state our code points at via env vars. If a deploy changed which Stripe price IDs we use:
-
-```
-1. CF Pages → Environment Variables → revert the offending var.
-2. CF Pages → Deployments → ⋮ → "Retry deployment" on the current commit.
-3. Stripe Dashboard → leave the old products active until you're sure no
-   active subscriptions reference them.
-```
+These hold state our env vars point at. If a deploy changed which Stripe price
+IDs we use: revert the offending secret on both workers
+(`npx wrangler secret put <NAME>` / `--config wrangler.consumer.jsonc`) and
+redeploy, leaving old Stripe products active until no subscription references
+them.
 
 ---
 
 ## 4. Manually trigger a transaction sync
 
-Three escalating tools, from "nudge" to "force-resync from scratch."
+Three escalating tools, "nudge" → "force resync."
 
-### A. Enqueue a sync job (preferred — uses the worker)
-
-For one user / one Item:
-
-```sql
--- Find the plaid_items row for the user.
-SELECT id, item_id, user_id, status, cursor IS NOT NULL AS has_cursor
-  FROM public.plaid_items
- WHERE user_id = '<user-uuid>'
-   AND status != 'disconnected';
-
--- Enqueue. The worker will pick this up within ~1 min.
-INSERT INTO public.transactions_sync_queue
-  (plaid_item_id, user_id, trigger, status, scheduled_at)
-VALUES ('<plaid-item-row-id>', '<user-uuid>', 'manual', 'pending', now());
-```
-
-Then trigger the worker immediately (don't wait for the cron):
+### A. Enqueue a sync job (preferred)
 
 ```bash
+# Find the user's Plaid items (compound-core):
+npx wrangler d1 execute compound-core --remote --command \
+  "SELECT id, item_id, status, (cursor IS NOT NULL) AS has_cursor
+     FROM plaid_items WHERE user_id='<user-id>' AND status!='disconnected'"
+
+# Enqueue a job (compound-core):
+npx wrangler d1 execute compound-core --remote --command \
+  "INSERT INTO transactions_sync_queue (id, plaid_item_id, user_id, trigger, status, scheduled_at)
+   VALUES ('<uuid>', '<plaid-item-row-id>', '<user-id>', 'manual', 'pending', strftime('%Y-%m-%dT%H:%M:%fZ','now'))"
+```
+
+```bash
+# Drain it now (don't wait for cron):
 curl -X POST https://makeitcompound.com/api/jobs/process \
   -H "Authorization: Bearer $JOBS_TRIGGER_SECRET"
 ```
 
-### B. Reset the cursor and resync the last 90 days
+### B. Reset the cursor and resync (cursor drift / suspected corruption)
 
-If the cursor has drifted (e.g., Plaid migration, manual DB edits, suspected corrupt sync):
-
-```sql
--- WARNING: this re-pulls 90 days of transactions. Duplicates are de-duped
--- by plaid_transaction_id, so it's safe — but slow.
-UPDATE public.plaid_items
-   SET cursor = NULL,
-       last_error = NULL,
-       last_error_at = NULL
- WHERE id = '<plaid-item-row-id>';
+```bash
+# Null the cursor — the next sync calls /transactions/get for 24 months
+# instead of /transactions/sync. Duplicates are de-duped by
+# plaid_transaction_id, so this is safe but slow.
+npx wrangler d1 execute compound-core --remote --command \
+  "UPDATE plaid_items SET cursor=NULL, last_error=NULL, last_error_at=NULL
+    WHERE id='<plaid-item-row-id>'"
 ```
+Then enqueue + drain per §A.
 
-Then enqueue a sync (per §A). The worker detects the null cursor and calls `/transactions/get` for 90 days instead of `/transactions/sync`.
-
-### C. Reconcile all Items (catch dropped webhooks)
-
-If many users seem stale at once:
+### C. Reconcile all Items (many users stale at once — catch dropped webhooks)
 
 ```bash
 curl -X POST https://makeitcompound.com/api/jobs/reconcile \
   -H "Authorization: Bearer $JOBS_TRIGGER_SECRET"
 ```
 
-The reconciliation route finds Items not synced in N hours and enqueues sync jobs for each.
+### Verify
 
-### Verify the sync worked
-
-```sql
-SELECT id, item_id, status, last_synced_at, cursor IS NOT NULL AS has_cursor
-  FROM public.plaid_items
- WHERE id = '<plaid-item-row-id>';
-
--- And check the queue:
-SELECT status, attempts, last_error
-  FROM public.transactions_sync_queue
- WHERE plaid_item_id = '<plaid-item-row-id>'
- ORDER BY created_at DESC LIMIT 5;
+```bash
+npx wrangler d1 execute compound-core --remote --command \
+  "SELECT status, attempts, last_error
+     FROM transactions_sync_queue
+    WHERE plaid_item_id='<plaid-item-row-id>'
+    ORDER BY created_at DESC LIMIT 5"
 ```
 
 ---
 
 ## 5. Investigate a suspected security incident
 
-Use this when an automated alert fires, when a user reports something suspicious, or when an audit-log anomaly stands out. For active SEV-1 response see [SECURITY.md §4](SECURITY.md#4-incident-response).
+For policy (severity, notification timelines) see
+[SECURITY.md §4](SECURITY.md#4-incident-response-process). This section is the
+executable evidence-gathering.
 
-### Step 1 — preserve evidence
+### Step 1 — preserve evidence (before any containment)
 
-Before any other action, snapshot the relevant log slices. Postgres partitions get archived after 90 days and purged after 7 years; if the incident is older than 90 d, the data is in the `audit_log_archive` partitioned table.
+`audit_log` and `webhook_events` older than 90 days are archived to R2 as NDJSON
+(`archives/audit/<YYYY>/<MM>/...`) and deleted from D1. If the incident is within
+90 days the rows are still in compound-audit; otherwise pull from R2.
 
-```sql
--- Anchor: pick a time window around the suspicious event.
--- Replace timestamps as needed.
+```bash
+# Audit window (compound-audit). Export to a private, encrypted location.
+npx wrangler d1 execute compound-audit --remote --json --command \
+  "SELECT * FROM audit_log
+    WHERE created_at BETWEEN '2026-05-18T00:00:00Z' AND '2026-05-18T23:59:59Z'
+    ORDER BY created_at" > incident_audit.json
 
-CREATE TEMP TABLE incident_audit AS
-SELECT * FROM public.audit_log
- WHERE created_at BETWEEN '2026-05-18 00:00' AND '2026-05-18 23:59'
- ORDER BY created_at;
+# Coach data-access events (compound-core):
+npx wrangler d1 execute compound-core --remote --json --command \
+  "SELECT * FROM coach_access_log
+    WHERE created_at BETWEEN '2026-05-18T00:00:00Z' AND '2026-05-18T23:59:59Z'
+    ORDER BY created_at" > incident_coach_access.json
 
-CREATE TEMP TABLE incident_coach_access AS
-SELECT * FROM public.coach_access_log
- WHERE created_at BETWEEN '2026-05-18 00:00' AND '2026-05-18 23:59'
- ORDER BY created_at;
-
-CREATE TEMP TABLE incident_webhooks AS
-SELECT * FROM public.webhook_events
- WHERE received_at BETWEEN '2026-05-18 00:00' AND '2026-05-18 23:59'
- ORDER BY received_at;
-
--- Export each to CSV via the Supabase dashboard's table editor.
--- Save to a private secure location (1Password vault, encrypted local file).
+# Webhook events (compound-audit):
+npx wrangler d1 execute compound-audit --remote --json --command \
+  "SELECT * FROM webhook_events
+    WHERE received_at BETWEEN '2026-05-18T00:00:00Z' AND '2026-05-18T23:59:59Z'
+    ORDER BY received_at" > incident_webhooks.json
 ```
 
-### Step 2 — characterize the activity
+**Confirm the audit chain is intact** (tamper detection): the daily cron runs
+`checkAuditChainIntegrity` and emails on any break, but verify on demand by
+reading back `prev_hash`/`row_hash` and recomputing — or check the cached
+result:
 
-```sql
--- Failed login attempts by IP, last 24h:
-SELECT ip_address, COUNT(*) AS attempts,
-       MIN(created_at) AS first_seen, MAX(created_at) AS last_seen
-  FROM public.audit_log
- WHERE action = 'auth.login_failed'
-   AND created_at > now() - interval '24 hours'
- GROUP BY ip_address
- ORDER BY attempts DESC
- LIMIT 20;
-
--- High-volume reads (one user reading many rows):
-SELECT user_id, action, COUNT(*) AS reads
-  FROM public.audit_log
- WHERE action LIKE '%.read'
-   AND created_at > now() - interval '1 hour'
- GROUP BY user_id, action
-HAVING COUNT(*) > 100
- ORDER BY reads DESC;
-
--- Admin actions by the admin user (verify these are intentional):
-SELECT * FROM public.audit_log
- WHERE action LIKE 'admin.%' OR action LIKE 'ADMIN_%'
-   AND created_at > now() - interval '7 days'
- ORDER BY created_at DESC;
-
--- Cross-user access attempts (someone trying to access a resource they don't own):
-SELECT * FROM public.audit_log
- WHERE success = false
-   AND action LIKE '%.read'
- ORDER BY created_at DESC
- LIMIT 50;
+```bash
+npx wrangler kv key get --binding=KV_CACHE "metrics:auditChainIntegrity" --remote
+# { ok, brokenCount, scanned, checkedAt } — ok:false means a row was deleted or
+# edited in place. Treat as SEV-1.
 ```
 
-### Step 3 — characterize the affected user(s)
+### Step 2 — characterize the activity (compound-audit)
 
-```sql
--- One user's full timeline:
-SELECT created_at, action, resource_type, resource_id, success, ip_address, user_agent
-  FROM public.audit_log
- WHERE user_id = '<uuid>'
-   AND created_at > now() - interval '7 days'
- ORDER BY created_at;
+```bash
+# Failed logins by IP, last 24h:
+npx wrangler d1 execute compound-audit --remote --command \
+  "SELECT ip_address, COUNT(*) AS attempts, MIN(created_at) first_seen, MAX(created_at) last_seen
+     FROM audit_log
+    WHERE action='auth.login_failed' AND created_at > datetime('now','-24 hours')
+    GROUP BY ip_address ORDER BY attempts DESC LIMIT 20"
 
--- Their auth events specifically:
-SELECT created_at, action, ip_address, user_agent, metadata
-  FROM public.audit_log
- WHERE user_id = '<uuid>'
-   AND action LIKE 'auth.%'
- ORDER BY created_at DESC;
+# High-volume reads (possible scraping / mass export):
+npx wrangler d1 execute compound-audit --remote --command \
+  "SELECT user_id, action, COUNT(*) AS reads
+     FROM audit_log
+    WHERE action LIKE '%.read' AND created_at > datetime('now','-1 hours')
+    GROUP BY user_id, action HAVING reads > 100 ORDER BY reads DESC"
+
+# Admin actions (verify intentional):
+npx wrangler d1 execute compound-audit --remote --command \
+  "SELECT * FROM audit_log
+    WHERE (action LIKE 'admin.%' OR action LIKE 'ADMIN_%')
+      AND created_at > datetime('now','-7 days')
+    ORDER BY created_at DESC"
+
+# Failed cross-user access attempts:
+npx wrangler d1 execute compound-audit --remote --command \
+  "SELECT * FROM audit_log WHERE success=0 AND action LIKE '%.read'
+    ORDER BY created_at DESC LIMIT 50"
+```
+
+### Step 3 — one user's timeline
+
+```bash
+npx wrangler d1 execute compound-audit --remote --command \
+  "SELECT created_at, action, resource_type, resource_id, success, ip_address, user_agent
+     FROM audit_log WHERE user_id='<uuid>' AND created_at > datetime('now','-7 days')
+    ORDER BY created_at"
 ```
 
 ### Step 4 — contain
 
-If the investigation confirms compromise:
-
 ```bash
-# Revoke ALL sessions for the user (forces re-auth via magic link):
+# Revoke ALL sessions (forces re-auth). Use the Supabase admin client:
+#   await supabase.auth.admin.signOut('<uuid>', 'global')
+# (Equivalent to the sign-out workflow step used by account deletion.)
+
+# Optionally lock the account by demoting role (no portal access) — compound-core:
+npx wrangler d1 execute compound-core --remote --command \
+  "UPDATE profiles SET role='customer' WHERE id='<uuid>'"
+# Then bust the cached profile/gate so it takes effect immediately:
+npx wrangler kv key delete --binding=KV_CACHE "profile:<uuid>" --remote
+npx wrangler kv key delete --binding=KV_CACHE "gate:<uuid>" --remote
 ```
 
-```sql
--- Via Supabase SQL Editor, but typically use the JS admin client.
--- Equivalent: supabase.auth.admin.signOut(uid, "global")
-```
+Record every action with timestamps in the incident timeline (SECURITY.md §4.7).
 
-```bash
-# Optionally lock the account by demoting role (no UI access):
-```
+### Step 5 — notify & fix
 
-```sql
-UPDATE public.profiles SET role = 'customer' WHERE id = '<uuid>';
--- Document the demotion in audit_log.
-INSERT INTO public.audit_log (user_id, action, resource_type, resource_id, success, metadata)
-VALUES (NULL, 'admin.user.locked', 'profile', '<uuid>', true,
-        jsonb_build_object('reason', 'suspected_compromise', 'incident_id', '<your-id>'));
-```
-
-### Step 5 — notify
-
-Per [SECURITY.md §4](SECURITY.md#4-incident-response), notify affected users via `sendUnusualActivityEmail` if appropriate. Include the timeframe, the type of activity, and concrete next steps (change email password, enroll MFA, review the access log).
-
-### Step 6 — fix the root cause
-
-If the incident was made possible by a vulnerability in our code, patch it before clearing the account back to its prior state. Don't restore the user's role until the fix has shipped.
+Follow [SECURITY.md §5](SECURITY.md#5-breach-notification) for notification.
+Patch the root cause through the normal CI gates before restoring the account's
+prior state.
 
 ---
 
 ## 6. Handle a user data deletion request
 
-GDPR Article 17 / CCPA Section 1798.105. The user has the right to be forgotten. The product has a built-in flow that handles 95% of cases.
+GDPR Art. 17 / CCPA §1798.105. The product handles 95% of cases self-service.
 
-### Self-service path (the default)
+### Self-service path (default)
 
-Users initiate deletion themselves:
+1. User → `/app/settings` → "Delete account" → confirm (MFA step-up if enrolled).
+2. `scheduleDeletion(userId, email)` sets `profiles.deletion_scheduled_at = now +
+   7 days`, globally signs the user out, and emails a cancel CTA.
+3. Within the 7-day grace window the user can cancel from the same UI.
+4. The daily `/api/jobs/hard-delete` job finds due rows and runs the
+   **AccountDeletionWorkflow** (consumer worker). Each step calls back into the
+   main worker via `/api/internal/account-deletion/step` (bearer
+   `JOBS_TRIGGER_SECRET`): `lookup → revoke-plaid → delete-embeddings →
+   sign-out → delete-d1 → delete-auth → send-email`. This revokes Plaid Items,
+   deletes Vectorize embeddings, deletes the user's rows across all D1 DBs,
+   deletes the Supabase `auth.users` row, and emails confirmation.
 
-1. User signs in → `/app/settings` → "Delete account" panel.
-2. Confirms → `scheduleDeletion(userId, email)` runs:
-   - Sets `profiles.deletion_scheduled_at` to now + 7 days.
-   - Globally signs the user out via `auth.admin.signOut(uid, "global")`.
-   - Sends `sendDeletionScheduledEmail` with a cancel CTA.
-3. Within the 7-day grace window the user can cancel via the same UI.
-4. Daily `/api/jobs/hard-delete` job runs:
-   - Finds profiles where `deletion_scheduled_at < now()` and not yet hard-deleted.
-   - Calls `hardDeleteUser(userId)`:
-     - Revokes all Plaid Items via `revokeAllUserPlaidItems(userId, "account_deletion")`.
-     - Cascade-deletes all owned data (RLS-protected cascade on FKs).
-     - Deletes the `auth.users` row.
-     - Sends `sendDeletionCompletedEmail`.
-
-### Manual deletion (request received via email or support channel)
-
-When a user emails asking for deletion but can't or won't use the in-app flow:
+### Manual deletion (request via email/support)
 
 ```bash
-# 1. Verify the requester. Email-of-record only — never delete based on a
-#    name alone. If the email contains the request, it's verified.
-#    If it's a different channel, send a confirmation email to the address
-#    on file and require a click-through to confirm.
+# 1. Verify the requester via the email-of-record. Never delete on a name alone.
 
-# 2. Look up the user.
+# 2. Look up the user (compound-core):
+npx wrangler d1 execute compound-core --remote --command \
+  "SELECT id, full_name, created_at, deletion_scheduled_at FROM profiles
+    WHERE id=(SELECT id FROM profiles WHERE ... )"
+#    (Resolve email→id via the Supabase admin API; profiles is keyed by auth id.)
+
+# 3. Schedule deletion with the 7-day grace window (compound-core):
+npx wrangler d1 execute compound-core --remote --command \
+  "UPDATE profiles
+      SET deletion_scheduled_at=datetime('now','+7 days'),
+          deletion_requested_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+    WHERE id='<uuid>'"
+```
+The daily hard-delete sweep handles the rest. Trigger it on demand:
+```bash
+curl -X POST https://makeitcompound.com/api/jobs/hard-delete \
+  -H "Authorization: Bearer $JOBS_TRIGGER_SECRET"
 ```
 
-```sql
-SELECT u.id, u.email, p.full_name, p.created_at, p.deletion_scheduled_at
-  FROM auth.users u JOIN public.profiles p ON p.id = u.id
- WHERE u.email = '<requester-email>';
-```
+### Immediate (no grace) deletion — only if law/counsel requires
+
+Run `hardDeleteUser(userId)` directly via a one-off, **uncommitted** script
+(`scripts/hard-delete-now.ts`). No 7-day buffer.
+
+### Verify the erase
 
 ```bash
-# 3. Schedule deletion. The user can still cancel within 7 days.
+for db in compound-core compound-ledger; do
+  npx wrangler d1 execute $db --remote --command \
+    "SELECT 'profiles' t, COUNT(*) n FROM profiles WHERE id='<uuid>'
+     UNION ALL SELECT 'accounts', COUNT(*) FROM accounts WHERE user_id='<uuid>'
+     UNION ALL SELECT 'transactions', COUNT(*) FROM transactions WHERE user_id='<uuid>'" 2>/dev/null
+done
+# Plus plaid_items, subscriptions (core) and notifications (compound-notifs).
+# All counts must be 0. Confirm the Supabase auth.users row is gone too.
 ```
-
-```sql
-UPDATE public.profiles
-   SET deletion_scheduled_at = now() + interval '7 days',
-       deletion_requested_at = now()
- WHERE id = '<uuid>';
-
-INSERT INTO public.audit_log (user_id, action, resource_type, resource_id, success, metadata)
-VALUES ('<uuid>', 'account_deletion.initiated', 'profile', '<uuid>', true,
-        jsonb_build_object('initiated_by', 'admin_manual_request', 'requester_email', '<email>'));
-```
-
-```bash
-# 4. Email confirmation (use sendDeletionScheduledEmail). Cron will hard-delete
-#    after 7 days.
-```
-
-### Immediate (no grace window) deletion
-
-If a regulator or legal counsel directs immediate deletion (rare):
-
-```bash
-# Run hardDeleteUser directly via a one-off script. NO 7-day buffer.
-# Use this ONLY when policy or law requires it.
-```
-
-```typescript
-// scripts/hard-delete-now.ts (NOT committed)
-import { hardDeleteUser } from "@/lib/lifecycle/deletion";
-
-const userId = process.argv[2];
-if (!userId) { console.error("Usage: hard-delete-now <uuid>"); process.exit(1); }
-
-const result = await hardDeleteUser(userId);
-console.log(result);
-```
-
-### Audit the deletion
-
-```sql
--- After hard-delete, verify nothing remains.
-SELECT 'profiles' AS t, COUNT(*) FROM public.profiles WHERE id = '<uuid>'
-UNION ALL SELECT 'auth.users', COUNT(*) FROM auth.users WHERE id = '<uuid>'
-UNION ALL SELECT 'accounts',  COUNT(*) FROM public.accounts WHERE user_id = '<uuid>'
-UNION ALL SELECT 'transactions', COUNT(*) FROM public.transactions WHERE user_id = '<uuid>'
-UNION ALL SELECT 'plaid_items', COUNT(*) FROM public.plaid_items WHERE user_id = '<uuid>'
-UNION ALL SELECT 'subscriptions', COUNT(*) FROM public.subscriptions WHERE user_id = '<uuid>';
--- All counts must be 0.
-```
-
-`audit_log` entries are retained — they reference the deleted user_id but the user's PII is no longer joinable. Per spec, audit_log_archive is retained for 7 years.
 
 ### Data retained intentionally
 
-- **`audit_log` rows** referencing the deleted user. Required for compliance + incident investigation. The `user_id` becomes a dangling reference; that's intentional.
-- **Stripe records** of past subscriptions/invoices. Stripe is the system of record for billing; we delete OUR mirror but Stripe's records persist per their data retention policy. Coordinate with Stripe directly if the user requests deletion of their billing data with Stripe.
-- **`webhook_events`** for any Stripe / Plaid events that touched this account. Retained until the standard purge (90 days for processed events).
+- **`audit_log` rows** referencing the deleted `user_id` — required for
+  compliance + incident investigation. The id becomes a dangling reference by
+  design (no PII is joinable once the profile is gone).
+- **Stripe records** — Stripe is the system of record for billing; we delete our
+  mirror but Stripe's records persist per their retention. Coordinate with
+  Stripe if the user wants billing data deleted there too.
+- **`webhook_events`** that touched the account — retained until the standard
+  90-day purge.
 
-Document each manual deletion in a private log so you can answer "did we delete this user?" later. The audit-log entry alone is the record of having done it.
+Document each manual deletion privately so you can later answer "did we delete
+this user?" The `account_deletion.completed` audit entry is the record.
 
 ---
 
-## 7. Quick references
+## 7. Backups & restore (D1 Time Travel)
+
+The primary datastore is Cloudflare D1. Each database supports **Time Travel** —
+point-in-time restore for the last **30 days** via a bookmark or timestamp.
+
+```bash
+# Inspect the current restore window / get a bookmark for a point in time:
+npx wrangler d1 time-travel info <db-name>
+npx wrangler d1 time-travel info <db-name> --timestamp=2026-05-18T12:00:00Z
+
+# Restore a database to a timestamp or bookmark (DESTRUCTIVE — overwrites current
+# state with the historical snapshot). Confirm scope before running.
+npx wrangler d1 time-travel restore <db-name> --timestamp=2026-05-18T12:00:00Z
+# or:
+npx wrangler d1 time-travel restore <db-name> --bookmark=<bookmark-id>
+```
+
+**Targets:** RPO ≤ 24h, RTO ≤ 4h. **Test a restore at least annually** (restore a
+non-prod DB or a copy, verify row counts + a spot query) and record the date +
+result as audit evidence.
+
+**Cold archives (R2):** data past its hot window (`audit_log`/`webhook_events`
+>90d, transactions >24 months, email events) is archived as gzipped NDJSON under
+`archives/...` in the `compound-files` bucket. This is the durable record beyond
+D1's 30-day Time Travel window. The export endpoint falls back to R2 for
+transactions older than the hot window.
+
+**Auth (Supabase):** point-in-time recovery per the Supabase plan.
+
+---
+
+## 8. Quick references
 
 ### Health check
 
 ```bash
 curl -sH "x-health-token: $HEALTH_CHECK_SECRET" https://makeitcompound.com/api/health | jq
+# Expect { "status": "healthy", "timestamp": "..." }. Anything else = problem.
 ```
 
-Expect `{ "status": "healthy", "timestamp": "..." }`. Anything else = problem.
-
-### Job triggers
+### Job triggers (bearer `JOBS_TRIGGER_SECRET`)
 
 ```bash
-# Drain the transactions sync queue:
-curl -X POST -H "Authorization: Bearer $JOBS_TRIGGER_SECRET" \
-  https://makeitcompound.com/api/jobs/process
-
+# Drain the Plaid sync queue:
+curl -X POST -H "Authorization: Bearer $JOBS_TRIGGER_SECRET" https://makeitcompound.com/api/jobs/process
 # Process data exports:
-curl -X POST -H "Authorization: Bearer $JOBS_TRIGGER_SECRET" \
-  https://makeitcompound.com/api/jobs/process-exports
-
+curl -X POST -H "Authorization: Bearer $JOBS_TRIGGER_SECRET" https://makeitcompound.com/api/jobs/process-exports
 # Reconcile (catch dropped webhooks):
-curl -X POST -H "Authorization: Bearer $JOBS_TRIGGER_SECRET" \
-  https://makeitcompound.com/api/jobs/reconcile
-
-# Run the daily hard-delete sweep:
-curl -X POST -H "Authorization: Bearer $JOBS_TRIGGER_SECRET" \
-  https://makeitcompound.com/api/jobs/hard-delete
-```
-
-### Edge function triggers
-
-```bash
-# Run nightly retention manually:
-curl -X POST -H "Authorization: Bearer $RETENTION_TRIGGER_SECRET" \
-  https://<project>.supabase.co/functions/v1/nightly-retention
-
-# Run daily cost monitor manually:
-curl -X POST -H "Authorization: Bearer $COST_MONITOR_TRIGGER_SECRET" \
-  https://<project>.supabase.co/functions/v1/daily-cost-monitor
-```
-
-### Common SQL snippets
-
-```sql
--- Active subscribers count
-SELECT plan, COUNT(*) FROM public.subscriptions WHERE status = 'active' GROUP BY plan;
-
--- Today's Plaid sync stats
-SELECT status, COUNT(*) FROM public.transactions_sync_queue
- WHERE created_at > now()::date GROUP BY status;
-
--- Users with stale Plaid items (needs reauth more than 30 days)
-SELECT * FROM public.find_stale_error_items('30 days');
-
--- Recent admin actions
-SELECT * FROM public.audit_log
- WHERE action LIKE 'admin.%' OR action LIKE 'ADMIN_%'
- ORDER BY created_at DESC LIMIT 50;
+curl -X POST -H "Authorization: Bearer $JOBS_TRIGGER_SECRET" https://makeitcompound.com/api/jobs/reconcile
+# Daily hard-delete sweep:
+curl -X POST -H "Authorization: Bearer $JOBS_TRIGGER_SECRET" https://makeitcompound.com/api/jobs/hard-delete
 ```
 
 ### Cron schedules — at a glance
 
+Cloudflare Cron Triggers drive the workers (no pg_cron, no Supabase edge
+functions). The daily maintenance pass is `runDailyCron` on the **consumer
+worker** at 02:00 UTC and includes: D1 size monitoring, audit/transaction/email
+archival, notifications cleanup, cost-threshold alerts, **audit-chain integrity
+check**, bill reminders, coach activation reminders, transfer-pairing retry, and
+the enrich drain.
+
 | What | Where | Cadence |
 |---|---|---|
-| `/api/jobs/process` (Plaid sync worker) | Cloudflare Cron Trigger | every minute |
+| Plaid sync queue consumer | Cloudflare Queue (auto-fires on webhook) | event-driven |
+| `/api/jobs/process` (reconciliation drain) | Cloudflare Cron Trigger | every minute |
 | `/api/jobs/process-exports` | Cloudflare Cron Trigger | every 5 minutes |
-| `/api/jobs/reconcile` | Cloudflare Cron Trigger | hourly |
-| `/api/jobs/hard-delete` | Cloudflare Cron Trigger | daily |
-| `maintain_monthly_partitions()` | `pg_cron` | daily 03:15 UTC |
-| `nightly-retention` edge function | Supabase scheduled invocation | daily 03:30 UTC |
-| `daily-cost-monitor` edge function | Supabase scheduled invocation | daily 13:00 UTC |
+| `/api/jobs/reconcile` | Cloudflare Cron Trigger | every 15–30 min |
+| `runDailyCron` (archival, alerts, audit integrity, hard-delete sweep, …) | consumer worker `scheduled` | daily 02:00 UTC |
 
+### Common D1 snippets
 
+```bash
+# Active subscribers by plan (compound-core):
+npx wrangler d1 execute compound-core --remote --command \
+  "SELECT plan, COUNT(*) FROM subscriptions WHERE status='active' GROUP BY plan"
 
-Phase 1 complete — all dev infrastructure provisioned
-Save this somewhere — I'll need it for Phase 2:
+# Today's sync stats (compound-core):
+npx wrangler d1 execute compound-core --remote --command \
+  "SELECT status, COUNT(*) FROM transactions_sync_queue
+    WHERE created_at > date('now') GROUP BY status"
 
-D1 databases
-Binding	Name	ID
-DB_CORE	compound-core-dev	a4581e9e-0149-40ff-bab2-794771305d8a
-DB_LEDGER	compound-ledger-dev	89dbeb91-1c0b-4d42-b53e-50e7552ed692
-DB_AUDIT	compound-audit-dev	e70fa777-cf28-4c4f-bc5f-90cc3b0aef52
-DB_SESSIONS	compound-sessions-dev	e146474d-b28d-477a-957a-dbcf1ad85d73
-All schemas applied, all migrations 0001–0006 either applied or no-op (schema already includes them).
+# Recent admin actions (compound-audit):
+npx wrangler d1 execute compound-audit --remote --command \
+  "SELECT * FROM audit_log WHERE action LIKE 'admin.%' OR action LIKE 'ADMIN_%'
+    ORDER BY created_at DESC LIMIT 50"
+```
 
-KV namespace
-Binding	ID
-KV_CACHE	c4b8e69dd642498ea9df7d02830e6422
-R2 bucket
-Binding	Bucket
-R2	compound-files-dev
-Queues
-Binding	Queue	ID
-PLAID_QUEUE	compound-plaid-queue-dev	0e5e1f1adeff4fbeb8f5cd4a8b2760bc
-STRIPE_QUEUE	compound-stripe-queue-dev	4d26aa3d07a7493fb8eb81ca579899db
-EMAIL_QUEUE	compound-email-queue-dev	175ec940b2bf4f2284cbc9d9e4c4691f
-Vectorize
-Binding	Index
-VECTORIZE	compound-embeddings-dev
+### Maintenance mode (KV)
 
-
-🔴 BLOCKERS — can't go live without these
-Stripe in live mode
-You're on sk_test_…. Switching to live requires:
-
-Stripe account fully activated (business info, bank account, identity verification — can take a few days)
-Create 5 LIVE prices in Stripe Dashboard (monthly, annual, coach starter/growth/pro). Same trial config (14 days on consumer prices).
-Create a live webhook endpoint at https://makeitcompound.com/api/webhooks/stripe subscribed to the same 6 events. Note the new whsec_….
-Rotate the 7 Stripe secrets on both workers: STRIPE_SECRET_KEY (sk_live_…), STRIPE_WEBHOOK_SECRET, 5 price IDs. Test mode keys keep working for dev.
-Plaid in production mode
-You're on sandbox. Switching requires:
-
-Plaid production approval (you applied? If not, can take 1-2 weeks — Plaid reviews privacy policy, business description, intended use)
-PLAID_ENV → production
-PLAID_SECRET → production secret (sandbox + dev secrets stay for dev/test)
-PLAID_WEBHOOK_SECRET → production webhook signing key
-Supabase production email working
-You verified the OTP code flow works in dev. For prod you need to:
-
-Configure custom SMTP in prod Supabase project (Resend SMTP, same instructions as dev — bypasses the 4/hr free-tier limit)
-Update the prod email template to show {{ .Token }} prominently
-Verify a fresh sign-up actually delivers the code in < 5s
-Sentry DSN set on production
-Code is wired but the secret isn't set:
-
-npx wrangler secret put NEXT_PUBLIC_SENTRY_DSN
-npx wrangler secret put NEXT_PUBLIC_SENTRY_DSN --config wrangler.consumer.jsonc
-Without this, error monitoring is a no-op.
-
-[PLACEHOLDER] markers in marketing copy
-CLAUDE.md flags these. Run:
-
-
-grep -rn "\[PLACEHOLDER" app/ components/
-Replace each one — hero screenshot, 3 testimonial quotes/names/results, pricing finalization. Three of these are visible-to-public copy you should NOT ship as-is.
-
-og-image + favicon variants
-CLAUDE.md pre-GA list:
-
-public/og-image.png (1200×630) — what shows in Twitter/LinkedIn link previews
-apple-icon.png (180×180)
-icon.svg for modern browsers (you have .jpg versions already, but .svg is sharper)
-Pricing constants ↔ Stripe live prices match
-app/(main)/_home/pricing-constants.ts — make sure the dollar amounts displayed on /pricing actually match what the live Stripe prices charge. Easy to forget when flipping prices.
-
-🟠 SHOULD-DO before launch
-End-to-end smoke test with live keys
-Once Stripe + Plaid are live, run through the real flow once with your own card + bank:
-
-Sign up with a fresh email
-Complete onboarding
-Connect a real bank (your own, with $1 of real money to confirm)
-Verify transactions sync
-Upgrade to monthly ($12 charged to your card)
-Cancel from billing settings (refund within 24h)
-Delete account
-If any step has a hidden bug, it'll surface here. Plan ~1 hour.
-
-Apple/Google Mail rendering check
-Send yourself the welcome + magic-link OTP + payment-succeeded emails. Open in:
-
-Gmail web
-Gmail iOS
-Apple Mail
-Outlook Make sure they don't look broken (common: dark-mode background contrast, button color inversion).
-Cookie banner DECISION publicized
-You decided no banner. Make sure /cookies page clearly states what cookies are used and why, since some EU traffic will hit it.
-
-Sub-processor list page (for B2B sales)
-/subprocessors — list Cloudflare, Supabase, Stripe, Plaid, Resend, Sanity. Required by SOC2-curious customers, helpful for transparency.
-
-Stripe Tax (if charging US sales tax)
-US sales tax on coach subscriptions (B2B SaaS) is complex. Either:
-
-Enable Stripe Tax (auto-calculates, $0.50/transaction for tier 1) — recommended
-Manually exempt B2B coach customers via reverse-charge
-Just don't worry about it under $100k revenue thresholds in most states
-
-🟡 NICE-TO-HAVE
-Item	Why
-Phase 2 of dev env (Phase 1 just done)	Will save you many hours of "did I just break prod?" once you have users. Critical for sustainable iteration, not for launch.
-
-Lighthouse pass	Run Lighthouse against / and /app/dashboard. Target 90+ across all categories. Most likely culprits: largest contentful paint on the hero screenshot, layout shifts.
-Sitemap.xml + robots.txt	You probably have these. Verify /app/* is noindex and the rest is allowed
-
-Test the 60-second account deletion flow	Last audit caught a critical cross-DB bug here. Don't ship without re-testing this once after all our recent changes.
-
-Live Sanity Studio access locked down	/studio returns 404 in production already. Confirm by trying to hit it.
-Pen test	Required for SOC2 Type 2, recommended for any fintech. ~$5k via Cobalt/HackerOne. Schedule for 30 days after launch when you have real flows in production.
-
-🔵 POST-LAUNCH (don't block on these)
-Mobile app (Phase 2 dev env first, then React Native build)
-SOC2 Type 1 audit
-A/B testing pricing
-Customer support tool (help docs, support@ email setup, maybe Intercom)
-
-WebAuthn / passkeys — defer. Supabase Auth doesn't ship native passkey support, so this is ~1-2 days of work building registration + verify ceremonies on top of `@simplewebauthn/server`. Strong UX win for users who want it but adds a parallel auth path that every "lost device" / coach-platform corner case needs re-thinking against. Revisit when there's concrete user demand or compliance pressure. See lib/mfa/ for the MFA work that already covers the SOC2-required factor.
-
-UptimeRobot — depth monitoring beyond the single /api/health probe. The launch setup only wires the gated health endpoint. Enhance over time to catch failure modes a single probe can't see:
-
-  1. Functional page monitors (5 needed, all free-tier):
-     - Homepage `/` with keyword `Make It Compound` — catches blank renders, layout regressions
-     - `/pricing` with keyword `$12` (current price string) — catches pricing-constant wipe / Stripe drift
-     - `/login` with keyword `Welcome back` — proves auth pages render even if API issues elsewhere
-     - `/blog` with keyword set to the title of a recent post — exercises Sanity integration
-     - `https://consumer.makeitcompound.com` — separate worker, separate failure domain
-  2. SSL certificate expiry monitor (UptimeRobot has built-in option, separate from HTTPS check). 30-day warning. Cloudflare auto-renews but a DNS misconfig can silently break renewal.
-  3. Status page at `status.makeitcompound.com` (free on UptimeRobot). CNAME the subdomain; wire all monitors into one public board. Customers self-serve during incidents; you get a single pane of glass.
-  4. Alerting thresholds:
-     - Alert after 2 consecutive fails (not 1) — skips datacenter-side blips
-     - Recovery alerts ON so you know when the incident ended
-     - Maintenance windows around planned deploys so cron-deploy bounces don't page at 2am
-  5. /api/health/deep — a new gated endpoint that exercises EVERY external dependency in one shot (D1, KV, R2, Stripe, Plaid, Resend). Monitor at 30-min interval (not 5-min — external API rate budgets). Catches problems the basic health probe can't see: revoked Stripe key, Plaid SDK breaking change, Resend domain unverified, R2 bucket access broken. ~80 lines of new code; ship after launch when you've absorbed the operational tempo. Gating identical to /api/health (HEAD + Bearer OR x-health-token).
-  6. Alert routing:
-     - Primary: SMS to your phone
-     - Backup: email
-     - Future: Slack / Discord webhook when you have an ops channel
-     Each monitor attaches to all contacts at create time so a SEV-1 pages two channels.
-
-Cost: SSL + 5 functional monitors + /api/health = 7 monitors, all free tier (50/account included). Status page free. Depth-monitoring endpoint adds zero recurring cost once built.
-My honest recommended order for the next 2-3 weeks
-Week 1 — billing path is live
-
-Stripe live mode + new webhook + secrets (1-2 days waiting on Stripe approval)
-End-to-end smoke test with live card
-Week 2 — Plaid is live + emails work
-
-Plaid production approval (apply now if you haven't — gating)
-Custom SMTP in prod Supabase + template update
-Resend domain checks all green
-Email rendering QA across clients
-Week 3 — launch readiness
-
-All [PLACEHOLDER] content replaced
-og-image + icons generated
-Uptime monitoring hooked up
-Final end-to-end smoke test
-Soft launch to ~10 people first; full launch a week later if no surprises
-Don't try to do mobile, Phase 2 dev, or SOC2 paperwork before launch. Real users → real signal about what to fix. Pre-launch perfectionism on those will delay launch without adding value.
-
-Want me to start on any specific item from the blocker list? The fastest wins right now are setting Sentry + Session secrets (literally 2 commands) and replacing the [PLACEHOLDER] markers.
+```bash
+npx wrangler kv key put    --binding=KV_CACHE "app:maintenance:active" "1" --remote   # on
+npx wrangler kv key delete --binding=KV_CACHE "app:maintenance:active" --remote        # off
+# Owner bypass while on: append ?mic-bypass=$MAINTENANCE_BYPASS_TOKEN to any URL.
+```

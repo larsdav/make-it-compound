@@ -10,13 +10,21 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+// Source-of-truth list of what a connected coach can see vs cannot see.
+// Update this whenever the coach surface grows so the transparency page
+// never lies to clients about access scope.
 const ACCESS_ITEMS = [
   { label: "Budget categories and amounts", visible: true },
   { label: "Transaction history",            visible: true },
   { label: "Account balances",                visible: true },
+  { label: "Active savings goals + progress", visible: true },
+  { label: "Action items they assigned you",  visible: true },
   { label: "Your profile name",               visible: true },
+  { label: "Their own private session notes (they write, they read — you don't see them either)", visible: true },
   { label: "Your email address",              visible: false },
   { label: "Payment or billing information",  visible: false },
+  { label: "Login activity / device sessions", visible: false },
+  { label: "Anything they could change — coach access is fully read-only", visible: false },
 ];
 
 function formatDateTime(iso: string): string {
@@ -68,16 +76,16 @@ export default async function CoachSettingsPage() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Financial coach</h1>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Financial Coach</h1>
       </div>
 
       {connection ? (
         <>
           {/* Current connection */}
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
             <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Connected coach</p>
             <p className="text-lg font-bold text-brand-black dark:text-white">{coachName ?? "(no name set)"}</p>
             <p className="text-xs text-slate-400 mt-1">
@@ -93,8 +101,8 @@ export default async function CoachSettingsPage() {
           </div>
 
           {/* What they can see (Section 8 transparency) */}
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
-            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">What your coach can see</h2>
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
+            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">What Your Coach Can See</h2>
             <ul className="space-y-1.5 text-sm">
               {ACCESS_ITEMS.map((item) => (
                 <li key={item.label} className="flex items-center gap-2">
@@ -113,15 +121,15 @@ export default async function CoachSettingsPage() {
           </div>
 
           {/* Recent access log */}
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
-            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Recent coach activity</h2>
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
+            <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Recent Coach Activity</h2>
             {recentAccess.length === 0 ? (
               <p className="text-sm text-slate-400">No activity yet.</p>
             ) : (
               <ul className="space-y-1.5 text-sm">
                 {recentAccess.map((log) => (
                   <li key={log.id} className="flex justify-between text-slate-600 dark:text-slate-400">
-                    <span>{log.action.replace(/_/g, " ")}</span>
+                    <span>{log.action.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</span>
                     <span className="text-xs text-slate-400">{formatDateTime(log.created_at)}</span>
                   </li>
                 ))}
@@ -130,8 +138,8 @@ export default async function CoachSettingsPage() {
           </div>
         </>
       ) : (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
-          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Connect with a coach</h2>
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
+          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Connect with a Coach</h2>
           <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed mb-5">
             Working with a financial coach? Enter their connection code below. They&apos;ll get
             read-only access to your budget and transactions, so coaching sessions focus on

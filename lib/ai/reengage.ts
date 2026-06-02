@@ -13,7 +13,13 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "ai.reengage" });
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { aiRunGatewayOpts } from "./gateway";
+import { withAiBudget } from "./budget";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
@@ -53,19 +59,31 @@ async function snapshot(userId: string, env: CompoundEnv): Promise<UserSnapshot>
     const txnSc = householdScopeSql(scope, "user_id");
     const { householdId } = await getHouseholdKey(userId, env);
     const budgetSc = sharedResourceWhere(householdId, userId);
+    const transferIds = await getTransferCategoryIds(userId, env);
+    const xSc = transferExclusionClause(transferIds);
 
-    // Top spending category this month.
+    // Top spending category this month. Grouped by category_id (FK to
+    // categories) — the legacy `category` text column on transactions is
+    // a stale AI-derived guess that diverges from the user's real
+    // category once they correct it. Joining gives us the canonical name.
     const topRow = await env.DB_LEDGER
       .prepare(
-        `SELECT category, SUM(amount_cents) AS total_cents
+        `SELECT category_id, SUM(amount_cents) AS total_cents
          FROM transactions
-         WHERE ${txnSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0
-         GROUP BY category
+         WHERE ${txnSc.whereClause} AND date >= ? AND date <= ?
+           AND amount_cents > 0 AND category_id IS NOT NULL${xSc.sql}
+         GROUP BY category_id
          ORDER BY total_cents DESC
          LIMIT 1`,
       )
-      .bind(...txnSc.binds, monthStart, monthEnd)
-      .first<{ category: string | null; total_cents: number }>();
+      .bind(...txnSc.binds, monthStart, monthEnd, ...xSc.binds)
+      .first<{ category_id: string; total_cents: number }>();
+    const topCategoryName = topRow?.category_id
+      ? (await env.DB_CORE
+          .prepare("SELECT name FROM categories WHERE id = ? LIMIT 1")
+          .bind(topRow.category_id)
+          .first<{ name: string }>())?.name ?? null
+      : null;
 
     // How many household budgets are over for the current month.
     const budgets = await env.DB_CORE
@@ -81,16 +99,16 @@ async function snapshot(userId: string, env: CompoundEnv): Promise<UserSnapshot>
           `SELECT COALESCE(SUM(amount_cents), 0) AS spent
            FROM transactions
            WHERE ${txnSc.whereClause} AND category_id = ? AND date >= ? AND date <= ?
-             AND amount_cents > 0`,
+             AND amount_cents > 0${xSc.sql}`,
         )
-        .bind(...txnSc.binds, b.category_id, monthStart, monthEnd)
+        .bind(...txnSc.binds, b.category_id, monthStart, monthEnd, ...xSc.binds)
         .first<{ spent: number }>();
       if ((spent?.spent ?? 0) > b.amount_cents) overCount++;
     }
 
     return {
-      topCategory: topRow?.category
-        ? { name: topRow.category, amountCents: topRow.total_cents }
+      topCategory: topCategoryName
+        ? { name: topCategoryName, amountCents: topRow!.total_cents }
         : null,
       // unusualSpend left null for now — needs prior-month comparison
       // already implemented in spending-summary.ts; punt for first cut.
@@ -98,7 +116,7 @@ async function snapshot(userId: string, env: CompoundEnv): Promise<UserSnapshot>
       budgetStatus: { overCount },
     };
   } catch (err) {
-    console.error("[ai/reengage] snapshot failed:", err instanceof Error ? err.message : err);
+    log.error("snapshot_failed", { userId, err });
     return { topCategory: null, unusualSpend: null, budgetStatus: null };
   }
 }
@@ -139,10 +157,17 @@ Return JSON ONLY (no prose):
 {"subject": "max 9 words, no emoji, specific", "previewText": "max 12 words", "bodyHeadline": "max 12 words"}`;
 
   try {
-    const out = (await env.AI.run(MODEL, {
-      messages: [{ role: "user", content: prompt }],
-      max_tokens: 120,
-    })) as { response?: string };
+    // Budget guard: when exhausted, return JSON of the deterministic
+    // FALLBACK so the parse path below converges on it without a model call.
+    const out = await withAiBudget(
+      env,
+      "reengage",
+      () => env.AI.run(MODEL, {
+        messages: [{ role: "user", content: prompt }],
+        max_tokens: 120,
+      }, aiRunGatewayOpts("reengage", 60 * 60 * 24 * 7)) as Promise<{ response?: string }>,
+      () => ({ response: JSON.stringify(FALLBACK) }),
+    );
     const raw = out.response ?? "";
     const match = raw.match(/\{[\s\S]*\}/);
     if (!match) throw new Error("no JSON in model output");

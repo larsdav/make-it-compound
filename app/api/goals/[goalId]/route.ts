@@ -12,31 +12,49 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, notFound, badRequest } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { goalPatchSchema } from "@/schemas/domain/goals";
-import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { resolveGoalCurrentCents } from "@/lib/goals";
+import { getHouseholdKey, getHouseholdReadScope, householdScopeSql, sharedResourceWhere } from "@/lib/household";
 
 interface GoalRow {
-  id:                   string;
-  user_id:              string;
-  name:                 string;
-  type:                 string;
-  emoji:                string | null;
-  color:                string;
-  target_amount_cents:  number;
-  current_amount_cents: number;
-  target_date:          string | null;
-  is_family_visible:    number;
-  status:               string;
-  archived_at:          string | null;
+  id:                      string;
+  user_id:                 string;
+  name:                    string;
+  type:                    string;
+  emoji:                   string | null;
+  color:                   string;
+  target_amount_cents:     number;
+  current_amount_cents:    number;
+  target_date:             string | null;
+  is_family_visible:       number;
+  status:                  string;
+  archived_at:             string | null;
+  account_id:              string | null;
+  starting_balance_cents:  number | null;
+  account_balance_cents:   number | null;
+}
+
+function resolveCurrentAmount(g: GoalRow): number {
+  return resolveGoalCurrentCents({
+    accountId:            g.account_id,
+    startingBalanceCents: g.starting_balance_cents,
+    accountBalanceCents:  g.account_balance_cents,
+    currentAmountCents:   g.current_amount_cents,
+  });
 }
 
 async function loadAccessible(goalId: string, userId: string, env: Awaited<ReturnType<typeof getEnvAsync>>) {
   const { householdId } = await getHouseholdKey(userId, env);
   const scope = sharedResourceWhere(householdId, userId);
+  const qualifiedScope = scope.sql.replace(/\buser_id\b/g, "g.user_id").replace(/\bhousehold_id\b/g, "g.household_id");
   const row = await env.DB_CORE
     .prepare(
-      `SELECT id, user_id, name, type, emoji, color, target_amount_cents,
-              current_amount_cents, target_date, is_family_visible, status, archived_at
-       FROM goals WHERE id = ? AND ${scope.sql} LIMIT 1`,
+      `SELECT g.id, g.user_id, g.name, g.type, g.emoji, g.color, g.target_amount_cents,
+              g.current_amount_cents, g.target_date, g.is_family_visible, g.status,
+              g.archived_at, g.account_id, g.starting_balance_cents,
+              a.current_balance_cents AS account_balance_cents
+       FROM goals g
+       LEFT JOIN accounts a ON a.id = g.account_id
+       WHERE g.id = ? AND ${qualifiedScope} LIMIT 1`,
     )
     .bind(goalId, ...scope.binds)
     .first<GoalRow>();
@@ -74,15 +92,16 @@ export async function GET(
     emoji:           goal.emoji,
     color:           goal.color,
     targetAmount:    goal.target_amount_cents,
-    currentAmount:   goal.current_amount_cents,
+    currentAmount:   resolveCurrentAmount(goal),
     targetDate:      goal.target_date,
     isFamilyVisible: !!goal.is_family_visible,
     status:          goal.status,
+    accountId:       goal.account_id,
     contributions:   (contribs ?? []).map((c) => ({
-      id:            c.id,
-      amount:        c.amount_cents,
-      note:          c.note,
-      contributedAt: c.contributed_at,
+      id:             c.id,
+      amount_cents:   c.amount_cents,
+      note:           c.note,
+      contributed_at: c.contributed_at,
     })),
   });
 }
@@ -104,7 +123,7 @@ export async function PATCH(
 
   const sets: string[] = [];
   const vals: Array<string | number | null> = [];
-  const d = body.data;
+  const d = body.data as typeof body.data & { accountId?: string | null };
   if (d.title           !== undefined) { sets.push("name = ?");                vals.push(d.title); }
   if (d.type            !== undefined) { sets.push("type = ?");                vals.push(d.type); }
   if (d.emoji           !== undefined) { sets.push("emoji = ?");               vals.push(d.emoji ?? null); }
@@ -112,6 +131,35 @@ export async function PATCH(
   if (d.targetAmount    !== undefined) { sets.push("target_amount_cents = ?"); vals.push(d.targetAmount); }
   if (d.targetDate      !== undefined) { sets.push("target_date = ?");         vals.push(d.targetDate ?? null); }
   if (d.isFamilyVisible !== undefined) { sets.push("is_family_visible = ?");   vals.push(d.isFamilyVisible ? 1 : 0); }
+  if (d.accountId       !== undefined && d.accountId !== goal.account_id) {
+    // Account link changed — re-snapshot the starting balance so progress
+    // counts forward from now on the new account.
+    let nextAccountId: string | null = d.accountId ?? null;
+    let newStart: number | null = null;
+    if (nextAccountId) {
+      // Scope the lookup — caller must own (or share household-scope on) the
+      // account they're re-linking to. Silently null out the link if not, so
+      // the rest of the PATCH still applies.
+      const readScope = await getHouseholdReadScope(user.id, env);
+      const aSc = householdScopeSql(readScope, "user_id");
+      const acct = await env.DB_CORE
+        .prepare(
+          `SELECT current_balance_cents FROM accounts
+           WHERE id = ? AND ${aSc.whereClause} LIMIT 1`,
+        )
+        .bind(nextAccountId, ...aSc.binds)
+        .first<{ current_balance_cents: number | null }>();
+      if (!acct) {
+        nextAccountId = null;
+      } else {
+        newStart = acct.current_balance_cents ?? 0;
+      }
+    }
+    sets.push("account_id = ?");
+    vals.push(nextAccountId);
+    sets.push("starting_balance_cents = ?");
+    vals.push(newStart);
+  }
 
   if (sets.length === 0) return NextResponse.json({ ok: true });
   sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");

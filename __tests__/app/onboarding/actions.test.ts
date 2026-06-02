@@ -30,6 +30,10 @@ jest.mock("next/navigation", () => ({ redirect: (url: string) => mockRedirect(ur
 
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 
+jest.mock("next/headers", () => ({
+  cookies: async () => ({ set: jest.fn() }),
+}));
+
 const mockAudit = jest.fn();
 jest.mock("@/lib/audit", () => ({ auditAction: (...args: unknown[]) => mockAudit(...args) }));
 

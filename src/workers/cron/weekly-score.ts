@@ -13,13 +13,15 @@
 import type { D1Database, Ai, KVNamespace } from "@cloudflare/workers-types";
 import {
   computeHealthScore,
-  fallbackNarrative,
   mondayOfWeek,
-  narrativeBand,
-  type ScoreInputs,
 } from "@/lib/health-score";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
+import { readCursor, writeCursor } from "./cursor";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "cron.weekly-score" });
 
 interface WeeklyScoreEnv {
   DB_CORE:   D1Database;
@@ -29,37 +31,14 @@ interface WeeklyScoreEnv {
   KV_CACHE:  KVNamespace;
 }
 
-const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const BATCH_SIZE = 200;
 
-async function generateNarrative(
-  ai: Ai,
-  score: number,
-  cats: ScoreInputs["topCategories"],
-): Promise<string> {
-  const band = narrativeBand(score);
-  const overCats = cats.filter((c) => c.budgeted > 0 && c.spent > c.budgeted).map((c) => c.name);
-  const tone: Record<typeof band, string> = {
-    excellent: "celebratory and brief",
-    solid:     "encouraging but honest",
-    mixed:     "balanced, mention the wins first",
-    tough:     "kind, not preachy — frame next week as the move",
-  };
-  const prompt = `You are a friendly financial coach. Write ONE sentence (no markdown, no preamble, no bullets) summarizing this user's week. Score: ${score}/100. Tone: ${tone[band]}. Categories over budget: ${overCats.join(", ") || "none"}.`;
-
-  try {
-    const out = (await ai.run(MODEL, {
-      messages:   [{ role: "user", content: prompt }],
-      max_tokens: 100,
-    })) as { response?: string };
-    const text = (out.response ?? "").trim();
-    return text || fallbackNarrative(score);
-  } catch {
-    return fallbackNarrative(score);
-  }
-}
-
-async function scoreOneUser(
+/**
+ * Score a single user for a given Monday. Exported so `/api/health-score/compute`
+ * can let the user kick off their own score on demand when the weekly cron
+ * hasn't fired (or skipped them, e.g. they signed up after Monday 09:00 UTC).
+ */
+export async function scoreOneUser(
   userId:    string,
   scoreDate: string,
   env:       WeeklyScoreEnv,
@@ -73,6 +52,8 @@ async function scoreOneUser(
   const txnSc = householdScopeSql(scope, "user_id");
   const { householdId } = await getHouseholdKey(userId, cfEnv);
   const budgetScope = sharedResourceWhere(householdId, userId);
+  const transferIds = await getTransferCategoryIds(userId, cfEnv);
+  const xSc = transferExclusionClause(transferIds);
 
   // Household income = sum of every member's declared monthly_income_cents.
   const idsPh = scope.userIds.map(() => "?").join(",");
@@ -91,21 +72,35 @@ async function scoreOneUser(
     .prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
        FROM transactions
-       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0`,
+       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0${xSc.sql}`,
     )
-    .bind(...txnSc.binds, weekStartIso, scoreDate)
+    .bind(...txnSc.binds, weekStartIso, scoreDate, ...xSc.binds)
     .first<{ total_cents: number }>();
   const spentCents = spendRow?.total_cents ?? 0;
 
   // Weekly-pro-rated budget total + per-category top 3.
+  // The JOIN on `categories` pulls a second `user_id` / `household_id` into
+  // scope, so the un-aliased columns inside sharedResourceWhere's clause
+  // would be ambiguous (D1_ERROR: ambiguous column name: user_id, fired on
+  // /api/health-score/compute on 2026-05-25). Inline a `b.`-prefixed
+  // version of the same where clause here instead of feeding the unqualified
+  // helper output through the JOIN.
+  const budgetWhereSql = householdId
+    ? "(b.household_id = ? OR (b.household_id IS NULL AND b.user_id = ?))"
+    : "b.user_id = ?";
+  // Filter budgets to the month of scoreDate. Without this we'd sum every
+  // historical month a user has ever budgeted, blowing up the "monthly
+  // budgeted" figure by N months and making the score unreliable after
+  // month 1.
+  const budgetMonth = `${scoreDate.slice(0, 7)}-01`;
   const budgetsRes = await env.DB_CORE
     .prepare(
       `SELECT b.category_id, SUM(b.amount_cents) AS amount_cents, MAX(c.name) AS name
        FROM budgets b LEFT JOIN categories c ON c.id = b.category_id
-       WHERE ${budgetScope.sql}
+       WHERE ${budgetWhereSql} AND b.month = ?
        GROUP BY b.category_id`,
     )
-    .bind(...budgetScope.binds)
+    .bind(...budgetScope.binds, budgetMonth)
     .all<{ category_id: string; amount_cents: number; name: string | null }>();
   const monthlyBudgeted = (budgetsRes.results ?? []).reduce((s, r) => s + r.amount_cents, 0);
   const budgetedCents = Math.round(monthlyBudgeted / 4);
@@ -114,12 +109,12 @@ async function scoreOneUser(
     .prepare(
       `SELECT category_id, SUM(amount_cents) AS spent_cents
        FROM transactions
-       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0
+       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0${xSc.sql}
        GROUP BY category_id
        ORDER BY spent_cents DESC
        LIMIT 3`,
     )
-    .bind(...txnSc.binds, weekStartIso, scoreDate)
+    .bind(...txnSc.binds, weekStartIso, scoreDate, ...xSc.binds)
     .all<{ category_id: string | null; spent_cents: number }>();
 
   const budgetByCat = new Map<string, { amount: number; name: string | null }>();
@@ -159,16 +154,20 @@ async function scoreOneUser(
     manualAction,
   });
 
-  const narrative = await generateNarrative(env.AI, score, topCategories);
-
+  // Narrative is generated lazily on first dashboard read
+  // (/api/health-score/latest → lib/ai/health-narrative.ts), NOT here — most
+  // scored users never open the dashboard in a given week, so generating a
+  // sentence for all of them eagerly was the bulk of this cron's AI cost.
+  // Store NULL; the read path fills it in and persists it back on first view.
+  // On conflict we deliberately do NOT overwrite an existing narrative so a
+  // re-run (or the on-demand /compute path) doesn't discard one already shown.
   await env.DB_CORE
     .prepare(
       `INSERT INTO budget_health_scores (id, user_id, score, score_date, components, narrative)
-       VALUES (?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, ?, ?, NULL)
        ON CONFLICT (user_id, score_date) DO UPDATE SET
          score      = excluded.score,
-         components = excluded.components,
-         narrative  = excluded.narrative`,
+         components = excluded.components`,
     )
     .bind(
       crypto.randomUUID(),
@@ -176,13 +175,17 @@ async function scoreOneUser(
       score,
       scoreDate,
       JSON.stringify(components),
-      narrative,
     )
     .run();
 }
 
 export async function runWeeklyScoreCron(env: WeeklyScoreEnv): Promise<void> {
   const scoreDate = mondayOfWeek();
+
+  // Cursor-paginate by user_id so weekly runs cover every eligible user
+  // across runs instead of re-scoring the same first page. Idempotent via
+  // UNIQUE(user_id, score_date), so a wrap-boundary re-score is a no-op.
+  const cursor = await readCursor(env.KV_CACHE, "weekly_score");
 
   // Eligible: completed onboarding + active or trialing subscription.
   const { results } = await env.DB_CORE
@@ -192,23 +195,23 @@ export async function runWeeklyScoreCron(env: WeeklyScoreEnv): Promise<void> {
        JOIN subscriptions s ON s.user_id = p.id
        WHERE p.onboarding_completed_at IS NOT NULL
          AND s.status IN ('active','trialing')
+         AND p.id > ?
+       ORDER BY p.id
        LIMIT ?`,
     )
-    .bind(BATCH_SIZE)
+    .bind(cursor, BATCH_SIZE)
     .all<{ user_id: string }>();
 
   const userIds = (results ?? []).map((r) => r.user_id);
+  await writeCursor(env.KV_CACHE, "weekly_score", userIds[userIds.length - 1] ?? null, userIds.length === BATCH_SIZE);
 
   for (const userId of userIds) {
     try {
       await scoreOneUser(userId, scoreDate, env);
     } catch (err) {
-      console.error(
-        `[weekly-score] user=${userId} failed:`,
-        err instanceof Error ? err.message : err,
-      );
+      log.error("user_failed", { userId, err });
     }
   }
 
-  console.log(`[weekly-score] scored ${userIds.length} users for week ${scoreDate}`);
+  log.info("scored", { users: userIds.length, week: scoreDate });
 }

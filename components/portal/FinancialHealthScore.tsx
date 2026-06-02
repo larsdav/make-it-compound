@@ -66,10 +66,10 @@ export default function FinancialHealthScore(props: Props) {
   if (factors.length === 0) return null;
 
   const band =
-    total >= 80 ? { label: "Excellent", color: "text-brand-green", bg: "bg-brand-green/10", ring: "stroke-brand-green" } :
-    total >= 60 ? { label: "Good", color: "text-emerald-600", bg: "bg-emerald-50", ring: "stroke-emerald-500" } :
-    total >= 40 ? { label: "Fair", color: "text-amber-600", bg: "bg-amber-50", ring: "stroke-amber-500" } :
-    { label: "Needs work", color: "text-rose-600", bg: "bg-rose-50", ring: "stroke-rose-500" };
+    total >= 80 ? { label: "Excellent", color: "text-brand-green dark:text-emerald-400", bg: "bg-brand-green/10 dark:bg-brand-green/20", ring: "stroke-brand-green" } :
+    total >= 60 ? { label: "Good", color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-50 dark:bg-emerald-950/30", ring: "stroke-emerald-500" } :
+    total >= 40 ? { label: "Fair", color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-50 dark:bg-amber-950/30", ring: "stroke-amber-500" } :
+    { label: "Needs work", color: "text-rose-600 dark:text-rose-400", bg: "bg-rose-50 dark:bg-rose-950/30", ring: "stroke-rose-500" };
 
   // SVG donut
   const r = 36;
@@ -77,7 +77,7 @@ export default function FinancialHealthScore(props: Props) {
   const dash = (total / 100) * circ;
 
   return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+    <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">Financial health</h2>
         <button onClick={() => setExpanded(!expanded)} className="text-xs text-brand-green hover:text-brand-gold transition-colors font-medium">
@@ -122,7 +122,7 @@ export default function FinancialHealthScore(props: Props) {
                 <span className="text-xs font-medium text-slate-600 dark:text-slate-300">{f.label}</span>
                 <span className={`text-xs font-bold ${f.score >= 70 ? "text-brand-green" : f.score >= 40 ? "text-amber-500" : "text-rose-500"}`}>{f.score}/100</span>
               </div>
-              <div className="w-full bg-stone-100 dark:bg-gray-700 rounded-full h-1.5">
+              <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-1.5">
                 <div className={`h-1.5 rounded-full transition-all ${f.score >= 70 ? "bg-brand-green" : f.score >= 40 ? "bg-amber-500" : "bg-rose-500"}`} style={{ width: `${f.score}%` }} />
               </div>
               <p className="text-xs text-slate-400 mt-0.5">{f.detail}</p>

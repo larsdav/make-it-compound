@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/contact" },
   title: "Contact & FAQ",
   description:
-    "Have a question about financial coaching? Browse the FAQ or reach out directly — book a call, send an email, or follow along on social media.",
+    "Questions about Compound? Sign up as a coach, email us, or follow along on social.",
 };
 
 // ─── Contact options ──────────────────────────────────────────────────────────
@@ -17,12 +17,12 @@ const contactOptions = [
   {
     icon: (
       <svg className="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
       </svg>
     ),
-    label: "Book a Free Call",
-    description: "Pick a time that works for you — 30 minutes, no pressure, no pitch.",
-    action: <Button href="/book" variant="primary" size="sm">Schedule Now</Button>,
+    label: "Sign Up as a Coach",
+    description: "Run a money-coaching practice? Sign up to bring your clients onto Compound.",
+    action: <Button href="/coaches/apply" variant="primary" size="sm">Sign Up as a Coach</Button>,
   },
   {
     icon: (
@@ -31,7 +31,7 @@ const contactOptions = [
       </svg>
     ),
     label: "Send an Email",
-    description: "Prefer to write it out? Reach me directly and I'll get back to you within 48 hours.",
+    description: "Have a question or want to talk? Reach us directly and we'll get back to you within 48 hours.",
     action: (
       <a
         href="mailto:hello@makeitcompound.com"
@@ -44,11 +44,11 @@ const contactOptions = [
   {
     icon: (
       <svg className="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" />
       </svg>
     ),
     label: "Follow Along",
-    description: "Get free tips, quick wins, and behind-the-scenes content every week.",
+    description: "Get product updates and money-coaching content from our channels.",
     action: <SocialLinks />,
   },
 ];
@@ -114,49 +114,34 @@ function SocialLinks() {
 
 const faqs = [
   {
-    question: "Who is this for?",
+    question: "Who is Compound built for?",
     answer:
-      "Make It Compound is built for middle-income families who feel like they're doing okay but know they could be doing better. If you have income coming in but aren't sure where it's going — or you've been meaning to start investing, pay off debt, or build savings but can't seem to get traction — you're exactly who I help.",
+      "Compound is the budgeting app built for financial coaches, advisors, and planners — and the clients they work with. Individuals can use it on their own, too.",
   },
   {
-    question: "How does coaching work?",
+    question: "How do I sign up as a coach?",
     answer:
-      "We start with a free 30-minute discovery call to understand where you are and what you want to achieve. From there, if it's a good fit, we work together through a structured program that covers budgeting, debt payoff, saving, and investing — all built around your specific income, goals, and life situation. Sessions are held via video call, and you'll have support between sessions via email.",
+      "Head to /coaches/apply, fill out a short form (your background + how you work with clients), and you’re in. No approval window — pick a plan and start inviting clients right away.",
   },
   {
-    question: "How much does it cost?",
+    question: "What do my clients see vs. what I see?",
     answer:
-      "Coaching packages start at $297 and vary based on the level of support you need. All packages are invoiced directly — no subscription traps. I also offer free resources and a blog if you're not ready for 1-on-1 coaching yet. Book a free call and we'll find the right fit for your budget.",
+      "Your clients see the full Compound app — budget, transactions, goals, accounts. You see the same data, read-only. They never see your session notes; you can never change their data.",
   },
   {
-    question: "How is this different from a financial advisor?",
+    question: "How does client billing work?",
     answer:
-      "Financial advisors typically manage investments for people who already have wealth. I work with families who are still building it — helping you create the habits, systems, and understanding to get there in the first place. I'm a financial coach, not an advisor, so my focus is education and accountability, not managing your portfolio.",
+      "Each client pays $12/month (or $99/year) for the Compound consumer app. Or you can include their subscription in your coaching package and pay on their behalf. Your coach plan covers the platform for you.",
   },
   {
-    question: "Do I need to have my finances together before starting?",
+    question: "Can I use Compound just for myself?",
     answer:
-      "Absolutely not. Most clients come to me feeling behind, overwhelmed, or embarrassed about where they are. That's exactly the right time to start. We begin by getting a clear, judgment-free picture of your situation — and then we build from there. There's no wrong starting point.",
+      "Yes. Compound is a complete budgeting app on its own — start a 7-day free trial at $12/month. The coach features are entirely separate.",
   },
   {
-    question: "How long until I see results?",
+    question: "Is my financial data secure?",
     answer:
-      "Most clients feel more confident and in control within the first two weeks just from having a clear plan. Measurable results — like debt paid down, savings accounts growing, or investments started — typically show within 30 to 90 days depending on your starting point and how actively you implement. Real wealth-building is a multi-year journey, but the early wins come fast.",
-  },
-  {
-    question: "What if I'm in debt?",
-    answer:
-      "Debt is one of the most common starting points for the families I work with. We'll look at exactly what you owe, build a prioritized payoff plan (whether that's avalanche, snowball, or a hybrid), and make sure you're still building savings alongside it. Being in debt doesn't disqualify you — it's often the main reason to start.",
-  },
-  {
-    question: "Do you work with couples?",
-    answer:
-      "Yes — and I actually encourage it. Money is one of the top sources of conflict in relationships, and getting on the same page financially can be transformative for a marriage or partnership. Couples sessions are available, and the shared accountability often accelerates results significantly.",
-  },
-  {
-    question: "What if I'm not ready for 1-on-1 coaching?",
-    answer:
-      "No problem at all. Start with the free Family Budget Starter Kit or explore the blog. These are designed to give you real progress on your own timeline. When you're ready to move faster with personal support, I'll be here.",
+      "Plaid access tokens are encrypted with AES-256-GCM. Session notes are encrypted at rest. Database queries are scoped per-user — only the customer, their connected coach, and platform admin can read their rows.",
   },
 ];
 
@@ -177,13 +162,14 @@ export default function Contact() {
     <>
       <script
         type="application/ld+json"
+        suppressHydrationWarning
         dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }}
       />
       {/* ── Hero ── */}
       <PageHero
         eyebrow="Contact"
-        headline="Have a Question? I'd Love to Help."
-        subtitle="Whether you're ready to start or just exploring your options — reach out. No pressure, no pitch, just a real conversation."
+        headline="Got a question? We'd love to hear from you."
+        subtitle="Whether you're signing up as a coach, evaluating Compound for your practice, or just trying it for yourself — get in touch."
       />
 
       {/* ── Contact options ── */}
@@ -217,28 +203,15 @@ export default function Contact() {
               FAQ
             </p>
             <h2 className="text-3xl lg:text-4xl font-bold text-brand-black leading-tight mb-4">
-              Questions I Get All the Time
+              Questions we get all the time
             </h2>
             <p className="text-slate-600 leading-relaxed">
-              Don&apos;t see yours? Book a free call and ask me directly.
+              Don&apos;t see yours? Email us and we&apos;ll add it.
             </p>
           </div>
 
           <div className="bg-brand-cream rounded-3xl p-6 lg:p-10">
             <Accordion items={faqs} />
-          </div>
-
-          {/* Bottom CTA */}
-          <div className="mt-14 text-center">
-            <p className="text-slate-600 mb-5">
-              Still have questions? Let&apos;s talk it through.
-            </p>
-            <Button href="/book" variant="primary" size="lg">
-              Book a Free 30-Minute Call
-            </Button>
-            <p className="text-slate-400 text-xs mt-4">
-              No commitment. No pitch. Just clarity.
-            </p>
           </div>
         </div>
       </section>

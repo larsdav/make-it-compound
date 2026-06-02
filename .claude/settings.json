@@ -105,12 +105,46 @@
       "mcp__claude_ai_Cloudflare_Developer_Platform__set_active_account",
       "mcp__claude_ai_Cloudflare_Developer_Platform__d1_databases_list",
       "mcp__claude_ai_Cloudflare_Developer_Platform__r2_buckets_list",
-      "mcp__claude_ai_Cloudflare_Developer_Platform__d1_database_query"
+      "mcp__claude_ai_Cloudflare_Developer_Platform__d1_database_query",
+      "mcp__claude_ai_Cloudflare_Developer_Platform__workers_list",
+      "mcp__claude_ai_Cloudflare_Developer_Platform__kv_namespaces_list",
+      "mcp__plugin_resend_resend__list-api-keys",
+      "mcp__plugin_resend_resend__list-webhooks",
+      "mcp__plugin_stripe_stripe__get_stripe_account_info",
+      "mcp__plugin_stripe_stripe__list_products",
+      "mcp__plugin_stripe_stripe__list_prices",
+      "mcp__plugin_supabase_supabase__list_projects",
+      "mcp__plugin_supabase_supabase__get_advisors",
+      "mcp__plugin_supabase_supabase__list_tables",
+      "mcp__plugin_supabase_supabase__list_migrations",
+      "Read(//c/Users/micro/.claude/**)",
+      "mcp__plugin_supabase_supabase__execute_sql",
+      "mcp__plugin_cloudflare_cloudflare-observability__workers_list",
+      "mcp__plugin_cloudflare_cloudflare-observability__query_worker_observability",
+      "Read(//c/tmp/**)",
+      "mcp__plugin_playwright_playwright__browser_navigate",
+      "mcp__plugin_playwright_playwright__browser_snapshot",
+      "mcp__plugin_playwright_playwright__browser_type",
+      "mcp__plugin_playwright_playwright__browser_click",
+      "mcp__plugin_playwright_playwright__browser_take_screenshot",
+      "mcp__plugin_cloudflare_cloudflare-observability__accounts_list",
+      "mcp__plugin_cloudflare_cloudflare-observability__set_active_account",
+      "mcp__plugin_cloudflare_cloudflare-api__execute",
+      "mcp__plugin_sentry_sentry__search_issues",
+      "mcp__plugin_sentry_sentry__get_sentry_resource",
+      "mcp__plugin_resend_resend__list-logs",
+      "mcp__plugin_cloudflare_cloudflare-docs__search_cloudflare_documentation",
+      "WebFetch(domain:developers.cloudflare.com)",
+      "mcp__plugin_cloudflare_cloudflare-builds__accounts_list",
+      "mcp__plugin_cloudflare_cloudflare-api__search",
+      "mcp__plugin_sentry_sentry__find_organizations",
+      "Bash(rm \"/c/make-it-compound/c:tmpprobe.test.ts\" && echo \"removed\")"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",
       "\\tmp",
-      "c:\\make-it-compound\\lib\\supabase"
+      "c:\\make-it-compound\\lib\\supabase",
+      "C:\\make-it-compound"
     ]
   }
 }

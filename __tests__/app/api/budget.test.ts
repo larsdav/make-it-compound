@@ -50,9 +50,9 @@ describe("GET /api/budget", () => {
     const { GET } = await import("@/app/api/budget/route");
     const res = await GET(new NextRequest("http://localhost/api/budget?month=2026-05-01"));
     expect(res.status).toBe(200);
-    const body = await res.json();
+    const body = await res.json() as { month: string; budgets: Array<{ categoryId: string }> };
     expect(body.month).toBe("2026-05-01");
-    expect(body.budgets[0].categoryId).toBe(CAT_1);
+    expect(body.budgets[0]!.categoryId).toBe(CAT_1);
   });
 
   it("400 on bad month format", async () => {

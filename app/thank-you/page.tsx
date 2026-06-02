@@ -33,29 +33,6 @@ async function getRecentPosts(): Promise<RecentPost[]> {
 // ─── Variants ────────────────────────────────────────────────────────────────
 
 const variants = {
-  kit: {
-    eyebrow: "You're in!",
-    headline: "Your kit is on its way!",
-    message:
-      "Check your inbox — you should receive an email with your download link within the next few minutes. If you don't see it, check your spam folder and mark us as safe.",
-    steps: [
-      {
-        number: "01",
-        title: "Download your kit",
-        desc: "Open the email and click the download link. Save the files to Google Drive or your desktop so they're easy to find.",
-      },
-      {
-        number: "02",
-        title: "Start with the budget template",
-        desc: "Open the zero-based budget first. Follow the setup guide on tab 1 — it takes about 20 minutes and you'll finish knowing exactly where every dollar goes.",
-      },
-      {
-        number: "03",
-        title: "Add your debt to the planner",
-        desc: "Once your budget is set, open the debt payoff planner. Enter your balances and watch the payoff date appear — it's eye-opening every time.",
-      },
-    ],
-  },
   call: {
     eyebrow: "See you soon!",
     headline: "You're on your way!",
@@ -124,13 +101,8 @@ const socialLinks = [
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
-export default async function ThankYou({
-  searchParams,
-}: {
-  searchParams: Promise<{ type?: string }>;
-}) {
-  const { type } = await searchParams;
-  const variant = type === "call" ? variants.call : variants.kit;
+export default async function ThankYou() {
+  const variant = variants.call;
   const posts = await getRecentPosts();
   const activeSocials = socialLinks.filter(({ href }) => Boolean(href));
 
@@ -280,13 +252,10 @@ export default async function ThankYou({
             Blog
           </Link>
           <span className="hidden sm:inline">·</span>
-          <Link href="/work-with-me" className="hover:text-brand-green transition-colors">
-            Work With Me
+          <Link href="/for-coaches" className="hover:text-brand-green transition-colors">
+            For Coaches
           </Link>
           <span className="hidden sm:inline">·</span>
-          <Link href="/free-budget-kit" className="hover:text-brand-green transition-colors">
-            Free Kit
-          </Link>
         </div>
       </footer>
 

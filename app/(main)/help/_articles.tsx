@@ -23,6 +23,7 @@ export interface HelpArticle {
 
 export type HelpCategory =
   | "Getting started"
+  | "Budgeting & features"
   | "Account & security"
   | "Coaching"
   | "Billing"
@@ -30,6 +31,7 @@ export type HelpCategory =
 
 export const CATEGORY_ORDER: HelpCategory[] = [
   "Getting started",
+  "Budgeting & features",
   "Account & security",
   "Coaching",
   "Billing",
@@ -55,7 +57,7 @@ export const ARTICLES: HelpArticle[] = [
           <li><strong>A plan that survives contact with reality.</strong> Categories, rules, goals, and budgets that adjust month over month.</li>
           <li><strong>Optional coaching.</strong> Connect a financial coach who can see your budget and help you stay on track. You stay in control of access at all times.</li>
         </ul>
-        <h3>Your first 15 minutes</h3>
+        <h3>Your First 15 Minutes</h3>
         <ol>
           <li>Finish the onboarding wizard — it sets your starting income and household size.</li>
           <li>
@@ -89,26 +91,26 @@ export const ARTICLES: HelpArticle[] = [
           Venmo, Robinhood, Wise, and most other consumer finance apps — to securely
           link your bank.
         </p>
-        <h3>What happens when you connect</h3>
+        <h3>What Happens When You Connect</h3>
         <ol>
           <li>Open Accounts → <strong>Add account</strong> from inside the app.</li>
           <li>A Plaid window opens. You enter your bank credentials there — never directly in Compound.</li>
           <li>Plaid gives us a limited access token. We use it to read your account balances and transactions.</li>
         </ol>
-        <h3>What we receive</h3>
+        <h3>What We Receive</h3>
         <ul>
           <li>Account names + the last four digits of account numbers (no full numbers).</li>
           <li>Current and available balances.</li>
           <li>Transaction history (merchant, amount, date, category).</li>
           <li>Account type and institution name.</li>
         </ul>
-        <h3>What Plaid never shares with us</h3>
+        <h3>What Plaid Never Shares with Us</h3>
         <ul>
           <li>Your bank username or password.</li>
           <li>Full account or routing numbers.</li>
           <li>Your Social Security number.</li>
         </ul>
-        <h3>How updates work</h3>
+        <h3>How Updates Work</h3>
         <p>
           Plaid notifies us automatically when new transactions are available — usually
           within a few hours of a swipe clearing. You don&apos;t have to refresh anything
@@ -126,7 +128,7 @@ export const ARTICLES: HelpArticle[] = [
           at <a href="https://my.plaid.com" target="_blank" rel="noopener noreferrer">my.plaid.com</a>{" "}
           to revoke at the Plaid level.
         </p>
-        <h3>If a connection breaks</h3>
+        <h3>If a Connection Breaks</h3>
         <p>
           Banks occasionally require re-authentication (a password change, a 2FA
           challenge, a long idle period). When that happens you&apos;ll see a yellow
@@ -208,7 +210,7 @@ export const ARTICLES: HelpArticle[] = [
             you sign in once if you lose access to your authenticator app.
           </li>
         </ol>
-        <h3>What if I lose my phone?</h3>
+        <h3>What if I Lose My Phone?</h3>
         <p>
           On the sign-in page, after entering your email and clicking the magic link,
           you&apos;ll be asked for a 6-digit code from your authenticator. If you
@@ -217,7 +219,7 @@ export const ARTICLES: HelpArticle[] = [
           can&apos;t be reused) and we automatically remove your old authenticator
           enrollment so you can set up a new one immediately.
         </p>
-        <h3>Running low on recovery codes?</h3>
+        <h3>Running Low on Recovery Codes?</h3>
         <p>
           From Settings → Security, click <strong>Regenerate</strong>. We&apos;ll ask
           you to confirm with your authenticator first, then give you a fresh set of
@@ -267,7 +269,7 @@ export const ARTICLES: HelpArticle[] = [
           <li>Confirm with your authenticator app (a fresh MFA verification is required for destructive actions).</li>
           <li>Type the confirmation phrase and click <strong>Schedule deletion</strong>.</li>
         </ol>
-        <h3>The 7-day grace period</h3>
+        <h3>The 7-Day Grace Period</h3>
         <p>
           Once you confirm, your account enters a 7-day grace window. During that
           time you&apos;ll see a banner at the top of every page with a{" "}
@@ -289,7 +291,7 @@ export const ARTICLES: HelpArticle[] = [
           for SOC 2 compliance — it records that a deletion occurred but contains
           no personal data.
         </p>
-        <h3>Want a copy first?</h3>
+        <h3>Want a Copy First?</h3>
         <p>
           Go to <Link href="/help/export-data">Export your data</Link> before
           starting the deletion flow. Exports are available as JSON or CSV and
@@ -313,7 +315,7 @@ export const ARTICLES: HelpArticle[] = [
           connect your account to theirs so they can support you with full
           context.
         </p>
-        <h3>Two ways to connect</h3>
+        <h3>Two Ways to Connect</h3>
         <ul>
           <li>
             <strong>Coach sends you an invitation email.</strong> Click the link in
@@ -326,19 +328,19 @@ export const ARTICLES: HelpArticle[] = [
             <strong>Settings → Coach</strong>, paste it in, and confirm.
           </li>
         </ul>
-        <h3>What your coach can see</h3>
+        <h3>What Your Coach Can See</h3>
         <p>
           Read-only access to your budget, transactions, accounts, goals, and debts —
           the same view you see in your own dashboard.
         </p>
-        <h3>What your coach cannot do</h3>
+        <h3>What Your Coach Cannot Do</h3>
         <ul>
           <li>Create, edit, or delete anything in your account.</li>
           <li>Move money, change settings, or take any action on your behalf.</li>
           <li>See another coach&apos;s clients, or see your data after you disconnect.</li>
           <li>Read coach-private session notes is one-way — coaches keep their own notes about each client, but you cannot read those notes and they cannot share them with you through the platform.</li>
         </ul>
-        <h3>Transparency log</h3>
+        <h3>Transparency Log</h3>
         <p>
           Every time your coach views your data, the access is recorded in your
           settings. You can see exactly when they looked and what they accessed.
@@ -367,9 +369,9 @@ export const ARTICLES: HelpArticle[] = [
           Compound is offered on a free trial followed by a paid subscription.
           Current pricing is on the <Link href="/pricing">pricing page</Link>.
         </p>
-        <h3>The free trial</h3>
+        <h3>The Free Trial</h3>
         <p>
-          Every new account gets a 14-day free trial automatically — no credit
+          Every new account gets a 7-day free trial automatically — no credit
           card required to start. The trial gives you full access to every
           feature. We&apos;ll send a reminder a few days before it ends so you
           can decide whether to subscribe.
@@ -380,7 +382,7 @@ export const ARTICLES: HelpArticle[] = [
           per month if you want to commit. Both unlock the same features —
           there&apos;s no feature gating between them.
         </p>
-        <h3>Managing your subscription</h3>
+        <h3>Managing Your Subscription</h3>
         <p>
           Settings → Billing shows your current plan, next renewal date, and
           payment method. From there you can:
@@ -390,7 +392,7 @@ export const ARTICLES: HelpArticle[] = [
           <li>Update your payment method (we use Stripe; the change happens in Stripe&apos;s secure billing portal).</li>
           <li>Cancel — takes effect at the end of your current paid period; you keep access through that date.</li>
         </ul>
-        <h3>Coach connection includes the app</h3>
+        <h3>Coach Connection Includes the App</h3>
         <p>
           If you connect to a coach who pays for the Compound for Coaches platform,
           your Compound app subscription is included for as long as you&apos;re
@@ -398,7 +400,7 @@ export const ARTICLES: HelpArticle[] = [
           active. If the coach connection ends or their subscription lapses,
           you&apos;ll need your own subscription to keep using the app.
         </p>
-        <h3>Payment problems</h3>
+        <h3>Payment Problems</h3>
         <p>
           If a charge fails, we&apos;ll email you and put your account in a brief
           grace period during which you can still sign in to fix the payment
@@ -423,7 +425,7 @@ export const ARTICLES: HelpArticle[] = [
           record we hold for your account, including transactions older than two
           years that live in cold storage.
         </p>
-        <h3>How to request an export</h3>
+        <h3>How to Request an Export</h3>
         <ol>
           <li>Sign in and go to <strong>Settings → Data &amp; privacy</strong>.</li>
           <li>Choose JSON or CSV. JSON preserves the structured shape; CSV is friendlier for spreadsheets.</li>
@@ -434,7 +436,7 @@ export const ARTICLES: HelpArticle[] = [
           When it&apos;s ready you&apos;ll get an email with a secure download link
           that expires after 7 days. You&apos;ll need to be signed in to download.
         </p>
-        <h3>What&apos;s included</h3>
+        <h3>What&apos;s Included</h3>
         <ul>
           <li>Profile + subscription info (plan, status, renewal date).</li>
           <li>Connected accounts (with last-four mask, never full numbers).</li>
@@ -445,12 +447,12 @@ export const ARTICLES: HelpArticle[] = [
           <li>Coach connections and household membership.</li>
           <li>Notifications history.</li>
         </ul>
-        <h3>What&apos;s deliberately not included</h3>
+        <h3>What&apos;s Deliberately Not Included</h3>
         <ul>
           <li>Encrypted security data (PBKDF2 hashes of recovery codes, encrypted Plaid access tokens) — useless out of context and sensitive.</li>
           <li>Audit logs and active-session telemetry — security-sensitive.</li>
         </ul>
-        <h3>Rate limits</h3>
+        <h3>Rate Limits</h3>
         <p>
           Up to 3 export requests per 24 hours, and one in progress at a time. If
           you hit the limit, wait an hour and try again.
@@ -490,7 +492,7 @@ export const ARTICLES: HelpArticle[] = [
           <li>Coach access is opt-in, read-only, transparently logged, and revokable from your settings.</li>
           <li>Administrator access is limited to one identity, scoped, and logged. Coach-private session notes are inaccessible even to the platform administrator.</li>
         </ul>
-        <h3>Bank connections</h3>
+        <h3>Bank Connections</h3>
         <ul>
           <li>Bank credentials never touch our servers — they go directly to Plaid.</li>
           <li>We receive an access token, encrypted before storage, that can only retrieve balances and transactions — not move money or change anything at your bank.</li>
@@ -506,6 +508,327 @@ export const ARTICLES: HelpArticle[] = [
         <p>
           For the deeper detail, see our <Link href="/privacy">Privacy Policy</Link>{" "}
           and <Link href="/terms">Terms</Link>.
+        </p>
+      </>
+    ),
+  },
+
+  // ── Budgeting & features ─────────────────────────────────────────────────
+  {
+    slug:     "safe-to-spend",
+    title:    "What is Safe to Spend?",
+    category: "Budgeting & features",
+    summary:  "How Compound calculates the dollars you can actually spend this month without breaking your plan.",
+    body: (
+      <>
+        <p>
+          <strong>Safe to Spend</strong> is the green (or red) number on your dashboard
+          that answers the question every budget user actually asks:{" "}
+          <em>&ldquo;Is it ok if I spend $40 on dinner tonight?&rdquo;</em>
+        </p>
+        <h3>The math</h3>
+        <p>It&apos;s your income this month, minus everything that&apos;s already committed:</p>
+        <ul>
+          <li><strong>Income this month</strong> — paychecks and other income deposits already received.</li>
+          <li><strong>− Spent so far</strong> — every outflow since the 1st of the month, transfers excluded.</li>
+          <li><strong>− Upcoming bills</strong> — recurring charges Compound expects to land before month-end that haven&apos;t hit yet.</li>
+          <li><strong>− Goal commitments</strong> — the monthly contribution implied by each active savings goal&apos;s target + deadline.</li>
+        </ul>
+        <p>
+          Whatever&apos;s left is divided across the days remaining in the month to give
+          you a <strong>per-day pace</strong> — the most actionable framing. If you spend less
+          than your daily pace, the next day&apos;s pace goes up.
+        </p>
+        <h3>Why it goes negative</h3>
+        <p>
+          A negative Safe to Spend means you&apos;ve committed more this month than you&apos;ve
+          earned. That&apos;s the signal to either trim a goal contribution, postpone a
+          discretionary purchase, or revisit a budget category that&apos;s creeping up.
+        </p>
+        <p>
+          See also: <Link href="/help/rollover-budgets">how rollover budgets work</Link>{" "}
+          for a related way to handle irregular spending.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug:     "rollover-budgets",
+    title:    "Rollover budgets — carrying unspent money forward",
+    category: "Budgeting & features",
+    summary:  "When to turn on rollover for a budget category, and how the math works month over month.",
+    body: (
+      <>
+        <p>
+          By default, every budget category resets at the start of each month. If you
+          budgeted $100 for car maintenance and spent $0, you start next month back at $100.
+        </p>
+        <p>
+          Turn on <strong>Rollover</strong> for a category, and any <em>unspent</em> balance
+          carries forward as a credit. A $100 car-maintenance budget with $0 spent rolls
+          into next month as <strong>$100 budgeted + $100 carried = $200 available</strong>.
+        </p>
+        <h3>When rollover is the right call</h3>
+        <ul>
+          <li><strong>Irregular categories</strong> — car repairs, vet visits, holiday gifts, annual subscriptions. The spend is real but doesn&apos;t hit every month.</li>
+          <li><strong>Sinking funds</strong> — saving up for a known future expense (camp, tires, the big trip) by budgeting a steady monthly amount that accumulates.</li>
+          <li><strong>Categories where overspending one month is normal</strong> — if your grocery budget naturally varies $50 month-to-month, rollover smooths it.</li>
+        </ul>
+        <h3>When to leave it off</h3>
+        <ul>
+          <li><strong>Reset-monthly categories</strong> — rent, mortgage, utilities. The bill is the bill; unspent room from one month isn&apos;t bonus money.</li>
+          <li><strong>Habit-shaping categories</strong> — restaurants, coffee, shopping. If the goal is to spend less, rolling unspent money forward weakens the constraint.</li>
+        </ul>
+        <h3>One important guarantee</h3>
+        <p>
+          Overspending <em>never</em> rolls forward as a debt. If you spent $150 on a $100
+          rollover budget, next month starts fresh at $100 — you don&apos;t owe $50 against
+          it. We&apos;re here to help you build good habits, not punish a one-off splurge.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug:     "recurring-detection",
+    title:    "How Compound detects subscriptions",
+    category: "Budgeting & features",
+    summary:  "What counts as recurring, how price hikes and cancellations are flagged, and how to fix detection mistakes.",
+    body: (
+      <>
+        <p>
+          The <Link href="/app/subscriptions">Subscriptions page</Link> shows every
+          charge that repeats on a rhythm — streaming services, gym memberships,
+          insurance, domain renewals. Compound finds them by pattern, not by a fixed
+          merchant list.
+        </p>
+        <h3>What gets detected</h3>
+        <ul>
+          <li><strong>Monthly</strong> — a merchant that appears in 3 or more of the last 6 months. Amount can drift (Netflix bumping $14.99 → $15.49 still counts).</li>
+          <li><strong>Quarterly</strong> — a merchant with the same dollar amount appearing in two months that are 2–4 months apart. Catches Costco renewals, insurance, domain bills.</li>
+          <li><strong>Weekly / biweekly</strong> — when you mark a merchant as recurring manually with a sub-monthly cadence.</li>
+        </ul>
+        <p>
+          Detection needs at least <strong>3 months of transaction history</strong> to
+          spot most patterns. If you just connected a bank, expect the list to fill in
+          over a few weeks.
+        </p>
+        <h3>Price-hike flagging</h3>
+        <p>
+          When the most recent month&apos;s average charge for a subscription is{" "}
+          <strong>10% AND $1+ above the median of the prior five months</strong>, the row
+          gets a price-change badge so you can decide to downgrade, cancel, or accept it.
+          The top of the page rolls these up into a &ldquo;Found money&rdquo; total.
+        </p>
+        <h3>&ldquo;Possibly cancelled&rdquo; flagging</h3>
+        <p>
+          If a subscription hasn&apos;t charged within roughly 1.5× its normal cadence,
+          Compound marks it <strong>stale</strong> — likely cancelled. Stale subs are
+          excluded from your monthly total but stay on the list so you can restore them if
+          they were just delayed.
+        </p>
+        <h3>Fixing detection</h3>
+        <ul>
+          <li><strong>Wrong merchant flagged?</strong> Hit Exclude to remove it from the list permanently.</li>
+          <li><strong>Real subscription missing?</strong> Find it under &ldquo;Other recent merchants&rdquo; and hit Include.</li>
+          <li><strong>Wrong cadence?</strong> Use the frequency dropdown on each row — your override sticks across future re-detection runs.</li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    slug:     "categorization-rules",
+    title:    "How auto-categorization learns",
+    category: "Budgeting & features",
+    summary:  "How correcting one transaction teaches Compound to handle similar ones automatically.",
+    body: (
+      <>
+        <p>
+          Every transaction lands with a best-guess category. When a guess is wrong and
+          you fix it, Compound remembers — for that merchant, for everyone in your
+          household, forever (until you change it again).
+        </p>
+        <h3>The mechanism</h3>
+        <ol>
+          <li>You open a transaction and change its category — say, &ldquo;Trader Joe&apos;s&rdquo; from Shopping to Groceries.</li>
+          <li>Compound saves a <strong>rule</strong> tying that merchant to Groceries, scoped to your household so your spouse benefits too.</li>
+          <li>Past transactions from the same merchant get re-categorized to Groceries in one pass.</li>
+          <li>Future transactions from that merchant skip the guesser entirely and go straight to Groceries.</li>
+        </ol>
+        <h3>Why some categories show ✨ Check category</h3>
+        <p>
+          When the AI categorizer isn&apos;t confident, the row gets a subtle{" "}
+          <strong>✨ Check category</strong> badge. It&apos;s a hint that this is a good
+          one to review — your correction will teach the system. The badge clears the
+          moment you confirm or change the category.
+        </p>
+        <h3>Bulk fixes</h3>
+        <p>
+          On the Transactions page, multi-select rows with the checkbox column and use the
+          bulk action bar to apply one category to all of them. Each gets a rule, so the
+          knowledge sticks.
+        </p>
+        <h3>Managing rules</h3>
+        <p>
+          Browse and prune saved rules at{" "}
+          <Link href="/app/settings/rules">Settings → Rules</Link>. Stale rules from
+          merchants you no longer use are safe to delete.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug:     "round-ups",
+    title:    "The weekly round-up card",
+    category: "Budgeting & features",
+    summary:  "What &ldquo;you would have saved&rdquo; means, and how to actually move that money to a goal.",
+    body: (
+      <>
+        <p>
+          The round-up card on your dashboard shows the cents you would have saved this
+          week if every purchase had been rounded up to the next whole dollar — the
+          classic &ldquo;keep the change&rdquo; mechanic from older banking apps.
+        </p>
+        <h3>How the number is calculated</h3>
+        <ul>
+          <li>Pull every outflow from the last 7 days, transfers excluded.</li>
+          <li>For each, take the gap between the amount and the next whole dollar — a $4.62 coffee yields 38¢.</li>
+          <li>Sum across the week.</li>
+        </ul>
+        <h3>Applying it</h3>
+        <p>
+          Tap <strong>Apply</strong> on the card and pick one of your active goals. The
+          round-up total is logged as a contribution to that goal — no real money moves,
+          no transfer fees, no bank API. It&apos;s a mental commitment that you&apos;ll
+          send the equivalent amount to that savings account on your next paycheck.
+        </p>
+        <p>
+          The card hides automatically when the total is $0 or when you have no active
+          goals to apply it to.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug:     "net-worth",
+    title:    "Net worth — what it means and how it updates",
+    category: "Budgeting & features",
+    summary:  "How Compound calculates net worth, what counts as an asset vs a debt, and how often it refreshes.",
+    body: (
+      <>
+        <p>
+          Net worth is the single most important number for tracking long-term financial
+          health. It answers <em>&ldquo;If I cashed out everything today and paid off
+          everything I owe, how much would I have left?&rdquo;</em>
+        </p>
+        <h3>The math</h3>
+        <p><strong>Net worth = Assets − Debts</strong>, where:</p>
+        <ul>
+          <li><strong>Assets</strong> — checking, savings, investment account balances. Any manual account you&apos;ve added with a positive balance.</li>
+          <li><strong>Debts</strong> — credit card balances, loan balances, mortgages. Any manual account you&apos;ve added with a debt balance.</li>
+        </ul>
+        <h3>When it updates</h3>
+        <ul>
+          <li><strong>Connected accounts</strong> — balances refresh automatically when your bank tells Plaid they&apos;ve changed (usually within a few hours of any swipe clearing).</li>
+          <li><strong>Manual accounts</strong> — update the balance yourself from the Accounts page whenever the number changes.</li>
+          <li><strong>The dashboard hero number</strong> is the latest known balances, summed. The chart underneath uses a monthly snapshot taken at the start of each month so you can see trend over time.</li>
+        </ul>
+        <h3>Month-over-month delta</h3>
+        <p>
+          The little ▲ or ▼ next to net worth compares the current value to the most
+          recent prior month&apos;s snapshot. If you only just connected accounts, the
+          delta won&apos;t appear until you have at least one snapshot to compare against
+          — that&apos;s normal.
+        </p>
+        <h3>What&apos;s deliberately excluded</h3>
+        <p>
+          We don&apos;t auto-include estimated home value, vehicle value, or other
+          illiquid assets. If you want to track those, add a manual account with the value
+          you choose to assign — and update it on a cadence that matches reality (annually
+          for a house, when sold for a car).
+        </p>
+      </>
+    ),
+  },
+  {
+    slug:     "household-sharing",
+    title:    "Sharing Compound with a partner",
+    category: "Budgeting & features",
+    summary:  "What gets shared inside a household, what stays private, and how to invite or leave.",
+    body: (
+      <>
+        <p>
+          A <strong>household</strong> in Compound lets you and a partner work from the
+          same budget, goals, and dashboard without sharing one login. Each member keeps
+          their own account and their own transaction history.
+        </p>
+        <h3>What is shared</h3>
+        <ul>
+          <li><strong>Budgets</strong> — one set of categories + limits, edited by either member.</li>
+          <li><strong>Goals and debts</strong> — shared targets you can both contribute toward and watch the progress on.</li>
+          <li><strong>Net-worth dashboard</strong> — assets and debts from both members&apos; connected accounts roll up into one number.</li>
+          <li><strong>Categories and rules</strong> — taught once, applied for both.</li>
+          <li><strong>Cash flow + analytics</strong> — combined across both members&apos; transactions.</li>
+        </ul>
+        <h3>What stays per-person</h3>
+        <ul>
+          <li><strong>Connected bank accounts</strong> — owned by whoever connected them. Either person leaving the household keeps their own accounts and history.</li>
+          <li><strong>Coach connections</strong> — each member connects to their own coach independently.</li>
+          <li><strong>Subscriptions and recurring detection</strong> — based on each person&apos;s individual transaction pattern.</li>
+          <li><strong>Profile + login + 2FA</strong> — never shared.</li>
+        </ul>
+        <h3>Inviting and leaving</h3>
+        <p>
+          Send an invite from <Link href="/app/settings">Settings → Household</Link>.
+          Your partner accepts via email, signs in, and the shared rollups appear
+          immediately. Either of you can leave at any time — the leaver keeps their own
+          accounts and transactions; the budgets/goals stay with the remaining member.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug:     "goals-vs-debts",
+    title:    "Goals vs Debts — when to use which",
+    category: "Budgeting & features",
+    summary:  "How to decide whether something belongs as a savings goal or a debt to pay down.",
+    body: (
+      <>
+        <p>
+          The Goals &amp; Debts page tracks two different shapes of financial progress.
+          They&apos;re kept separate because the math, the messaging, and the right
+          decision-making framework are different.
+        </p>
+        <h3>Goals</h3>
+        <p>A <strong>goal</strong> is something you&apos;re building <em>toward</em>:</p>
+        <ul>
+          <li>Emergency fund — typically 3–6 months of expenses in cash.</li>
+          <li>House down payment, vacation, new car, baby fund, big surgery.</li>
+          <li>Sinking funds for known annual expenses (insurance renewal, holiday gifts).</li>
+        </ul>
+        <p>
+          You set a target dollar amount and an optional target date. Compound divides
+          the gap by the months remaining to show you the implied monthly contribution
+          — and folds that into your <Link href="/help/safe-to-spend">Safe to Spend</Link>{" "}
+          so the dashboard reflects the commitment.
+        </p>
+        <h3>Debts</h3>
+        <p>A <strong>debt</strong> is something you&apos;re paying <em>down</em>:</p>
+        <ul>
+          <li>Credit cards, auto loans, student loans, personal loans, medical debt.</li>
+        </ul>
+        <p>
+          You enter the current balance, APR, and minimum payment. Compound calculates
+          payoff timelines under <strong>avalanche</strong> (highest APR first — mathematically
+          optimal) and <strong>snowball</strong> (smallest balance first — psychologically
+          easier) so you can pick the approach that fits.
+        </p>
+        <h3>The grey area</h3>
+        <p>
+          A 0% APR balance transfer that needs to be paid off before the promo expires
+          can sit in either column. Use it as a <em>debt</em> if you want the payoff
+          tracking; use it as a <em>goal</em> if you want it to count against your Safe
+          to Spend as a monthly commitment. Both work — the difference is mostly how it
+          feels to look at.
         </p>
       </>
     ),

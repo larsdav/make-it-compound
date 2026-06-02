@@ -4,10 +4,13 @@ import { z } from "zod";
 import { headers } from "next/headers";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimitKv } from "@/lib/rate-limit";
 import { detectFailedLoginBurst } from "@/lib/anomaly";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { requestMagicLinkSchema } from "@/schemas/api";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "auth.sign-in.actions" });
 
 /**
  * Self-serve signup: send a magic link to a new email. Unlike requestMagicLink
@@ -30,19 +33,20 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
     headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ??
     "unknown";
 
-  const ipLimit = rateLimit(`signup:ip:${ip}`, 10, AUTH_RATE_LIMIT_WINDOW_MS);
+  const env = await getEnvAsync();
+  const ipLimit = await rateLimitKv(env.KV_CACHE, `signup:ip:${ip}`, 10, AUTH_RATE_LIMIT_WINDOW_MS);
   if (!ipLimit.allowed) {
     void detectFailedLoginBurst({ ip, userAgent: headerStore.get("user-agent") });
     return { error: "Too many requests. Please wait a few minutes and try again." };
   }
 
-  const emailLimit = rateLimit(`signup:email:${email.toLowerCase()}`, 5, AUTH_RATE_LIMIT_WINDOW_MS);
+  const emailLimit = await rateLimitKv(env.KV_CACHE, `signup:email:${email.toLowerCase()}`, 5, AUTH_RATE_LIMIT_WINDOW_MS);
   if (!emailLimit.allowed) {
     return { error: "Too many requests. Please wait a few minutes and try again." };
   }
 
   const supabase = await createClient();
-  console.log("[signup] calling signInWithOtp", {
+  log.info("signup_otp_calling", {
     emailPrefix:   email.slice(0, 3),
     hasCaptcha:    Boolean(captchaToken),
     redirectHost:  (() => { try { return new URL(redirectTo).host; } catch { return "invalid"; } })(),
@@ -65,7 +69,7 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
       code === "over_request_rate_limit" ||
       /for security purposes/i.test(error.message ?? "");
 
-    console.error("[signup] signInWithOtp rejected:", {
+    log.error("signup_otp_rejected", {
       message: error.message,
       status,
       code,
@@ -87,7 +91,7 @@ export async function requestSignupMagicLink(input: { email: string; redirectTo:
     }
     return { error: "Something went wrong. Please try again." };
   }
-  console.log("[signup] signInWithOtp accepted");
+  log.info("signup_otp_accepted");
   return {};
 }
 
@@ -104,14 +108,15 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
     headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ??
     "unknown";
 
-  const ipLimit = rateLimit(`signin:ip:${ip}`, 10, AUTH_RATE_LIMIT_WINDOW_MS);
+  const env = await getEnvAsync();
+  const ipLimit = await rateLimitKv(env.KV_CACHE, `signin:ip:${ip}`, 10, AUTH_RATE_LIMIT_WINDOW_MS);
   if (!ipLimit.allowed) {
     void detectFailedLoginBurst({ ip, userAgent: (await headers()).get("user-agent") });
     return { error: "Too many requests. Please wait a few minutes and try again." };
   }
 
   // Rate limit by email — max 5 magic links per email per 15 min
-  const emailLimit = rateLimit(`signin:email:${email.toLowerCase()}`, 5, AUTH_RATE_LIMIT_WINDOW_MS);
+  const emailLimit = await rateLimitKv(env.KV_CACHE, `signin:email:${email.toLowerCase()}`, 5, AUTH_RATE_LIMIT_WINDOW_MS);
   if (!emailLimit.allowed) {
     return { error: "Too many requests. Please wait a few minutes and try again." };
   }
@@ -131,7 +136,6 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
   // scales with the user count.
   //
   // We still consult D1 for outstanding invites (different surface).
-  const env = await getEnvAsync();
   const invite = await env.DB_CORE
     .prepare(
       "SELECT id FROM invites " +
@@ -141,7 +145,7 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
     .first<{ id: string }>();
 
   const supabase = await createClient();
-  console.log("[sign-in] calling signInWithOtp", {
+  log.info("signin_otp_calling", {
     emailPrefix: email.slice(0, 3),
     hasInvite:   Boolean(invite),
   });
@@ -181,7 +185,7 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
       code === "over_request_rate_limit" ||
       /for security purposes/i.test(error.message ?? "");
 
-    console.warn("[sign-in] signInWithOtp rejected:", {
+    log.warn("signin_otp_rejected", {
       message:              error.message,
       status,
       code,
@@ -211,7 +215,7 @@ export async function requestMagicLink(input: { email: string; redirectTo: strin
     }
     return { error: "Something went wrong. Please try again." };
   }
-  console.log("[sign-in] signInWithOtp accepted");
+  log.info("signin_otp_accepted");
   return {};
 }
 
@@ -249,12 +253,13 @@ export async function verifyOtpCode(input: { email: string; token: string }) {
     headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ??
     "unknown";
 
-  const ipLimit = rateLimit(`otp_verify:ip:${ip}`, 20, AUTH_RATE_LIMIT_WINDOW_MS);
+  const env = await getEnvAsync();
+  const ipLimit = await rateLimitKv(env.KV_CACHE, `otp_verify:ip:${ip}`, 20, AUTH_RATE_LIMIT_WINDOW_MS);
   if (!ipLimit.allowed) {
     void detectFailedLoginBurst({ ip, userAgent: headerStore.get("user-agent") });
     return { error: "Too many attempts. Please wait a few minutes." };
   }
-  const emailLimit = rateLimit(`otp_verify:email:${email}`, 10, AUTH_RATE_LIMIT_WINDOW_MS);
+  const emailLimit = await rateLimitKv(env.KV_CACHE, `otp_verify:email:${email}`, 10, AUTH_RATE_LIMIT_WINDOW_MS);
   if (!emailLimit.allowed) {
     return { error: "Too many attempts. Please wait a few minutes." };
   }

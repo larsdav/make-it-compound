@@ -19,6 +19,13 @@ export interface DefaultCategory {
   color: string;
   is_income: boolean;
   sort_order: number;
+  /**
+   * Category semantics. Defaults to 'expense' when omitted. 'transfer' rows
+   * (e.g. moving money to savings) are excluded from both spend and income
+   * aggregates via `transferExclusionClause`, so saving money doesn't read as
+   * spending and suppress the savings rate.
+   */
+  kind?: "expense" | "transfer" | "reward";
 }
 
 export const DEFAULT_CATEGORIES: ReadonlyArray<DefaultCategory> = [
@@ -59,7 +66,7 @@ export const DEFAULT_CATEGORIES: ReadonlyArray<DefaultCategory> = [
   { name: "Travel",              icon: "✈️", color: "#0891b2", is_income: false, sort_order: 185 },
 
   // ── Savings ──────────────────────────────────────────────────────────────
-  { name: "Savings Transfer",    icon: "🏦", color: "#475569", is_income: false, sort_order: 190 },
+  { name: "Savings Transfer",    icon: "🏦", color: "#475569", is_income: false, sort_order: 190, kind: "transfer" },
 
   // ── Catch-all (must stay last) ───────────────────────────────────────────
   { name: "Uncategorized",       icon: "❓", color: "#94a3b8", is_income: false, sort_order: 999 },
@@ -87,10 +94,10 @@ export async function seedDefaultCategories(
   const stmts = toInsert.map((c) =>
     db
       .prepare(
-        "INSERT INTO categories (id, user_id, name, icon, color, is_income, is_archived, sort_order) " +
-        "VALUES (?, ?, ?, ?, ?, ?, 0, ?)",
+        "INSERT INTO categories (id, user_id, name, icon, color, is_income, is_archived, sort_order, kind) " +
+        "VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)",
       )
-      .bind(crypto.randomUUID(), userId, c.name, c.icon, c.color, c.is_income ? 1 : 0, c.sort_order),
+      .bind(crypto.randomUUID(), userId, c.name, c.icon, c.color, c.is_income ? 1 : 0, c.sort_order, c.kind ?? "expense"),
   );
   await db.batch(stmts);
   return { inserted: toInsert.length };

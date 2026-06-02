@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 
 /**
  * Map a Supabase exchange-failure reason to a stable user-facing error
- * code. The page at /auth/sign-in renders a tailored message per code.
+ * code. The page at /login renders a tailored message per code.
  */
 function classifyExchangeFailure(message: string, sbCookies: string[]): string {
   const hasVerifier = sbCookies.some((n) => n.includes("code-verifier"));
@@ -21,6 +21,9 @@ import { ensureSubscription } from "@/lib/subscription";
 import { redeemInvitation } from "@/lib/coach/invitations";
 import { redeemHouseholdInvitation } from "@/lib/household";
 import { getEnvAsync } from "@/lib/cf-context";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "auth.callback" });
 
 const COACH_INVITE_COOKIE     = "mic_invite_token";
 const HOUSEHOLD_INVITE_COOKIE = "mic_household_invite";
@@ -38,7 +41,7 @@ export async function GET(request: NextRequest) {
   const next = safeNextPath(searchParams.get("next"));
 
   if (!code) {
-    return NextResponse.redirect(`${origin}/auth/sign-in?error=missing_code`);
+    return NextResponse.redirect(`${origin}/login?error=missing_code`);
   }
 
   const supabase = await createClient();
@@ -67,14 +70,14 @@ export async function GET(request: NextRequest) {
     const verifierPrefix = verifierEntry?.value?.slice(0, 8) ?? "";
     const errorId = crypto.randomUUID().slice(0, 8);
     const supabaseErr = error as { status?: number; code?: string; name?: string; message?: string };
-    console.error("[auth/callback] exchangeCodeForSession failed:", {
+    log.error("exchange_code_failed", {
       errorId,
       message: supabaseErr.message,
       code:    supabaseErr.code ?? null,
       status:  supabaseErr.status ?? null,
       name:    supabaseErr.name,
       origin,
-      // Don't log the code itself — it's a one-time secret. Hash a prefix
+      // Don't log the code itself — it's a one-time secret. Log a prefix
       // so support can correlate to a Supabase log entry without exposure.
       codePrefix:  code.slice(0, 6),
       sbCookies,
@@ -92,7 +95,7 @@ export async function GET(request: NextRequest) {
     // The mapping is intentionally narrow — we don't want to leak provider
     // internals, just give the user one concrete next step.
     const cause = classifyExchangeFailure(supabaseErr.message ?? "", sbCookies);
-    const redirectUrl = new URL("/auth/sign-in", origin);
+    const redirectUrl = new URL("/login", origin);
     redirectUrl.searchParams.set("error", cause);
     redirectUrl.searchParams.set("eid", errorId);
     return NextResponse.redirect(redirectUrl);
@@ -102,49 +105,15 @@ export async function GET(request: NextRequest) {
   if (user) {
     void writeAuditLog(request, { userId: user.id, action: "auth.login", success: true });
 
-    // Record this device + Supabase session in our active_sessions mirror
-    // so the user can see + revoke it from /app/settings. Pull the sid out
-    // of the access_token; if anything fails we still proceed — settings UI
-    // tolerates a missing row, it just means this device won't show up
-    // until the next sign-in.
-    try {
-      const env = await getEnvAsync();
-      const { data: sessionData } = await supabase.auth.getSession();
-      const accessToken = sessionData?.session?.access_token;
-      let supabaseSid: string | null = null;
-      if (accessToken) {
-        const parts = accessToken.split(".");
-        if (parts.length >= 2) {
-          try {
-            const payload = JSON.parse(
-              atob(parts[1]!.replace(/-/g, "+").replace(/_/g, "/")),
-            ) as { session_id?: string };
-            supabaseSid = payload.session_id ?? null;
-          } catch { /* malformed JWT — fall through */ }
-        }
-      }
-      const ip =
-        request.headers.get("cf-connecting-ip") ??
-        request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-        null;
-      const { recordSignIn } = await import("@/lib/sessions");
-      await recordSignIn(env.DB_CORE, {
-        userId:       user.id,
-        supabaseSid,
-        ip,
-        userAgent:    request.headers.get("user-agent"),
-      });
-    } catch (err) {
-      console.error(
-        "[auth/callback] recordSignIn failed:",
-        err instanceof Error ? err.message : err,
-      );
-    }
-
     // Bootstrap a profiles row for first-time sign-ins. The old Supabase
     // setup had a Postgres trigger that did this on auth.users insert;
     // that doesn't exist in D1 so we do it explicitly here. Idempotent via
     // INSERT OR IGNORE — existing profile rows are untouched.
+    //
+    // recordSignIn runs inside this same block (after the INSERT OR IGNORE)
+    // because active_sessions has a FK → profiles(id). On first sign-in the
+    // profile row must exist before we insert into active_sessions or D1
+    // will reject the insert with a FK constraint error.
     try {
       const env = await getEnvAsync();
       await env.DB_CORE
@@ -154,15 +123,45 @@ export async function GET(request: NextRequest) {
         .bind(user.id)
         .run();
 
+      // Record this device + Supabase session in our active_sessions mirror
+      // so the user can see + revoke it from /app/settings. Must run after the
+      // profiles INSERT above because active_sessions has a FK → profiles(id).
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData?.session?.access_token;
+        let supabaseSid: string | null = null;
+        if (accessToken) {
+          const parts = accessToken.split(".");
+          if (parts.length >= 2) {
+            try {
+              const payload = JSON.parse(
+                atob(parts[1]!.replace(/-/g, "+").replace(/_/g, "/")),
+              ) as { session_id?: string };
+              supabaseSid = payload.session_id ?? null;
+            } catch { /* malformed JWT — fall through */ }
+          }
+        }
+        const ip =
+          request.headers.get("cf-connecting-ip") ??
+          request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+          null;
+        const { recordSignIn } = await import("@/lib/sessions");
+        await recordSignIn(env.DB_CORE, {
+          userId:    user.id,
+          supabaseSid,
+          ip,
+          userAgent: request.headers.get("user-agent"),
+        });
+      } catch (err) {
+        log.error("recordSignIn_failed", { userId: user.id, err });
+      }
+
       // Seed the default category list. Idempotent — only inserts categories
       // the user doesn't already have by name. Catches users who landed here
       // before the default-seed shipped.
       const { seedDefaultCategories } = await import("@/lib/onboarding/default-categories");
       await seedDefaultCategories(user.id, env.DB_CORE).catch((err) => {
-        console.error(
-          "[auth/callback] seedDefaultCategories failed:",
-          err instanceof Error ? err.message : err,
-        );
+        log.error("seedDefaultCategories_failed", { userId: user.id, err });
       });
 
       // Seed the default merchant-rule list AFTER categories so the rules
@@ -171,10 +170,7 @@ export async function GET(request: NextRequest) {
       // round-trip.
       const { seedDefaultCategoryRules } = await import("@/lib/onboarding/default-category-rules");
       await seedDefaultCategoryRules(user.id, env.DB_CORE).catch((err) => {
-        console.error(
-          "[auth/callback] seedDefaultCategoryRules failed:",
-          err instanceof Error ? err.message : err,
-        );
+        log.error("seedDefaultCategoryRules_failed", { userId: user.id, err });
       });
 
       // Backfill the MIC-XXXXXX code for any coach or admin missing one.
@@ -211,19 +207,13 @@ export async function GET(request: NextRequest) {
           }
         }
       } catch (err) {
-        console.error(
-          "[auth/callback] backfillConnectionCode failed:",
-          err instanceof Error ? err.message : err,
-        );
+        log.error("backfillConnectionCode_failed", { userId: user.id, err });
       }
     } catch (err) {
-      console.error(
-        "[auth/callback] ensureProfile failed:",
-        err instanceof Error ? err.message : err,
-      );
+      log.error("ensureProfile_failed", { userId: user.id, err });
     }
 
-    // Bootstrap a 14-day free trial for new self-serve customers. Idempotent —
+    // Bootstrap a 7-day free trial for new self-serve customers. Idempotent —
     // existing users (including the grandfathered legacy_free cohort) keep
     // their current row. We block on this so the subsequent middleware
     // subscription check sees the new row instead of bouncing to /pricing.
@@ -232,10 +222,7 @@ export async function GET(request: NextRequest) {
     } catch (err) {
       // Don't fail auth if the subscription bootstrap fails — log it and let
       // the user through; middleware will handle the missing-row case.
-      console.error(
-        "[auth/callback] ensureSubscription failed:",
-        err instanceof Error ? err.message : err,
-      );
+      log.error("ensureSubscription_failed", { userId: user.id, err });
     }
 
     // Pre-warm the KV-backed caches the next page render will read. Fire-and-
@@ -246,9 +233,9 @@ export async function GET(request: NextRequest) {
     try {
       const env = await getEnvAsync();
       const { getAccountsLiteForUser } = await import("@/lib/accounts-cache");
-      void getAccountsLiteForUser(user.id, env).catch(() => undefined);
-    } catch {
-      /* never block auth on warmup */
+      void getAccountsLiteForUser(user.id, env).catch((err) => log.warn("accounts_warmup_failed", { userId: user.id, err }));
+    } catch (err) {
+      log.warn("accounts_warmup_setup_failed", { userId: user.id, err });
     }
 
     // Coach invitation redemption — if this user signed up via /signup?invite=
@@ -269,10 +256,7 @@ export async function GET(request: NextRequest) {
         });
       }
     } catch (err) {
-      console.error(
-        "[auth/callback] coach invite redemption failed:",
-        err instanceof Error ? err.message : err,
-      );
+      log.error("coach_invite_redemption_failed", { userId: user.id, err });
     }
 
     // Household invitation redemption — partner clicked /signup?household_invite=<token>
@@ -285,14 +269,11 @@ export async function GET(request: NextRequest) {
         const env = await getEnvAsync();
         const hResult = await redeemHouseholdInvitation(householdToken, user.id, env);
         if (!hResult.ok) {
-          console.warn("[auth/callback] household invite not redeemed:", hResult.reason);
+          log.warn("household_invite_rejected", { userId: user.id, reason: hResult.reason });
         }
       }
     } catch (err) {
-      console.error(
-        "[auth/callback] household invite redemption failed:",
-        err instanceof Error ? err.message : err,
-      );
+      log.error("household_invite_redemption_failed", { userId: user.id, err });
     }
   }
 

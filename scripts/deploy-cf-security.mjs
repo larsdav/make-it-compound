@@ -26,7 +26,6 @@
  */
 
 const ZONE_ID    = "e16a37e1a578642d2fcb9ff76ba07738";
-const ACCOUNT_ID = "64aa1ee0afc40580ee580b68139fd0ed";
 const TOKEN      = process.env.CLOUDFLARE_API_TOKEN;
 
 if (!TOKEN) {

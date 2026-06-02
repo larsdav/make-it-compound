@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getEnvAsync } from "@/lib/cf-context";
+import { sha256Hex } from "@/lib/crypto";
 import SignupForm from "./SignupForm";
+import { PRICE_MONTHLY_USD, PRICE_ANNUAL_USD } from "@/app/(main)/_home/pricing-constants";
 
 export const metadata: Metadata = {
   title: "Sign up",
-  description: "Create your Make It Compound account — 14-day free trial, no credit card required.",
+  description: "Create your Make It Compound account — 7-day free trial, no credit card required.",
 };
 
 // Cookies for the invite-token round-trip (mic_invite_token,
@@ -24,12 +26,14 @@ interface InvitePreview {
 async function previewInvite(token: string): Promise<InvitePreview | null> {
   const env = await getEnvAsync();
   // client_invitations lives in compound-sessions; coach_profiles in compound-core.
+  // `token` column stores the SHA-256 hash; URL carries the raw value.
+  const tokenHash = await sha256Hex(token);
   const invitation = await env.DB_SESSIONS
     .prepare(
       "SELECT coach_id, invited_email, personal_message, status, expires_at " +
       "FROM client_invitations WHERE token = ? LIMIT 1",
     )
-    .bind(token)
+    .bind(tokenHash)
     .first<{
       coach_id: string;
       invited_email: string;
@@ -81,7 +85,7 @@ export default async function SignupPage({
         <p className="text-sm text-slate-600 leading-relaxed mb-6">
           {invitePreview && !invitePreview.invalid
             ? <>{invitePreview.coachName} invited you to Compound. Set up your free account to connect.</>
-            : <>Track your money in one place. 14 days free, then $12/month or $108/year.</>
+            : <>Track your money in one place. 7 days free, then ${PRICE_MONTHLY_USD}/month or ${PRICE_ANNUAL_USD}/year.</>
           }
         </p>
 

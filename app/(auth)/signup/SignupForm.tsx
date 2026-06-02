@@ -56,7 +56,7 @@ export default function SignupForm() {
         </div>
         <p className="font-semibold text-brand-black mb-1">Check your inbox</p>
         <p className="text-sm text-slate-600 leading-relaxed">
-          We sent you a sign-up link. Click it to finish setting up your free 14-day trial.
+          We sent you a sign-up link. Click it to finish setting up your free 7-day trial.
         </p>
       </div>
     );
@@ -81,7 +81,7 @@ export default function SignupForm() {
       </div>
 
       {status === "error" && errorMsg && (
-        <p className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-xl px-4 py-3" role="alert">
+        <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3" role="alert">
           {errorMsg}
         </p>
       )}
@@ -100,11 +100,11 @@ export default function SignupForm() {
         disabled={status === "loading" || !captchaToken}
         className="w-full bg-brand-green text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
       >
-        {status === "loading" ? "Sending link…" : "Start free trial →"}
+        {status === "loading" ? "Sending link…" : "Start Free Trial →"}
       </button>
 
       <p className="text-xs text-slate-500 text-center">
-        14 days free · no credit card required
+        7 days free · no credit card required
       </p>
     </form>
   );

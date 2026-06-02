@@ -6,6 +6,8 @@ import { listCoachInvitations } from "@/lib/coach/invitations";
 import { getClientLimitState } from "@/lib/coach/limits";
 import InviteForm from "./InviteForm";
 import ResendButton from "./ResendButton";
+import PageShell from "@/components/app/PageShell";
+import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
   title: "Invite a client",
@@ -32,28 +34,31 @@ export default async function CoachInvitePage() {
   const past    = invitations.filter((i) => i.status !== "pending");
 
   return (
-    <div className="max-w-4xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
-      <header className="mb-8">
-        <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Coach</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Invite a client</h1>
-        <p className="text-sm text-slate-500 mt-2">
-          You&apos;re using {limit.active} of {limit.limit} slots on your current plan.
-          {" "}
-          <Link href="/coach/settings/billing" className="underline">Upgrade →</Link>
-        </p>
-      </header>
+    <PageShell width="standard">
+      <PageHeader
+        eyebrow="Coach"
+        title="Invite a Client"
+        description={
+          <>
+            You&apos;re using {limit.active} of {limit.limit} slots on your current plan.
+            {" "}
+            <Link href="/coach/settings?tab=billing" className="underline">Upgrade →</Link>
+          </>
+        }
+      />
 
-      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-10">
+      <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6 mb-10">
         <InviteForm />
       </section>
 
       <section className="mb-10">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Pending invitations</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Pending Invitations</h2>
         {pending.length === 0 ? (
           <p className="text-sm text-slate-500 italic">No pending invitations.</p>
         ) : (
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
-            <table className="w-full text-sm">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[480px] text-sm">
               <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase text-slate-500">
                 <tr>
                   <th className="text-left px-6 py-3">Email</th>
@@ -75,15 +80,17 @@ export default async function CoachInvitePage() {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         )}
       </section>
 
       {past.length > 0 && (
         <section>
-          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Past invitations</h2>
-          <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
-            <table className="w-full text-sm">
+          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Past Invitations</h2>
+          <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[400px] text-sm">
               <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase text-slate-500">
                 <tr>
                   <th className="text-left px-6 py-3">Email</th>
@@ -101,9 +108,10 @@ export default async function CoachInvitePage() {
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
         </section>
       )}
-    </div>
+    </PageShell>
   );
 }

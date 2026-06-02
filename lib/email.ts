@@ -2,6 +2,10 @@ import { Resend } from "resend";
 import { SITE_NAME, SITE_URL } from "@/lib/constants";
 import { getEnvAsync } from "@/lib/cf-context";
 import { currentPeriodMonth } from "@/lib/admin/metrics";
+import { escapeHtml } from "@/lib/html";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "email" });
 
 export async function createResendClient() {
   // Prefer the Cloudflare context env — secrets land there on the Workers
@@ -19,17 +23,14 @@ export async function createResendClient() {
       apiKey = cfKey;
       source = "cf-context";
     } catch (err) {
-      console.error(
-        "[email] getEnvAsync threw while resolving RESEND_API_KEY:",
-        err instanceof Error ? err.message : err,
-      );
+      log.error("get_env_threw_resolving_resend_key", { err });
     }
   }
   if (!apiKey) {
     // Diagnostic log so the next failure tells us exactly where the chain
     // broke instead of just "Missing RESEND_API_KEY". Doesn't log the key
     // itself — only whether it was found and via which source.
-    console.error("[email] RESEND_API_KEY lookup failed", {
+    log.error("resend_api_key_lookup_failed", {
       hasProcessEnv:  typeof process.env.RESEND_API_KEY === "string",
       processEnvLen:  process.env.RESEND_API_KEY?.length ?? 0,
       cfEnvAvailable,
@@ -58,6 +59,7 @@ interface TrackedSendInput {
   /** Resend attachment list — currently only the data-export uses this. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   attachments?: Array<{ filename: string; content: string | any }>;
+  idempotencyKey?: string;
 }
 
 /**
@@ -72,15 +74,18 @@ export async function trackedSend(input: TrackedSendInput): Promise<void> {
   const fromDomain = input.from ?? process.env.RESEND_FROM_EMAIL ?? "noreply@makeitcompound.com";
   const text       = input.text ?? htmlToText(input.html);
 
-  const { error } = await resend.emails.send({
-    from:        fromDomain.includes("<") ? fromDomain : `${SITE_NAME} <${fromDomain}>`,
-    to:          input.to,
-    subject:     input.subject,
-    html:        input.html,
-    text,
-    headers:     input.headers,
-    attachments: input.attachments,
-  });
+  const { error } = await resend.emails.send(
+    {
+      from:        fromDomain.includes("<") ? fromDomain : `${SITE_NAME} <${fromDomain}>`,
+      to:          input.to,
+      subject:     input.subject,
+      html:        input.html,
+      text,
+      headers:     input.headers,
+      attachments: input.attachments,
+    },
+    input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined,
+  );
   if (error) throw new Error(`Email send failed: ${error.message}`);
   await trackEmailSend();
 }
@@ -153,7 +158,7 @@ async function trackEmailSend(): Promise<void> {
     .bind(month)
     .run()
     .catch((err) => {
-      console.warn("[email] trackEmailSend write failed:", err instanceof Error ? err.message : err);
+      log.warn("track_send_write_failed", { err });
     });
 
   if (cfCtx.ctx?.waitUntil) {
@@ -170,9 +175,12 @@ export async function sendInviteEmail(
 ) {
   const greeting = firstName ? `Hi ${firstName},` : "Hi there,";
 
+  let inviteToken: string | null = null;
+  try { inviteToken = new URL(inviteUrl).searchParams.get("invite"); } catch { /* relative URL */ }
   await trackedSend({
     to: email,
     subject: `You've been invited to ${SITE_NAME}`,
+    idempotencyKey: inviteToken ? `invite/${inviteToken}` : `invite/${email}/${new Date().toISOString().slice(0, 10)}`,
     html: `
 <!DOCTYPE html>
 <html>
@@ -231,6 +239,7 @@ export async function sendDeletionScheduledEmail(
   await trackedSend({
     to:      email,
     subject: `Your ${SITE_NAME} account is scheduled for deletion`,
+    idempotencyKey: `deletion-scheduled/${email}/${scheduledAt.slice(0, 10)}`,
     html: `
 <!DOCTYPE html>
 <html>
@@ -282,6 +291,7 @@ export async function sendDeletionCompletedEmail(email: string): Promise<void> {
   await trackedSend({
     to:      email,
     subject: `Your ${SITE_NAME} account has been deleted`,
+    idempotencyKey: `deletion-completed/${email}/${new Date().toISOString().slice(0, 10)}`,
     html: `
 <!DOCTYPE html>
 <html>
@@ -323,10 +333,12 @@ function billingEmail(
   bodyHtml: string,
   ctaHref: string,
   ctaLabel: string,
+  idempotencyKey?: string,
 ): Promise<void> {
   return trackedSend({
     to:      email,
     subject,
+    idempotencyKey,
     html: `
 <!DOCTYPE html><html><body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:40px 16px">
   <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
@@ -354,42 +366,46 @@ export function sendTrialEndingEmail(email: string, trialEndIso: string | null):
     email,
     `Your ${SITE_NAME} trial ends ${dateStr}`,
     "Your free trial is ending soon",
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your 14-day free trial ends on <strong>${dateStr}</strong>. Add a payment method to keep your account active and avoid losing access to your budget and connected accounts.</p>`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your 7-day free trial ends on <strong>${dateStr}</strong>. Add a payment method to keep your account active and avoid losing access to your budget and connected accounts.</p>`,
     `${SITE_URL}/app/settings/billing`,
     "Add payment method",
+    `trial-ending/${email}/${trialEndIso?.slice(0, 7) ?? new Date().toISOString().slice(0, 7)}`,
   );
 }
 
 export function sendPaymentFailedEmail(email: string): Promise<void> {
   return billingEmail(
     email,
-    `${SITE_NAME}: payment failed`,
+    `${SITE_NAME}: Payment failed`,
     "We couldn't process your payment",
     `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your most recent payment didn't go through. Update your payment method to keep access to your account.</p>`,
     `${SITE_URL}/app/settings/billing`,
     "Update payment method",
+    `payment-failed/${email}/${new Date().toISOString().slice(0, 7)}`,
   );
 }
 
 export function sendSubscriptionCancelledEmail(email: string): Promise<void> {
   return billingEmail(
     email,
-    `${SITE_NAME}: subscription cancelled`,
+    `${SITE_NAME}: Subscription cancelled`,
     "Your subscription is cancelled",
     `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your subscription has been cancelled. Your data is still safe — if you'd like to come back, you can resubscribe any time.</p>`,
     `${SITE_URL}/pricing`,
     "Resubscribe",
+    `sub-cancelled/${email}/${new Date().toISOString().slice(0, 7)}`,
   );
 }
 
 export function sendSubscriptionRenewedEmail(email: string): Promise<void> {
   return billingEmail(
     email,
-    `${SITE_NAME}: subscription renewed`,
+    `${SITE_NAME}: Subscription renewed`,
     "Your subscription has renewed",
     `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Thanks for sticking with us — your subscription has renewed for another period.</p>`,
     `${SITE_URL}/app`,
     "Open dashboard",
+    `sub-renewed/${email}/${new Date().toISOString().slice(0, 7)}`,
   );
 }
 
@@ -414,6 +430,7 @@ export function sendCoachConnectedEmail(
     body,
     side === "customer" ? `${SITE_URL}/app/settings/coach` : `${SITE_URL}/coach`,
     side === "customer" ? "Manage coach" : "View clients",
+    `coach-connected/${side}/${email}/${new Date().toISOString().slice(0, 10)}`,
   );
 }
 
@@ -438,61 +455,42 @@ export function sendCoachDisconnectedEmail(
     body,
     `${SITE_URL}/app/settings/coach`,
     "Open settings",
+    `coach-disconnected/${side}/${email}/${new Date().toISOString().slice(0, 10)}`,
   );
 }
 
 // ── Compound for Coaches emails ──────────────────────────────────────────────
 
 /**
- * Sent immediately after a coach submits at /coaches/apply. Reassures them
- * that someone will review and gives the rough timeline (1-3 days).
+ * Coach-initiated "check in" email to a client who's gone quiet. Triggered
+ * manually from the coach dashboard's per-row Nudge button. Tone: warm,
+ * concrete, no pitch — the goal is to get them back into the app, not to
+ * sell them on more coaching.
  */
-export async function sendCoachApplicationReceivedEmail(email: string, applicantName: string): Promise<void> {
+export async function sendCoachNudgeEmail(input: {
+  clientEmail:  string;
+  clientName:   string | null;
+  coachName:    string;
+  daysInactive: number | null;
+}): Promise<void> {
+  const firstName = (input.clientName ?? "there").split(" ")[0];
+  const daysLine  = input.daysInactive === null
+    ? `It's been a minute since you've checked in.`
+    : `It's been about ${input.daysInactive} days since you've checked in on your numbers.`;
   await billingEmail(
-    email,
-    `We received your Compound for Coaches application`,
-    `Thanks, ${applicantName.split(" ")[0]}`,
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">We've received your application to join Compound for Coaches. We review applications within 1-3 business days and will email you the next step as soon as a decision is made.</p>
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">In the meantime, take a look at our coaching philosophy and the kind of support we expect each coach to provide to their clients.</p>`,
-    `${SITE_URL}/for-coaches`,
-    "Read the coaching philosophy",
+    input.clientEmail,
+    `Quick check-in from ${input.coachName}`,
+    `Hey ${firstName}`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">${daysLine} Compound has been quietly tracking everything for you — your transactions are categorized, your budget is up to date, and there might be a few wins (or surprises) waiting.</p>
+     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Take five minutes to scroll through your dashboard. I'll see what you see, and we can talk about it next session.</p>`,
+    `${SITE_URL}/app`,
+    "Open Compound",
+    `coach-nudge/${input.clientEmail}/${new Date().toISOString().slice(0, 10)}`,
   );
 }
 
 /**
- * Sent to ADMIN_EMAIL whenever a new application lands so they don't have
- * to refresh /admin/applications to know about it.
- */
-export async function sendCoachApplicationAdminNotice(input: {
-  adminEmail:    string;
-  applicantName: string;
-  applicantEmail: string;
-  background:    string;
-  motivation:    string;
-}): Promise<void> {
-  await trackedSend({
-    to:      input.adminEmail,
-    subject: `[Coach application] ${input.applicantName} (${input.applicantEmail})`,
-    html: `
-<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:32px 16px">
-  <div style="max-width:640px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.06)">
-    <div style="background:#085041;padding:20px 28px"><span style="font-size:16px;font-weight:700;color:#fff">Make It <span style="color:#EF9F27">Compound</span> · admin</span></div>
-    <div style="padding:24px 28px">
-      <h1 style="margin:0 0 8px;font-size:18px;color:#1A1A18">New coach application</h1>
-      <p style="margin:0 0 12px;font-size:13px;color:#475569"><strong>${input.applicantName}</strong> &lt;${input.applicantEmail}&gt;</p>
-      <h2 style="margin:16px 0 4px;font-size:13px;color:#1A1A18;text-transform:uppercase;letter-spacing:.05em">Background</h2>
-      <p style="margin:0 0 12px;font-size:13px;color:#475569;white-space:pre-wrap">${escapeHtml(input.background)}</p>
-      <h2 style="margin:16px 0 4px;font-size:13px;color:#1A1A18;text-transform:uppercase;letter-spacing:.05em">Why they want to join</h2>
-      <p style="margin:0 0 12px;font-size:13px;color:#475569;white-space:pre-wrap">${escapeHtml(input.motivation)}</p>
-      <p style="margin:16px 0 0;font-size:13px;color:#475569"><a href="${SITE_URL}/admin/applications" style="color:#085041">Open admin queue →</a></p>
-    </div>
-  </div>
-</body></html>`.trim(),
-  });
-}
-
-/**
- * Sent after admin approves a coach. The CTA points at /coach/onboarding
+ * Sent immediately after a coach signs up. The CTA points at /coach/onboarding
  * where they select a plan.
  */
 export async function sendCoachApprovedEmail(input: {
@@ -504,7 +502,7 @@ export async function sendCoachApprovedEmail(input: {
     input.email,
     `Welcome to Compound for Coaches`,
     `You're in, ${input.coachName.split(" ")[0]}`,
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your application is approved. Compound for Coaches gives you a live view of every client's budget and transactions — so every session starts with facts, not guesses.</p>
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Compound for Coaches gives you a live view of every client's budget and transactions — so every session starts with facts, not guesses.</p>
      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6"><strong>Your coach code:</strong> <code style="background:#FAF8F4;padding:3px 6px;border-radius:4px;color:#085041">${input.connectionCode}</code></p>
      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Pick a plan to unlock your dashboard:</p>
      <ul style="margin:0 0 16px;padding-left:20px;font-size:14px;color:#475569;line-height:1.6">
@@ -514,24 +512,35 @@ export async function sendCoachApprovedEmail(input: {
      </ul>`,
     `${SITE_URL}/coach/onboarding`,
     "Choose your plan",
+    `coach-approved/${input.email}`,
   );
 }
 
-export async function sendCoachRejectedEmail(input: {
-  email:     string;
-  coachName: string;
-  reason:    string;
+/**
+ * Sent by the daily cron to coaches who were approved 7+ days ago but never
+ * picked a plan at /coach/onboarding. One-shot per coach — dedup is enforced
+ * by the caller via KV (`coach:activation_reminder:<coachId>`).
+ */
+export async function sendCoachActivationReminderEmail(input: {
+  email:          string;
+  coachName:      string;
+  daysApproved:   number;
 }): Promise<void> {
+  const firstName = input.coachName.split(" ")[0];
   await billingEmail(
     input.email,
-    `Your Compound for Coaches application`,
-    `Thanks for applying, ${input.coachName.split(" ")[0]}`,
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">We've reviewed your application and won't be able to approve it at this time.</p>
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6"><strong>Note from our team:</strong></p>
-     <blockquote style="margin:0 0 16px;padding:12px 16px;border-left:3px solid #EF9F27;background:#FAF8F4;font-size:14px;color:#475569;font-style:italic">${escapeHtml(input.reason)}</blockquote>
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">You're welcome to reapply once your situation has changed — we'd love to hear from you again.</p>`,
-    `${SITE_URL}/coaches/apply`,
-    "Reapply later",
+    `Your coach dashboard is waiting`,
+    `Hey ${firstName} — pick a plan to get started`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">You were approved as a coach ${input.daysApproved} days ago but haven't picked a plan yet. The dashboard is one click away.</p>
+     <ul style="margin:0 0 16px;padding-left:20px;font-size:14px;color:#475569;line-height:1.6">
+       <li><strong>Starter — $49/mo</strong>, up to 10 clients</li>
+       <li><strong>Growth — $99/mo</strong>, up to 30 clients</li>
+       <li><strong>Pro — $199/mo</strong>, unlimited clients</li>
+     </ul>
+     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your plan covers your own Compound app — so you can run the tool on your own money while you onboard your first client.</p>`,
+    `${SITE_URL}/coach/onboarding`,
+    "Choose your plan",
+    `coach-activation-reminder/${input.email}`,
   );
 }
 
@@ -549,9 +558,12 @@ export async function sendClientInvitationEmail(input: {
     ? `<blockquote style="margin:12px 0 16px;padding:12px 16px;border-left:3px solid #EF9F27;background:#FAF8F4;font-size:14px;color:#475569;font-style:italic">${escapeHtml(input.personalMessage)}</blockquote>`
     : "";
 
+  let coachInviteToken: string | null = null;
+  try { coachInviteToken = new URL(input.inviteUrl).searchParams.get("invite"); } catch { /* relative URL */ }
   await trackedSend({
     to:      input.toEmail,
     subject: `${input.coachName} invited you to Compound`,
+    idempotencyKey: coachInviteToken ? `coach-invite/${coachInviteToken}` : `coach-invite/${input.toEmail}/${new Date().toISOString().slice(0, 10)}`,
     html: `
 <!DOCTYPE html><html><body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:32px 16px">
   <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
@@ -570,34 +582,6 @@ export async function sendClientInvitationEmail(input: {
   </div>
 </body></html>`.trim(),
   });
-}
-
-/**
- * Sent to the coach when a client accepts their invitation. Lets them know
- * the connection is live so they can prepare for the first session.
- */
-export async function sendClientAcceptedInvitationEmail(input: {
-  coachEmail: string;
-  clientName: string;
-}): Promise<void> {
-  await billingEmail(
-    input.coachEmail,
-    `${input.clientName} accepted your invitation`,
-    `${input.clientName} is now connected`,
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">${escapeHtml(input.clientName)} accepted your invitation and is now connected to you in Compound. Their data will populate in your coach dashboard as they connect their bank and set up their budget.</p>`,
-    `${SITE_URL}/coach`,
-    "Open coach dashboard",
-  );
-}
-
-// Minimal escaping for user-supplied text injected into the HTML emails above.
-function escapeHtml(s: string): string {
-  return s
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll("\"", "&quot;")
-    .replaceAll("'", "&#039;");
 }
 
 // ── Onboarding + Plaid + activity emails ────────────────────────────────────
@@ -621,6 +605,7 @@ export function sendWelcomeEmail(email: string, firstName: string | null): Promi
      </ul>`,
     `${SITE_URL}/app`,
     "Open Compound",
+    `welcome/${email}`,
   );
 }
 
@@ -642,6 +627,7 @@ export function sendBankConnectionSuccessEmail(input: {
      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your bank credentials are never sent to or stored by Compound — Plaid handles the connection. You can disconnect any time from your Accounts page.</p>`,
     `${SITE_URL}/app/accounts`,
     "View accounts",
+    `bank-connected/${input.email}/${new Date().toISOString().slice(0, 10)}`,
   );
 }
 
@@ -662,32 +648,42 @@ export function sendBankReauthRequiredEmail(input: {
      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Reconnecting takes ~30 seconds and won't lose any of your data.</p>`,
     `${SITE_URL}/app/accounts`,
     "Reconnect now",
+    `bank-reauth/${input.email}/${new Date().toISOString().slice(0, 7)}`,
   );
 }
 
 /**
- * Sent by the anomaly detector when something stands out — an unusually
- * large transaction, a burst of failed-login attempts, an admin reading
- * 1000+ rows in a minute. Generic on purpose: the email signals "go look
- * at the activity log" without leaking the kind of detail that would
- * help an attacker confirm what we noticed.
+ * Sent when the spending anomaly detector notices one or more categories
+ * running significantly above the 3-month average. Framed as a friendly
+ * budget heads-up — NOT a security alert.
+ *
+ * Idempotency key is per-user per-month per-tier-signature: at most one
+ * summary email fires per calendar month for a given set of category
+ * escalation tiers. A category crossing a higher band later in the month
+ * changes `tierSig` and so sends a fresh email, while a re-sync at the same
+ * tiers stays deduped. Omitting `tierSig` falls back to once-per-month.
  */
-export function sendUnusualActivityEmail(input: {
+export function sendSpendingAnomalyEmail(input: {
   email:    string;
-  category: string;            // short label like "Bank charge", "Login attempts"
-  detail:   string;            // 1-line summary the user will recognise
+  category: string;   // e.g. "Gas" (single) or "Spending up across categories" (multi)
+  detail:   string;   // 1-line human-readable summary
+  tierSig?: string;   // stable per-run signature of triggered (category, tier) pairs
 }): Promise<void> {
+  // Resend caps idempotency keys at 256 chars; the prefix + email + month
+  // leave plenty of room, but bound the signature defensively.
+  const sig = (input.tierSig ?? "").slice(0, 120);
   return billingEmail(
     input.email,
-    `${SITE_NAME}: unusual activity on your account`,
-    "Heads up — we noticed something unusual",
-    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">We flagged the following on your account:</p>
+    `${SITE_NAME}: spending alert for ${new Date().toLocaleString("default", { month: "long" })}`,
+    "Heads up on your spending this month",
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">We noticed some categories running higher than usual:</p>
      <blockquote style="margin:0 0 16px;padding:12px 16px;border-left:3px solid #EF9F27;background:#FAF8F4;font-size:14px;color:#475569">
-       <strong>${input.category}.</strong> ${input.detail}
+       <strong>${escapeHtml(input.category)}.</strong> ${escapeHtml(input.detail)}
      </blockquote>
-     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">If this was you, no action is needed. If it wasn't, sign in and review your account access log immediately — and change your sign-in email if you suspect compromise.</p>`,
-    `${SITE_URL}/app/settings`,
-    "Review account activity",
+     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">This is just a heads-up — no action required. Review your transactions if you'd like to adjust your budget.</p>`,
+    `${SITE_URL}/app/transactions`,
+    "Review transactions",
+    `spending-anomaly/${input.email}/${new Date().toISOString().slice(0, 7)}${sig ? `/${sig}` : ""}`,
   );
 }
 
@@ -720,6 +716,7 @@ export async function sendDataExportEmail(
   await trackedSend({
     to:      email,
     subject: `Your ${SITE_NAME} data export`,
+    idempotencyKey: `data-export/${email}/${new Date().toISOString().slice(0, 10)}`,
     html: `
 <!DOCTYPE html>
 <html>

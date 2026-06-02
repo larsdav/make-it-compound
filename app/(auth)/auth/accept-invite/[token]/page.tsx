@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getEnvAsync } from "@/lib/cf-context";
+import { sha256Hex } from "@/lib/crypto";
 import AcceptInviteForm from "./AcceptInviteForm";
 
 export const metadata: Metadata = {
@@ -16,11 +17,13 @@ export default async function AcceptInvitePage({
   const { token } = await params;
   const env = await getEnvAsync();
 
+  // `invites.token` stores the SHA-256 hash; the URL carries the raw value.
+  const tokenHash = await sha256Hex(token);
   const invite = await env.DB_CORE
     .prepare(
       "SELECT id, email, expires_at, redeemed_at FROM invites WHERE token = ? LIMIT 1",
     )
-    .bind(token)
+    .bind(tokenHash)
     .first<{ id: string; email: string; expires_at: string; redeemed_at: string | null }>();
 
   const now = new Date();
@@ -63,7 +66,7 @@ function InvalidState({ reason }: { reason: "not_found" | "expired" | "redeemed"
       <p className="text-sm text-slate-600 leading-relaxed mb-8">{body}</p>
       <div className="flex flex-col gap-3">
         <Link
-          href="/auth/sign-in"
+          href="/login"
           className="inline-block bg-brand-green text-white font-bold py-3 px-6 rounded-xl hover:bg-emerald-800 transition-colors text-sm"
         >
           Go to sign in

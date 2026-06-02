@@ -1,37 +1,77 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createCategoryRule, deleteCategoryRule, applyCategorizationRules } from "@/app/(app)/actions";
+import CategoryOptions from "@/components/app/CategoryOptions";
+import { recordRecentCategory } from "@/lib/ui/category-sort";
+import { fmtCents } from "@/lib/format";
+import { normalizeMerchant } from "@/lib/merchants/normalize";
+import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
+import type { AnalyzedRule, RuleAnalysis, RuleIssue } from "@/lib/categories/rule-conflicts";
 
-type Rule = { id: string; pattern: string; match_type: string; category_id: string; categories: { name: string; icon: string | null; color: string } | null };
 type Category = { id: string; name: string; icon: string | null; color: string | null; is_income: boolean };
 
-const MATCH_LABELS: Record<string, string> = { contains: "contains", startsWith: "starts with", exact: "exactly matches" };
+const MATCH_LABELS: Record<string, string> = { contains: "contains", startsWith: "starts with", startswith: "starts with", exact: "exactly matches" };
 
-export default function RulesManager({ rules, categories }: { rules: Rule[]; categories: Category[] }) {
+const inputCls =
+  "px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green";
+
+/** Parse a dollar string ("325", "325.50", "$1,234.99") to integer cents, or null. */
+function dollarsToCents(raw: string): number | null {
+  const cleaned = raw.replace(/[$,\s]/g, "");
+  if (!cleaned) return null;
+  const n = Number(cleaned);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.round(n * 100);
+}
+
+export default function RulesManager({
+  analysis,
+  categories,
+}: {
+  analysis: RuleAnalysis;
+  categories: Category[];
+}) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [pattern, setPattern] = useState("");
   const [matchType, setMatchType] = useState("contains");
   const [categoryId, setCategoryId] = useState("");
+  const [amount, setAmount] = useState("");
   const [saving, setSaving] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
-  const inputCls = "px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green";
+  const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
+
+  // Live hint: if the typed pattern is a payment network, an amount is required.
+  const typedNormalized = normalizeMerchant(pattern);
+  const typedIsWire = isPaymentNetwork(typedNormalized);
+  const amountCents = dollarsToCents(amount);
+  const wireNeedsAmount = typedIsWire && amountCents == null;
+
+  const totalRules =
+    analysis.smartRules.length + analysis.groups.reduce((n, g) => n + g.rules.length, 0);
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
     if (!pattern.trim()) { setAddError("Merchant pattern is required"); return; }
     if (!categoryId) { setAddError("Please select a category"); return; }
+    if (amount.trim() && amountCents == null) { setAddError("Enter a valid dollar amount, or leave it blank."); return; }
+    if (wireNeedsAmount) { setAddError("Payment apps like Venmo need an exact amount — otherwise the rule never matches."); return; }
     setAddError(null);
     setSaving(true);
-    const result = await createCategoryRule({ pattern: pattern.trim(), match_type: matchType, category_id: categoryId });
+    const result = await createCategoryRule({
+      pattern: pattern.trim(),
+      match_type: matchType,
+      category_id: categoryId,
+      amount_cents: amountCents,
+    });
     setSaving(false);
     if (result?.error) { toast.error(result.error); return; }
     toast.success("Rule added");
-    setPattern(""); setCategoryId("");
+    setPattern(""); setCategoryId(""); setAmount("");
     router.refresh();
   }
 
@@ -44,15 +84,41 @@ export default function RulesManager({ rules, categories }: { rules: Rule[]; cat
   function handleApply() {
     startTransition(async () => {
       const r = await applyCategorizationRules();
-      toast.success(`Applied rules to ${r.applied} transaction${r.applied !== 1 ? "s" : ""}`, { description: r.applied === 0 ? "No uncategorized transactions matched." : undefined });
+      toast.success(`Applied rules to ${r.applied} transaction${r.applied !== 1 ? "s" : ""}`, {
+        description: r.applied === 0 ? "No uncategorized transactions matched." : undefined,
+      });
       router.refresh();
     });
   }
 
   return (
     <div className="space-y-6">
+      {/* Issue summary */}
+      {(analysis.errorCount > 0 || analysis.warningCount > 0) && (
+        <div
+          role="status"
+          className="rounded-2xl border border-amber-300/70 bg-amber-50 dark:border-amber-700/50 dark:bg-amber-900/20 p-4 text-sm text-amber-900 dark:text-amber-200"
+        >
+          <p className="font-semibold mb-1">Some rules need attention</p>
+          <ul className="list-disc list-inside space-y-0.5">
+            {analysis.errorCount > 0 && (
+              <li>
+                {analysis.errorCount} rule{analysis.errorCount !== 1 ? "s" : ""} will never match — most often a
+                Venmo/Zelle rule with no amount. Add the exact amount or delete it.
+              </li>
+            )}
+            {analysis.warningCount > 0 && (
+              <li>
+                {analysis.warningCount} rule{analysis.warningCount !== 1 ? "s" : ""} conflict with another rule for the
+                same merchant. Keep one so categorization is predictable.
+              </li>
+            )}
+          </ul>
+        </div>
+      )}
+
       {/* Add rule form */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
         <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-4">New rule</h2>
         <form onSubmit={handleAdd} className="flex flex-wrap gap-3 items-end" noValidate aria-label="New categorization rule">
           <div className="flex-1 min-w-40">
@@ -78,6 +144,20 @@ export default function RulesManager({ rules, categories }: { rules: Rule[]; cat
               <option value="exact">exactly matches</option>
             </select>
           </div>
+          <div className="w-32">
+            <label htmlFor="rule-amount" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
+              Amount {typedIsWire ? <span className="text-rose-500" aria-hidden="true">*</span> : <span className="text-slate-400">(optional)</span>}
+            </label>
+            <input
+              id="rule-amount"
+              value={amount}
+              onChange={e => { setAmount(e.target.value); setAddError(null); }}
+              inputMode="decimal"
+              placeholder="$ any"
+              aria-describedby="rule-amount-hint"
+              className={`${inputCls} w-full ${wireNeedsAmount ? "ring-2 ring-amber-400" : ""}`}
+            />
+          </div>
           <div className="flex-1 min-w-40">
             <label htmlFor="rule-category" className="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">
               Assign category <span className="text-rose-500" aria-hidden="true">*</span>
@@ -85,16 +165,14 @@ export default function RulesManager({ rules, categories }: { rules: Rule[]; cat
             <select
               id="rule-category"
               value={categoryId}
-              onChange={e => { setCategoryId(e.target.value); setAddError(null); }}
+              onChange={e => { setCategoryId(e.target.value); setAddError(null); if (e.target.value) recordRecentCategory(e.target.value); }}
               aria-required="true"
               aria-describedby={addError ? "rule-add-err" : undefined}
               aria-invalid={!!addError && !categoryId}
               className={`${inputCls} w-full`}
             >
               <option value="">Select…</option>
-              {categories.filter(c => !c.is_income).map(c => (
-                <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
-              ))}
+              <CategoryOptions categories={categories.filter(c => !c.is_income)} />
             </select>
           </div>
           <button
@@ -106,58 +184,148 @@ export default function RulesManager({ rules, categories }: { rules: Rule[]; cat
             {saving ? "Adding…" : "Add rule"}
           </button>
         </form>
+        <p id="rule-amount-hint" className="text-xs text-slate-400 mt-2">
+          {wireNeedsAmount
+            ? "Payment apps (Venmo, Zelle, Cash App, PayPal, Apple Cash) carry many kinds of charges, so a rule must target one exact amount."
+            : "Leave Amount blank to match any charge from this merchant. Set it to target one exact charge (useful for recurring payments)."}
+        </p>
         {addError && <p id="rule-add-err" className="text-xs text-rose-600 mt-2" role="alert">{addError}</p>}
       </div>
 
       {/* Rules list */}
-      <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
+      <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
         <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-gray-800">
           <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">
-            {rules.length} rule{rules.length !== 1 ? "s" : ""}
+            {totalRules} rule{totalRules !== 1 ? "s" : ""}
           </h2>
           <button
             onClick={handleApply}
-            disabled={isPending || rules.length === 0}
+            disabled={isPending || totalRules === 0}
             className="px-3 py-1.5 text-xs font-semibold bg-brand-green/10 text-brand-green rounded-xl hover:bg-brand-green/20 transition-colors disabled:opacity-50"
           >
             {isPending ? "Applying…" : "Apply rules to uncategorized"}
           </button>
         </div>
-        {rules.length === 0 ? (
+
+        {totalRules === 0 ? (
           <p className="text-sm text-slate-400 text-center py-8">No rules yet. Add one above.</p>
         ) : (
           <div className="divide-y divide-stone-100 dark:divide-gray-800">
-            {rules.map(rule => {
-              const cat = Array.isArray(rule.categories) ? rule.categories[0] : rule.categories;
-              return (
-                <div key={rule.id} className="flex items-center gap-3 px-6 py-3.5">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm text-brand-black dark:text-white">
-                      If name <span className="font-medium text-slate-500 dark:text-slate-400">{MATCH_LABELS[rule.match_type]}</span>{" "}
-                      <span className="font-mono bg-stone-100 dark:bg-gray-700 px-1.5 py-0.5 rounded text-brand-black dark:text-white">{rule.pattern}</span>
-                    </p>
+            {analysis.groups.map(group => (
+              <div key={group.key} className="px-6 py-4">
+                {group.rules.length > 1 && (
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">{group.displayName}</span>
+                    {group.paymentNetwork && (
+                      <span className="text-[10px] uppercase tracking-wide font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-gray-800 text-slate-500 dark:text-slate-400">
+                        payment app
+                      </span>
+                    )}
+                    {(group.hasError || group.hasWarning) && (
+                      <span className={`text-[10px] uppercase tracking-wide font-bold px-1.5 py-0.5 rounded ${group.hasError ? "bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300" : "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"}`}>
+                        {group.hasError ? "needs fixing" : "conflict"}
+                      </span>
+                    )}
                   </div>
-                  {cat && (
-                    <div className="flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full shrink-0"
-                      style={{ backgroundColor: `${cat.color}20`, color: cat.color }}>
-                      {cat.icon} {cat.name}
-                    </div>
-                  )}
-                  <button
-                    onClick={() => handleDelete(rule.id)}
-                    className="p-2 text-slate-300 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-900/20 transition-colors shrink-0 min-w-[44px] min-h-[44px] flex items-center justify-center"
-                    aria-label={`Delete rule: ${rule.pattern}`}
-                  >
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                    </svg>
-                  </button>
+                )}
+                <div className="space-y-2">
+                  {group.rules.map(rule => (
+                    <RuleRow
+                      key={rule.id}
+                      rule={rule}
+                      category={catById.get(rule.categoryId)}
+                      onDelete={() => handleDelete(rule.id)}
+                    />
+                  ))}
                 </div>
-              );
-            })}
+              </div>
+            ))}
           </div>
         )}
       </div>
+
+      {/* Smart (auto-learned) rules */}
+      {analysis.smartRules.length > 0 && (
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
+          <div className="px-6 py-4 border-b border-stone-100 dark:border-gray-800">
+            <h2 className="text-sm font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">
+              Smart rules ({analysis.smartRules.length})
+            </h2>
+            <p className="text-xs text-slate-400 mt-1">
+              Learned automatically when you re-categorize a transaction. These match by merchant identity, so they keep working even when the name changes slightly. No amount or conflict issues apply.
+            </p>
+          </div>
+          <div className="divide-y divide-stone-100 dark:divide-gray-800">
+            {analysis.smartRules.map(rule => (
+              <div key={rule.id} className="px-6 py-3.5">
+                <RuleRow rule={rule} category={catById.get(rule.categoryId)} onDelete={() => handleDelete(rule.id)} smart />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function issueClasses(level: RuleIssue["level"]): string {
+  if (level === "error") return "bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-900/20 dark:text-rose-300 dark:border-rose-800/50";
+  if (level === "warning") return "bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-900/20 dark:text-amber-300 dark:border-amber-800/50";
+  return "bg-slate-50 text-slate-600 border border-slate-200 dark:bg-gray-800 dark:text-slate-400 dark:border-gray-700";
+}
+
+function RuleRow({
+  rule,
+  category,
+  onDelete,
+  smart = false,
+}: {
+  rule: AnalyzedRule;
+  category: Category | undefined;
+  onDelete: () => void;
+  smart?: boolean;
+}) {
+  const dead = !rule.fires;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center gap-3">
+        <div className={`flex-1 min-w-0 ${dead ? "opacity-60" : ""}`}>
+          <p className="text-sm text-brand-black dark:text-white">
+            If name <span className="font-medium text-slate-500 dark:text-slate-400">{MATCH_LABELS[rule.matchType] ?? "contains"}</span>{" "}
+            <span className="font-mono bg-stone-100 dark:bg-gray-800 px-1.5 py-0.5 rounded text-brand-black dark:text-white">{rule.pattern}</span>
+            {rule.amountCents != null && (
+              <span className="text-slate-500 dark:text-slate-400"> and is exactly <span className="font-medium text-brand-black dark:text-white">{fmtCents(rule.amountCents)}</span></span>
+            )}
+          </p>
+        </div>
+        {smart && (
+          <span className="text-[10px] uppercase tracking-wide font-bold px-1.5 py-0.5 rounded bg-brand-green/10 text-brand-green shrink-0">
+            smart
+          </span>
+        )}
+        {category && (
+          <div
+            className="flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full shrink-0"
+            style={{ backgroundColor: `${category.color ?? "#64748b"}20`, color: category.color ?? "#64748b" }}
+          >
+            {category.icon} {category.name}
+          </div>
+        )}
+        <button
+          onClick={onDelete}
+          className="p-2 text-slate-300 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-900/20 transition-colors shrink-0 min-w-[44px] min-h-[44px] flex items-center justify-center"
+          aria-label={`Delete rule: ${rule.pattern}`}
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+          </svg>
+        </button>
+      </div>
+      {rule.issues.map((issue, i) => (
+        <p key={i} className={`text-xs rounded-lg px-2.5 py-1.5 ${issueClasses(issue.level)}`} role={issue.level === "error" ? "alert" : undefined}>
+          {issue.message}
+        </p>
+      ))}
     </div>
   );
 }

@@ -119,3 +119,22 @@ CREATE TABLE IF NOT EXISTS cost_alert_history (
   UNIQUE (metric, threshold, period_month)
 );
 CREATE INDEX IF NOT EXISTS idx_cost_alert_fired ON cost_alert_history(fired_at DESC);
+
+-- ── failed_webhooks ────────────────────────────────────────────────────────
+-- Dead-letter holding pen. Moved from compound-core to compound-audit (2026-05-28)
+-- to keep webhook concerns colocated and protect core's 10 GB budget.
+CREATE TABLE IF NOT EXISTS failed_webhooks (
+  id                TEXT PRIMARY KEY,
+  webhook_event_id  TEXT,
+  source            TEXT NOT NULL,
+  payload_hash      TEXT,
+  raw_payload       TEXT NOT NULL,
+  attempts          INTEGER NOT NULL DEFAULT 0,
+  last_error        TEXT,
+  failed_at         TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  admin_notified    INTEGER NOT NULL DEFAULT 0,
+  admin_notified_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_failed_webhooks_notified
+  ON failed_webhooks(admin_notified, failed_at) WHERE admin_notified = 0;
+

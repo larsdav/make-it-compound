@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect } from "react";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "app.transactions.error" });
 
 export default function TransactionsError({
   error,
@@ -10,11 +13,11 @@ export default function TransactionsError({
   reset: () => void;
 }) {
   useEffect(() => {
-    if (error.digest) console.error("[transactions error]", error.digest);
+    log.error("boundary_caught", { err: error, digest: error.digest });
   }, [error]);
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-16 text-center">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-4 py-16 text-center">
       <p className="text-4xl mb-4">⚠️</p>
       <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
         Couldn&apos;t load transactions

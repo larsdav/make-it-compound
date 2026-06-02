@@ -49,7 +49,7 @@ describe("GET /auth/callback", () => {
 
   it("redirects to sign-in with error=missing_code when no code param", async () => {
     const res = await callRoute({});
-    expect(res.url).toContain("/auth/sign-in");
+    expect(res.url).toContain("/login");
     expect(res.url).toContain("error=missing_code");
   });
 
@@ -91,7 +91,7 @@ describe("GET /auth/callback", () => {
       error: { message: "Invalid token" },
     });
     const res = await callRoute({ code: "bad-code" });
-    expect(res.url).toContain("/auth/sign-in");
+    expect(res.url).toContain("/login");
     expect(res.url).toContain("error=");
   });
 });

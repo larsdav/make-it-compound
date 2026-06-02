@@ -1,13 +1,33 @@
-"use client";
+﻿"use client";
 
-import { startTransition, useOptimistic, useState } from "react";
+import { startTransition, useEffect, useOptimistic, useState } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { toast } from "sonner";
 import { createAccount, updateAccount, deleteAccount, renameAccount, type AccountInput } from "@/app/(app)/actions";
-import { validateRequired, validateAmount, validateMask, hasErrors } from "@/lib/validation";
-import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
+import { validateRequired, validateAmount, validateMask, hasErrors } from "@/lib/form-validation";
 import { Sparkline } from "@/components/app/Sparkline";
 import { fmtRelativeTime } from "@/lib/format";
+
+// react-plaid-link is ~490 KB minified. Keep it out of the /app/accounts
+// initial bundle so LCP isn't paying for a chunk that only fires when the
+// user clicks "Connect a bank".
+const PlaidLinkButton = dynamic(
+  () => import("@/components/plaid/PlaidLinkButton").then(m => m.PlaidLinkButton),
+  {
+    ssr: false,
+    loading: () => (
+      <button
+        type="button"
+        disabled
+        className="px-4 py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold opacity-50"
+      >
+        Connect a bank
+      </button>
+    ),
+  },
+);
+// import Link from "next/link"; // only used by paused holdings/projection link
 
 type Account = {
   id: string;
@@ -59,6 +79,34 @@ const SUBTYPE_COLOR: Record<string, string> = {
 
 function fmt(cents: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+}
+
+// Renders a timestamp formatted in the user's local timezone. The Worker SSRs
+// in UTC, so we render nothing until mount and then swap in the local-tz
+// string — avoids a visible flip from UTC → local on hydration.
+function ClientTimestamp({
+  iso,
+  mode,
+  className,
+  prefix,
+}: {
+  iso: string;
+  mode: "relative" | "full";
+  className?: string;
+  prefix?: string;
+}) {
+  const [mounted, setMounted] = useState(false);
+  // Hydration-safe mount flag — the alternative (useSyncExternalStore) is heavier
+  // than the rule's perf concern in a render-once leaf node.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => { setMounted(true); }, []);
+  if (!mounted) return <span className={className} />;
+  const text = mode === "relative" ? fmtRelativeTime(iso) : new Date(iso).toLocaleString();
+  return (
+    <span className={className} title={mode === "relative" ? new Date(iso).toLocaleString() : undefined}>
+      {prefix ? `${prefix} ${text}` : text}
+    </span>
+  );
 }
 
 function AccountForm({
@@ -383,10 +431,10 @@ export default function AccountsManager({
       )}
 
       {accounts.length === 0 && !showAdd && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-10 text-center">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-10 text-center">
           <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🏦</div>
           <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No accounts yet</p>
-          <p className="text-xs text-slate-400 dark:text-slate-500 mb-5 max-w-xs mx-auto">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mb-5 max-w-xs mx-auto">
             Connect your bank in seconds with Plaid, or add accounts manually.
           </p>
           <div className="flex flex-col sm:flex-row gap-2 justify-center">
@@ -424,7 +472,7 @@ export default function AccountsManager({
         const groupBalance = accts.reduce((s, a) =>
           (a.type === "credit" || a.type === "loan") ? s - Math.abs(a.current_balance_cents) : s + a.current_balance_cents, 0);
         return (
-          <div key={institution} className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none overflow-hidden">
+          <div key={institution} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-gray-800">
               <div className="flex items-center gap-3">
                 <div className="w-9 h-9 rounded-xl bg-brand-green/10 text-brand-green flex items-center justify-center font-bold text-sm" aria-hidden="true">
@@ -495,20 +543,41 @@ export default function AccountsManager({
                               </button>
                             </form>
                           ) : (
-                            <p className="text-sm font-medium text-brand-black dark:text-white">{a.name}</p>
+                            <>
+                              <p className="text-sm font-medium text-brand-black dark:text-white">{a.name}</p>
+                              {a.user_id === currentUserId && (
+                                <button
+                                  onClick={() => { setRenameId(a.id); setRenameValue(a.name); }}
+                                  disabled={deletingId === a.id}
+                                  className="p-1 text-slate-500 dark:text-slate-400 hover:text-brand-green rounded opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity disabled:opacity-30"
+                                  aria-label={`Rename ${a.name}`}
+                                  title="Rename"
+                                >
+                                  <EditIcon />
+                                </button>
+                              )}
+                            </>
                           )}
-                          {renameId !== a.id && a.mask && <p className="text-xs text-slate-400 dark:text-slate-500">····{a.mask}</p>}
+                          {renameId !== a.id && a.mask && <p className="text-xs text-slate-500 dark:text-slate-400">····{a.mask}</p>}
+                          {a.name.toLowerCase().includes("hsa") && (
+                            <span
+                              className="text-xs bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 font-medium px-1.5 py-0.5 rounded"
+                              title="Triple tax advantage: contributions pre-tax, growth tax-free, withdrawals tax-free for medical. A Bogleheads favourite — max it before taxable brokerage."
+                            >
+                              ✦ Triple-tax
+                            </span>
+                          )}
                           {!a.is_manual && <span className="text-xs bg-blue-50 text-blue-600 font-medium px-1.5 py-0.5 rounded">Plaid</span>}
                           {a.user_id !== currentUserId && (
                             <span
-                              className="text-xs bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300 font-medium px-1.5 py-0.5 rounded"
+                              className="text-xs bg-stone-100 dark:bg-gray-800 text-slate-600 dark:text-slate-300 font-medium px-1.5 py-0.5 rounded"
                               title="Shared from another household member — read-only for you"
                             >
                               {memberNames[a.user_id] ?? "Family member"}
                             </span>
                           )}
                         </div>
-                        <span className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full mt-1 capitalize ${SUBTYPE_COLOR[a.subtype] ?? "bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300"}`}>
+                        <span className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full mt-1 capitalize ${SUBTYPE_COLOR[a.subtype] ?? "bg-stone-100 dark:bg-gray-800 text-slate-600 dark:text-slate-300"}`}>
                           {a.subtype}
                         </span>
                       </div>
@@ -551,34 +620,16 @@ export default function AccountsManager({
                           {a.current_balance_cents < 0 ? "-" : ""}{fmt(Math.abs(a.current_balance_cents))}
                         </p>
                         {a.available_balance_cents != null && a.available_balance_cents !== a.current_balance_cents && (
-                          <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5 tabular-nums">
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
                             {fmt(a.available_balance_cents)} available
                           </p>
                         )}
                         {a.last_synced_at && (
-                          <p className="text-[10px] text-slate-400 dark:text-slate-500 mt-0.5" title={new Date(a.last_synced_at).toLocaleString()}>
-                            Synced {fmtRelativeTime(a.last_synced_at)}
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                            <ClientTimestamp iso={a.last_synced_at} mode="relative" prefix="Synced" />
                           </p>
                         )}
                       </div>
-                      {/* Rename — works for BOTH Plaid + manual accounts.
-                          Plaid sync only writes balances, not names, so a
-                          custom name is preserved across syncs. Hidden when
-                          the rename form is already open on this row, and on
-                          household-shared rows owned by another member. */}
-                      {a.user_id === currentUserId && renameId !== a.id && (
-                        <div className="flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
-                          <button
-                            onClick={() => { setRenameId(a.id); setRenameValue(a.name); }}
-                            disabled={deletingId === a.id}
-                            className="p-2 text-slate-400 dark:text-slate-500 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
-                            aria-label={`Rename ${a.name}`}
-                            title="Rename"
-                          >
-                            <EditIcon />
-                          </button>
-                        </div>
-                      )}
                       {/* Full Edit + Delete only on MANUAL accounts owned by
                           the caller — editing balance/type/subtype on a Plaid
                           row would just get overwritten by the next sync. */}
@@ -587,7 +638,7 @@ export default function AccountsManager({
                           <button
                             onClick={() => { setEditId(a.id); setEditFieldErrors({ name: null, mask: null, current_balance: null, available_balance: null }); }}
                             disabled={deletingId === a.id}
-                            className="p-2 text-slate-400 dark:text-slate-500 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
+                            className="p-2 text-slate-500 dark:text-slate-400 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                             aria-label={`Edit ${a.name}`}
                           >
                             <EditIcon />
@@ -595,7 +646,7 @@ export default function AccountsManager({
                           <button
                             onClick={() => handleDelete(a.id, a.name)}
                             disabled={deletingId === a.id}
-                            className="p-2 text-slate-400 dark:text-slate-500 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
+                            className="p-2 text-slate-500 dark:text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                             aria-label={`Delete ${a.name}`}
                           >
                             {deletingId === a.id
@@ -606,6 +657,18 @@ export default function AccountsManager({
                       )}
                     </div>
                   )}
+                  {/* Holdings & projection link disabled — feature paused.
+                  {a.type === "investment" && renameId !== a.id && editId !== a.id && (
+                    <div className="mt-3 pt-3 border-t border-stone-200 dark:border-gray-700">
+                      <Link
+                        href="/app/retirement"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-brand-green hover:text-brand-green/80 transition-colors"
+                      >
+                        View holdings &amp; projection →
+                      </Link>
+                    </div>
+                  )}
+                  */}
                 </div>
               ))}
             </div>
@@ -615,7 +678,7 @@ export default function AccountsManager({
 
       {/* Add account */}
       {showAdd ? (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-4">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-4">
           <p className="text-sm font-semibold text-brand-black dark:text-white mb-3">
             {addInitial?.type === "investment" ? "Add investment account" : "Add manual account"}
           </p>
@@ -646,36 +709,61 @@ export default function AccountsManager({
           {/* Investment quick-add — drives net-worth completeness without
               paying Plaid's per-account Investments fee. Each tile pre-fills
               the manual account form with type=investment + a sensible name
-              prefix; user just enters the current value. */}
-          {!accounts.some(a => a.type === "investment") && (
-            <div className="bg-stone-50 dark:bg-gray-800/60 rounded-2xl p-4">
-              <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Net worth</p>
-              <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">Add an investment account</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-                Track your 401k, IRA, brokerage, or HSA so your net worth chart shows the full picture. Update the value when you check your statement.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  { label: "401(k)",    name: "401(k)" },
-                  { label: "IRA",       name: "IRA" },
-                  { label: "Roth IRA",  name: "Roth IRA" },
-                  { label: "Brokerage", name: "Brokerage" },
-                  { label: "HSA",       name: "HSA" },
-                ].map((tile) => (
-                  <button
-                    key={tile.label}
-                    onClick={() => {
-                      setAddInitial({ type: "investment", subtype: "other", name: tile.name } as Partial<Account>);
-                      setShowAdd(true);
-                    }}
-                    className="px-3 py-1.5 text-xs font-medium bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-brand-black dark:text-white hover:border-brand-green hover:text-brand-green transition-colors"
-                  >
-                    + {tile.label}
-                  </button>
-                ))}
+              prefix; user just enters the current value.
+              Per-tile gating (was: hide whole block when ANY investment
+              account exists) so a user with a 401(k) can still add Roth
+              IRA + HSA + Brokerage in subsequent clicks. The block hides
+              entirely only when all five tile-types are added. */}
+          {(() => {
+            const TILES = [
+              { label: "401(k)",    name: "401(k)",  hint: undefined },
+              { label: "IRA",       name: "IRA",      hint: undefined },
+              { label: "Roth IRA",  name: "Roth IRA", hint: undefined },
+              { label: "Brokerage", name: "Brokerage", hint: undefined },
+              { label: "HSA ✦",    name: "HSA",      hint: "Triple-tax: pre-tax in, tax-free growth, tax-free medical withdrawals" },
+            ];
+            // Users can hold multiple IRAs, HSAs, 401(k)s, etc. — show every
+            // tile every time. When a name collision exists, the new account
+            // gets a numeric suffix ("Roth IRA #2", "HSA #3") so the user
+            // doesn't have to think about it.
+            const investmentNames = accounts
+              .filter((a) => a.type === "investment")
+              .map((a) => a.name.toLowerCase().trim());
+            const investmentCount = investmentNames.length;
+            function suffixedName(base: string): string {
+              const baseLower = base.toLowerCase().trim();
+              if (!investmentNames.includes(baseLower)) return base;
+              let n = 2;
+              while (investmentNames.includes(`${baseLower} #${n}`)) n++;
+              return `${base} #${n}`;
+            }
+            return (
+              <div className="bg-stone-50 dark:bg-gray-800/60 rounded-2xl p-4">
+                <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Net worth</p>
+                <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">
+                  {investmentCount === 0 ? "Add an investment account" : "Add another investment account"}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+                  Track 401k, IRA, brokerage, or HSA accounts so net worth stays complete. Multiple IRAs / HSAs are fine; we&apos;ll suffix the name (#2, #3) so they&apos;re easy to tell apart.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {TILES.map((tile) => (
+                    <button
+                      key={tile.label}
+                      onClick={() => {
+                        setAddInitial({ type: "investment", subtype: "other", name: suffixedName(tile.name) } as Partial<Account>);
+                        setShowAdd(true);
+                      }}
+                      title={tile.hint}
+                      className="px-3 py-1.5 text-xs font-medium bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-brand-black dark:text-white hover:border-brand-green hover:text-brand-green transition-colors"
+                    >
+                      + {tile.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       )}
     </div>
@@ -772,7 +860,7 @@ function ConnectedBanksPanel({
   }
 
   return (
-    <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm dark:shadow-none p-6">
+    <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6">
       <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider mb-3">
         Connected banks
       </h2>
@@ -786,7 +874,7 @@ function ConnectedBanksPanel({
                 </p>
                 {it.user_id !== currentUserId && (
                   <span
-                    className="text-xs bg-stone-100 dark:bg-gray-700 text-slate-600 dark:text-slate-300 font-medium px-1.5 py-0.5 rounded"
+                    className="text-xs bg-stone-100 dark:bg-gray-800 text-slate-600 dark:text-slate-300 font-medium px-1.5 py-0.5 rounded"
                     title="Connected by another household member — read-only for you"
                   >
                     {memberNames[it.user_id] ?? "Family member"}
@@ -797,13 +885,7 @@ function ConnectedBanksPanel({
                 {it.status === "needs_reauth" ? (
                   <span className="text-amber-600">Needs re-auth</span>
                 ) : it.last_synced_at ? (
-                  // toLocaleString() differs between the server's UTC
-                  // runtime and the user's local timezone/locale — the
-                  // string is intentionally client-resolved, so silence
-                  // the hydration warning instead of trying to match.
-                  <span suppressHydrationWarning>
-                    Last synced {new Date(it.last_synced_at).toLocaleString()}
-                  </span>
+                  <ClientTimestamp iso={it.last_synced_at} mode="full" prefix="Last synced" />
                 ) : (
                   "Sync pending…"
                 )}
@@ -826,7 +908,7 @@ function ConnectedBanksPanel({
           </li>
         ))}
       </ul>
-      <p className="text-xs text-slate-400 dark:text-slate-500 mt-3">
+      <p className="text-xs text-slate-500 dark:text-slate-400 mt-3">
         Disconnecting revokes Compound&apos;s access at Plaid. Your historical transactions remain.
       </p>
     </section>

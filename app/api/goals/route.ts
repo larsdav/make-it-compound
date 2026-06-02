@@ -13,22 +13,34 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { goalCreateSchema } from "@/schemas/domain/goals";
-import { projectGoal } from "@/lib/goals";
+import { projectGoal, resolveGoalCurrentCents } from "@/lib/goals";
 import { track } from "@/lib/analytics/track";
-import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
+import { getHouseholdKey, getHouseholdReadScope, householdScopeSql, sharedResourceWhere } from "@/lib/household";
 
 interface GoalRow {
-  id:                   string;
-  name:                 string;
-  type:                 string;
-  emoji:                string | null;
-  color:                string;
-  target_amount_cents:  number;
-  current_amount_cents: number;
-  target_date:          string | null;
-  is_family_visible:    number;
-  status:               string;
-  created_at:           string;
+  id:                      string;
+  name:                    string;
+  type:                    string;
+  emoji:                   string | null;
+  color:                   string;
+  target_amount_cents:     number;
+  current_amount_cents:    number;
+  target_date:             string | null;
+  is_family_visible:       number;
+  status:                  string;
+  created_at:              string;
+  account_id:              string | null;
+  starting_balance_cents:  number | null;
+  account_balance_cents:   number | null;
+}
+
+function resolveCurrentAmount(g: GoalRow): number {
+  return resolveGoalCurrentCents({
+    accountId:            g.account_id,
+    startingBalanceCents: g.starting_balance_cents,
+    accountBalanceCents:  g.account_balance_cents,
+    currentAmountCents:   g.current_amount_cents,
+  });
 }
 
 export async function GET() {
@@ -41,11 +53,15 @@ export async function GET() {
 
   const { results: goals } = await env.DB_CORE
     .prepare(
-      `SELECT id, name, type, emoji, color, target_amount_cents,
-              current_amount_cents, target_date, is_family_visible, status, created_at
-       FROM goals
-       WHERE ${scope.sql} AND archived_at IS NULL
-       ORDER BY created_at DESC`,
+      `SELECT g.id, g.name, g.type, g.emoji, g.color, g.target_amount_cents,
+              g.current_amount_cents, g.target_date, g.is_family_visible,
+              g.status, g.created_at, g.account_id, g.starting_balance_cents,
+              a.current_balance_cents AS account_balance_cents
+       FROM goals g
+       LEFT JOIN accounts a ON a.id = g.account_id
+       WHERE ${scope.sql.replace(/\buser_id\b/g, "g.user_id").replace(/\bhousehold_id\b/g, "g.household_id")}
+         AND g.archived_at IS NULL
+       ORDER BY g.created_at DESC`,
     )
     .bind(...scope.binds)
     .all<GoalRow>();
@@ -64,9 +80,10 @@ export async function GET() {
   const recentByGoal = new Map((pace ?? []).map((p) => [p.goal_id, Math.round(p.recent_total / 2)]));
 
   const items = (goals ?? []).map((g) => {
+    const currentAmount = resolveCurrentAmount(g);
     const projection = projectGoal({
       targetCents:         g.target_amount_cents,
-      currentCents:        g.current_amount_cents,
+      currentCents:        currentAmount,
       targetDate:          g.target_date,
       recentMonthlyCents:  recentByGoal.get(g.id) ?? 0,
     });
@@ -77,12 +94,13 @@ export async function GET() {
       emoji:            g.emoji,
       color:            g.color,
       targetAmount:     g.target_amount_cents,
-      currentAmount:    g.current_amount_cents,
+      currentAmount,
       targetDate:       g.target_date,
       isFamilyVisible:  !!g.is_family_visible,
       status:           g.status,
+      accountId:        g.account_id,
       percentComplete:  g.target_amount_cents > 0
-        ? Math.min(Math.round((g.current_amount_cents / g.target_amount_cents) * 100), 100)
+        ? Math.min(Math.round((currentAmount / g.target_amount_cents) * 100), 100)
         : 0,
       projection,
     };
@@ -103,16 +121,47 @@ export async function POST(req: NextRequest) {
   const d   = body.data;
   const { householdId } = await getHouseholdKey(user.id, env);
 
+  // For account-linked goals, snapshot the current balance so progress is
+  // measured as a delta forward from today. Without this, every new goal
+  // would start partially complete if the linked account already has money.
+  let startingBalanceCents: number | null = null;
+  let accountId = (d as { accountId?: string | null }).accountId ?? null;
+  if (accountId) {
+    // Scope the account lookup so a caller can't snapshot a balance from
+    // an account they don't own. Accounts are user-scoped (no household_id
+    // column) — use the user-list helper so household members' accounts
+    // remain linkable, matching the dropdown built on /app/goals.
+    const readScope = await getHouseholdReadScope(user.id, env);
+    const aSc = householdScopeSql(readScope, "user_id");
+    const acct = await env.DB_CORE
+      .prepare(
+        `SELECT current_balance_cents FROM accounts
+         WHERE id = ? AND ${aSc.whereClause} LIMIT 1`,
+      )
+      .bind(accountId, ...aSc.binds)
+      .first<{ current_balance_cents: number | null }>();
+    if (!acct) {
+      // Silently drop the link rather than 4xx — keeps the create flow
+      // forgiving for transient race conditions, and the user can re-link
+      // from the edit form afterwards.
+      accountId = null;
+    } else {
+      startingBalanceCents = acct.current_balance_cents ?? 0;
+    }
+  }
+
   await env.DB_CORE
     .prepare(
       `INSERT INTO goals (id, user_id, household_id, name, type, emoji, color,
                           target_amount_cents, current_amount_cents,
-                          target_date, is_family_visible, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'active')`,
+                          target_date, is_family_visible, status,
+                          account_id, starting_balance_cents)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'active', ?, ?)`,
     )
     .bind(
       id, user.id, householdId, d.title, d.type, d.emoji ?? null, d.color,
       d.targetAmount, d.targetDate ?? null, d.isFamilyVisible ? 1 : 0,
+      accountId, startingBalanceCents,
     )
     .run();
 

@@ -1,8 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
+import { invalidateProfileCache } from "@/lib/subscription";
 import { auditAction } from "@/lib/audit";
 import { revalidatePath } from "next/cache";
+import { unauthorized, badRequest as apiBadRequest, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+import { r2Url } from "@/lib/r2-public-url";
+
+const log = logger.child({ module: "api.profile.avatar" });
 
 /**
  * POST /api/profile/avatar — upload + resize + persist user avatar.
@@ -25,13 +31,13 @@ const TARGET_SIZE = 128;
 const QUALITY     = 80;
 
 function badRequest(message: string) {
-  return NextResponse.json({ error: message }, { status: 400 });
+  return apiBadRequest(message);
 }
 
 export async function POST(request: NextRequest) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return unauthorized();
 
   const contentType = request.headers.get("content-type") ?? "";
   if (!contentType.startsWith("multipart/form-data")) {
@@ -43,7 +49,9 @@ export async function POST(request: NextRequest) {
   if (!(file instanceof File)) return badRequest("Missing 'image' field");
   if (file.size === 0)        return badRequest("Empty file");
   if (file.size > MAX_BYTES)  return badRequest("Image is too large (8 MB max)");
-  if (!ALLOWED.has(file.type)) return badRequest("Unsupported image type");
+  // Strip ;charset / ;boundary suffix before checking, normalize to lowercase.
+  const baseType = file.type.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (!ALLOWED.has(baseType)) return badRequest("Unsupported image type");
 
   const env = await getEnvAsync();
 
@@ -59,8 +67,8 @@ export async function POST(request: NextRequest) {
       .output({ format: "image/webp", quality: QUALITY });
     webpBytes = await result.response().arrayBuffer();
   } catch (err) {
-    console.error("[avatar] IMAGES transform failed:", err);
-    return NextResponse.json({ error: "Failed to process image" }, { status: 500 });
+    log.error("images_transform_failed", { err });
+    return serverError("Failed to process image");
   }
 
   // Write the new object. Timestamp suffix is our cache-bust mechanism.
@@ -86,6 +94,10 @@ export async function POST(request: NextRequest) {
     void env.R2.delete(previous.avatar_r2_key).catch(() => undefined);
   }
 
+  // Bust the cached profile so the new avatar shows on the next render
+  // rather than up to 30s later.
+  await invalidateProfileCache(env.KV_CACHE, user.id);
+
   void auditAction({
     userId:       user.id,
     action:       "profile.avatar.update",
@@ -98,7 +110,7 @@ export async function POST(request: NextRequest) {
   revalidatePath("/app", "layout");
 
   return NextResponse.json({
-    url:    `/api/r2/${newKey}`,
+    url:    r2Url(newKey),
     key:    newKey,
     bytes:  webpBytes.byteLength,
   });
@@ -107,7 +119,7 @@ export async function POST(request: NextRequest) {
 export async function DELETE() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!user) return unauthorized();
 
   const env = await getEnvAsync();
   const row = await env.DB_CORE
@@ -123,6 +135,8 @@ export async function DELETE() {
     .prepare("UPDATE profiles SET avatar_r2_key = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?")
     .bind(user.id)
     .run();
+
+  await invalidateProfileCache(env.KV_CACHE, user.id);
 
   void auditAction({
     userId:       user.id,
