@@ -185,9 +185,9 @@ describe("profile / household endpoints", () => {
     await inviteToHousehold("p@example.com");
     expect(mockApi).toHaveBeenCalledWith("/api/household/invite", { method: "POST", body: { email: "p@example.com" } });
   });
-  it("removeHouseholdMember DELETEs", async () => {
+  it("removeHouseholdMember DELETEs with memberId in the body", async () => {
     await removeHouseholdMember("u1");
-    expect(mockApi).toHaveBeenCalledWith("/api/household/members/u1", { method: "DELETE" });
+    expect(mockApi).toHaveBeenCalledWith("/api/household/members", { method: "DELETE", body: { memberId: "u1" } });
   });
 });
 
