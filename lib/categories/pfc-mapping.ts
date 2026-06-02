@@ -40,6 +40,15 @@ const DETAILED_TO_NAME: Record<string, string> = {
   "INCOME_UNEMPLOYMENT":                "Other Income",
   "INCOME_OTHER_INCOME":                "Other Income",
 
+  // Bank fees — map to Uncategorized so they skip AI (which tends to
+  // misclassify "ANNUAL MEMBERSHIP FEE" as income on credit accounts).
+  "BANK_FEES_ANNUAL_FEE":               "Uncategorized",
+  "BANK_FEES_ATM_FEES":                 "Uncategorized",
+  "BANK_FEES_FOREIGN_TRANSACTION_FEES": "Uncategorized",
+  "BANK_FEES_INSUFFICIENT_FUNDS":       "Uncategorized",
+  "BANK_FEES_OVERDRAFT_FEES":           "Uncategorized",
+  "BANK_FEES_OTHER_BANK_FEES":          "Uncategorized",
+
   // Food & drink
   "FOOD_AND_DRINK_GROCERIES":           "Groceries",
   "FOOD_AND_DRINK_COFFEE":              "Coffee",
@@ -121,7 +130,10 @@ const PRIMARY_TO_NAME: Record<string, string> = {
 // Plaid PFC occasionally tags ordinary merchant charges (e.g. an Anthropic
 // $20/mo subscription on a credit card) as primary=INCOME, which would
 // otherwise mis-bucket a real expense into Other Income.
-const INCOME_TARGET_NAMES = new Set(["Paycheck", "Other Income"]);
+// Exported so sync.ts can run the same guard against AI-assigned categories.
+export const INCOME_CATEGORY_NAMES = new Set(["Paycheck", "Other Income"]);
+/** @internal — alias kept for the sign-guard inside resolvePfc */
+const INCOME_TARGET_NAMES = INCOME_CATEGORY_NAMES;
 
 /**
  * Resolve a Plaid PFC pair to a user category id.

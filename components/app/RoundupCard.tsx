@@ -28,6 +28,24 @@ function fmt(cents: number) {
 }
 
 /**
+ * Stable per-week dismissal anchor: the Monday (local time) of the current
+ * week, as YYYY-MM-DD. Unlike the round-up window's earliest-transaction
+ * date, this doesn't drift as transactions arrive/age out of the rolling
+ * window, so a dismissal sticks for the whole week and auto-resets the next.
+ */
+function currentWeekKey(): string {
+  const d = new Date();
+  const day = d.getDay();              // 0=Sun … 6=Sat
+  const diffToMonday = (day + 6) % 7;  // days since most recent Monday
+  d.setDate(d.getDate() - diffToMonday);
+  d.setHours(0, 0, 0, 0);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${dd}`;
+}
+
+/**
  * "If you'd rounded up every purchase this week, you'd have saved $X →
  * apply to a goal." Lightweight gamified-saving moment that doesn't
  * move bank money — just records a goal contribution.
@@ -38,8 +56,10 @@ export default function RoundupCard({ weeklyRoundupCents, txnCount, windowStartI
   const [applied, setApplied] = useState(false);
 
   // Persist dismissal per-week so a refresh doesn't bring the card back.
-  // Key includes the week-start date so it auto-resets next week.
-  const storageKey = `mic-roundup-dismissed:${windowStartIso ?? "unknown"}`;
+  // Anchored to the current week's Monday (NOT windowStartIso, which drifts
+  // as transactions move through the rolling 7-day window) so the dismissal
+  // sticks all week and auto-resets next week.
+  const storageKey = `mic-roundup-dismissed:${currentWeekKey()}`;
   const dismissed = useSyncExternalStore(
     (cb) => { window.addEventListener("storage", cb); return () => window.removeEventListener("storage", cb); },
     () => localStorage.getItem(storageKey) === "1",

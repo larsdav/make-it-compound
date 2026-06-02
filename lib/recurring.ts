@@ -506,11 +506,17 @@ export async function computeAllRecurring(
     }
   }
 
-  const seenThisMonthSet = new Set<string>();
+  // Count (not just presence) of charges in the current month, keyed the same
+  // way as the aggregate. Some merchants charge multiple times per month under
+  // one key (e.g. two insurance policies billed to "State Farm" on different
+  // days). A boolean "seen" would mark the whole bill paid after the first
+  // charge lands; counting lets us compare against the typical monthly count
+  // below so a partially-charged merchant isn't shown as fully paid.
+  const seenThisMonthCount = new Map<string, number>();
   for (const t of txns ?? []) {
     if (t.date < monthStart || t.date > monthEnd) continue;
     const k = billGroupKey(t);
-    if (k) seenThisMonthSet.add(k);
+    if (k) seenThisMonthCount.set(k, (seenThisMonthCount.get(k) ?? 0) + 1);
   }
 
   // Apply user overrides — drop excluded merchants, add force-included.
@@ -648,6 +654,26 @@ export async function computeAllRecurring(
         }
       }
 
+      // "Seen this month" for the paid badge. For ordinary bills (one charge
+      // per month) this is just "any charge landed". For merchants that
+      // reliably charge multiple times per month under one key (e.g. two
+      // policies billed to "State Farm"), a single charge shouldn't mark the
+      // whole bill paid — compare the count seen this month against the typical
+      // monthly count. Median over the months where it charged is robust to an
+      // occasional skipped or double charge, so normal monthly bills (median 1)
+      // keep the old behavior exactly.
+      const monthlyCounts = Object.values(data.monthAmounts)
+        .map((a) => a.length)
+        .sort((a, b) => a - b);
+      const medianMonthlyCount = monthlyCounts.length
+        ? monthlyCounts[Math.floor((monthlyCounts.length - 1) / 2)]!
+        : 1;
+      const expectedPerMonth = Math.max(1, medianMonthlyCount);
+      const seenCount = seenThisMonthCount.get(key) ?? 0;
+      const seenThisMonth = expectedPerMonth > 1
+        ? seenCount >= expectedPerMonth
+        : seenCount > 0;
+
       return {
         merchant:         data.display,
         icon:             data.icon     || "🔄",
@@ -655,7 +681,7 @@ export async function computeAllRecurring(
         category:         data.category || "Other",
         typicalCents:     Math.round(data.totalCents / data.count),
         typicalDay,
-        seenThisMonth:    seenThisMonthSet.has(key),
+        seenThisMonth,
         monthlyFrequency: data.months.size / 6,
         frequencyMonths,
         frequencyDays,

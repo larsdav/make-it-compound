@@ -91,7 +91,7 @@ const patchSchema = z.object({
   balanceCents:          z.number().int().min(0).max(10_000_000_00).optional(),
   originalBalanceCents:  z.number().int().min(0).max(10_000_000_00).optional(),
   aprBasisPoints:        z.number().int().min(0).max(10_000).optional(),
-  minPaymentCents:       z.number().int().min(0).max(1_000_000_00).optional(),
+  minPaymentCents:       z.number().int().min(1).max(1_000_000_00).optional(),
   payoffStrategy:        z.enum(["avalanche", "snowball"]).optional(),
   accountId:             z.string().uuid().nullable().optional(),
 });

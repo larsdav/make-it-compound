@@ -206,7 +206,15 @@ interface PayoffSliderProps {
 }
 
 export function PayoffSlider(p: PayoffSliderProps) {
+  // Scale slider max to ~50% of balance (sensible upper bound) or $2k,
+  // whichever is larger, so the slider is useful on both small CC balances
+  // and large student / auto loans.
+  const sliderMax = Math.max(500, Math.min(2000, Math.round(p.balanceCents / 200 / 25) * 25));
+  const step = sliderMax <= 500 ? 25 : 50;
+
   const [extra, setExtra] = useState(0);
+  const [inputVal, setInputVal] = useState("0");
+
   const result = useMemo(() => {
     const base = amortize(p.balanceCents, p.aprBps, p.baselineMonthlyCents);
     const withExtra = amortize(p.balanceCents, p.aprBps, p.baselineMonthlyCents + extra * 100);
@@ -221,34 +229,71 @@ export function PayoffSlider(p: PayoffSliderProps) {
     result.base && result.withExtra
       ? Math.max(0, result.base.months - result.withExtra.months)
       : 0;
+  const yearsSaved = monthsSaved >= 12
+    ? `${Math.floor(monthsSaved / 12)} yr${Math.floor(monthsSaved / 12) !== 1 ? "s" : ""}${monthsSaved % 12 > 0 ? ` ${monthsSaved % 12} mo` : ""}`
+    : monthsSaved > 0 ? `${monthsSaved} mo` : null;
+
+  function handleSlider(v: number) {
+    setExtra(v);
+    setInputVal(String(v));
+  }
+
+  function handleInput(raw: string) {
+    setInputVal(raw);
+    const n = Number(raw.replace(/[^0-9]/g, ""));
+    if (Number.isFinite(n) && n >= 0) setExtra(Math.min(n, sliderMax * 2));
+  }
 
   return (
     <div className="mt-3 pt-3 border-t border-amber-200 dark:border-amber-900">
-      <div className="flex items-center justify-between mb-2">
-        <label className="text-xs font-semibold text-amber-700 dark:text-amber-300">
-          Pay an extra ${extra}/mo
+      <div className="flex items-center justify-between mb-2 gap-2">
+        <label className="text-xs font-semibold text-amber-700 dark:text-amber-300 shrink-0">
+          Extra payment / mo
         </label>
-        <span className="text-[10px] text-amber-700/70 dark:text-amber-300/70">
-          baseline {fmt(p.baselineMonthlyCents)}/mo
-        </span>
+        <div className="flex items-center gap-1">
+          <span className="text-[11px] text-amber-700/70 dark:text-amber-300/70">$</span>
+          <input
+            type="text" inputMode="numeric" value={inputVal} maxLength={6}
+            aria-label="Extra monthly payment in dollars"
+            onChange={(e) => handleInput(e.target.value)}
+            className="w-16 px-1.5 py-0.5 text-xs rounded border border-amber-300 dark:border-amber-800 bg-white dark:bg-gray-950 text-amber-900 dark:text-amber-100 text-right"
+          />
+        </div>
       </div>
       <input
-        type="range" min={0} max={500} step={25} value={extra}
-        onChange={(e) => setExtra(Number(e.target.value))}
+        type="range" min={0} max={sliderMax} step={step} value={Math.min(extra, sliderMax)}
+        onChange={(e) => handleSlider(Number(e.target.value))}
         className="w-full accent-amber-600"
+        aria-label="Extra monthly payment slider"
       />
       <div className="flex justify-between text-[10px] text-amber-700/60 dark:text-amber-300/60 mt-1">
-        <span>$0</span><span>$250</span><span>$500</span>
+        <span>$0</span>
+        <span className="text-[10px] text-amber-700/50 dark:text-amber-300/50">baseline {fmt(p.baselineMonthlyCents)}/mo</span>
+        <span>${sliderMax}</span>
       </div>
       {extra > 0 && (
-        <p className="text-xs text-amber-800 dark:text-amber-200 mt-2">
-          {result.withExtra
-            ? <>You&apos;d be debt-free in <b>{result.withExtra.months} months</b>
-                {monthsSaved > 0 && <> ({monthsSaved} months sooner)</>}
-                {interestSavedCents > 0 && <>, saving <b>{fmt(interestSavedCents)}</b> in interest</>}
-                .</>
-            : <>Baseline payment doesn&apos;t cover interest — add APR-data to /app/goals for a precise plan.</>}
-        </p>
+        <div className="mt-2 grid grid-cols-2 gap-2">
+          {result.withExtra && (
+            <>
+              <div className="bg-amber-50 dark:bg-amber-950/30 rounded-lg px-3 py-2 text-center">
+                <p className="text-[10px] text-amber-700/70 dark:text-amber-300/70 uppercase tracking-wider font-semibold">Paid off in</p>
+                <p className="text-sm font-bold text-amber-800 dark:text-amber-200">{result.withExtra.months} mo</p>
+                {yearsSaved && <p className="text-[10px] text-amber-600 dark:text-amber-400">{yearsSaved} sooner</p>}
+              </div>
+              {interestSavedCents > 0 && (
+                <div className="bg-amber-50 dark:bg-amber-950/30 rounded-lg px-3 py-2 text-center">
+                  <p className="text-[10px] text-amber-700/70 dark:text-amber-300/70 uppercase tracking-wider font-semibold">Interest saved</p>
+                  <p className="text-sm font-bold text-amber-800 dark:text-amber-200">{fmt(interestSavedCents)}</p>
+                </div>
+              )}
+            </>
+          )}
+          {!result.withExtra && (
+            <p className="col-span-2 text-xs text-amber-700 dark:text-amber-300">
+              Payment doesn&apos;t cover interest — set APR on /app/goals for a precise plan.
+            </p>
+          )}
+        </div>
       )}
     </div>
   );

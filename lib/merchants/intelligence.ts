@@ -298,6 +298,7 @@ export async function lookupManyWithInlineFill(
   if (requests.length === 0) return out;
 
   let responses: Awaited<ReturnType<typeof enrichBatch>>;
+  const callStart = Date.now();
   try {
     responses = await enrichBatch(requests, env);
   } catch (err) {
@@ -309,6 +310,7 @@ export async function lookupManyWithInlineFill(
   const descById = new Map<string, string>();
   for (const [desc, id] of idForDesc) descById.set(id, desc);
 
+  const elapsedMs = Date.now() - callStart;
   const writes: Array<ReturnType<CompoundEnv["DB_CACHE"]["prepare"]>> = [];
   for (const r of responses) {
     const desc = descById.get(r.id);
@@ -351,6 +353,15 @@ export async function lookupManyWithInlineFill(
             r.id,
           ),
       );
+      writes.push(
+        env.DB_CACHE
+          .prepare(
+            `INSERT INTO merchant_intelligence_audit
+               (id, merchant_id, outcome, latency_ms, cost_cents)
+             VALUES (?, ?, 'ok', ?, ?)`,
+          )
+          .bind(crypto.randomUUID(), r.id, Math.round(elapsedMs / responses.length), 0.2),
+      );
       // Reflect into the returned map so the caller sees the new data
       // without a re-query.
       out.set(desc, {
@@ -379,6 +390,15 @@ export async function lookupManyWithInlineFill(
              WHERE id = ?`,
           )
           .bind(r.error ?? "unknown", r.id),
+      );
+      writes.push(
+        env.DB_CACHE
+          .prepare(
+            `INSERT INTO merchant_intelligence_audit
+               (id, merchant_id, outcome, error, latency_ms, cost_cents)
+             VALUES (?, ?, 'failed', ?, ?, 0)`,
+          )
+          .bind(crypto.randomUUID(), r.id, r.error ?? null, Math.round(elapsedMs / responses.length)),
       );
     }
   }

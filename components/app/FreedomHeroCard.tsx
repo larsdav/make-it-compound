@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import type { FreedomResult } from "@/lib/freedom";
+import { DEFAULT_SAFE_WITHDRAWAL_RATE, DEFAULT_ANNUAL_REAL_RETURN, yearsToTarget } from "@/lib/freedom";
 
 /* ── helpers ───────────────────────────────────────────────────────────── */
 
@@ -32,6 +33,14 @@ function yearsAway(iso: string | null): string {
 
 type View = "debt_free" | "financial_independence";
 
+const SWR_OPTIONS = [
+  { label: "3%",   value: 0.03 },
+  { label: "3.5%", value: 0.035 },
+  { label: "4%",   value: 0.04 },
+  { label: "4.5%", value: 0.045 },
+  { label: "5%",   value: 0.05 },
+];
+
 export default function FreedomHeroCard({
   freedom,
   savingsRatePct,
@@ -45,10 +54,40 @@ export default function FreedomHeroCard({
   const hasFi   = freedom.financialIndependence !== null && freedom.financialIndependence.date !== null;
 
   const [view, setView] = useState<View>(freedom.freedomKind);
+  const [swr, setSwr] = useState(DEFAULT_SAFE_WITHDRAWAL_RATE);
+  const [showSwrPicker, setShowSwrPicker] = useState(false);
   const showToggle = hasDebt && hasFi;
   const active: View = view === "debt_free" && !hasDebt ? "financial_independence"
     : view === "financial_independence" && !hasFi ? "debt_free"
     : view;
+
+  // Re-derive FI stats when SWR changes client-side.
+  const fi = freedom.financialIndependence;
+  const customFi = useMemo(() => {
+    if (!fi) return null;
+    const annualSpendCents = fi.fiNumberCents * DEFAULT_SAFE_WITHDRAWAL_RATE;
+    const fiNumberCents = Math.round(annualSpendCents / swr);
+    const years = yearsToTarget(
+      fi.investableNetWorthCents,
+      fi.monthlyContributionCents,
+      fiNumberCents,
+      DEFAULT_ANNUAL_REAL_RETURN,
+    );
+    const today = new Date();
+    const date = years === null ? null
+      : new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + Math.ceil(years * 12), today.getUTCDate()))
+          .toISOString().slice(0, 10);
+    // Coast FIRE: how much do you need invested NOW to coast to FI without
+    // contributing more? C = FI_number / (1 + r)^years_to_retirement
+    // We use 65 as the conventional retirement age; user may be any age.
+    // Without DOB we compute years-to-65 from the FI date (rough).
+    const yearsToFi = years ?? 0;
+    const coastFiCents = yearsToFi > 0
+      ? Math.round(fiNumberCents / Math.pow(1 + DEFAULT_ANNUAL_REAL_RETURN, yearsToFi))
+      : fiNumberCents;
+    const alreadyCoasted = fi.investableNetWorthCents >= coastFiCents;
+    return { fiNumberCents, years, date, coastFiCents, alreadyCoasted };
+  }, [fi, swr]);
 
   // Nothing to project yet.
   if (!hasDebt && !hasFi) {
@@ -63,7 +102,7 @@ export default function FreedomHeroCard({
   }
 
   const isDebtView = active === "debt_free";
-  const date     = isDebtView ? freedom.debtFree?.date ?? null : freedom.financialIndependence?.date ?? null;
+  const date     = isDebtView ? freedom.debtFree?.date ?? null : (customFi?.date ?? freedom.financialIndependence?.date ?? null);
   const headline = isDebtView ? "Debt-free by" : "Work-optional by";
 
   return (
@@ -124,14 +163,60 @@ export default function FreedomHeroCard({
             </>
           ) : (
             <>
-              <Stat label="FI number" value={fmtMoney(freedom.financialIndependence?.fiNumberCents ?? 0)} hint="25× annual spending" />
+              <Stat
+                label={`FI number (${Math.round(swr * 100 * 10) / 10}% SWR)`}
+                value={fmtMoney(customFi?.fiNumberCents ?? freedom.financialIndependence?.fiNumberCents ?? 0)}
+                hint={`${Math.round(1 / swr)}× annual spending`}
+              />
               <Stat label="Invested now" value={fmtMoney(freedom.financialIndependence?.investableNetWorthCents ?? 0)} />
+              {customFi && (
+                <Stat
+                  label="Coast FI number"
+                  value={fmtMoney(customFi.coastFiCents)}
+                  hint={customFi.alreadyCoasted ? "✓ you've coasted!" : "invest this now, stop, and still reach FI"}
+                />
+              )}
               {savingsRatePct !== null && (
                 <Stat label="Savings rate" value={`${savingsRatePct}%`} hint={savingsRatePct >= 20 ? "great — 20%+ " : "aim for 20%"} />
               )}
             </>
           )}
         </div>
+
+        {!isDebtView && (
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={() => setShowSwrPicker(p => !p)}
+              className="text-xs text-emerald-200/70 hover:text-white transition-colors flex items-center gap-1"
+            >
+              Safe withdrawal rate: <span className="font-semibold text-white">{Math.round(swr * 1000) / 10}%</span>
+              <svg className={`w-3 h-3 transition-transform ${showSwrPicker ? "rotate-180" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+              </svg>
+            </button>
+            {showSwrPicker && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {SWR_OPTIONS.map(opt => (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() => { setSwr(opt.value); setShowSwrPicker(false); }}
+                    className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
+                      Math.abs(swr - opt.value) < 0.001
+                        ? "bg-white text-emerald-900"
+                        : "bg-white/15 text-emerald-100 hover:bg-white/25"
+                    }`}
+                  >
+                    {opt.label}
+                    {opt.value === 0.04 && <span className="ml-1 opacity-60">(classic)</span>}
+                    {opt.value === 0.03 && <span className="ml-1 opacity-60">(conservative)</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         {insufficientData && !isDebtView && (
           <p className="mt-4 rounded-lg bg-white/10 px-3 py-2 text-xs text-emerald-100">

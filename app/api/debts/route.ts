@@ -92,7 +92,7 @@ const createSchema = z.object({
   balanceCents:          z.number().int().min(0).max(10_000_000_00),
   originalBalanceCents:  z.number().int().min(0).max(10_000_000_00),
   aprBasisPoints:        z.number().int().min(0).max(10_000),
-  minPaymentCents:       z.number().int().min(0).max(1_000_000_00),
+  minPaymentCents:       z.number().int().min(1).max(1_000_000_00),
   payoffStrategy:        z.enum(["avalanche", "snowball"]).default("avalanche"),
   accountId:             z.string().uuid().nullable().optional(),
 });

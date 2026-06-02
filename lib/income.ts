@@ -45,11 +45,22 @@ export function pickMonthlyIncome(input: {
 }): ResolvedIncome {
   const { derivedTrailingAvgCents, declaredCents, trailingMonths } = input;
 
-  if (derivedTrailingAvgCents !== null && derivedTrailingAvgCents >= DERIVED_FLOOR_CENTS) {
-    return { monthlyIncomeCents: derivedTrailingAvgCents, source: "derived", trailingMonths };
+  const hasDerived  = derivedTrailingAvgCents !== null && derivedTrailingAvgCents >= DERIVED_FLOOR_CENTS;
+  const hasDeclared = declaredCents !== null && declaredCents > 0;
+
+  if (hasDerived && hasDeclared) {
+    // Use whichever is higher: transaction-derived is more accurate when
+    // income is variable, but declared acts as a floor so a month with
+    // unusually low deposits doesn't make the FI projection disappear.
+    return derivedTrailingAvgCents! >= declaredCents!
+      ? { monthlyIncomeCents: derivedTrailingAvgCents!, source: "derived", trailingMonths }
+      : { monthlyIncomeCents: declaredCents!, source: "declared" };
   }
-  if (declaredCents !== null && declaredCents > 0) {
-    return { monthlyIncomeCents: declaredCents, source: "declared" };
+  if (hasDerived) {
+    return { monthlyIncomeCents: derivedTrailingAvgCents!, source: "derived", trailingMonths };
+  }
+  if (hasDeclared) {
+    return { monthlyIncomeCents: declaredCents!, source: "declared" };
   }
   return { monthlyIncomeCents: 0, source: "none" };
 }

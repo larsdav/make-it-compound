@@ -194,8 +194,25 @@ export default async function DashboardBelowFold({
         currentAmountCents:   emergencyGoal.current_amount_cents,
       })
     : 0;
-  const emergencyFundMonths = emergencyGoal && totalSpent > 0
-    ? Math.round((emergencyGoalCurrentCents / totalSpent) * 10) / 10
+  // Use the average of the last 1–5 complete calendar months as the monthly
+  // expense baseline. The current month is in-progress (only a partial slice
+  // of the month has elapsed), so dividing by it inflates the months-covered
+  // ratio early in the month and deflates it at month-end. Excluding the
+  // current month and averaging completed months gives a stable denominator
+  // regardless of when in the month the dashboard is loaded.
+  const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const completedMonthExpenses = months
+    .filter((m) => m.key !== currentMonthKey)
+    .map((m) => cashFlowByMonth.get(m.key)?.expense ?? 0)
+    .filter((e) => e > 0);
+  const avgMonthlyExpenseCents =
+    completedMonthExpenses.length > 0
+      ? completedMonthExpenses.reduce((s, e) => s + e, 0) / completedMonthExpenses.length
+      : totalBudgeted > 0
+        ? totalBudgeted
+        : totalSpent;
+  const emergencyFundMonths = emergencyGoal && avgMonthlyExpenseCents > 0
+    ? Math.round((emergencyGoalCurrentCents / avgMonthlyExpenseCents) * 10) / 10
     : null;
   const sortedSnaps = snapshots.slice().sort((a, b) => a.month.localeCompare(b.month));
   const netWorthTrend: "up" | "down" | "flat" | null =
@@ -336,6 +353,11 @@ export default async function DashboardBelowFold({
           signal to trim a category, delay a discretionary purchase, or revisit a goal&apos;s
           monthly commitment. Your budget and goals show where the commitments live.
         </ProactiveHint>
+      )}
+
+      {/* ── Savings rate hero ── */}
+      {savingsRate !== null && (
+        <SavingsRateCard savingsRatePct={Math.round(savingsRate * 100)} />
       )}
 
       {/* ── Budget alerts ── */}
@@ -558,6 +580,43 @@ export default async function DashboardBelowFold({
       {/* Auto-refresh when Plaid sync writes new data. */}
       <RealtimeMount tables={["transactions", "accounts", "plaid_items"]} />
     </>
+  );
+}
+
+function SavingsRateCard({ savingsRatePct }: { savingsRatePct: number }) {
+  const clamp = Math.max(-100, Math.min(100, savingsRatePct));
+  const barPct = Math.max(0, clamp);
+  const tier =
+    clamp >= 50 ? { label: "Exceptional", color: "text-emerald-600 dark:text-emerald-400", bar: "bg-emerald-500" }
+    : clamp >= 30 ? { label: "Strong", color: "text-brand-green", bar: "bg-brand-green" }
+    : clamp >= 20 ? { label: "Solid", color: "text-brand-green", bar: "bg-brand-green" }
+    : clamp >= 10 ? { label: "Building", color: "text-amber-600 dark:text-amber-400", bar: "bg-amber-400" }
+    : clamp >= 0  ? { label: "Low", color: "text-amber-600 dark:text-amber-400", bar: "bg-amber-300" }
+    : { label: "Negative", color: "text-rose-600 dark:text-rose-400", bar: "bg-rose-400" };
+
+  return (
+    <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-5">
+      <div className="flex items-start justify-between gap-4 mb-3">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-1">Savings Rate · 6-month avg</p>
+          <div className="flex items-baseline gap-2">
+            <p className="text-3xl font-bold text-brand-black dark:text-white tabular-nums">{clamp}%</p>
+            <span className={`text-sm font-semibold ${tier.color}`}>{tier.label}</span>
+          </div>
+        </div>
+        <div className="text-right text-xs text-slate-500 dark:text-slate-400 space-y-0.5 shrink-0">
+          <p><span className="font-semibold text-brand-green">20%+</span> Solid</p>
+          <p><span className="font-semibold text-amber-500">10–20%</span> Building</p>
+          <p className="hidden sm:block">FI in 10 yrs needs ~70%</p>
+        </div>
+      </div>
+      <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-2">
+        <div className={`h-2 rounded-full transition-all ${tier.bar}`} style={{ width: `${barPct}%` }} />
+      </div>
+      <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
+        Income minus spending as a share of income. Excludes transfers and internal moves.
+      </p>
+    </div>
   );
 }
 

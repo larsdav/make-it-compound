@@ -130,7 +130,7 @@ export default async function AppDashboard() {
   const snapshotsResP = env.DB_CORE.prepare(
     `SELECT month, net_worth_cents, assets_cents, debts_cents
      FROM net_worth_snapshots WHERE ${nwSc.whereClause}
-     ORDER BY month DESC LIMIT 12`,
+     ORDER BY month DESC LIMIT 24`,
   ).bind(...nwSc.binds).all<{ month: string; net_worth_cents: number; assets_cents: number; debts_cents: number }>();
 
   const coachConnectionRowP = env.DB_CORE.prepare(

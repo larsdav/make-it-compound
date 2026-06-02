@@ -525,7 +525,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
       balance: validateAmount(fd.get("balance") as string ?? "", "Current balance", { allowZero: true }),
       original_balance: origBalance.trim() ? validateAmount(origBalance, "Original balance", { allowZero: true }) : null,
       apr: validateApr(fd.get("apr") as string ?? ""),
-      min_payment: minPayment.trim() ? validateAmount(minPayment, "Min payment", { allowZero: true }) : null,
+      min_payment: validateAmount(minPayment, "Min payment"),
     };
   }
 

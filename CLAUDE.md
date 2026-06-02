@@ -1,5 +1,51 @@
 # Make It Compound — Project Context
 
+## Deploy Procedure
+
+When the user says "deploy" (to dev, prod, or both), follow this sequence exactly — no need to ask for clarification.
+
+### Full deploy (both envs, standard order: dev first then prod)
+
+```powershell
+# 1. Clean + deploy dev (main worker)
+Remove-Item -Recurse -Force .open-next
+npm run deploy:dev
+
+# 2. Deploy consumer to dev
+npm run consumer:deploy:dev
+
+# 3. Clean + deploy prod (main worker)
+Remove-Item -Recurse -Force .open-next
+npm run deploy
+
+# 4. Deploy consumer to prod
+npm run consumer:deploy
+```
+
+### Dev only
+```powershell
+Remove-Item -Recurse -Force .open-next
+npm run deploy:dev
+npm run consumer:deploy:dev
+```
+
+### Prod only
+```powershell
+Remove-Item -Recurse -Force .open-next
+npm run deploy
+npm run consumer:deploy
+```
+
+### Rules
+- **Always** `Remove-Item -Recurse -Force .open-next` before switching deploy targets (dev↔prod). The OpenNext build appends to `.open-next/cloudflare/next-env.mjs`; stale files from a previous target cause a "Multiple exports with the same name" esbuild error.
+- **Always** deploy the consumer worker after the main worker for the same env — `lib/plaid/sync.ts` runs in the consumer.
+- If `npm run deploy` (prod) fails with exit code `3221226505` (Windows 0xC0000409 worker crash during static gen), retry once with a fresh `Remove-Item -Recurse -Force .open-next` — it's transient memory pressure, not a code error.
+- Warnings about `duplicate-case` in `handler.mjs` and `suspicious-nullish-coalescing` are harmless pre-existing minified-bundle noise — ignore them.
+- Use PowerShell syntax (`Remove-Item`, not `rm -rf`) since the shell is PowerShell on Windows.
+- Never pass `--no-commit` or similar to skip env swap — the `swap-build-env.mjs` script is required to set the correct `.env.production.local` per target.
+
+
+
 > **Changes 2026-05-29 — E2E audit fixes:**
 > - **Canonical login URL enforced.** Middleware (lines 244, 359, 378) and all 28 `redirect("/auth/sign-in")` calls across `app/` now redirect to `"/login"`. The `/auth/sign-in` route remains live (existing magic-link emails still resolve) but is no longer the target for any in-app redirect. `/auth/callback` error redirect also updated.
 > - **Signup page price fixed.** `app/(auth)/signup/page.tsx` was hardcoding `$108/year`; now imports `PRICE_MONTHLY_USD` / `PRICE_ANNUAL_USD` from `pricing-constants.ts` (correct: $12/mo or $99/yr).

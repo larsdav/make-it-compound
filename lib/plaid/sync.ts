@@ -27,7 +27,7 @@ import { ensureSystemCategories } from "@/lib/categories/system";
 import { detectSystemCategory, buildAccountTypeLookup } from "@/lib/categories/detect";
 import { loadRulesForScope, matchRule, type CategoryRule } from "@/lib/categories/match-rule";
 import { applyTransactionLinks, type PostedTxnForLink } from "@/lib/transaction-links";
-import { resolvePfc } from "@/lib/categories/pfc-mapping";
+import { resolvePfc, INCOME_CATEGORY_NAMES } from "@/lib/categories/pfc-mapping";
 import { pairPlaidTaggedTransfers, runHeuristicPairingPass } from "@/lib/transfers/pairing";
 import { logger } from "@/lib/log";
 
@@ -405,8 +405,21 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
         env,
         fewShotExamples,
       ).catch(() => new Map<string, { category: string | null; merchantName: string; confidence: "high" | "medium" | "low" }>());
+  // Sign guard: if AI assigned an income category to an outflow (positive
+  // amount_cents in Plaid convention = expense), clear the category so the
+  // row lands in Uncategorized rather than inflating income. This catches
+  // mis-classifications like "ANNUAL MEMBERSHIP FEE" → "Other Income".
   const aiCategorized = new Map<string, Categorization>();
+  const needsAIByTxId = new Map(needsAI.map((t) => [t.transaction_id, t]));
   for (const [k, v] of aiRaw) {
+    if (v.category && INCOME_CATEGORY_NAMES.has(v.category)) {
+      const tx = needsAIByTxId.get(k);
+      if (tx && tx.amount > 0) {
+        // Outflow tagged as income by AI — drop the category.
+        aiCategorized.set(k, { ...v, category: null, source: "ai" });
+        continue;
+      }
+    }
     aiCategorized.set(k, { ...v, source: "ai" });
   }
 

@@ -272,16 +272,49 @@ export default async function BillsPage() {
   const hasData = allBills.length > 0;
 
   // "$X due in next 7 days" callout — surfaces the most actionable info.
-  // Same cadence check as the calendar so a quarterly bill in an off-month
-  // doesn't get counted toward "coming up".
+  // Checks both the current month and the next month so bills that fall in
+  // the first few days of next month are included when today is near month-end.
   const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), today);
   const sevenDaysOut = todayUtc + 7 * 86400000;
+  const nextMonthYM = (() => {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  })();
+  const nextMonthDays = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 0)).getUTCDate();
   const next7DueCents = bills.reduce((sum, b) => {
-    if (b.seenThisMonth) return sum;
-    if (!billHitsMonth(b, thisYM)) return sum;
-    const billUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), Math.min(b.typicalDay, months[0]!.days));
     const cents = b.expectedCents ?? b.typicalCents;
-    return billUtc >= todayUtc && billUtc <= sevenDaysOut ? sum + cents : sum;
+
+    if (b.frequencyDays && b.frequencyDays > 0 && b.lastDate) {
+      // Sub-monthly bills (weekly, bi-weekly): project actual occurrence dates
+      // and count each one that falls in the window. typicalDay is unreliable
+      // for these — use the same projection the calendar uses.
+      const curMonthOccurrences = projectSubMonthlyDays(b.lastDate, b.frequencyDays, now.getUTCFullYear(), now.getUTCMonth() + 1, months[0]!.days);
+      for (const dom of curMonthOccurrences) {
+        const occUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), dom);
+        if (occUtc >= todayUtc && occUtc <= sevenDaysOut) sum += cents;
+      }
+      const nextYr = now.getUTCMonth() === 11 ? now.getUTCFullYear() + 1 : now.getUTCFullYear();
+      const nextMo = (now.getUTCMonth() + 1) % 12 + 1;
+      const nextOccurrences = projectSubMonthlyDays(b.lastDate, b.frequencyDays, nextYr, nextMo, nextMonthDays);
+      for (const dom of nextOccurrences) {
+        const occUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, dom);
+        if (occUtc >= todayUtc && occUtc <= sevenDaysOut) sum += cents;
+      }
+      return sum;
+    }
+
+    // Monthly+ cadence — single occurrence per charge month.
+    // Current month
+    if (!b.seenThisMonth && billHitsMonth(b, thisYM)) {
+      const billUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), Math.min(b.typicalDay, months[0]!.days));
+      if (billUtc >= todayUtc && billUtc <= sevenDaysOut) return sum + cents;
+    }
+    // Next month (catches bills due in the first few days of the next month)
+    if (billHitsMonth(b, nextMonthYM)) {
+      const billUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, Math.min(b.typicalDay, nextMonthDays));
+      if (billUtc >= todayUtc && billUtc <= sevenDaysOut) return sum + cents;
+    }
+    return sum;
   }, 0);
 
   const weekdayLabels = ["S", "M", "T", "W", "T", "F", "S"];

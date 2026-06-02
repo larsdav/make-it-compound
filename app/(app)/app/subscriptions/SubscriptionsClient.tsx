@@ -382,8 +382,23 @@ export default function SubscriptionsClient({
               <p className="text-sm font-semibold text-brand-black dark:text-white">
                 {priceUpSubs.length} subscription{priceUpSubs.length === 1 ? "" : "s"} went up — {fmt(priceUpDelta)}/mo more
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Scroll down to review and decide what to keep.
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-3">
+                Call or chat to negotiate — companies often discount rather than lose a customer.
+              </p>
+              <div className="space-y-1.5">
+                {priceUpSubs.slice(0, 3).map((sub) => (
+                  <div key={sub.merchant} className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-brand-black dark:text-white truncate">
+                      {sub.icon} {sub.merchant}
+                    </span>
+                    <span className="shrink-0 text-rose-600 dark:text-rose-400 font-semibold">
+                      +{fmt(sub.priceChange!.deltaCents)}/mo
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-3 border-t border-rose-200 dark:border-rose-900/40 pt-2">
+                Script: &ldquo;I noticed my price went up. I&apos;m considering cancelling — is there a loyalty rate available?&rdquo;
               </p>
             </div>
           )}

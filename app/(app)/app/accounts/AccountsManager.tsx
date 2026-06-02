@@ -559,6 +559,14 @@ export default function AccountsManager({
                             </>
                           )}
                           {renameId !== a.id && a.mask && <p className="text-xs text-slate-500 dark:text-slate-400">····{a.mask}</p>}
+                          {a.name.toLowerCase().includes("hsa") && (
+                            <span
+                              className="text-xs bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 font-medium px-1.5 py-0.5 rounded"
+                              title="Triple tax advantage: contributions pre-tax, growth tax-free, withdrawals tax-free for medical. A Bogleheads favourite — max it before taxable brokerage."
+                            >
+                              ✦ Triple-tax
+                            </span>
+                          )}
                           {!a.is_manual && <span className="text-xs bg-blue-50 text-blue-600 font-medium px-1.5 py-0.5 rounded">Plaid</span>}
                           {a.user_id !== currentUserId && (
                             <span
@@ -708,11 +716,11 @@ export default function AccountsManager({
               entirely only when all five tile-types are added. */}
           {(() => {
             const TILES = [
-              { label: "401(k)",    name: "401(k)" },
-              { label: "IRA",       name: "IRA" },
-              { label: "Roth IRA",  name: "Roth IRA" },
-              { label: "Brokerage", name: "Brokerage" },
-              { label: "HSA",       name: "HSA" },
+              { label: "401(k)",    name: "401(k)",  hint: undefined },
+              { label: "IRA",       name: "IRA",      hint: undefined },
+              { label: "Roth IRA",  name: "Roth IRA", hint: undefined },
+              { label: "Brokerage", name: "Brokerage", hint: undefined },
+              { label: "HSA ✦",    name: "HSA",      hint: "Triple-tax: pre-tax in, tax-free growth, tax-free medical withdrawals" },
             ];
             // Users can hold multiple IRAs, HSAs, 401(k)s, etc. — show every
             // tile every time. When a name collision exists, the new account
@@ -746,6 +754,7 @@ export default function AccountsManager({
                         setAddInitial({ type: "investment", subtype: "other", name: suffixedName(tile.name) } as Partial<Account>);
                         setShowAdd(true);
                       }}
+                      title={tile.hint}
                       className="px-3 py-1.5 text-xs font-medium bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-brand-black dark:text-white hover:border-brand-green hover:text-brand-green transition-colors"
                     >
                       + {tile.label}
