@@ -134,6 +134,7 @@ export const captureException = (err: unknown, context?: Record<string, unknown>
   if (initialized) {
     Sentry.captureException(err, { extra: context });
   } else if (__DEV__) {
+    // eslint-disable-next-line no-console
     console.error("[mobile/error]", err, context);
   }
 };

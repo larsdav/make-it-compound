@@ -28,6 +28,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { invalidateRecurringCaches } from "@/lib/recurring";
 import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.transactions.bulk" });
 
 const MAX_IDS = 500;
 
@@ -92,7 +95,7 @@ export async function POST(req: NextRequest) {
       });
     }
   } catch (err) {
-    console.error("[api/transactions/bulk] failed:", err instanceof Error ? err.message : err);
+    log.error("bulk_op_failed", { userId: user.id, op: data.op, err });
     return serverError();
   }
 

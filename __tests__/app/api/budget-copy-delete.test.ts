@@ -97,7 +97,7 @@ describe("POST /api/budget/copy-last-month", () => {
     const { POST } = await import("@/app/api/budget/copy-last-month/route");
     const res = await POST(req({ month: "2026-05-01" }));
     expect(res.status).toBe(404);
-    expect((await res.json()).code).toBe("no_previous");
+    expect((await res.json() as any).code).toBe("no_previous");
     expect(env.DB_CORE.batch).not.toHaveBeenCalled();
   });
 
@@ -109,7 +109,7 @@ describe("POST /api/budget/copy-last-month", () => {
     const { POST } = await import("@/app/api/budget/copy-last-month/route");
     const res = await POST(req({ month: "2026-05-01" }));
     expect(res.status).toBe(200);
-    expect((await res.json())).toEqual({
+    expect(await res.json() as any).toEqual({
       sourceMonth: "2026-04-01",
       destMonth:   "2026-05-01",
       copied:      1,
@@ -126,7 +126,7 @@ describe("POST /api/budget/copy-last-month", () => {
     const { POST } = await import("@/app/api/budget/copy-last-month/route");
     const res = await POST(req({ month: "2026-01-01" }));
     expect(res.status).toBe(200);
-    expect((await res.json()).sourceMonth).toBe("2025-12-01");
+    expect((await res.json() as any).sourceMonth).toBe("2025-12-01");
   });
 
   it("batches one upsert per previous-month row", async () => {
@@ -141,7 +141,7 @@ describe("POST /api/budget/copy-last-month", () => {
     const { POST } = await import("@/app/api/budget/copy-last-month/route");
     const res = await POST(req({ month: "2026-05-01" }));
     expect(res.status).toBe(200);
-    expect((await res.json()).copied).toBe(3);
+    expect((await res.json() as any).copied).toBe(3);
     expect(env.DB_CORE.batch).toHaveBeenCalledTimes(1);
     // The batch arg should be an array of 3 prepared statements.
     expect((env.DB_CORE.batch as jest.Mock).mock.calls[0][0]).toHaveLength(3);

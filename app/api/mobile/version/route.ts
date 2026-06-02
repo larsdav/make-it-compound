@@ -34,6 +34,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getEnvAsync } from "@/lib/cf-context";
 import { badRequest, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.mobile.version" });
 
 const querySchema = z.object({
   platform: z.enum(["ios", "android"]),
@@ -105,7 +108,7 @@ export async function GET(req: NextRequest) {
     if (msgRaw)   message     = msgRaw;
     if (maintRaw) maintenance = maintRaw === "1";
   } catch (err) {
-    console.error("[api/mobile/version] KV read failed:", err instanceof Error ? err.message : err);
+    log.error("kv_read_failed", { platform, err });
     return serverError();
   }
 

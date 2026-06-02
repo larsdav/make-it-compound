@@ -70,7 +70,7 @@ describe("GET /api/mobile/boot", () => {
     const { GET } = await import("@/app/api/mobile/boot/route");
     const res = await GET();
     expect(res.status).toBe(200);
-    const json = await res.json();
+    const json = await res.json() as any;
     expect(json.user).toEqual({ id: USER_A, email: "a@test.com" });
     expect(json.profile).toBeNull();
   });
@@ -87,7 +87,7 @@ describe("GET /api/mobile/boot", () => {
       } : null);
     });
     const { GET } = await import("@/app/api/mobile/boot/route");
-    const json = await (await GET()).json();
+    const json = await (await GET()).json() as any;
     expect(json.profile).toEqual({
       fullName:              "Alex Park",
       avatarUrl:             "/api/r2/avatars/abc.webp",
@@ -99,7 +99,7 @@ describe("GET /api/mobile/boot", () => {
 
   it("gate=allow when consumer subscription is trialing", async () => {
     const { GET } = await import("@/app/api/mobile/boot/route");
-    const json = await (await GET()).json();
+    const json = await (await GET()).json() as any;
     expect(json.gate).toBe("allow");
     expect(json.gateReason).toBeNull();
     expect(json.subscription.plan).toBe("free_trial");
@@ -116,7 +116,7 @@ describe("GET /api/mobile/boot", () => {
       created_at: "2026-01-01T00:00:00Z", updated_at: "2026-05-01T00:00:00Z",
     });
     const { GET } = await import("@/app/api/mobile/boot/route");
-    const json = await (await GET()).json();
+    const json = await (await GET()).json() as any;
     expect(json.gate).toBe("redirect");
     // Cancelled users → settings/billing (re-activation card), not /pricing.
     expect(json.gateRedirect).toBe("/app/settings/billing");
@@ -142,14 +142,14 @@ describe("GET /api/mobile/boot", () => {
       });
     });
     const { GET } = await import("@/app/api/mobile/boot/route");
-    const json = await (await GET()).json();
+    const json = await (await GET()).json() as any;
     expect(json.gate).toBe("allow");
   });
 
   it("surfaces unreadCount and server.time", async () => {
     unreadMock.mockResolvedValue(7);
     const { GET } = await import("@/app/api/mobile/boot/route");
-    const json = await (await GET()).json();
+    const json = await (await GET()).json() as any;
     expect(json.unreadCount).toBe(7);
     expect(typeof json.server.time).toBe("string");
   });

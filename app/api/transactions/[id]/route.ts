@@ -176,7 +176,7 @@ export async function DELETE(
       .bind(id, user.id)
       .run();
   } catch (err) {
-    console.error("[api/transactions/:id:DELETE] failed:", err instanceof Error ? err.message : err);
+    log.error("delete_failed", { userId: user.id, transactionId: id, err });
     return serverError();
   }
   if ((res.meta?.changes ?? 0) === 0) {

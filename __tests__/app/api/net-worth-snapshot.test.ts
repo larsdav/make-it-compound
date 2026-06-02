@@ -81,7 +81,7 @@ describe("POST /api/net-worth/snapshot", () => {
     const { POST } = await import("@/app/api/net-worth/snapshot/route");
     const res = await POST(makeReq({ netWorthCents: 12345, assetsCents: 50000, debtsCents: 37655 }));
     expect(res.status).toBe(200);
-    const json = await res.json();
+    const json = await res.json() as any;
     expect(json.month).toMatch(/^\d{4}-\d{2}-01$/);
 
     expect(calls[0]!.sql).toMatch(/INSERT INTO net_worth_snapshots/);

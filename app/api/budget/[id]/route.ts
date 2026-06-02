@@ -16,6 +16,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.budget.id" });
 
 const idSchema = z.string().uuid();
 
@@ -40,7 +43,7 @@ export async function DELETE(
       .bind(id, ...scope.binds)
       .run();
   } catch (err) {
-    console.error("[api/budget/:id:DELETE] failed:", err instanceof Error ? err.message : err);
+    log.error("delete_failed", { err });
     return serverError();
   }
   if ((res.meta?.changes ?? 0) === 0) {

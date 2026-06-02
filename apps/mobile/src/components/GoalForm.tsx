@@ -143,7 +143,7 @@ export function GoalForm({ initial, submitting, submitLabel = "Save", accounts, 
             <Text style={[typography.caption, styles.sectionLabel]}>Linked account (optional)</Text>
             <Card style={styles.swatchCard}>
               <Text style={[typography.caption, { color: colors.text.muted, marginBottom: 10, paddingHorizontal: 4 }]}>
-                Track progress automatically from an account's balance instead of logging contributions by hand.
+                Track progress automatically from an account&apos;s balance instead of logging contributions by hand.
               </Text>
               <Pressable
                 onPress={() => setV((p) => ({ ...p, accountId: "" }))}

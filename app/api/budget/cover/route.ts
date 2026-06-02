@@ -31,6 +31,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, apiError, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.budget.cover" });
 
 const bodySchema = z.object({
   month:          z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -106,7 +109,7 @@ export async function POST(req: NextRequest) {
         ),
     ]);
   } catch (err) {
-    console.error("[api/budget/cover] batch failed:", err instanceof Error ? err.message : err);
+    log.error("batch_failed", { err });
     return serverError();
   }
 

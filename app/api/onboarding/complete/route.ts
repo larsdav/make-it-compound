@@ -25,6 +25,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { ONBOARDING_TOTAL_STEPS } from "@/schemas/domain/lifecycle";
 import { unauthorized, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.onboarding.complete" });
 
 export async function POST() {
   const user = await getApiUser();
@@ -53,7 +56,7 @@ export async function POST() {
       .bind(ONBOARDING_TOTAL_STEPS - 1, completedAt, user.id)
       .run();
   } catch (err) {
-    console.error("[api/onboarding/complete] update failed:", err instanceof Error ? err.message : err);
+    log.error("update_failed", { userId: user.id, err });
     return serverError();
   }
 
@@ -75,7 +78,7 @@ export async function POST() {
         .bind(user.id)
         .first<{ full_name: string | null }>();
       return profile.then((p) => sendWelcomeEmail(user.email!, p?.full_name?.split(" ")[0] ?? null));
-    }).catch((e) => console.error("[api/onboarding/complete] welcome email failed:", e instanceof Error ? e.message : e));
+    }).catch((e) => log.error("welcome_email_failed", { userId: user.id, err: e }));
   }
 
   void import("@/lib/notifications").then(({ notify }) => notify({
@@ -84,7 +87,7 @@ export async function POST() {
     title:     "You're all set up",
     body:      "Connect a bank to start tracking transactions, or jump in and build your first budget.",
     actionUrl: "/app/accounts",
-  })).catch((e) => console.error("[api/onboarding/complete] notify failed:", e instanceof Error ? e.message : e));
+  })).catch((e) => log.error("notify_failed", { userId: user.id, err: e }));
 
   return NextResponse.json({ completedAt });
 }

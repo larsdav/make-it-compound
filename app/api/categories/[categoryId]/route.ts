@@ -27,6 +27,9 @@ import { FLOW_ROLES } from "@/lib/categories/flow-role";
 import { auditAction } from "@/lib/audit";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.categories.id" });
 
 const idSchema = z.string().uuid();
 
@@ -76,7 +79,7 @@ export async function PATCH(
       .bind(...bindings, rawId, user.id)
       .run();
   } catch (err) {
-    console.error("[api/categories/:id:PATCH] failed:", err instanceof Error ? err.message : err);
+    log.error("patch_failed", { categoryId: rawId, err });
     return serverError();
   }
   if ((res.meta?.changes ?? 0) === 0) {

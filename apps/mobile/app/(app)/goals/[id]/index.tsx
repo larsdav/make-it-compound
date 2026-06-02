@@ -127,7 +127,7 @@ export default function GoalDetailScreen() {
           <Card>
             <View style={{ padding: 14 }}>
               <Text style={[typography.caption, { color: colors.text.muted }]}>
-                This goal tracks a linked account's balance automatically. Move money into
+                This goal tracks a linked account&apos;s balance automatically. Move money into
                 that account and progress updates on the next sync — no manual contributions.
               </Text>
             </View>

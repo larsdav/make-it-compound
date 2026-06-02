@@ -123,7 +123,7 @@ describe("POST /api/accounts", () => {
     const { POST } = await import("@/app/api/accounts/route");
     const res = await POST(jsonReq("POST", validInput));
     expect(res.status).toBe(201);
-    const body = await res.json();
+    const body = await res.json() as any;
     expect(typeof body.id).toBe("string");
     expect(body.id).toMatch(/^[0-9a-f-]{36}$/);
 

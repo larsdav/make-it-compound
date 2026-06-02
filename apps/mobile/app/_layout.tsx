@@ -14,7 +14,7 @@
  * breadcrumbs.
  */
 
-import { Stack, useRouter, useSegments } from "expo-router";
+import { Stack, useRouter, useSegments, useRootNavigationState } from "expo-router";
 import { useEffect } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -39,8 +39,15 @@ function RouteGuard() {
   const { status } = useAuth();
   const segments   = useSegments();
   const router     = useRouter();
+  // The root navigator isn't mounted on the very first render. Redirecting
+  // before it is ready throws "Attempted to navigate before mounting the Root
+  // Layout". This surfaces when the session resolves synchronously (restored
+  // from storage) so `status` is "signed-in" on the first commit. Gate the
+  // redirect on navigation being ready.
+  const navState   = useRootNavigationState();
 
   useEffect(() => {
+    if (!navState?.key) return;
     if (status === "loading") return;
     SplashScreen.hideAsync().catch(() => {});
     const inAuth = segments[0] === "(auth)";
@@ -49,7 +56,7 @@ function RouteGuard() {
     } else if (status === "signed-in" && inAuth) {
       router.replace("/(app)");
     }
-  }, [status, segments, router]);
+  }, [status, segments, router, navState?.key]);
 
   if (status === "loading") {
     return (

@@ -115,7 +115,7 @@ describe("POST /api/transactions", () => {
     const { POST } = await import("@/app/api/transactions/route");
     const res = await POST(jsonReq("http://localhost/api/transactions", validBody));
     expect(res.status).toBe(201);
-    const body = await res.json();
+    const body = await res.json() as any;
     expect(typeof body.id).toBe("string");
 
     expect(calls[0]!.sql).toMatch(/INSERT INTO transactions/);

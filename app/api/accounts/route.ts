@@ -132,7 +132,7 @@ export async function POST(req: NextRequest) {
       )
       .run();
   } catch (err) {
-    console.error("[api/accounts:POST] insert failed:", err instanceof Error ? err.message : err);
+    log.error("insert_failed", { userId: user.id, err });
     return serverError();
   }
 

@@ -62,23 +62,32 @@ async function secureKey(key: string): Promise<string> {
   return `_h${(h >>> 0).toString(36)}`;
 }
 
+// DEV-ONLY escape hatch: route the whole session (incl. refresh token) to
+// AsyncStorage so a session can be injected via adb for emulator testing.
+// Double-gated so it can NEVER ship enabled: requires a dev build AND an
+// explicit opt-in env var. Production builds always keep refresh tokens in
+// SecureStore/Keychain. To use on the emulator: set
+// EXPO_PUBLIC_DEV_ALL_ASYNCSTORAGE=1 in apps/mobile/.env.local (gitignored).
+const DEV_ALL_ASYNCSTORAGE =
+  __DEV__ && process.env.EXPO_PUBLIC_DEV_ALL_ASYNCSTORAGE === "1";
+
 const storage = {
   async getItem(key: string): Promise<string | null> {
-    if (key.endsWith(REFRESH_KEY_SUFFIX)) {
+    if (!DEV_ALL_ASYNCSTORAGE && key.endsWith(REFRESH_KEY_SUFFIX)) {
       try { return await SecureStore.getItemAsync(await secureKey(key)); }
       catch { return null; }
     }
     return AsyncStorage.getItem(key);
   },
   async setItem(key: string, value: string): Promise<void> {
-    if (key.endsWith(REFRESH_KEY_SUFFIX)) {
+    if (!DEV_ALL_ASYNCSTORAGE && key.endsWith(REFRESH_KEY_SUFFIX)) {
       await SecureStore.setItemAsync(await secureKey(key), value);
       return;
     }
     await AsyncStorage.setItem(key, value);
   },
   async removeItem(key: string): Promise<void> {
-    if (key.endsWith(REFRESH_KEY_SUFFIX)) {
+    if (!DEV_ALL_ASYNCSTORAGE && key.endsWith(REFRESH_KEY_SUFFIX)) {
       await SecureStore.deleteItemAsync(await secureKey(key));
       return;
     }

@@ -160,7 +160,7 @@ export async function notify(input: NotifyInput): Promise<string | null> {
           env,
         );
       } catch (err) {
-        console.error("[notifications] native push failed:", err instanceof Error ? err.message : err);
+        log.error("push_failed", { userId: input.userId, err });
       }
     })();
     return id;

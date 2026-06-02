@@ -24,6 +24,9 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.net-worth.snapshot" });
 
 const bodySchema = z.object({
   netWorthCents: z.number().int().min(-1_000_000_000_00).max(1_000_000_000_00),
@@ -60,7 +63,7 @@ export async function POST(req: NextRequest) {
       .bind(crypto.randomUUID(), user.id, month, netWorthCents, assetsCents, debtsCents)
       .run();
   } catch (err) {
-    console.error("[api/net-worth/snapshot] failed:", err instanceof Error ? err.message : err);
+    log.error("insert_failed", { userId: user.id, err });
     return serverError();
   }
 

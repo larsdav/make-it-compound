@@ -35,6 +35,9 @@ import { getSubscription } from "@/lib/subscription";
 import { gateForApp } from "@/schemas/domain/subscription";
 import { countUnread } from "@/lib/notifications";
 import { unauthorized, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.mobile.boot" });
 
 interface CoachSubLite {
   status:         "trialing" | "active" | "past_due" | "cancelled" | "paused";
@@ -86,7 +89,7 @@ export async function GET() {
       countUnread(user.id),
     ]);
   } catch (err) {
-    console.error("[api/mobile/boot] fan-out failed:", err instanceof Error ? err.message : err);
+    log.error("fanout_failed", { userId: user.id, err });
     return serverError();
   }
 

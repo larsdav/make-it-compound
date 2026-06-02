@@ -27,6 +27,9 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { unauthorized, badRequest, apiError, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.budget.copy-last-month" });
 
 const bodySchema = z.object({
   month: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -64,7 +67,7 @@ export async function POST(req: NextRequest) {
       .all<PrevRow>();
     prev = results ?? [];
   } catch (err) {
-    console.error("[api/budget/copy-last-month] select failed:", err instanceof Error ? err.message : err);
+    log.error("select_failed", { err });
     return serverError();
   }
 
@@ -87,7 +90,7 @@ export async function POST(req: NextRequest) {
       ),
     );
   } catch (err) {
-    console.error("[api/budget/copy-last-month] upsert failed:", err instanceof Error ? err.message : err);
+    log.error("upsert_failed", { err });
     return serverError();
   }
 

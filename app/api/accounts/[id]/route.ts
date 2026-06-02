@@ -24,6 +24,9 @@ import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { auditAction } from "@/lib/audit";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.accounts.id" });
 
 const idSchema = z.string().uuid();
 
@@ -80,7 +83,7 @@ export async function PATCH(
         .bind(name, rawId, user.id)
         .run();
     } catch (err) {
-      console.error("[api/accounts/:id:PATCH rename] failed:", err instanceof Error ? err.message : err);
+      log.error("rename_failed", { accountId: rawId, err });
       return serverError();
     }
     if ((res.meta?.changes ?? 0) === 0) {
@@ -131,7 +134,7 @@ export async function PATCH(
       )
       .run();
   } catch (err) {
-    console.error("[api/accounts/:id:PATCH] failed:", err instanceof Error ? err.message : err);
+    log.error("patch_failed", { accountId: rawId, err });
     return serverError();
   }
   if ((res.meta?.changes ?? 0) === 0) {
@@ -167,7 +170,7 @@ export async function DELETE(
       .bind(rawId, user.id)
       .run();
   } catch (err) {
-    console.error("[api/accounts/:id:DELETE] failed:", err instanceof Error ? err.message : err);
+    log.error("delete_failed", { accountId: rawId, err });
     void auditAction({
       userId:       user.id,
       action:       "account.delete",

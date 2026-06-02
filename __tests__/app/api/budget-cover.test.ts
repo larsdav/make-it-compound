@@ -97,8 +97,8 @@ describe("POST /api/budget/cover", () => {
     const { POST } = await import("@/app/api/budget/cover/route");
     const res = await POST(makeReq({ ...validBody, toCategoryId: FROM }));
     expect(res.status).toBe(400);
-    const json = await res.json();
-    expect(json.code).toBe("same_category");
+    const json = await res.json() as any;
+    expect((json as any).code).toBe("same_category");
   });
 
   it("400 missing_from when source has no budget row", async () => {
@@ -109,7 +109,7 @@ describe("POST /api/budget/cover", () => {
     const { POST } = await import("@/app/api/budget/cover/route");
     const res = await POST(makeReq(validBody));
     expect(res.status).toBe(400);
-    expect((await res.json()).code).toBe("missing_from");
+    expect((await res.json() as any).code).toBe("missing_from");
   });
 
   it("400 missing_to when destination has no budget row", async () => {
@@ -120,7 +120,7 @@ describe("POST /api/budget/cover", () => {
     const { POST } = await import("@/app/api/budget/cover/route");
     const res = await POST(makeReq(validBody));
     expect(res.status).toBe(400);
-    expect((await res.json()).code).toBe("missing_to");
+    expect((await res.json() as any).code).toBe("missing_to");
   });
 
   it("400 insufficient when source balance < amount", async () => {
@@ -131,7 +131,7 @@ describe("POST /api/budget/cover", () => {
     const { POST } = await import("@/app/api/budget/cover/route");
     const res = await POST(makeReq({ ...validBody, amountCents: 50000 }));
     expect(res.status).toBe(400);
-    expect((await res.json()).code).toBe("insufficient");
+    expect((await res.json() as any).code).toBe("insufficient");
     expect(env.DB_CORE.batch).not.toHaveBeenCalled();
   });
 
@@ -139,7 +139,7 @@ describe("POST /api/budget/cover", () => {
     const { POST } = await import("@/app/api/budget/cover/route");
     const res = await POST(makeReq(validBody));
     expect(res.status).toBe(200);
-    const json = await res.json();
+    const json = await res.json() as any;
     expect(typeof json.id).toBe("string");
     expect(env.DB_CORE.batch).toHaveBeenCalledTimes(1);
     expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({

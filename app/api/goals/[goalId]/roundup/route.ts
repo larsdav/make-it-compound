@@ -26,6 +26,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.goals.roundup" });
 
 const idSchema = z.string().uuid();
 const bodySchema = z.object({
@@ -95,7 +98,7 @@ export async function POST(
         .bind(newTotal, completed ? "completed" : "active", goalId),
     ]);
   } catch (err) {
-    console.error("[api/goals/:id/roundup] batch failed:", err instanceof Error ? err.message : err);
+    log.error("batch_failed", { goalId, err });
     return serverError();
   }
 

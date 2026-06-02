@@ -115,10 +115,18 @@ async function doFetch(
   }
 
   const url = path.startsWith("http") ? path : apiBaseUrl.replace(/\/$/, "") + path;
+  // Hermes (RN's JS engine) does NOT implement AbortSignal.timeout(), so we
+  // drive the timeout from a manual AbortController + setTimeout instead.
+  // `timedOut` lets us distinguish a timeout from a caller-initiated abort.
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const signal = timeoutMs > 0
-    ? mergeSignals([opts.signal, AbortSignal.timeout(timeoutMs)])
-    : opts.signal;
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let signal = opts.signal;
+  let timedOut = false;
+  if (timeoutMs > 0) {
+    const timeoutCtl = new AbortController();
+    timeoutId = setTimeout(() => { timedOut = true; timeoutCtl.abort(); }, timeoutMs);
+    signal = mergeSignals([opts.signal, timeoutCtl.signal]);
+  }
 
   let res: Response;
   try {
@@ -129,12 +137,14 @@ async function doFetch(
       signal,
     });
   } catch (err) {
-    // AbortError on timeout → surface as a friendly ApiError so callers
+    // AbortError from our timeout → surface as a friendly ApiError so callers
     // can branch on `error.code === 'timeout'`.
-    if (err instanceof Error && err.name === "AbortError") {
+    if (timedOut || (err instanceof Error && err.name === "AbortError")) {
       throw new ApiError(0, "Request timed out", { code: "timeout" });
     }
     throw err;
+  } finally {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
   }
 
   if (res.status === 401 && retryOn401 && !opts.unauthed) {
