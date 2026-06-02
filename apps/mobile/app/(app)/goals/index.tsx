@@ -23,7 +23,7 @@ export default function GoalsScreen() {
   const router = useRouter();
   const query = useQuery({
     queryKey: qk.goals,
-    queryFn:  () => listGoals().then((r) => r.goals.filter((g) => !g.archivedAt)),
+    queryFn:  () => listGoals().then((r) => r.goals),
   });
 
   if (query.isError) {
@@ -77,32 +77,34 @@ export default function GoalsScreen() {
 
 function GoalCard({ goal }: { goal: Goal }) {
   const router  = useRouter();
-  const pct     = goal.targetAmountCents > 0
-    ? goal.currentAmountCents / goal.targetAmountCents
-    : 0;
-  const remain  = Math.max(0, goal.targetAmountCents - goal.currentAmountCents);
+  const pct     = goal.percentComplete / 100;
+  const remain  = Math.max(0, goal.targetAmount - goal.currentAmount);
   const done    = goal.status === "completed";
+  const offTrack = goal.projection.onTrack === false;
 
   return (
     <Pressable
       onPress={() => router.push({ pathname: "/(app)/goals/[id]", params: { id: goal.id } })}
       testID={`goal-${goal.id}`}
       accessibilityRole="button"
-      accessibilityLabel={`${goal.name}, ${formatCurrency(goal.currentAmountCents)} of ${formatCurrency(goal.targetAmountCents)}${done ? ", done" : ""}. Tap for details.`}
+      accessibilityLabel={`${goal.title}, ${formatCurrency(goal.currentAmount)} of ${formatCurrency(goal.targetAmount)}${done ? ", done" : ""}. Tap for details.`}
     >
       <Card style={styles.goalCard}>
         <View style={styles.goalHead}>
           <Text style={styles.goalEmoji}>{goal.emoji ?? "🎯"}</Text>
           <View style={{ flex: 1 }}>
             <Text style={[typography.bodyEmphasised, { color: colors.text.primary }]} numberOfLines={1}>
-              {goal.name}
+              {goal.title}
             </Text>
             <Text style={[typography.caption, { color: colors.text.muted, marginTop: 2 }]}>
-              {formatCurrency(goal.currentAmountCents)} of {formatCurrency(goal.targetAmountCents)}
+              {formatCurrency(goal.currentAmount)} of {formatCurrency(goal.targetAmount)}
+              {goal.accountId ? " · auto-tracked" : ""}
             </Text>
           </View>
           {done ? (
             <Text style={styles.doneBadge}>Done</Text>
+          ) : offTrack ? (
+            <Text style={styles.offTrackBadge}>Behind</Text>
           ) : (
             <Text style={[typography.caption, { color: colors.text.muted }]}>
               {formatCurrency(remain)} to go
@@ -129,5 +131,6 @@ const styles = StyleSheet.create({
   goalHead:   { flexDirection: "row", alignItems: "center", gap: 12 },
   goalEmoji:  { fontSize: 28 },
   doneBadge:  { color: colors.text.inverse, backgroundColor: colors.state.success, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, fontSize: 11, fontWeight: "700" },
+  offTrackBadge: { color: colors.text.inverse, backgroundColor: colors.state.warn, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, fontSize: 11, fontWeight: "700" },
   errorWrap:  { flex: 1, justifyContent: "center" },
 });

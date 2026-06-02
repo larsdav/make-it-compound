@@ -6,12 +6,14 @@ import { SkeletonCard } from "@/components/Skeleton";
 import { toast } from "@/components/Toast";
 import { getGoal, updateGoal } from "@/api/endpoints";
 import { qk } from "@/api/queryClient";
+import { useAccounts } from "@/hooks/useAccounts";
 import { successHaptic } from "@/util/haptics";
 
 export default function EditGoalScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const qc     = useQueryClient();
+  const accountsQuery = useAccounts();
 
   const query = useQuery({
     queryKey: qk.goal(id ?? ""),
@@ -21,12 +23,13 @@ export default function EditGoalScreen() {
 
   const mut = useMutation({
     mutationFn: (v: GoalFormValues) => updateGoal(id!, {
-      name:              v.name,
-      targetAmountCents: Math.round(parseFloat(v.targetAmount || "0") * 100),
-      targetDate:        v.targetDate || null,
-      emoji:             v.emoji,
-      color:             v.color,
-      isFamilyVisible:   v.isFamilyVisible,
+      title:           v.title,
+      targetAmount:    Math.round(parseFloat(v.targetAmount || "0") * 100),
+      targetDate:      v.targetDate || null,
+      emoji:           v.emoji,
+      color:           v.color,
+      isFamilyVisible: v.isFamilyVisible,
+      accountId:       v.accountId || null,
     }),
     onSuccess: () => {
       successHaptic();
@@ -54,13 +57,15 @@ export default function EditGoalScreen() {
       <GoalForm
         submitting={mut.isPending}
         submitLabel="Save changes"
+        accounts={accountsQuery.data}
         initial={{
-          name:            g.name,
-          targetAmount:    (g.targetAmountCents / 100).toFixed(2),
+          title:           g.title,
+          targetAmount:    (g.targetAmount / 100).toFixed(2),
           targetDate:      g.targetDate ?? "",
           emoji:           g.emoji ?? "🎯",
           color:           g.color || "#085041",
           isFamilyVisible: g.isFamilyVisible,
+          accountId:       g.accountId ?? "",
         }}
         onSubmit={(v) => mut.mutate(v)}
       />

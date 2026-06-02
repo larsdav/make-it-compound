@@ -89,24 +89,25 @@ export default function GoalDetailScreen() {
   }
 
   const g = query.data;
-  const pct = g.targetAmountCents > 0 ? g.currentAmountCents / g.targetAmountCents : 0;
-  const remain = Math.max(0, g.targetAmountCents - g.currentAmountCents);
+  const pct = g.targetAmount > 0 ? g.currentAmount / g.targetAmount : 0;
+  const remain = Math.max(0, g.targetAmount - g.currentAmount);
   const done = g.status === "completed";
+  const linked = !!g.accountId;
 
   return (
     <ScreenContainer>
-      <Stack.Screen options={{ headerShown: true, title: g.name }} />
+      <Stack.Screen options={{ headerShown: true, title: g.title }} />
       <ScrollView contentContainerStyle={styles.content}>
         <View>
           <Text style={{ fontSize: 48, textAlign: "center" }}>{g.emoji ?? "🎯"}</Text>
           <Text style={[typography.h1, { color: colors.brand.green, textAlign: "center", marginTop: 8 }]}>
-            {g.name}
+            {g.title}
           </Text>
           <Text style={[typography.display, styles.amount, { color: g.color || colors.brand.green }]}>
-            {formatCurrency(g.currentAmountCents)}
+            {formatCurrency(g.currentAmount)}
           </Text>
           <Text style={[typography.caption, { color: colors.text.muted, textAlign: "center", marginTop: 4 }]}>
-            of {formatCurrency(g.targetAmountCents)}
+            of {formatCurrency(g.targetAmount)}
           </Text>
 
           <View style={{ marginTop: 16 }}>
@@ -119,9 +120,19 @@ export default function GoalDetailScreen() {
           <Row label="To go"         value={formatCurrency(remain)} divider />
           {g.targetDate ? <Row label="Target date" value={formatDate(g.targetDate)} divider /> : null}
           <Row label="Shared with household" value={g.isFamilyVisible ? "Yes" : "No"} divider />
+          {linked ? <Row label="Tracking" value="Auto from linked account" divider /> : null}
         </Card>
 
-        {!done ? (
+        {linked ? (
+          <Card>
+            <View style={{ padding: 14 }}>
+              <Text style={[typography.caption, { color: colors.text.muted }]}>
+                This goal tracks a linked account's balance automatically. Move money into
+                that account and progress updates on the next sync — no manual contributions.
+              </Text>
+            </View>
+          </Card>
+        ) : !done ? (
           <Button label="Add a contribution" onPress={() => setSheetOpen(true)} testID="goal-contribute" />
         ) : null}
         <Button

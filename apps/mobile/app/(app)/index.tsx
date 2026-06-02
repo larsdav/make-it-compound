@@ -42,7 +42,7 @@ export default function DashboardScreen() {
   const [accountsQ, goalsQ, txQ] = useQueries({
     queries: [
       { queryKey: qk.accounts.all, queryFn: () => listAccounts().then((r) => r.accounts) },
-      { queryKey: qk.goals,        queryFn: () => listGoals().then((r) => r.goals.filter((g) => !g.archivedAt)) },
+      { queryKey: qk.goals,        queryFn: () => listGoals().then((r) => r.goals) },
       { queryKey: qk.transactions.list({}), queryFn: () => listTransactions({ limit: 5 }) },
     ],
   });
@@ -78,11 +78,11 @@ export default function DashboardScreen() {
   // Top goal: pick the one closest to completion but not yet done.
   const topGoal = useMemo(() => {
     if (!goalsQ.data) return null;
-    const candidates = goalsQ.data.filter((g) => g.status !== "completed" && g.targetAmountCents > 0);
+    const candidates = goalsQ.data.filter((g) => g.status !== "completed" && g.targetAmount > 0);
     if (candidates.length === 0) return null;
     return candidates
       .slice()
-      .sort((a, b) => (b.currentAmountCents / b.targetAmountCents) - (a.currentAmountCents / a.targetAmountCents))[0]!;
+      .sort((a, b) => b.percentComplete - a.percentComplete)[0]!;
   }, [goalsQ.data]);
 
   if (bootQ.isError) {
@@ -168,7 +168,7 @@ export default function DashboardScreen() {
             style={({ pressed }) => pressed && { opacity: 0.85 }}
             testID="dashboard-top-goal"
             accessibilityRole="button"
-            accessibilityLabel={`Goal: ${topGoal.name}. ${formatCurrency(topGoal.currentAmountCents)} of ${formatCurrency(topGoal.targetAmountCents)}. Tap to view.`}
+            accessibilityLabel={`Goal: ${topGoal.title}. ${formatCurrency(topGoal.currentAmount)} of ${formatCurrency(topGoal.targetAmount)}. Tap to view.`}
           >
             <Card style={styles.statCard}>
               <View style={styles.goalHead}>
@@ -176,16 +176,16 @@ export default function DashboardScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={[typography.caption, styles.statLabel]}>Closest goal</Text>
                   <Text style={[typography.h2, { color: colors.text.primary, marginTop: 4 }]} numberOfLines={1}>
-                    {topGoal.name}
+                    {topGoal.title}
                   </Text>
                 </View>
               </View>
               <Text style={[typography.body, { color: colors.text.secondary, marginTop: 8 }]}>
-                {formatCurrency(topGoal.currentAmountCents)} of {formatCurrency(topGoal.targetAmountCents)}
+                {formatCurrency(topGoal.currentAmount)} of {formatCurrency(topGoal.targetAmount)}
               </Text>
               <View style={{ marginTop: 8 }}>
                 <ProgressBar
-                  value={topGoal.currentAmountCents / topGoal.targetAmountCents}
+                  value={topGoal.percentComplete / 100}
                   color={topGoal.color || colors.brand.green}
                   height={10}
                 />

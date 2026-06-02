@@ -112,20 +112,62 @@ export interface BudgetsResponse {
 
 // ── Goals ───────────────────────────────────────────────────────────────────
 
+export type GoalType = "savings" | "emergency_fund" | "sinking_fund" | "debt_payoff";
+
+/** Pace/forecast projection the server computes per goal. */
+export interface GoalProjection {
+  monthsRemaining: number | null;
+  requiredMonthly: number;   // cents/mo to finish on time
+  recentMonthly:   number;   // cents/mo recent average
+  onTrack:         boolean | null;
+  forecastDate:    string | null;  // YYYY-MM-DD at recent pace
+}
+
+/**
+ * Goal as returned by GET /api/goals (list). `currentAmount` is resolved
+ * server-side — for account-linked goals it's the live balance delta from
+ * the snapshot taken at link time; otherwise the contribution total.
+ */
 export interface Goal {
-  id:                   string;
-  name:                 string;
-  targetAmountCents:    number;
-  currentAmountCents:   number;
-  status:               "active" | "completed" | "paused";
-  targetDate:           string | null;
-  emoji:                string | null;
-  color:                string;
-  isFamilyVisible:      boolean;
-  archivedAt:           string | null;
-  createdAt:            string;
+  id:              string;
+  title:           string;
+  type:            GoalType;
+  emoji:           string | null;
+  color:           string;
+  targetAmount:    number;   // cents
+  currentAmount:   number;   // cents
+  targetDate:      string | null;
+  isFamilyVisible: boolean;
+  status:          "active" | "completed" | "paused";
+  /** Linked account id, or null for a manually-contributed goal. */
+  accountId:       string | null;
+  percentComplete: number;   // 0-100, clamped
+  projection:      GoalProjection;
 }
 export interface GoalsResponse { goals: Goal[] }
+
+export interface GoalContribution {
+  id:             string;
+  amount_cents:   number;
+  note:           string | null;
+  contributed_at: string;
+}
+
+/** Goal as returned by GET /api/goals/[id] — adds the contribution ledger. */
+export interface GoalDetail {
+  id:              string;
+  title:           string;
+  type:            GoalType;
+  emoji:           string | null;
+  color:           string;
+  targetAmount:    number;
+  currentAmount:   number;
+  targetDate:      string | null;
+  isFamilyVisible: boolean;
+  status:          "active" | "completed" | "paused";
+  accountId:       string | null;
+  contributions:   GoalContribution[];
+}
 
 // ── Debts ───────────────────────────────────────────────────────────────────
 

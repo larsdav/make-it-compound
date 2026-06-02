@@ -65,20 +65,20 @@ describe("accounts endpoints", () => {
 
 describe("goals endpoints", () => {
   it("createGoal POSTs the body", async () => {
-    await createGoal({ name: "X", targetAmountCents: 1000 });
+    await createGoal({ title: "X", targetAmount: 1000 });
     expect(mockApi.mock.calls[0]![0]).toBe("/api/goals");
   });
-  it("updateGoal PUTs to /api/goals/[id]", async () => {
-    await updateGoal("g1", { currentAmountCents: 50 });
-    expect(mockApi).toHaveBeenCalledWith("/api/goals/g1", { method: "PUT", body: { currentAmountCents: 50 } });
+  it("updateGoal PATCHes to /api/goals/[id]", async () => {
+    await updateGoal("g1", { targetAmount: 50 });
+    expect(mockApi).toHaveBeenCalledWith("/api/goals/g1", { method: "PATCH", body: { targetAmount: 50 } });
   });
   it("deleteGoal DELETEs", async () => {
     await deleteGoal("g1");
     expect(mockApi).toHaveBeenCalledWith("/api/goals/g1", { method: "DELETE" });
   });
-  it("contributeToGoal POSTs to /contribute", async () => {
+  it("contributeToGoal POSTs to /contribute with amount in cents", async () => {
     await contributeToGoal("g1", 500, "bonus");
-    expect(mockApi).toHaveBeenCalledWith("/api/goals/g1/contribute", { method: "POST", body: { amountCents: 500, note: "bonus" } });
+    expect(mockApi).toHaveBeenCalledWith("/api/goals/g1/contribute", { method: "POST", body: { amount: 500, note: "bonus" } });
   });
   it("applyRoundupToGoal POSTs to /roundup", async () => {
     await applyRoundupToGoal("g1", 250);

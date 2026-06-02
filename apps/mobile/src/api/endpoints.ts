@@ -8,8 +8,9 @@ import type {
   AccountsResponse,
   BootResponse,
   Category,
-  Goal,
+  GoalType,
   GoalsResponse,
+  GoalDetail,
   Debt,
   DebtsResponse,
   BudgetsResponse,
@@ -169,23 +170,39 @@ export const deleteBudget = (id: string) =>
 
 // ── Goals ──────────────────────────────────────────────────────────────────
 
+/** Matches schemas/domain/goals.goalCreateSchema (amounts in cents). */
+export interface GoalInput {
+  title:            string;
+  type?:            GoalType;
+  emoji?:           string | null;
+  targetAmount:     number;          // cents
+  targetDate?:      string | null;   // YYYY-MM-DD
+  color?:           string;          // #RRGGBB
+  isFamilyVisible?: boolean;
+  accountId?:       string | null;   // optional linked account
+}
+
 export const listGoals = (): Promise<GoalsResponse> =>
   api("/api/goals");
 
-export const getGoal = (id: string): Promise<Goal> =>
+export const getGoal = (id: string): Promise<GoalDetail> =>
   api(`/api/goals/${id}`);
 
-export const createGoal = (input: Partial<Goal>) =>
+export const createGoal = (input: GoalInput) =>
   api<{ id: string }>("/api/goals", { method: "POST", body: input });
 
-export const updateGoal = (id: string, input: Partial<Goal>) =>
-  api(`/api/goals/${id}`, { method: "PUT", body: input });
+/** Partial update — the server route is PATCH (goalPatchSchema). */
+export const updateGoal = (id: string, input: Partial<GoalInput>) =>
+  api(`/api/goals/${id}`, { method: "PATCH", body: input });
 
 export const deleteGoal = (id: string) =>
   api(`/api/goals/${id}`, { method: "DELETE" });
 
-export const contributeToGoal = (id: string, amountCents: number, note?: string) =>
-  api(`/api/goals/${id}/contribute`, { method: "POST", body: { amountCents, note } });
+export const contributeToGoal = (id: string, amount: number, note?: string) =>
+  api<{ contributionId: string; newTotal: number; completed: boolean }>(
+    `/api/goals/${id}/contribute`,
+    { method: "POST", body: { amount, note } },
+  );
 
 export const applyRoundupToGoal = (id: string, amountCents: number) =>
   api<{ completed: boolean; newTotal: number }>(`/api/goals/${id}/roundup`, {
