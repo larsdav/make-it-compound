@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS profiles (
                             CHECK (status IN ('invited','active','paused')),
   household_size          INTEGER,
   monthly_income_cents    INTEGER,
+  monthly_pretax_contributions_cents INTEGER,
   coaching_notes          TEXT,
   invited_by              TEXT,
   last_active_at          TEXT,

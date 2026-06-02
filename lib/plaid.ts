@@ -1,4 +1,4 @@
-import { Configuration, PlaidApi, PlaidEnvironments } from "plaid";
+import { Configuration, PlaidApi, PlaidEnvironments, type Products } from "plaid";
 import {
   CircuitBreaker,
   CircuitOpenError,
@@ -64,8 +64,33 @@ export function createPlaidClient() {
  * wired — see CLAUDE.md "Out of Scope" + the TODO in lib/plaid/investments.ts.
  */
 export const PLAID_PRODUCTS                       = ["transactions"] as const;
-export const PLAID_ADDITIONAL_CONSENTED_PRODUCTS  = ["investments", "recurring_transactions"] as const;
 export const PLAID_COUNTRY_CODES                  = ["US"] as const;
+
+/**
+ * Build the `additional_consented_products` list for /link/token/create.
+ *
+ * Only products that are (a) valid as a Link-time consent product AND (b)
+ * enabled on the Plaid account may appear here — an invalid/unsupported value
+ * makes Plaid reject the ENTIRE request with INVALID_PRODUCT (HTTP 400), not
+ * just that one product.
+ *
+ * - `investments` IS a valid consent product; gated behind PLAID_INVESTMENTS_ENABLED.
+ * - `recurring_transactions` is NOT valid here. Recurring data is derived from
+ *   the `transactions` product and read via /transactions/recurring/get (driven
+ *   by the RECURRING_TRANSACTIONS webhook + syncRecurringStreams). It must never
+ *   be requested at Link time, regardless of PLAID_RECURRING_ENABLED.
+ *
+ * Regression this guards against (2026-06-02): `recurring_transactions` was
+ * hardcoded into this list, so every "add account" click returned
+ * INVALID_PRODUCT → surfaced as a 502.
+ */
+export function additionalConsentedProducts(flags: {
+  PLAID_INVESTMENTS_ENABLED?: string;
+}): Products[] {
+  const out: string[] = [];
+  if (flags.PLAID_INVESTMENTS_ENABLED === "true") out.push("investments");
+  return out as Products[];
+}
 
 // ── Circuit breaker singleton ─────────────────────────────────────────────────
 

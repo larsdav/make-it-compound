@@ -8,8 +8,12 @@
  * Deliberate v1 choices (documented so the UI can caveat them):
  *   • extraDebtPaymentCents = 0 → the debt-free date shown is the minimum-
  *     payment trajectory. A future "what if I add $X/mo" slider feeds this.
- *   • monthlyWealthContribution = max(0, income − spend) → the natural monthly
- *     surplus available to compound toward FI.
+ *   • monthlyWealthContribution = max(0, income − spend) + declared pre-tax
+ *     contributions → the natural monthly surplus available to compound toward
+ *     FI, plus any pre-paycheck saving (401k/HSA/match) the user declared.
+ *     Income is NET (what lands in the bank), so pre-tax deferrals never show
+ *     up in (income − spend); the declared figure adds them back. NULL/absent
+ *     → behaves exactly as before. See [[lib/income]].
  *   • investableNetWorth = depository + investment balances only. Excludes
  *     primary-residence / 'other' assets (a home doesn't fund the 4% rule).
  *   • treatment override (debts.treatment) doesn't exist yet → debts auto-
@@ -62,9 +66,9 @@ export async function getFreedomSnapshot(userId: string, env: CompoundEnv): Prom
 
   const [profile, debtRows, accountRows, spendCents] = await Promise.all([
     env.DB_CORE
-      .prepare(`SELECT monthly_income_cents FROM profiles WHERE id = ?`)
+      .prepare(`SELECT monthly_income_cents, monthly_pretax_contributions_cents FROM profiles WHERE id = ?`)
       .bind(userId)
-      .first<{ monthly_income_cents: number | null }>(),
+      .first<{ monthly_income_cents: number | null; monthly_pretax_contributions_cents: number | null }>(),
     env.DB_CORE
       .prepare(
         `SELECT d.id, d.type, d.balance_cents, d.apr_basis_points, d.min_payment_cents,
@@ -105,7 +109,12 @@ export async function getFreedomSnapshot(userId: string, env: CompoundEnv): Prom
     .filter((a) => a.type === "depository" || a.type === "investment")
     .reduce((s, a) => s + a.bal, 0);
 
-  const monthlyWealthContributionCents = Math.max(0, income.monthlyIncomeCents - spendCents);
+  // Surplus from visible cash flow, plus any pre-paycheck saving (401k/HSA/
+  // match) the user declared — income is NET, so pre-tax deferrals never
+  // appear in (income − spend) and must be added back.
+  const pretaxContributionCents = Math.max(0, profile?.monthly_pretax_contributions_cents ?? 0);
+  const monthlyWealthContributionCents =
+    Math.max(0, income.monthlyIncomeCents - spendCents) + pretaxContributionCents;
 
   const freedom = computeFreedom({
     debts,

@@ -53,12 +53,17 @@ const profileSchema = z.object({
   full_name: z.string().max(100, "Name must be 100 characters or fewer"),
   household_size: z.string().regex(/^\d*$/, "Household size must be a number"),
   monthly_income: z.string().regex(/^\d*\.?\d{0,2}$/, "Income must be a number with up to 2 decimals"),
+  monthly_pretax_contributions: z
+    .string()
+    .regex(/^\d*\.?\d{0,2}$/, "Contributions must be a number with up to 2 decimals")
+    .optional(),
 });
 
 export async function updateProfile(input: {
   full_name: string;
   household_size: string;
   monthly_income: string;
+  monthly_pretax_contributions?: string;
 }) {
   const parsed = profileSchema.safeParse(input);
   if (!parsed.success) {
@@ -77,16 +82,18 @@ export async function updateProfile(input: {
     await core
       .prepare(
         `UPDATE profiles SET
-           full_name            = ?,
-           household_size       = ?,
-           monthly_income_cents = ?,
-           updated_at           = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           full_name                          = ?,
+           household_size                     = ?,
+           monthly_income_cents               = ?,
+           monthly_pretax_contributions_cents = ?,
+           updated_at                         = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ?`,
       )
       .bind(
         input.full_name || null,
         input.household_size ? parseInt(input.household_size, 10) : null,
         input.monthly_income ? Math.round(parseFloat(input.monthly_income) * 100) : null,
+        input.monthly_pretax_contributions ? Math.round(parseFloat(input.monthly_pretax_contributions) * 100) : null,
         user.id,
       )
       .run();

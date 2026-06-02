@@ -10,32 +10,40 @@ interface Props {
   fullName: string | null;
   householdSize: number | null;
   monthlyIncomeCents: number | null;
+  monthlyPretaxContributionsCents: number | null;
   email: string;
 }
 
-type FieldErrors = { full_name: string | null; household_size: string | null; monthly_income: string | null };
+type FieldErrors = {
+  full_name: string | null;
+  household_size: string | null;
+  monthly_income: string | null;
+  monthly_pretax_contributions: string | null;
+};
 
 const inputCls = "w-full px-4 py-2.5 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-gray-800";
 const inputErrCls = "w-full px-4 py-2.5 border border-rose-400 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-rose-400 bg-white dark:bg-gray-800";
 const labelCls = "block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1.5";
 const errCls = "text-xs text-rose-600 mt-1";
 
-export default function SettingsForm({ fullName, householdSize, monthlyIncomeCents }: Props) {
+export default function SettingsForm({ fullName, householdSize, monthlyIncomeCents, monthlyPretaxContributionsCents }: Props) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [serverError, setServerError] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({ full_name: null, household_size: null, monthly_income: null });
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({ full_name: null, household_size: null, monthly_income: null, monthly_pretax_contributions: null });
 
   const [fullNameVal, setFullNameVal] = useState(fullName ?? "");
   const [householdVal, setHouseholdVal] = useState(householdSize ? String(householdSize) : "");
   const [incomeVal, setIncomeVal] = useState(monthlyIncomeCents ? (monthlyIncomeCents / 100).toFixed(2) : "");
+  const [pretaxVal, setPretaxVal] = useState(monthlyPretaxContributionsCents ? (monthlyPretaxContributionsCents / 100).toFixed(2) : "");
 
   function validate(): FieldErrors {
     return {
       full_name: validateRequired(fullNameVal, "Full name"),
       household_size: validateHouseholdSize(householdVal),
       monthly_income: incomeVal.trim() ? validateAmount(incomeVal, "Monthly income", { allowZero: true }) : null,
+      monthly_pretax_contributions: pretaxVal.trim() ? validateAmount(pretaxVal, "Pre-tax contributions", { allowZero: true }) : null,
     };
   }
 
@@ -52,6 +60,7 @@ export default function SettingsForm({ fullName, householdSize, monthlyIncomeCen
       full_name: fullNameVal,
       household_size: householdVal,
       monthly_income: incomeVal,
+      monthly_pretax_contributions: pretaxVal,
     });
     setSaving(false);
     if (result.error) {
@@ -131,6 +140,28 @@ export default function SettingsForm({ fullName, householdSize, monthlyIncomeCen
           </div>
           <p id="sf-income-hint" className="text-xs text-slate-400 mt-1">After taxes, optional</p>
           {fieldErrors.monthly_income && <p id="sf-income-err" className={errCls} role="alert">{fieldErrors.monthly_income}</p>}
+        </div>
+        <div>
+          <label htmlFor="sf-pretax" className={labelCls}>Pre-tax monthly saving</label>
+          <div className="relative">
+            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+            <input
+              id="sf-pretax"
+              name="monthly_pretax_contributions"
+              type="number"
+              value={pretaxVal}
+              onChange={e => { setPretaxVal(e.target.value); setFieldErrors(f => ({ ...f, monthly_pretax_contributions: null })); }}
+              min="0"
+              max="999999999"
+              step="0.01"
+              placeholder="1500.00"
+              aria-describedby={fieldErrors.monthly_pretax_contributions ? "sf-pretax-err" : "sf-pretax-hint"}
+              aria-invalid={!!fieldErrors.monthly_pretax_contributions}
+              className={`${fieldErrors.monthly_pretax_contributions ? inputErrCls : inputCls} pl-7`}
+            />
+          </div>
+          <p id="sf-pretax-hint" className="text-xs text-slate-400 mt-1">401(k), HSA &amp; employer match — added to your FI savings pace, optional</p>
+          {fieldErrors.monthly_pretax_contributions && <p id="sf-pretax-err" className={errCls} role="alert">{fieldErrors.monthly_pretax_contributions}</p>}
         </div>
       </div>
 

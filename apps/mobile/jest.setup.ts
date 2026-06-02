@@ -32,10 +32,12 @@ jest.mock("@expo/vector-icons", () => {
   const React = require("react");
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { Text } = require("react-native");
-  const makeIcon =
-    () =>
-    ({ name, ...rest }: { name?: string }) =>
+  const makeIcon = () => {
+    const Icon = ({ name, ...rest }: { name?: string }) =>
       React.createElement(Text, rest, name ?? null);
+    Icon.displayName = "MockIcon";
+    return Icon;
+  };
   return new Proxy(
     {},
     { get: () => makeIcon() },

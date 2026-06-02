@@ -46,8 +46,11 @@ export const queryClient = new QueryClient({
 export const persister = createAsyncStoragePersister({
   storage:       AsyncStorage,
   // Storage key — bump the version segment to invalidate cached data
-  // across a deploy that changes the cache shape.
-  key:           "compound:rq-cache:v1",
+  // across a deploy that changes the cache shape. Bumped v1→v2 (2026-06-02):
+  // a persisted infinite-query (transactions) could rehydrate with
+  // `data.pages` undefined, crashing react-query's getNextPageParam
+  // ("Cannot read property 'length' of undefined") on the Activity tab.
+  key:           "compound:rq-cache:v2",
   // Throttle writes so a flurry of invalidations doesn't hammer AsyncStorage.
   throttleTime:  1000,
 });

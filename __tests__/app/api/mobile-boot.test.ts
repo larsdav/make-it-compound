@@ -102,8 +102,8 @@ describe("GET /api/mobile/boot", () => {
     const json = await (await GET()).json() as Record<string, unknown>;
     expect(json.gate).toBe("allow");
     expect(json.gateReason).toBeNull();
-    expect(json.subscription.plan).toBe("free_trial");
-    expect(json.subscription.status).toBe("trialing");
+    expect((json.subscription as Record<string, unknown>).plan).toBe("free_trial");
+    expect((json.subscription as Record<string, unknown>).status).toBe("trialing");
   });
 
   it("gate=redirect with /app/settings/billing when sub is cancelled and no coach sub", async () => {
@@ -151,7 +151,7 @@ describe("GET /api/mobile/boot", () => {
     const { GET } = await import("@/app/api/mobile/boot/route");
     const json = await (await GET()).json() as Record<string, unknown>;
     expect(json.unreadCount).toBe(7);
-    expect(typeof json.server.time).toBe("string");
+    expect(typeof (json.server as Record<string, unknown>).time).toBe("string");
   });
 
   it("response is uncacheable (Cache-Control: no-store)", async () => {

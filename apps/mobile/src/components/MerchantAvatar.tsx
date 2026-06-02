@@ -18,7 +18,7 @@ import { colors } from "@/theme/colors";
 
 interface Props {
   logoUrl: string | null | undefined;
-  name:    string;
+  name:    string | null | undefined;
   size?:   number;
   style?:  ViewStyle;
 }
@@ -44,12 +44,16 @@ function initials(name: string): string {
 export function MerchantAvatar({ logoUrl, name, size = 36, style }: Props) {
   const [errored, setErrored] = useState(false);
   const showLogo = logoUrl && !errored;
+  // Guard against a null/empty name (e.g. a transaction with neither a
+  // merchant nor a name) so colorFor()/initials() never read `.length` of
+  // undefined.
+  const safeName = (name ?? "").trim() || "?";
 
   const containerStyle: ViewStyle = {
     width: size, height: size, borderRadius: size / 2,
     alignItems: "center", justifyContent: "center",
     overflow: "hidden",
-    backgroundColor: showLogo ? colors.surface.divider : colorFor(name),
+    backgroundColor: showLogo ? colors.surface.divider : colorFor(safeName),
   };
 
   if (showLogo) {
@@ -69,7 +73,7 @@ export function MerchantAvatar({ logoUrl, name, size = 36, style }: Props) {
 
   return (
     <View style={[containerStyle, style]} accessibilityElementsHidden importantForAccessibility="no">
-      <Text style={[styles.initials, { fontSize: size * 0.4 }]}>{initials(name)}</Text>
+      <Text style={[styles.initials, { fontSize: size * 0.4 }]}>{initials(safeName)}</Text>
     </View>
   );
 }

@@ -22,9 +22,10 @@ import { apiError, unauthorized, badRequest, rateLimited, notFound } from "@/lib
 import { rateLimit } from "@/lib/rate-limit";
 import {
   createPlaidClient, callPlaid, classifyPlaidError,
-  PLAID_PRODUCTS, PLAID_ADDITIONAL_CONSENTED_PRODUCTS, PLAID_COUNTRY_CODES,
+  PLAID_PRODUCTS, additionalConsentedProducts, PLAID_COUNTRY_CODES,
 } from "@/lib/plaid";
 import { decryptPlaidAccessToken } from "@/lib/encryption";
+import { logger } from "@/lib/log";
 import { CountryCode, Products } from "plaid";
 
 const BodySchema = z.union([
@@ -79,11 +80,14 @@ export async function POST(req: NextRequest) {
     // can connect via the Investments product without making transactions
     // a hard requirement. Plaid only bills the additional product when
     // the Item actually exposes accounts for it.
+    // Only request products that are actually enabled on the Plaid account —
+    // an unsupported product in additional_consented_products makes Plaid 400
+    // the WHOLE request. Omit the field entirely when nothing is enabled.
+    const additional = additionalConsentedProducts(env);
     request = {
       ...baseRequest,
       products: PLAID_PRODUCTS as readonly string[] as Products[],
-      additional_consented_products:
-        PLAID_ADDITIONAL_CONSENTED_PRODUCTS as readonly string[] as Products[],
+      ...(additional.length > 0 ? { additional_consented_products: additional } : {}),
       transactions: { days_requested: 730 },
     };
   }
@@ -94,6 +98,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ linkToken: data.link_token, expiration: data.expiration });
   } catch (err) {
     const info = classifyPlaidError(err);
+    // Capture the underlying Plaid error so 502s here are diagnosable from
+    // Workers tail / Sentry instead of guessing at the request shape.
+    logger.error("plaid_link_token_create_failed", {
+      mode: "mode" in body.data && body.data.mode === "reauth" ? "reauth" : "create",
+      category: info.category,
+      errorCode: info.errorCode,
+      errorType: info.errorType,
+    });
     return apiError(
       info.category === "rate_limited" ? 429 : 502,
       info.userMessage,
