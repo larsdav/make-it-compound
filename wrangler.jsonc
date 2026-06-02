@@ -257,10 +257,11 @@
 		// Plaid Investments Holdings. Gates lib/plaid/investments.syncInvestmentHoldings
 		// + the HOLDINGS:*UPDATE webhook → /investments/holdings/get flow.
 		// ~$0.18 per connected investment account/mo.
-		// DISABLED — the Holdings/Projection UI is paused (see top of CLAUDE.md);
-		// keeping this on bills $0.18/investment-account/mo for data that has no
-		// surface to render it. Flip back to "true" when the feature ships.
-		"PLAID_INVESTMENTS_ENABLED": "false",
+		// ENABLED (2026-06-02) so investment-only institutions (e.g. Principal
+		// 401k) can connect via Link and surface their balance in net worth.
+		// NOTE: the dedicated Holdings/Projection UI is still paused — only the
+		// account BALANCE renders today; synced holdings detail has no surface yet.
+		"PLAID_INVESTMENTS_ENABLED": "true",
 		"NEXT_PUBLIC_R2_PUBLIC_URL": "https://assets.makeitcompound.com"
 	},
 	// ── Dev environment ────────────────────────────────────────────────────

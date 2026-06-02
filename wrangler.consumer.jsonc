@@ -215,11 +215,11 @@
     "PLAID_COST_PER_ITEM":         "0.30",
     // Gates lib/plaid/investments.syncInvestmentHoldings (consumer worker
     // runs the queue handler for HOLDINGS:*UPDATE webhook events).
-    // DISABLED — Holdings/Projection UI is paused (see CLAUDE.md). Mirrors
-    // the same flip on the main worker (wrangler.jsonc) so a new Plaid
-    // Link doesn't request the product AND existing items don't bill the
-    // monthly Holdings fee for data we don't render.
-    "PLAID_INVESTMENTS_ENABLED": "false",
+    // ENABLED (2026-06-02) — mirrors the main worker (wrangler.jsonc) so a
+    // new Plaid Link requesting investments has a consumer that syncs the
+    // HOLDINGS webhook. Holdings detail UI is still paused; only the account
+    // balance renders today.
+    "PLAID_INVESTMENTS_ENABLED": "true",
     "NEXT_PUBLIC_SITE_URL": "https://makeitcompound.com",
     // Sentry DSN — public by design (safe to commit). Required here because
     // Cloudflare Workers have no process.env at runtime; withSentry reads
