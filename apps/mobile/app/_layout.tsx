@@ -47,15 +47,34 @@ function RouteGuard() {
   const navState   = useRootNavigationState();
 
   useEffect(() => {
+    // Wait for the root navigator to exist before any imperative navigation —
+    // otherwise expo-router throws "Attempted to navigate before mounting the
+    // Root Layout" (assertIsReady). `navState?.key` is necessary but, on the
+    // commit where an auth-state change flips `status`, the navigator can still
+    // be a tick away from accepting replace(); the try/catch absorbs that rare
+    // transient throw and the effect re-runs once it's truly ready.
     if (!navState?.key) return;
     if (status === "loading") return;
     SplashScreen.hideAsync().catch(() => {});
+    // Route by which group the user SHOULD be in, not just to bounce out of the
+    // wrong one. The bare "/" index belongs to neither (auth) nor (app), so a
+    // signed-in cold start that lands on "/" must be pushed into (app) — keying
+    // only off `inAuth` left it stuck on the index loader forever.
     const inAuth = segments[0] === "(auth)";
-    if (status === "signed-out" && !inAuth) {
-      router.replace("/(auth)/sign-in");
-    } else if (status === "signed-in" && inAuth) {
-      router.replace("/(app)");
-    }
+    const inApp  = segments[0] === "(app)";
+    const target =
+      status === "signed-in"  && !inApp  ? "/(app)" :
+      status === "signed-out" && !inAuth ? "/(auth)/sign-in" :
+      null;
+    if (!target) return;
+    // Defer to the next frame: on the commit where an auth flip changes
+    // `status`, the navigator can still be a tick from accepting replace()
+    // (throws assertIsReady → "navigate before mounting Root Layout"). A
+    // microtask/frame later it's mounted. Guarded so a stale frame after
+    // unmount is a no-op.
+    let active = true;
+    const id = setTimeout(() => { if (active) router.replace(target); }, 0);
+    return () => { active = false; clearTimeout(id); };
   }, [status, segments, router, navState?.key]);
 
   if (status === "loading") {

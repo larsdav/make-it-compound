@@ -32,17 +32,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true;
-    supabase.auth.getSession().then(({ data }) => {
-      if (!alive) return;
-      setSession(data.session);
-      setStatus(data.session ? "signed-in" : "signed-out");
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
+    let settled = false;
+    const settle = (next: Session | null) => {
+      if (!alive || settled) return;
+      settled = true;
       setSession(next);
       setStatus(next ? "signed-in" : "signed-out");
+    };
+
+    // onAuthStateChange fires an INITIAL_SESSION event on subscribe with the
+    // restored session — this is the primary, reliable resolver.
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, next) => {
+      // After initial settle, keep status in sync with later sign-in/out.
+      if (!settled) settle(next);
+      else if (alive) {
+        setSession(next);
+        setStatus(next ? "signed-in" : "signed-out");
+      }
     });
+
+    // Belt-and-suspenders: getSession() can both REJECT (bad refresh token)
+    // AND, in supabase-js on RN/Hermes, HANG indefinitely (internal lock /
+    // never-settling refresh). Either would pin status on "loading" forever —
+    // a permanent cold-start spinner. Race it against a timeout so the app
+    // always resolves to a real screen.
+    supabase.auth.getSession()
+      .then(({ data }) => settle(data.session))
+      .catch(() => settle(null));
+    const timer = setTimeout(() => settle(null), 4000);
+
     return () => {
       alive = false;
+      clearTimeout(timer);
       sub.subscription.unsubscribe();
     };
   }, []);
