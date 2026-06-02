@@ -1,0 +1,17 @@
+appId: com.makeitcompound.app
+---
+- launchApp:
+    clearState: true
+    arguments:
+      MAESTRO_RUN: "1"
+- tapOn:
+    id: "signin-email"
+- inputText: "demo@makeitcompound.com"
+- tapOn:
+    id: "signin-submit"
+- assertVisible: "Enter your code"
+- takeScreenshot: ../screenshots/02-verify-otp-empty
+- tapOn:
+    id: "verify-code"
+- inputText: "123456"
+- takeScreenshot: ../screenshots/02-verify-otp-typed

@@ -127,6 +127,26 @@ const nextConfig: NextConfig = {
       // Public, indexable coach landing pages (/c/<slug>) — acquisition surface.
       { source: "/c/:path*",            headers: marketingCache },
       { source: "/coaches/apply",       headers: marketingCache },
+      // iOS Universal Links + Android App Links manifests. Must be served
+      // as application/json — Apple is strict about the MIME on the
+      // extensionless apple-app-site-association file and the OS will
+      // silently fail to register the association otherwise. One-hour
+      // cache lets iOS/Android refresh on install or app upgrade without
+      // hammering the CDN.
+      {
+        source: "/.well-known/apple-app-site-association",
+        headers: [
+          { key: "Content-Type",  value: "application/json" },
+          { key: "Cache-Control", value: "public, max-age=3600" },
+        ],
+      },
+      {
+        source: "/.well-known/assetlinks.json",
+        headers: [
+          { key: "Content-Type",  value: "application/json" },
+          { key: "Cache-Control", value: "public, max-age=3600" },
+        ],
+      },
     ];
   },
 };

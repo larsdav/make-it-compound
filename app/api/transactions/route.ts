@@ -26,8 +26,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
+import type { TransactionsResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.transactions" });
 
@@ -70,6 +72,7 @@ interface TransactionRow {
   account_id:   string;
   notes:        string | null;
   pending:      number;
+  merchant_logo_url: string | null;
   created_at:   string;
 }
 
@@ -130,7 +133,7 @@ export async function GET(req: NextRequest) {
     const res = await env.DB_LEDGER
       .prepare(
         `SELECT id, date, merchant_name, name, amount_cents, category_id,
-                account_id, notes, pending, created_at
+                account_id, notes, pending, merchant_logo_url, created_at
          FROM transactions
          WHERE ${wheres.join(" AND ")}
          ORDER BY date DESC, id DESC
@@ -151,7 +154,7 @@ export async function GET(req: NextRequest) {
     nextCursor = `${last.date}|${last.id}`;
   }
 
-  return NextResponse.json({
+  const body = {
     transactions: rows.map((r) => ({
       id:           r.id,
       date:         r.date,
@@ -162,8 +165,74 @@ export async function GET(req: NextRequest) {
       accountId:    r.account_id,
       notes:        r.notes,
       pending:      r.pending === 1,
+      logoUrl:      r.merchant_logo_url,
       createdAt:    r.created_at,
     })),
     nextCursor,
+  } satisfies TransactionsResponse;
+  return NextResponse.json(body);
+}
+
+// ── POST: create a manual transaction ────────────────────────────────────────
+//
+// Mobile parity for `createTransaction` in app/(app)/actions.ts. Manual
+// transactions live in DB_LEDGER alongside Plaid-synced ones, but with
+// `is_manual = 1` so the sync flow never mutates them.
+
+const createSchema = z.object({
+  date:       z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  name:       z.string().min(1).max(200),
+  amount:     z.string().regex(/^\d*\.?\d{0,2}$/),
+  accountId:  z.string().uuid(),
+  categoryId: z.string().uuid().nullable().optional(),
+  notes:      z.string().max(500).optional().default(""),
+  isIncome:   z.boolean().optional().default(false),
+});
+
+export async function POST(req: NextRequest) {
+  const user = await getApiUser();
+  if (!user) return unauthorized();
+
+  let body: unknown;
+  try { body = await req.json(); } catch { return badRequest("Invalid JSON"); }
+
+  const parsed = createSchema.safeParse(body);
+  if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
+  const input = parsed.data;
+
+  const amountCents = Math.round(parseFloat(input.amount || "0") * 100);
+  // Sign convention: income is stored as a negative amount_cents (matches
+  // the existing createTransaction Server Action).
+  const signed = input.isIncome ? -amountCents : amountCents;
+  const id     = crypto.randomUUID();
+
+  const env = await getEnvAsync();
+  try {
+    await env.DB_LEDGER
+      .prepare(
+        `INSERT INTO transactions
+           (id, user_id, date, name, merchant_name, amount_cents,
+            category_id, account_id, notes, pending, is_manual)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)`,
+      )
+      .bind(
+        id, user.id, input.date, input.name, input.name, signed,
+        input.categoryId ?? null, input.accountId,
+        input.notes || null,
+      )
+      .run();
+  } catch (err) {
+    console.error("[api/transactions:POST] insert failed:", err instanceof Error ? err.message : err);
+    return serverError();
+  }
+
+  void auditAction({
+    userId:       user.id,
+    action:       "transaction.create",
+    resourceType: "transaction",
+    resourceId:   id,
+    success:      true,
   });
+
+  return NextResponse.json({ id }, { status: 201 });
 }

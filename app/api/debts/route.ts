@@ -17,6 +17,7 @@ import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { resolveDebtBalanceCents } from "@/lib/debts";
 import { logger } from "@/lib/log";
+import type { DebtResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.debts" });
 
@@ -34,7 +35,7 @@ interface DebtRow {
   created_at:             string;
 }
 
-function serialize(d: DebtRow) {
+function serialize(d: DebtRow): DebtResponse {
   // For account-linked debts the live account balance IS the amount owed;
   // balance_cents is only the fallback for manually-tracked debts.
   const balanceCents = resolveDebtBalanceCents({
@@ -50,7 +51,7 @@ function serialize(d: DebtRow) {
     originalBalanceCents: d.original_balance_cents,
     aprBasisPoints:       d.apr_basis_points,
     minPaymentCents:      d.min_payment_cents,
-    payoffStrategy:       d.payoff_strategy,
+    payoffStrategy:       d.payoff_strategy as DebtResponse["payoffStrategy"],
     accountId:            d.account_id,
     createdAt:            d.created_at,
   };

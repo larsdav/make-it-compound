@@ -15,6 +15,7 @@
 
 import { getEnvAsync, waitUntil } from "@/lib/cf-context";
 import type { Json, Notification, NotificationType } from "@/lib/types/db";
+import { dispatchPushIfTokens } from "@/lib/notifications/push";
 import { getNotificationPrefs, gateForNotificationType } from "@/lib/notification-prefs";
 import { logger } from "@/lib/log";
 
@@ -139,6 +140,29 @@ export async function notify(input: NotifyInput): Promise<string | null> {
         log.error("push_failed", { userId: input.userId, type: input.type, err }),
       ),
     );
+
+    // Native push fan-out (FCM HTTP v1) — same fire-and-forget contract
+    // as the WebSocket path. No-ops when no device tokens are registered
+    // (web-only users), so this is safe to call for every notification.
+    void (async () => {
+      try {
+        await dispatchPushIfTokens(
+          input.userId,
+          {
+            title: input.title,
+            body:  input.body ?? "",
+            url:   input.actionUrl ?? undefined,
+            // Coalesce duplicates on-device by notification type so a
+            // user with a phone offline for an hour doesn't see five
+            // "Bill due" pushes when they reconnect.
+            collapseKey: input.type,
+          },
+          env,
+        );
+      } catch (err) {
+        console.error("[notifications] native push failed:", err instanceof Error ? err.message : err);
+      }
+    })();
     return id;
   } catch (err) {
     log.error("notify_threw", { userId: input.userId, type: input.type, err });

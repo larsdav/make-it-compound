@@ -20,6 +20,9 @@ export interface WeekRow {
   plannedExpenses:    PlannedRow[];
   plannedIncome:      PlannedRow[];
   goalOutflowCents:   number;
+  /** Per-week saving/investing set-aside (kind='transfer'). Leaves liquid cash
+   *  so it's folded into the outflow, but it's wealth-building, not spending. */
+  wealthOutflowCents: number;
   discretionaryCents: number;
 }
 
@@ -38,6 +41,10 @@ export interface ForecastPayload {
   lowBalanceCents: number;
   discretionary:   { weeklyAvgCents: number; weeklyStddevCents: number; weeksObserved: number };
   goalContribs:    { goalId: string; goalName: string; monthlyAvgCents: number }[];
+  /** Recurring saving/investing set-aside (monthly avg, last 90d), for the
+   *  "on track to set aside $X" summary. Zeros when the user has no tagged
+   *  wealth-building categories. */
+  wealthContributions: { savingMonthlyCents: number; investingMonthlyCents: number; totalMonthlyCents: number };
   narratives:      Record<string, string>;
   moreLowWeeks:    number;
   plannedEvents:   PlannedEventOut[];
@@ -59,7 +66,7 @@ function fmtShort(cents: number) {
 export function ForecastClient({ payload }: { payload: ForecastPayload }) {
   const {
     liquidCents, weeks, lowBalanceCents, discretionary, goalContribs,
-    narratives, moreLowWeeks, plannedEvents, hasData, todayIso,
+    wealthContributions, narratives, moreLowWeeks, plannedEvents, hasData, todayIso,
   } = payload;
 
   // What-if state — set of bill keys + planned-event ids the user has
@@ -76,7 +83,7 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
   const computed = useMemo(() => {
     const rows: (WeekRow & {
       billsOut: number; plannedOut: number; plannedIn: number;
-      incomeIn: number; goalOut: number; discOut: number;
+      incomeIn: number; goalOut: number; wealthOut: number; discOut: number;
       totalOut: number; totalIn: number;
       runningBalance: number; bandLow: number; bandHigh: number;
     })[] = [];
@@ -91,8 +98,9 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
         excludedPlanned.has(p.id) ? s : s + p.cents, 0);
       const incomeIn   = w.income.reduce((s, i) => s + i.cents, 0);
       const goalOut    = w.goalOutflowCents;
+      const wealthOut  = w.wealthOutflowCents;
       const discOut    = includeDiscretionary ? w.discretionaryCents : 0;
-      const totalOut   = billsOut + plannedOut + goalOut + discOut;
+      const totalOut   = billsOut + plannedOut + goalOut + wealthOut + discOut;
       const totalIn    = incomeIn + plannedIn;
       bal = bal + totalIn - totalOut;
       // ±1σ band on cumulative variance (only the discretionary component
@@ -101,7 +109,7 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
       const sigma = Math.sqrt(cumVar);
       rows.push({
         ...w,
-        billsOut, plannedOut, plannedIn, incomeIn, goalOut, discOut,
+        billsOut, plannedOut, plannedIn, incomeIn, goalOut, wealthOut, discOut,
         totalOut, totalIn,
         runningBalance: bal,
         bandLow:        bal - sigma,
@@ -229,6 +237,23 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
             </div>
           )}
 
+          {/* Wealth-building context — saving/investing set-aside. Framed
+              positively (emerald): this outflow leaves cash but builds wealth,
+              the inverse of a bill. */}
+          {wealthContributions.totalMonthlyCents > 0 && (
+            <div className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 rounded-xl px-4 py-2.5 border border-emerald-100 dark:border-emerald-900/40">
+              <span aria-hidden className="mr-1">📈</span>
+              <span className="font-semibold">Building wealth:</span>{" "}
+              on track to set aside ~{fmt(wealthContributions.totalMonthlyCents)}/mo
+              {wealthContributions.savingMonthlyCents > 0 && wealthContributions.investingMonthlyCents > 0 && (
+                <span className="text-emerald-600/80 dark:text-emerald-400/80">
+                  {" "}({fmt(wealthContributions.savingMonthlyCents)} saved + {fmt(wealthContributions.investingMonthlyCents)} invested)
+                </span>
+              )}
+              <span className="ml-1 text-emerald-600/70 dark:text-emerald-400/70">— subtracted from cash, spread weekly.</span>
+            </div>
+          )}
+
           {/* Week cards */}
           <div className="space-y-3">
             {computed.map((week, i) => {
@@ -324,6 +349,7 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
                    week.plannedIncome.length > 0 ||
                    week.bills.length > 0 ||
                    week.plannedExpenses.length > 0 ||
+                   week.wealthOutflowCents > 0 ||
                    (includeDiscretionary && week.discretionaryCents > 0) ? (
                     <div className="divide-y divide-stone-50 dark:divide-gray-800">
                       {week.income.map((inc) => (
@@ -379,6 +405,19 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
                           </span>
                           <span className="text-sm font-medium text-slate-500 dark:text-slate-400 shrink-0">
                             {fmt(week.discretionaryCents + week.goalOutflowCents)}
+                          </span>
+                        </div>
+                      )}
+                      {week.wealthOutflowCents > 0 && (
+                        <div className="flex items-center gap-3 px-4 sm:px-5 py-2.5">
+                          <div className="w-7 h-7 rounded-lg flex items-center justify-center text-sm shrink-0 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-300">
+                            📈
+                          </div>
+                          <span className="text-sm text-emerald-700 dark:text-emerald-300 flex-1 truncate italic">
+                            Saving &amp; investing
+                          </span>
+                          <span className="text-sm font-medium text-emerald-700 dark:text-emerald-300 shrink-0">
+                            {fmt(week.wealthOutflowCents)}
                           </span>
                         </div>
                       )}

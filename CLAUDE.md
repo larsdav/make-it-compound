@@ -1361,10 +1361,127 @@ Full details — models, surfaces, caching, cost estimates — in [docs/ai-usage
 
 ---
 
+## Mobile API surface (iOS + Android parity)
+
+The native apps consume the same REST `/api/*` routes the web app uses,
+authenticated via `Authorization: Bearer <supabase-jwt>` (Supabase JS SDK
+on the device → existing bearer path in `lib/auth/api-user.ts`). The web
+app continues to use Server Actions; mobile cannot call those, so every
+mobile-relevant action has a parallel REST mirror.
+
+### Mobile-only routes (new in branch `claude/mobile-app-audit-ios-android-yW2rB`)
+
+| Route | Purpose |
+|---|---|
+| `GET  /api/mobile/boot` | Single cold-start payload: user, profile, subscription, gate decision, unread count, server time |
+| `GET  /api/mobile/version` | Soft + hard upgrade gate. Reads from KV `mobile:version:{ios,android}`; returns `{ minimum, latest, storeUrl, blocked, updateAvailable, message?, maintenance? }`. Public (pre-auth) |
+| `POST /api/devices/register` | Upsert FCM/APNs token for the caller. `{ platform, token, appVersion? }` |
+| `POST /api/devices/unregister` | Idempotent delete by `{ token }` |
+
+### Server Action ↔ REST mirror map
+
+Mobile parity routes for every consumer-facing action in `app/(app)/actions.ts`:
+
+| Server Action | REST mirror |
+|---|---|
+| `createAccount` | `POST   /api/accounts` |
+| `renameAccount` | `PATCH  /api/accounts/[id]` (rename-only: body has just `name`) |
+| `updateAccount` | `PATCH  /api/accounts/[id]` (full body) |
+| `deleteAccount` | `DELETE /api/accounts/[id]` |
+| `updateTransactionCategory` / `updateTransactionNote` | `PATCH  /api/transactions/[id]` |
+| `createTransaction` | `POST   /api/transactions` (income stored as negative cents) |
+| `deleteTransaction` | `DELETE /api/transactions/[id]` (`is_manual=1` in WHERE — Plaid rows protected) |
+| `bulkUpdateTransactionCategory` | `POST   /api/transactions/bulk` `{ op:"categorize", ids, categoryId }` |
+| `bulkDeleteTransactions` | `POST   /api/transactions/bulk` `{ op:"delete", ids }` |
+| `updateCategory` / `archiveCategory` | `PATCH  /api/categories/[categoryId]` (folds both via `archived` field) |
+| `upsertBudgets` | already covered by `PUT /api/budget` |
+| `copyLastMonthBudget` | `POST   /api/budget/copy-last-month` |
+| `coverFromCategory` | `POST   /api/budget/cover` (stable error codes: `same_category`, `missing_from`, `missing_to`, `insufficient`) |
+| `deleteBudget` | `DELETE /api/budget/[id]` |
+| `applyRoundupToGoal` | `POST   /api/goals/[goalId]/roundup` (clamps to target, returns `{ completed, newTotal }`) |
+| `upsertNetWorthSnapshot` | `POST   /api/net-worth/snapshot` (month computed server-side) |
+
+**Pattern:** SQL is deliberately duplicated between the Server Action and
+the REST mirror today — both converge on the same cache-invalidation
+helper (`invalidateAccountsForUser`, `invalidateCategoriesForUser`,
+`invalidateRecurringCaches`). When the mobile surface stabilises, extract
+a shared `lib/` helper that both call. Action ↔ route drift is the main
+maintenance risk until then.
+
+**Cross-user safety on every mirror:** `WHERE user_id = ?` (or
+household-scoped `sharedResourceWhere`) is mandatory. No-row-matched
+returns 404 (not 403) and fires `detectUnauthorizedAccess` so probes show
+up in the anomaly log.
+
+### Native push pipeline
+
+- **Token registration:** `/api/devices/register` writes to the `device_tokens`
+  table (migration `0018`).
+- **Dispatch:** `lib/notifications.ts` `notify()` appends a fire-and-forget
+  call to `dispatchPushIfTokens` (in `lib/notifications/push.ts`) after the
+  in-app row insert + WebSocket fanout. Unconditional — no feature flag (the
+  whole `lib/features.ts` / `feature_flags` system was removed on main, moved
+  to Cloudflare Flagship which has no in-code readers). The dispatch no-ops
+  when the user has no registered `device_tokens`, so calling it for every
+  notification is safe for web-only users.
+- **Transport:** FCM HTTP v1 (covers Android natively + iOS via FCM→APNs
+  proxy). One credential, one path. Auth via `FCM_SERVICE_ACCOUNT_JSON`
+  wrangler secret — a service-account JSON, base64-encoded OR raw.
+- **Dead-token pruning:** dispatcher deletes rows on `UNREGISTERED` /
+  `INVALID_ARGUMENT` so the next notification doesn't retry them.
+- **Coalescing:** `collapseKey` is set to the notification `type` so a
+  phone offline for an hour doesn't buzz five times on reconnect.
+
+### Universal Links + App Links
+
+- `public/.well-known/apple-app-site-association` — iOS. `[PLACEHOLDER:TEAMID]`
+  must be replaced with the 10-character Apple Developer Team ID before
+  release.
+- `public/.well-known/assetlinks.json` — Android. SHA-256 fingerprint of
+  the Play upload key must be filled in.
+- `next.config.ts` pins both files to `Content-Type: application/json` +
+  1-hour cache. Apple silently drops the association if the MIME is wrong.
+
+### Native client (apps/mobile)
+
+The Expo / React Native client lives in `apps/mobile/` as its own
+package. It's excluded from the web's tsconfig + jest scopes — run
+its tests from inside the directory:
+
+```bash
+cd apps/mobile
+npm install
+npm test          # jest-expo, ~5 component + util suites
+npx expo start    # boots the dev client
+```
+
+Stack: Expo SDK 52 + React Native 0.76 + `expo-router` + Supabase JS SDK
++ `expo-notifications` + `expo-secure-store` (refresh-token storage). EAS
+Build / Update / Submit is preconfigured in `apps/mobile/eas.json`.
+
+The mobile app talks to this same Workers backend over the bearer-auth
+path — every `/api/*` route works exactly as the web does, just with
+`Authorization: Bearer <supabase-jwt>` instead of cookies. See
+`apps/mobile/README.md` for what's implemented and what's deferred.
+
+### Pre-launch checklist for mobile
+
+- [ ] Apply migration 0018 (`device_tokens`) to all four D1 envs (migration
+      0019 seeded the now-removed `mobile_push_enabled` flag — no longer needed)
+- [ ] `wrangler secret put FCM_SERVICE_ACCOUNT_JSON` on the main worker
+- [ ] Fill in iOS team ID + Android SHA-256 in `public/.well-known/*`
+- [ ] Set `mobile:version:ios` + `mobile:version:android` in KV with real values
+- [ ] Verify Universal Links via Apple's CDN validator
+- [ ] Send a test push to a real device to confirm the FCM path (push is
+      unconditional — no flag to flip)
+- [ ] App Store Reader-exemption form filed (or StoreKit fallback ready)
+
+---
+
 ## Out of Scope (for now)
 
 - On-site payment processing
 - Custom course platform
 - SMS-based MFA (TOTP only if MFA added)
-- Native mobile app
+- ~~Native mobile app~~ — REST-mirror surface now complete; client app is the next workstream
 ```

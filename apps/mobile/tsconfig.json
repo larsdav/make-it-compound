@@ -1,0 +1,25 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    // Required for `await import(...)` lazy-loading patterns (e.g.
+    // Plaid SDK in PlaidLinkLauncher).
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "paths": {
+      "@/*": ["./src/*"],
+      // Shared cross-client response schemas (repo root). Imported as
+      // `import type` only — TypeScript erases it, so no zod reaches the
+      // RN bundle. Single source of truth with the server routes.
+      "@shared/*": ["../../schemas/*"]
+    }
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    "../../schemas/api/responses.ts",
+    ".expo/types/**/*.ts",
+    "expo-env.d.ts"
+  ]
+}

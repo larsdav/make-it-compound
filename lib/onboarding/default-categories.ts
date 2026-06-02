@@ -12,6 +12,7 @@
  */
 
 import type { D1Database } from "@cloudflare/workers-types";
+import type { FlowRole } from "@/lib/categories/flow-role";
 
 export interface DefaultCategory {
   name: string;
@@ -26,6 +27,14 @@ export interface DefaultCategory {
    * spending and suppress the savings rate.
    */
   kind?: "expense" | "transfer" | "reward";
+  /**
+   * Wealth-building reporting tag (migration 0061), orthogonal to `kind`.
+   * Drives the wealth-building rollup + budget grouping only — never an
+   * aggregate. CONTRACT: any default with flow_role 'saving' | 'investing' |
+   * 'debt_paydown' MUST also set kind:'transfer' (a guard test enforces this),
+   * or savings-rate double-counts the contribution as spending (migration 0060).
+   */
+  flow_role?: FlowRole;
 }
 
 export const DEFAULT_CATEGORIES: ReadonlyArray<DefaultCategory> = [
@@ -65,8 +74,12 @@ export const DEFAULT_CATEGORIES: ReadonlyArray<DefaultCategory> = [
   // Existing user Amazon rows are migrated to Shopping by the deploy hook.
   { name: "Travel",              icon: "✈️", color: "#0891b2", is_income: false, sort_order: 185 },
 
-  // ── Savings ──────────────────────────────────────────────────────────────
-  { name: "Savings Transfer",    icon: "🏦", color: "#475569", is_income: false, sort_order: 190, kind: "transfer" },
+  // ── Future / wealth ──────────────────────────────────────────────────────
+  // kind:'transfer' keeps these OUT of spend/savings-rate aggregates; flow_role
+  // tags them IN for the wealth-building rollup + budget grouping. Both are
+  // required together — see the guard test in default-categories-flow-role.test.
+  { name: "Savings Transfer",    icon: "🏦", color: "#475569", is_income: false, sort_order: 190, kind: "transfer", flow_role: "saving" },
+  { name: "Investing",           icon: "📈", color: "#0d9488", is_income: false, sort_order: 195, kind: "transfer", flow_role: "investing" },
 
   // ── Catch-all (must stay last) ───────────────────────────────────────────
   { name: "Uncategorized",       icon: "❓", color: "#94a3b8", is_income: false, sort_order: 999 },
@@ -94,10 +107,10 @@ export async function seedDefaultCategories(
   const stmts = toInsert.map((c) =>
     db
       .prepare(
-        "INSERT INTO categories (id, user_id, name, icon, color, is_income, is_archived, sort_order, kind) " +
-        "VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)",
+        "INSERT INTO categories (id, user_id, name, icon, color, is_income, is_archived, sort_order, kind, flow_role) " +
+        "VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
       )
-      .bind(crypto.randomUUID(), userId, c.name, c.icon, c.color, c.is_income ? 1 : 0, c.sort_order, c.kind ?? "expense"),
+      .bind(crypto.randomUUID(), userId, c.name, c.icon, c.color, c.is_income ? 1 : 0, c.sort_order, c.kind ?? "expense", c.flow_role ?? null),
   );
   await db.batch(stmts);
   return { inserted: toInsert.length };

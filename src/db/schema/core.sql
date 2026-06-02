@@ -250,6 +250,13 @@ CREATE TABLE IF NOT EXISTS categories (
   -- transfers + isolate interest from regular spending. Valid values:
   -- expense, income, transfer, interest (enforced in app layer).
   kind        TEXT NOT NULL DEFAULT 'expense',
+  -- Wealth-building reporting tag (migration 0061), ORTHOGONAL to `kind`.
+  -- NO aggregate reads this — it only drives the wealth-building rollup,
+  -- budget grouping, and forecast investing-projection routing. Valid values:
+  -- NULL | 'saving' | 'investing' | 'debt_paydown' (enforced in app layer).
+  -- CONTRACT: a row with flow_role IN ('saving','investing','debt_paydown')
+  -- that is an internal move MUST also be kind='transfer' (see migration 0060).
+  flow_role   TEXT,
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_categories_user_id   ON categories(user_id, sort_order);
@@ -259,6 +266,8 @@ CREATE INDEX IF NOT EXISTS idx_categories_tax_line
   ON categories(user_id, tax_line) WHERE tax_line IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_categories_kind
   ON categories(user_id, kind) WHERE kind != 'expense';
+CREATE INDEX IF NOT EXISTS idx_categories_flow_role
+  ON categories(user_id, flow_role) WHERE flow_role IS NOT NULL;
 
 -- ── budgets ─────────────────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS budgets (

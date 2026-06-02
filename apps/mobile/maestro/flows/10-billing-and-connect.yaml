@@ -1,0 +1,15 @@
+appId: com.makeitcompound.app
+---
+- launchApp:
+    arguments:
+      MAESTRO_RUN: "1"
+
+# Connect screen (deep link to /(app)/connect for screenshot consistency)
+- openLink: "compound:///app/connect"
+- assertVisible: "Securely link your bank"
+- takeScreenshot: ../screenshots/10-connect
+
+# Billing
+- openLink: "compound:///app/billing"
+- assertVisible: "Status"
+- takeScreenshot: ../screenshots/10-billing

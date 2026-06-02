@@ -225,18 +225,22 @@ describe("<PayoffSlider>", () => {
     baselineMonthlyCents: 15_000,
   };
 
-  it("renders with $0/mo extra by default and no result line", () => {
+  it("renders with $0 extra by default and no result line", () => {
     render(<PayoffSlider {...baseProps} />);
-    expect(screen.getByText(/pay an extra \$0\/mo/i)).toBeInTheDocument();
-    expect(screen.queryByText(/debt-free in/i)).not.toBeInTheDocument();
+    // Default extra = 0: the editable amount input reads "0" and no payoff
+    // result card ("Paid off in") is shown.
+    const amountInput = screen.getByLabelText(/extra monthly payment in dollars/i) as HTMLInputElement;
+    expect(amountInput.value).toBe("0");
+    expect(screen.queryByText(/paid off in/i)).not.toBeInTheDocument();
   });
 
-  it("displays months + interest saved when extra > 0", () => {
+  it("displays the payoff result when extra > 0", () => {
     render(<PayoffSlider {...baseProps} />);
     const slider = screen.getByRole("slider");
     act(() => { fireEvent.change(slider, { target: { value: "100" } }); });
-    expect(screen.getByText(/pay an extra \$100\/mo/i)).toBeInTheDocument();
-    expect(screen.getByText(/debt-free in/i)).toBeInTheDocument();
+    const amountInput = screen.getByLabelText(/extra monthly payment in dollars/i) as HTMLInputElement;
+    expect(amountInput.value).toBe("100");
+    expect(screen.getByText(/paid off in/i)).toBeInTheDocument();
   });
 
   it("renders the baseline payment in the label", () => {
@@ -253,8 +257,18 @@ describe("<PayoffSlider>", () => {
     expect(screen.getByText(/doesn't cover interest/i)).toBeInTheDocument();
   });
 
-  it("slider is bounded to 0–500 in $25 steps (mobile-friendly + sane)", () => {
+  it("slider max scales with balance (capped at 2000, $50 steps above 500)", () => {
+    // balance $5,000 → Math.round(500000/200/25)*25 = 2500, clamped to 2000.
     render(<PayoffSlider {...baseProps} />);
+    const slider = screen.getByRole("slider") as HTMLInputElement;
+    expect(slider.min).toBe("0");
+    expect(slider.max).toBe("2000");
+    expect(slider.step).toBe("50");
+  });
+
+  it("slider floors at 0–500 in $25 steps for a small balance", () => {
+    // balance $300 → Math.round(30000/200/25)*25 = 150, floored to 500 → $25 step.
+    render(<PayoffSlider {...baseProps} balanceCents={30_000} />);
     const slider = screen.getByRole("slider") as HTMLInputElement;
     expect(slider.min).toBe("0");
     expect(slider.max).toBe("500");

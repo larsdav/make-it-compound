@@ -1,0 +1,23 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appIDs": ["[PLACEHOLDER:TEAMID].com.makeitcompound.app"],
+        "components": [
+          {
+            "/": "/auth/m/callback*",
+            "comment": "Magic-link + OTP callback into the mobile app"
+          },
+          {
+            "/": "/app/*",
+            "comment": "Deep-link any /app/* URL into the mobile app when installed"
+          }
+        ]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": ["[PLACEHOLDER:TEAMID].com.makeitcompound.app"]
+  }
+}

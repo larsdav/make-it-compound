@@ -17,7 +17,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { invalidateCategoriesForUser } from "@/lib/categories-cache";
+import { FLOW_ROLES } from "@/lib/categories/flow-role";
 import { logger } from "@/lib/log";
+import type { CategoryResponse } from "@/schemas/api/responses";
 
 const log = logger.child({ module: "api.categories" });
 
@@ -27,18 +29,20 @@ interface CategoryRow {
   icon:         string | null;
   is_income:    number;
   kind:         string;
+  flow_role:    string | null;
   tax_line:     string | null;
   archived_at:  string | null;
   created_at:   string;
 }
 
-function serialize(c: CategoryRow) {
+function serialize(c: CategoryRow): CategoryResponse {
   return {
     id:         c.id,
     name:       c.name,
     icon:       c.icon,
     isIncome:   c.is_income === 1,
     kind:       c.kind,
+    flowRole:   c.flow_role,
     taxLine:    c.tax_line,
     archivedAt: c.archived_at,
     createdAt:  c.created_at,
@@ -57,7 +61,7 @@ export async function GET(req: NextRequest) {
   try {
     const res = await env.DB_CORE
       .prepare(
-        `SELECT id, name, icon, is_income, kind, tax_line, archived_at, created_at
+        `SELECT id, name, icon, is_income, kind, flow_role, tax_line, archived_at, created_at
          FROM categories WHERE user_id = ?${archivedFilter}
          ORDER BY name`,
       )
@@ -75,6 +79,7 @@ const createSchema = z.object({
   icon:     z.string().max(40).optional(),
   isIncome: z.boolean().optional(),
   kind:     z.enum(["expense", "income", "transfer", "interest"]).optional(),
+  flowRole: z.enum(FLOW_ROLES).nullable().optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -93,13 +98,14 @@ export async function POST(req: NextRequest) {
   try {
     await env.DB_CORE
       .prepare(
-        `INSERT INTO categories (id, user_id, name, icon, is_income, kind)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO categories (id, user_id, name, icon, is_income, kind, flow_role)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         id, user.id, c.name, c.icon ?? null,
         c.isIncome ? 1 : 0,
         c.kind ?? (c.isIncome ? "income" : "expense"),
+        c.flowRole ?? null,
       )
       .run();
   } catch (err) {
