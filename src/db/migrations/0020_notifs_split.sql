@@ -1,4 +1,5 @@
 -- Migration 0020 — drop notifications from compound-core.
+-- Apply to: compound-core
 --
 -- Notifications moved to compound-notifs in commit TBD (2026-05-26).
 -- Data was backfilled via wrangler d1 export + execute. App code now

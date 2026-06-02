@@ -12,6 +12,7 @@ import { Card } from "./Card";
 import { Button } from "./Button";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
 
 export interface GoalFormValues {
   title:            string;
@@ -199,10 +200,10 @@ const styles = StyleSheet.create({
   card:         { padding: 0 },
   field:        { paddingHorizontal: 16, paddingVertical: 12 },
   fieldRow:     { flexDirection: "row", alignItems: "center" },
-  label:        { color: colors.text.muted, marginBottom: 4 },
-  input:        { color: colors.text.primary, fontSize: 16, paddingVertical: 4 },
+  label:        { ...typography.overline, color: colors.text.muted, marginBottom: 4 },
+  input:        { color: colors.text.primary, fontSize: 16, paddingVertical: 4, fontFamily: fontFamily.regular },
   divider:      { height: 1, backgroundColor: colors.surface.divider, marginLeft: 16 },
-  sectionLabel: { color: colors.text.muted, marginBottom: 6, textTransform: "uppercase", letterSpacing: 1, paddingHorizontal: 4 },
+  sectionLabel: { ...typography.overline, color: colors.text.muted, marginBottom: 6, paddingHorizontal: 4 },
   swatchCard:   { padding: 12 },
   swatchRow:    { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   emojiSwatch:  { width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 12, borderWidth: 2, borderColor: "transparent" },

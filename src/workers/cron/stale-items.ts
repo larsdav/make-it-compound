@@ -151,13 +151,15 @@ async function writeAudit(
   metadata: Record<string, unknown>,
 ): Promise<void> {
   try {
-    await env.DB_AUDIT
-      .prepare(
-        `INSERT INTO audit_log (id, user_id, action, metadata, success)
-         VALUES (?, ?, 'stale_item.decision', ?, 1)`,
-      )
-      .bind(crypto.randomUUID(), userId, JSON.stringify(metadata))
-      .run();
+    // Route through the Next-free hash-chain writer so this row joins the
+    // tamper-evident chain instead of being left NULL-hashed (and skipped by
+    // verifyAuditChain). Mirrors the daily-cron + queue-consumer writers.
+    const { insertAuditRowWithEnv } = await import("@/lib/audit-core");
+    await insertAuditRowWithEnv(env.DB_AUDIT, {
+      userId,
+      action: "stale_item.decision",
+      metadata,
+    });
   } catch {
     /* never block on audit */
   }

@@ -1,4 +1,5 @@
 -- Migration 0052 — add spending_anomaly to notifications CHECK constraint.
+-- Apply to: compound-notifs
 --
 -- lib/anomaly-spending.ts calls notify() with type='spending_anomaly', but
 -- the CHECK constraint in compound-notifs only listed the original 12 types.

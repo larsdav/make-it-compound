@@ -12,6 +12,14 @@
  *
  * Compared against the NORMALIZED merchant key (uppercase, prefix-stripped)
  * via lib/merchants/normalize. Add entries here in their normalized form.
+ *
+ * FROZEN for recurring purposes (Plaid recurring is live): Plaid won't create
+ * a recurring stream for Amazon/Walmart/etc., so for stream-backed accounts
+ * this gate is moot. It remains a HEURISTIC-ONLY backstop for accounts without
+ * streams yet, and `isPaymentNetwork` (below) is still used app-wide for
+ * category rule-writing — so don't delete the module — but don't keep growing
+ * this retailer list to fix recurring false-positives; improve stream coverage
+ * instead.
  */
 const VARIABLE_SPEND_MERCHANTS = new Set<string>([
   "AMAZON",

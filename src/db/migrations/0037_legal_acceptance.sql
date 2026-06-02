@@ -1,4 +1,5 @@
 -- Migration 0037: persist legal acceptance on profiles.
+-- Apply to: compound-core
 --
 -- Captures when (and against which version of) a user accepted the Terms,
 -- Privacy Policy, and — for coaches — the Coach Agreement. The columns are

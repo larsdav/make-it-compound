@@ -1,4 +1,5 @@
 -- Migration 0045 — collapse per-amount category_rules for non-payment-network merchants.
+-- Apply to: compound-core
 --
 -- Migration 0019 introduced amount-bound rules to stop a single "Apply to
 -- all" on a $325 Venmo charge from re-categorizing every Venmo. That fix

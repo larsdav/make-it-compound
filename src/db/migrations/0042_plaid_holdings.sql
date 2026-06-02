@@ -1,4 +1,5 @@
 -- Migration 0025 — Plaid Investments holdings support (compound-ledger).
+-- Apply to: compound-ledger
 --
 -- Today: account_holdings rows are all manual (user types in symbol +
 -- shares on /app/accounts). Plaid Investments is now wired (gated by

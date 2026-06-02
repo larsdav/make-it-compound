@@ -1,4 +1,5 @@
 -- Migration 0019 — seed the mobile_push_enabled feature flag.
+-- Apply to: compound-core
 --
 -- The wiring in `lib/notifications.ts` calls `dispatchPushIfTokens` only
 -- when this flag is enabled. Default OFF so production keeps behaving

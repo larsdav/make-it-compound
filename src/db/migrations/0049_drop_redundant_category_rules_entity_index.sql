@@ -1,4 +1,5 @@
 -- 0049 — drop the redundant non-unique partial index on category_rules.
+-- Apply to: compound-core
 --
 -- idx_category_rules_scope_entity and idx_category_rules_scope_entity_unique
 -- cover the exact same columns with the same partial predicate

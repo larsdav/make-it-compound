@@ -46,6 +46,7 @@ export default function MoreScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <Card style={styles.card}>
           <ListRow
+            icon="wallet-outline"
             title="Accounts"
             subtitle="Bank connections, manual accounts"
             onPress={() => router.push("/(app)/accounts")}
@@ -53,6 +54,7 @@ export default function MoreScreen() {
             testID="more-accounts"
           />
           <ListRow
+            icon="card-outline"
             title="Debts"
             subtitle="Credit cards, loans, payoff plan"
             onPress={() => router.push("/(app)/debts")}
@@ -61,6 +63,7 @@ export default function MoreScreen() {
             testID="more-debts"
           />
           <ListRow
+            icon="repeat-outline"
             title="Subscriptions"
             subtitle="Recurring charges & price hikes"
             onPress={() => router.push("/(app)/recurring")}
@@ -72,6 +75,7 @@ export default function MoreScreen() {
 
         <Card style={styles.card}>
           <ListRow
+            icon="bulb-outline"
             title="Insights"
             subtitle="Weekly spending summary"
             onPress={() => router.push("/(app)/insights")}
@@ -79,6 +83,7 @@ export default function MoreScreen() {
             testID="more-insights"
           />
           <ListRow
+            icon="receipt-outline"
             title="Taxes"
             subtitle="Deductible spend by category"
             onPress={() => router.push("/(app)/taxes")}
@@ -87,6 +92,7 @@ export default function MoreScreen() {
             testID="more-taxes"
           />
           <ListRow
+            icon="notifications-outline"
             title="Notifications"
             subtitle={unread > 0 ? `${unread} unread` : undefined}
             onPress={() => router.push("/(app)/notifications")}
@@ -99,6 +105,7 @@ export default function MoreScreen() {
 
         <Card style={styles.card}>
           <ListRow
+            icon="download-outline"
             title="Export transactions (this month)"
             subtitle={exporting ? "Preparing CSV…" : "Share or save a CSV"}
             onPress={exportCsv}
@@ -109,6 +116,7 @@ export default function MoreScreen() {
 
         <Card style={styles.card}>
           <ListRow
+            icon="settings-outline"
             title="Settings"
             subtitle="Profile, security, preferences"
             onPress={() => router.push("/(app)/settings")}

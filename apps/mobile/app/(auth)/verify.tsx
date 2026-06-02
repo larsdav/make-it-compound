@@ -8,10 +8,12 @@
 import { useState } from "react";
 import { Keyboard, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { Button } from "@/components/Button";
 import { ScreenContainer } from "@/components/ScreenContainer";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
 import { supabase } from "@/auth/supabase";
 
 export default function VerifyScreen() {
@@ -59,9 +61,12 @@ export default function VerifyScreen() {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={styles.container}
       >
-        <View>
-          <Text style={[typography.h1, { color: colors.brand.green }]}>Enter your code</Text>
-          <Text style={[typography.body, { color: colors.text.secondary, marginTop: 8 }]}>
+        <View style={{ alignItems: "center" }}>
+          <View style={styles.iconCircle}>
+            <Ionicons name="mail-open-outline" size={28} color={colors.brand.green} />
+          </View>
+          <Text style={[typography.h1, { color: colors.text.primary, marginTop: 16 }]}>Enter your code</Text>
+          <Text style={[typography.body, { color: colors.text.secondary, marginTop: 6, textAlign: "center" }]}>
             We sent a 6-digit code to <Text style={typography.bodyEmphasised}>{email}</Text>.
           </Text>
         </View>
@@ -104,6 +109,7 @@ export default function VerifyScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, justifyContent: "center", gap: 20 },
+  iconCircle: { width: 64, height: 64, borderRadius: 32, backgroundColor: colors.brand.greenLight, alignItems: "center", justifyContent: "center" },
   codeInput: {
     height:         64,
     paddingHorizontal: 16,
@@ -113,6 +119,7 @@ const styles = StyleSheet.create({
     borderColor:    colors.surface.border,
     color:          colors.text.primary,
     fontSize:       28,
+    fontFamily:     fontFamily.semibold,
     fontVariant:    ["tabular-nums"],
     textAlign:      "center",
     letterSpacing:  8,

@@ -1,4 +1,5 @@
 -- 0048: denormalize coach email onto coach_profiles
+-- Apply to: compound-sessions
 --
 -- auth.users lives in Supabase, not D1, so any code path needing a coach's
 -- email today round-trips through the Supabase admin API. The activation-

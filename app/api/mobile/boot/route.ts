@@ -77,8 +77,11 @@ export async function GET() {
       getSubscription(user.id),
       env.DB_CORE
         .prepare(
+          // coach_subscriptions is keyed by coach_id (→ profiles.id), NOT
+          // user_id — every other query in the app uses coach_id. user.id is
+          // the coach's profile id here, so the bound value is unchanged.
           `SELECT status, trial_ends_at, current_period_ends_at
-           FROM coach_subscriptions WHERE user_id = ? LIMIT 1`,
+           FROM coach_subscriptions WHERE coach_id = ? LIMIT 1`,
         )
         .bind(user.id)
         .first<{ status: string; trial_ends_at: string | null; current_period_ends_at: string | null }>()

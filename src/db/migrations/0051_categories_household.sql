@@ -1,4 +1,5 @@
 -- Migration 0051 — household-shared custom categories.
+-- Apply to: compound-core
 --
 -- Until now categories were strictly per-user. When a partner joined a
 -- household, any custom categories they had created weren't visible to the

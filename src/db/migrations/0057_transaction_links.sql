@@ -1,4 +1,5 @@
 -- Migration 0057 — transaction → debt/goal auto-linking (compound-core).
+-- Apply to: compound-core
 --
 -- A recurring transaction (e.g. a mortgage payment out of linked checking)
 -- can be linked to a MANUAL target so each posted occurrence auto-applies:

@@ -129,6 +129,9 @@ export function gateForNotificationType(
     case "plaid_reauth_required":
     case "plaid_sync_failed":
     case "plaid_connected":
+    // New recurring charge spotted by Plaid — Plaid-sourced, so gate it on
+    // the same in-app Plaid toggle rather than adding a new pref column.
+    case "recurring_detected":
       return (p) => p.inappPlaidEnabled;
     case "spending_anomaly":
       return (p) => p.inappAnomalyEnabled;

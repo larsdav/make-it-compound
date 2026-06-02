@@ -89,6 +89,7 @@ export default async function SubscriptionsPage() {
       expectedCents:    b.expectedCents,
       tolerancePct:     b.tolerancePct,
       amountOutOfBand:  b.amountOutOfBand,
+      plaidStatus:      b.plaidStatus,
     }))
     .sort((a, b) => b.avgCents - a.avgCents);
 

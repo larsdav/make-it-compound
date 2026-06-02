@@ -1,4 +1,5 @@
 -- 0050_failed_webhooks_to_audit.sql
+-- Apply to: compound-audit
 --
 -- Move `failed_webhooks` from compound-core to compound-audit. Per CLAUDE.md
 -- every webhook concern (webhook_events, email_events) lives in compound-audit.

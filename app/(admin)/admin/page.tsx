@@ -384,6 +384,7 @@ export default async function AdminOverviewPage() {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-10">
         <QuickLink href="/admin/clients" label="My clients" description="Customers connected via your coach code" />
         <QuickLink href="/admin/coaches" label="Coaches"    description="All coaches on the platform" />
+        <QuickLink href="/admin/recurring-streams" label="Recurring streams" description="Plaid-detected recurring streams (debug)" />
       </div>
 
       <section>

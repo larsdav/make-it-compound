@@ -1,6 +1,8 @@
 /**
  * Accounts list — grouped by institution. Tap row → detail, tap "+" →
- * manual add. Plaid-connected institutions show a "Refresh" affordance.
+ * manual add. Pull-to-refresh re-reads cached balances from the DB (no
+ * Plaid call); there is no manual Plaid balance-refresh to avoid per-call
+ * cost.
  */
 
 import { useMemo } from "react";
@@ -8,15 +10,16 @@ import {
   FlatList, Pressable, RefreshControl, StyleSheet, Text, View,
 } from "react-native";
 import { Link, Stack, useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import { ScreenContainer } from "@/components/ScreenContainer";
 import { Card } from "@/components/Card";
-import { Button } from "@/components/Button";
 import { ErrorView } from "@/components/ErrorView";
 import { EmptyState } from "@/components/EmptyState";
 import { SkeletonList } from "@/components/Skeleton";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { radius } from "@/theme/tokens";
 import { listAccounts } from "@/api/endpoints";
 import { qk } from "@/api/queryClient";
 import type { Account } from "@/api/types";
@@ -64,8 +67,8 @@ export default function AccountsScreen() {
         options={{
           headerRight: () => (
             <Link href="/(app)/accounts/new" asChild>
-              <Pressable hitSlop={12} accessibilityLabel="Add account" testID="accounts-add">
-                <Text style={styles.plus}>+</Text>
+              <Pressable hitSlop={12} accessibilityLabel="Add account" testID="accounts-add" style={styles.addBtn}>
+                <Ionicons name="add" size={22} color={colors.text.inverse} />
               </Pressable>
             </Link>
           ),
@@ -80,6 +83,7 @@ export default function AccountsScreen() {
         </View>
       ) : (query.data?.length ?? 0) === 0 ? (
         <EmptyState
+          icon="wallet-outline"
           title="No accounts yet"
           body="Connect a bank with Plaid or add one manually to start tracking."
           ctaLabel="Add account"
@@ -103,8 +107,8 @@ export default function AccountsScreen() {
           renderItem={({ item }) => (
             <View style={styles.section}>
               <View style={styles.sectionHead}>
-                <Text style={[typography.caption, styles.sectionLabel]}>{item.institutionName}</Text>
-                <Text style={[typography.caption, styles.sectionTotal]}>{formatCurrency(item.totalCents)}</Text>
+                <Text style={styles.sectionLabel}>{item.institutionName}</Text>
+                <Text style={[typography.captionStrong, styles.sectionTotal]}>{formatCurrency(item.totalCents)}</Text>
               </View>
               <Card>
                 {item.accounts.map((a, idx) => (
@@ -117,9 +121,12 @@ export default function AccountsScreen() {
                     accessibilityLabel={`${a.name}, ${formatCurrency(a.currentBalanceCents)}${a.mask ? `, ending in ${a.mask}` : ""}`}
                     accessibilityHint="Tap to view account details"
                   >
+                    <View style={styles.acctChip}>
+                      <Ionicons name={iconForAccount(a)} size={18} color={colors.brand.green} />
+                    </View>
                     <View style={{ flex: 1 }}>
-                      <Text style={[typography.body, styles.rowName]}>{a.name}</Text>
-                      <Text style={[typography.caption, styles.rowMeta]}>
+                      <Text style={[typography.body, typography.weightMedium, styles.rowName]} numberOfLines={1}>{a.name}</Text>
+                      <Text style={[typography.caption, styles.rowMeta]} numberOfLines={1}>
                         {a.subtype ?? a.type}
                         {a.mask ? ` · ••${a.mask}` : ""}
                         {a.balanceUpdatedAt ? ` · ${formatRelativeTime(a.balanceUpdatedAt)}` : ""}
@@ -141,29 +148,39 @@ export default function AccountsScreen() {
 
 function TotalCard({ total, count }: { total: number; count: number }) {
   return (
-    <Card style={styles.totalCard}>
-      <Text style={[typography.caption, { color: colors.text.muted, textTransform: "uppercase", letterSpacing: 1 }]}>
+    <Card variant="tint" style={styles.totalCard}>
+      <Text style={[typography.overline, { color: colors.text.secondary }]}>
         Net across {count} {count === 1 ? "account" : "accounts"}
       </Text>
-      <Text style={[typography.display, { color: total < 0 ? colors.state.error : colors.brand.green, marginTop: 4 }]}>
+      <Text style={[typography.display, { color: total < 0 ? colors.state.error : colors.brand.black, marginTop: 6, fontVariant: ["tabular-nums"] }]}>
         {formatCurrency(total)}
       </Text>
     </Card>
   );
 }
 
+function iconForAccount(a: Account): keyof typeof Ionicons.glyphMap {
+  const t = `${a.subtype ?? ""} ${a.type ?? ""}`.toLowerCase();
+  if (t.includes("credit") || t.includes("card")) return "card-outline";
+  if (t.includes("loan") || t.includes("mortgage")) return "home-outline";
+  if (t.includes("invest") || t.includes("brokerage") || t.includes("401") || t.includes("ira")) return "trending-up-outline";
+  if (t.includes("saving")) return "save-outline";
+  return "wallet-outline";
+}
+
 const styles = StyleSheet.create({
-  plus:         { fontSize: 28, color: colors.brand.green, paddingHorizontal: 12 },
+  addBtn:       { width: 34, height: 34, borderRadius: 17, marginRight: 12, backgroundColor: colors.brand.green, alignItems: "center", justifyContent: "center" },
   list:         { paddingVertical: 16, gap: 16 },
   skelWrap:     { paddingTop: 12 },
-  totalCard:    { padding: 16 },
+  totalCard:    { padding: 18 },
   section:      { gap: 8 },
   sectionHead:  { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 4 },
-  sectionLabel: { color: colors.text.muted, textTransform: "uppercase", letterSpacing: 1 },
+  sectionLabel: { ...typography.overline, color: colors.text.muted },
   sectionTotal: { color: colors.text.secondary, fontVariant: ["tabular-nums"] },
-  row:          { padding: 16, flexDirection: "row", alignItems: "center" },
+  acctChip:     { width: 38, height: 38, borderRadius: radius.md, backgroundColor: colors.brand.greenLight, alignItems: "center", justifyContent: "center", marginRight: 12 },
+  row:          { padding: 14, flexDirection: "row", alignItems: "center" },
   rowDivider:   { borderTopWidth: 1, borderTopColor: colors.surface.divider },
-  rowPressed:   { backgroundColor: colors.surface.divider },
+  rowPressed:   { backgroundColor: colors.surface.subtle },
   rowName:      { color: colors.text.primary },
   rowMeta:      { color: colors.text.muted, marginTop: 2 },
   rowBalance:   { color: colors.text.primary, fontVariant: ["tabular-nums"] },

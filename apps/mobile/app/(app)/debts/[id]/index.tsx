@@ -17,6 +17,7 @@ import { SkeletonCard } from "@/components/Skeleton";
 import { toast } from "@/components/Toast";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
 import { listDebts, updateDebt, deleteDebt } from "@/api/endpoints";
 import { qk } from "@/api/queryClient";
 import { formatCurrency } from "@/util/format";
@@ -79,15 +80,15 @@ export default function DebtDetailScreen() {
     <ScreenContainer>
       <Stack.Screen options={{ headerShown: true, title: debt.name }} />
       <ScrollView contentContainerStyle={styles.content}>
-        <View>
-          <Text style={[typography.h1, { color: colors.brand.green, textAlign: "center" }]}>{debt.name}</Text>
-          <Text style={[typography.display, { color: colors.state.error, textAlign: "center", marginTop: 8, fontVariant: ["tabular-nums"] }]}>
+        <Card variant="tint" style={styles.hero}>
+          <Text style={[typography.overline, { color: colors.text.secondary }]}>Balance owed</Text>
+          <Text style={[typography.display, { color: colors.state.error, textAlign: "center", marginTop: 6, fontVariant: ["tabular-nums"] }]}>
             {formatCurrency(debt.balanceCents)}
           </Text>
-          <Text style={[typography.caption, { color: colors.text.muted, textAlign: "center", marginTop: 4 }]}>
+          <Text style={[typography.caption, { color: colors.text.secondary, textAlign: "center", marginTop: 4 }]}>
             {(debt.aprBasisPoints / 100).toFixed(2)}% APR
           </Text>
-        </View>
+        </Card>
 
         <Card>
           <Row label="Type"    value={debt.type.replace(/_/g, " ")} />
@@ -95,8 +96,8 @@ export default function DebtDetailScreen() {
           <Row label="Payoff strategy" value={debt.payoffStrategy} divider />
         </Card>
 
-        <Button label="Record a payment" onPress={() => setPaymentOpen(true)} testID="debt-pay" />
-        <Button label="Edit debt" variant="secondary"
+        <Button label="Record a payment" icon="cash-outline" onPress={() => setPaymentOpen(true)} testID="debt-pay" />
+        <Button label="Edit debt" variant="secondary" icon="create-outline"
           onPress={() => router.push({ pathname: "/(app)/debts/[id]/edit", params: { id: debt.id } })}
           testID="debt-edit"
         />
@@ -111,8 +112,8 @@ export default function DebtDetailScreen() {
       </ScrollView>
 
       <Sheet visible={paymentOpen} onClose={() => setPaymentOpen(false)}>
-        <Text style={[typography.h2, { color: colors.brand.green, marginBottom: 16 }]}>Record a payment</Text>
-        <Text style={[typography.caption, { color: colors.text.muted, marginBottom: 6 }]}>Amount</Text>
+        <Text style={[typography.h2, { color: colors.text.primary, marginBottom: 16 }]}>Record a payment</Text>
+        <Text style={[typography.overline, { color: colors.text.muted, marginBottom: 6 }]}>Amount</Text>
         <TextInput
           testID="debt-pay-amount"
           style={styles.input}
@@ -146,11 +147,13 @@ function Row({ label, value, divider }: { label: string; value: string; divider?
 
 const styles = StyleSheet.create({
   content:    { padding: 16, gap: 16 },
+  hero:       { padding: 20, alignItems: "center" },
   row:        { padding: 14, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   rowDivider: { borderTopWidth: 1, borderTopColor: colors.surface.divider },
   input: {
-    height: 48, paddingHorizontal: 14, borderRadius: 10,
-    backgroundColor: colors.surface.background, color: colors.text.primary,
-    fontSize: 16,
+    height: 50, paddingHorizontal: 14, borderRadius: 12,
+    backgroundColor: colors.surface.subtle, color: colors.text.primary,
+    borderWidth: 1, borderColor: colors.surface.border,
+    fontSize: 16, fontFamily: fontFamily.regular,
   },
 });

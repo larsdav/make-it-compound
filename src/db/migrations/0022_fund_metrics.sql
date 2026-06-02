@@ -1,4 +1,5 @@
 -- Migration 0022 — fund_metrics cache for investment projections.
+-- Apply to: compound-cache
 --
 -- Cached output of Financial Modeling Prep (FMP) /quote + /historical-
 -- price-full endpoints, keyed by symbol. Drives the investment-account

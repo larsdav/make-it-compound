@@ -290,9 +290,6 @@ export const createPlaidLinkToken = (): Promise<PlaidLinkTokenResponse> =>
 export const exchangePlaidPublicToken = (publicToken: string, metadata: unknown) =>
   api("/api/plaid/exchange", { method: "POST", body: { publicToken, metadata } });
 
-export const refreshPlaidBalance = (itemId: string) =>
-  api("/api/plaid/refresh-balance", { method: "POST", body: { itemId } });
-
 // ── Stripe ─────────────────────────────────────────────────────────────────
 
 export const createStripeCheckout = (

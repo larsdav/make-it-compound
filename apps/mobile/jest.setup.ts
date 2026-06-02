@@ -24,6 +24,24 @@ jest.mock("expo-secure-store", () => {
   };
 });
 
+// @expo/vector-icons — the real icon set lazily loads a font via expo-font,
+// which throws under the test renderer. Render a lightweight stand-in that
+// surfaces the icon name as text so tests can still assert on it.
+jest.mock("@expo/vector-icons", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const React = require("react");
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { Text } = require("react-native");
+  const makeIcon =
+    () =>
+    ({ name, ...rest }: { name?: string }) =>
+      React.createElement(Text, rest, name ?? null);
+  return new Proxy(
+    {},
+    { get: () => makeIcon() },
+  );
+});
+
 // Sentry — wraps Sentry.wrap() to be a pass-through so the root layout
 // boots without an SDK in test runs.
 jest.mock("@sentry/react-native", () => ({

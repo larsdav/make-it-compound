@@ -1,4 +1,5 @@
 -- Migration 0047 — scrub clearbit-style merchant logos (compound-cache).
+-- Apply to: compound-cache
 --
 -- Companion to 0046. merchant_intelligence rows seeded before Plaid Enrich
 -- went live can still carry clearbit URLs in logo_url / brand_logo_url.

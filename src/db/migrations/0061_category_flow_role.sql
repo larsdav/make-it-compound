@@ -1,4 +1,5 @@
 -- Migration 0061 — category flow_role (compound-core).
+-- Apply to: compound-core
 --
 -- Adds a nullable reporting classification ORTHOGONAL to `kind`. Where `kind`
 -- answers "does this count as money in/out/internal?" (and drives every

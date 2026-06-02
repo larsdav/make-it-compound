@@ -79,6 +79,30 @@ describe("verifyAuditChainRows", () => {
     expect(broken).toContain("row-3");
   });
 
+  it("accepts concurrent inserts whose commit order inverts their created_at order", async () => {
+    // D1 read-then-write isn't serializable: two near-simultaneous inserts can
+    // commit such that the row with the EARLIER created_at chained off the row
+    // with the LATER created_at. Build that: row B (later ts) chains off A,
+    // then row C (earlier ts than B) chains off B. Scanned created_at-ASC the
+    // verifier sees C before its parent B — must NOT be flagged.
+    const a = makeRow(0, GENESIS);                       // ts ...00
+    const b = { ...makeRow(5, a.row_hash) };             // ts ...05, prev = A
+    // C: earlier timestamp than B, but prev = B's hash (committed after B).
+    const cBase = {
+      id: "row-c", user_id: null, action: "plaid.webhook_received",
+      resource_type: null, resource_id: null, success: 1, metadata: "{}",
+      created_at: "2026-01-01T00:00:03.000Z", // earlier than B's ...05
+    };
+    const c: AuditChainRow = {
+      ...cBase, prev_hash: b.row_hash,
+      row_hash: sha256Hex(canonical(cBase) + b.row_hash),
+    };
+    // Window as the verifier reads it: ordered by created_at ASC → A, C, B.
+    const { ok, broken } = await verifyAuditChainRows([a, c, b]);
+    expect(ok).toBe(true);
+    expect(broken).toEqual([]);
+  });
+
   it("anchors the window boundary so an archived predecessor is NOT a false positive", async () => {
     // Simulate the post-archival state: the earliest surviving row's prev_hash
     // points at a row that was deleted to R2. Must still verify clean.

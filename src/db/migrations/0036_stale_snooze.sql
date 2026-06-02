@@ -1,4 +1,5 @@
 -- Migration 0036 — temporary stale-snooze on recurring_overrides.
+-- Apply to: compound-core
 --
 -- The "Possibly cancelled" badge fires when a recurring charge hasn't
 -- appeared in (expected gap × 1.5). Accurate most of the time, but wrong

@@ -54,14 +54,26 @@ export async function GET() {
   try {
     const res = await env.DB_CORE
       .prepare(
+        // Hide accounts whose Plaid Item is disconnected — when the user
+        // removes a bank we keep the rows for historical transactions but
+        // they shouldn't surface on the live accounts list or net-worth
+        // math. Manual accounts (plaid_item_id IS NULL) are always shown.
+        // Mirrors the web accounts page (app/(app)/app/accounts/page.tsx).
         `SELECT id, name, mask, type, subtype, institution_name, institution_id,
                 current_balance_cents, available_balance_cents, balance_updated_at,
                 plaid_item_id, is_manual, created_at
          FROM accounts
          WHERE user_id = ?
+           AND (
+             plaid_item_id IS NULL
+             OR plaid_item_id NOT IN (
+               SELECT id FROM plaid_items
+               WHERE user_id = ? AND status = 'disconnected'
+             )
+           )
          ORDER BY institution_name, name`,
       )
-      .bind(user.id)
+      .bind(user.id, user.id)
       .all<AccountRow>();
     rows = res.results ?? [];
   } catch (err) {

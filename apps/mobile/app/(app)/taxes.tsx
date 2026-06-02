@@ -85,6 +85,7 @@ export default function TaxesScreen() {
         </View>
       ) : !query.data || sorted.length === 0 ? (
         <EmptyState
+          icon="receipt-outline"
           title="No deductible activity yet"
           body="Tag categories with a tax line in Settings → Categories on the web to start tracking deductions."
         />
@@ -95,11 +96,11 @@ export default function TaxesScreen() {
             <RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} tintColor={colors.brand.green} />
           }
         >
-          <Card style={styles.summary}>
-            <Text style={[typography.caption, { color: colors.text.muted, textTransform: "uppercase", letterSpacing: 1 }]}>
+          <Card variant="tint" style={styles.summary}>
+            <Text style={[typography.overline, { color: colors.text.secondary }]}>
               Total deductible
             </Text>
-            <Text style={[typography.display, { color: colors.brand.green, marginTop: 4 }]}>
+            <Text style={[typography.display, { color: colors.brand.black, marginTop: 6, fontVariant: ["tabular-nums"] }]}>
               {formatCurrency(query.data.totalDeductibleCents)}
             </Text>
             <Text style={[typography.body, { color: colors.text.secondary, marginTop: 8 }]}>
@@ -114,7 +115,7 @@ export default function TaxesScreen() {
             </Text>
           </Card>
 
-          <Text style={[typography.caption, styles.sectionLabel]}>By category</Text>
+          <Text style={styles.sectionLabel}>By category</Text>
           <Card>
             {sorted.map((line, idx) => (
               <ListRow
@@ -144,7 +145,7 @@ export default function TaxesScreen() {
 
 const styles = StyleSheet.create({
   content:      { padding: 16, gap: 16 },
-  summary:      { padding: 16 },
-  sectionLabel: { color: colors.text.muted, textTransform: "uppercase", letterSpacing: 1, paddingHorizontal: 4 },
-  disclaimer:   { color: colors.text.muted, marginTop: 8 },
+  summary:      { padding: 18 },
+  sectionLabel: { ...typography.overline, color: colors.text.muted, paddingHorizontal: 4, marginBottom: 8 },
+  disclaimer:   { ...typography.caption, color: colors.text.muted, marginTop: 8 },
 });

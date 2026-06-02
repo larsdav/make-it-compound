@@ -1,4 +1,5 @@
 -- Backfill companion for migration 0051.
+-- Apply to: compound-core
 --
 -- Stamps household_id on existing categories for users who are already
 -- in a household. Only expense/income categories are synced (system kinds

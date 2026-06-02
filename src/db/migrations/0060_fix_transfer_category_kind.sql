@@ -1,4 +1,5 @@
 -- Migration 0060 — fix transfer-category `kind` (compound-core).
+-- Apply to: compound-core
 --
 -- Bug: `seedDefaultCategories` never set `categories.kind`, so it fell to the
 -- schema default 'expense'. The default "Savings Transfer" category (and the

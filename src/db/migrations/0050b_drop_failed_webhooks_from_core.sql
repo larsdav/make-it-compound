@@ -1,4 +1,5 @@
 -- 0050b_drop_failed_webhooks_from_core.sql
+-- Apply to: compound-core
 --
 -- Drop failed_webhooks from compound-core. Apply ONLY after:
 --   1. 0050_failed_webhooks_to_audit.sql has been applied to compound-audit

@@ -5,6 +5,7 @@
 
 import { Pressable, RefreshControl, StyleSheet, Text, View, ScrollView } from "react-native";
 import { Link, Stack, useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import { ScreenContainer } from "@/components/ScreenContainer";
 import { Card } from "@/components/Card";
@@ -14,6 +15,8 @@ import { ErrorView } from "@/components/ErrorView";
 import { SkeletonList } from "@/components/Skeleton";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
+import { radius } from "@/theme/tokens";
 import { listGoals } from "@/api/endpoints";
 import { qk } from "@/api/queryClient";
 import type { Goal } from "@/api/types";
@@ -44,8 +47,8 @@ export default function GoalsScreen() {
           headerShown: true, title: "Goals",
           headerRight: () => (
             <Link href="/(app)/goals/new" asChild>
-              <Pressable hitSlop={12} accessibilityLabel="New goal" testID="goals-add">
-                <Text style={styles.plus}>+</Text>
+              <Pressable hitSlop={12} accessibilityLabel="New goal" testID="goals-add" style={styles.addBtn}>
+                <Ionicons name="add" size={22} color={colors.text.inverse} />
               </Pressable>
             </Link>
           ),
@@ -56,6 +59,7 @@ export default function GoalsScreen() {
         <View style={styles.skel}><SkeletonList rows={4} /></View>
       ) : (query.data?.length ?? 0) === 0 ? (
         <EmptyState
+          icon="flag-outline"
           title="No goals yet"
           body="Set a goal — emergency fund, vacation, big purchase — and track contributions."
           ctaLabel="Create your first goal"
@@ -91,7 +95,9 @@ function GoalCard({ goal }: { goal: Goal }) {
     >
       <Card style={styles.goalCard}>
         <View style={styles.goalHead}>
-          <Text style={styles.goalEmoji}>{goal.emoji ?? "🎯"}</Text>
+          <View style={styles.goalEmojiChip}>
+            <Text style={styles.goalEmoji}>{goal.emoji ?? "🎯"}</Text>
+          </View>
           <View style={{ flex: 1 }}>
             <Text style={[typography.bodyEmphasised, { color: colors.text.primary }]} numberOfLines={1}>
               {goal.title}
@@ -124,13 +130,14 @@ function GoalCard({ goal }: { goal: Goal }) {
 }
 
 const styles = StyleSheet.create({
-  plus:       { fontSize: 28, color: colors.brand.green, paddingHorizontal: 12 },
+  addBtn:     { width: 34, height: 34, borderRadius: 17, marginRight: 12, backgroundColor: colors.brand.green, alignItems: "center", justifyContent: "center" },
   list:       { paddingVertical: 16, gap: 12 },
   skel:       { paddingTop: 12 },
-  goalCard:   { padding: 14 },
+  goalCard:   { padding: 16 },
   goalHead:   { flexDirection: "row", alignItems: "center", gap: 12 },
-  goalEmoji:  { fontSize: 28 },
-  doneBadge:  { color: colors.text.inverse, backgroundColor: colors.state.success, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, fontSize: 11, fontWeight: "700" },
-  offTrackBadge: { color: colors.text.inverse, backgroundColor: colors.state.warn, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, fontSize: 11, fontWeight: "700" },
+  goalEmojiChip: { width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.brand.greenLight, alignItems: "center", justifyContent: "center" },
+  goalEmoji:  { fontSize: 22 },
+  doneBadge:  { color: colors.state.success, backgroundColor: colors.state.successLight, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, fontSize: 11, fontFamily: fontFamily.semibold, overflow: "hidden" },
+  offTrackBadge: { color: colors.brand.gold, backgroundColor: colors.state.warnLight, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, fontSize: 11, fontFamily: fontFamily.semibold, overflow: "hidden" },
   errorWrap:  { flex: 1, justifyContent: "center" },
 });

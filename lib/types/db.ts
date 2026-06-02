@@ -63,6 +63,7 @@ export type NotificationType =
   | "subscription_trial_ending"
   | "spending_anomaly"
   | "monthly_report"
+  | "recurring_detected"
   | "system";
 
 export interface Notification {

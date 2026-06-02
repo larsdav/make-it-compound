@@ -20,6 +20,7 @@ import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import * as SplashScreen from "expo-splash-screen";
+import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { AuthProvider, useAuth } from "@/auth/AuthContext";
@@ -31,6 +32,7 @@ import { ToastHost } from "@/components/Toast";
 import { queryClient, persister } from "@/api/queryClient";
 import { initSentry, wrapWithSentry } from "@/observability/sentry";
 import { colors } from "@/theme/colors";
+import { interFontMap } from "@/theme/fonts";
 
 initSentry();
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -88,6 +90,13 @@ function RouteGuard() {
 }
 
 function RootLayout() {
+  // Hold the splash until Inter is registered so no copy ever flashes in the
+  // system font first. preventAutoHideAsync (module scope) keeps the splash up;
+  // returning null while loading means RouteGuard (which hides the splash) is
+  // never mounted until the font map resolves.
+  const [fontsLoaded, fontError] = useFonts(interFontMap);
+  if (!fontsLoaded && !fontError) return null;
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>

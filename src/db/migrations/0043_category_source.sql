@@ -1,4 +1,5 @@
 -- Migration 0026 — category_source enum on transactions.
+-- Apply to: compound-ledger
 --
 -- `ai_confidence` has drifted: it carries the confidence value from
 -- ANY categorization path (rule/PFC/AI), not just AI. Adding an explicit

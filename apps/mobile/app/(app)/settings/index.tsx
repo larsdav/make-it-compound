@@ -29,32 +29,35 @@ export default function SettingsHubScreen() {
       <Stack.Screen options={{ headerShown: true, title: "Settings" }} />
 
       <ScrollView contentContainerStyle={styles.content}>
-        <Card style={styles.card}>
-          <Text style={[typography.caption, styles.cardLabel]}>Signed in as</Text>
-          <Text style={[typography.body, styles.cardValue]}>{email}</Text>
+        <Card variant="tint" style={styles.card}>
+          <Text style={styles.cardLabel}>Signed in as</Text>
+          <Text style={styles.cardValue} numberOfLines={1}>{email}</Text>
         </Card>
 
         <Card style={{ padding: 0 }}>
-          <ListRow title="Profile"                onPress={() => router.push("/(app)/settings/profile")}        chevron testID="settings-profile" />
-          <ListRow title="Notification preferences" onPress={() => router.push("/(app)/settings/notifications")} chevron divider testID="settings-notifications" />
-          <ListRow title="Security & lock"         onPress={() => router.push("/(app)/settings/security")}       chevron divider testID="settings-security" />
-          <ListRow title="Household"               onPress={() => router.push("/(app)/settings/household")}      chevron divider testID="settings-household" />
-          <ListRow title="Categories"              onPress={() => router.push("/(app)/settings/categories")}     chevron divider testID="settings-categories" />
+          <ListRow icon="person-outline"        title="Profile"                  onPress={() => router.push("/(app)/settings/profile")}        chevron testID="settings-profile" />
+          <ListRow icon="notifications-outline" title="Notification preferences" onPress={() => router.push("/(app)/settings/notifications")} chevron divider testID="settings-notifications" />
+          <ListRow icon="lock-closed-outline"   title="Security & lock"          onPress={() => router.push("/(app)/settings/security")}       chevron divider testID="settings-security" />
+          <ListRow icon="people-outline"        title="Household"                onPress={() => router.push("/(app)/settings/household")}      chevron divider testID="settings-household" />
+          <ListRow icon="pricetags-outline"     title="Categories"               onPress={() => router.push("/(app)/settings/categories")}     chevron divider testID="settings-categories" />
         </Card>
 
         <Card style={{ padding: 0 }}>
           <ListRow
+            icon="card-outline"
             title="Manage subscription"
             subtitle="Open billing in browser"
             onPress={() => WebBrowser.openAuthSessionAsync(`${apiBaseUrl}/app/settings/billing`, "compound://")}
             chevron
           />
           <ListRow
+            icon="shield-outline"
             title="Privacy policy"
             onPress={() => WebBrowser.openBrowserAsync(`${apiBaseUrl}/privacy`)}
             chevron divider
           />
           <ListRow
+            icon="document-text-outline"
             title="Terms of service"
             onPress={() => WebBrowser.openBrowserAsync(`${apiBaseUrl}/terms`)}
             chevron divider
@@ -81,8 +84,8 @@ export default function SettingsHubScreen() {
 
 const styles = StyleSheet.create({
   content:    { paddingVertical: 16, gap: 16 },
-  card:       { padding: 0 },
-  cardLabel:  { color: colors.text.muted, paddingHorizontal: 16, paddingTop: 16 },
-  cardValue:  { color: colors.text.primary, padding: 16, paddingTop: 4 },
-  versionLine:{ color: colors.text.muted, textAlign: "center", marginTop: "auto", paddingTop: 24 },
+  card:       { paddingHorizontal: 18, paddingVertical: 16 },
+  cardLabel:  { ...typography.overline, color: colors.text.secondary },
+  cardValue:  { ...typography.bodyEmphasised, color: colors.text.primary, marginTop: 4 },
+  versionLine:{ ...typography.caption, color: colors.text.muted, textAlign: "center", marginTop: "auto", paddingTop: 24 },
 });

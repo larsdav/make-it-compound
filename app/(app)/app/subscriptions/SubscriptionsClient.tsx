@@ -32,6 +32,9 @@ interface Subscription {
   tolerancePct:     number | null;
   /** Latest charge fell outside expected ± tolerance band. */
   amountOutOfBand:  boolean;
+  /** Plaid recurring-stream confidence: 'MATURE' (high) | 'EARLY_DETECTION'
+   *  (newly spotted) | 'UNKNOWN'. null = detected by our heuristic only. */
+  plaidStatus:      "MATURE" | "EARLY_DETECTION" | "UNKNOWN" | null;
 }
 
 /**
@@ -431,7 +434,8 @@ export default function SubscriptionsClient({
                 !!sub.frequencyDays ||
                 (!!sub.priceChange && !sub.stale) ||
                 sub.expectedCents !== null ||
-                (sub.amountOutOfBand && !sub.stale);
+                (sub.amountOutOfBand && !sub.stale) ||
+                sub.plaidStatus !== null;
               return (
                 <div key={sub.merchant} className="px-3 sm:px-5 py-3">
                   {/* Top row: icon + name + amount — always single line */}
@@ -493,6 +497,22 @@ export default function SubscriptionsClient({
                     {(sub.frequencyMonths > 1 || sub.frequencyDays) && (
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full shrink-0">
                         {freqLabelFor(sub)}
+                      </span>
+                    )}
+                    {!sub.stale && sub.plaidStatus === "MATURE" && (
+                      <span
+                        className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 px-2 py-0.5 rounded-full shrink-0"
+                        title="Confirmed recurring by Plaid across your transaction history"
+                      >
+                        ✓ Confirmed
+                      </span>
+                    )}
+                    {!sub.stale && sub.plaidStatus === "EARLY_DETECTION" && (
+                      <span
+                        className="text-[10px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/40 px-2 py-0.5 rounded-full shrink-0"
+                        title="Recently detected by Plaid — confidence grows with more history"
+                      >
+                        Newly detected
                       </span>
                     )}
                     {sub.priceChange && !sub.stale && (

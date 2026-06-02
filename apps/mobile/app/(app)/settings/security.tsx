@@ -100,5 +100,5 @@ const styles = StyleSheet.create({
   content: { padding: 16, gap: 16 },
   card:    { padding: 0 },
   row:     { padding: 16, flexDirection: "row", alignItems: "center", gap: 12 },
-  warn:    { padding: 16, borderColor: colors.state.warn, borderWidth: 1, backgroundColor: "#FFF8EC" },
+  warn:    { padding: 16, borderColor: colors.brand.gold, borderWidth: 1, backgroundColor: colors.state.warnLight },
 });

@@ -31,7 +31,7 @@ interface CategoryRow {
   kind:         string;
   flow_role:    string | null;
   tax_line:     string | null;
-  archived_at:  string | null;
+  is_archived:  number;
   created_at:   string;
 }
 
@@ -44,7 +44,11 @@ function serialize(c: CategoryRow): CategoryResponse {
     kind:       c.kind,
     flowRole:   c.flow_role,
     taxLine:    c.tax_line,
-    archivedAt: c.archived_at,
+    // The categories table tracks archival as an is_archived flag, not a
+    // timestamp (unlike goals). The shared contract exposes archivedAt as a
+    // nullable string used purely as a presence signal; surface created_at
+    // when archived so `!archivedAt` checks work, null otherwise.
+    archivedAt: c.is_archived === 1 ? c.created_at : null,
     createdAt:  c.created_at,
   };
 }
@@ -57,11 +61,11 @@ export async function GET(req: NextRequest) {
   const includeArchived = url.searchParams.get("includeArchived") === "1";
 
   const env = await getEnvAsync();
-  const archivedFilter = includeArchived ? "" : " AND archived_at IS NULL";
+  const archivedFilter = includeArchived ? "" : " AND is_archived = 0";
   try {
     const res = await env.DB_CORE
       .prepare(
-        `SELECT id, name, icon, is_income, kind, flow_role, tax_line, archived_at, created_at
+        `SELECT id, name, icon, is_income, kind, flow_role, tax_line, is_archived, created_at
          FROM categories WHERE user_id = ?${archivedFilter}
          ORDER BY name`,
       )

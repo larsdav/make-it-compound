@@ -9,6 +9,7 @@ import {
   RefreshControl, ScrollView, StyleSheet, Text, View,
 } from "react-native";
 import { Stack } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { useQuery } from "@tanstack/react-query";
 import { ScreenContainer } from "@/components/ScreenContainer";
 import { Card } from "@/components/Card";
@@ -16,6 +17,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { ErrorView } from "@/components/ErrorView";
 import { SkeletonCard } from "@/components/Skeleton";
 import { ListRow } from "@/components/ListRow";
+import { MerchantAvatar } from "@/components/MerchantAvatar";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
 import { api } from "@/api/client";
@@ -65,9 +67,12 @@ export default function InsightsScreen() {
           }
         >
           {i?.headline ? (
-            <Card style={styles.aiCard}>
-              <Text style={[typography.caption, styles.aiLabel]}>This week</Text>
-              <Text style={[typography.h2, { color: colors.brand.green, marginTop: 4 }]}>
+            <Card variant="tint" style={styles.aiCard}>
+              <View style={styles.aiHead}>
+                <Ionicons name="sparkles" size={14} color={colors.brand.gold} />
+                <Text style={styles.aiLabel}>This week</Text>
+              </View>
+              <Text style={[typography.h2, { color: colors.text.primary, marginTop: 8 }]}>
                 {i.headline}
               </Text>
               {i.body ? (
@@ -78,6 +83,7 @@ export default function InsightsScreen() {
             </Card>
           ) : (
             <EmptyState
+              icon="bulb-outline"
               title="Insights are warming up"
               body="We need a few weeks of transactions to spot patterns. Check back next Monday."
             />
@@ -85,13 +91,14 @@ export default function InsightsScreen() {
 
           {(i?.topMerchants?.length ?? 0) > 0 ? (
             <View>
-              <Text style={[typography.caption, styles.sectionLabel]}>Top merchants this month</Text>
+              <Text style={styles.sectionLabel}>Top merchants this month</Text>
               <Card>
                 {(i?.topMerchants ?? []).slice(0, 5).map((m, idx) => (
                   <ListRow
                     key={m.key}
                     title={m.display}
                     subtitle={`${m.txCount} ${m.txCount === 1 ? "transaction" : "transactions"}`}
+                    leading={<MerchantAvatar logoUrl={null} name={m.display} size={38} />}
                     divider={idx > 0}
                     right={
                       <Text style={[typography.bodyEmphasised, { color: colors.text.primary, fontVariant: ["tabular-nums"] }]}>
@@ -107,7 +114,7 @@ export default function InsightsScreen() {
 
           {(i?.categoryShifts?.length ?? 0) > 0 ? (
             <View>
-              <Text style={[typography.caption, styles.sectionLabel]}>Vs last month</Text>
+              <Text style={styles.sectionLabel}>Vs last month</Text>
               <Card>
                 {(i?.categoryShifts ?? []).slice(0, 5).map((c, idx) => {
                   const up = c.deltaCents > 0;
@@ -140,7 +147,8 @@ export default function InsightsScreen() {
 
 const styles = StyleSheet.create({
   content:      { padding: 16, gap: 16 },
-  aiCard:       { padding: 16, backgroundColor: colors.brand.greenLight, borderColor: colors.brand.greenLight },
-  aiLabel:      { color: colors.brand.green, textTransform: "uppercase", letterSpacing: 1, fontWeight: "700" },
-  sectionLabel: { color: colors.text.muted, textTransform: "uppercase", letterSpacing: 1, paddingHorizontal: 4 },
+  aiCard:       { padding: 18 },
+  aiHead:       { flexDirection: "row", alignItems: "center", gap: 6 },
+  aiLabel:      { ...typography.overline, color: colors.brand.gold },
+  sectionLabel: { ...typography.overline, color: colors.text.muted, paddingHorizontal: 4, marginBottom: 8 },
 });

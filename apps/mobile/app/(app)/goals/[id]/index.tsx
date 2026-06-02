@@ -17,6 +17,7 @@ import { SkeletonCard, SkeletonBlock } from "@/components/Skeleton";
 import { toast } from "@/components/Toast";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
 import {
   getGoal, contributeToGoal, deleteGoal,
 } from "@/api/endpoints";
@@ -98,22 +99,24 @@ export default function GoalDetailScreen() {
     <ScreenContainer>
       <Stack.Screen options={{ headerShown: true, title: g.title }} />
       <ScrollView contentContainerStyle={styles.content}>
-        <View>
-          <Text style={{ fontSize: 48, textAlign: "center" }}>{g.emoji ?? "🎯"}</Text>
-          <Text style={[typography.h1, { color: colors.brand.green, textAlign: "center", marginTop: 8 }]}>
+        <Card variant="tint" style={styles.hero}>
+          <View style={styles.heroEmoji}>
+            <Text style={{ fontSize: 34 }}>{g.emoji ?? "🎯"}</Text>
+          </View>
+          <Text style={[typography.h2, { color: colors.text.primary, textAlign: "center", marginTop: 12 }]}>
             {g.title}
           </Text>
-          <Text style={[typography.display, styles.amount, { color: g.color || colors.brand.green }]}>
+          <Text style={[typography.display, styles.amount]}>
             {formatCurrency(g.currentAmount)}
           </Text>
-          <Text style={[typography.caption, { color: colors.text.muted, textAlign: "center", marginTop: 4 }]}>
-            of {formatCurrency(g.targetAmount)}
+          <Text style={[typography.caption, { color: colors.text.secondary, textAlign: "center", marginTop: 2 }]}>
+            of {formatCurrency(g.targetAmount)} · {Math.round(pct * 100)}%
           </Text>
 
-          <View style={{ marginTop: 16 }}>
+          <View style={{ marginTop: 16, width: "100%" }}>
             <ProgressBar value={pct} color={done ? colors.state.success : g.color || colors.brand.green} height={12} />
           </View>
-        </View>
+        </Card>
 
         <Card>
           <Row label="Status"        value={done ? "Completed 🎉" : "Active"} />
@@ -154,8 +157,8 @@ export default function GoalDetailScreen() {
       </ScrollView>
 
       <Sheet visible={sheetOpen} onClose={() => setSheetOpen(false)}>
-        <Text style={[typography.h2, { color: colors.brand.green, marginBottom: 16 }]}>Add contribution</Text>
-        <Text style={[typography.caption, styles.label]}>Amount</Text>
+        <Text style={[typography.h2, { color: colors.text.primary, marginBottom: 16 }]}>Add contribution</Text>
+        <Text style={styles.label}>Amount</Text>
         <TextInput
           testID="goal-contribute-amount"
           style={styles.input}
@@ -166,7 +169,7 @@ export default function GoalDetailScreen() {
           placeholderTextColor={colors.text.muted}
         />
         <View style={{ height: 12 }} />
-        <Text style={[typography.caption, styles.label]}>Note (optional)</Text>
+        <Text style={styles.label}>Note (optional)</Text>
         <TextInput
           style={styles.input}
           value={note}
@@ -199,14 +202,17 @@ function Row({ label, value, divider }: { label: string; value: string; divider?
 
 const styles = StyleSheet.create({
   content:    { padding: 16, gap: 16 },
-  amount:     { color: colors.brand.green, textAlign: "center", marginTop: 8, fontVariant: ["tabular-nums"] },
+  hero:       { padding: 20, alignItems: "center" },
+  heroEmoji:  { width: 64, height: 64, borderRadius: 32, backgroundColor: colors.surface.card, alignItems: "center", justifyContent: "center" },
+  amount:     { color: colors.brand.black, textAlign: "center", marginTop: 10, fontVariant: ["tabular-nums"] },
   row:        { padding: 14, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   rowDivider: { borderTopWidth: 1, borderTopColor: colors.surface.divider },
-  label:      { color: colors.text.muted, marginBottom: 6 },
+  label:      { ...typography.overline, color: colors.text.muted, marginBottom: 6 },
   input: {
-    height: 48, paddingHorizontal: 14, borderRadius: 10,
-    backgroundColor: colors.surface.background, color: colors.text.primary,
-    fontSize: 16,
+    height: 50, paddingHorizontal: 14, borderRadius: 12,
+    backgroundColor: colors.surface.subtle, color: colors.text.primary,
+    borderWidth: 1, borderColor: colors.surface.border,
+    fontSize: 16, fontFamily: fontFamily.regular,
   },
   errorWrap:  { flex: 1, justifyContent: "center" },
 });

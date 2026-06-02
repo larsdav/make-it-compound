@@ -226,6 +226,25 @@ export async function POST(req: NextRequest) {
         }
         break;
 
+      case "RECURRING_TRANSACTIONS":
+        // Plaid detected new or updated recurring streams for this item.
+        // DEFAULT_UPDATE fires when streams are added/modified after initial
+        // detection; HISTORICAL_UPDATE fires after the first full analysis.
+        if (webhookCode === "DEFAULT_UPDATE" || webhookCode === "HISTORICAL_UPDATE") {
+          const env = await getEnvAsync();
+          await env.PLAID_QUEUE.send({
+            kind:           "webhook",
+            webhookType,
+            webhookCode,
+            itemId:         item_id,
+            webhookEventId: record.eventId,
+            receivedAt:     new Date().toISOString(),
+          }).catch((err) => {
+            log.error("queue_send_failed_recurring", { itemId: item_id, err });
+          });
+        }
+        break;
+
       case "ITEM":
         if (webhookCode === "ERROR") {
           // Plaid bundles the underlying error in the payload.error object.

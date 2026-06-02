@@ -1,4 +1,5 @@
 -- Migration 0023 — account_holdings on compound-ledger.
+-- Apply to: compound-ledger
 --
 -- Per-user holdings table: one row per (account, symbol) tuple. Drives
 -- the investment-account projection card. Holdings are user-entered

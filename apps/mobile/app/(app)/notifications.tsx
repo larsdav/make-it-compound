@@ -7,6 +7,7 @@ import {
   Pressable, RefreshControl, ScrollView, StyleSheet, Text, View,
 } from "react-native";
 import { Stack } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ScreenContainer } from "@/components/ScreenContainer";
 import { Card } from "@/components/Card";
@@ -64,7 +65,7 @@ export default function NotificationsScreen() {
               testID="notif-mark-all"
               accessibilityLabel="Mark all as read"
             >
-              <Text style={[typography.caption, { color: colors.brand.green, paddingRight: 12, fontWeight: "600" }]}>
+              <Text style={[typography.captionStrong, { color: colors.brand.green, paddingRight: 12 }]}>
                 Mark all read
               </Text>
             </Pressable>
@@ -76,6 +77,7 @@ export default function NotificationsScreen() {
         <View style={{ paddingTop: 12 }}><SkeletonList rows={5} /></View>
       ) : items.length === 0 ? (
         <EmptyState
+          icon="checkmark-done-outline"
           title="No notifications"
           body="You're caught up — we'll let you know if anything needs your attention."
         />
@@ -127,7 +129,7 @@ function NotifRow({ n }: { n: Notification }) {
         accessibilityLabel="Dismiss"
         testID={`notif-dismiss-${n.id}`}
       >
-        <Text style={styles.dismiss}>×</Text>
+        <Ionicons name="close" size={20} color={colors.text.muted} />
       </Pressable>
     </Card>
   );
@@ -136,9 +138,8 @@ function NotifRow({ n }: { n: Notification }) {
 const styles = StyleSheet.create({
   list:   { padding: 16, gap: 10 },
   row:    { padding: 14, flexDirection: "row", alignItems: "flex-start", gap: 12 },
-  unread: { borderLeftWidth: 3, borderLeftColor: colors.brand.green },
+  unread: { backgroundColor: colors.brand.greenLight, borderColor: colors.brand.greenBorder },
   dot:    { width: 10, height: 10, marginTop: 6 },
   dotFill:{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.brand.green },
-  dismiss:{ fontSize: 26, color: colors.text.muted, paddingHorizontal: 4 },
   errorWrap: { flex: 1, justifyContent: "center" },
 });

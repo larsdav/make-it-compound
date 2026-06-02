@@ -1,4 +1,5 @@
 -- Migration 0059 — category targets / sinking funds (compound-core).
+-- Apply to: compound-core
 --
 -- A standing savings goal attached to a budget CATEGORY: "save $1,200 for
 -- Holiday Gifts by December." Distinct from `goals` (standalone savings goals

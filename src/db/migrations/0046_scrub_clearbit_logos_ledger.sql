@@ -1,4 +1,5 @@
 -- Migration 0046 — scrub clearbit-style merchant logos (compound-ledger).
+-- Apply to: compound-ledger
 --
 -- The legacy domain-guess logo path (lib/merchants/logo.ts, retired when
 -- Plaid Enrich went live) stamped `https://logo.clearbit.com/<domain>`

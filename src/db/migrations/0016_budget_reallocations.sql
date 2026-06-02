@@ -1,4 +1,5 @@
 -- Migration 0016 — budget reallocations ledger ("cover from another category").
+-- Apply to: compound-core
 --
 -- When a category overspends for the month, the user can pull funds from
 -- another category to cover it. The existing `budgets` table already

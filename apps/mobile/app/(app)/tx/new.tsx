@@ -20,6 +20,7 @@ import { ListRow } from "@/components/ListRow";
 import { toast } from "@/components/Toast";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
 import { createTransaction } from "@/api/endpoints";
 import { qk } from "@/api/queryClient";
 import { useAccounts } from "@/hooks/useAccounts";
@@ -116,7 +117,7 @@ export default function NewTransactionScreen() {
 
           <Card style={styles.card}>
             <View style={styles.field}>
-              <Text style={[typography.caption, { color: colors.text.muted, marginBottom: 4 }]}>Note (optional)</Text>
+              <Text style={[typography.overline, { color: colors.text.muted, marginBottom: 4 }]}>Note (optional)</Text>
               <TextInput
                 testID="tx-new-note"
                 style={styles.noteInput}
@@ -172,7 +173,7 @@ function Field({ label, value, onChange, placeholder, keyboardType, testID }: {
 }) {
   return (
     <View style={styles.field}>
-      <Text style={[typography.caption, { color: colors.text.muted, marginBottom: 4 }]}>{label}</Text>
+      <Text style={[typography.overline, { color: colors.text.muted, marginBottom: 4 }]}>{label}</Text>
       <TextInput
         style={styles.input}
         value={value}
@@ -195,8 +196,8 @@ const styles = StyleSheet.create({
   card:      { padding: 0 },
   field:     { paddingHorizontal: 16, paddingVertical: 12 },
   fieldRow:  { flexDirection: "row", alignItems: "center" },
-  input:     { color: colors.text.primary, fontSize: 16, paddingVertical: 4 },
+  input:     { color: colors.text.primary, fontSize: 16, paddingVertical: 4, fontFamily: fontFamily.regular },
   divider:   { height: 1, backgroundColor: colors.surface.divider, marginLeft: 16 },
-  noteInput: { color: colors.text.primary, fontSize: 15, minHeight: 60, textAlignVertical: "top" },
+  noteInput: { color: colors.text.primary, fontSize: 15, minHeight: 60, textAlignVertical: "top", fontFamily: fontFamily.regular },
   acctRow:   { padding: 12, flexDirection: "row", alignItems: "center" },
 });

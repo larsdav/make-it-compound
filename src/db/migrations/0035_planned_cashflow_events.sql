@@ -1,4 +1,5 @@
 -- Migration 0035 — planned one-off (or short-recurring) cashflow events.
+-- Apply to: compound-core
 --
 -- The forecast page projects 12 weeks of bills + income from detected
 -- recurring patterns. That misses two real cases users care about:

@@ -6,6 +6,7 @@
 
 import { useLocalSearchParams } from "expo-router";
 import { Linking, StyleSheet, Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { Button } from "@/components/Button";
 import { ScreenContainer } from "@/components/ScreenContainer";
 import { colors } from "@/theme/colors";
@@ -17,7 +18,10 @@ export default function UpdateRequiredScreen() {
   return (
     <ScreenContainer>
       <View style={styles.container}>
-        <Text style={[typography.display, { color: colors.brand.green }]}>Update Compound</Text>
+        <View style={styles.iconCircle}>
+          <Ionicons name="arrow-up-circle-outline" size={32} color={colors.brand.green} />
+        </View>
+        <Text style={[typography.display, { color: colors.text.primary, textAlign: "center" }]}>Update Compound</Text>
         <Text style={[typography.body, styles.body]}>
           This version is no longer supported. Update to at least{" "}
           <Text style={typography.bodyEmphasised}>v{minimum ?? "the latest version"}</Text> to keep
@@ -25,6 +29,7 @@ export default function UpdateRequiredScreen() {
         </Text>
         <Button
           label="Open the store"
+          icon="open-outline"
           onPress={() => {
             if (storeUrl) void Linking.openURL(storeUrl);
           }}
@@ -36,6 +41,7 @@ export default function UpdateRequiredScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: "center", padding: 8, gap: 20 },
-  body:      { color: colors.text.secondary },
+  container:  { flex: 1, justifyContent: "center", alignItems: "center", padding: 8, gap: 20 },
+  iconCircle: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.brand.greenLight, alignItems: "center", justifyContent: "center" },
+  body:       { color: colors.text.secondary, textAlign: "center" },
 });

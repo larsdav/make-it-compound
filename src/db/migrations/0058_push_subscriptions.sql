@@ -1,4 +1,5 @@
 -- Migration 0058 — Web Push subscriptions (compound-notifs).
+-- Apply to: compound-notifs
 --
 -- One row per browser/device push subscription. A user can have several
 -- (laptop Chrome, phone Safari, installed PWA). Lives in compound-notifs

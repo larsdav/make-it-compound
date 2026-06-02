@@ -1,4 +1,5 @@
 -- Migration 0010 — household-shared budgets, goals, debts.
+-- Apply to: compound-core
 --
 -- Until now budgets/goals/debts were per-user. When two profiles joined a
 -- household, each member maintained their own duplicate copies; the page

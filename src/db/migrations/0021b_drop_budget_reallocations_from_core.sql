@@ -1,4 +1,5 @@
 -- Migration 0021b — drop budget_reallocations from compound-core
+-- Apply to: compound-core
 -- (companion to 0021). Run ONLY on compound-core after the audit-side
 -- backfill + deploy are verified.
 

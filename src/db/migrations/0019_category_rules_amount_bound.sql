@@ -1,4 +1,5 @@
 -- Migration 0019 — amount-bound category rules for pass-through merchants.
+-- Apply to: compound-core
 --
 -- Pass-through merchants (Venmo, Zelle, Cash App, PayPal, Apple Cash,
 -- plus retailers like Amazon and Walmart) carry no information about

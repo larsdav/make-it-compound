@@ -16,10 +16,9 @@ import { ListRow } from "@/components/ListRow";
 import { toast } from "@/components/Toast";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
-import { listAccounts, deleteAccount, refreshPlaidBalance } from "@/api/endpoints";
+import { listAccounts, deleteAccount } from "@/api/endpoints";
 import { qk } from "@/api/queryClient";
 import { formatCurrency, formatRelativeTime } from "@/util/format";
-import { successHaptic } from "@/util/haptics";
 
 export default function AccountDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -34,16 +33,6 @@ export default function AccountDetailScreen() {
   });
 
   const account = (query.data ?? []).find((a) => a.id === id);
-
-  const refreshMut = useMutation({
-    mutationFn: () => refreshPlaidBalance(account!.plaidItemId!),
-    onSuccess: () => {
-      successHaptic();
-      toast.success("Balance refreshed");
-      qc.invalidateQueries({ queryKey: qk.accounts.all });
-    },
-    onError: (e: Error) => toast.error(e.message ?? "Couldn't refresh"),
-  });
 
   const deleteMut = useMutation({
     mutationFn: () => deleteAccount(id!),
@@ -85,35 +74,38 @@ export default function AccountDetailScreen() {
     <ScreenContainer>
       <Stack.Screen options={{ headerShown: true, title: account.name }} />
       <ScrollView contentContainerStyle={styles.content}>
-        <View>
-          <Text style={[typography.h1, { color: colors.brand.green }]}>{account.name}</Text>
-          {account.institutionName ? (
-            <Text style={[typography.body, { color: colors.text.secondary, marginTop: 4 }]}>
-              {account.institutionName}{account.mask ? ` ••${account.mask}` : ""}
-            </Text>
-          ) : null}
+        <Card variant="tint" style={styles.hero}>
+          <Text style={[typography.overline, { color: colors.text.secondary }]}>Current balance</Text>
           <Text style={[typography.display, styles.amount, account.currentBalanceCents < 0 && { color: colors.state.error }]}>
             {formatCurrency(account.currentBalanceCents)}
           </Text>
+          {account.institutionName ? (
+            <Text style={[typography.caption, { color: colors.text.secondary, marginTop: 4 }]}>
+              {account.institutionName}{account.mask ? ` ••${account.mask}` : ""}
+            </Text>
+          ) : null}
           {account.availableBalanceCents !== null && account.availableBalanceCents !== account.currentBalanceCents ? (
-            <Text style={[typography.caption, { color: colors.text.muted, marginTop: 4 }]}>
+            <Text style={[typography.caption, { color: colors.text.muted, marginTop: 2 }]}>
               {formatCurrency(account.availableBalanceCents)} available
             </Text>
           ) : null}
-        </View>
+        </Card>
 
         <Card>
           <ListRow
+            icon="pricetag-outline"
             title="Type"
             subtitle={`${account.type}${account.subtype ? ` · ${account.subtype}` : ""}`}
           />
           <ListRow
+            icon={account.isManual ? "create-outline" : "link-outline"}
             title="Connection"
             subtitle={account.isManual ? "Manual" : "Plaid"}
             divider
           />
           {account.balanceUpdatedAt ? (
             <ListRow
+              icon="time-outline"
               title="Last balance update"
               subtitle={formatRelativeTime(account.balanceUpdatedAt)}
               divider
@@ -121,21 +113,12 @@ export default function AccountDetailScreen() {
           ) : null}
         </Card>
 
-        {!account.isManual && account.plaidItemId ? (
-          <Button
-            label="Refresh balance"
-            variant="secondary"
-            loading={refreshMut.isPending}
-            onPress={() => refreshMut.mutate()}
-            testID="account-refresh"
-          />
-        ) : null}
-
         {account.isManual ? (
           <>
             <Button
               label="Edit account"
               variant="secondary"
+              icon="create-outline"
               onPress={() => router.push({ pathname: "/(app)/accounts/[id]/edit", params: { id: account.id } })}
               testID="account-edit"
             />
@@ -162,7 +145,8 @@ export default function AccountDetailScreen() {
 
 const styles = StyleSheet.create({
   content:  { paddingVertical: 16, gap: 16 },
-  amount:   { color: colors.text.primary, marginTop: 12, fontVariant: ["tabular-nums"] },
+  hero:     { padding: 18 },
+  amount:   { color: colors.brand.black, marginTop: 6, fontVariant: ["tabular-nums"] },
   skel:     { padding: 16 },
   errorWrap:{ flex: 1, justifyContent: "center" },
 });

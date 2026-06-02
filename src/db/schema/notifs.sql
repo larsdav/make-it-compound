@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS notifications (
                    'account_deletion_scheduled','account_deletion_cancelled',
                    'coach_connected','coach_disconnected',
                    'subscription_payment_failed','subscription_trial_ending',
-                   'spending_anomaly','monthly_report','system')),
+                   'spending_anomaly','monthly_report','recurring_detected','system')),
   title        TEXT NOT NULL,
   body         TEXT,
   action_url   TEXT,

@@ -1,0 +1,433 @@
+/**
+ * Plaid Recurring Transactions — stream sync.
+ *
+ * Fires from the RECURRING_TRANSACTIONS:DEFAULT_UPDATE /
+ * RECURRING_TRANSACTIONS:HISTORICAL_UPDATE webhook. Calls
+ * /transactions/recurring/get and upserts `recurring_streams` rows in
+ * compound-ledger.
+ *
+ * The streams are Plaid's own recurring detection — a stable stream_id
+ * persists across syncs so we can upsert rather than delete+insert.
+ * TOMBSTONED streams (cancelled subscriptions Plaid detected) are kept
+ * in the table so lib/recurring.ts can surface "looks cancelled" signals.
+ *
+ * Pricing: $0.15 per connected account/month on top of transactions.
+ *
+ * The sync is a full replacement per item (not cursor-based) — Plaid
+ * returns the complete current set of streams on every call. We upsert
+ * everything returned and mark any previously-known streams for that
+ * item as TOMBSTONED if they're no longer present (Plaid may have
+ * already marked them TOMBSTONED, but we do it defensively).
+ */
+
+import { getEnvAsync } from "@/lib/cf-context";
+import { logger } from "@/lib/log";
+import type { CompoundEnv } from "@/lib/db/env";
+import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
+import { decryptPlaidAccessToken } from "@/lib/encryption";
+import { resolvePfc } from "@/lib/categories/pfc-mapping";
+
+const log = logger.child({ module: "plaid.recurring" });
+
+interface PlaidItemRow {
+  id:                     string;
+  user_id:                string;
+  item_id:                string;
+  access_token_encrypted: string;
+}
+
+interface PlaidRecurringStream {
+  stream_id:            string;
+  account_id:           string;   // Plaid account_id (not our internal id)
+  category_id?:         string | null;
+  category?:            string[] | null;
+  description:          string;
+  merchant_name?:       string | null;
+  first_date:           string;
+  last_date:            string;
+  frequency:            string;
+  transaction_ids:      string[];
+  average_amount?:      { amount?: number | null; iso_currency_code?: string | null } | null;
+  last_amount?:         { amount?: number | null; iso_currency_code?: string | null } | null;
+  is_active:            boolean;
+  status:               string;
+  /** Plaid's predicted date of the next occurrence (newer API versions).
+   *  Optional — absent on older responses; stored into recurring_streams
+   *  .next_date for the forecast / cash-flow calendar to consume. */
+  predicted_next_date?: string | null;
+  personal_finance_category?: {
+    primary?:   string | null;
+    detailed?:  string | null;
+  } | null;
+  last_user_modified_datetime?: string | null;
+}
+
+/** Display label for a stream — Plaid often sends an empty-string merchant. */
+function streamLabel(s: PlaidRecurringStream): string {
+  return s.merchant_name?.trim() || s.description?.trim() || "a merchant";
+}
+
+/** Plaid PFC primaries that mean "money transfer," not a real charge. */
+function isTransferPfc(primary?: string | null): boolean {
+  return primary === "TRANSFER_IN" || primary === "TRANSFER_OUT";
+}
+
+/** Human cadence suffix for notification copy. */
+function cadenceSuffix(frequency: string): string {
+  switch (frequency) {
+    case "WEEKLY":       return "/week";
+    case "BIWEEKLY":     return " every 2 weeks";
+    case "SEMI_MONTHLY": return " twice a month";
+    case "MONTHLY":      return "/month";
+    case "ANNUALLY":     return "/year";
+    default:             return "";
+  }
+}
+
+interface PlaidRecurringResponse {
+  inflow_streams:  PlaidRecurringStream[];
+  outflow_streams: PlaidRecurringStream[];
+  request_id:      string;
+}
+
+function toCents(amount: number | null | undefined): number {
+  if (!amount) return 0;
+  return Math.round(Math.abs(amount) * 100);
+}
+
+/**
+ * Map a set of Plaid transaction ids → their merchant_entity_id, batched.
+ * Returns only the ids that have a non-null entity. Chunked so the IN()
+ * list never exceeds D1's bound-parameter limit.
+ */
+async function mapTxnIdsToEntity(
+  env:     CompoundEnv,
+  userId:  string,
+  txnIds:  string[],
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const unique = Array.from(new Set(txnIds.filter(Boolean)));
+  const CHUNK = 90;
+  for (let i = 0; i < unique.length; i += CHUNK) {
+    const batch = unique.slice(i, i + CHUNK);
+    const ph = batch.map(() => "?").join(",");
+    const { results } = await env.DB_LEDGER
+      .prepare(
+        `SELECT plaid_transaction_id, merchant_entity_id
+         FROM transactions
+         WHERE user_id = ? AND plaid_transaction_id IN (${ph})
+           AND merchant_entity_id IS NOT NULL`,
+      )
+      .bind(userId, ...batch)
+      .all<{ plaid_transaction_id: string; merchant_entity_id: string }>();
+    for (const r of results ?? []) out.set(r.plaid_transaction_id, r.merchant_entity_id);
+  }
+  return out;
+}
+
+/** Most common entity id among a stream's transactions, or null. */
+function dominantEntityId(txnIds: string[], txnIdToEntity: Map<string, string>): string | null {
+  const counts = new Map<string, number>();
+  for (const id of txnIds) {
+    const ent = txnIdToEntity.get(id);
+    if (ent) counts.set(ent, (counts.get(ent) ?? 0) + 1);
+  }
+  let best: string | null = null;
+  let bestN = 0;
+  for (const [ent, n] of counts) {
+    if (n > bestN) { best = ent; bestN = n; }
+  }
+  return best;
+}
+
+/**
+ * Seed a category for a stream's member transactions that are still
+ * uncategorized. Plaid recurring streams are a strong recurring signal, so
+ * if PFC resolves to one of the user's categories we apply it — but ONLY to
+ * rows with NULL category_id, so we never clobber a system/rule/user choice.
+ * Scoped by user_id + plaid_transaction_id; category_source set to 'pfc'.
+ */
+async function categorizeStreamTransactions(
+  env:              CompoundEnv,
+  userId:           string,
+  stream:           PlaidRecurringStream,
+  categoryIdByName: Map<string, string>,
+): Promise<void> {
+  const txnIds = (stream.transaction_ids ?? []).filter(Boolean);
+  if (txnIds.length === 0) return;
+
+  // We don't pass amount to resolvePfc: its inflow/outflow sign guard would
+  // need stream type threaded through, and PFC `detailed` already implies
+  // direction for the categories we map, so the amount sign-check is skipped.
+  const resolved = resolvePfc(
+    stream.personal_finance_category?.primary,
+    stream.personal_finance_category?.detailed,
+    categoryIdByName,
+    undefined,
+  );
+  if (!resolved) return;
+
+  const CHUNK = 90;
+  for (let i = 0; i < txnIds.length; i += CHUNK) {
+    const batch = txnIds.slice(i, i + CHUNK);
+    const ph = batch.map(() => "?").join(",");
+    await env.DB_LEDGER
+      .prepare(
+        `UPDATE transactions
+           SET category_id = ?, category_source = 'pfc',
+               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE user_id = ? AND plaid_transaction_id IN (${ph})
+           AND category_id IS NULL`,
+      )
+      .bind(resolved.categoryId, userId, ...batch)
+      .run();
+  }
+}
+
+/**
+ * Sync recurring streams for one Plaid item into recurring_streams.
+ * Returns counts of upserted + tombstoned rows.
+ */
+export async function syncRecurringStreams(
+  plaidItemId: string,
+  envArg?:     CompoundEnv,
+): Promise<{ upserted: number; tombstoned: number }> {
+  const stats = { upserted: 0, tombstoned: 0 };
+
+  const env = envArg ?? (await getEnvAsync());
+
+  // 1. Load item + access token
+  const item = await env.DB_CORE
+    .prepare(
+      `SELECT id, user_id, item_id, access_token_encrypted
+       FROM plaid_items WHERE item_id = ? AND status != 'disconnected' LIMIT 1`,
+    )
+    .bind(plaidItemId)
+    .first<PlaidItemRow>();
+
+  if (!item) {
+    log.warn("recurring_item_not_found", { plaidItemId });
+    return stats;
+  }
+
+  const accessToken = decryptPlaidAccessToken(item.access_token_encrypted);
+  const plaid = createPlaidClient();
+
+  // 2. Call /transactions/recurring/get
+  let response: PlaidRecurringResponse;
+  try {
+    const { data } = await callPlaid(() =>
+      (plaid as unknown as {
+        transactionsRecurringGet: (req: { access_token: string }) => Promise<{ data: PlaidRecurringResponse }>;
+      }).transactionsRecurringGet({ access_token: accessToken }),
+    );
+    response = data;
+  } catch (err) {
+    const info = classifyPlaidError(err);
+    log.error("recurring_sync_plaid_error", { plaidItemId, category: info.category, code: info.errorCode });
+    throw err;
+  }
+
+  // 3. Resolve Plaid account_id → our internal account id
+  const plaidAccountIds = Array.from(new Set([
+    ...response.inflow_streams.map((s) => s.account_id),
+    ...response.outflow_streams.map((s) => s.account_id),
+  ]));
+
+  const accountMap = new Map<string, string>(); // plaid_account_id → our id
+  if (plaidAccountIds.length > 0) {
+    const ph = plaidAccountIds.map(() => "?").join(",");
+    const rows = await env.DB_CORE
+      .prepare(`SELECT id, plaid_account_id FROM accounts WHERE plaid_account_id IN (${ph}) AND user_id = ?`)
+      .bind(...plaidAccountIds, item.user_id)
+      .all<{ id: string; plaid_account_id: string }>();
+    for (const r of rows.results ?? []) accountMap.set(r.plaid_account_id, r.id);
+  }
+
+  // User's category name → id map, for PFC auto-categorization. Same source
+  // the main sync uses (lib/plaid/sync.ts) so the names line up.
+  const { results: catRows } = await env.DB_CORE
+    .prepare("SELECT id, name FROM categories WHERE user_id = ?")
+    .bind(item.user_id)
+    .all<{ id: string; name: string }>();
+  const categoryIdByName = new Map((catRows ?? []).map((c) => [c.name, c.id]));
+
+  // 4a. Resolve merchant_entity_id for every stream from its member
+  // transactions, in one batched pass. Plaid streams carry transaction_ids
+  // but no entity id; our transactions table has merchant_entity_id from
+  // Enrich. Mapping plaid_transaction_id → merchant_entity_id lets us store
+  // the dominant entity per stream for jitter-immune matching downstream.
+  const allStreams = [...response.inflow_streams, ...response.outflow_streams];
+  const txnIdToEntity = await mapTxnIdsToEntity(
+    env,
+    item.user_id,
+    allStreams.flatMap((s) => s.transaction_ids ?? []),
+  );
+
+  // 4c. New-charge detection prep. Pull the stream ids we already have for
+  // THIS item's accounts. If we have none, this is the item's baseline sync —
+  // we suppress new-charge notifications so first-connect doesn't fire one for
+  // every pre-existing subscription. Genuinely new streams in later syncs do
+  // notify (once-ever via dedupeId). Account ids come from DB_CORE; streams
+  // live in DB_LEDGER (no cross-DB join).
+  const itemAccountRows = await env.DB_CORE
+    .prepare("SELECT id FROM accounts WHERE plaid_item_id = ? AND user_id = ?")
+    .bind(item.id, item.user_id)
+    .all<{ id: string }>();
+  const itemAccountIds = (itemAccountRows.results ?? []).map((r) => r.id);
+  const existingStreamIds = new Set<string>();
+  if (itemAccountIds.length > 0) {
+    const ph = itemAccountIds.map(() => "?").join(",");
+    const ex = await env.DB_LEDGER
+      .prepare(`SELECT plaid_stream_id FROM recurring_streams WHERE user_id = ? AND account_id IN (${ph})`)
+      .bind(item.user_id, ...itemAccountIds)
+      .all<{ plaid_stream_id: string }>();
+    for (const r of ex.results ?? []) existingStreamIds.add(r.plaid_stream_id);
+  }
+  const isBaselineSync = existingStreamIds.size === 0;
+  const newlyDetected: { label: string; cents: number; frequency: string; streamId: string }[] = [];
+
+  // 5. Upsert inflow + outflow streams
+  for (const [streamType, streams] of [
+    ["inflow",  response.inflow_streams],
+    ["outflow", response.outflow_streams],
+  ] as const) {
+    for (const stream of streams) {
+      const internalAccountId = accountMap.get(stream.account_id);
+      if (!internalAccountId) {
+        log.warn("recurring_account_not_found", { plaidItemId, plaidAccountId: stream.account_id });
+        continue;
+      }
+
+      const avgCents  = toCents(stream.average_amount?.amount);
+      const lastCents = toCents(stream.last_amount?.amount);
+      const entityId  = dominantEntityId(stream.transaction_ids ?? [], txnIdToEntity);
+
+      await env.DB_LEDGER
+        .prepare(
+          `INSERT INTO recurring_streams
+             (user_id, account_id, plaid_stream_id, stream_type,
+              merchant_name, description, status, frequency,
+              average_amount_cents, last_amount_cents,
+              pfc_primary, pfc_detailed, merchant_entity_id,
+              first_date, last_date, next_date, raw_json,
+              created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                   strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                   strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+           ON CONFLICT (user_id, plaid_stream_id) DO UPDATE SET
+             account_id           = excluded.account_id,
+             stream_type          = excluded.stream_type,
+             merchant_name        = excluded.merchant_name,
+             description          = excluded.description,
+             status               = excluded.status,
+             frequency            = excluded.frequency,
+             average_amount_cents = excluded.average_amount_cents,
+             last_amount_cents    = excluded.last_amount_cents,
+             pfc_primary          = excluded.pfc_primary,
+             pfc_detailed         = excluded.pfc_detailed,
+             merchant_entity_id   = excluded.merchant_entity_id,
+             first_date           = excluded.first_date,
+             last_date            = excluded.last_date,
+             next_date            = excluded.next_date,
+             raw_json             = excluded.raw_json,
+             updated_at           = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+        )
+        .bind(
+          item.user_id,
+          internalAccountId,
+          stream.stream_id,
+          streamType,
+          stream.merchant_name ?? null,
+          stream.description,
+          stream.status,
+          stream.frequency,
+          avgCents,
+          lastCents,
+          stream.personal_finance_category?.primary   ?? null,
+          stream.personal_finance_category?.detailed  ?? null,
+          entityId,
+          stream.first_date ?? null,
+          stream.last_date  ?? null,
+          stream.predicted_next_date ?? null, // Plaid's predicted next occurrence (newer API)
+          JSON.stringify(stream),
+        )
+        .run();
+
+      // Auto-categorize uncategorized member transactions from Plaid PFC.
+      // A stream is a strong "this recurs" signal, so seed a category for any
+      // of its transactions still missing one — only touches NULL category_id
+      // rows so we never override a system/rule/user categorization.
+      await categorizeStreamTransactions(env, item.user_id, stream, categoryIdByName);
+
+      stats.upserted++;
+      if (stream.status === "TOMBSTONED") stats.tombstoned++;
+
+      // New-charge detection: a stream we've never stored for this item, that
+      // Plaid is reasonably confident about (MATURE/EARLY_DETECTION), is an
+      // outflow, and isn't a transfer → candidate for a "new recurring charge"
+      // nudge. Suppressed entirely on the baseline sync (see below).
+      if (
+        !existingStreamIds.has(stream.stream_id) &&
+        streamType === "outflow" &&
+        (stream.status === "MATURE" || stream.status === "EARLY_DETECTION") &&
+        !isTransferPfc(stream.personal_finance_category?.primary)
+      ) {
+        newlyDetected.push({
+          label:     streamLabel(stream),
+          cents:     lastCents > 0 ? lastCents : avgCents,
+          frequency: stream.frequency,
+          streamId:  stream.stream_id,
+        });
+      }
+    }
+  }
+
+  // Fire "new recurring charge" notifications — but never on the item's
+  // baseline sync (where every stream is "new" and would flood the bell).
+  // dedupeId makes each stream notify at most once ever; the type is gated by
+  // the user's in-app Plaid preference inside notify().
+  if (!isBaselineSync && newlyDetected.length > 0) {
+    const { notify } = await import("@/lib/notifications");
+    for (const n of newlyDetected) {
+      const amount = (n.cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
+      void notify({
+        userId:    item.user_id,
+        type:      "recurring_detected",
+        title:     `New recurring charge: ${n.label}`,
+        body:      `We spotted a recurring ${amount}${cadenceSuffix(n.frequency)} charge from ${n.label}. Review it on your subscriptions page.`,
+        actionUrl: "/app/subscriptions",
+        metadata:  { plaid_stream_id: n.streamId, cents: n.cents, frequency: n.frequency },
+        dedupeId:  `recurring_detected:${n.streamId}`,
+      });
+    }
+    log.info("recurring_new_charges_notified", { userId: item.user_id, count: newlyDetected.length });
+  }
+
+  // NOTE: we deliberately do NOT run a defensive "tombstone anything Plaid
+  // didn't return this time" sweep. Plaid returns each ended stream with
+  // status='TOMBSTONED' directly (counted above) and we store it verbatim;
+  // loadPlaidStreams filters TOMBSTONED out of the active set. An earlier
+  // sweep that inferred tombstoning from the response was both redundant and
+  // a bug source (it falsely tombstoned other banks' active streams when one
+  // item synced). If Plaid ever drops a stream entirely, the bill's gap-based
+  // stale detection still catches it at the display layer.
+
+  log.info("recurring_sync_complete", {
+    plaidItemId,
+    userId: item.user_id,
+    upserted: stats.upserted,
+    tombstoned: stats.tombstoned,
+  });
+
+  // Invalidate the KV caches so the next dashboard/bills load picks up
+  // the fresh stream data immediately.
+  try {
+    const { invalidateRecurringCaches } = await import("@/lib/recurring");
+    await invalidateRecurringCaches(item.user_id, env);
+  } catch {
+    // Non-fatal — the 25h TTL will expire naturally.
+  }
+
+  return stats;
+}

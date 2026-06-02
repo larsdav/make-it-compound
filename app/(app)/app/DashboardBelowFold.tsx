@@ -1,12 +1,11 @@
+import { Fragment, type ReactNode } from "react";
 import Link from "next/link";
 import { computeEarmarked } from "@/lib/budget/earmarked";
 import { resolveGoalCurrentCents } from "@/lib/goals";
 import DashboardCharts from "./DashboardChartsLazy";
-import FinancialHealthScore from "@/components/portal/FinancialHealthScore";
 import { FindACoachNudge } from "@/components/app/FindACoachNudge";
 import RealtimeMount from "@/components/portal/RealtimeMount";
 import { computeWeeklyRoundup } from "@/lib/roundup";
-import { blendedSavingsRate } from "@/lib/savings-rate";
 import RoundupCard from "@/components/app/RoundupCard";
 import WealthBuildingCard from "@/components/app/WealthBuildingCard";
 import type { WealthBuildingTotals } from "@/lib/wealth-building";
@@ -141,8 +140,6 @@ export default async function DashboardBelowFold({
   const totalBudgeted = budgets
     .filter((b) => !b.categories?.is_income)
     .reduce((s, b) => s + b.amount_cents, 0);
-  const budgetPct  = totalBudgeted > 0 ? Math.min((totalSpent / totalBudgeted) * 100, 100) : 0;
-  const budgetOver = totalSpent > totalBudgeted;
 
   // Top spending categories
   const catSpend: Record<string, { name: string; icon: string; color: string; total: number }> = {};
@@ -180,52 +177,6 @@ export default async function DashboardBelowFold({
     const row = cashFlowByMonth.get(m.key);
     return { month: m.label, income: row?.income ?? 0, expense: row?.expense ?? 0 };
   });
-
-  // Financial health inputs.
-  // Savings rate uses the blended trailing window (same shared helper as the
-  // analytics card) rather than the current month alone, so a one-off expense
-  // — a home repair, an annual premium — doesn't tank the health score for a
-  // month. `cashFlow` already excludes transfer categories at the query site.
-  const { rate: savingsRate } = blendedSavingsRate(cashFlow);
-  const budgetAdherence = totalBudgeted > 0 ? Math.round((totalSpent / totalBudgeted) * 100) : null;
-  const emergencyGoal = goals.find((g) => g.type === "emergency_fund");
-  const emergencyGoalCurrentCents = emergencyGoal
-    ? resolveGoalCurrentCents({
-        accountId:            emergencyGoal.account_id,
-        startingBalanceCents: emergencyGoal.starting_balance_cents,
-        accountBalanceCents:  emergencyGoal.account_balance_cents,
-        currentAmountCents:   emergencyGoal.current_amount_cents,
-      })
-    : 0;
-  // Use the average of the last 1–5 complete calendar months as the monthly
-  // expense baseline. The current month is in-progress (only a partial slice
-  // of the month has elapsed), so dividing by it inflates the months-covered
-  // ratio early in the month and deflates it at month-end. Excluding the
-  // current month and averaging completed months gives a stable denominator
-  // regardless of when in the month the dashboard is loaded.
-  const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  const completedMonthExpenses = months
-    .filter((m) => m.key !== currentMonthKey)
-    .map((m) => cashFlowByMonth.get(m.key)?.expense ?? 0)
-    .filter((e) => e > 0);
-  const avgMonthlyExpenseCents =
-    completedMonthExpenses.length > 0
-      ? completedMonthExpenses.reduce((s, e) => s + e, 0) / completedMonthExpenses.length
-      : totalBudgeted > 0
-        ? totalBudgeted
-        : totalSpent;
-  const emergencyFundMonths = emergencyGoal && avgMonthlyExpenseCents > 0
-    ? Math.round((emergencyGoalCurrentCents / avgMonthlyExpenseCents) * 10) / 10
-    : null;
-  const sortedSnaps = snapshots.slice().sort((a, b) => a.month.localeCompare(b.month));
-  const netWorthTrend: "up" | "down" | "flat" | null =
-    sortedSnaps.length >= 2
-      ? sortedSnaps[sortedSnaps.length - 1]!.net_worth_cents > sortedSnaps[sortedSnaps.length - 2]!.net_worth_cents
-        ? "up"
-        : sortedSnaps[sortedSnaps.length - 1]!.net_worth_cents < sortedSnaps[sortedSnaps.length - 2]!.net_worth_cents
-          ? "down"
-          : "flat"
-      : null;
 
   // Projected month-end spend
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
@@ -299,6 +250,14 @@ export default async function DashboardBelowFold({
   ];
   const checklistDismissed = getStartedRow?.getting_started_dismissed === 1;
 
+  // A user who has connected a bank, set at least one budget, and created a
+  // goal is "established" — past the setup phase. We use this to keep the two
+  // onboarding/upsell cards from nagging indefinitely: the getting-started
+  // checklist only shows to users still setting up, and the find-a-coach
+  // nudge only shows to established users (a coach upsell to someone who just
+  // connected their first account is premature). They're mutually exclusive.
+  const essentialsDone = accountsCount > 0 && budgetRows.length > 0 && goals.length > 0;
+
   const netWorthHistory = [...snapshots].reverse().map((s) => ({
     month: new Date(s.month + "T12:00:00").toLocaleDateString("en-US", { month: "short", year: "2-digit" }),
     netWorth: s.net_worth_cents,
@@ -306,23 +265,68 @@ export default async function DashboardBelowFold({
     debts: s.debts_cents,
   }));
 
+  // ── "Needs attention" — capped at the top 2 by severity so the dashboard
+  // stays calm. Previously these five banners (safe-to-spend warning, budget
+  // alerts, spending spike, round-up) all rendered independently and could
+  // stack four-high. Now we keep only the two highest-priority ones; each card
+  // additionally self-hides client-side once dismissed, so fewer than 2 may
+  // ultimately render. Priority: money-trouble warning first, opportunity last.
+  const attentionSlots: ReactNode[] = [];
+  if (totalIncome > 0 && safeToSpend < 0 && !dismissedHints.has(HINT_KEYS.safeToSpendNegative)) {
+    attentionSlots.push(
+      <ProactiveHint
+        key="safe-negative"
+        hintKey={HINT_KEYS.safeToSpendNegative}
+        tone="warning"
+        title="Safe to spend just went negative"
+        learnMoreHref="/help/safe-to-spend"
+      >
+        You&apos;ve committed more this month than you&apos;ve earned — between spending, upcoming
+        recurring bills, and savings goal contributions. Nothing&apos;s broken; this is a
+        signal to trim a category, delay a discretionary purchase, or revisit a goal&apos;s
+        monthly commitment. Your budget and goals show where the commitments live.
+      </ProactiveHint>,
+    );
+  }
+  if (overBudgetCategories.length > 0) {
+    attentionSlots.push(
+      <BudgetAlertsCard key="budget-alerts" alerts={overBudgetCategories} monthKey={monthStart} />,
+    );
+  }
+  if (anomalies.length > 0) {
+    attentionSlots.push(
+      <SpendingAnomaliesCard key="anomalies" anomalies={anomalies} monthKey={monthStart} />,
+    );
+  }
+  if (roundup.totalCents > 0 && roundupEligibleGoals.length > 0) {
+    attentionSlots.push(
+      <Fragment key="roundup">
+        {!dismissedHints.has(HINT_KEYS.roundupAvailable) && (
+          <ProactiveHint
+            hintKey={HINT_KEYS.roundupAvailable}
+            tone="info"
+            title="Your first weekly round-up is ready"
+            learnMoreHref="/help/round-ups"
+          >
+            The card below shows the cents you would have saved this week if every purchase
+            had been rounded up to the next dollar. Tap <strong>Apply</strong> to log it as a
+            contribution to one of your goals — no real money moves, it&apos;s a mental
+            commitment you&apos;ll match on your next paycheck.
+          </ProactiveHint>
+        )}
+        <RoundupCard
+          weeklyRoundupCents={roundup.totalCents}
+          txnCount={roundup.txnCount}
+          windowStartIso={roundup.windowStart}
+          goals={roundupEligibleGoals}
+        />
+      </Fragment>,
+    );
+  }
+  const shownAttention = attentionSlots.slice(0, 2);
+
   return (
     <>
-      {/* ── First-time round-up explainer ── */}
-      {roundup.totalCents > 0 && roundupEligibleGoals.length > 0 && !dismissedHints.has(HINT_KEYS.roundupAvailable) && (
-        <ProactiveHint
-          hintKey={HINT_KEYS.roundupAvailable}
-          tone="info"
-          title="Your first weekly round-up is ready"
-          learnMoreHref="/help/round-ups"
-        >
-          The card below shows the cents you would have saved this week if every purchase
-          had been rounded up to the next dollar. Tap <strong>Apply</strong> to log it as a
-          contribution to one of your goals — no real money moves, it&apos;s a mental
-          commitment you&apos;ll match on your next paycheck.
-        </ProactiveHint>
-      )}
-
       {/* ── Coach proposals (before action items) ── */}
       <CoachGoalProposalCard
         initialProposals={coachGoalProposals}
@@ -338,86 +342,16 @@ export default async function DashboardBelowFold({
       {/* ── Wealth-building rollup (saving + investing this month) ── */}
       {wealthBuilding && <WealthBuildingCard totals={wealthBuilding} monthsBack={1} />}
 
-      {/* ── Round-up "weekly win" ── */}
-      <RoundupCard
-        weeklyRoundupCents={roundup.totalCents}
-        txnCount={roundup.txnCount}
-        windowStartIso={roundup.windowStart}
-        goals={roundupEligibleGoals}
-      />
+      {/* ── Needs attention (top 2 by severity; see above) ── */}
+      {shownAttention}
 
-      {/* ── First-time safe-to-spend negative hint ── */}
-      {totalIncome > 0 && safeToSpend < 0 && !dismissedHints.has(HINT_KEYS.safeToSpendNegative) && (
-        <ProactiveHint
-          hintKey={HINT_KEYS.safeToSpendNegative}
-          tone="warning"
-          title="Safe to spend just went negative"
-          learnMoreHref="/help/safe-to-spend"
-        >
-          You&apos;ve committed more this month than you&apos;ve earned — between spending, upcoming
-          recurring bills, and savings goal contributions. Nothing&apos;s broken; this is a
-          signal to trim a category, delay a discretionary purchase, or revisit a goal&apos;s
-          monthly commitment. Your budget and goals show where the commitments live.
-        </ProactiveHint>
+      {/* ── Getting-started checklist (setup phase only) ── */}
+      {!essentialsDone && (
+        <GettingStartedChecklist items={checklistItems} dismissed={checklistDismissed} />
       )}
-
-      {/* ── Savings rate hero ── */}
-      {savingsRate !== null && (
-        <SavingsRateCard savingsRatePct={Math.round(savingsRate * 100)} />
-      )}
-
-      {/* ── Budget alerts ── */}
-      <BudgetAlertsCard alerts={overBudgetCategories} monthKey={monthStart} />
-
-      {/* ── Getting-started checklist ── */}
-      <GettingStartedChecklist items={checklistItems} dismissed={checklistDismissed} />
-
-      {/* ── Spending anomalies ── */}
-      <SpendingAnomaliesCard anomalies={anomalies} monthKey={monthStart} />
 
       {/* ── Charts row: net worth history + cash flow ── */}
       <DashboardCharts netWorthHistory={netWorthHistory} cashFlow={cashFlow} />
-
-      {/* ── Month budget bar ── */}
-      {totalBudgeted > 0 && (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-5">
-          <div className="flex items-center justify-between mb-3">
-            <div>
-              <p className="font-semibold text-brand-black dark:text-white text-sm">{monthLabel} spending</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                {fmt(totalSpent)} spent of {fmt(totalBudgeted)} budgeted
-              </p>
-            </div>
-            <div className="text-right">
-              <p className={`text-lg font-bold ${budgetOver ? "text-rose-600" : "text-brand-green"}`}>
-                {budgetOver ? `${fmt(totalSpent - totalBudgeted)} over` : `${fmt(totalBudgeted - totalSpent)} left`}
-              </p>
-            </div>
-          </div>
-          <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-2.5">
-            <div
-              className={`h-2.5 rounded-full transition-all ${budgetOver ? "bg-rose-500" : "bg-brand-green"}`}
-              style={{ width: `${budgetPct}%` }}
-            />
-          </div>
-          <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mt-1.5">
-            <span>0%</span>
-            <Link href="/app/budget" className="text-brand-green font-medium hover:text-brand-gold transition-colors">
-              View budget →
-            </Link>
-            <span>100%</span>
-          </div>
-          {daysElapsed < daysInMonth && (
-            <div className="mt-3 pt-3 border-t border-stone-100 dark:border-gray-800 flex items-center justify-between text-xs">
-              <span className="text-slate-500 dark:text-slate-400">Projected month-end</span>
-              <span className={`font-semibold ${projectedMonthEnd > totalBudgeted ? "text-rose-600" : "text-slate-600 dark:text-slate-300"}`}>
-                {fmt(projectedMonthEnd)}
-                {projectedMonthEnd > totalBudgeted && <span className="text-rose-500 ml-1">(over budget)</span>}
-              </span>
-            </div>
-          )}
-        </div>
-      )}
 
       {/* ── Top spending + Goals ── */}
       {(topCats.length > 0 || displayGoals.length > 0) && (
@@ -449,6 +383,15 @@ export default async function DashboardBelowFold({
                   );
                 })}
               </div>
+              {totalBudgeted > 0 && daysElapsed < daysInMonth && (
+                <div className="mt-4 pt-3 border-t border-stone-100 dark:border-gray-800 flex items-center justify-between text-xs">
+                  <span className="text-slate-500 dark:text-slate-400">Projected month-end</span>
+                  <span className={`font-semibold ${projectedMonthEnd > totalBudgeted ? "text-rose-600" : "text-slate-600 dark:text-slate-300"}`}>
+                    {fmt(projectedMonthEnd)}
+                    {projectedMonthEnd > totalBudgeted && <span className="text-rose-500 ml-1">(over budget)</span>}
+                  </span>
+                </div>
+              )}
             </div>
           ) : (
             <MonthAtGlanceCard
@@ -502,15 +445,6 @@ export default async function DashboardBelowFold({
         </div>
       )}
 
-      {/* ── Financial health score ── */}
-      <FinancialHealthScore
-        savingsRate={savingsRate}
-        budgetAdherence={budgetAdherence}
-        emergencyFundMonths={emergencyFundMonths}
-        debtToIncomeRatio={null}
-        netWorthTrend={netWorthTrend}
-      />
-
       {/* ── Upcoming recurring ── */}
       {upcomingRecurring.length > 0 && (
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
@@ -543,11 +477,13 @@ export default async function DashboardBelowFold({
         </div>
       )}
 
-      {/* ── Find a coach nudge ── */}
-      <FindACoachNudge
-        initialDismissed={coachNudgeInitiallyDismissed}
-        hasConnectedCoach={hasConnectedCoach}
-      />
+      {/* ── Find a coach nudge (established users only) ── */}
+      {essentialsDone && (
+        <FindACoachNudge
+          initialDismissed={coachNudgeInitiallyDismissed}
+          hasConnectedCoach={hasConnectedCoach}
+        />
+      )}
 
       {/* ── Recent transactions ── */}
       {recentTxns.length > 0 && (
@@ -586,43 +522,6 @@ export default async function DashboardBelowFold({
       {/* Auto-refresh when Plaid sync writes new data. */}
       <RealtimeMount tables={["transactions", "accounts", "plaid_items"]} />
     </>
-  );
-}
-
-function SavingsRateCard({ savingsRatePct }: { savingsRatePct: number }) {
-  const clamp = Math.max(-100, Math.min(100, savingsRatePct));
-  const barPct = Math.max(0, clamp);
-  const tier =
-    clamp >= 50 ? { label: "Exceptional", color: "text-emerald-600 dark:text-emerald-400", bar: "bg-emerald-500" }
-    : clamp >= 30 ? { label: "Strong", color: "text-brand-green", bar: "bg-brand-green" }
-    : clamp >= 20 ? { label: "Solid", color: "text-brand-green", bar: "bg-brand-green" }
-    : clamp >= 10 ? { label: "Building", color: "text-amber-600 dark:text-amber-400", bar: "bg-amber-400" }
-    : clamp >= 0  ? { label: "Low", color: "text-amber-600 dark:text-amber-400", bar: "bg-amber-300" }
-    : { label: "Negative", color: "text-rose-600 dark:text-rose-400", bar: "bg-rose-400" };
-
-  return (
-    <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-5">
-      <div className="flex items-start justify-between gap-4 mb-3">
-        <div>
-          <p className="text-[11px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-1">Savings Rate · 6-month avg</p>
-          <div className="flex items-baseline gap-2">
-            <p className="text-3xl font-bold text-brand-black dark:text-white tabular-nums">{clamp}%</p>
-            <span className={`text-sm font-semibold ${tier.color}`}>{tier.label}</span>
-          </div>
-        </div>
-        <div className="text-right text-xs text-slate-500 dark:text-slate-400 space-y-0.5 shrink-0">
-          <p><span className="font-semibold text-brand-green">20%+</span> Solid</p>
-          <p><span className="font-semibold text-amber-500">10–20%</span> Building</p>
-          <p className="hidden sm:block">FI in 10 yrs needs ~70%</p>
-        </div>
-      </div>
-      <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-2">
-        <div className={`h-2 rounded-full transition-all ${tier.bar}`} style={{ width: `${barPct}%` }} />
-      </div>
-      <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-        Income minus spending as a share of income. Excludes transfers and internal moves.
-      </p>
-    </div>
   );
 }
 

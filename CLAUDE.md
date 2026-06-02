@@ -4,15 +4,25 @@
 
 When the user says "deploy" (to dev, prod, or both), follow this sequence exactly — no need to ask for clarification.
 
+**Every deploy runs migrations first** (step 0 below). The migrate script
+tracks applied files in a `schema_migrations` table in each D1 database —
+re-running it is safe and idempotent.
+
 ### Full deploy (both envs, standard order: dev first then prod)
 
 ```powershell
+# 0a. Apply any pending migrations to DEV
+npm run migrate:dev
+
 # 1. Clean + deploy dev (main worker)
 Remove-Item -Recurse -Force .open-next
 npm run deploy:dev
 
 # 2. Deploy consumer to dev
 npm run consumer:deploy:dev
+
+# 0b. Apply the SAME pending migrations to PROD
+npm run migrate
 
 # 3. Clean + deploy prod (main worker)
 Remove-Item -Recurse -Force .open-next
@@ -24,6 +34,8 @@ npm run consumer:deploy
 
 ### Dev only
 ```powershell
+# 0. Apply pending migrations to DEV
+npm run migrate:dev
 Remove-Item -Recurse -Force .open-next
 npm run deploy:dev
 npm run consumer:deploy:dev
@@ -31,12 +43,43 @@ npm run consumer:deploy:dev
 
 ### Prod only
 ```powershell
+# 0. Apply pending migrations to PROD
+npm run migrate
 Remove-Item -Recurse -Force .open-next
 npm run deploy
 npm run consumer:deploy
 ```
 
+### Migration commands
+
+| Command | What it does |
+|---|---|
+| `npm run migrate` | Apply pending migrations to all prod DBs |
+| `npm run migrate:dev` | Apply pending migrations to all dev DBs |
+| `npm run migrate:status` | Show applied vs pending for prod |
+| `npm run migrate:status:dev` | Show applied vs pending for dev |
+| `npm run migrate:dry-run` | Preview what would be applied to prod |
+
+The script reads each file's `-- Apply to: compound-<db>` comment to route it
+to the right database. Files missing this comment cause the script to exit
+with an error — add the comment before running. Files already recorded in
+`schema_migrations` are skipped. Apply order is ascending by filename.
+
 ### Rules
+- **Migrations on deploy — always run `npm run migrate[:dev]` as step 0.**
+  Schema must never lag the worker that expects it.
+  - **Apply to BOTH envs** for a full deploy — applying to only one is the
+    exact cause of the 2026-05-23 `no such column` drift. The script targets
+    all six DBs for the given env in one run.
+  - The script is idempotent — running it twice is safe. The `schema_migrations`
+    table records each applied filename; already-applied files are skipped.
+  - New migration files must have a `-- Apply to: compound-<db>` comment on
+    line 1 or 2. The script errors if the comment is missing.
+  - **Per-env DB names:** prod uses the plain name (`compound-core`, etc.);
+    dev appends `-dev`. The `--env dev` flag (used by `migrate:dev`) handles
+    this automatically.
+  - If a deploy adds **no** new migration files, the migrate step is a no-op
+    (all files already recorded) — safe to run anyway.
 - **Always** `Remove-Item -Recurse -Force .open-next` before switching deploy targets (dev↔prod). The OpenNext build appends to `.open-next/cloudflare/next-env.mjs`; stale files from a previous target cause a "Multiple exports with the same name" esbuild error.
 - **Always** deploy the consumer worker after the main worker for the same env — `lib/plaid/sync.ts` runs in the consumer.
 - If `npm run deploy` (prod) fails with exit code `3221226505` (Windows 0xC0000409 worker crash during static gen), retry once with a fresh `Remove-Item -Recurse -Force .open-next` — it's transient memory pressure, not a code error.
@@ -334,7 +377,7 @@ trace why a revocation happened from the audit log alone.
 | Product | Rate | Enabled? |
 |---|---|---|
 | Transactions | $0.30 per connected account/month | ✅ |
-| Recurring Transactions | $0.15 per connected account/month | ❌ (in-app detection covers it for now) |
+| Recurring Transactions | $0.15 per connected account/month | ✅ (`recurring_streams` table in compound-ledger; webhook `RECURRING_TRANSACTIONS:DEFAULT_UPDATE/HISTORICAL_UPDATE` → `lib/plaid/recurring.ts syncRecurringStreams`; results merged into `lib/recurring.ts enrichBillsWithPlaidStreams` to augment/extend heuristic detection) |
 | Transactions Refresh | $0.12 per successful call | ✅ (`/api/plaid/refresh-balance`, rate-limited 5/min/IP) |
 | Investments Holdings | $0.18 per connected account/month | ✅ (gated by `PLAID_INVESTMENTS_ENABLED`; `additional_consented_products`) |
 | Investments Transactions | $0.35 per connected account/month | ❌ TODO — see [lib/plaid/investments.ts](lib/plaid/investments.ts). Wires the `INVESTMENTS_TRANSACTIONS:DEFAULT_UPDATE` webhook + `/investments/transactions/get` sync to populate buy/sell/dividend rows into the main transactions table. |

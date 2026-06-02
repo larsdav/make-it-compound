@@ -1,4 +1,5 @@
 -- Migration 0015 — add merchant_logo_url to transactions (compound-ledger).
+-- Apply to: compound-ledger
 --
 -- Most beloved budgeting apps (Copilot, Monarch, Rocket Money) render a
 -- color logo for each transaction. Compound currently shows category

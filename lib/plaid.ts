@@ -46,19 +46,25 @@ export function createPlaidClient() {
  * Plaid products requested in Link config.
  *
  *   • transactions  — /transactions/sync, billed per connected account/mo
- *   • investments   — /investments/holdings/get + HOLDINGS:DEFAULT_UPDATE
- *                     webhook. Listed under `additional_consented_products`
- *                     (NOT `products`) so existing Items don't have to
- *                     re-link to gain broker support, while new Link
- *                     sessions can connect Fidelity/Schwab/Vanguard etc.
- *                     Plaid bills the holdings product only on accounts
- *                     that actually serve investment data (~$0.10/mo each).
+ *   • investments          — /investments/holdings/get + HOLDINGS:DEFAULT_UPDATE
+ *                            webhook. Listed under `additional_consented_products`
+ *                            (NOT `products`) so existing Items don't have to
+ *                            re-link to gain broker support, while new Link
+ *                            sessions can connect Fidelity/Schwab/Vanguard etc.
+ *                            Plaid bills the holdings product only on accounts
+ *                            that actually serve investment data (~$0.10/mo each).
+ *   • recurring_transactions — /transactions/recurring/get — Plaid's own
+ *                            recurring-stream detection. $0.15/connected
+ *                            account/month on top of transactions. Gated by
+ *                            PLAID_RECURRING_ENABLED. Results stored in the
+ *                            recurring_streams table (compound-ledger) and used
+ *                            to enrich lib/recurring.ts rather than replace it.
  *
  * Investment TRANSACTIONS (buy/sell/dividend) are intentionally NOT yet
  * wired — see CLAUDE.md "Out of Scope" + the TODO in lib/plaid/investments.ts.
  */
 export const PLAID_PRODUCTS                       = ["transactions"] as const;
-export const PLAID_ADDITIONAL_CONSENTED_PRODUCTS  = ["investments"]  as const;
+export const PLAID_ADDITIONAL_CONSENTED_PRODUCTS  = ["investments", "recurring_transactions"] as const;
 export const PLAID_COUNTRY_CODES                  = ["US"] as const;
 
 // ── Circuit breaker singleton ─────────────────────────────────────────────────

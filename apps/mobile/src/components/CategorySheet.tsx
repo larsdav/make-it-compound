@@ -5,6 +5,7 @@
  */
 
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { Sheet } from "./Sheet";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
@@ -69,23 +70,23 @@ function Row({ label, icon, selected, onPress, testID }: {
       accessibilityRole="button"
       accessibilityState={{ selected }}
     >
-      <Text style={styles.icon}>{icon}</Text>
+      <View style={styles.iconChip}><Text style={styles.icon}>{icon}</Text></View>
       <Text style={[typography.body, styles.label, selected && styles.selected]}>{label}</Text>
-      {selected ? <Text style={styles.check}>✓</Text> : null}
+      {selected ? <Ionicons name="checkmark-circle" size={20} color={colors.brand.green} /> : null}
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  title:   { color: colors.brand.green, marginBottom: 12 },
+  title:   { color: colors.text.primary, marginBottom: 12 },
   loading: { padding: 24, alignItems: "center" },
-  row:     { paddingHorizontal: 8, paddingVertical: 14, flexDirection: "row", alignItems: "center", gap: 12 },
-  pressed: { backgroundColor: colors.brand.greenLight, borderRadius: 8 },
-  sep:     { height: 1, backgroundColor: colors.surface.divider, marginLeft: 36 },
-  icon:    { fontSize: 20, color: colors.brand.green, width: 24, textAlign: "center" },
+  row:     { paddingHorizontal: 8, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 12 },
+  pressed: { backgroundColor: colors.brand.greenLight, borderRadius: 10 },
+  sep:     { height: 1, backgroundColor: colors.surface.divider, marginLeft: 50 },
+  iconChip:{ width: 34, height: 34, borderRadius: 10, backgroundColor: colors.brand.greenLight, alignItems: "center", justifyContent: "center" },
+  icon:    { fontSize: 17, textAlign: "center" },
   label:   { color: colors.text.primary, flex: 1 },
-  selected:{ color: colors.brand.green, fontWeight: "600" },
-  check:   { fontSize: 20, color: colors.brand.green },
+  selected:{ ...typography.bodyEmphasised, color: colors.brand.green },
 });
 
 export type { Category };

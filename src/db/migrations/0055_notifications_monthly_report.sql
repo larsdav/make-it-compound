@@ -1,4 +1,5 @@
 -- Migration 0055 — add monthly_report to notifications CHECK constraint.
+-- Apply to: compound-notifs
 --
 -- The monthly-report cron (src/workers/cron/monthly-report.ts) now drops a
 -- bell notification on the 1st ("Your <Month> report is ready") with

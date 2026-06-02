@@ -48,7 +48,7 @@ describe("GET /api/mobile/version", () => {
     const { GET } = await import("@/app/api/mobile/version/route");
     const res = await GET(req("?platform=ios&version=1.0.0"));
     expect(res.status).toBe(200);
-    const json = await res.json() as any;
+    const json = await res.json() as Record<string, unknown>;
     expect(json.blocked).toBe(false);
     expect(json.updateAvailable).toBe(false);
     expect(json.storeUrl).toContain("apps.apple.com");
@@ -63,7 +63,7 @@ describe("GET /api/mobile/version", () => {
     });
     const { GET } = await import("@/app/api/mobile/version/route");
     const res = await GET(req("?platform=ios&version=1.1.9"));
-    const json = await res.json() as any;
+    const json = await res.json() as Record<string, unknown>;
     expect(json.blocked).toBe(true);
     expect(json.updateAvailable).toBe(true);
   });
@@ -74,7 +74,7 @@ describe("GET /api/mobile/version", () => {
         ? JSON.stringify({ minimum: "1.0.0", latest: "1.4.0", storeUrl: "https://x" })
         : null));
     const { GET } = await import("@/app/api/mobile/version/route");
-    const json = await (await GET(req("?platform=android&version=1.2.0"))).json() as any;
+    const json = await (await GET(req("?platform=android&version=1.2.0"))).json() as Record<string, unknown>;
     expect(json.blocked).toBe(false);
     expect(json.updateAvailable).toBe(true);
   });
@@ -85,7 +85,7 @@ describe("GET /api/mobile/version", () => {
         ? JSON.stringify({ minimum: "1.0.0", latest: "1.4.0", storeUrl: "https://x" })
         : null));
     const { GET } = await import("@/app/api/mobile/version/route");
-    const json = await (await GET(req("?platform=ios&version=1.4.0"))).json() as any;
+    const json = await (await GET(req("?platform=ios&version=1.4.0"))).json() as Record<string, unknown>;
     expect(json.blocked).toBe(false);
     expect(json.updateAvailable).toBe(false);
   });
@@ -102,7 +102,7 @@ describe("GET /api/mobile/version", () => {
     env.KV_CACHE.get.mockImplementation((key: string) =>
       Promise.resolve(key === "mobile:maintenance" ? "1" : null));
     const { GET } = await import("@/app/api/mobile/version/route");
-    const json = await (await GET(req("?platform=ios"))).json() as any;
+    const json = await (await GET(req("?platform=ios"))).json() as Record<string, unknown>;
     expect(json.maintenance).toBe(true);
   });
 
@@ -110,7 +110,7 @@ describe("GET /api/mobile/version", () => {
     env.KV_CACHE.get.mockImplementation((key: string) =>
       Promise.resolve(key === "mobile:version:message" ? "Scheduled downtime Sunday 2-4am UTC." : null));
     const { GET } = await import("@/app/api/mobile/version/route");
-    const json = await (await GET(req("?platform=android"))).json() as any;
+    const json = await (await GET(req("?platform=android"))).json() as Record<string, unknown>;
     expect(json.message).toBe("Scheduled downtime Sunday 2-4am UTC.");
   });
 
@@ -120,7 +120,7 @@ describe("GET /api/mobile/version", () => {
         ? JSON.stringify({ minimum: "1.0.0", latest: "1.4.0", storeUrl: "https://x" })
         : null));
     const { GET } = await import("@/app/api/mobile/version/route");
-    const json = await (await GET(req("?platform=ios"))).json() as any;
+    const json = await (await GET(req("?platform=ios"))).json() as Record<string, unknown>;
     expect(json.blocked).toBe(false);
     expect(json.updateAvailable).toBe(false);
     expect(json.minimum).toBe("1.0.0");

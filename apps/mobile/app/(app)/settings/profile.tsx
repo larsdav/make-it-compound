@@ -15,6 +15,7 @@ import { SkeletonCard } from "@/components/Skeleton";
 import { toast } from "@/components/Toast";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
 import { getProfile, updateProfile } from "@/api/endpoints";
 import { qk } from "@/api/queryClient";
 import { successHaptic } from "@/util/haptics";
@@ -103,7 +104,7 @@ function Field({ label, value, onChange, placeholder, keyboardType, testID }: {
 }) {
   return (
     <View style={styles.field}>
-      <Text style={[typography.caption, { color: colors.text.muted, marginBottom: 4 }]}>{label}</Text>
+      <Text style={[typography.overline, { color: colors.text.muted, marginBottom: 4 }]}>{label}</Text>
       <TextInput
         style={styles.input}
         value={value}
@@ -125,6 +126,6 @@ const styles = StyleSheet.create({
   content:    { padding: 16, gap: 16 },
   card:       { padding: 0 },
   field:      { paddingHorizontal: 16, paddingVertical: 12 },
-  input:      { color: colors.text.primary, fontSize: 16, paddingVertical: 4 },
+  input:      { color: colors.text.primary, fontSize: 16, paddingVertical: 4, fontFamily: fontFamily.regular },
   divider:    { height: 1, backgroundColor: colors.surface.divider, marginLeft: 16 },
 });

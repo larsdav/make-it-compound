@@ -418,6 +418,16 @@ async function processPlaidWebhook(msg: PlaidQueueMessage, env: ConsumerEnv): Pr
       return;
     }
     await runSyncForItem(itemId, item.user_id, env, kind);
+    // Pull recurring streams right after the initial transaction sync so a
+    // freshly-linked item shows Plaid-detected subscriptions without waiting
+    // for the RECURRING_TRANSACTIONS webhook (which can lag hours/days). The
+    // transaction sync above gives Plaid the 180+ days of history it wants.
+    // Best-effort — a recurring failure must not fail the whole onboarding.
+    try {
+      await runRecurringSyncForItem(itemId, item.user_id, env, "initial_link");
+    } catch (err) {
+      log.error("initial_recurring_sync_failed", { itemId, err });
+    }
     return;
   }
 
@@ -448,6 +458,12 @@ async function processPlaidWebhook(msg: PlaidQueueMessage, env: ConsumerEnv): Pr
     await runHoldingsSyncForItem(w.itemId, item.user_id, env, w.webhookCode);
     return;
   }
+
+  if (w.webhookType === "RECURRING_TRANSACTIONS") {
+    if (w.webhookCode !== "DEFAULT_UPDATE" && w.webhookCode !== "HISTORICAL_UPDATE") return;
+    await runRecurringSyncForItem(w.itemId, item.user_id, env, w.webhookCode);
+    return;
+  }
 }
 
 /**
@@ -476,6 +492,38 @@ async function runHoldingsSyncForItem(
     const e = err as { message?: string; response?: { status?: number; data?: Record<string, unknown> } };
     const data = e?.response?.data ?? {};
     await writeAudit(env, userId, "plaid_holdings_sync_failed", {
+      itemId:       plaidItemId,
+      trigger:      triggerLabel,
+      error:        e?.message ?? String(err),
+      httpStatus:   e?.response?.status ?? null,
+      errorCode:    (data.error_code    as string | undefined) ?? null,
+      errorType:    (data.error_type    as string | undefined) ?? null,
+      errorMessage: (data.error_message as string | undefined) ?? null,
+      requestId:    (data.request_id    as string | undefined) ?? null,
+    });
+    throw err;
+  }
+}
+
+async function runRecurringSyncForItem(
+  plaidItemId:  string,
+  userId:       string,
+  env:          ConsumerEnv,
+  triggerLabel: string,
+): Promise<void> {
+  const { syncRecurringStreams } = await import("@/lib/plaid/recurring");
+  try {
+    const stats = await syncRecurringStreams(plaidItemId, env as unknown as Parameters<typeof syncRecurringStreams>[1]);
+    await writeAudit(env, userId, "plaid_recurring_sync_completed", {
+      itemId:     plaidItemId,
+      trigger:    triggerLabel,
+      upserted:   stats.upserted,
+      tombstoned: stats.tombstoned,
+    });
+  } catch (err) {
+    const e = err as { message?: string; response?: { status?: number; data?: Record<string, unknown> } };
+    const data = e?.response?.data ?? {};
+    await writeAudit(env, userId, "plaid_recurring_sync_failed", {
       itemId:       plaidItemId,
       trigger:      triggerLabel,
       error:        e?.message ?? String(err),

@@ -1,4 +1,5 @@
 -- Migration 0021 — move budget_reallocations to compound-audit.
+-- Apply to: compound-audit
 --
 -- budget_reallocations is an append-only audit ledger ("user X moved
 -- $Y from cat A to cat B"). Belongs next to audit_log, not in core

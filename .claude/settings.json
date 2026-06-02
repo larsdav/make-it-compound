@@ -140,7 +140,8 @@
       "mcp__plugin_sentry_sentry__find_organizations",
       "Bash(rm \"/c/make-it-compound/c:tmpprobe.test.ts\" && echo \"removed\")",
       "mcp__plugin_supabase_supabase__search_docs",
-      "mcp__plugin_supabase_supabase__get_logs"
+      "mcp__plugin_supabase_supabase__get_logs",
+      "WebFetch(domain:plaid.com)"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",

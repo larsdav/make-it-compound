@@ -20,6 +20,107 @@ import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { isKnownVariableSpend, hasUnstableAmounts } from "@/lib/merchants/variable-spend";
 import { getMonthBoundaries } from "@/lib/month-boundaries";
 
+// ── Plaid recurring stream types ─────────────────────────────────────────────
+
+export interface PlaidRecurringStream {
+  plaid_stream_id:     string;
+  stream_type:         "inflow" | "outflow";
+  merchant_name:       string | null;
+  description:         string;
+  status:              string;   // MATURE | EARLY_DETECTION | UNKNOWN | TOMBSTONED
+  frequency:           string;   // WEEKLY | BIWEEKLY | SEMI_MONTHLY | MONTHLY | ANNUALLY | UNKNOWN
+  average_amount_cents: number;
+  last_amount_cents:   number;
+  pfc_primary:         string | null;
+  pfc_detailed:        string | null;
+  merchant_entity_id:  string | null;
+  first_date:          string | null;
+  last_date:           string | null;
+}
+
+/**
+ * Load active (non-TOMBSTONED) Plaid recurring streams for a user.
+ * Returns empty array when the recurring_streams table doesn't exist yet
+ * (pre-migration) so callers degrade gracefully to heuristic-only mode.
+ */
+async function loadPlaidStreams(userId: string, env: CompoundEnv): Promise<PlaidRecurringStream[]> {
+  try {
+    const { results } = await env.DB_LEDGER
+      .prepare(
+        `SELECT plaid_stream_id, stream_type, merchant_name, description,
+                status, frequency, average_amount_cents, last_amount_cents,
+                pfc_primary, pfc_detailed, merchant_entity_id, first_date, last_date
+         FROM recurring_streams
+         WHERE user_id = ? AND status != 'TOMBSTONED'
+         ORDER BY average_amount_cents DESC`,
+      )
+      .bind(userId)
+      .all<PlaidRecurringStream>();
+    return results ?? [];
+  } catch {
+    // Table doesn't exist yet — migration not applied. Degrade silently.
+    return [];
+  }
+}
+
+/**
+ * Convert a Plaid frequency string to frequencyMonths / frequencyDays
+ * in the same shape lib/recurring.ts uses on RecurringBill.
+ */
+function plaidFrequencyToFields(freq: string): { frequencyMonths: number; frequencyDays: number | null } {
+  switch (freq) {
+    case "WEEKLY":       return { frequencyMonths: 0, frequencyDays: 7 };
+    case "BIWEEKLY":     return { frequencyMonths: 0, frequencyDays: 14 };
+    case "SEMI_MONTHLY": return { frequencyMonths: 0, frequencyDays: 15 };
+    case "MONTHLY":      return { frequencyMonths: 1, frequencyDays: null };
+    case "ANNUALLY":     return { frequencyMonths: 12, frequencyDays: null };
+    default:             return { frequencyMonths: 1, frequencyDays: null };
+  }
+}
+
+/**
+ * Map a Plaid PFC primary category to one of our SUBSCRIPTION_LIKELY_CATEGORIES
+ * names so the enriched bill gets the right `categorySuggestsRecurring` flag.
+ */
+const PFC_TO_SUBSCRIPTION_CATEGORY: Record<string, string> = {
+  "RENT_AND_UTILITIES":       "Utilities",
+  "LOAN_PAYMENTS":            "Car Payment",
+  "GENERAL_SERVICES":         "Streaming",
+  "ENTERTAINMENT":            "Streaming",
+  "PERSONAL_CARE":            "Gym",
+  "MEDICAL":                  "Health Insurance",
+};
+
+function pfcToCategory(pfcPrimary: string | null): string {
+  if (!pfcPrimary) return "Other";
+  return PFC_TO_SUBSCRIPTION_CATEGORY[pfcPrimary] ?? "Other";
+}
+
+/**
+ * Display name for a Plaid stream. Plaid frequently returns an EMPTY-STRING
+ * merchant_name (not null) for transfers and fee streams, so `??` won't fall
+ * back — use `||` and trim, then description, then a generic last resort so a
+ * bill never renders with a blank title.
+ */
+function streamDisplayName(s: PlaidRecurringStream): string {
+  const m = s.merchant_name?.trim();
+  if (m) return m;
+  const d = s.description?.trim();
+  if (d) return d;
+  return "Recurring charge";
+}
+
+/**
+ * Plaid PFC primaries that mean "this is a money transfer, not a bill or
+ * income." The heuristic excludes transfers via transferExclusionClause; the
+ * Plaid-stream "add missed" paths must do the same or transfers (brokerage
+ * MoneyLink, Venmo, bank-to-bank) leak in as fake subscriptions/income.
+ */
+const TRANSFER_PFC_PRIMARIES = new Set(["TRANSFER_IN", "TRANSFER_OUT"]);
+function isTransferStream(s: PlaidRecurringStream): boolean {
+  return !!s.pfc_primary && TRANSFER_PFC_PRIMARIES.has(s.pfc_primary);
+}
+
 const TTL_SECONDS = 25 * 60 * 60;
 
 export interface RecurringMerchant {
@@ -95,6 +196,14 @@ export interface RecurringBill {
    *  badge so the user knows the actual charge diverged from what they
    *  expected. Always false when no expected-amount override is set. */
   amountOutOfBand: boolean;
+  /** Plaid Enrich entity id for this bill, when grouping was entity-keyed.
+   *  Used to match against Plaid recurring streams by the jitter-immune key
+   *  rather than normalized merchant name. Null for name-grouped bills. */
+  merchantEntityId: string | null;
+  /** Plaid recurring-stream confidence when a stream matched this bill:
+   *  'MATURE' (high confidence) | 'EARLY_DETECTION' (recently spotted) |
+   *  'UNKNOWN'. Null when no Plaid stream matched — i.e. heuristic-only. */
+  plaidStatus: "MATURE" | "EARLY_DETECTION" | "UNKNOWN" | null;
 }
 
 /**
@@ -106,6 +215,13 @@ export interface RecurringBill {
  *
  * Mapped from default-categories.ts. Users who renamed a category fall
  * back to the standard 3-of-6 threshold.
+ *
+ * FROZEN (Plaid recurring is live): this is a HEURISTIC-ONLY backstop for
+ * accounts that don't yet have Plaid streams (new signups, freshly-linked
+ * banks, the ~180-day warmup). For stream-backed accounts, a MATURE stream
+ * already marks the bill subscription-likely — so do NOT keep expanding this
+ * list to chase missed subs; the right fix there is stream coverage, not more
+ * category hacks. See CLAUDE.md "Recurring Transactions" + [[ai-features...]].
  */
 const SUBSCRIPTION_LIKELY_CATEGORIES = new Set<string>([
   "Streaming",
@@ -333,15 +449,77 @@ export async function computeRecurring(
       && !seenThisMonth.has(key))
     .filter(([key]) => !auto.some(([k]) => k === key));
 
-  return [...auto, ...forceIncluded]
+  const heuristicUpcoming = [...auto, ...forceIncluded]
     .map(([, data]) => ({
       merchant:     data.display,
       icon:         data.icon  || "🔄",
       color:        data.color || "#94a3b8",
       typicalCents: Math.round(data.totalCents / data.count),
     }))
-    .sort((a, b) => b.typicalCents - a.typicalCents)
-    .slice(0, 8);
+    .sort((a, b) => b.typicalCents - a.typicalCents);
+
+  // Fold Plaid MATURE outflow streams into the dashboard "upcoming" list.
+  // Folded into computeRecurring so the result lands in the cached `recurring:`
+  // payload — zero extra query on a cache hit. MATURE-only keeps the tight
+  // 8-item dashboard list high-confidence; EARLY_DETECTION items surface on
+  // the subscriptions page (with their badge) instead.
+  const enriched = await enrichUpcomingWithMatureStreams(
+    heuristicUpcoming, userId, env, monthStart, monthEnd, overrides.excludeSet,
+  );
+  return enriched.sort((a, b) => b.typicalCents - a.typicalCents).slice(0, 8);
+}
+
+/**
+ * Dashboard-only enrichment: overlay Plaid's last_amount on matched upcoming
+ * merchants and append MATURE outflow streams the 3-month heuristic missed
+ * (new subscriptions, cross-bank patterns) — provided they haven't been
+ * charged this month (so they're genuinely "upcoming") and the user hasn't
+ * excluded them. Matched by normalized merchant name; MATURE-only for a
+ * clean, high-confidence dashboard list.
+ */
+async function enrichUpcomingWithMatureStreams(
+  upcoming:   RecurringMerchant[],
+  userId:     string,
+  env:        CompoundEnv,
+  monthStart: string,
+  monthEnd:   string,
+  excludeSet: Set<string>,
+): Promise<RecurringMerchant[]> {
+  const streams = await loadPlaidStreams(userId, env);
+  if (streams.length === 0) return upcoming;
+
+  const mature = streams.filter((s) => s.stream_type === "outflow" && s.status === "MATURE");
+  if (mature.length === 0) return upcoming;
+
+  const streamByName = new Map<string, PlaidRecurringStream>();
+  for (const s of mature) streamByName.set(normalizeMerchant(streamDisplayName(s)), s);
+
+  const present = new Set(upcoming.map((u) => normalizeMerchant(u.merchant)));
+
+  // Overlay last_amount on heuristic entries that Plaid also tracks.
+  const overlaid = upcoming.map((u) => {
+    const s = streamByName.get(normalizeMerchant(u.merchant));
+    if (!s || s.last_amount_cents <= 0) return u;
+    return { ...u, typicalCents: s.last_amount_cents };
+  });
+
+  // Append MATURE streams the heuristic missed — only if not charged this
+  // month (genuinely upcoming) and not user-excluded.
+  for (const s of mature) {
+    if (isTransferStream(s)) continue; // transfers aren't bills
+    const key = normalizeMerchant(streamDisplayName(s));
+    if (present.has(key) || excludeSet.has(key)) continue;
+    const seenThisMonth = !!s.last_date && s.last_date >= monthStart && s.last_date <= monthEnd;
+    if (seenThisMonth) continue;
+    overlaid.push({
+      merchant:     streamDisplayName(s),
+      icon:         "🔄",
+      color:        "#94a3b8",
+      typicalCents: s.last_amount_cents > 0 ? s.last_amount_cents : s.average_amount_cents,
+    });
+  }
+
+  return overlaid;
 }
 
 // ── Bills / Forecast variant ─────────────────────────────────────────────────
@@ -564,7 +742,7 @@ export async function computeAllRecurring(
     .filter(([key]) => !passedHeuristic.some(([k]) => k === key));
 
   const nowMs = now.getTime();
-  return [...passedHeuristic, ...forced]
+  const heuristicBills = [...passedHeuristic, ...forced]
     .map(([key, data]) => {
       // Mode of day-of-month across all historical charges.
       const dayCounts: Record<number, number> = {};
@@ -693,9 +871,141 @@ export async function computeAllRecurring(
         expectedCents,
         tolerancePct,
         amountOutOfBand,
+        // Group key is `ent:<entityId>` when entity-grouped, else a normalized
+        // merchant string. Surface the entity id for stream matching.
+        merchantEntityId: key.startsWith("ent:") ? key.slice(4) : null,
+        plaidStatus:      null, // set by enrichBillsWithPlaidStreams when a stream matches
       } satisfies RecurringBill;
     })
     .sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);
+
+  return enrichBillsWithPlaidStreams(heuristicBills, userId, env);
+}
+
+/**
+ * Merge Plaid recurring stream data into the heuristic bill list.
+ *
+ * Three things happen here:
+ *   1. For bills the heuristic already detected, overlay Plaid's frequency
+ *      and last_amount_cents (more accurate than the rolling average).
+ *   2. Add MATURE/EARLY_DETECTION streams the heuristic missed entirely
+ *      (e.g. a brand-new subscription on its first month, or a stream
+ *      Plaid detected cross-bank that our transaction history doesn't show).
+ *   3. Mark heuristic bills as stale when Plaid says TOMBSTONED (they
+ *      cancelled the sub and Plaid saw it; our window may not yet reflect it).
+ *
+ * Matching prefers Plaid Enrich entity_id (jitter-immune) — both the bill
+ * (when entity-grouped) and the synced stream carry merchant_entity_id —
+ * and falls back to normalized merchant name when either side lacks one.
+ */
+async function enrichBillsWithPlaidStreams(
+  bills:  RecurringBill[],
+  userId: string,
+  env:    CompoundEnv,
+): Promise<RecurringBill[]> {
+  const streams = await loadPlaidStreams(userId, env);
+  if (streams.length === 0) return bills;
+
+  const outflowStreams = streams.filter((s) => s.stream_type === "outflow");
+
+  // Index streams by entity id (primary) and normalized name (fallback).
+  const streamByEntity = new Map<string, PlaidRecurringStream>();
+  const streamByName   = new Map<string, PlaidRecurringStream>();
+  for (const s of outflowStreams) {
+    if (s.merchant_entity_id) streamByEntity.set(s.merchant_entity_id, s);
+    streamByName.set(normalizeMerchant(streamDisplayName(s)), s);
+  }
+
+  // Track which streams we matched so we know what to add
+  const matchedStreamIds = new Set<string>();
+
+  function findStream(bill: RecurringBill): PlaidRecurringStream | undefined {
+    if (bill.merchantEntityId) {
+      const byEnt = streamByEntity.get(bill.merchantEntityId);
+      if (byEnt) return byEnt;
+    }
+    return streamByName.get(normalizeMerchant(bill.merchant));
+  }
+
+  const enriched: RecurringBill[] = bills.map((bill) => {
+    const stream = findStream(bill);
+    if (!stream) return bill;
+
+    matchedStreamIds.add(stream.plaid_stream_id);
+
+    // TOMBSTONED = Plaid says this subscription ended — force stale
+    if (stream.status === "TOMBSTONED") {
+      return { ...bill, stale: true, plaidStatus: "UNKNOWN" as const };
+    }
+
+    const { frequencyMonths, frequencyDays } = plaidFrequencyToFields(stream.frequency);
+    const plaidStatus = (stream.status === "MATURE" || stream.status === "EARLY_DETECTION")
+      ? stream.status
+      : ("UNKNOWN" as const);
+    return {
+      ...bill,
+      // Plaid's last_amount is the most recent actual charge — prefer it
+      // over the heuristic's rolling average for the display amount.
+      typicalCents:     stream.last_amount_cents > 0 ? stream.last_amount_cents : bill.typicalCents,
+      frequencyMonths:  frequencyDays ? 0 : frequencyMonths,
+      frequencyDays:    frequencyDays,
+      // MATURE = high Plaid confidence; treat as subscription-likely regardless of category
+      categorySuggestsRecurring: stream.status === "MATURE" || bill.categorySuggestsRecurring,
+      plaidStatus,
+    };
+  });
+
+  // Add streams the heuristic missed (new subs, cross-bank patterns, etc.)
+  const now = new Date();
+  const { monthStart, monthEnd } = getMonthBoundaries();
+  for (const stream of outflowStreams) {
+    if (matchedStreamIds.has(stream.plaid_stream_id)) continue;
+    if (stream.status !== "MATURE" && stream.status !== "EARLY_DETECTION") continue;
+    // Transfers (brokerage MoneyLink, Venmo, bank-to-bank) aren't bills.
+    if (isTransferStream(stream)) continue;
+
+    const { frequencyMonths, frequencyDays } = plaidFrequencyToFields(stream.frequency);
+    const category = pfcToCategory(stream.pfc_primary);
+
+    // "seen this month" = last_date is within the current calendar month
+    const seenThisMonth = !!stream.last_date
+      && stream.last_date >= monthStart
+      && stream.last_date <= monthEnd;
+
+    const lastDateMs = stream.last_date
+      ? new Date(stream.last_date + "T00:00:00Z").getTime()
+      : 0;
+    const daysSinceLast = lastDateMs
+      ? Math.floor((now.getTime() - lastDateMs) / 86_400_000)
+      : 0;
+    const expectedGapDays = frequencyDays ?? Math.max(frequencyMonths, 1) * 30;
+    const stale = daysSinceLast > expectedGapDays * 1.5;
+
+    enriched.push({
+      merchant:         streamDisplayName(stream),
+      icon:             "🔄",
+      color:            "#94a3b8",
+      category,
+      typicalCents:     stream.last_amount_cents > 0 ? stream.last_amount_cents : stream.average_amount_cents,
+      typicalDay:       stream.last_date ? parseInt(stream.last_date.slice(8, 10), 10) : 1,
+      seenThisMonth,
+      monthlyFrequency: 1,
+      frequencyMonths:  frequencyDays ? 0 : frequencyMonths,
+      frequencyDays,
+      anchorMonth:      stream.last_date?.slice(0, 7) ?? "",
+      lastDate:         stream.last_date ?? "",
+      stale,
+      priceChange:      null,
+      categorySuggestsRecurring: stream.status === "MATURE",
+      expectedCents:    null,
+      tolerancePct:     null,
+      amountOutOfBand:  false,
+      merchantEntityId: stream.merchant_entity_id,
+      plaidStatus:      stream.status,
+    } satisfies RecurringBill);
+  }
+
+  return enriched.sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);
 }
 
 // ── Recurring income variant ─────────────────────────────────────────────────
@@ -725,6 +1035,13 @@ export interface RecurringIncome {
    *  including the current month) — the anchor the forecast steps forward
    *  from when `frequencyDays` is set. */
   lastDate:        string;
+  /** Dominant Plaid Enrich entity id across this income source's deposits,
+   *  used to match Plaid inflow streams by the jitter-immune key. Null when
+   *  none of the deposits carried an entity id. */
+  merchantEntityId: string | null;
+  /** Plaid recurring-stream confidence when an inflow stream matched:
+   *  'MATURE' | 'EARLY_DETECTION' | 'UNKNOWN'. Null when heuristic-only. */
+  plaidStatus: "MATURE" | "EARLY_DETECTION" | "UNKNOWN" | null;
 }
 
 interface IncomePayload { income: RecurringIncome[]; computedAt: string }
@@ -779,7 +1096,7 @@ export async function computeRecurringIncome(
 
   const { results: txns } = await env.DB_LEDGER
     .prepare(
-      `SELECT date, name, merchant_name, amount_cents, category_id
+      `SELECT date, name, merchant_name, merchant_entity_id, amount_cents, category_id
        FROM transactions
        WHERE ${sc.whereClause} AND date >= ? AND amount_cents < 0${excl.sql}
        ORDER BY date DESC LIMIT 2000`,
@@ -789,6 +1106,7 @@ export async function computeRecurringIncome(
       date: string;
       name: string;
       merchant_name: string | null;
+      merchant_entity_id: string | null;
       amount_cents: number;
       category_id: string | null;
     }>();
@@ -804,7 +1122,7 @@ export async function computeRecurringIncome(
     for (const c of cats.results ?? []) catMeta.set(c.id, { icon: c.icon, color: c.color });
   }
 
-  interface Agg { display: string; months: Set<string>; days: number[]; dates: string[]; totalAbs: number; count: number; icon: string; color: string }
+  interface Agg { display: string; months: Set<string>; days: number[]; dates: string[]; totalAbs: number; count: number; icon: string; color: string; entityCounts: Map<string, number> }
   const agg: Record<string, Agg> = {};
   // Most-recent deposit date per merchant across the WHOLE window (incl. the
   // current month, which is excluded from the aggregate) — used as the
@@ -821,13 +1139,14 @@ export async function computeRecurringIncome(
     if (!inPrior) continue;
     const mk = t.date.slice(0, 7);
     const day = parseInt(t.date.slice(8, 10), 10);
-    if (!agg[key]) agg[key] = { display: raw, months: new Set(), days: [], dates: [], totalAbs: 0, count: 0, icon: "", color: "" };
+    if (!agg[key]) agg[key] = { display: raw, months: new Set(), days: [], dates: [], totalAbs: 0, count: 0, icon: "", color: "", entityCounts: new Map() };
     const a = agg[key]!;
     a.months.add(mk);
     a.days.push(day);
     a.dates.push(t.date);
     a.totalAbs += Math.abs(t.amount_cents);
     a.count++;
+    if (t.merchant_entity_id) a.entityCounts.set(t.merchant_entity_id, (a.entityCounts.get(t.merchant_entity_id) ?? 0) + 1);
     const meta = t.category_id ? catMeta.get(t.category_id) : undefined;
     if (meta) {
       if (!a.icon)  a.icon  = meta.icon;
@@ -872,7 +1191,7 @@ export async function computeRecurringIncome(
     return null;                  // monthly or longer — handled by the calendar path
   }
 
-  return Object.entries(agg)
+  const heuristicIncome = Object.entries(agg)
     .filter(([key, data]) =>
       data.months.size >= incomeThreshold(key)
       && !overrides.excludeSet.has(key))
@@ -889,6 +1208,12 @@ export async function computeRecurringIncome(
       const anchorMonth     = sortedMonths[sortedMonths.length - 1] ?? "";
       const sortedDates     = [...data.dates].sort();
       const lastDate        = lastDateByKey.get(key) ?? sortedDates[sortedDates.length - 1] ?? "";
+      // Dominant entity id across this source's deposits, for stream matching.
+      let dominantEntity: string | null = null;
+      let dominantN = 0;
+      for (const [ent, n] of data.entityCounts) {
+        if (n > dominantN) { dominantEntity = ent; dominantN = n; }
+      }
       return {
         source:           data.display,
         icon:             data.icon  || "💰",
@@ -901,7 +1226,99 @@ export async function computeRecurringIncome(
         frequencyDays,
         anchorMonth,
         lastDate,
+        merchantEntityId: dominantEntity,
+        plaidStatus:      null,
       } satisfies RecurringIncome;
     })
     .sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);
+
+  return enrichIncomeWithPlaidStreams(heuristicIncome, userId, env, monthStart, monthEnd);
+}
+
+/**
+ * Merge Plaid inflow recurring streams into the heuristic income list.
+ * Same strategy as enrichBillsWithPlaidStreams but for deposits/payroll:
+ * overlay Plaid's frequency + last_amount on matched income sources, and
+ * add MATURE/EARLY_DETECTION inflow streams the heuristic missed (e.g. a
+ * new job's first paycheck, before 3 months of history exist).
+ */
+async function enrichIncomeWithPlaidStreams(
+  income:     RecurringIncome[],
+  userId:     string,
+  env:        CompoundEnv,
+  monthStart: string,
+  monthEnd:   string,
+): Promise<RecurringIncome[]> {
+  const streams = await loadPlaidStreams(userId, env);
+  if (streams.length === 0) return income;
+
+  const inflowStreams = streams.filter((s) => s.stream_type === "inflow");
+  if (inflowStreams.length === 0) return income;
+
+  // Index streams by entity (primary) and normalized name (fallback).
+  const streamByEntity = new Map<string, PlaidRecurringStream>();
+  const streamByName   = new Map<string, PlaidRecurringStream>();
+  for (const s of inflowStreams) {
+    if (s.merchant_entity_id) streamByEntity.set(s.merchant_entity_id, s);
+    streamByName.set(normalizeMerchant(streamDisplayName(s)), s);
+  }
+
+  const matchedStreamIds = new Set<string>();
+
+  function findStream(src: RecurringIncome): PlaidRecurringStream | undefined {
+    if (src.merchantEntityId) {
+      const byEnt = streamByEntity.get(src.merchantEntityId);
+      if (byEnt) return byEnt;
+    }
+    return streamByName.get(normalizeMerchant(src.source));
+  }
+
+  const enriched: RecurringIncome[] = income.map((src) => {
+    const stream = findStream(src);
+    if (!stream || stream.status === "TOMBSTONED") return src;
+
+    matchedStreamIds.add(stream.plaid_stream_id);
+    const { frequencyMonths, frequencyDays } = plaidFrequencyToFields(stream.frequency);
+    const plaidStatus = (stream.status === "MATURE" || stream.status === "EARLY_DETECTION")
+      ? stream.status
+      : ("UNKNOWN" as const);
+    return {
+      ...src,
+      typicalCents:    stream.last_amount_cents > 0 ? stream.last_amount_cents : src.typicalCents,
+      frequencyMonths: frequencyDays ? 0 : frequencyMonths,
+      frequencyDays,
+      plaidStatus,
+    };
+  });
+
+  // Add Plaid-detected income the heuristic missed (new employer, etc.)
+  for (const stream of inflowStreams) {
+    if (matchedStreamIds.has(stream.plaid_stream_id)) continue;
+    if (stream.status !== "MATURE" && stream.status !== "EARLY_DETECTION") continue;
+    // Transfers in (e.g. moving money from savings) aren't income.
+    if (isTransferStream(stream)) continue;
+
+    const { frequencyMonths, frequencyDays } = plaidFrequencyToFields(stream.frequency);
+    const seenThisMonth = !!stream.last_date
+      && stream.last_date >= monthStart
+      && stream.last_date <= monthEnd;
+
+    enriched.push({
+      source:           streamDisplayName(stream),
+      icon:             "💰",
+      color:            "#10b981",
+      typicalCents:     stream.last_amount_cents > 0 ? stream.last_amount_cents : stream.average_amount_cents,
+      typicalDay:       stream.last_date ? parseInt(stream.last_date.slice(8, 10), 10) : 1,
+      seenThisMonth,
+      monthlyFrequency: 1,
+      frequencyMonths:  frequencyDays ? 0 : frequencyMonths,
+      frequencyDays,
+      anchorMonth:      stream.last_date?.slice(0, 7) ?? "",
+      lastDate:         stream.last_date ?? "",
+      merchantEntityId: stream.merchant_entity_id,
+      plaidStatus:      stream.status,
+    } satisfies RecurringIncome);
+  }
+
+  return enriched.sort((a, b) => a.typicalDay - b.typicalDay || b.typicalCents - a.typicalCents);
 }

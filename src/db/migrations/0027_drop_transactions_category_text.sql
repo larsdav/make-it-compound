@@ -1,4 +1,5 @@
 -- Migration 0027 — drop the dead `transactions.category` text column.
+-- Apply to: compound-ledger
 --
 -- The column was the original AI-categorization output (the chosen
 -- category NAME as a string). Once category_id (FK to categories) was

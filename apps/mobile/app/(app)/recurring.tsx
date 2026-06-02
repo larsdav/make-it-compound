@@ -10,9 +10,11 @@ import { ScreenContainer } from "@/components/ScreenContainer";
 import { Card } from "@/components/Card";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorView } from "@/components/ErrorView";
+import { MerchantAvatar } from "@/components/MerchantAvatar";
 import { SkeletonList } from "@/components/Skeleton";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
 import { listRecurring } from "@/api/endpoints";
 import { qk } from "@/api/queryClient";
 import type { RecurringMerchant } from "@/api/types";
@@ -58,22 +60,22 @@ export default function RecurringScreen() {
             <RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} tintColor={colors.brand.green} />
           }
         >
-          <Card style={styles.summary}>
-            <Text style={[typography.caption, { color: colors.text.muted, textTransform: "uppercase", letterSpacing: 1 }]}>
+          <Card variant="tint" style={styles.summary}>
+            <Text style={[typography.overline, { color: colors.text.secondary }]}>
               Monthly total
             </Text>
-            <Text style={[typography.display, { color: colors.brand.green, marginTop: 4 }]}>
+            <Text style={[typography.display, { color: colors.brand.black, marginTop: 6, fontVariant: ["tabular-nums"] }]}>
               {formatCurrency(totalMonthly)}
             </Text>
             <View style={{ flexDirection: "row", marginTop: 12, gap: 8 }}>
               {staleCount > 0 ? (
-                <View style={[styles.pill, { backgroundColor: colors.state.warn }]}>
-                  <Text style={styles.pillText}>{staleCount} unused</Text>
+                <View style={[styles.pill, { backgroundColor: colors.state.warnLight }]}>
+                  <Text style={[styles.pillText, { color: colors.brand.gold }]}>{staleCount} unused</Text>
                 </View>
               ) : null}
               {hikedCount > 0 ? (
-                <View style={[styles.pill, { backgroundColor: colors.state.error }]}>
-                  <Text style={styles.pillText}>{hikedCount} went up</Text>
+                <View style={[styles.pill, { backgroundColor: colors.state.errorLight }]}>
+                  <Text style={[styles.pillText, { color: colors.state.error }]}>{hikedCount} went up</Text>
                 </View>
               ) : null}
             </View>
@@ -92,6 +94,7 @@ function RecurringRow({ m, first }: { m: RecurringMerchant; first: boolean }) {
   const pct = m.priceChange?.pctDelta ?? 0;
   return (
     <View style={[styles.row, !first && styles.rowDivider]}>
+      <MerchantAvatar logoUrl={null} name={m.display} size={38} />
       <View style={{ flex: 1 }}>
         <Text style={[typography.bodyEmphasised, { color: colors.text.primary }]} numberOfLines={1}>
           {m.display}
@@ -102,13 +105,13 @@ function RecurringRow({ m, first }: { m: RecurringMerchant; first: boolean }) {
         </Text>
         <View style={{ flexDirection: "row", marginTop: 6, gap: 6, flexWrap: "wrap" }}>
           {m.stale ? (
-            <View style={[styles.tinyPill, { backgroundColor: colors.state.warn }]}>
-              <Text style={styles.tinyText}>Unused</Text>
+            <View style={[styles.tinyPill, { backgroundColor: colors.state.warnLight }]}>
+              <Text style={[styles.tinyText, { color: colors.brand.gold }]}>Unused</Text>
             </View>
           ) : null}
           {m.priceChange && pct >= 0.1 ? (
-            <View style={[styles.tinyPill, { backgroundColor: colors.state.error }]}>
-              <Text style={styles.tinyText}>+{(pct * 100).toFixed(0)}%</Text>
+            <View style={[styles.tinyPill, { backgroundColor: colors.state.errorLight }]}>
+              <Text style={[styles.tinyText, { color: colors.state.error }]}>+{(pct * 100).toFixed(0)}%</Text>
             </View>
           ) : null}
         </View>
@@ -123,12 +126,12 @@ function RecurringRow({ m, first }: { m: RecurringMerchant; first: boolean }) {
 const styles = StyleSheet.create({
   list:       { padding: 16, gap: 16 },
   skel:       { paddingTop: 12 },
-  summary:    { padding: 16 },
-  row:        { padding: 14, flexDirection: "row", alignItems: "center", gap: 10 },
+  summary:    { padding: 18 },
+  row:        { padding: 14, flexDirection: "row", alignItems: "center", gap: 12 },
   rowDivider: { borderTopWidth: 1, borderTopColor: colors.surface.divider },
   pill:       { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
-  pillText:   { color: colors.text.inverse, fontWeight: "700", fontSize: 12 },
-  tinyPill:   { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
-  tinyText:   { color: colors.text.inverse, fontWeight: "700", fontSize: 10 },
+  pillText:   { fontFamily: fontFamily.semibold, fontSize: 12 },
+  tinyPill:   { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  tinyText:   { fontFamily: fontFamily.semibold, fontSize: 10 },
   errorWrap:  { flex: 1, justifyContent: "center" },
 });

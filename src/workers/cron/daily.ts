@@ -169,9 +169,10 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
 /**
  * Write a single audit_log row from the consumer-worker cron context.
  * Bypasses lib/audit.ts because that module relies on the Next.js
- * Cloudflare-context accessor, which isn't available here. prev_hash /
- * row_hash are left NULL — the chain verifier (verifyAuditChain) skips
- * NULL-hashed rows, so cron entries don't break integrity proofs.
+ * Cloudflare-context accessor, which isn't available here, and instead uses
+ * the Next-free hash-chain writer in lib/audit-core. Cron rows therefore
+ * carry prev_hash / row_hash like every other audit row and participate in
+ * the tamper-evident chain (verifyAuditChain) rather than being skipped.
  */
 async function writeCronAudit(
   env:      DailyCronEnv,
@@ -179,22 +180,15 @@ async function writeCronAudit(
   action:   AuditAction,
   metadata: Record<string, unknown>,
 ): Promise<void> {
-  await env.DB_AUDIT
-    .prepare(
-      `INSERT INTO audit_log
-         (id, user_id, action, resource_type, resource_id,
-          ip_address, user_agent, success, metadata, created_at)
-       VALUES (?, NULL, ?, 'cron_run', ?, NULL, NULL, ?, ?, ?)`,
-    )
-    .bind(
-      crypto.randomUUID(),
-      action,
-      runId,
-      action === "cron.daily.failed" ? 0 : 1,
-      JSON.stringify(metadata),
-      new Date().toISOString(),
-    )
-    .run();
+  const { insertAuditRowWithEnv } = await import("@/lib/audit-core");
+  await insertAuditRowWithEnv(env.DB_AUDIT, {
+    userId:       null,
+    action,
+    resourceType: "cron_run",
+    resourceId:   runId,
+    success:      action !== "cron.daily.failed",
+    metadata,
+  });
 }
 
 // ── D1 ANALYZE (weekly query-planner refresh) ──────────────────────────────

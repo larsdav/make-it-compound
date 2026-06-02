@@ -62,9 +62,9 @@ export default function BillingScreen() {
       <Stack.Screen options={{ headerShown: true, title: "Billing" }} />
 
       <View style={styles.content}>
-        <Card style={styles.statusCard}>
-          <Text style={[typography.caption, styles.label]}>Status</Text>
-          <Text style={[typography.h1, { color: colors.brand.green, marginTop: 4 }]}>
+        <Card variant="tint" style={styles.statusCard}>
+          <Text style={styles.label}>Status</Text>
+          <Text style={[typography.h1, { color: onIssue ? colors.state.error : colors.brand.black, marginTop: 4 }]}>
             {onTrial ? "Free trial" :
              onPaid  ? "Active" :
              onIssue ? "Payment past due" :
@@ -115,7 +115,7 @@ export default function BillingScreen() {
 
 const styles = StyleSheet.create({
   content:    { padding: 16, gap: 16 },
-  statusCard: { padding: 16 },
-  label:      { color: colors.text.muted, textTransform: "uppercase", letterSpacing: 1, fontWeight: "700" },
-  disclaimer: { color: colors.text.muted, marginTop: 16, lineHeight: 18 },
+  statusCard: { padding: 18 },
+  label:      { ...typography.overline, color: colors.text.secondary },
+  disclaimer: { ...typography.caption, color: colors.text.muted, marginTop: 16, lineHeight: 18, textAlign: "center" },
 });

@@ -1,4 +1,5 @@
 -- Migration 0018 — sub-monthly recurring cadences.
+-- Apply to: compound-core
 --
 -- Migration 0012 added frequency_months for quarterly / semi-annual / annual
 -- overrides. That's still right for anything monthly+. But it can't express

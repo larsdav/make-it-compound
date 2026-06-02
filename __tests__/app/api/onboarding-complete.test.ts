@@ -63,7 +63,7 @@ describe("POST /api/onboarding/complete", () => {
     const { POST } = await import("@/app/api/onboarding/complete/route");
     const res = await POST();
     expect(res.status).toBe(200);
-    expect((await res.json() as any).completedAt).toBe("2026-05-01T00:00:00Z");
+    expect((await res.json() as Record<string, unknown>).completedAt).toBe("2026-05-01T00:00:00Z");
     expect(env.DB_CORE._stmt.run).not.toHaveBeenCalled();
     expect(auditMock).not.toHaveBeenCalled();
   });
@@ -75,7 +75,7 @@ describe("POST /api/onboarding/complete", () => {
     const { POST } = await import("@/app/api/onboarding/complete/route");
     const res = await POST();
     expect(res.status).toBe(200);
-    const json = await res.json() as any;
+    const json = await res.json() as Record<string, unknown>;
     expect(typeof json.completedAt).toBe("string");
     expect(env.DB_CORE._stmt.run).toHaveBeenCalled();
     expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({

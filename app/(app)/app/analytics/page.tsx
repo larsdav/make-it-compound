@@ -9,7 +9,7 @@ import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categorie
 import { loadSplitsInRange } from "@/lib/transactions/splits";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { blendedSavingsRate } from "@/lib/savings-rate";
-import { computeAllRecurring } from "@/lib/recurring";
+import { getRecurringBillsForUser } from "@/lib/recurring";
 import SpendingCharts from "./SpendingChartsLazy";
 import MonthlyReportButton from "./MonthlyReportButton";
 import MerchantRangeToggle from "./MerchantRangeToggle";
@@ -392,10 +392,12 @@ export default async function AnalyticsPage({
     if (prev) agg.prevCents = prev.cents;
   }
 
-  // Recurring lookup — bucket flag by normalized merchant key. The
-  // detector is cheap (KV-cached); a miss here just means no badge.
+  // Recurring lookup — bucket flag by normalized merchant key. Uses the
+  // KV-cached read-through (shared with bills/subscriptions/forecast) so the
+  // analytics render doesn't re-run the full 6-month scan + Plaid-stream
+  // enrichment; a miss here just means no badge.
   try {
-    const bills = await computeAllRecurring(userId, env);
+    const bills = await getRecurringBillsForUser(userId, env);
     for (const bill of bills) {
       const k = normalizeMerchant(bill.merchant);
       const m = merchantBucket.get(k);

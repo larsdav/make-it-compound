@@ -1,4 +1,5 @@
 -- Migration 0011 — user-controlled overrides for recurring detection.
+-- Apply to: compound-core
 --
 -- The detector groups transactions by merchant_name (or name) and treats
 -- anything seen in 3+ of the last 6 months as recurring. That heuristic

@@ -1,4 +1,5 @@
 import { Stack } from "expo-router";
+import { stackHeaderOptions } from "@/theme/navigation";
 
 /**
  * Stack layout for this section. Collapses the folder's nested routes
@@ -8,5 +9,5 @@ import { Stack } from "expo-router";
  * and there is no "goals" route for the tab — the "No route named ..." warning.
  */
 export default function SectionLayout() {
-  return <Stack screenOptions={{ headerShown: false }} />;
+  return <Stack screenOptions={{ ...stackHeaderOptions, headerShown: false }} />;
 }

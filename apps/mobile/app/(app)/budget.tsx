@@ -28,6 +28,7 @@ import { ProgressBar } from "@/components/ProgressBar";
 import { toast } from "@/components/Toast";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
 import {
   getBudgets, upsertBudgets, coverFromCategory, copyLastMonthBudget,
 } from "@/api/endpoints";
@@ -111,14 +112,14 @@ export default function BudgetScreen() {
           <RefreshControl refreshing={budgetQuery.isRefetching} onRefresh={() => budgetQuery.refetch()} tintColor={colors.brand.green} />
         }
       >
-        <Card style={styles.header}>
-          <Text style={[typography.caption, { color: colors.text.muted, textTransform: "uppercase", letterSpacing: 1 }]}>
+        <Card variant="tint" style={styles.header}>
+          <Text style={[typography.overline, { color: colors.text.secondary }]}>
             {monthLabel(month)}
           </Text>
-          <Text style={[typography.display, { color: colors.brand.green, marginTop: 4 }]}>
+          <Text style={[typography.display, { color: colors.brand.black, marginTop: 6, fontVariant: ["tabular-nums"] }]}>
             {formatCurrency(total)}
           </Text>
-          <Text style={[typography.caption, { color: colors.text.muted, marginTop: 4 }]}>
+          <Text style={[typography.caption, { color: colors.text.secondary, marginTop: 4 }]}>
             Budgeted across {(budgetQuery.data?.budgets ?? []).length} categories
           </Text>
         </Card>
@@ -146,8 +147,10 @@ export default function BudgetScreen() {
                   accessibilityRole="button"
                   accessibilityLabel={`${c.name} budget. Tap to edit.`}
                 >
-                  <Text style={styles.rowIcon}>{c.icon ?? "•"}</Text>
-                  <Text style={[typography.body, { color: colors.text.primary, flex: 1 }]} numberOfLines={1}>
+                  <View style={styles.rowIconChip}>
+                    <Text style={styles.rowIcon}>{c.icon ?? "•"}</Text>
+                  </View>
+                  <Text style={[typography.body, typography.weightMedium, { color: colors.text.primary, flex: 1 }]} numberOfLines={1}>
                     {c.name}
                   </Text>
                   <Text style={[typography.bodyEmphasised, { color: cents > 0 ? colors.text.primary : colors.text.muted, fontVariant: ["tabular-nums"] }]}>
@@ -169,10 +172,10 @@ export default function BudgetScreen() {
       </ScrollView>
 
       <Sheet visible={!!editTarget} onClose={() => setEditTarget(null)}>
-        <Text style={[typography.h2, { color: colors.brand.green, marginBottom: 12 }]}>
+        <Text style={[typography.h2, { color: colors.text.primary, marginBottom: 4 }]}>
           {editTarget?.name}
         </Text>
-        <Text style={[typography.caption, { color: colors.text.muted, marginBottom: 6 }]}>Budget for {monthLabel(month)}</Text>
+        <Text style={[typography.overline, { color: colors.text.muted, marginBottom: 10 }]}>Budget for {monthLabel(month)}</Text>
         <TextInput
           testID="budget-edit-amount"
           style={styles.input}
@@ -203,14 +206,16 @@ export default function BudgetScreen() {
 
 const styles = StyleSheet.create({
   list:       { padding: 16, gap: 16 },
-  header:     { padding: 16 },
-  row:        { padding: 14, flexDirection: "row", alignItems: "center", gap: 10 },
+  header:     { padding: 18 },
+  row:        { padding: 12, flexDirection: "row", alignItems: "center", gap: 12 },
   rowDivider: { borderTopWidth: 1, borderTopColor: colors.surface.divider },
-  rowIcon:    { fontSize: 20, color: colors.brand.green, width: 28, textAlign: "center" },
+  rowIconChip:{ width: 36, height: 36, borderRadius: 10, backgroundColor: colors.brand.greenLight, alignItems: "center", justifyContent: "center" },
+  rowIcon:    { fontSize: 18, textAlign: "center" },
   input: {
-    height: 56, paddingHorizontal: 14, borderRadius: 10,
-    backgroundColor: colors.surface.background, color: colors.text.primary,
-    fontSize: 20, fontVariant: ["tabular-nums"], textAlign: "center",
+    height: 60, paddingHorizontal: 14, borderRadius: 12,
+    backgroundColor: colors.surface.subtle, color: colors.text.primary,
+    borderWidth: 1, borderColor: colors.surface.border,
+    fontSize: 22, fontFamily: fontFamily.semibold, fontVariant: ["tabular-nums"], textAlign: "center",
   },
   errorWrap:  { flex: 1, justifyContent: "center" },
 });

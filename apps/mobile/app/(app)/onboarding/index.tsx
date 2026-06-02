@@ -22,6 +22,7 @@ import { PlaidLinkLauncher } from "@/plaid/PlaidLinkLauncher";
 import { toast } from "@/components/Toast";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
 import { updateProfile } from "@/api/endpoints";
 import { api } from "@/api/client";
 import { qk } from "@/api/queryClient";
@@ -122,7 +123,7 @@ function Welcome({ onNext }: { onNext: () => void }) {
 function Bullet({ emoji, title, body }: { emoji: string; title: string; body: string }) {
   return (
     <View style={styles.bullet}>
-      <Text style={styles.bulletEmoji}>{emoji}</Text>
+      <View style={styles.bulletChip}><Text style={styles.bulletEmoji}>{emoji}</Text></View>
       <View style={{ flex: 1 }}>
         <Text style={[typography.bodyEmphasised, { color: colors.text.primary }]}>{title}</Text>
         <Text style={[typography.caption, { color: colors.text.secondary, marginTop: 2, lineHeight: 18 }]}>
@@ -189,7 +190,7 @@ function Field({ label, value, onChange, placeholder, keyboardType, testID }: {
 }) {
   return (
     <View style={styles.field}>
-      <Text style={[typography.caption, { color: colors.text.muted, marginBottom: 4 }]}>{label}</Text>
+      <Text style={[typography.overline, { color: colors.text.muted, marginBottom: 4 }]}>{label}</Text>
       <TextInput
         style={styles.input}
         value={value}
@@ -213,8 +214,9 @@ const styles = StyleSheet.create({
   lead:         { color: colors.text.secondary, lineHeight: 22 },
   card:         { padding: 0 },
   field:        { paddingHorizontal: 16, paddingVertical: 12 },
-  input:        { color: colors.text.primary, fontSize: 16, paddingVertical: 4 },
+  input:        { color: colors.text.primary, fontSize: 16, paddingVertical: 4, fontFamily: fontFamily.regular },
   divider:      { height: 1, backgroundColor: colors.surface.divider, marginLeft: 16 },
-  bullet:       { flexDirection: "row", gap: 12, alignItems: "flex-start" },
-  bulletEmoji:  { fontSize: 24, width: 36 },
+  bullet:       { flexDirection: "row", gap: 12, alignItems: "center" },
+  bulletChip:   { width: 44, height: 44, borderRadius: 12, backgroundColor: colors.brand.greenLight, alignItems: "center", justifyContent: "center" },
+  bulletEmoji:  { fontSize: 22 },
 });

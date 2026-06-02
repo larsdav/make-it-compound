@@ -444,27 +444,47 @@ export const AUDIT_CHAIN_COLUMNS =
  *
  * A row is intact iff:
  *   1. row_hash = SHA256(canonical_payload + prev_hash)   — per-row link
- *   2. prev_hash matches some earlier row's row_hash, the genesis hash, or the
- *      FIRST scanned row's prev_hash (the window boundary — see below).
+ *   2. prev_hash resolves to SOME surviving row's row_hash, the genesis hash,
+ *      or the window-boundary anchor (see below).
  *
- * Two concurrent inserts can share a prev_hash, producing a branching DAG
- * rather than a strict linear chain (read-then-write isn't serializable on
- * D1); that's still tamper-evident. Tampering with any historical row breaks
- * rule 1 on that row and rule 2 on every descendant.
+ * Membership, not order. `created_at` is NOT a reliable total order: D1's
+ * read-then-write isn't serializable, so two near-simultaneous inserts can
+ * commit in an order that inverts their timestamps — the row with the EARLIER
+ * created_at may have chained off the row with the LATER created_at (observed
+ * with concurrent `plaid.webhook_received` rows milliseconds apart). A single
+ * created_at-ASC pass that required each prev_hash to belong to an *already
+ * scanned* row would false-flag the earlier-timestamped descendant as orphaned.
+ * So we first gather every row_hash in the window, then require each prev_hash
+ * to resolve to some member of that set. This keeps the chain a branching DAG
+ * (which it has always been) and removes the concurrency false positive.
+ *
+ * Still tamper-evident:
+ *   - in-place edit  → rule 1: recomputed row_hash != stored row_hash.
+ *   - row deletion   → rule 2: a descendant's prev_hash no longer resolves to
+ *                      any surviving row_hash. (Deleting a leaf row with no
+ *                      descendants is undetectable here — inherent to a hash
+ *                      chain, unchanged from the prior implementation.)
+ * It deliberately does NOT detect pure reordering — consistent with the
+ * documented branching-DAG model; created_at can't establish a total order.
  *
  * Window boundary: once the daily archive deletes rows >90d old, the earliest
- * surviving row's prev_hash points at an archived (deleted) row. We seed that
- * boundary hash as known so it isn't a false positive — the durable record of
- * archived rows is the R2 NDJSON, not D1. Interior tampering is still caught.
+ * surviving row's prev_hash points at an archived (deleted) row. Archival cuts
+ * on created_at, so the boundary row is the created_at-earliest — rows[0]. We
+ * seed its prev_hash as known so it isn't a false positive — the durable record
+ * of archived rows is the R2 NDJSON, not D1. Interior tampering is still caught.
  */
 export async function verifyAuditChainRows(
   rows: AuditChainRow[],
 ): Promise<{ ok: boolean; broken: string[] }> {
   const broken: string[] = [];
-  const knownHashes = new Set<string>([GENESIS_HASH]);
-  // Anchor the window boundary so an archived predecessor isn't flagged.
-  if (rows.length > 0) knownHashes.add(rows[0]!.prev_hash);
 
+  // Pass 1: collect every hash reachable as a valid predecessor — genesis, the
+  // archived-window boundary, and every row_hash present in the window.
+  const present = new Set<string>([GENESIS_HASH]);
+  if (rows.length > 0) present.add(rows[0]!.prev_hash);
+  for (const row of rows) present.add(row.row_hash);
+
+  // Pass 2: per-row content link (rule 1) + predecessor membership (rule 2).
   for (const row of rows) {
     const recomputed = await computeRowHash(
       {
@@ -481,12 +501,11 @@ export async function verifyAuditChainRows(
     );
     if (recomputed !== row.row_hash) {
       broken.push(row.id);
-    } else if (!knownHashes.has(row.prev_hash)) {
-      // prev_hash refers to a row not in the scanned window and not the
-      // boundary anchor — tampering (a descendant of a deleted/edited row).
+    } else if (!present.has(row.prev_hash)) {
+      // prev_hash refers to no surviving row and isn't the boundary/genesis —
+      // a descendant of a deleted row.
       broken.push(row.id);
     }
-    knownHashes.add(row.row_hash);
   }
   return { ok: broken.length === 0, broken };
 }

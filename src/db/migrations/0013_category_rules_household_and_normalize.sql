@@ -1,4 +1,5 @@
 -- Migration 0013 — household scope + normalized pattern for category_rules.
+-- Apply to: compound-core
 --
 -- category_rules has been per-user since day one, but every other
 -- "user-corrects-something" surface (recurring_overrides, budgets, goals)

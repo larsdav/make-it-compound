@@ -1,5 +1,6 @@
 -- Migration 0012 — let users override the detected billing frequency for
 -- a recurring merchant.
+-- Apply to: compound-core
 --
 -- Why: the detector assumes "appears in 3+ of last 6 months" = monthly,
 -- which mis-reads quarterly / annual subscriptions (Costco membership,

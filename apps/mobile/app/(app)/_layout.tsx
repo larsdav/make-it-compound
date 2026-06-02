@@ -17,8 +17,10 @@ import { Tabs, useRouter } from "expo-router";
 import { useEffect } from "react";
 import * as Application from "expo-application";
 import { Platform } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
 import { boot, checkVersion } from "@/api/endpoints";
 import { compareVersion } from "@/util/compareVersion";
 import { registerForPushNotifications, configureNotificationPresentation } from "@/push/registration";
@@ -76,20 +78,57 @@ export default function AppLayout() {
         tabBarStyle: {
           backgroundColor: colors.surface.card,
           borderTopColor:  colors.surface.border,
-          height:          Platform.OS === "ios" ? 88 : 64,
+          borderTopWidth:  1,
+          height:          Platform.OS === "ios" ? 88 : 66,
           paddingTop:      8,
+          paddingBottom:   Platform.OS === "ios" ? 28 : 10,
         },
-        tabBarLabelStyle: { ...typography.caption, fontWeight: "500" },
+        tabBarLabelStyle: { ...typography.caption, fontFamily: fontFamily.medium, fontSize: 11 },
+        tabBarItemStyle:  { paddingTop: 2 },
         headerStyle:      { backgroundColor: colors.surface.background },
-        headerTitleStyle: { ...typography.h2, color: colors.brand.green },
+        headerTitleStyle: { ...typography.h1, color: colors.brand.black },
+        headerTitleAlign: "left",
         headerShadowVisible: false,
       }}
     >
-      <Tabs.Screen name="index"        options={{ title: "Home",     headerTitle: "Compound" }} />
-      <Tabs.Screen name="transactions" options={{ title: "Activity" }} />
-      <Tabs.Screen name="budget"       options={{ title: "Budget" }} />
-      <Tabs.Screen name="goals"        options={{ title: "Goals",    headerShown: false }} />
-      <Tabs.Screen name="more"         options={{ title: "More",     headerShown: false }} />
+      <Tabs.Screen
+        name="index"
+        options={{
+          title: "Home",
+          headerTitle: "Compound",
+          tabBarIcon: ({ color, size }) => <Ionicons name="home-outline" size={size} color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="transactions"
+        options={{
+          title: "Activity",
+          tabBarIcon: ({ color, size }) => <Ionicons name="swap-horizontal-outline" size={size} color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="budget"
+        options={{
+          title: "Budget",
+          tabBarIcon: ({ color, size }) => <Ionicons name="pie-chart-outline" size={size} color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="goals"
+        options={{
+          title: "Goals",
+          headerShown: false,
+          tabBarIcon: ({ color, size }) => <Ionicons name="flag-outline" size={size} color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="more"
+        options={{
+          title: "More",
+          headerShown: false,
+          tabBarIcon: ({ color, size }) => <Ionicons name="ellipsis-horizontal" size={size} color={color} />,
+        }}
+      />
 
       {/* Detail / hidden routes (still under (app) so RouteGuard treats
           them as authenticated, but not surfaced in the tab bar). */}

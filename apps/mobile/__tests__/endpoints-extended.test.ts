@@ -36,7 +36,7 @@ import {
   listNotifications, markNotificationRead, dismissNotification, getNotificationToken,
   getNotificationPreferences, updateNotificationPreferences,
   getProfile, updateProfile, getHousehold, inviteToHousehold, removeHouseholdMember,
-  createPlaidLinkToken, exchangePlaidPublicToken, refreshPlaidBalance,
+  createPlaidLinkToken, exchangePlaidPublicToken,
   createStripeCheckout, createStripePortal,
   upsertNetWorthSnapshot,
 } from "@/api/endpoints";
@@ -205,10 +205,6 @@ describe("plaid + stripe endpoints", () => {
       "/api/plaid/exchange",
       { method: "POST", body: { publicToken: "public-sandbox-...", metadata: { institution: { name: "Chase" } } } },
     );
-  });
-  it("refreshPlaidBalance POSTs", async () => {
-    await refreshPlaidBalance("item-1");
-    expect(mockApi).toHaveBeenCalledWith("/api/plaid/refresh-balance", { method: "POST", body: { itemId: "item-1" } });
   });
   it("createStripeCheckout POSTs the plan", async () => {
     await createStripeCheckout("monthly");

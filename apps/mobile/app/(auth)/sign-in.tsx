@@ -9,9 +9,11 @@ import { useState } from "react";
 import { Keyboard, KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Button } from "@/components/Button";
+import { BrandMark } from "@/components/BrandMark";
 import { ScreenContainer } from "@/components/ScreenContainer";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
 import { supabase } from "@/auth/supabase";
 
 export default function SignInScreen() {
@@ -59,14 +61,15 @@ export default function SignInScreen() {
         style={styles.container}
       >
         <View style={styles.brand}>
-          <Text style={[typography.display, { color: colors.brand.green }]}>Compound</Text>
-          <Text style={[typography.body, { color: colors.text.secondary, marginTop: 8 }]}>
+          <BrandMark size={72} />
+          <Text style={[typography.display, { color: colors.brand.green, marginTop: 16 }]}>Compound</Text>
+          <Text style={[typography.body, { color: colors.text.secondary, marginTop: 6, textAlign: "center" }]}>
             Sign in with the email tied to your account.
           </Text>
         </View>
 
         <View style={styles.field}>
-          <Text style={[typography.caption, styles.label]}>Email</Text>
+          <Text style={styles.label}>Email</Text>
           <TextInput
             testID="signin-email"
             style={styles.input}
@@ -108,9 +111,9 @@ export default function SignInScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, justifyContent: "center", gap: 16 },
-  brand:     { marginBottom: 32 },
+  brand:     { marginBottom: 32, alignItems: "center" },
   field:     { gap: 6 },
-  label:     { color: colors.text.secondary, marginLeft: 4 },
+  label:     { ...typography.overline, color: colors.text.muted, marginLeft: 4 },
   input: {
     height:         56,
     paddingHorizontal: 16,
@@ -120,6 +123,7 @@ const styles = StyleSheet.create({
     borderColor:    colors.surface.border,
     color:          colors.text.primary,
     fontSize:       16,
+    fontFamily:     fontFamily.regular,
   },
-  hint: { color: colors.text.muted, textAlign: "center", marginTop: 8 },
+  hint: { ...typography.caption, color: colors.text.muted, textAlign: "center", marginTop: 8 },
 });

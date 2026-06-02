@@ -12,6 +12,7 @@ import { Card } from "./Card";
 import { Button } from "./Button";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
 
 export interface DebtFormValues {
   name:           string;
@@ -119,10 +120,10 @@ const styles = StyleSheet.create({
   content:      { padding: 16, gap: 16 },
   card:         { padding: 0 },
   field:        { paddingHorizontal: 16, paddingVertical: 12 },
-  label:        { color: colors.text.muted, marginBottom: 4 },
-  input:        { color: colors.text.primary, fontSize: 16, paddingVertical: 4 },
+  label:        { ...typography.overline, color: colors.text.muted, marginBottom: 4 },
+  input:        { color: colors.text.primary, fontSize: 16, paddingVertical: 4, fontFamily: fontFamily.regular },
   divider:      { height: 1, backgroundColor: colors.surface.divider, marginLeft: 16 },
-  sectionLabel: { color: colors.text.muted, marginBottom: 6, textTransform: "uppercase", letterSpacing: 1, paddingHorizontal: 4 },
+  sectionLabel: { ...typography.overline, color: colors.text.muted, marginBottom: 6, paddingHorizontal: 4 },
   typeRow:      { padding: 16, flexDirection: "row", alignItems: "center" },
   check:        { color: colors.brand.green, fontSize: 20 },
 });

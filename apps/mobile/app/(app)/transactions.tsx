@@ -18,6 +18,7 @@ import {
   StyleSheet, Text, TextInput, View,
 } from "react-native";
 import { Stack, useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ScreenContainer } from "@/components/ScreenContainer";
 import { Card } from "@/components/Card";
@@ -32,6 +33,7 @@ import { SkeletonList } from "@/components/Skeleton";
 import { toast } from "@/components/Toast";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
 import {
   listTransactions, bulkCategorize, bulkDelete,
 } from "@/api/endpoints";
@@ -140,33 +142,38 @@ export default function TransactionsScreen() {
               onPress={() => router.push("/(app)/tx/new")}
               accessibilityLabel="Add transaction"
               testID="tx-add"
+              style={({ pressed }) => [styles.addBtn, pressed && styles.pressed]}
             >
-              <Text style={{ fontSize: 28, color: colors.brand.green, paddingHorizontal: 12 }}>+</Text>
+              <Ionicons name="add" size={22} color={colors.text.inverse} />
             </Pressable>
           ),
         }}
       />
       {/* Search + filter chip row */}
       <View style={styles.topBar}>
-        <TextInput
-          testID="tx-search"
-          style={styles.search}
-          placeholder="Search merchants…"
-          placeholderTextColor={colors.text.muted}
-          autoCapitalize="none"
-          autoCorrect={false}
-          returnKeyType="search"
-          onSubmitEditing={(e) => { setFilters((f) => ({ ...f, q: e.nativeEvent.text || undefined })); Keyboard.dismiss(); }}
-          defaultValue={filters.q ?? ""}
-        />
+        <View style={styles.searchWrap}>
+          <Ionicons name="search" size={17} color={colors.text.muted} />
+          <TextInput
+            testID="tx-search"
+            style={styles.search}
+            placeholder="Search merchants…"
+            placeholderTextColor={colors.text.muted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            onSubmitEditing={(e) => { setFilters((f) => ({ ...f, q: e.nativeEvent.text || undefined })); Keyboard.dismiss(); }}
+            defaultValue={filters.q ?? ""}
+          />
+        </View>
         <Pressable
           testID="tx-filter-button"
           onPress={() => setFilterOpen(true)}
-          style={({ pressed }) => [styles.filterChip, pressed && styles.pressed]}
+          style={({ pressed }) => [styles.filterChip, hasActiveFilter(filters) && styles.filterChipActive, pressed && styles.pressed]}
           accessibilityRole="button"
           accessibilityLabel="Open filters"
         >
-          <Text style={[typography.caption, styles.filterChipText]}>
+          <Ionicons name="options-outline" size={16} color={hasActiveFilter(filters) ? colors.text.inverse : colors.brand.green} />
+          <Text style={[typography.captionStrong, { color: hasActiveFilter(filters) ? colors.text.inverse : colors.brand.green }]}>
             {chipLabel(filters)}
           </Text>
         </Pressable>
@@ -363,25 +370,36 @@ function FilterSheet({
 }
 
 function chipLabel(f: Filters): string {
-  const parts: string[] = [];
-  if (f.accountId)  parts.push("Account");
-  if (f.categoryId) parts.push("Category");
-  if (parts.length === 0) return "Filter";
-  return parts.join(" · ");
+  const count = (f.accountId ? 1 : 0) + (f.categoryId ? 1 : 0);
+  if (count === 0) return "Filter";
+  return `Filter (${count})`;
+}
+
+function hasActiveFilter(f: Filters): boolean {
+  return Boolean(f.accountId || f.categoryId);
 }
 
 const styles = StyleSheet.create({
   topBar:      { flexDirection: "row", paddingTop: 16, gap: 8 },
-  search:      {
-    flex: 1, height: 44, paddingHorizontal: 14, borderRadius: 10,
+  searchWrap:  {
+    flex: 1, height: 46, paddingHorizontal: 12, borderRadius: 12,
     backgroundColor: colors.surface.card, borderWidth: 1, borderColor: colors.surface.border,
-    color: colors.text.primary, fontSize: 15,
+    flexDirection: "row", alignItems: "center", gap: 8,
+  },
+  search:      {
+    flex: 1, color: colors.text.primary, fontSize: 15, fontFamily: fontFamily.regular,
+    paddingVertical: 0,
   },
   filterChip:  {
-    height: 44, paddingHorizontal: 14, borderRadius: 10, justifyContent: "center",
-    backgroundColor: colors.brand.green,
+    height: 46, paddingHorizontal: 14, borderRadius: 12, gap: 6,
+    flexDirection: "row", alignItems: "center", justifyContent: "center",
+    backgroundColor: colors.surface.card, borderWidth: 1, borderColor: colors.surface.border,
   },
-  filterChipText: { color: colors.text.inverse, fontWeight: "600" },
+  filterChipActive: { backgroundColor: colors.brand.green, borderColor: colors.brand.green },
+  addBtn:      {
+    width: 34, height: 34, borderRadius: 17, marginRight: 12,
+    backgroundColor: colors.brand.green, alignItems: "center", justifyContent: "center",
+  },
   pressed:     { opacity: 0.8 },
   list:        { paddingVertical: 12, gap: 8 },
   txCard:      { padding: 14 },

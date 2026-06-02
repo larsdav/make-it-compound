@@ -16,6 +16,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { toast } from "@/components/Toast";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
 import { getHousehold, inviteToHousehold, removeHouseholdMember } from "@/api/endpoints";
 import { qk } from "@/api/queryClient";
 import { formatRelativeTime } from "@/util/format";
@@ -75,6 +76,7 @@ export default function HouseholdScreen() {
           <SkeletonList rows={3} />
         ) : (query.data?.members.length ?? 0) === 0 && (query.data?.pendingInvites.length ?? 0) === 0 ? (
           <EmptyState
+            icon="people-outline"
             title="Just you, for now"
             body="Invite a partner to share budgets and goals. They'll get an email with a sign-up link."
           />
@@ -141,10 +143,11 @@ const styles = StyleSheet.create({
   intro:      { padding: 16 },
   inviteCard: { padding: 16 },
   input: {
-    height: 48, paddingHorizontal: 14, borderRadius: 10,
-    backgroundColor: colors.surface.background, color: colors.text.primary,
-    fontSize: 16,
+    height: 50, paddingHorizontal: 14, borderRadius: 12,
+    backgroundColor: colors.surface.subtle, color: colors.text.primary,
+    borderWidth: 1, borderColor: colors.surface.border,
+    fontSize: 16, fontFamily: fontFamily.regular,
   },
-  ownerPill:  { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: colors.brand.green },
-  ownerText:  { color: colors.text.inverse, fontSize: 10, fontWeight: "700" },
+  ownerPill:  { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: colors.brand.green },
+  ownerText:  { color: colors.text.inverse, fontSize: 10, fontFamily: fontFamily.bold, overflow: "hidden" },
 });

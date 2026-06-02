@@ -8,11 +8,14 @@
 
 export const colors = {
   brand: {
-    green:      "#085041",
-    greenLight: "#F0F7F4",
-    gold:       "#EF9F27",
-    cream:      "#FAF8F4",
-    black:      "#1A1A18",
+    green:       "#085041",
+    greenDark:   "#063D31",
+    greenLight:  "#F0F7F4",
+    greenBorder: "#CBE0D7",
+    gold:        "#EF9F27",
+    goldLight:   "#FDF3E2",
+    cream:       "#FAF8F4",
+    black:       "#1A1A18",
   },
   text: {
     primary:   "#1A1A18",
@@ -23,14 +26,18 @@ export const colors = {
   surface: {
     background: "#FAF8F4",
     card:       "#FFFFFF",
-    border:     "#E5E5E0",
-    divider:    "#EFEDE7",
+    border:     "#ECE9E2",
+    divider:    "#F2F0EA",
+    subtle:     "#F7F5F0",
   },
   state: {
-    success: "#10B981",
-    warn:    "#EF9F27",
-    error:   "#DC2626",
-    info:    "#085041",
+    success:      "#10B981",
+    successLight: "#E7F6EF",
+    warn:         "#EF9F27",
+    warnLight:    "#FDF3E2",
+    error:        "#DC2626",
+    errorLight:   "#FBEAEA",
+    info:         "#085041",
   },
 } as const;
 

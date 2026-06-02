@@ -119,6 +119,18 @@ export class PlaidOnboardingWorkflow extends WorkflowEntrypoint<PlaidOnboardingW
         });
         return { ok: true as const };
       });
+
+      // Pull Plaid recurring streams now that history is loaded — so a
+      // freshly-linked item surfaces Plaid-detected subscriptions without
+      // waiting for the RECURRING_TRANSACTIONS webhook. Own step so a
+      // transient Plaid error retries in isolation and never re-pulls
+      // transactions. Best-effort: a permanent failure (e.g. product not
+      // yet ready) leaves the webhook path to fill it in later.
+      await step.do<{ ok: true }>("recurring", SHORT_STEP, async () => {
+        const { syncRecurringStreams } = await import("@/lib/plaid/recurring");
+        await syncRecurringStreams(itemId, env);
+        return { ok: true as const };
+      });
     }
 
     return { ok: true as const, itemId, userId, added, modified, removed, notReady };

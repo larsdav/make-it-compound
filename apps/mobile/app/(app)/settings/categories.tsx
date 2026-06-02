@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { Stack } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ScreenContainer } from "@/components/ScreenContainer";
 import { Card } from "@/components/Card";
@@ -17,6 +18,7 @@ import { Sheet } from "@/components/Sheet";
 import { toast } from "@/components/Toast";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
 import { createCategory, updateCategory } from "@/api/endpoints";
 import { useCategories } from "@/hooks/useCategories";
 import { qk } from "@/api/queryClient";
@@ -72,8 +74,8 @@ export default function CategoriesScreen() {
         options={{
           headerShown: true, title: "Categories",
           headerRight: () => (
-            <Pressable hitSlop={12} onPress={() => setCreateOpen(true)} testID="categories-add" accessibilityLabel="New category">
-              <Text style={styles.plus}>+</Text>
+            <Pressable hitSlop={12} onPress={() => setCreateOpen(true)} testID="categories-add" accessibilityLabel="New category" style={styles.addBtn}>
+              <Ionicons name="add" size={22} color={colors.text.inverse} />
             </Pressable>
           ),
         }}
@@ -86,8 +88,8 @@ export default function CategoriesScreen() {
           <Card>
             {active.map((c, idx) => (
               <View key={c.id} style={[styles.row, idx > 0 && styles.divider]}>
-                <Text style={styles.icon}>{c.icon ?? "•"}</Text>
-                <Text style={[typography.body, { color: colors.text.primary, flex: 1 }]} numberOfLines={1}>
+                <View style={styles.iconChip}><Text style={styles.icon}>{c.icon ?? "•"}</Text></View>
+                <Text style={[typography.body, typography.weightMedium, { color: colors.text.primary, flex: 1 }]} numberOfLines={1}>
                   {c.name}{c.isIncome ? " · Income" : ""}
                 </Text>
                 <Switch
@@ -102,11 +104,11 @@ export default function CategoriesScreen() {
 
           {archived.length > 0 ? (
             <>
-              <Text style={[typography.caption, styles.sectionLabel]}>Archived</Text>
+              <Text style={styles.sectionLabel}>Archived</Text>
               <Card>
                 {archived.map((c, idx) => (
                   <View key={c.id} style={[styles.row, idx > 0 && styles.divider]}>
-                    <Text style={[styles.icon, { color: colors.text.muted }]}>{c.icon ?? "•"}</Text>
+                    <View style={[styles.iconChip, { backgroundColor: colors.surface.subtle }]}><Text style={styles.icon}>{c.icon ?? "•"}</Text></View>
                     <Text style={[typography.body, { color: colors.text.muted, flex: 1 }]}>{c.name}</Text>
                     <Switch
                       testID={`category-toggle-${c.id}`}
@@ -123,8 +125,8 @@ export default function CategoriesScreen() {
       )}
 
       <Sheet visible={createOpen} onClose={() => setCreateOpen(false)}>
-        <Text style={[typography.h2, { color: colors.brand.green, marginBottom: 12 }]}>New category</Text>
-        <Text style={[typography.caption, { color: colors.text.muted, marginBottom: 6 }]}>Name</Text>
+        <Text style={[typography.h2, { color: colors.text.primary, marginBottom: 12 }]}>New category</Text>
+        <Text style={[typography.overline, { color: colors.text.muted, marginBottom: 6 }]}>Name</Text>
         <TextInput
           testID="category-new-name"
           style={styles.input}
@@ -158,15 +160,17 @@ export default function CategoriesScreen() {
 }
 
 const styles = StyleSheet.create({
-  plus:         { fontSize: 28, color: colors.brand.green, paddingHorizontal: 12 },
+  addBtn:       { width: 34, height: 34, borderRadius: 17, marginRight: 12, backgroundColor: colors.brand.green, alignItems: "center", justifyContent: "center" },
   content:      { padding: 16, gap: 16 },
-  row:          { padding: 14, flexDirection: "row", alignItems: "center", gap: 12 },
+  row:          { padding: 12, flexDirection: "row", alignItems: "center", gap: 12 },
   divider:      { borderTopWidth: 1, borderTopColor: colors.surface.divider },
-  icon:         { fontSize: 22, color: colors.brand.green, width: 28, textAlign: "center" },
-  sectionLabel: { color: colors.text.muted, textTransform: "uppercase", letterSpacing: 1, marginTop: 8 },
+  iconChip:     { width: 36, height: 36, borderRadius: 10, backgroundColor: colors.brand.greenLight, alignItems: "center", justifyContent: "center" },
+  icon:         { fontSize: 18, textAlign: "center" },
+  sectionLabel: { ...typography.overline, color: colors.text.muted, marginTop: 8 },
   input: {
-    height: 48, paddingHorizontal: 14, borderRadius: 10,
-    backgroundColor: colors.surface.background, color: colors.text.primary,
-    fontSize: 16,
+    height: 50, paddingHorizontal: 14, borderRadius: 12,
+    backgroundColor: colors.surface.subtle, color: colors.text.primary,
+    borderWidth: 1, borderColor: colors.surface.border,
+    fontSize: 16, fontFamily: fontFamily.regular,
   },
 });

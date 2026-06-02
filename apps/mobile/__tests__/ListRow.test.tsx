@@ -10,13 +10,14 @@ describe("<ListRow />", () => {
   });
 
   it("renders a chevron when chevron prop is true", () => {
+    // The chevron is an Ionicons glyph; the test mock surfaces its name.
     const { getByText } = render(<ListRow title="X" chevron />);
-    expect(getByText("›")).toBeTruthy();
+    expect(getByText("chevron-forward")).toBeTruthy();
   });
 
   it("does not render a chevron by default", () => {
     const { queryByText } = render(<ListRow title="X" />);
-    expect(queryByText("›")).toBeNull();
+    expect(queryByText("chevron-forward")).toBeNull();
   });
 
   it("renders custom right slot", () => {

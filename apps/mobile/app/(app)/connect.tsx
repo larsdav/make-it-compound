@@ -5,6 +5,7 @@
 
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Stack, useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 import { ScreenContainer } from "@/components/ScreenContainer";
 import { Card } from "@/components/Card";
 import { Button } from "@/components/Button";
@@ -20,8 +21,11 @@ export default function ConnectScreen() {
       <Stack.Screen options={{ headerShown: true, title: "Connect a bank" }} />
 
       <ScrollView contentContainerStyle={styles.content}>
-        <View>
-          <Text style={[typography.h1, { color: colors.brand.green }]}>Securely link your bank</Text>
+        <View style={styles.heroWrap}>
+          <View style={styles.heroIcon}>
+            <Ionicons name="shield-checkmark" size={28} color={colors.brand.green} />
+          </View>
+          <Text style={[typography.h1, { color: colors.text.primary, marginTop: 14 }]}>Securely link your bank</Text>
           <Text style={[typography.body, styles.intro]}>
             We use Plaid to read transactions and balances. Compound never sees your bank
             password — Plaid does the OAuth handoff and stores the credentials.
@@ -53,7 +57,7 @@ export default function ConnectScreen() {
 function Bullet({ text }: { text: string }) {
   return (
     <View style={styles.bullet}>
-      <Text style={styles.bulletDot}>✓</Text>
+      <Ionicons name="checkmark-circle" size={20} color={colors.brand.green} />
       <Text style={[typography.body, { color: colors.text.primary, flex: 1 }]}>{text}</Text>
     </View>
   );
@@ -61,8 +65,9 @@ function Bullet({ text }: { text: string }) {
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 16 },
-  intro:   { color: colors.text.secondary, marginTop: 8, lineHeight: 22 },
-  card:    { padding: 16, gap: 10 },
-  bullet:  { flexDirection: "row", gap: 12, alignItems: "flex-start" },
-  bulletDot: { color: colors.state.success, fontSize: 18, fontWeight: "700", width: 20 },
+  heroWrap:{ alignItems: "center", paddingTop: 12, paddingHorizontal: 8 },
+  heroIcon:{ width: 64, height: 64, borderRadius: 32, backgroundColor: colors.brand.greenLight, alignItems: "center", justifyContent: "center" },
+  intro:   { color: colors.text.secondary, marginTop: 8, lineHeight: 22, textAlign: "center" },
+  card:    { padding: 16, gap: 12 },
+  bullet:  { flexDirection: "row", gap: 12, alignItems: "center" },
 });

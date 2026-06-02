@@ -1,4 +1,5 @@
 -- Migration 0018 — device tokens for native push (iOS APNs via FCM + Android FCM).
+-- Apply to: compound-core
 --
 -- Backs `/api/devices/register` + `/api/devices/unregister`. The mobile app
 -- registers its FCM/APNs token here on launch and on token rotation; the

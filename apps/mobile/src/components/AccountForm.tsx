@@ -9,6 +9,7 @@ import { Card } from "./Card";
 import { Button } from "./Button";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
 
 export interface AccountFormValues {
   name:              string;
@@ -70,7 +71,7 @@ export function AccountForm({ initial, submitting, onSubmit, submitLabel = "Save
         </Card>
 
         <View>
-          <Text style={[typography.caption, styles.sectionLabel]}>Type</Text>
+          <Text style={styles.sectionLabel}>Type</Text>
           <Card style={{ paddingVertical: 4 }}>
             {TYPE_OPTIONS.map((opt, idx) => {
               const selected = values.type === opt.type && values.subtype === opt.subtype;
@@ -149,7 +150,7 @@ function Field({
   }
   return (
     <View style={styles.field}>
-      <Text style={[typography.caption, styles.fieldLabel]}>{label}</Text>
+      <Text style={styles.fieldLabel}>{label}</Text>
       <TextInput
         style={styles.input}
         value={value}
@@ -174,8 +175,8 @@ const styles = StyleSheet.create({
   card:         { padding: 0 },
   field:        { paddingHorizontal: 16, paddingVertical: 12 },
   fieldRow:     { flexDirection: "row", alignItems: "center", position: "relative" },
-  fieldLabel:   { color: colors.text.muted, marginBottom: 4 },
-  input:        { color: colors.text.primary, fontSize: 16, paddingVertical: 4 },
+  fieldLabel:   { ...typography.overline, color: colors.text.muted, marginBottom: 4 },
+  input:        { color: colors.text.primary, fontSize: 16, paddingVertical: 4, fontFamily: fontFamily.regular },
   divider:      { height: 1, backgroundColor: colors.surface.divider, marginLeft: 16 },
-  sectionLabel: { color: colors.text.muted, marginBottom: 6, textTransform: "uppercase", letterSpacing: 1, paddingHorizontal: 4 },
+  sectionLabel: { ...typography.overline, color: colors.text.muted, marginBottom: 6, paddingHorizontal: 4 },
 });

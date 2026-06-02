@@ -16,10 +16,12 @@ import { Card } from "@/components/Card";
 import { Button } from "@/components/Button";
 import { ErrorView } from "@/components/ErrorView";
 import { CategorySheet } from "@/components/CategorySheet";
+import { MerchantAvatar } from "@/components/MerchantAvatar";
 import { SkeletonCard, SkeletonBlock } from "@/components/Skeleton";
 import { toast } from "@/components/Toast";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
+import { fontFamily } from "@/theme/fonts";
 import {
   getTransaction, updateTransactionCategory,
   updateTransactionNote, deleteTransaction,
@@ -129,21 +131,22 @@ export default function TransactionDetailScreen() {
         style={{ flex: 1 }}
       >
         <ScrollView contentContainerStyle={styles.content}>
-          <View>
-            <Text style={[typography.h1, { color: colors.brand.green }]} numberOfLines={2}>
+          <Card variant="tint" style={styles.hero}>
+            <MerchantAvatar logoUrl={tx.logoUrl} name={tx.merchantName ?? tx.name} size={52} />
+            <Text style={[typography.h2, { color: colors.text.primary, marginTop: 12, textAlign: "center" }]} numberOfLines={2}>
               {tx.merchantName ?? tx.name}
             </Text>
             <Text style={[typography.display, styles.amount, isIncome && { color: colors.state.success }]}>
               {isIncome ? "+" : ""}{formatCurrency(display)}
             </Text>
-            <Text style={[typography.caption, styles.meta]}>
-              {formatDate(tx.date)}
-              {tx.pending ? " · Pending" : ""}
-            </Text>
-          </View>
+            <View style={styles.metaRow}>
+              <Text style={[typography.caption, styles.meta]}>{formatDate(tx.date)}</Text>
+              {tx.pending ? <View style={styles.pendingPill}><Text style={styles.pendingText}>Pending</Text></View> : null}
+            </View>
+          </Card>
 
           <Card style={styles.card}>
-            <Text style={[typography.caption, styles.label]}>Category</Text>
+            <Text style={styles.label}>Category</Text>
             <View style={styles.rowInline}>
               <Text style={[typography.bodyEmphasised, { color: colors.text.primary, flex: 1 }]}>
                 {category ? `${category.icon ?? "•"}  ${category.name}` : "Uncategorized"}
@@ -158,14 +161,14 @@ export default function TransactionDetailScreen() {
           </Card>
 
           <Card style={styles.card}>
-            <Text style={[typography.caption, styles.label]}>Account</Text>
+            <Text style={styles.label}>Account</Text>
             <Text style={[typography.body, { color: colors.text.primary }]}>
               {account?.name ?? "—"}{account?.mask ? ` ••${account.mask}` : ""}
             </Text>
           </Card>
 
           <Card style={styles.card}>
-            <Text style={[typography.caption, styles.label]}>Note</Text>
+            <Text style={styles.label}>Note</Text>
             <TextInput
               testID="tx-detail-note"
               style={styles.noteInput}
@@ -191,7 +194,8 @@ export default function TransactionDetailScreen() {
           {isManual ? (
             <Button
               label="Delete transaction"
-              variant="secondary"
+              variant="destructive"
+              icon="trash-outline"
               testID="tx-detail-delete"
               loading={deleteMut.isPending}
               onPress={() => {
@@ -221,15 +225,20 @@ export default function TransactionDetailScreen() {
 
 const styles = StyleSheet.create({
   content:    { paddingVertical: 16, gap: 16 },
-  amount:     { color: colors.text.primary, marginTop: 4, fontVariant: ["tabular-nums"] },
-  meta:       { color: colors.text.muted, marginTop: 6 },
+  hero:       { padding: 20, alignItems: "center" },
+  amount:     { color: colors.brand.black, marginTop: 4, fontVariant: ["tabular-nums"] },
+  metaRow:    { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 8 },
+  meta:       { color: colors.text.secondary },
+  pendingPill:{ backgroundColor: colors.state.warnLight, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
+  pendingText:{ ...typography.caption, color: colors.brand.gold, fontFamily: fontFamily.semibold },
   card:       { padding: 16 },
-  label:      { color: colors.text.muted, marginBottom: 6, textTransform: "uppercase", letterSpacing: 1 },
+  label:      { ...typography.overline, color: colors.text.muted, marginBottom: 6 },
   rowInline:  { flexDirection: "row", alignItems: "center", gap: 12 },
   noteInput:  {
-    minHeight: 80, padding: 12, borderRadius: 10,
-    backgroundColor: colors.surface.background, color: colors.text.primary,
-    textAlignVertical: "top", fontSize: 15,
+    minHeight: 80, padding: 12, borderRadius: 12,
+    backgroundColor: colors.surface.subtle, color: colors.text.primary,
+    borderWidth: 1, borderColor: colors.surface.border,
+    textAlignVertical: "top", fontSize: 15, fontFamily: fontFamily.regular,
   },
   errorWrap:  { flex: 1, justifyContent: "center" },
 });

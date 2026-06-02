@@ -1,5 +1,6 @@
 -- Migration 0034 — user-set expected charge amount + tolerance on
 -- recurring_overrides.
+-- Apply to: compound-core
 --
 -- Today the subscriptions/bills page computes `typicalCents` as the
 -- average of observed charges. That's right most of the time, but
