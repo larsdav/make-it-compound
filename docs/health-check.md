@@ -98,47 +98,40 @@ For homepage, login, and pricing:
 
 ---
 
-## 3. GitHub Actions post-deploy smoke test
+## 3. Post-deploy verification (external monitoring, not CI)
 
-**Already wired** in `.github/workflows/ci.yml` — both `deploy-dev` and
-`deploy-prod` jobs run a smoke test after the consumer worker deploys.
+**The in-CI post-deploy smoke test was removed 2026-06-02.** Prod liveness is
+covered by external uptime monitoring (Better Stack + Down Detector, §2),
+which is the source of truth. The CI probe was being `403`'d by the
+Cloudflare edge from the GitHub Actions runner (see below) and added little
+on top of the always-on monitors.
 
-The steps wait 20 seconds for CF to promote the deployment, then call
-`/api/health` with the `x-health-token` header and fail the job on any
-non-200 response. The secret comes from `secrets.HEALTH_CHECK_SECRET`
-(GitHub masks it in logs automatically).
+`HEALTH_CHECK_SECRET` is still required as a GitHub Actions secret only if a
+smoke test is re-added; for now it just needs to match the Cloudflare Pages
+env var and the uptime-monitor header.
 
-To verify it's working, check the Actions run for any push to `main` —
-the last two steps of each deploy job should be `Wait for deployment to
-settle` and `Smoke-test /api/health (prod|dev)`.
-
-### Troubleshooting a `403` from the smoke test (Cloudflare edge block)
+### Note: a `403` on `/api/health` is a Cloudflare edge block, not the app
 
 The `/api/health` route itself **never returns 403** — it can only emit
 `200` / `404` / `429` / `503`, and `middleware.ts` does not run on `/api/*`
-paths. So a `403` reaching the smoke test comes from the **Cloudflare edge**
-in front of the worker, before the request ever hits the route:
+paths. So a `403` comes from the **Cloudflare edge** in front of the worker,
+before the request ever hits the route:
 
 - **Bot Fight Mode / Super Bot Fight Mode** (Security → Bots) will `403` a
-  bare `curl` from a GitHub Actions datacenter IP (the default `curl/x.y`
-  User-Agent + a flagged ASN look exactly like a bot). The smoke step now
-  sends a descriptive `User-Agent` and retries to dodge transient
-  challenges, but if Bot Fight Mode is aggressive you must allow the probe.
+  bare `curl` from a datacenter IP (the default `curl/x.y` User-Agent + a
+  flagged ASN look exactly like a bot).
 - **WAF custom/managed rules** (Security → WAF) can block `/api/*` paths.
 
-**Fix:** add a Cloudflare **WAF "Skip" / "Allow" rule** scoped to the health
-probe so monitors and CI are never challenged. Either match the path —
-`(http.request.uri.path eq "/api/health")` — or, tighter, match requests
-carrying the secret header: `(http.request.uri.path eq "/api/health" and
+**Fix (if a monitor or future CI probe gets `403`):** add a Cloudflare **WAF
+"Skip" / "Allow" rule** scoped to the health probe so monitors are never
+challenged. Either match the path — `(http.request.uri.path eq
+"/api/health")` — or, tighter, match requests carrying the secret header:
+`(http.request.uri.path eq "/api/health" and
 any(http.request.headers["x-health-token"][*] ne ""))`. Place it above Bot
-Fight Mode / managed rules. Better Stack monitors should be unaffected
+Fight Mode / managed rules. Better Stack monitors are normally unaffected
 because Cloudflare treats them as verified, but the same rule protects them
-if that ever changes.
-
-On a failing run the smoke step now prints the full response headers + body
-(token redacted) so the `cf-ray` and any `x-deny-reason` are captured in the
-CI log — paste the `cf-ray` into the Cloudflare **Security → Events** filter
-to find the exact rule that fired.
+if that ever changes. Paste the failing request's `cf-ray` into Cloudflare
+**Security → Events** to find the exact rule that fired.
 
 ---
 
