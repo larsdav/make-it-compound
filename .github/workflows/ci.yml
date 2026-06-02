@@ -436,14 +436,46 @@ jobs:
           HEALTH_CHECK_SECRET: ${{ secrets.HEALTH_CHECK_SECRET }}
         run: |
           set +x
-          status=$(curl --silent --show-error \
-                        --output /dev/null \
-                        --write-out '%{http_code}' \
-                        --max-time 15 \
-                        --header "x-health-token: $HEALTH_CHECK_SECRET" \
-                        "https://makeitcompound.com/api/health")
-          if [ "$status" != "200" ]; then
-            echo "::error::Prod health check returned HTTP $status (expected 200)"
-            exit 1
-          fi
-          echo "Prod health check passed: $status"
+          # The /api/health route only ever returns 200/404/429/503, and
+          # middleware does not run on /api/* paths — so a 403 here is the
+          # Cloudflare edge (WAF / Bot Fight Mode), NOT the app. A bare curl
+          # from a GitHub Actions datacenter IP with a "curl/x.y" UA is the
+          # classic Bot-Fight-Mode trigger, so we present a descriptive,
+          # non-bot User-Agent. If the edge still blocks us we retry a few
+          # times (deploys can take a moment to settle / clear a challenge)
+          # and, on final failure, dump the response headers + body so the
+          # real block reason (cf-ray, x-deny-reason, etc.) is visible in
+          # the CI log instead of a bare status code. If 403 persists, add a
+          # WAF "Skip" rule for /api/health (or for requests carrying a valid
+          # x-health-token) in the Cloudflare dashboard — see docs/health-check.md.
+          UA="MakeItCompound-CI-HealthCheck/1.0 (+https://makeitcompound.com)"
+          URL="https://makeitcompound.com/api/health"
+          attempt=0
+          max_attempts=5
+          delay=5
+          status=000
+          while [ "$attempt" -lt "$max_attempts" ]; do
+            attempt=$((attempt + 1))
+            status=$(curl --silent --show-error \
+                          --output /dev/null \
+                          --write-out '%{http_code}' \
+                          --max-time 15 \
+                          --user-agent "$UA" \
+                          --header "x-health-token: $HEALTH_CHECK_SECRET" \
+                          "$URL")
+            if [ "$status" = "200" ]; then
+              echo "Prod health check passed: $status (attempt $attempt)"
+              exit 0
+            fi
+            echo "Prod health check attempt $attempt/$max_attempts returned HTTP $status — retrying in ${delay}s"
+            sleep "$delay"
+            delay=$((delay * 2))
+          done
+          echo "::error::Prod health check returned HTTP $status (expected 200) after $max_attempts attempts"
+          echo "---- diagnostics (response headers + body, token redacted) ----"
+          curl --silent --show-error --include \
+               --max-time 15 \
+               --user-agent "$UA" \
+               --header "x-health-token: $HEALTH_CHECK_SECRET" \
+               "$URL" || true
+          exit 1
