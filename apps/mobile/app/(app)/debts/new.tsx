@@ -12,15 +12,20 @@ export default function NewDebtScreen() {
   const qc = useQueryClient();
 
   const mut = useMutation({
-    mutationFn: (v: DebtFormValues) => createDebt({
-      name:           v.name,
-      balanceCents:   Math.round(parseFloat(v.balance || "0") * 100),
-      aprBp:          Math.round(parseFloat(v.apr || "0") * 100),
-      minimumPayment: Math.round(parseFloat(v.minimumPayment || "0") * 100),
-      lender:         v.lender || null,
-      type:           v.type,
-      payoffStrategy: v.payoffStrategy,
-    }),
+    mutationFn: (v: DebtFormValues) => {
+      const balanceCents = Math.round(parseFloat(v.balance || "0") * 100);
+      return createDebt({
+        name:                 v.name,
+        type:                 v.type,
+        balanceCents,
+        // No separate "starting balance" field — seed it from the current
+        // balance so payoff math has an origin to measure progress against.
+        originalBalanceCents: balanceCents,
+        aprBasisPoints:       Math.round(parseFloat(v.apr || "0") * 100),
+        minPaymentCents:      Math.round(parseFloat(v.minimumPayment || "0") * 100),
+        payoffStrategy:       v.payoffStrategy,
+      });
+    },
     onSuccess: () => {
       successHaptic();
       toast.success("Debt added");

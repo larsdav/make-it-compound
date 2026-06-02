@@ -50,5 +50,15 @@ export async function GET(): Promise<NextResponse> {
     sentAt: r.created_at,
   }));
 
-  return NextResponse.json({ householdId: household.id, members, pendingInvites });
+  // Map getHouseholdMembers (id/avatarKey/role) onto the mobile client's
+  // HouseholdMember contract (userId/isOwner).
+  const memberRows = members.map((m) => ({
+    userId:   m.id,
+    email:    m.email,
+    fullName: m.fullName,
+    isOwner:  m.role === "owner",
+    joinedAt: m.joinedAt,
+  }));
+
+  return NextResponse.json({ householdId: household.id, members: memberRows, pendingInvites });
 }

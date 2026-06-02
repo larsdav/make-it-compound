@@ -88,12 +88,15 @@ describe("goals endpoints", () => {
 
 describe("debts endpoints", () => {
   it("createDebt POSTs", async () => {
-    await createDebt({ name: "CC" });
+    await createDebt({
+      name: "CC", type: "credit_card", balanceCents: 100000,
+      originalBalanceCents: 100000, aprBasisPoints: 2299, minPaymentCents: 5000,
+    });
     expect(mockApi.mock.calls[0]![0]).toBe("/api/debts");
   });
-  it("updateDebt PUTs", async () => {
+  it("updateDebt PATCHes", async () => {
     await updateDebt("d1", { balanceCents: 0 });
-    expect(mockApi).toHaveBeenCalledWith("/api/debts/d1", { method: "PUT", body: { balanceCents: 0 } });
+    expect(mockApi).toHaveBeenCalledWith("/api/debts/d1", { method: "PATCH", body: { balanceCents: 0 } });
   });
   it("deleteDebt DELETEs", async () => {
     await deleteDebt("d1");

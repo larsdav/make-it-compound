@@ -21,7 +21,7 @@ export default function DebtsScreen() {
   const router = useRouter();
   const query = useQuery({
     queryKey: qk.debts,
-    queryFn:  () => listDebts().then((r) => r.debts.filter((d) => !d.archivedAt)),
+    queryFn:  () => listDebts().then((r) => r.debts),
   });
 
   if (query.isError) {
@@ -83,13 +83,13 @@ export default function DebtsScreen() {
               onPress={() => router.push({ pathname: "/(app)/debts/[id]", params: { id: d.id } })}
               testID={`debt-${d.id}`}
               accessibilityRole="button"
-              accessibilityLabel={`${d.name}, balance ${formatCurrency(d.balanceCents)}, APR ${(d.aprBp / 100).toFixed(2)} percent. Tap for details.`}
+              accessibilityLabel={`${d.name}, balance ${formatCurrency(d.balanceCents)}, APR ${(d.aprBasisPoints / 100).toFixed(2)} percent. Tap for details.`}
             >
               <Card style={styles.row}>
                 <View style={{ flex: 1 }}>
                   <Text style={[typography.bodyEmphasised, { color: colors.text.primary }]}>{d.name}</Text>
                   <Text style={[typography.caption, { color: colors.text.muted, marginTop: 2 }]}>
-                    {(d.aprBp / 100).toFixed(2)}% APR · min {formatCurrency(d.minimumPayment)}
+                    {(d.aprBasisPoints / 100).toFixed(2)}% APR · min {formatCurrency(d.minPaymentCents)}
                   </Text>
                 </View>
                 <Text style={[typography.bodyEmphasised, { color: colors.text.primary, fontVariant: ["tabular-nums"] }]}>

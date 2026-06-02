@@ -100,7 +100,6 @@ export interface Category {
 // ── Budgets ─────────────────────────────────────────────────────────────────
 
 export interface BudgetRow {
-  id:            string;
   categoryId:    string;
   month:         string;
   amountCents:   number;
@@ -171,19 +170,44 @@ export interface GoalDetail {
 
 // ── Debts ───────────────────────────────────────────────────────────────────
 
+export type DebtPayoffStrategy = "avalanche" | "snowball";
+
+/** Debt as returned by GET /api/debts (list). */
 export interface Debt {
-  id:               string;
-  name:             string;
-  balanceCents:     number;
-  minimumPayment:   number;
-  aprBp:            number;          // basis points (5.5% = 550)
-  lender:           string | null;
-  type:             string;
-  payoffStrategy:   "avalanche" | "snowball" | "custom";
-  archivedAt:       string | null;
-  createdAt:        string;
+  id:                   string;
+  name:                 string;
+  type:                 string;
+  balanceCents:         number;
+  originalBalanceCents: number;
+  aprBasisPoints:       number;          // basis points (5.5% = 550)
+  minPaymentCents:      number;
+  payoffStrategy:       DebtPayoffStrategy;
+  /** Linked account id, or null for a manually-tracked debt. */
+  accountId:            string | null;
+  createdAt:            string;
 }
 export interface DebtsResponse { debts: Debt[] }
+
+export interface DebtPayment {
+  id:           string;
+  amount_cents: number;
+  note:         string | null;
+  paid_at:      string;
+}
+
+/**
+ * Debt as returned by GET /api/debts/[id]. Leaner than the list row — adds
+ * the payment ledger but omits apr/min/strategy (only the list carries those).
+ */
+export interface DebtDetail {
+  id:            string;
+  name:          string;
+  type:          string;
+  balanceCents:  number;
+  originalCents: number;
+  accountId:     string | null;
+  payments:      DebtPayment[];
+}
 
 // ── Recurring / Subscriptions ──────────────────────────────────────────────
 

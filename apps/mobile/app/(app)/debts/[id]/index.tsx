@@ -85,14 +85,13 @@ export default function DebtDetailScreen() {
             {formatCurrency(debt.balanceCents)}
           </Text>
           <Text style={[typography.caption, { color: colors.text.muted, textAlign: "center", marginTop: 4 }]}>
-            {(debt.aprBp / 100).toFixed(2)}% APR
+            {(debt.aprBasisPoints / 100).toFixed(2)}% APR
           </Text>
         </View>
 
         <Card>
-          <Row label="Lender"  value={debt.lender ?? "—"} />
-          <Row label="Type"    value={debt.type.replace(/_/g, " ")} divider />
-          <Row label="Minimum payment" value={formatCurrency(debt.minimumPayment)} divider />
+          <Row label="Type"    value={debt.type.replace(/_/g, " ")} />
+          <Row label="Minimum payment" value={formatCurrency(debt.minPaymentCents)} divider />
           <Row label="Payoff strategy" value={debt.payoffStrategy} divider />
         </Card>
 

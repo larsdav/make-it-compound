@@ -1,6 +1,6 @@
 /**
  * Shared form for new/edit debt. Captures: name, balance, APR, minimum,
- * lender, type. APR is stored as basis points server-side.
+ * type. APR is stored as basis points server-side.
  */
 
 import { useState } from "react";
@@ -18,9 +18,8 @@ export interface DebtFormValues {
   balance:        string;   // dollars
   apr:            string;   // % (e.g. "5.5")
   minimumPayment: string;   // dollars
-  lender:         string;
   type:           string;   // credit_card | personal | student | auto | mortgage | other
-  payoffStrategy: "avalanche" | "snowball" | "custom";
+  payoffStrategy: "avalanche" | "snowball";
 }
 
 const DEBT_TYPES = [
@@ -45,7 +44,6 @@ export function DebtForm({ initial, submitting, submitLabel = "Save", onSubmit }
     balance:        initial?.balance        ?? "",
     apr:            initial?.apr            ?? "",
     minimumPayment: initial?.minimumPayment ?? "",
-    lender:         initial?.lender         ?? "",
     type:           initial?.type           ?? "credit_card",
     payoffStrategy: initial?.payoffStrategy ?? "avalanche",
   });
@@ -59,8 +57,6 @@ export function DebtForm({ initial, submitting, submitLabel = "Save", onSubmit }
       <ScrollView contentContainerStyle={styles.content}>
         <Card style={styles.card}>
           <Field label="Name *" value={v.name} onChange={(s) => setV((p) => ({ ...p, name: s }))} placeholder="Chase Sapphire" testID="debt-name" />
-          <Divider />
-          <Field label="Lender" value={v.lender} onChange={(s) => setV((p) => ({ ...p, lender: s }))} placeholder="Chase" />
           <Divider />
           <Field label="Balance *" value={v.balance} onChange={(s) => setV((p) => ({ ...p, balance: s.replace(/[^\d.]/g, "") }))} keyboardType="decimal-pad" placeholder="5000.00" testID="debt-balance" />
           <Divider />

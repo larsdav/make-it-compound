@@ -11,8 +11,9 @@ import type {
   GoalType,
   GoalsResponse,
   GoalDetail,
-  Debt,
+  DebtPayoffStrategy,
   DebtsResponse,
+  DebtDetail,
   BudgetsResponse,
   RecurringResponse,
   NotificationsResponse,
@@ -211,14 +212,30 @@ export const applyRoundupToGoal = (id: string, amountCents: number) =>
 
 // ── Debts ──────────────────────────────────────────────────────────────────
 
+/** Matches the server createSchema in app/api/debts/route.ts (amounts in cents). */
+export interface DebtInput {
+  name:                 string;
+  type:                 string;
+  balanceCents:         number;
+  originalBalanceCents: number;
+  aprBasisPoints:       number;
+  minPaymentCents:      number;
+  payoffStrategy?:      DebtPayoffStrategy;
+  accountId?:           string | null;
+}
+
 export const listDebts = (): Promise<DebtsResponse> =>
   api("/api/debts");
 
-export const createDebt = (input: Partial<Debt>) =>
+export const getDebt = (id: string): Promise<DebtDetail> =>
+  api(`/api/debts/${id}`);
+
+export const createDebt = (input: DebtInput) =>
   api<{ id: string }>("/api/debts", { method: "POST", body: input });
 
-export const updateDebt = (id: string, input: Partial<Debt>) =>
-  api(`/api/debts/${id}`, { method: "PUT", body: input });
+/** Partial update — the server route is PATCH (debts/[id]/route.ts). */
+export const updateDebt = (id: string, input: Partial<DebtInput>) =>
+  api(`/api/debts/${id}`, { method: "PATCH", body: input });
 
 export const deleteDebt = (id: string) =>
   api(`/api/debts/${id}`, { method: "DELETE" });

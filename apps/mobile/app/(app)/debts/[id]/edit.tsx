@@ -20,13 +20,12 @@ export default function EditDebtScreen() {
 
   const mut = useMutation({
     mutationFn: (v: DebtFormValues) => updateDebt(id!, {
-      name:           v.name,
-      balanceCents:   Math.round(parseFloat(v.balance || "0") * 100),
-      aprBp:          Math.round(parseFloat(v.apr || "0") * 100),
-      minimumPayment: Math.round(parseFloat(v.minimumPayment || "0") * 100),
-      lender:         v.lender || null,
-      type:           v.type,
-      payoffStrategy: v.payoffStrategy,
+      name:            v.name,
+      type:            v.type,
+      balanceCents:    Math.round(parseFloat(v.balance || "0") * 100),
+      aprBasisPoints:  Math.round(parseFloat(v.apr || "0") * 100),
+      minPaymentCents: Math.round(parseFloat(v.minimumPayment || "0") * 100),
+      payoffStrategy:  v.payoffStrategy,
     }),
     onSuccess: () => {
       successHaptic();
@@ -56,9 +55,8 @@ export default function EditDebtScreen() {
         initial={{
           name:           debt.name,
           balance:        (debt.balanceCents / 100).toFixed(2),
-          apr:            (debt.aprBp / 100).toFixed(2),
-          minimumPayment: (debt.minimumPayment / 100).toFixed(2),
-          lender:         debt.lender ?? "",
+          apr:            (debt.aprBasisPoints / 100).toFixed(2),
+          minimumPayment: (debt.minPaymentCents / 100).toFixed(2),
           type:           debt.type,
           payoffStrategy: debt.payoffStrategy,
         }}
