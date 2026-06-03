@@ -1,0 +1,5 @@
+[allowlist]
+description = "False positives"
+# Segment key literals in RealSavingsRateCard (e.g. "four01kCents") triggered the
+# generic-api-key rule. Allowlist the commit where this line was introduced.
+commits = ["28bad47fa016fa13b3c4f48ce7e44590ba0394c9"]

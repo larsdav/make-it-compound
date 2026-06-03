@@ -66,7 +66,7 @@ const SEGMENTS = [
   { key: "cashSavedCents",       label: "Cash saved", cls: "bg-emerald-400",  dot: "bg-emerald-400" },
   { key: "savingsTransferCents", label: "Savings",    cls: "bg-teal-300",     dot: "bg-teal-300" },
   { key: "investTransferCents",  label: "Investing",  cls: "bg-violet-400",   dot: "bg-violet-400" },
-  { key: "four01kCents",         label: "401(k)",     cls: "bg-brand-green",  dot: "bg-brand-green" },
+  { key: "four01kCents",         label: "401(k)",     cls: "bg-brand-green",  dot: "bg-brand-green" }, // gitleaks:allow
   { key: "matchCents",           label: "Employer match", cls: "bg-brand-gold", dot: "bg-brand-gold" },
   { key: "hsaCents",             label: "HSA",        cls: "bg-sky-400",      dot: "bg-sky-400" },
 ] as const;
