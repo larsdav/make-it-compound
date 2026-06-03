@@ -203,6 +203,10 @@ async function reenqueueStuckEvents(): Promise<number> {
  * broken — long before any individual item trips the 6h staleness gate.
  *
  * Suppressed when there are no active Plaid items (no traffic expected).
+ * Seeded demo items (`item_id LIKE 'demo-%'`, inserted by scripts/seed-demo.ts)
+ * are excluded from the active count: they're fake tokens that never produce
+ * real Plaid webhooks, so counting them would false-fire this alert forever in
+ * any env that has the demo loaded.
  *
  * Dedup: a KV key `alert:webhook_silence:plaid` with 24h TTL prevents the
  * alert from re-firing every 30 min during a sustained outage. When webhooks
@@ -214,7 +218,7 @@ async function checkPlaidWebhookSilence(): Promise<boolean> {
   const env = await getEnvAsync();
 
   const activeItems = await env.DB_CORE
-    .prepare("SELECT COUNT(*) AS n FROM plaid_items WHERE status = 'active'")
+    .prepare("SELECT COUNT(*) AS n FROM plaid_items WHERE status = 'active' AND item_id NOT LIKE 'demo-%'")
     .first<{ n: number }>()
     .catch(() => null);
   if (!activeItems || (activeItems.n ?? 0) === 0) return false;
