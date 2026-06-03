@@ -34,7 +34,8 @@
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:debug": "playwright test --debug",
-    "seed:e2e": "tsx e2e/seed-d1.ts"
+    "seed:e2e": "tsx e2e/seed-d1.ts",
+    "seed:demo": "tsx scripts/seed-demo.ts"
   },
   "dependencies": {
     "@marsidev/react-turnstile": "^1.5.2",

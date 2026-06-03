@@ -1,0 +1,584 @@
+/**
+ * Demo data seeder — provisions a realistic coach "book of business" in DEV so
+ * the live /coach dashboard + /coach/clients/[id] views are fully populated for
+ * a sales demo (e.g. to a financial planner).
+ *
+ * What it creates:
+ *   • One demo COACH as a real Supabase auth user (so you can log in) with an
+ *     approved coach_profile + active Growth coach_subscription.
+ *   • Four demo CLIENTS (D1 profiles only — no auth needed; the coach views them
+ *     read-only) each with: an active Plaid item + accounts, a full category
+ *     set, ~6 months of categorized transactions, a current-month budget,
+ *     savings goals, debts, net-worth snapshots, a budget-health score, and a
+ *     meeting cadence. The four are deliberately varied so every dashboard
+ *     signal lights up:
+ *       - Sarah Henderson  — healthy, 25% savings rate, goals on track
+ *       - Marcus Bell      — OVER budget this month, carrying card debt
+ *       - Priya Nair       — bank needs re-auth (needs-attention chip)
+ *       - Diego Garcia     — inactive 45 days (inactive-30+ chip, nudge-able)
+ *
+ * Targets the DEV environment ONLY (compound-*-dev D1 + the dev Supabase
+ * project). Idempotent: re-running upserts the same deterministic rows.
+ *
+ * Usage:
+ *   npm run seed:demo                 # seed everything + print a login link
+ *   npm run seed:demo -- --clean      # remove all demo rows
+ *   DEMO_COACH_EMAIL=me@x.com npm run seed:demo   # override coach email
+ *
+ * Requires (read from .env.local):
+ *   NEXT_PUBLIC_SUPABASE_URL          dev project URL
+ *   SUPABASE_SERVICE_ROLE_KEY         dev service-role key
+ * And a wrangler login with access to the compound-*-dev D1 databases.
+ */
+
+import { execSync } from "child_process";
+import fs from "fs";
+import path from "path";
+import { config as loadEnv } from "dotenv";
+import { createClient } from "@supabase/supabase-js";
+
+// ── env ──────────────────────────────────────────────────────────────────────
+loadEnv({ path: path.join(process.cwd(), ".env.local") });
+
+const args = process.argv.slice(2);
+const CLEAN = args.includes("--clean");
+
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const COACH_EMAIL = process.env.DEMO_COACH_EMAIL ?? "demo.coach@makeitcompound.com";
+const BASE_URL = process.env.DEMO_BASE_URL ?? "https://dev.makeitcompound.com";
+
+if (!SUPABASE_URL || !SERVICE_KEY) {
+  console.error(
+    "Missing NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY.\n" +
+    "These must be present in .env.local (the dev Supabase project)."
+  );
+  process.exit(1);
+}
+
+// D1 dev database names (dev appends -dev per CLAUDE.md DB rules).
+const DB_CORE = "compound-core-dev";
+const DB_LEDGER = "compound-ledger-dev";
+const DB_SESSIONS = "compound-sessions-dev";
+
+// ── wrangler helpers ───────────────────────────────────────────────────────--
+// NOTE: we shell out via execSync (not execFileSync of `npx`). On Windows the
+// nested npx→node→wrangler spawn under execFileSync intermittently triggers a
+// libuv "UV_HANDLE_CLOSING" assertion crash; the shell form is stable.
+function runD1File(db: string, sqlPath: string) {
+  const cmd = `npx wrangler d1 execute ${db} --remote --env dev --file "${sqlPath}" --yes`;
+  try {
+    execSync(cmd, { stdio: "pipe", maxBuffer: 64 * 1024 * 1024 });
+  } catch (e: unknown) {
+    const err = e as { stderr?: Buffer; stdout?: Buffer };
+    throw new Error(
+      `D1 execute failed on ${db}:\n${err.stderr?.toString() ?? ""}\n${err.stdout?.toString() ?? ""}`
+    );
+  }
+}
+
+let TMP_DIR: string;
+function execSql(db: string, label: string, statements: string[], required: boolean) {
+  if (statements.length === 0) return;
+  const file = path.join(TMP_DIR, `seed-${label}.sql`);
+  // PRAGMA so the FK references between profiles/accounts/categories don't trip
+  // on insertion order; we order inserts correctly anyway.
+  fs.writeFileSync(file, statements.join(";\n") + ";\n", "utf8");
+  try {
+    runD1File(db, file);
+    console.log(`  ✓ ${label} (${statements.length} statements → ${db})`);
+  } catch (e) {
+    if (required) throw e;
+    console.warn(`  ⚠ ${label} skipped (non-fatal): ${(e as Error).message.split("\n")[0]}`);
+  }
+}
+
+// ── SQL value helpers ──────────────────────────────────────────────────────--
+const q = (s: string | null) => (s === null ? "NULL" : `'${s.replace(/'/g, "''")}'`);
+const n = (v: number | null) => (v === null ? "NULL" : String(Math.round(v)));
+const dollars = (d: number) => Math.round(d * 100);
+
+// ── time helpers (all UTC) ─────────────────────────────────────────────────--
+const NOW = new Date();
+const Y = NOW.getUTCFullYear();
+const M = NOW.getUTCMonth();
+
+function monthDate(offset: number, day: number): string {
+  return new Date(Date.UTC(Y, M - offset, day)).toISOString().slice(0, 10);
+}
+function monthKey(offset: number): string {
+  return new Date(Date.UTC(Y, M - offset, 1)).toISOString().slice(0, 10); // YYYY-MM-01
+}
+function daysAgoISO(days: number): string {
+  return new Date(NOW.getTime() - days * 86_400_000).toISOString();
+}
+function daysAheadISO(days: number): string {
+  return new Date(NOW.getTime() + days * 86_400_000).toISOString();
+}
+function monthsAgoDate(months: number): string {
+  return new Date(Date.UTC(Y, M - months, 15)).toISOString();
+}
+function mostRecentMonday(): string {
+  const d = new Date(Date.UTC(Y, M, NOW.getUTCDate()));
+  const dow = d.getUTCDay(); // 0=Sun
+  const back = dow === 0 ? 6 : dow - 1;
+  d.setUTCDate(d.getUTCDate() - back);
+  return d.toISOString().slice(0, 10);
+}
+
+// ── data model ─────────────────────────────────────────────────────────────--
+interface AcctSpec {
+  slug: string; name: string;
+  type: "depository" | "credit" | "loan" | "investment";
+  subtype: "checking" | "savings" | "credit card" | "auto" | "student" | "other";
+  balance: number; // dollars (owed amount for credit/loan, positive)
+}
+interface GoalSpec {
+  slug: string; name: string; emoji: string;
+  type: "savings" | "emergency_fund" | "sinking_fund" | "debt_payoff";
+  target: number; current: number; targetMonthsOut: number | null;
+}
+interface DebtSpec {
+  slug: string; name: string;
+  type: "credit_card" | "student_loan" | "auto" | "mortgage" | "personal" | "medical" | "other";
+  balance: number; original: number; aprPct: number; minPayment: number;
+}
+interface ClientSpec {
+  key: string; name: string;
+  lastActiveDays: number;
+  plaid: "active" | "needs_reauth";
+  institution: string;
+  monthlyIncome: number;     // dollars, net take-home (split biweekly)
+  pretax: { k401: number; match: number; hsa: number; gross: number };
+  normalSpend: number;       // dollars, typical monthly expense target
+  currentMult: number;       // current-month spend multiplier (>1 = over budget)
+  bumpDiningShopping: boolean;
+  healthScore: number;
+  monthlyTransfer: number;   // dollars moved to savings each month (excluded from spend)
+  accounts: AcctSpec[];
+  goals: GoalSpec[];
+  debts: DebtSpec[];
+  cadence: { cadence: "weekly" | "biweekly" | "monthly" | "quarterly"; nextDays: number } | null;
+}
+
+// Monthly expense template (cents) — scaled per client to hit normalSpend.
+const TEMPLATE: { slug: string; name: string; base: number; tx: number; merchants: string[] }[] = [
+  { slug: "housing", name: "Housing", base: dollars(2000), tx: 1, merchants: ["Sunrise Property Mgmt"] },
+  { slug: "groceries", name: "Groceries", base: dollars(900), tx: 3, merchants: ["Whole Foods", "Trader Joe's", "Kroger", "Safeway"] },
+  { slug: "restaurants", name: "Restaurants", base: dollars(550), tx: 2, merchants: ["Chipotle", "Olive Garden", "DoorDash", "Starbucks"] },
+  { slug: "transport", name: "Transportation", base: dollars(450), tx: 2, merchants: ["Shell", "Chevron", "Uber"] },
+  { slug: "utilities", name: "Utilities", base: dollars(350), tx: 1, merchants: ["City Power & Water"] },
+  { slug: "shopping", name: "Shopping", base: dollars(500), tx: 2, merchants: ["Amazon", "Target", "Best Buy"] },
+  { slug: "healthcare", name: "Healthcare", base: dollars(250), tx: 1, merchants: ["CVS Pharmacy", "Kaiser Permanente"] },
+  { slug: "entertainment", name: "Entertainment", base: dollars(300), tx: 1, merchants: ["AMC Theatres", "Steam", "Ticketmaster"] },
+  { slug: "subscriptions", name: "Subscriptions", base: dollars(120), tx: 1, merchants: ["Netflix", "Spotify", "The NYT"] },
+  { slug: "insurance", name: "Insurance", base: dollars(280), tx: 1, merchants: ["Geico", "State Farm"] },
+];
+const TEMPLATE_TOTAL = TEMPLATE.reduce((s, c) => s + c.base, 0);
+
+// Deterministic per-month variation so the 6-month trend bars differ.
+const MONTH_VARIATION = [1.0, 0.97, 1.05, 0.92, 1.02, 0.95];
+
+const CLIENTS: ClientSpec[] = [
+  {
+    key: "henderson", name: "Sarah Henderson", lastActiveDays: 1, plaid: "active",
+    institution: "Chase", monthlyIncome: 8000,
+    pretax: { k401: 800, match: 400, hsa: 250, gross: 10500 },
+    normalSpend: 6000, currentMult: 1.0, bumpDiningShopping: false, healthScore: 88,
+    monthlyTransfer: 1500,
+    accounts: [
+      { slug: "chk", name: "Chase Total Checking", type: "depository", subtype: "checking", balance: 4200 },
+      { slug: "sav", name: "Chase Savings", type: "depository", subtype: "savings", balance: 18500 },
+      { slug: "cc", name: "Chase Sapphire", type: "credit", subtype: "credit card", balance: 1200 },
+      { slug: "inv", name: "Fidelity Brokerage", type: "investment", subtype: "other", balance: 42000 },
+    ],
+    goals: [
+      { slug: "ef", name: "Emergency Fund", emoji: "🛟", type: "emergency_fund", target: 15000, current: 15000, targetMonthsOut: null },
+      { slug: "hawaii", name: "Hawaii Trip", emoji: "🏝️", type: "sinking_fund", target: 5000, current: 3200, targetMonthsOut: 4 },
+      { slug: "house", name: "House Down Payment", emoji: "🏡", type: "savings", target: 50000, current: 12000, targetMonthsOut: 36 },
+    ],
+    debts: [
+      { slug: "auto", name: "Honda Auto Loan", type: "auto", balance: 9800, original: 24000, aprPct: 4.9, minPayment: 410 },
+    ],
+    cadence: { cadence: "monthly", nextDays: 12 },
+  },
+  {
+    key: "bell", name: "Marcus Bell", lastActiveDays: 3, plaid: "active",
+    institution: "Bank of America", monthlyIncome: 6000,
+    pretax: { k401: 300, match: 150, hsa: 0, gross: 7600 },
+    normalSpend: 5400, currentMult: 1.3, bumpDiningShopping: true, healthScore: 54,
+    monthlyTransfer: 200,
+    accounts: [
+      { slug: "chk", name: "BofA Advantage Checking", type: "depository", subtype: "checking", balance: 1150 },
+      { slug: "sav", name: "BofA Savings", type: "depository", subtype: "savings", balance: 2400 },
+      { slug: "cc", name: "BofA Cash Rewards", type: "credit", subtype: "credit card", balance: 8500 },
+      { slug: "auto", name: "Toyota Auto Loan", type: "loan", subtype: "auto", balance: 14200 },
+    ],
+    goals: [
+      { slug: "ef", name: "Emergency Fund", emoji: "🛟", type: "emergency_fund", target: 10000, current: 1500, targetMonthsOut: 2 },
+      { slug: "debt", name: "Pay Off Credit Card", emoji: "💳", type: "debt_payoff", target: 8500, current: 0, targetMonthsOut: 18 },
+    ],
+    debts: [
+      { slug: "cc", name: "BofA Cash Rewards", type: "credit_card", balance: 8500, original: 9000, aprPct: 22.99, minPayment: 255 },
+      { slug: "auto", name: "Toyota Auto Loan", type: "auto", balance: 14200, original: 22000, aprPct: 6.4, minPayment: 380 },
+    ],
+    cadence: { cadence: "biweekly", nextDays: 5 },
+  },
+  {
+    key: "nair", name: "Priya Nair", lastActiveDays: 9, plaid: "needs_reauth",
+    institution: "Wells Fargo", monthlyIncome: 5500,
+    pretax: { k401: 450, match: 220, hsa: 150, gross: 7200 },
+    normalSpend: 4675, currentMult: 1.0, bumpDiningShopping: false, healthScore: 72,
+    monthlyTransfer: 600,
+    accounts: [
+      { slug: "chk", name: "Wells Fargo Everyday Checking", type: "depository", subtype: "checking", balance: 3300 },
+      { slug: "sav", name: "Wells Fargo Way2Save", type: "depository", subtype: "savings", balance: 6800 },
+      { slug: "cc", name: "Wells Fargo Active Cash", type: "credit", subtype: "credit card", balance: 2100 },
+    ],
+    goals: [
+      { slug: "car", name: "New Car Fund", emoji: "🚗", type: "sinking_fund", target: 20000, current: 9000, targetMonthsOut: 10 },
+      { slug: "ef", name: "Emergency Fund", emoji: "🛟", type: "emergency_fund", target: 8000, current: 8000, targetMonthsOut: null },
+    ],
+    debts: [],
+    cadence: { cadence: "monthly", nextDays: 20 },
+  },
+  {
+    key: "garcia", name: "Diego Garcia", lastActiveDays: 45, plaid: "active",
+    institution: "Citi", monthlyIncome: 7000,
+    pretax: { k401: 600, match: 300, hsa: 200, gross: 9100 },
+    normalSpend: 5600, currentMult: 0.97, bumpDiningShopping: false, healthScore: 80,
+    monthlyTransfer: 900,
+    accounts: [
+      { slug: "chk", name: "Citi Checking", type: "depository", subtype: "checking", balance: 5600 },
+      { slug: "sav", name: "Citi Accelerate Savings", type: "depository", subtype: "savings", balance: 12000 },
+      { slug: "cc", name: "Citi Double Cash", type: "credit", subtype: "credit card", balance: 900 },
+      { slug: "loan", name: "Federal Student Loan", type: "loan", subtype: "student", balance: 19500 },
+    ],
+    goals: [
+      { slug: "vac", name: "Family Vacation", emoji: "✈️", type: "sinking_fund", target: 4000, current: 2500, targetMonthsOut: 6 },
+      { slug: "ef", name: "Emergency Fund", emoji: "🛟", type: "emergency_fund", target: 18000, current: 11000, targetMonthsOut: 12 },
+    ],
+    debts: [
+      { slug: "loan", name: "Federal Student Loan", type: "student_loan", balance: 19500, original: 32000, aprPct: 5.5, minPayment: 290 },
+    ],
+    cadence: null,
+  },
+];
+
+// Category set per client: 1 income + template expenses + 2 transfer.
+function clientCategories(c: ClientSpec) {
+  const cats: { id: string; name: string; kind: string; isIncome: number; icon: string }[] = [
+    { id: `demo-${c.key}-cat-income`, name: "Paycheck", kind: "income", isIncome: 1, icon: "💵" },
+    ...TEMPLATE.map((t) => ({ id: `demo-${c.key}-cat-${t.slug}`, name: t.name, kind: "expense", isIncome: 0, icon: "🧾" })),
+    { id: `demo-${c.key}-cat-transfer`, name: "Account transfer", kind: "transfer", isIncome: 0, icon: "🔁" },
+    { id: `demo-${c.key}-cat-ccpay`, name: "Credit card payment", kind: "transfer", isIncome: 0, icon: "💳" },
+  ];
+  return cats;
+}
+
+function pick<T>(arr: T[], i: number): T { return arr[i % arr.length]; }
+
+// ── builders ───────────────────────────────────────────────────────────────--
+const PERIOD_END_30 = daysAheadISO(30);
+
+function buildCoreRequired(coachId: string): string[] {
+  const out: string[] = [];
+
+  // Coach profile + subscription
+  out.push(
+    `INSERT OR REPLACE INTO profiles (id, full_name, role, status, onboarding_completed_at, coach_connection_code, last_active_at)
+     VALUES (${q(coachId)}, 'Jordan Avery', 'coach', 'active', ${q(daysAgoISO(120))}, 'MIC-DEMO01', ${q(daysAgoISO(0))})`
+  );
+  out.push(
+    `INSERT OR REPLACE INTO coach_profiles (id, display_name, bio, specialties, email, connection_code, application_status, approved_at, is_accepting_clients, client_limit)
+     VALUES (${q(coachId)}, 'Jordan Avery, AFC®', 'Accredited Financial Counselor helping families build savings habits and pay down debt.', '["debt payoff","budgeting","first-time savers"]', ${q(COACH_EMAIL)}, 'MIC-DEMO01', 'approved', ${q(daysAgoISO(120))}, 1, 30)`
+  );
+  out.push(
+    `INSERT OR REPLACE INTO coach_subscriptions (id, coach_id, plan, status, client_limit, current_period_ends_at)
+     VALUES ('demo-coachsub', ${q(coachId)}, 'growth', 'active', 30, ${q(PERIOD_END_30)})`
+  );
+
+  for (const c of CLIENTS) {
+    const uid = `demo-client-${c.key}`;
+
+    // profile
+    out.push(
+      `INSERT OR REPLACE INTO profiles (id, full_name, role, status, onboarding_completed_at, last_active_at, monthly_income_cents, pretax_401k_cents, pretax_match_cents, pretax_hsa_cents, gross_income_cents, pretax_source, created_at)
+       VALUES (${q(uid)}, ${q(c.name)}, 'customer', 'active', ${q(daysAgoISO(200))}, ${q(daysAgoISO(c.lastActiveDays))}, ${n(dollars(c.monthlyIncome))}, ${n(dollars(c.pretax.k401))}, ${n(dollars(c.pretax.match))}, ${n(dollars(c.pretax.hsa))}, ${n(dollars(c.pretax.gross))}, 'manual', ${q(monthsAgoDate(8))})`
+    );
+
+    // consumer subscription (active) so a client login would gate through too
+    out.push(
+      `INSERT OR REPLACE INTO subscriptions (id, user_id, plan, status, current_period_ends_at)
+       VALUES ('demo-sub-${c.key}', ${q(uid)}, 'monthly', 'active', ${q(PERIOD_END_30)})`
+    );
+
+    // coach connection (active)
+    out.push(
+      `INSERT OR REPLACE INTO coach_connections (id, customer_id, coach_id, status, invited_at, accepted_at)
+       VALUES ('demo-conn-${c.key}', ${q(uid)}, ${q(coachId)}, 'active', ${q(monthsAgoDate(6))}, ${q(monthsAgoDate(6))})`
+    );
+
+    // plaid item
+    const itemId = `demo-${c.key}-item`;
+    const reauth = c.plaid === "needs_reauth";
+    out.push(
+      `INSERT OR REPLACE INTO plaid_items (id, user_id, item_id, access_token_encrypted, institution_name, status, last_synced_at, requires_reauth_at, last_error)
+       VALUES (${q(itemId)}, ${q(uid)}, ${q(itemId)}, 'demo-encrypted-token', ${q(c.institution)}, ${q(c.plaid)}, ${q(daysAgoISO(reauth ? 6 : 0))}, ${reauth ? q(daysAgoISO(6)) : "NULL"}, ${reauth ? q("ITEM_LOGIN_REQUIRED") : "NULL"})`
+    );
+
+    // accounts
+    for (const a of c.accounts) {
+      const aid = `demo-${c.key}-acct-${a.slug}`;
+      out.push(
+        `INSERT OR REPLACE INTO accounts (id, user_id, name, mask, type, subtype, institution_name, current_balance_cents, available_balance_cents, is_manual, plaid_account_id, plaid_item_id, balance_updated_at)
+         VALUES (${q(aid)}, ${q(uid)}, ${q(a.name)}, '${(1000 + a.slug.length * 7) % 10000}', ${q(a.type)}, ${q(a.subtype)}, ${q(c.institution)}, ${n(dollars(a.balance))}, ${n(dollars(a.balance))}, 0, ${q(aid)}, ${q(itemId)}, ${q(daysAgoISO(c.lastActiveDays))})`
+      );
+    }
+
+    // categories
+    for (let i = 0; i < clientCategories(c).length; i++) {
+      const cat = clientCategories(c)[i];
+      out.push(
+        `INSERT OR REPLACE INTO categories (id, user_id, name, kind, is_income, icon, sort_order)
+         VALUES (${q(cat.id)}, ${q(uid)}, ${q(cat.name)}, ${q(cat.kind)}, ${cat.isIncome}, ${q(cat.icon)}, ${i})`
+      );
+    }
+
+    // current-month budgets (one per template expense category)
+    const normalScale = (c.normalSpend * 100) / TEMPLATE_TOTAL;
+    for (const t of TEMPLATE) {
+      const amt = Math.round(t.base * normalScale);
+      out.push(
+        `INSERT OR REPLACE INTO budgets (id, user_id, category_id, month, amount_cents)
+         VALUES ('demo-${c.key}-budget-${t.slug}', ${q(uid)}, ${q(`demo-${c.key}-cat-${t.slug}`)}, ${q(monthKey(0))}, ${n(amt)})`
+      );
+    }
+
+    // goals
+    for (const g of c.goals) {
+      const targetDate = g.targetMonthsOut === null
+        ? "NULL"
+        : q(new Date(Date.UTC(Y, M + g.targetMonthsOut, 15)).toISOString().slice(0, 10));
+      out.push(
+        `INSERT OR REPLACE INTO goals (id, user_id, name, type, target_amount_cents, current_amount_cents, target_date, status, emoji, created_at)
+         VALUES ('demo-${c.key}-goal-${g.slug}', ${q(uid)}, ${q(g.name)}, ${q(g.type)}, ${n(dollars(g.target))}, ${n(dollars(g.current))}, ${targetDate}, 'active', ${q(g.emoji)}, ${q(monthsAgoDate(5))})`
+      );
+    }
+  }
+  return out;
+}
+
+function buildCoreBonus(): string[] {
+  const out: string[] = [];
+  const monday = mostRecentMonday();
+  for (const c of CLIENTS) {
+    const uid = `demo-client-${c.key}`;
+
+    // debts
+    for (const d of c.debts) {
+      out.push(
+        `INSERT OR REPLACE INTO debts (id, user_id, name, type, balance_cents, original_balance_cents, apr_basis_points, min_payment_cents)
+         VALUES ('demo-${c.key}-debt-${d.slug}', ${q(uid)}, ${q(d.name)}, ${q(d.type)}, ${n(dollars(d.balance))}, ${n(dollars(d.original))}, ${n(d.aprPct * 100)}, ${n(dollars(d.minPayment))})`
+      );
+    }
+
+    // net-worth snapshots: 6 months trending up to current.
+    const assets = c.accounts.filter((a) => a.type === "depository" || a.type === "investment").reduce((s, a) => s + a.balance, 0);
+    const debt = c.accounts.filter((a) => a.type === "credit" || a.type === "loan").reduce((s, a) => s + a.balance, 0);
+    for (let off = 5; off >= 0; off--) {
+      const growth = 1 - off * 0.02; // older months slightly lower
+      const aC = dollars(assets * growth);
+      const dC = dollars(debt * (1 + off * 0.015)); // debt slightly higher in the past
+      out.push(
+        `INSERT OR REPLACE INTO net_worth_snapshots (id, user_id, month, net_worth_cents, assets_cents, debts_cents)
+         VALUES ('demo-${c.key}-nw-${off}', ${q(uid)}, ${q(monthKey(off))}, ${n(aC - dC)}, ${n(aC)}, ${n(dC)})`
+      );
+    }
+
+    // budget-health score (latest week)
+    const comp = JSON.stringify({ spendingVsBudget: c.healthScore, savingsRate: c.healthScore, categoryConsistency: c.healthScore, engagement: c.lastActiveDays <= 7 ? 90 : 40 });
+    out.push(
+      `INSERT OR REPLACE INTO budget_health_scores (id, user_id, score, score_date, components)
+       VALUES ('demo-${c.key}-bhs', ${q(uid)}, ${c.healthScore}, ${q(monday)}, ${q(comp)})`
+    );
+  }
+  return out;
+}
+
+function buildLedger(): string[] {
+  const out: string[] = [];
+  for (const c of CLIENTS) {
+    const uid = `demo-client-${c.key}`;
+    const normalScale = (c.normalSpend * 100) / TEMPLATE_TOTAL;
+    let txN = 0;
+
+    for (let off = 0; off < 6; off++) {
+      const variation = off === 0 ? c.currentMult : pick(MONTH_VARIATION, off);
+      const scale = normalScale * variation;
+
+      // two biweekly paychecks (negative = inflow)
+      for (const day of [1, 15]) {
+        const id = `demo-${c.key}-tx-${txN++}`;
+        out.push(
+          `INSERT OR REPLACE INTO transactions (id, user_id, account_id, category_id, date, amount_cents, merchant_name, merchant_name_normalized, name, pending, is_manual, plaid_transaction_id, category_source)
+           VALUES (${q(id)}, ${q(uid)}, ${q(`demo-${c.key}-acct-chk`)}, ${q(`demo-${c.key}-cat-income`)}, ${q(monthDate(off, day))}, ${n(-Math.round(dollars(c.monthlyIncome) / 2))}, 'Employer Payroll', 'Employer Payroll', 'DIRECT DEPOSIT - PAYROLL', 0, 0, ${q(id)}, 'system')`
+        );
+      }
+
+      // expense transactions per template category
+      for (let ti = 0; ti < TEMPLATE.length; ti++) {
+        const t = TEMPLATE[ti];
+        let catTotal = t.base * scale;
+        if (off === 0 && c.bumpDiningShopping && t.slug === "restaurants") catTotal *= 1.8;
+        if (off === 0 && c.bumpDiningShopping && t.slug === "shopping") catTotal *= 2.2;
+        const per = catTotal / t.tx;
+        for (let k = 0; k < t.tx; k++) {
+          const id = `demo-${c.key}-tx-${txN++}`;
+          const day = 3 + ((ti * 3 + k * 7) % 25);
+          const merchant = pick(t.merchants, ti + k);
+          // small deterministic jitter ±8%
+          const jitter = 1 + (((ti + k) % 5) - 2) * 0.04;
+          const amt = Math.round(per * jitter);
+          out.push(
+            `INSERT OR REPLACE INTO transactions (id, user_id, account_id, category_id, date, amount_cents, merchant_name, merchant_name_normalized, name, pending, is_manual, plaid_transaction_id, category_source)
+             VALUES (${q(id)}, ${q(uid)}, ${q(`demo-${c.key}-acct-${t.slug === "housing" ? "chk" : "cc"}`)}, ${q(`demo-${c.key}-cat-${t.slug}`)}, ${q(monthDate(off, day))}, ${n(amt)}, ${q(merchant)}, ${q(merchant)}, ${q(merchant.toUpperCase())}, 0, 0, ${q(id)}, 'system')`
+          );
+        }
+      }
+
+      // monthly transfer to savings (positive outflow, transfer category → excluded from spend)
+      if (c.monthlyTransfer > 0) {
+        const id = `demo-${c.key}-tx-${txN++}`;
+        out.push(
+          `INSERT OR REPLACE INTO transactions (id, user_id, account_id, category_id, date, amount_cents, merchant_name, merchant_name_normalized, name, pending, is_manual, plaid_transaction_id, category_source)
+           VALUES (${q(id)}, ${q(uid)}, ${q(`demo-${c.key}-acct-chk`)}, ${q(`demo-${c.key}-cat-transfer`)}, ${q(monthDate(off, 16))}, ${n(dollars(c.monthlyTransfer))}, 'Transfer to Savings', 'Transfer to Savings', 'ONLINE TRANSFER TO SAVINGS', 0, 0, ${q(id)}, 'system')`
+        );
+      }
+    }
+  }
+  return out;
+}
+
+function buildSessions(coachId: string): string[] {
+  const out: string[] = [];
+  for (const c of CLIENTS) {
+    if (!c.cadence) continue;
+    const uid = `demo-client-${c.key}`;
+    out.push(
+      `INSERT OR REPLACE INTO coach_meeting_cadences (id, coach_id, client_id, cadence, next_session_at)
+       VALUES ('demo-cad-${c.key}', ${q(coachId)}, ${q(uid)}, ${q(c.cadence.cadence)}, ${q(daysAheadISO(c.cadence.nextDays))})`
+    );
+  }
+  return out;
+}
+
+// ── clean ──────────────────────────────────────────────────────────────────--
+function buildCleanup(coachId: string): { core: string[]; ledger: string[]; sessions: string[] } {
+  const uids = CLIENTS.map((c) => `'demo-client-${c.key}'`).join(",");
+  const core = [
+    `DELETE FROM budgets WHERE user_id IN (${uids})`,
+    `DELETE FROM goals WHERE user_id IN (${uids})`,
+    `DELETE FROM debts WHERE user_id IN (${uids})`,
+    `DELETE FROM net_worth_snapshots WHERE user_id IN (${uids})`,
+    `DELETE FROM budget_health_scores WHERE user_id IN (${uids})`,
+    `DELETE FROM categories WHERE user_id IN (${uids})`,
+    `DELETE FROM accounts WHERE user_id IN (${uids})`,
+    `DELETE FROM plaid_items WHERE user_id IN (${uids})`,
+    `DELETE FROM subscriptions WHERE user_id IN (${uids})`,
+    `DELETE FROM coach_connections WHERE coach_id = ${q(coachId)}`,
+    `DELETE FROM profiles WHERE id IN (${uids})`,
+    `DELETE FROM coach_subscriptions WHERE coach_id = ${q(coachId)}`,
+    `DELETE FROM coach_profiles WHERE id = ${q(coachId)}`,
+    // leave the coach profiles row? remove role/profile too:
+    `DELETE FROM profiles WHERE id = ${q(coachId)}`,
+  ];
+  const ledger = [`DELETE FROM transactions WHERE user_id IN (${uids})`];
+  const sessions = [`DELETE FROM coach_meeting_cadences WHERE coach_id = ${q(coachId)}`];
+  return { core, ledger, sessions };
+}
+
+// ── main ─────────────────────────────────────────────────────────────────────
+async function main() {
+  console.log(`\n[seed-demo] Target: DEV (${SUPABASE_URL})`);
+  console.log(`[seed-demo] Coach email: ${COACH_EMAIL}\n`);
+
+  TMP_DIR = "c:\\tmp\\seed-demo";
+  fs.mkdirSync(TMP_DIR, { recursive: true });
+
+  const admin = createClient(SUPABASE_URL!, SERVICE_KEY!, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  // Resolve (or create) the coach auth user.
+  let coachId: string;
+  const { data: created, error: createErr } = await admin.auth.admin.createUser({
+    email: COACH_EMAIL,
+    email_confirm: true,
+  });
+  if (createErr) {
+    if (!createErr.message.toLowerCase().includes("already") && !createErr.message.toLowerCase().includes("registered")) {
+      throw new Error(`Failed to create coach user: ${createErr.message}`);
+    }
+    const { data: list } = await admin.auth.admin.listUsers();
+    const existing = list?.users.find((u) => u.email === COACH_EMAIL);
+    if (!existing) throw new Error(`Coach user ${COACH_EMAIL} not found after 'already registered'.`);
+    coachId = existing.id;
+    console.log(`[seed-demo] Coach auth user exists: ${coachId}`);
+  } else {
+    coachId = created.user.id;
+    console.log(`[seed-demo] Coach auth user created: ${coachId}`);
+  }
+
+  if (CLEAN) {
+    console.log("\n[seed-demo] --clean: removing demo rows...");
+    const { core, ledger, sessions } = buildCleanup(coachId);
+    execSql(DB_LEDGER, "clean-ledger", ledger, false);
+    execSql(DB_SESSIONS, "clean-sessions", sessions, false);
+    execSql(DB_CORE, "clean-core", core, false);
+    console.log("\n[seed-demo] Clean complete. (Supabase coach auth user left intact.)\n");
+    return;
+  }
+
+  console.log("\n[seed-demo] Seeding D1...");
+  execSql(DB_CORE, "core-required", buildCoreRequired(coachId), true);
+  execSql(DB_LEDGER, "ledger", buildLedger(), true);
+  execSql(DB_CORE, "core-bonus", buildCoreBonus(), false);
+  execSql(DB_SESSIONS, "sessions", buildSessions(coachId), false);
+
+  // Magic-link login (sidesteps the dev login-form hydration bug entirely).
+  let link = "";
+  try {
+    const { data, error } = await admin.auth.admin.generateLink({
+      type: "magiclink",
+      email: COACH_EMAIL,
+      options: { redirectTo: `${BASE_URL}/auth/callback` },
+    });
+    if (error) throw error;
+    link = data.properties?.action_link ?? "";
+  } catch (e) {
+    console.warn(`[seed-demo] Could not generate magic link: ${(e as Error).message}`);
+  }
+
+  console.log("\n────────────────────────────────────────────────────────────");
+  console.log(" DEMO READY");
+  console.log("────────────────────────────────────────────────────────────");
+  console.log(` Coach:        Jordan Avery  (${COACH_EMAIL})`);
+  console.log(` Coach code:   MIC-DEMO01`);
+  console.log(` Clients:      ${CLIENTS.map((c) => c.name).join(", ")}`);
+  console.log(` Dashboard:    ${BASE_URL}/coach`);
+  console.log(` Client view:  ${BASE_URL}/coach/clients/demo-client-henderson`);
+  if (link) {
+    console.log("\n One-click login (no password / no email needed):");
+    console.log(` ${link}`);
+  } else {
+    console.log(`\n Log in with a magic link sent to ${COACH_EMAIL}.`);
+  }
+  console.log("\n Re-run with --clean to remove all demo data.");
+  console.log("────────────────────────────────────────────────────────────\n");
+}
+
+main().catch((e) => {
+  console.error("\n[seed-demo] FAILED:", (e as Error).message);
+  process.exit(1);
+});
