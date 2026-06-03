@@ -28,6 +28,11 @@ CREATE TABLE IF NOT EXISTS transactions (
   notes                    TEXT,
   plaid_transaction_id     TEXT UNIQUE,
   is_manual                INTEGER NOT NULL DEFAULT 0,
+  -- User-marked one-off (migration 0067). Excluded from the savings-rate +
+  -- health-score math (lib/savings/rate.ts, weekly-score.ts) but NOT from
+  -- spending charts / budgets, so a genuine emergency-fund spend doesn't drag
+  -- the rate while still showing as real spending.
+  excluded_from_rate       INTEGER NOT NULL DEFAULT 0,
   created_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at               TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );

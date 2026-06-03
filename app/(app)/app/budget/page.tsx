@@ -22,10 +22,6 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-function fmt(cents: number) {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
-}
-
 export default async function BudgetPage({
   searchParams,
 }: {
@@ -262,14 +258,13 @@ export default async function BudgetPage({
   }
 
   // totalBudgeted includes carried-over credit so the user sees their
-  // actual available envelope. totalSpent unchanged. remaining accounts
-  // for both — a $500 budget + $40 rolled over + $200 spent = $340 left.
+  // actual available envelope. totalSpent unchanged — the spent-vs-budgeted
+  // recap (incl. remaining) is rendered as one progress bar in BudgetEditor.
   const totalBudgeted = expenseBudgets.reduce(
     (s, b) => s + b.amount_cents + b.rollover_cents,
     0,
   );
   const totalSpent    = expenseBudgets.reduce((s, b) => s + (spendByCat[b.category_id] ?? 0), 0);
-  const remaining     = totalBudgeted - totalSpent;
   const totalIncome   = Object.values(incomeByCat).reduce((s, v) => s + v, 0);
 
   // Expected income = the sum of the user's income-category budgets (the
@@ -365,28 +360,16 @@ export default async function BudgetPage({
         </ProactiveHint>
       )}
 
-      {/* Ready-to-assign — the "give every dollar a job" reframe. Sits above
-          the read-only summary cards because it's the action, not the recap.
+      {/* Ready-to-assign — the "give every dollar a job" reframe. The single
+          canonical summary surface: it's the action, not the recap. The
+          spent-vs-budgeted recap (Budgeted/Spent/Remaining) lives as one
+          progress bar inside BudgetEditor so the numbers can't disagree.
           Only renders once there's income or a budget for the month. */}
       <ReadyToAssign
         incomeCents={budgetableIncome}
         receivedCents={totalIncome}
         budgetedCents={totalBudgeted}
       />
-
-      {/* Summary cards */}
-      <div className="grid grid-cols-3 gap-3">
-        {[
-          { label: "Budgeted",  value: totalBudgeted, color: "text-brand-black dark:text-white" },
-          { label: "Spent",     value: totalSpent,    color: totalSpent > totalBudgeted ? "text-rose-600" : "text-brand-black dark:text-white" },
-          { label: "Remaining", value: remaining,     color: remaining >= 0 ? "text-brand-green" : "text-rose-600" },
-        ].map(({ label, value, color }) => (
-          <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-3 py-3 sm:px-5 sm:py-4">
-            <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 mb-0.5 sm:mb-1">{label}</p>
-            <p className={`text-base sm:text-xl font-bold truncate ${color}`}>{fmt(Math.abs(value))}</p>
-          </div>
-        ))}
-      </div>
 
       <BudgetEditor
         budgets={expenseBudgets}
@@ -397,7 +380,6 @@ export default async function BudgetPage({
         incomeByCat={incomeByCat}
         totalBudgeted={totalBudgeted}
         totalSpent={totalSpent}
-        totalIncome={totalIncome}
         month={activeMonth}
         monthStart={monthStart}
       />

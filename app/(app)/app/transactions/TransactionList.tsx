@@ -11,6 +11,7 @@ import {
   createTransaction,
   bulkUpdateTransactionCategory,
   bulkDeleteTransactions,
+  bulkSetExcludedFromRate,
   deleteTransaction,
   type TransactionInput,
 } from "@/app/(app)/actions";
@@ -48,6 +49,9 @@ interface Transaction {
    *  affordance so the user can correct the guess in one click. */
   ai_confidence?: "high" | "medium" | "low" | null;
   merchant_logo_url?: string | null;
+  /** User-marked one-off — excluded from the savings rate + health score
+   *  (migration 0067) but still shown in spending totals. */
+  excluded_from_rate?: boolean;
 }
 
 interface Props {
@@ -117,6 +121,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
   const [bulkCategoryId, setBulkCategoryId] = useState("");
   const [bulkSaving, setBulkSaving] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [bulkExcluding, setBulkExcluding] = useState(false);
   const [addSaving, setAddSaving] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
 
@@ -179,6 +184,29 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
     if (result?.error) {
       toast.error(result.error);
       return;
+    }
+    setSelectedIds(new Set());
+    setSelectMode(false);
+    router.refresh();
+  }
+
+  async function handleBulkMarkOneOff() {
+    const ids = Array.from(selectedIds);
+    setBulkExcluding(true);
+    const result = await bulkSetExcludedFromRate(ids, true);
+    setBulkExcluding(false);
+    if (result?.error) {
+      toast.error(result.error);
+      return;
+    }
+    const changed = result?.changed ?? 0;
+    if (changed === 0) {
+      // Income rows + partner-owned rows are skipped server-side.
+      toast.info("Nothing changed — one-offs only apply to your own expense transactions.");
+    } else {
+      toast.success(
+        `${changed} transaction${changed === 1 ? "" : "s"} marked as a one-off — kept out of your savings rate.`,
+      );
     }
     setSelectedIds(new Set());
     setSelectMode(false);
@@ -418,6 +446,15 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
           </div>
           <button
             type="button"
+            onClick={handleBulkMarkOneOff}
+            disabled={bulkExcluding}
+            title="Mark the selected expenses as one-offs (e.g. a car repair). Keeps them out of your savings-rate and budget-health score, but they still count in your spending totals."
+            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-white/10 text-white border border-white/20 rounded-xl text-sm font-semibold hover:bg-white/20 transition-colors disabled:opacity-50"
+          >
+            {bulkExcluding ? "Marking…" : "Mark one-off"}
+          </button>
+          <button
+            type="button"
             onClick={handleBulkDelete}
             disabled={bulkDeleting}
             className="flex items-center gap-1.5 px-3.5 py-1.5 bg-rose-500 text-white rounded-xl text-sm font-semibold hover:bg-rose-600 transition-colors disabled:opacity-50"
@@ -436,16 +473,24 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
 
       {/* Transaction groups */}
       <div className="space-y-6">
-        {dates.map(date => (
+        {dates.map(date => {
+          const daySpend = grouped[date]!.filter(t => t.amount_cents > 0).reduce((s, t) => s + t.amount_cents, 0);
+          const dayIncome = grouped[date]!.filter(t => t.amount_cents < 0).reduce((s, t) => s + Math.abs(t.amount_cents), 0);
+          return (
           <div key={date}>
             <div className="flex items-center gap-3 mb-3">
               <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                 {formatDateHeader(date)}
               </p>
               <div className="flex-1 h-px bg-stone-200 dark:bg-gray-700" />
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                {fmt(grouped[date]!.filter(t => t.amount_cents > 0).reduce((s, t) => s + t.amount_cents, 0))}
-              </p>
+              {/* Show income separately on days it landed so a payday doesn't
+                  read as a low-spend day. Outflow stays the default figure. */}
+              {dayIncome > 0 && (
+                <p className="text-xs font-semibold text-brand-green">+{fmt(dayIncome)}</p>
+              )}
+              {daySpend > 0 && (
+                <p className="text-xs text-slate-500 dark:text-slate-400">{fmt(daySpend)}</p>
+              )}
             </div>
 
             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none divide-y divide-stone-50 dark:divide-gray-800 overflow-hidden">
@@ -491,7 +536,8 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
               ))}
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

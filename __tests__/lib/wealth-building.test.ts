@@ -63,4 +63,18 @@ describe("getWealthBuildingTotals", () => {
     const r = await getWealthBuildingTotals("user-1", 3, env);
     expect(r).toEqual({ savingCents: 0, investingCents: 12_345, totalCents: 12_345 });
   });
+
+  test("the ledger sum counts only the funding outflow leg (amount_cents > 0)", async () => {
+    // Both legs of a fully-connected transfer tagged with the same category must
+    // not cancel: the destination inflow leg is excluded at the SQL level, so the
+    // query restricts to amount_cents > 0.
+    prime(
+      [{ id: "cat-save", flow_role: "saving" }],
+      [{ category_id: "cat-save", cents: 50_000 }],
+    );
+    await getWealthBuildingTotals("user-1", 1, env);
+    const ledgerPrepare = (env.DB_LEDGER as unknown as { prepare: jest.Mock }).prepare;
+    const sql = ledgerPrepare.mock.calls.at(-1)?.[0] as string;
+    expect(sql).toContain("amount_cents > 0");
+  });
 });

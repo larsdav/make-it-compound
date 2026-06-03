@@ -74,6 +74,7 @@ interface TransactionRow {
   pending:      number;
   merchant_logo_url: string | null;
   created_at:   string;
+  excluded_from_rate: number;
 }
 
 export async function GET(req: NextRequest) {
@@ -133,7 +134,7 @@ export async function GET(req: NextRequest) {
     const res = await env.DB_LEDGER
       .prepare(
         `SELECT id, date, merchant_name, name, amount_cents, category_id,
-                account_id, notes, pending, merchant_logo_url, created_at
+                account_id, notes, pending, merchant_logo_url, created_at, excluded_from_rate
          FROM transactions
          WHERE ${wheres.join(" AND ")}
          ORDER BY date DESC, id DESC
@@ -167,6 +168,7 @@ export async function GET(req: NextRequest) {
       pending:      r.pending === 1,
       logoUrl:      r.merchant_logo_url,
       createdAt:    r.created_at,
+      excludedFromRate: r.excluded_from_rate === 1,
     })),
     nextCursor,
   } satisfies TransactionsResponse;

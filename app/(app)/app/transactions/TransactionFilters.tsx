@@ -96,6 +96,30 @@ export default function TransactionFilters({
   const hasStats = totalIncome > 0 || totalSpend > 0;
   const hasCustomRange = !!activeFrom && !!activeTo;
 
+  // Reset every filter back to the default month view in one click. Keeps
+  // the user on the month they were browsing rather than snapping to "now".
+  function clearAll() {
+    setSearch("");
+    setDateFrom("");
+    setDateTo("");
+    setShowDateRange(false);
+    startTransition(() => router.push(`/app/transactions?month=${activeMonth}`));
+  }
+
+  // Summarise the non-default filters as removable chips so the user can
+  // see — and undo — exactly what's narrowing the list. The month picker
+  // is always set to something, so it isn't represented as a chip.
+  const accountName  = accounts.find((a) => a.id === activeAccount)?.name;
+  const categoryName = activeCategory === "uncategorized"
+    ? "Uncategorized"
+    : categories.find((c) => c.id === activeCategory)?.name;
+  const chips: { key: string; label: string; onRemove: () => void }[] = [];
+  if (activeSearch) chips.push({ key: "q", label: `"${activeSearch}"`, onRemove: () => { setSearch(""); navigate({ q: "" }); } });
+  if (activeAccount && accountName) chips.push({ key: "account", label: accountName, onRemove: () => navigate({ account: "" }) });
+  if (activeCategory && categoryName) chips.push({ key: "category", label: categoryName, onRemove: () => navigate({ category: "" }) });
+  if (hasCustomRange) chips.push({ key: "range", label: `${activeFrom} – ${activeTo}`, onRemove: clearDateRange });
+  if (crossMonth) chips.push({ key: "all", label: "All time", onRemove: () => navigate({ all: "" }) });
+
   return (
     <div
       aria-busy={isPending}
@@ -276,6 +300,24 @@ export default function TransactionFilters({
                 <span className="text-xs font-bold text-brand-black dark:text-white">{fmt(totalSpend)}</span>
               </div>
             )}
+            {/* Net — the headline budgeting number: did money come in or go
+                out over this window? Green when positive, rose when negative. */}
+            {totalIncome > 0 && totalSpend > 0 && (() => {
+              const net = totalIncome - totalSpend;
+              const positive = net >= 0;
+              return (
+                <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border ${
+                  positive
+                    ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-100 dark:border-emerald-800/40"
+                    : "bg-rose-50 dark:bg-rose-950/30 border-rose-100 dark:border-rose-800/40"
+                }`}>
+                  <span className={`text-[11px] font-medium ${positive ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}`}>Net</span>
+                  <span className={`text-xs font-bold ${positive ? "text-emerald-700 dark:text-emerald-300" : "text-rose-700 dark:text-rose-300"}`}>
+                    {positive ? "+" : "−"}{fmt(Math.abs(net))}
+                  </span>
+                </div>
+              );
+            })()}
             {(crossMonth || hasCustomRange) && (
               <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
                 {hasCustomRange ? `${activeFrom} – ${activeTo}` : "All months"}
@@ -284,6 +326,36 @@ export default function TransactionFilters({
           </div>
         )}
       </div>
+
+      {/* Active-filter chips — removable summary of everything narrowing the
+          list, plus a one-click "Clear all". */}
+      {chips.length > 0 && (
+        <>
+          <div className="border-t border-stone-100 dark:border-gray-800" />
+          <div className="px-4 py-2.5 flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mr-0.5">Filters</span>
+            {chips.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                onClick={c.onRemove}
+                aria-label={`Remove filter ${c.label}`}
+                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-stone-100 dark:bg-gray-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-stone-200 dark:hover:bg-gray-700 transition-colors max-w-[12rem]"
+              >
+                <span className="truncate">{c.label}</span>
+                <span className="text-slate-400 shrink-0" aria-hidden="true">✕</span>
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={clearAll}
+              className="text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-rose-500 transition-colors ml-1"
+            >
+              Clear all
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

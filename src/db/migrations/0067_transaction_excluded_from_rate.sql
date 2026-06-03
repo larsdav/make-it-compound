@@ -1,0 +1,14 @@
+-- Apply to: compound-ledger
+-- Per-transaction "exclude from savings rate" flag.
+--
+-- Lets a user mark a genuine one-off (e.g. spending from the emergency fund on
+-- a car repair) so it doesn't crater their savings rate or budget-health score.
+-- The blended rate already smooths lumpy months, but a large true one-off still
+-- drags the trailing window — this is the surgical opt-out.
+--
+-- Honored by the savings-rate computation (lib/savings/rate.ts resolveGrossSavings)
+-- and the dashboard health-score factors (src/workers/cron/weekly-score.ts). It
+-- deliberately does NOT remove the row from spending charts / category
+-- breakdowns / budgets — those still show real spending; the row carries an
+-- "excluded from savings rate" badge so the difference is visible.
+ALTER TABLE transactions ADD COLUMN excluded_from_rate INTEGER NOT NULL DEFAULT 0;

@@ -1156,6 +1156,52 @@ export async function updateTransactionNote(id: string, notes: string) {
   return {};
 }
 
+/**
+ * Mark / unmark a transaction as a one-off excluded from the savings rate.
+ *
+ * A genuine emergency-fund spend (car repair, ER bill) is real spending in the
+ * charts but shouldn't drag the trailing savings rate or the health score — see
+ * migration 0067. The flag is read by `resolveGrossSavings` (analytics + reports
+ * FI card) and the weekly health-score cron; everything else still counts it.
+ * Revalidates the surfaces those numbers render on.
+ */
+export async function setTransactionExcludedFromRate(id: string, excluded: boolean) {
+  if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
+  const user = await requireRequestUser();
+  const { ledger } = await getDbs();
+
+  let res;
+  try {
+    res = await ledger
+      .prepare(
+        `UPDATE transactions SET excluded_from_rate = ?,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ? AND user_id = ?`,
+      )
+      .bind(excluded ? 1 : 0, id, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
+  if ((res.meta?.changes ?? 0) === 0) {
+    void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "transaction" });
+    return { error: "Transaction not found." };
+  }
+  void auditAction({
+    userId:       user.id,
+    action:       "transaction.exclude_from_rate",
+    resourceType: "transaction",
+    resourceId:   id,
+    success:      true,
+    metadata:     { excluded },
+  });
+  revalidatePath("/app/transactions");
+  revalidatePath("/app/analytics");
+  revalidatePath("/app/reports");
+  revalidatePath("/app");
+  return {};
+}
+
 // ── Net Worth Snapshots ───────────────────────────────────────────────────────
 
 const netWorthSnapshotSchema = z.object({
@@ -2065,6 +2111,47 @@ export async function bulkDeleteTransactions(ids: string[]) {
   revalidatePath("/app/budget");
   revalidatePath("/app");
   return {};
+}
+
+/**
+ * Bulk "mark as one-off" — flip `excluded_from_rate` for a selection.
+ * Owner-only (matches the single-row toggle, which the user already knows)
+ * and expense-only: excluding income from the savings rate would distort it
+ * the wrong way. Income rows + rows owned by another household member are
+ * silently skipped, so the returned `changed` count tells the UI how many
+ * actually applied.
+ */
+export async function bulkSetExcludedFromRate(ids: string[], excluded: boolean) {
+  if (!z.array(z.string().uuid()).min(1).safeParse(ids).success) return { error: "Invalid ids" };
+  const user = await requireRequestUser();
+  const { ledger } = await getDbs();
+
+  const placeholders = ids.map(() => "?").join(",");
+  let res;
+  try {
+    res = await ledger
+      .prepare(
+        `UPDATE transactions SET excluded_from_rate = ?,
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id IN (${placeholders}) AND user_id = ? AND amount_cents > 0`,
+      )
+      .bind(excluded ? 1 : 0, ...ids, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
+  void auditAction({
+    userId:       user.id,
+    action:       "transaction.bulk_exclude_from_rate",
+    resourceType: "transaction",
+    success:      true,
+    metadata:     { count: ids.length, excluded },
+  });
+  revalidatePath("/app/transactions");
+  revalidatePath("/app/analytics");
+  revalidatePath("/app/reports");
+  revalidatePath("/app");
+  return { changed: res.meta?.changes ?? 0 };
 }
 
 // ── Coaching Notes (admin only) ───────────────────────────────────────────────

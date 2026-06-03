@@ -49,14 +49,8 @@ const TRAILING_ASTID  = /\s*\*\s*[A-Z0-9]{2,}\s*$/i;        // *1A2B3, * ABC123
 const TRAILING_HASHID = /\s*#\s*[A-Z0-9]{2,}\s*$/i;         // #12345
 const TRAILING_DIGITS = /\s+\d{4,}\s*$/;                    // 4+ trailing digits
 
-/**
- * Normalize a raw merchant string into a stable key. Returns "" for
- * empty/whitespace input (callers should treat empty as "skip").
- *
- * Idempotent — `normalizeMerchant(normalizeMerchant(x)) === normalizeMerchant(x)`.
- */
-export function normalizeMerchant(raw: string | null | undefined): string {
-  if (!raw) return "";
+/** The ~11-regex normalization core. Pure; called only on a cache miss. */
+function computeNormalizeMerchant(raw: string): string {
   let s = raw.toUpperCase().trim().replace(WHITESPACE, " ");
   if (s.length === 0) return "";
 
@@ -74,6 +68,42 @@ export function normalizeMerchant(raw: string | null | undefined): string {
   }
 
   return s.trim().replace(WHITESPACE, " ");
+}
+
+/**
+ * Memoization cache, keyed on the raw input string. `normalizeMerchant` is a
+ * pure deterministic function, so a cached result is never stale. The recurring
+ * detectors call this 2-3× per transaction row across 1500-2000-row scans, and
+ * Plaid sends the same raw merchant string across many rows — so the hit rate
+ * on a single compute pass is high and the ~11 regexes only run once per
+ * distinct string.
+ *
+ * Bounded to keep a long-lived Worker isolate from accumulating one entry per
+ * distinct merchant string ever seen across all users. At the cap we clear the
+ * whole map rather than evicting LRU — simpler, and the next compute pass
+ * re-warms the entries it actually needs in a single sweep.
+ */
+const CACHE_MAX = 5000;
+const normalizeCache = new Map<string, string>();
+
+/**
+ * Normalize a raw merchant string into a stable key. Returns "" for
+ * empty/whitespace input (callers should treat empty as "skip").
+ *
+ * Idempotent — `normalizeMerchant(normalizeMerchant(x)) === normalizeMerchant(x)`.
+ * Results are memoized per raw input (see `normalizeCache`).
+ */
+export function normalizeMerchant(raw: string | null | undefined): string {
+  if (!raw) return "";
+
+  const cached = normalizeCache.get(raw);
+  if (cached !== undefined) return cached;
+
+  const result = computeNormalizeMerchant(raw);
+
+  if (normalizeCache.size >= CACHE_MAX) normalizeCache.clear();
+  normalizeCache.set(raw, result);
+  return result;
 }
 
 /**

@@ -9,6 +9,7 @@ import {
   confirmAiCategoryAsRule,
   splitTransaction,
   unsplitTransaction,
+  setTransactionExcludedFromRate,
 } from "@/app/(app)/actions";
 import type { SplitInput } from "@/app/(app)/actions";
 import MerchantAvatar from "@/components/app/MerchantAvatar";
@@ -38,6 +39,9 @@ interface Transaction {
   category_id: string | null;
   ai_confidence?: "high" | "medium" | "low" | null;
   merchant_logo_url?: string | null;
+  /** User-marked one-off — excluded from the savings rate + health score
+   *  (migration 0067) but still counted in spending totals. */
+  excluded_from_rate?: boolean;
 }
 
 /** Pick the best name to show. Enrich's clean name > raw Plaid > raw description. */
@@ -76,7 +80,7 @@ function makeSplitRows(amountCents: number): SplitInput[] {
   ];
 }
 
-export default function TransactionRow({ transaction: t, allCategories, isRecurring, isManual, isDuplicate, isSuggestedTransfer, onDelete, ownerLabel }: Props) {
+export default function TransactionRow({ transaction: t, allCategories, isRecurring, isDuplicate, isSuggestedTransfer, onDelete, ownerLabel }: Props) {
   // Read-only mode for rows shared from another household member.
   const readOnly = ownerLabel != null;
   const router = useRouter();
@@ -84,6 +88,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
   const [categoryId, setCategoryId] = useState(t.category_id ?? "");
   const [notes, setNotes] = useState(t.notes ?? "");
   const [saving, setSaving] = useState(false);
+  const [excludedFromRate, setExcludedFromRate] = useState(t.excluded_from_rate ?? false);
   const notesRef = useRef<HTMLInputElement>(null);
 
   // Split state
@@ -117,6 +122,31 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     && categoryId !== ""
     && !saving;
   const [pillDismissed, setPillDismissed] = useState(false);
+
+  // Consolidate the "system wants your attention" signals into ONE inline
+  // pill so the row's identity (merchant + amount) stays scannable. The
+  // specifics — and any action — live in the expanded panel below.
+  const attention: { key: string; label: string; title: string }[] = [];
+  if (isDuplicate) attention.push({
+    key: "dup",
+    label: "Possible duplicate",
+    title: "Same merchant and amount within 3 days of another transaction.",
+  });
+  if (isSuggestedTransfer) attention.push({
+    key: "xfer",
+    label: "Looks like a transfer",
+    title: "Looks like one leg of a transfer between your accounts. Confirm or reject it in the Suggested transfers card above so it stops counting as spending.",
+  });
+  if (showLowConfidence) attention.push({
+    key: "lowconf",
+    label: "Check category",
+    title: "The auto-categorizer wasn't sure — confirm it or pick a different category below.",
+  });
+  if (showApprovePill && !pillDismissed) attention.push({
+    key: "confirm",
+    label: "Confirm category",
+    title: "Save this merchant→category mapping so future syncs auto-categorize without asking. Confirm below.",
+  });
 
   async function approveAiRule() {
     setSaving(true);
@@ -190,6 +220,22 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     setSaving(true);
     await updateTransactionNote(t.id, notes);
     setSaving(false);
+    router.refresh();
+  }
+
+  async function handleToggleExcludeFromRate() {
+    const next = !excludedFromRate;
+    const prev = excludedFromRate;
+    setExcludedFromRate(next); // optimistic
+    setSaving(true);
+    const result = await setTransactionExcludedFromRate(t.id, next);
+    setSaving(false);
+    if ((result as { error?: string } | null)?.error) {
+      setExcludedFromRate(prev); // rollback
+      toast.error("Couldn't update");
+      return;
+    }
+    toast.success(next ? "Marked as a one-off — kept out of your savings rate" : "Counting this in your savings rate again");
     router.refresh();
   }
 
@@ -282,7 +328,6 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             )}
             {t.pending && <span className="text-xs text-amber-600 font-medium">Pending</span>}
             {isRecurring && <span className="text-xs text-blue-500 font-medium">↻ Recurring</span>}
-            {isManual && <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Manual</span>}
             {ownerLabel && (
               <span
                 className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-gray-800 text-slate-600 dark:text-slate-300"
@@ -291,34 +336,32 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 {ownerLabel}
               </span>
             )}
-            {isDuplicate && <span className="text-xs text-orange-500 font-semibold bg-orange-50 dark:bg-orange-950/30 px-1.5 py-0.5 rounded-md">⚠ Possible duplicate</span>}
-            {isSuggestedTransfer && (
-              <span
-                className="text-xs text-sky-700 dark:text-sky-300 font-medium bg-sky-50 dark:bg-sky-950/30 px-1.5 py-0.5 rounded-md"
-                title="The pairing heuristic thinks this is one leg of a transfer between your accounts. Confirm or reject it in the Suggested transfers card above so it stops counting as spending."
-              >
-                🔁 Looks like a transfer
-              </span>
-            )}
-            {showLowConfidence && (
+            {/* One consolidated "needs review" pill instead of up to four
+                separate flags. Tapping the row expands it where each item —
+                and its action — is laid out in full. */}
+            {attention.length === 1 && (
               <span
                 className="text-xs text-amber-700 dark:text-amber-400 font-medium bg-amber-50 dark:bg-amber-950/30 px-1.5 py-0.5 rounded-md"
-                title="AI was unsure — tap to confirm or pick a different category"
+                title={attention[0]!.title}
               >
-                ✨ Check category
+                ⚠ {attention[0]!.label}
               </span>
             )}
-            {showApprovePill && !pillDismissed && (
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); approveAiRule(); }}
-                disabled={saving}
-                aria-busy={saving}
-                title="Save this merchant→category mapping so future syncs auto-categorize without asking"
-                className="text-xs text-brand-green dark:text-brand-gold font-medium bg-brand-green-light dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 px-2 py-0.5 rounded-md transition-colors disabled:opacity-50"
+            {attention.length > 1 && (
+              <span
+                className="text-xs text-amber-700 dark:text-amber-400 font-medium bg-amber-50 dark:bg-amber-950/30 px-1.5 py-0.5 rounded-md"
+                title={attention.map((a) => a.label).join(" · ")}
               >
-                ✓ Make this a rule
-              </button>
+                ⚠ {attention.length} to review
+              </span>
+            )}
+            {excludedFromRate && (
+              <span
+                className="text-xs text-violet-700 dark:text-violet-300 font-medium bg-violet-50 dark:bg-violet-950/30 px-1.5 py-0.5 rounded-md"
+                title="Marked as a one-off — left out of your savings-rate and budget-health score so a rare expense doesn't drag them down. Still counts in your spending totals."
+              >
+                ⊘ One-off
+              </span>
             )}
             {t.notes && <span className="text-xs text-slate-500 dark:text-slate-400 italic truncate max-w-32">{t.notes}</span>}
           </div>
@@ -340,6 +383,31 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
       {/* Expanded edit panel */}
       {expanded && (
         <div className="px-5 pb-4 border-t border-stone-100 dark:border-gray-700 pt-3 space-y-3">
+          {/* Attention details — the full text behind the consolidated
+              "needs review" pill, plus the one-tap rule action when the
+              AI made a medium-confidence guess. */}
+          {attention.length > 0 && (
+            <div className="rounded-xl bg-amber-50 dark:bg-amber-950/20 border border-amber-100 dark:border-amber-900/40 px-3.5 py-3 space-y-2">
+              <ul className="space-y-1">
+                {attention.map((a) => (
+                  <li key={a.key} className="text-xs text-amber-900 dark:text-amber-200 leading-relaxed">
+                    <span className="font-semibold">{a.label}.</span> {a.title}
+                  </li>
+                ))}
+              </ul>
+              {showApprovePill && !pillDismissed && (
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); approveAiRule(); }}
+                  disabled={saving}
+                  aria-busy={saving}
+                  className="text-xs text-brand-green dark:text-brand-gold font-semibold bg-brand-green-light dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 px-2.5 py-1 rounded-md transition-colors disabled:opacity-50"
+                >
+                  ✓ Make this a rule
+                </button>
+              )}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* Category */}
             <div>
@@ -381,17 +449,35 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
 
           {/* Split transaction */}
           {!splitMode ? (
-            <div className="flex items-center justify-between pt-1">
-              <button
-                type="button"
-                onClick={() => { setSplits(makeSplitRows(t.amount_cents)); setSplitMode(true); }}
-                className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-brand-green transition-colors"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
-                </svg>
-                Split transaction
-              </button>
+            <div className="space-y-2 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => { setSplits(makeSplitRows(t.amount_cents)); setSplitMode(true); }}
+                  className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-brand-green transition-colors"
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                  </svg>
+                  Split transaction
+                </button>
+                {/* One-off toggle — only for expense rows (excluding income from
+                    the rate would hurt it). Hidden for read-only shared rows. */}
+                {!readOnly && t.amount_cents > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleToggleExcludeFromRate}
+                    disabled={saving}
+                    className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-violet-600 dark:hover:text-violet-400 transition-colors disabled:opacity-50"
+                  >
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 5.636A9 9 0 105.636 18.364 9 9 0 0018.364 5.636zM5.636 5.636l12.728 12.728" />
+                    </svg>
+                    {excludedFromRate ? "Count this in my savings rate" : "Mark as a one-off"}
+                  </button>
+                )}
+              </div>
               {onDelete && (
                 <button
                   type="button"
@@ -401,6 +487,14 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                   Delete transaction
                 </button>
               )}
+            </div>
+            {/* Plain-language explainer for the one-off control — the term
+                "savings rate" alone left users unsure what it does. */}
+            {!readOnly && t.amount_cents > 0 && (
+              <p className="text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
+                A <span className="font-medium text-slate-500 dark:text-slate-400">one-off</span> is an unusual expense — a car repair, a medical bill, a flight — that isn&apos;t part of your normal monthly spending. Marking it keeps it out of your savings-rate and budget-health score so one rare expense doesn&apos;t make a good month look bad. It still counts in your spending totals.
+              </p>
+            )}
             </div>
           ) : (
             <div className="pt-2 border-t border-stone-100 dark:border-gray-700 space-y-2">

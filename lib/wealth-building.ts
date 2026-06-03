@@ -31,8 +31,12 @@ export interface WealthBuildingTotals {
 const EMPTY: WealthBuildingTotals = { savingCents: 0, investingCents: 0, totalCents: 0 };
 
 /**
- * Sum outflow into saving + investing categories over the last `monthsBack`
- * whole-ish months (a rolling `monthsBack × 30`-day window from today).
+ * Sum the funding outflow into saving + investing categories over the last
+ * `monthsBack` whole-ish months (a rolling `monthsBack × 30`-day window from
+ * today), counting only the outflow leg (positive `amount_cents`) so a
+ * fully-connected transfer whose both legs carry the category doesn't cancel
+ * itself to 0 — the same definition as [[lib/savings/rate]].resolveGrossSavings,
+ * so the two surfaces can't drift.
  *
  * Performance: one indexed scan. The category IDs are resolved first from the
  * `idx_categories_flow_role` partial index (≤ a handful of rows per household),
@@ -60,8 +64,14 @@ export async function getWealthBuildingTotals(
   const roleById = new Map((cats ?? []).map((c) => [c.id, c.flow_role]));
   if (roleById.size === 0) return EMPTY;
 
-  // 2. Sum outflow (positive amount_cents) into those categories over the
-  //    window, bucketed by category so we can split saving vs investing.
+  // 2. Sum the funding OUTFLOW leg (positive amount_cents = money leaving an
+  //    account, Plaid convention) into those categories over the window, bucketed
+  //    by category so we can split saving vs investing. Counting only the outflow
+  //    leg means a fully-connected transfer whose BOTH legs carry the category
+  //    doesn't cancel itself to 0 (the destination INFLOW leg is negative and
+  //    excluded), and we never depend on classifying the destination account —
+  //    a saving funded FROM a savings-subtype account still counts. Matches
+  //    [[lib/savings/rate]].resolveGrossSavings so the two surfaces can't drift.
   const cutoff = new Date(Date.now() - monthsBack * 30 * 86_400_000)
     .toISOString().slice(0, 10);
   const txSc = householdScopeSql(useScope, "user_id");

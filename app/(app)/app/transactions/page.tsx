@@ -82,6 +82,7 @@ export default async function TransactionsPage({
     is_manual: number;
     ai_confidence: "high" | "medium" | "low" | null;
     merchant_logo_url: string | null;
+    excluded_from_rate: number;
   };
 
   // Build the dynamic transaction query for compound-ledger. Reads
@@ -162,6 +163,20 @@ export default async function TransactionsPage({
     .bind(...txnScope.binds)
     .all<{ month: string }>();
 
+  // Count of uncategorized rows in the active window (date range + account
+  // filter, NOT the search/cursor/category filters) — powers the
+  // "N need a category" nudge. Scoped to the same window the user is
+  // looking at so the count matches what they'd see when they tap through.
+  const uncatFilters: string[] = [txnScope.whereClause, "category_id IS NULL"];
+  const uncatParams: unknown[] = [...txnScope.binds];
+  if (dateFrom) { uncatFilters.push("date >= ?"); uncatParams.push(dateFrom); }
+  if (dateTo)   { uncatFilters.push("date <= ?"); uncatParams.push(dateTo); }
+  if (account)  { uncatFilters.push("account_id = ?"); uncatParams.push(account); }
+  const uncatCountPromise = env.DB_LEDGER
+    .prepare(`SELECT COUNT(*) AS c FROM transactions WHERE ${uncatFilters.join(" AND ")}`)
+    .bind(...uncatParams)
+    .first<{ c: number }>();
+
   const [
     accountsLite,
     cachedCategories,
@@ -171,13 +186,14 @@ export default async function TransactionsPage({
     profilesRes,
     transferPairsRes,
     monthsRes,
+    uncatCountRes,
   ] = await Promise.all([
     getAccountsLiteForScope(scope.userIds, env),
     getCategoriesForScope(scope.userIds, env),
     env.DB_LEDGER
       .prepare(
         `SELECT id, user_id, date, name, merchant_name, merchant_name_normalized, amount_cents, pending, notes,
-                category_id, account_id, is_manual, ai_confidence, merchant_logo_url
+                category_id, account_id, is_manual, ai_confidence, merchant_logo_url, excluded_from_rate
          FROM transactions WHERE ${whereSql}
          ORDER BY date DESC, id DESC
          LIMIT ?`,
@@ -199,7 +215,10 @@ export default async function TransactionsPage({
     profilesPromise,
     transferPairsPromise,
     monthsPromise,
+    uncatCountPromise,
   ]);
+
+  const uncategorizedCount = uncatCountRes?.c ?? 0;
 
   const allCategories = cachedCategories;
   const recurringData = recurringRes.results ?? [];
@@ -230,6 +249,7 @@ export default async function TransactionsPage({
       ...t,
       pending: t.pending === 1,
       is_manual: t.is_manual === 1,
+      excluded_from_rate: t.excluded_from_rate === 1,
       categories: cat ? { name: cat.name, color: cat.color, icon: cat.icon } : null,
       accounts: acc ? { name: acc.name, mask: acc.mask } : null,
     };
@@ -393,6 +413,31 @@ export default async function TransactionsPage({
         </ProactiveHint>
       )}
 
+      {/* Uncategorized nudge — uncategorized spend silently corrupts the
+          savings rate, health score, and analytics, so push the user to
+          clear it. Hidden when they're already filtered to uncategorized. */}
+      {uncategorizedCount > 0 && category !== "uncategorized" && (
+        <Link
+          href={`/app/transactions?${new URLSearchParams({
+            ...(from && to ? { from, to } : crossMonth ? { all: "1" } : { month: activeMonth }),
+            ...(account ? { account } : {}),
+            category: "uncategorized",
+          }).toString()}`}
+          className="flex items-center justify-between gap-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-2xl px-5 py-3.5 mb-4 hover:border-amber-300 dark:hover:border-amber-700 transition-colors group"
+        >
+          <span className="flex items-center gap-2.5 text-sm text-amber-900 dark:text-amber-200">
+            <span className="text-base">🏷️</span>
+            <span>
+              <span className="font-semibold">{uncategorizedCount}</span>{" "}
+              transaction{uncategorizedCount === 1 ? "" : "s"} need{uncategorizedCount === 1 ? "s" : ""} a category
+            </span>
+          </span>
+          <span className="text-sm font-semibold text-amber-800 dark:text-amber-300 group-hover:underline shrink-0">
+            Review →
+          </span>
+        </Link>
+      )}
+
       {topSuggestion && (
         <SuggestionBanner
           merchantLabel={topSuggestion.merchantLabel}
@@ -427,7 +472,7 @@ export default async function TransactionsPage({
             </p>
             {!q && !account && (
               <p className="inline-flex items-center gap-1.5 text-sm font-medium text-brand-green">
-                ↑ Use the actions menu above to add a transaction
+                ↑ Use the “Add Transaction” button above
               </p>
             )}
           </div>
@@ -451,39 +496,46 @@ export default async function TransactionsPage({
               backward seek without an inverse cursor). Showing "Start" +
               "Next" is the common pattern in keyset-paginated UIs; the
               user uses the month picker for jumping around. */}
-          {(txns.length === PAGE_SIZE || cursor) && (
-            <div className="flex items-center justify-center gap-2 mt-6">
-              {cursor && (
-                <Link
-                  href={`/app/transactions?${new URLSearchParams({
-                    ...(crossMonth ? { all: "1" } : { month: activeMonth }),
-                    ...(q ? { q } : {}),
-                    ...(account ? { account } : {}),
-                  }).toString()}`}
-                  className="flex items-center gap-1.5 px-4 py-2 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:border-brand-green hover:text-brand-green transition-colors"
-                >
-                  ← Start
-                </Link>
-              )}
-              {txns.length === PAGE_SIZE && (() => {
-                const last = txns[txns.length - 1]!;
-                const nextCursor = Buffer.from(JSON.stringify({ d: last.date, i: last.id }), "utf8").toString("base64url");
-                return (
+          {(txns.length === PAGE_SIZE || cursor) && (() => {
+            // Preserve EVERY active filter across pagination. Earlier this
+            // only carried month/all/q/account and silently dropped
+            // category + custom date range when paging.
+            const baseParams: Record<string, string> = {};
+            if (from && to) { baseParams.from = from; baseParams.to = to; }
+            else if (crossMonth) baseParams.all = "1";
+            else baseParams.month = activeMonth;
+            if (q)        baseParams.q = q;
+            if (account)  baseParams.account = account;
+            if (category) baseParams.category = category;
+            const last = txns[txns.length - 1]!;
+            const nextCursor = Buffer.from(JSON.stringify({ d: last.date, i: last.id }), "utf8").toString("base64url");
+            return (
+              <div className="flex flex-col items-center gap-2 mt-6">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Showing {txns.length} transaction{txns.length === 1 ? "" : "s"}
+                  {cursor ? " on this page" : ""}
+                </p>
+                <div className="flex items-center justify-center gap-2">
+                {cursor && (
                   <Link
-                    href={`/app/transactions?${new URLSearchParams({
-                      ...(crossMonth ? { all: "1" } : { month: activeMonth }),
-                      ...(q ? { q } : {}),
-                      ...(account ? { account } : {}),
-                      cursor: nextCursor,
-                    }).toString()}`}
+                    href={`/app/transactions?${new URLSearchParams(baseParams).toString()}`}
+                    className="flex items-center gap-1.5 px-4 py-2 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:border-brand-green hover:text-brand-green transition-colors"
+                  >
+                    ← Start
+                  </Link>
+                )}
+                {txns.length === PAGE_SIZE && (
+                  <Link
+                    href={`/app/transactions?${new URLSearchParams({ ...baseParams, cursor: nextCursor }).toString()}`}
                     className="flex items-center gap-1.5 px-4 py-2 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:border-brand-green hover:text-brand-green transition-colors"
                   >
                     Next →
                   </Link>
-                );
-              })()}
-            </div>
-          )}
+                )}
+                </div>
+              </div>
+            );
+          })()}
         </>
       )}
       {/* Scope the transactions subscription to this user's rows server-side

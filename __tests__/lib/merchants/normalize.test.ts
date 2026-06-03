@@ -54,6 +54,25 @@ describe("normalizeMerchant", () => {
     expect(normalizeMerchant(undefined)).toBe("");
     expect(normalizeMerchant("   ")).toBe("");
   });
+
+  test("memoized: repeated calls return identical results", () => {
+    // The cache must not change observable output — same raw in, same out,
+    // every time (the recurring detectors lean on this across large scans).
+    const raw = "AMZN MKTP US*1A2B3";
+    const first = normalizeMerchant(raw);
+    for (let i = 0; i < 100; i++) {
+      expect(normalizeMerchant(raw)).toBe(first);
+    }
+    expect(first).toBe("AMZN MKTP US");
+  });
+
+  test("memoized: cache survives past its clear threshold without corrupting output", () => {
+    // Push well past CACHE_MAX (5000) distinct keys to force at least one
+    // clear(), then confirm a previously-seen key still normalizes correctly.
+    for (let i = 0; i < 6000; i++) normalizeMerchant(`MERCHANT ${i} #${i}0000`);
+    expect(normalizeMerchant("NETFLIX")).toBe("NETFLIX");
+    expect(normalizeMerchant("AMZN MKTP US*9X8Y7")).toBe("AMZN MKTP US");
+  });
 });
 
 describe("isUsableRuleKey", () => {

@@ -40,6 +40,83 @@ export interface FreedomSnapshot {
   insufficientData: boolean;
 }
 
+/** `'YYYY-MM'` → comparable integer month ordinal (year*12 + monthIdx). */
+function monthIndex(ym: string): number {
+  const y = Number(ym.slice(0, 4));
+  const m = Number(ym.slice(5, 7));
+  return y * 12 + (m - 1);
+}
+
+/**
+ * Average monthly spend over the trailing window, dividing by the number of
+ * **complete** months of history actually present — NOT a hardcoded window
+ * length.
+ *
+ * The old code divided the window total by a constant `months` (6). For a user
+ * whose history started mid-window — e.g. a Plaid connection 3 months ago — that
+ * spread ~3 months of real spend across 6, halving the spend base and so halving
+ * the derived FI number (25× annual). It also folded the partial first month
+ * (data starting on, say, the 20th) into the average as if it were a full month,
+ * dragging it further down.
+ *
+ * Rules:
+ *   • A month is "complete" only if the user's history covers its full span.
+ *     The first month of history is partial unless its earliest transaction
+ *     lands on the 1st — so the first FULL month is the next one.
+ *   • Divide the sum of complete in-window months by the count of complete
+ *     in-window months. Months with $0 spend still count in the denominator
+ *     (you genuinely spent nothing), so a quiet month correctly lowers the avg.
+ *   • Fallback: when there isn't even one complete month in the window yet
+ *     (brand-new connection), spread whatever in-window spend exists over the
+ *     months it spans (min 1) rather than over the full window length.
+ *
+ * Pure + exported for unit testing. `windowStart`/`windowEnd` are first-of-month
+ * `'YYYY-MM-DD'` (windowEnd exclusive); `firstTxnDate` is the user/household's
+ * earliest transaction date, or null when there's no history.
+ */
+export function averageMonthlySpendCents(
+  perMonth:     { month: string; spendCents: number }[],
+  firstTxnDate: string | null,
+  windowStart:  string,
+  windowEnd:    string,
+): number {
+  const startIdx = monthIndex(windowStart.slice(0, 7));
+  const endIdx   = monthIndex(windowEnd.slice(0, 7)); // exclusive
+  if (endIdx <= startIdx) return 0;
+
+  // First fully-covered month of history, clamped into the window.
+  let firstFullIdx = startIdx;
+  if (firstTxnDate) {
+    const ftMonthIdx = monthIndex(firstTxnDate.slice(0, 7));
+    const ftDay      = Number(firstTxnDate.slice(8, 10));
+    const firstFullOfHistory = ftDay === 1 ? ftMonthIdx : ftMonthIdx + 1;
+    firstFullIdx = Math.max(startIdx, firstFullOfHistory);
+  }
+
+  const spendByIdx = new Map<number, number>();
+  for (const r of perMonth) spendByIdx.set(monthIndex(r.month), r.spendCents);
+
+  const completeCount = endIdx - firstFullIdx;
+  if (completeCount >= 1) {
+    let sum = 0;
+    for (let i = firstFullIdx; i < endIdx; i++) sum += spendByIdx.get(i) ?? 0;
+    return Math.round(sum / completeCount);
+  }
+
+  // <1 complete month of history in-window: spread over the populated span.
+  let total = 0;
+  let firstPopulated = Infinity;
+  for (const r of perMonth) {
+    const idx = monthIndex(r.month);
+    if (idx >= startIdx && idx < endIdx) {
+      total += r.spendCents;
+      firstPopulated = Math.min(firstPopulated, idx);
+    }
+  }
+  if (!Number.isFinite(firstPopulated)) return 0;
+  return Math.round(total / Math.max(1, endIdx - firstPopulated));
+}
+
 async function trailingMonthlySpendCents(userId: string, env: CompoundEnv, months = 6): Promise<number> {
   const now = new Date();
   const windowStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months, 1)).toISOString().slice(0, 10);
@@ -50,16 +127,26 @@ async function trailingMonthlySpendCents(userId: string, env: CompoundEnv, month
   const scope = await getHouseholdReadScope(userId, env);
   const sc = householdScopeSql(scope, "user_id");
 
-  const row = await env.DB_LEDGER
-    .prepare(
-      `SELECT COALESCE(SUM(amount_cents), 0) AS total
-       FROM transactions
-       WHERE ${sc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0${excl.sql}`,
-    )
-    .bind(...sc.binds, windowStart, windowEnd, ...excl.binds)
-    .first<{ total: number }>();
+  // Per-month spend across the window + the household's earliest transaction
+  // date (to know which months are complete). One round-trip each, in parallel.
+  const [perMonthRes, firstRow] = await Promise.all([
+    env.DB_LEDGER
+      .prepare(
+        `SELECT substr(date, 1, 7) AS month, COALESCE(SUM(amount_cents), 0) AS spend_cents
+         FROM transactions
+         WHERE ${sc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0${excl.sql}
+         GROUP BY month`,
+      )
+      .bind(...sc.binds, windowStart, windowEnd, ...excl.binds)
+      .all<{ month: string; spend_cents: number }>(),
+    env.DB_LEDGER
+      .prepare(`SELECT MIN(date) AS first_date FROM transactions WHERE ${sc.whereClause}`)
+      .bind(...sc.binds)
+      .first<{ first_date: string | null }>(),
+  ]);
 
-  return Math.round((row?.total ?? 0) / months);
+  const perMonth = (perMonthRes.results ?? []).map((r) => ({ month: r.month, spendCents: r.spend_cents }));
+  return averageMonthlySpendCents(perMonth, firstRow?.first_date ?? null, windowStart, windowEnd);
 }
 
 export async function getFreedomSnapshot(userId: string, env: CompoundEnv): Promise<FreedomSnapshot> {

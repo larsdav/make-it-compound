@@ -338,19 +338,17 @@ export default async function AnalyticsPage({
   // truth that folds in the blended trailing window, pre-paycheck saving
   // (401k/match/HSA), earmarked saving/investing transfers, and declared
   // gross/take-home. Reports' FI card calls the same helper so the two can't
-  // drift. We pass our already-queried per-month rows (month-labeled YYYY-MM so
-  // the resolver can drop the in-progress current month) to skip a duplicate
-  // cash-flow aggregate. See lib/savings/rate.
-  const monthlyForRate = months.map((m) => {
-    const row = cashFlowRows.find((r) => r.month === m.value) ?? { income: 0, expense: 0 };
-    return { month: m.value, income: row.income, expense: row.expense };
-  });
+  // drift. We deliberately let the resolver run its OWN cash-flow query rather
+  // than passing our `cashFlowRows`: the resolver's query filters
+  // `excluded_from_rate = 0` (user-marked one-offs, migration 0067) while the
+  // chart above intentionally shows ALL spending — so the rate ignores a
+  // flagged emergency expense even though the chart still plots it.
   const {
     breakdown: grossBreakdown,
     netRate: trailingRate,
     months: trailingMonths,
     pretaxHasData,
-  } = await resolveGrossSavings(userId, env, { monthlyRows: monthlyForRate });
+  } = await resolveGrossSavings(userId, env);
   // Only need the linked-account nudge when there's nothing declared yet.
   const pretaxNudge = pretaxHasData ? null : await suggestPretaxAccounts(userId, env);
 

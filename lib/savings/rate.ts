@@ -95,11 +95,15 @@ export async function resolveGrossSavings(
     const sc = householdScopeSql(scope, "user_id");
     const rows = await env.DB_LEDGER
       .prepare(
+        // `excluded_from_rate = 0` drops user-marked one-offs (e.g. an
+        // emergency-fund car repair) so a true one-off doesn't drag the
+        // trailing window. See migration 0067. Callers that pass `monthlyRows`
+        // are responsible for applying the same filter to their own query.
         `SELECT substr(date,1,7) AS month,
                 COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
                 COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END), 0) AS expense
          FROM transactions
-         WHERE ${sc.whereClause} AND date >= ? AND date <= ?${xSc.sql}
+         WHERE ${sc.whereClause} AND date >= ? AND date <= ? AND excluded_from_rate = 0${xSc.sql}
          GROUP BY substr(date,1,7)`,
       )
       .bind(...sc.binds, start, end, ...xSc.binds)
@@ -138,16 +142,24 @@ export async function resolveGrossSavings(
     const ph = ewbCats.map(() => "?").join(",");
     const ewbSums = await env.DB_LEDGER
       .prepare(
+        // Count only the funding OUTFLOW leg (positive cents in Plaid convention =
+        // money leaving an account). When both sides of an internal transfer are
+        // connected and BOTH legs carry the category, the destination INFLOW leg
+        // (negative cents) is excluded by `amount_cents > 0`, so the pair doesn't
+        // cancel itself to $0. This deliberately does NOT key off account type: a
+        // saving funded FROM a savings-subtype account still counts (an earlier
+        // "exclude savings/investment destination accounts" approach wrongly
+        // deleted those funding legs). Trade-off: a withdrawal mis-tagged with the
+        // same category isn't subtracted — fine for a "money moved toward savings"
+        // signal, and it matches [[lib/wealth-building]] so the two can't drift.
         `SELECT category_id, SUM(amount_cents) AS net FROM transactions
-         WHERE ${scLed.whereClause} AND date >= ? AND date <= ? AND category_id IN (${ph})
+         WHERE ${scLed.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0 AND category_id IN (${ph})
          GROUP BY category_id`,
       )
       .bind(...scLed.binds, start, earmarkedEnd, ...ewbCats.map((c) => c.id))
       .all<{ category_id: string; net: number }>();
     for (const r of ewbSums.results ?? []) {
-      // Positive net = money that net stayed in the savings/investing account.
-      // Floor per-category so a net-withdrawal category can't subtract savings.
-      const net = Math.max(0, r.net);
+      const net = Math.max(0, r.net); // defensive; the SQL already restricts to > 0
       if (roleById.get(r.category_id) === "saving") savingNetCents += net;
       else investNetCents += net;
     }

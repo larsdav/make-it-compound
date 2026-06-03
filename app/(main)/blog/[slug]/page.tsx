@@ -140,6 +140,12 @@ export async function generateMetadata({
 
   if (!post) return { title: "Post Not Found" };
 
+  // OG image: when the author uploaded a Sanity mainImage, set it explicitly
+  // here — a metadata image overrides the file-convention image, so the real
+  // photo wins. When there's NO mainImage, we deliberately omit `images` and
+  // let opengraph-image.tsx supply the dynamic branded card (with the post
+  // title) via Next's file convention. This keeps exactly one og:image per
+  // post without hardcoding the convention's hashed URL.
   return {
     title: post.title,
     description: post.excerpt ?? undefined,

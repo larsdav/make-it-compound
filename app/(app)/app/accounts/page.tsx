@@ -7,7 +7,8 @@ import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import AccountsManager from "./AccountsManager";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
-import { fmtCentsShort } from "@/lib/format";
+import { fmtCents, fmtCentsShort, fmtDelta } from "@/lib/format";
+import { Sparkline } from "@/components/app/Sparkline";
 
 export const metadata: Metadata = {
   title: "Accounts",
@@ -161,21 +162,64 @@ export default async function AccountsPage() {
   const totalDebt   = list.filter(a => a.type === "credit" || a.type === "loan").reduce((s, a) => s + Math.abs(a.current_balance_cents), 0);
   const netWorth    = totalAssets - totalDebt;
 
+  // 30-day net-worth series: sum each day's reconstructed per-account balance
+  // (assets add, liabilities subtract their owed amount). Mirrors the
+  // netWorth = assets − debt definition above so the trend matches the tile.
+  const netWorthSeries = dateSeries.map((_, i) =>
+    list.reduce((sum, a) => {
+      const v = a.sparkline?.[i] ?? a.current_balance_cents;
+      if (a.type === "depository" || a.type === "investment") return sum + v;
+      if (a.type === "credit" || a.type === "loan") return sum - Math.abs(v);
+      return sum;
+    }, 0),
+  );
+  const nwDelta   = (netWorthSeries[netWorthSeries.length - 1] ?? netWorth) - (netWorthSeries[0] ?? netWorth);
+  const nwHasTrend = netWorthSeries.length > 1 && Math.min(...netWorthSeries) !== Math.max(...netWorthSeries);
+  const nwColor   = nwDelta >= 0 ? "#0a7b5a" : "#e11d48";
+
   return (
     <PageShell width="standard" className="space-y-6">
       <PageHeader eyebrow="Money" title="Your Accounts" />
 
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        {[
-          { label: "Net Worth",    value: netWorth,    color: "text-brand-green" },
-          { label: "Total Assets", value: totalAssets, color: "text-brand-black dark:text-white" },
-          { label: "Total Debt",   value: totalDebt,   color: "text-rose-600"   },
-        ].map(({ label, value, color }) => (
-          <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-3 py-3 sm:px-5 sm:py-4 min-w-0">
-            <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 mb-0.5 sm:mb-1">{label}</p>
-            <p className={`text-sm sm:text-xl font-bold truncate tabular-nums ${color}`}>{fmtCentsShort(value)}<span className="hidden sm:inline">{/* full value visible on sm+ via title */}</span></p>
+      <div className="space-y-2 sm:space-y-3">
+        {/* Featured net-worth card with 30-day trend — the single most
+            motivating number on the page, so it gets the room. */}
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-4 py-4 sm:px-5 flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 mb-0.5">Net Worth</p>
+            <p className="text-2xl sm:text-3xl font-bold tabular-nums text-brand-green truncate" title={fmtCents(netWorth)}>
+              {fmtCentsShort(netWorth)}
+            </p>
+            {nwHasTrend && (
+              <p className={`text-xs mt-0.5 tabular-nums ${nwDelta >= 0 ? "text-brand-green" : "text-rose-600"}`}>
+                {fmtDelta(nwDelta)} <span className="text-slate-500 dark:text-slate-400 font-normal">in 30 days</span>
+              </p>
+            )}
           </div>
-        ))}
+          {nwHasTrend && (
+            <Sparkline
+              values={netWorthSeries}
+              width={120}
+              height={44}
+              stroke={nwColor}
+              fill={nwColor}
+              className="shrink-0 hidden sm:block"
+              ariaLabel={`Net worth 30-day trend, ${fmtDelta(nwDelta)}`}
+            />
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2 sm:gap-3">
+          {[
+            { label: "Total Assets", value: totalAssets, color: "text-brand-black dark:text-white" },
+            { label: "Total Debt",   value: totalDebt,   color: "text-rose-600"   },
+          ].map(({ label, value, color }) => (
+            <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-3 py-3 sm:px-5 sm:py-4 min-w-0">
+              <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 mb-0.5 sm:mb-1">{label}</p>
+              <p className={`text-base sm:text-xl font-bold truncate tabular-nums ${color}`} title={fmtCents(value)}>{fmtCentsShort(value)}</p>
+            </div>
+          ))}
+        </div>
       </div>
 
       <AccountsManager

@@ -55,6 +55,9 @@ export const transactionSchema = z.object({
   pending:      z.boolean(),
   logoUrl:      z.string().nullable(),
   createdAt:    z.string(),
+  /** User-marked one-off — excluded from the savings rate + health score
+   *  (migration 0067), but still shown in spending charts. */
+  excludedFromRate: z.boolean(),
 });
 export const transactionsResponseSchema = z.object({
   transactions: z.array(transactionSchema),

@@ -74,11 +74,16 @@ export async function scoreOneUser(
   const weekStart = new Date(scoreDate + "T00:00:00Z");
   const weekStartIso = new Date(weekStart.getTime() - 7 * 86_400_000).toISOString().slice(0, 10);
 
+  // `excluded_from_rate = 0` drops user-marked one-offs (migration 0067) from
+  // BOTH the savings factor and the budget-adherence factor of the health score
+  // — a genuine emergency-fund spend the user flagged shouldn't tank either.
+  // The per-category `catSpendRes` below intentionally omits the filter so the
+  // top-categories breakdown still reflects real spending.
   const spendRow = await env.DB_LEDGER
     .prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
        FROM transactions
-       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0${xSc.sql}`,
+       WHERE ${txnSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0 AND excluded_from_rate = 0${xSc.sql}`,
     )
     .bind(...txnSc.binds, weekStartIso, scoreDate, ...xSc.binds)
     .first<{ total_cents: number }>();

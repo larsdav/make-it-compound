@@ -24,8 +24,9 @@ const log = logger.child({ module: "api.transactions.id" });
 const idSchema = z.string().uuid();
 
 const patchSchema = z.object({
-  categoryId: z.union([z.string().uuid(), z.null()]).optional(),
-  notes:      z.string().max(2000).optional(),
+  categoryId:       z.union([z.string().uuid(), z.null()]).optional(),
+  notes:            z.string().max(2000).optional(),
+  excludedFromRate: z.boolean().optional(),
 });
 
 interface TransactionRow {
@@ -40,7 +41,12 @@ interface TransactionRow {
   pending:      number;
   merchant_logo_url: string | null;
   created_at:   string;
+  excluded_from_rate: number;
 }
+
+const TXN_COLUMNS =
+  `id, date, merchant_name, name, amount_cents, category_id,
+   account_id, notes, pending, merchant_logo_url, created_at, excluded_from_rate`;
 
 function serialize(r: TransactionRow): TransactionResponse {
   return {
@@ -55,6 +61,7 @@ function serialize(r: TransactionRow): TransactionResponse {
     pending:      r.pending === 1,
     logoUrl:      r.merchant_logo_url,
     createdAt:    r.created_at,
+    excludedFromRate: r.excluded_from_rate === 1,
   };
 }
 
@@ -71,8 +78,7 @@ export async function GET(
   const env = await getEnvAsync();
   const row = await env.DB_LEDGER
     .prepare(
-      `SELECT id, date, merchant_name, name, amount_cents, category_id,
-              account_id, notes, pending, merchant_logo_url, created_at
+      `SELECT ${TXN_COLUMNS}
        FROM transactions
        WHERE id = ? AND user_id = ? LIMIT 1`,
     )
@@ -98,9 +104,9 @@ export async function PATCH(
 
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
-  const { categoryId, notes } = parsed.data;
-  if (categoryId === undefined && notes === undefined) {
-    return badRequest("At least one of categoryId, notes must be provided");
+  const { categoryId, notes, excludedFromRate } = parsed.data;
+  if (categoryId === undefined && notes === undefined && excludedFromRate === undefined) {
+    return badRequest("At least one of categoryId, notes, excludedFromRate must be provided");
   }
 
   const env = await getEnvAsync();
@@ -111,6 +117,7 @@ export async function PATCH(
   const args: unknown[] = [];
   if (categoryId !== undefined) { sets.push("category_id = ?"); args.push(categoryId); }
   if (notes !== undefined)      { sets.push("notes = ?");       args.push(notes); }
+  if (excludedFromRate !== undefined) { sets.push("excluded_from_rate = ?"); args.push(excludedFromRate ? 1 : 0); }
   sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");
   args.push(id, user.id);
 
@@ -142,8 +149,7 @@ export async function PATCH(
   // Return the updated row so the client doesn't need a follow-up GET.
   const fresh = await env.DB_LEDGER
     .prepare(
-      `SELECT id, date, merchant_name, name, amount_cents, category_id,
-              account_id, notes, pending, merchant_logo_url, created_at
+      `SELECT ${TXN_COLUMNS}
        FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`,
     )
     .bind(id, user.id)
