@@ -171,6 +171,12 @@ export interface ProfileResponse {
   role:                   "customer" | "coach" | "admin";
   householdSize:          number | null;
   monthlyIncomeCents:     number | null;
+  // Pre-tax paycheck buckets (monthly cents) — fold into the real savings rate
+  // + FI projection. See web lib/savings/pretax.ts. null = not provided.
+  pretax401kCents:        number | null;
+  pretaxMatchCents:       number | null;
+  pretaxHsaCents:         number | null;
+  grossIncomeCents:       number | null;
   avatarUrl:              string | null;
   coachConnectionCode:    string | null;
   onboardingCompletedAt:  string | null;

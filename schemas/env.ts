@@ -142,6 +142,17 @@ const optionalSchema = z.object({
   // (not 401/403) so probes can't even confirm the endpoint exists.
   HEALTH_CHECK_SECRET: z.string().min(32, "HEALTH_CHECK_SECRET must be at least 32 chars.").optional(),
 
+  // Cloudflare Turnstile. The server secret gates magic-link sign-in/signup,
+  // /coaches/apply, and /api/coach/connect via verifyTurnstileToken, which
+  // FAILS CLOSED in production when the secret is absent (login breaks with
+  // "Verification is temporarily unavailable"). Declared optional here so
+  // dev/CI without a configured site key still parse, but the superRefine
+  // below makes it required in production. NEXT_PUBLIC_TURNSTILE_SITE_KEY is
+  // the matching client widget key; when unset the client emits the sentinel
+  // captchaToken="dev", which the helper rejects.
+  TURNSTILE_SECRET_KEY:            z.string().min(1, "TURNSTILE_SECRET_KEY must not be empty.").optional(),
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY:  z.string().min(1).optional(),
+
   // Monitoring
   SENTRY_DSN:        z.string().optional(),
   SENTRY_AUTH_TOKEN: z.string().optional(),
@@ -154,7 +165,24 @@ const optionalSchema = z.object({
  * Full env schema — required vars merged with optional ones.
  * Unknown extra vars are allowed (env contains many platform-injected values).
  */
-export const envSchema = requiredSchema.merge(optionalSchema);
+export const envSchema = requiredSchema.merge(optionalSchema).superRefine((env, ctx) => {
+  // Turnstile fails closed in production: verifyTurnstileToken returns
+  // "Verification is temporarily unavailable" for EVERY sign-in/signup when
+  // the secret is missing. A trailing-space-named wrangler secret
+  // ("TURNSTILE_SECRET_KEY ") reads as undefined and trips this too — exactly
+  // the misconfiguration that broke prod login on 2026-06-03. Make it a hard
+  // failure in production so a bad/absent value surfaces at deploy + /api/health
+  // instead of silently locking everyone out.
+  if (env.NODE_ENV === "production" && !env.TURNSTILE_SECRET_KEY) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["TURNSTILE_SECRET_KEY"],
+      message:
+        "TURNSTILE_SECRET_KEY is required in production (sign-in/signup fail closed without it). " +
+        "Verify the wrangler secret name has no trailing whitespace.",
+    });
+  }
+});
 
 export type Env = z.infer<typeof envSchema>;
 

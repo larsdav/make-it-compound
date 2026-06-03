@@ -18,7 +18,8 @@ export default async function AccountSettingsPage() {
   const profile = await env.DB_CORE
     .prepare(
       `SELECT full_name, household_size, monthly_income_cents,
-              monthly_pretax_contributions_cents, avatar_r2_key
+              pretax_401k_cents, pretax_match_cents, pretax_hsa_cents, gross_income_cents,
+              avatar_r2_key
        FROM profiles WHERE id = ? LIMIT 1`,
     )
     .bind(user.id)
@@ -26,7 +27,10 @@ export default async function AccountSettingsPage() {
       full_name:             string | null;
       household_size:        number | null;
       monthly_income_cents:  number | null;
-      monthly_pretax_contributions_cents: number | null;
+      pretax_401k_cents:     number | null;
+      pretax_match_cents:    number | null;
+      pretax_hsa_cents:      number | null;
+      gross_income_cents:    number | null;
       avatar_r2_key:         string | null;
     }>();
 
@@ -51,7 +55,10 @@ export default async function AccountSettingsPage() {
           fullName={profile?.full_name ?? null}
           householdSize={profile?.household_size ?? null}
           monthlyIncomeCents={profile?.monthly_income_cents ?? null}
-          monthlyPretaxContributionsCents={profile?.monthly_pretax_contributions_cents ?? null}
+          pretax401kCents={profile?.pretax_401k_cents ?? null}
+          pretaxMatchCents={profile?.pretax_match_cents ?? null}
+          pretaxHsaCents={profile?.pretax_hsa_cents ?? null}
+          grossIncomeCents={profile?.gross_income_cents ?? null}
           email={user.email ?? ""}
         />
       </div>

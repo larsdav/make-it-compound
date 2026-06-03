@@ -18,6 +18,7 @@ import { resolveManualCategoryId } from "@/lib/transfers/auto-tag";
 import { normalizeMerchant, isUsableRuleKey } from "@/lib/merchants/normalize";
 import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
 import { loadRulesForScope, matchRule } from "@/lib/categories/match-rule";
+import { FLOW_ROLES, transferKindForFlowRole, type FlowRole } from "@/lib/categories/flow-role";
 import { requireRequestUser } from "@/lib/auth/request-user";
 import { invalidateProfileCache } from "@/lib/subscription";
 import { uuid as uuidSchema } from "@/schemas/primitives";
@@ -49,21 +50,41 @@ export async function saveTimezone(timezone: string): Promise<void> {
   await invalidateProfileCache(env.KV_CACHE, user.id);
 }
 
+const money2dp = (label: string) =>
+  z.string().regex(/^\d*\.?\d{0,2}$/, `${label} must be a number with up to 2 decimals`).optional();
+
+/** "" / undefined → null; "12.34" → 1234 cents. */
+function toCents(v: string | undefined): number | null {
+  if (!v || !v.trim()) return null;
+  return Math.round(parseFloat(v) * 100);
+}
+
+function anyPretaxProvided(input: {
+  pretax_401k?: string; pretax_match?: string; pretax_hsa?: string; gross_income?: string;
+}): boolean {
+  return [input.pretax_401k, input.pretax_match, input.pretax_hsa, input.gross_income]
+    .some((v) => typeof v === "string" && v.trim().length > 0);
+}
+
 const profileSchema = z.object({
   full_name: z.string().max(100, "Name must be 100 characters or fewer"),
   household_size: z.string().regex(/^\d*$/, "Household size must be a number"),
   monthly_income: z.string().regex(/^\d*\.?\d{0,2}$/, "Income must be a number with up to 2 decimals"),
-  monthly_pretax_contributions: z
-    .string()
-    .regex(/^\d*\.?\d{0,2}$/, "Contributions must be a number with up to 2 decimals")
-    .optional(),
+  // Pre-tax paycheck buckets — see [[lib/savings/pretax]].
+  pretax_401k: money2dp("401(k) contribution"),
+  pretax_match: money2dp("Employer match"),
+  pretax_hsa: money2dp("HSA contribution"),
+  gross_income: money2dp("Gross income"),
 });
 
 export async function updateProfile(input: {
   full_name: string;
   household_size: string;
   monthly_income: string;
-  monthly_pretax_contributions?: string;
+  pretax_401k?: string;
+  pretax_match?: string;
+  pretax_hsa?: string;
+  gross_income?: string;
 }) {
   const parsed = profileSchema.safeParse(input);
   if (!parsed.success) {
@@ -82,18 +103,29 @@ export async function updateProfile(input: {
     await core
       .prepare(
         `UPDATE profiles SET
-           full_name                          = ?,
-           household_size                     = ?,
-           monthly_income_cents               = ?,
-           monthly_pretax_contributions_cents = ?,
-           updated_at                         = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           full_name            = ?,
+           household_size       = ?,
+           monthly_income_cents = ?,
+           pretax_401k_cents    = ?,
+           pretax_match_cents   = ?,
+           pretax_hsa_cents     = ?,
+           gross_income_cents   = ?,
+           pretax_source        = CASE WHEN ? THEN 'manual' ELSE pretax_source END,
+           updated_at           = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ?`,
       )
       .bind(
         input.full_name || null,
         input.household_size ? parseInt(input.household_size, 10) : null,
         input.monthly_income ? Math.round(parseFloat(input.monthly_income) * 100) : null,
-        input.monthly_pretax_contributions ? Math.round(parseFloat(input.monthly_pretax_contributions) * 100) : null,
+        toCents(input.pretax_401k),
+        toCents(input.pretax_match),
+        toCents(input.pretax_hsa),
+        toCents(input.gross_income),
+        // Stamp source='manual' only when the user actually set a pre-tax value,
+        // so a later Plaid-detected value isn't silently relabelled on a
+        // name-only profile save.
+        anyPretaxProvided(input) ? 1 : 0,
         user.id,
       )
       .run();
@@ -1614,6 +1646,14 @@ export type CategoryInput = {
   icon: string | null;
   color: string | null;
   is_income?: boolean;
+  /** Cash-flow axis. 'transfer' excludes the category from every savings-rate /
+   *  safe-to-spend / cash-flow aggregate (see lib/categories/system). When
+   *  omitted it's derived from is_income. 'interest'/'reward' are accepted only
+   *  as passthrough so editing a system category doesn't reclassify it. */
+  kind?: "expense" | "income" | "transfer" | "interest" | "reward";
+  /** Wealth-building reporting tag (orthogonal to kind). A non-null role forces
+   *  kind='transfer' — see lib/categories/flow-role. */
+  flow_role?: FlowRole | null;
 };
 
 const categorySchema = z.object({
@@ -1621,7 +1661,29 @@ const categorySchema = z.object({
   icon: z.string().max(10),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
   is_income: z.boolean().optional(),
+  kind: z.enum(["expense", "income", "transfer", "interest", "reward"]).optional(),
+  flow_role: z.enum(FLOW_ROLES).nullable().optional(),
 });
+
+/**
+ * Resolve the canonical `kind` + `is_income` + `flow_role` for a category write
+ * from the (looser) form input, enforcing the flow-role→transfer contract that
+ * the REST API at /api/categories already applies. A wealth-building flow_role
+ * is an internal move, so it forces kind='transfer' regardless of what else was
+ * sent — otherwise savings-rate double-counts it as spending (migration 0060).
+ */
+function resolveCategoryKind(input: CategoryInput): {
+  kind: NonNullable<CategoryInput["kind"]>;
+  isIncome: 0 | 1;
+  flowRole: FlowRole | null;
+} {
+  const flowRole = input.flow_role ?? null;
+  const kind =
+    transferKindForFlowRole(flowRole) ??
+    input.kind ??
+    (input.is_income ? "income" : "expense");
+  return { kind, isIncome: kind === "income" ? 1 : 0, flowRole };
+}
 
 export async function createCategory(input: CategoryInput) {
   if (!categorySchema.safeParse(input).success) return { error: "Invalid input" };
@@ -1634,13 +1696,14 @@ export async function createCategory(input: CategoryInput) {
     .bind(user.id)
     .first<{ s: number | null }>();
   const nextSort = (max?.s ?? 0) + 1;
+  const { kind, isIncome, flowRole } = resolveCategoryKind(input);
 
   try {
     await core
       .prepare(
         `INSERT INTO categories
-           (id, user_id, household_id, name, icon, color, is_income, is_archived, sort_order)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+           (id, user_id, household_id, name, icon, color, is_income, kind, flow_role, is_archived, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
       )
       .bind(
         crypto.randomUUID(),
@@ -1649,7 +1712,9 @@ export async function createCategory(input: CategoryInput) {
         input.name,
         input.icon,
         input.color,
-        input.is_income ? 1 : 0,
+        isIncome,
+        kind,
+        flowRole,
         nextSort,
       )
       .run();
@@ -1673,15 +1738,16 @@ export async function updateCategory(id: string, input: CategoryInput) {
   const user = await requireRequestUser();
   const { core, env } = await getDbs();
   const { householdId } = await getHouseholdKey(user.id, env);
+  const { kind, isIncome, flowRole } = resolveCategoryKind(input);
 
   try {
     await core
       .prepare(
-        `UPDATE categories SET name = ?, icon = ?, color = ?, is_income = ?
+        `UPDATE categories SET name = ?, icon = ?, color = ?, is_income = ?, kind = ?, flow_role = ?
          WHERE id = ?
            AND (user_id = ? OR (household_id IS NOT NULL AND household_id = ?))`,
       )
-      .bind(input.name, input.icon, input.color, input.is_income ? 1 : 0, id, user.id, householdId)
+      .bind(input.name, input.icon, input.color, isIncome, kind, flowRole, id, user.id, householdId)
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };

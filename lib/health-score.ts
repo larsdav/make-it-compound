@@ -3,7 +3,9 @@
  *
  * Score is 0–100, broken into four sub-scores (each 0–25):
  *   1. spendingVsBudget    — actual vs. budgeted (closer = better)
- *   2. savingsRate         — % of take-home saved/unspent
+ *   2. savingsRate         — REAL savings rate: surplus + pre-paycheck saving
+ *                            (401k/match/HSA), on the same FIRE-or-true-gross
+ *                            basis as the analytics card ([[lib/savings-rate]])
  *   3. categoryConsistency — under-budget in top 3 categories
  *   4. engagement          — logins + manual actions this week
  *
@@ -11,6 +13,8 @@
  * persisting the result. This module is pure so it can be unit-tested
  * without D1 access.
  */
+
+import { savingsRateBasis } from "@/lib/savings-rate";
 
 export interface ScoreInputs {
   /** Monthly take-home in cents. 0 = unknown. */
@@ -25,6 +29,16 @@ export interface ScoreInputs {
   loggedIn: boolean;
   /** Did the user make a manual action (budget edit, goal update, etc.) */
   manualAction: boolean;
+  /** Declared MONTHLY pre-paycheck saving, household-summed. Optional — absent
+   *  (or all-zero) keeps the legacy net-only savings sub-score unchanged. Folded
+   *  into the savings factor so a user saving heavily pre-tax isn't scored as if
+   *  they save nothing. See [[lib/savings/pretax]]. */
+  pretax401kCents?: number;
+  pretaxMatchCents?: number;
+  pretaxHsaCents?: number;
+  /** Declared MONTHLY gross, household-summed. When present and consistent,
+   *  switches the savings factor to a true "% of gross" (taxes in the denom). */
+  grossIncomeCents?: number | null;
 }
 
 export interface ScoreComponents {
@@ -48,9 +62,25 @@ function scoreSpending(spent: number, budgeted: number): number {
   return Math.round(25 - ((overshoot - 0.05) / 0.25) * 25);
 }
 
-function scoreSavings(takeHome: number, spent: number): number {
-  if (takeHome <= 0) return 12;
-  const rate = (takeHome - spent) / takeHome;
+/**
+ * Savings sub-score on the REAL rate (the analytics card's basis), period-matched
+ * to the score's weekly window: monthly figures are pro-rated /4 exactly like
+ * take-home and budgets elsewhere in this module. With no pre-tax/gross provided
+ * this reduces to the legacy net rate `(takeHome − spent) / takeHome`, so
+ * existing scores are unchanged. 20% real rate tops out the factor.
+ */
+function scoreSavings(input: ScoreInputs): number {
+  const weeklyTakeHome = input.monthlyTakeHomeCents / 4;
+  const basis = savingsRateBasis({
+    takeHomeCents:    weeklyTakeHome,
+    cashSavedCents:   weeklyTakeHome - input.spentCents,
+    four01kCents:     (input.pretax401kCents ?? 0) / 4,
+    matchCents:       (input.pretaxMatchCents ?? 0) / 4,
+    hsaCents:         (input.pretaxHsaCents ?? 0) / 4,
+    grossIncomeCents: input.grossIncomeCents != null ? input.grossIncomeCents / 4 : null,
+  });
+  if (basis.incomeCents <= 0) return 12; // unknown — neutral
+  const rate = basis.savedCents / basis.incomeCents;
   if (rate >= 0.20) return 25;
   if (rate <= 0)    return 0;
   return Math.round((rate / 0.20) * 25);
@@ -78,7 +108,7 @@ function scoreEngagement(loggedIn: boolean, manual: boolean): number {
 export function computeHealthScore(input: ScoreInputs): ScoreResult {
   const components: ScoreComponents = {
     spendingVsBudget:    scoreSpending(input.spentCents, input.budgetedCents),
-    savingsRate:         scoreSavings(input.monthlyTakeHomeCents / 4, input.spentCents),
+    savingsRate:         scoreSavings(input),
     categoryConsistency: scoreCategory(input.topCategories),
     engagement:          scoreEngagement(input.loggedIn, input.manualAction),
   };

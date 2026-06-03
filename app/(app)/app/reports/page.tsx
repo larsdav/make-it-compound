@@ -4,6 +4,7 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { monthlyReportSchema } from "@/lib/reports/monthly";
 import { getFreedomSnapshot } from "@/lib/freedom-inputs";
+import { resolveGrossSavings } from "@/lib/savings/rate";
 import ReportsList from "./ReportsList";
 import FreedomHeroCard from "@/components/app/FreedomHeroCard";
 import PageShell from "@/components/app/PageShell";
@@ -31,10 +32,15 @@ export default async function ReportsPage() {
 
   const env = await getEnvAsync();
 
-  const snapshot = await getFreedomSnapshot(user.id, env);
-  const savingsRatePct = snapshot.income.monthlyIncomeCents > 0
-    ? Math.max(0, Math.round(((snapshot.income.monthlyIncomeCents - snapshot.monthlySpendingCents) / snapshot.income.monthlyIncomeCents) * 100))
-    : null;
+  const [snapshot, gross] = await Promise.all([
+    getFreedomSnapshot(user.id, env),
+    resolveGrossSavings(user.id, env),
+  ]);
+
+  // Gross (true) savings rate from the shared resolver — same 6-month blended
+  // window, earmarked transfers, declared gross + take-home that the analytics
+  // card uses, so the FI card can't drift from it.
+  const savingsRatePct = gross.breakdown.grossRatePct;
 
   // R2 listing of /reports/{userId}/{YYYY-MM}.json. R2 sorts ascending; we
   // reverse to newest-first.

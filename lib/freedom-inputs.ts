@@ -2,8 +2,10 @@
  * Gather the current-state inputs for [[lib/freedom]].computeFreedom and run it.
  *
  * Server-side only (touches D1). Pulls live debts, investable assets, resolved
- * income, and a trailing-3-month spend figure — the same transfer-excluded
- * basis the savings rate uses — then hands them to the pure engine.
+ * income, and a trailing-6-month spend figure — the same transfer-excluded,
+ * 6-month window the gross savings rate blends over ([[lib/savings/rate]]), so
+ * the FI spend base and the derived monthly surplus can't diverge from the
+ * savings rate shown on the same card — then hands them to the pure engine.
  *
  * Deliberate v1 choices (documented so the UI can caveat them):
  *   • extraDebtPaymentCents = 0 → the debt-free date shown is the minimum-
@@ -28,6 +30,7 @@ import {
   getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere,
 } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { loadHouseholdPretax } from "@/lib/savings/pretax";
 
 export interface FreedomSnapshot {
   freedom:      FreedomResult;
@@ -37,7 +40,7 @@ export interface FreedomSnapshot {
   insufficientData: boolean;
 }
 
-async function trailingMonthlySpendCents(userId: string, env: CompoundEnv, months = 3): Promise<number> {
+async function trailingMonthlySpendCents(userId: string, env: CompoundEnv, months = 6): Promise<number> {
   const now = new Date();
   const windowStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - months, 1)).toISOString().slice(0, 10);
   const windowEnd   = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString().slice(0, 10);
@@ -62,13 +65,24 @@ async function trailingMonthlySpendCents(userId: string, env: CompoundEnv, month
 export async function getFreedomSnapshot(userId: string, env: CompoundEnv): Promise<FreedomSnapshot> {
   const { householdId } = await getHouseholdKey(userId, env);
   const debtScope = sharedResourceWhere(householdId, userId);
-  const userScope = householdScopeSql(await getHouseholdReadScope(userId, env), "user_id");
+  const scope = await getHouseholdReadScope(userId, env);
+  const userScope = householdScopeSql(scope, "user_id");
 
-  const [profile, debtRows, accountRows, spendCents] = await Promise.all([
+  // Sum declared income across all household members so a dual-income couple's
+  // fallback isn't half the picture. The derived (transaction-based) path in
+  // resolveMonthlyIncome is already household-scoped; this closes the gap for
+  // the declared fallback when there isn't enough transaction history yet.
+  const householdIncomePlaceholders = scope.userIds.map(() => "?").join(", ");
+
+  const [declaredIncomeRow, debtRows, accountRows, spendCents] = await Promise.all([
     env.DB_CORE
-      .prepare(`SELECT monthly_income_cents, monthly_pretax_contributions_cents FROM profiles WHERE id = ?`)
-      .bind(userId)
-      .first<{ monthly_income_cents: number | null; monthly_pretax_contributions_cents: number | null }>(),
+      .prepare(
+        `SELECT COALESCE(SUM(monthly_income_cents), 0) AS total
+         FROM profiles
+         WHERE id IN (${householdIncomePlaceholders}) AND monthly_income_cents > 0`,
+      )
+      .bind(...scope.userIds)
+      .first<{ total: number }>(),
     env.DB_CORE
       .prepare(
         `SELECT d.id, d.type, d.balance_cents, d.apr_basis_points, d.min_payment_cents,
@@ -91,7 +105,14 @@ export async function getFreedomSnapshot(userId: string, env: CompoundEnv): Prom
     trailingMonthlySpendCents(userId, env),
   ]);
 
-  const income = await resolveMonthlyIncome(userId, env, profile?.monthly_income_cents ?? null);
+  const householdDeclaredCents = (declaredIncomeRow?.total ?? 0) > 0
+    ? (declaredIncomeRow?.total ?? 0)
+    : null;
+
+  const [income, pretax] = await Promise.all([
+    resolveMonthlyIncome(userId, env, householdDeclaredCents),
+    loadHouseholdPretax(userId, env),
+  ]);
 
   const debts: FreedomDebt[] = (debtRows.results ?? []).map((d) => ({
     id:              d.id,
@@ -109,12 +130,11 @@ export async function getFreedomSnapshot(userId: string, env: CompoundEnv): Prom
     .filter((a) => a.type === "depository" || a.type === "investment")
     .reduce((s, a) => s + a.bal, 0);
 
-  // Surplus from visible cash flow, plus any pre-paycheck saving (401k/HSA/
-  // match) the user declared — income is NET, so pre-tax deferrals never
-  // appear in (income − spend) and must be added back.
-  const pretaxContributionCents = Math.max(0, profile?.monthly_pretax_contributions_cents ?? 0);
+  // Surplus from visible cash flow, plus any pre-paycheck saving (401k + match
+  // + HSA) the household declared — income is NET, so pre-tax deferrals never
+  // appear in (income − spend) and must be added back. See [[lib/savings/pretax]].
   const monthlyWealthContributionCents =
-    Math.max(0, income.monthlyIncomeCents - spendCents) + pretaxContributionCents;
+    Math.max(0, income.monthlyIncomeCents - spendCents) + pretax.totalCents;
 
   const freedom = computeFreedom({
     debts,

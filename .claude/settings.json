@@ -141,7 +141,9 @@
       "Bash(rm \"/c/make-it-compound/c:tmpprobe.test.ts\" && echo \"removed\")",
       "mcp__plugin_supabase_supabase__search_docs",
       "mcp__plugin_supabase_supabase__get_logs",
-      "WebFetch(domain:plaid.com)"
+      "WebFetch(domain:plaid.com)",
+      "mcp__plugin_cloudflare_cloudflare-observability__observability_keys",
+      "mcp__plugin_sentry_sentry__find_projects"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",

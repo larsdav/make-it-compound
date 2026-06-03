@@ -30,3 +30,21 @@ export const WEALTH_BUILDING_ROLES = ["saving", "investing"] as const satisfies 
 export function isFlowRole(v: unknown): v is FlowRole {
   return typeof v === "string" && (FLOW_ROLES as readonly string[]).includes(v);
 }
+
+/**
+ * The cash-flow `kind` an internal-move flow_role implies, enforcing the
+ * CONTRACT above. All three wealth-building roles (saving / investing /
+ * debt_paydown) are internal money moves, so a category carrying one MUST be
+ * `kind='transfer'` — otherwise the savings-rate + safe-to-spend aggregates
+ * double-count it as spending (the migration-0060 bug). Write paths that set
+ * `flow_role` should also write the returned kind.
+ *
+ * Returns `'transfer'` for any non-null FlowRole, `null` when the role is being
+ * cleared (leave `kind` untouched — clearing the tag doesn't make a genuine
+ * transfer stop being one).
+ */
+export function transferKindForFlowRole(
+  flowRole: FlowRole | null | undefined,
+): "transfer" | null {
+  return flowRole ? "transfer" : null;
+}

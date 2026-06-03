@@ -65,7 +65,7 @@ export default async function Home() {
           name: "Compound",
           applicationCategory: "FinanceApplication",
           operatingSystem: "Web",
-          url: "https://makeitcompound.com/app",
+          url: "https://makeitcompound.com",
           description:
             "Budgeting app built for financial coaches — live read-only client data, encrypted session notes, and client onboarding tools.",
           offers: {
@@ -79,6 +79,30 @@ export default async function Home() {
               billingDuration: "P1M",
             },
           },
+        }}
+      />
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "WebSite",
+          name: "Make It Compound",
+          url: "https://makeitcompound.com",
+          publisher: {
+            "@type": "Organization",
+            name: "Make It Compound",
+            url: "https://makeitcompound.com",
+          },
+        }}
+      />
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: FAQ_ITEMS.map((item) => ({
+            "@type": "Question",
+            name: item.question,
+            acceptedAnswer: { "@type": "Answer", text: item.answer },
+          })),
         }}
       />
     </>
@@ -451,8 +475,7 @@ function IndividualsSection() {
 
 // ── 9. FAQ ───────────────────────────────────────────────────────────────────
 
-function FaqSection() {
-  const items = [
+const FAQ_ITEMS = [
     {
       question: "Who is Compound for Coaches built for?",
       answer:
@@ -493,8 +516,9 @@ function FaqSection() {
       answer:
         "No. Anyone running a coaching practice can sign up self-serve. We collect a brief profile when you sign up to populate your directory card.",
     },
-  ];
+];
 
+function FaqSection() {
   return (
     <section className="py-20 lg:py-28 bg-brand-cream">
       <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -504,7 +528,7 @@ function FaqSection() {
           goldAccent
         />
         <div className="mt-12 bg-white rounded-2xl shadow-sm px-6 lg:px-8">
-          <Accordion items={items} />
+          <Accordion items={FAQ_ITEMS} />
         </div>
       </div>
     </section>

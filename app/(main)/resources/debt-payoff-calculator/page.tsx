@@ -2,11 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import PageHero from "@/components/layout/PageHero";
 import DebtPayoffCalculator from "@/components/calculators/DebtPayoffCalculator";
+import JsonLd from "@/components/seo/JsonLd";
+import RelatedTools from "../RelatedTools";
+import { resourceBreadcrumb } from "../breadcrumb";
 
 export const metadata: Metadata = {
   title: "Debt Payoff Calculator — Free Tool",
   description:
     "Enter your balances, interest rates, and monthly payments — see exactly when you'll be debt-free and how much interest you'll save with the avalanche or snowball method.",
+  alternates: { canonical: "/resources/debt-payoff-calculator" },
   openGraph: {
     title: "Free Debt Payoff Calculator | Make It Compound",
     description:
@@ -17,6 +21,7 @@ export const metadata: Metadata = {
 export default function DebtPayoffCalculatorPage() {
   return (
     <>
+      <JsonLd data={resourceBreadcrumb("Debt Payoff Calculator", "debt-payoff-calculator")} />
       <PageHero
         eyebrow="Free Tool"
         headline="Debt Payoff Calculator"
@@ -40,6 +45,9 @@ export default function DebtPayoffCalculatorPage() {
           </p>
         </div>
       </section>
+
+      {/* ── Related tools ── */}
+      <RelatedTools current="debt-payoff-calculator" />
 
       {/* ── CTA ── */}
       <section className="bg-brand-green py-16 lg:py-20">

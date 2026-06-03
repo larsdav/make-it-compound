@@ -27,7 +27,10 @@ interface ProfileRow {
   role:                     string;
   household_size:           number | null;
   monthly_income_cents:     number | null;
-  monthly_pretax_contributions_cents: number | null;
+  pretax_401k_cents:        number | null;
+  pretax_match_cents:       number | null;
+  pretax_hsa_cents:         number | null;
+  gross_income_cents:       number | null;
   avatar_r2_key:            string | null;
   notification_prefs:       string;
   onboarding_completed_at:  string | null;
@@ -48,7 +51,7 @@ export async function GET() {
   const row = await env.DB_CORE
     .prepare(
       `SELECT id, full_name, role, household_size, monthly_income_cents,
-              monthly_pretax_contributions_cents,
+              pretax_401k_cents, pretax_match_cents, pretax_hsa_cents, gross_income_cents,
               avatar_r2_key, notification_prefs, onboarding_completed_at,
               coach_connection_code, created_at, updated_at
        FROM profiles WHERE id = ? LIMIT 1`,
@@ -65,7 +68,10 @@ export async function GET() {
     role:                  row.role,
     householdSize:         row.household_size,
     monthlyIncomeCents:    row.monthly_income_cents,
-    monthlyPretaxContributionsCents: row.monthly_pretax_contributions_cents,
+    pretax401kCents:       row.pretax_401k_cents,
+    pretaxMatchCents:      row.pretax_match_cents,
+    pretaxHsaCents:        row.pretax_hsa_cents,
+    grossIncomeCents:      row.gross_income_cents,
     avatarUrl:             row.avatar_r2_key ? r2Url(row.avatar_r2_key) : null,
     notificationPrefs:     safeParseJson(row.notification_prefs),
     onboardingCompletedAt: row.onboarding_completed_at,
@@ -79,7 +85,10 @@ const patchSchema = z.object({
   fullName:           z.string().max(100).nullable().optional(),
   householdSize:      z.number().int().min(1).max(20).nullable().optional(),
   monthlyIncomeCents: z.number().int().min(0).max(999_999_999_00).nullable().optional(),
-  monthlyPretaxContributionsCents: z.number().int().min(0).max(999_999_999_00).nullable().optional(),
+  pretax401kCents:    z.number().int().min(0).max(999_999_999_00).nullable().optional(),
+  pretaxMatchCents:   z.number().int().min(0).max(999_999_999_00).nullable().optional(),
+  pretaxHsaCents:     z.number().int().min(0).max(999_999_999_00).nullable().optional(),
+  grossIncomeCents:   z.number().int().min(0).max(999_999_999_00).nullable().optional(),
   notificationPrefs:  z.record(z.string(), z.boolean()).optional(),
 });
 
@@ -87,7 +96,10 @@ const COLUMN_BY_KEY: Record<keyof z.infer<typeof patchSchema>, string> = {
   fullName:           "full_name",
   householdSize:      "household_size",
   monthlyIncomeCents: "monthly_income_cents",
-  monthlyPretaxContributionsCents: "monthly_pretax_contributions_cents",
+  pretax401kCents:    "pretax_401k_cents",
+  pretaxMatchCents:   "pretax_match_cents",
+  pretaxHsaCents:     "pretax_hsa_cents",
+  grossIncomeCents:   "gross_income_cents",
   notificationPrefs:  "notification_prefs",
 };
 

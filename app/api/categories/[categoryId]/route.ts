@@ -23,7 +23,7 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { invalidateCategoriesForUser } from "@/lib/categories-cache";
-import { FLOW_ROLES } from "@/lib/categories/flow-role";
+import { FLOW_ROLES, transferKindForFlowRole } from "@/lib/categories/flow-role";
 import { auditAction } from "@/lib/audit";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
@@ -69,7 +69,14 @@ export async function PATCH(
   if (data.color    !== undefined) { sets.push("color = ?");       bindings.push(data.color); }
   if (data.isIncome !== undefined) { sets.push("is_income = ?");   bindings.push(data.isIncome ? 1 : 0); }
   if (data.archived !== undefined) { sets.push("is_archived = ?"); bindings.push(data.archived ? 1 : 0); }
-  if (data.flowRole !== undefined) { sets.push("flow_role = ?");   bindings.push(data.flowRole); }
+  if (data.flowRole !== undefined) {
+    sets.push("flow_role = ?"); bindings.push(data.flowRole);
+    // CONTRACT (lib/categories/flow-role): a wealth-building flow_role is an
+    // internal move, so force kind='transfer' or savings-rate double-counts it
+    // as spending. Clearing the role (null) leaves kind alone.
+    const impliedKind = transferKindForFlowRole(data.flowRole);
+    if (impliedKind) { sets.push("kind = ?"); bindings.push(impliedKind); }
+  }
 
   const env = await getEnvAsync();
   let res;

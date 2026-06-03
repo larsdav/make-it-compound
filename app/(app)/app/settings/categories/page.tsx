@@ -21,13 +21,15 @@ export default async function CategoriesPage() {
     icon: string | null;
     color: string | null;
     is_income: number;
+    kind: string;
+    flow_role: string | null;
     is_archived: number;
     sort_order: number;
   };
 
   const { results } = await env.DB_CORE
     .prepare(
-      `SELECT id, name, icon, color, is_income, is_archived, sort_order
+      `SELECT id, name, icon, color, is_income, kind, flow_role, is_archived, sort_order
        FROM categories WHERE user_id = ?
        ORDER BY sort_order`,
     )

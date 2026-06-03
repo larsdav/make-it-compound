@@ -8,14 +8,15 @@ import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { loadSplitsInRange } from "@/lib/transactions/splits";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
-import { blendedSavingsRate } from "@/lib/savings-rate";
+import { resolveGrossSavings } from "@/lib/savings/rate";
+import { suggestPretaxAccounts } from "@/lib/savings/detect-pretax";
+import RealSavingsRateCard from "@/components/app/RealSavingsRateCard";
 import { getRecurringBillsForUser } from "@/lib/recurring";
 import SpendingCharts from "./SpendingChartsLazy";
 import MonthlyReportButton from "./MonthlyReportButton";
 import MerchantRangeToggle from "./MerchantRangeToggle";
 import MerchantAvatar from "@/components/app/MerchantAvatar";
 import CashflowSankey from "@/components/app/CashflowSankey";
-import AskMoney from "@/components/app/AskMoney";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 
@@ -333,9 +334,25 @@ export default async function AnalyticsPage({
     rate: m.income > 0 ? Math.round(((m.income - m.expense) / m.income) * 100) : null,
   }));
 
-  // Blended trailing savings rate across the visible window — the shared
-  // single source of truth (also feeds the dashboard health score).
-  const { rate: trailingRate, months: trailingMonths } = blendedSavingsRate(savingsRate);
+  // True (gross) savings rate via the shared resolver — the single source of
+  // truth that folds in the blended trailing window, pre-paycheck saving
+  // (401k/match/HSA), earmarked saving/investing transfers, and declared
+  // gross/take-home. Reports' FI card calls the same helper so the two can't
+  // drift. We pass our already-queried per-month rows (month-labeled YYYY-MM so
+  // the resolver can drop the in-progress current month) to skip a duplicate
+  // cash-flow aggregate. See lib/savings/rate.
+  const monthlyForRate = months.map((m) => {
+    const row = cashFlowRows.find((r) => r.month === m.value) ?? { income: 0, expense: 0 };
+    return { month: m.value, income: row.income, expense: row.expense };
+  });
+  const {
+    breakdown: grossBreakdown,
+    netRate: trailingRate,
+    months: trailingMonths,
+    pretaxHasData,
+  } = await resolveGrossSavings(userId, env, { monthlyRows: monthlyForRate });
+  // Only need the linked-account nudge when there's nothing declared yet.
+  const pretaxNudge = pretaxHasData ? null : await suggestPretaxAccounts(userId, env);
 
   // ── Top merchants (selected range) ──────────────────────────────
   // SQL already grouped by the raw merchant descriptor; this pass
@@ -439,8 +456,13 @@ export default async function AnalyticsPage({
         action={<MonthlyReportButton data={reportData} />}
       />
 
-      {/* Ask-your-money — deterministic NL questions over the user's own data. */}
-      <AskMoney />
+      {/* Your real savings rate — the reveal: net cash-flow rate animated up to
+          the true gross rate including pre-paycheck saving. */}
+      <RealSavingsRateCard
+        breakdown={grossBreakdown}
+        monthsLabel={trailingMonths > 0 ? `${trailingMonths}-mo avg` : undefined}
+        detectedAccountLabels={pretaxNudge?.accountLabels}
+      />
 
       {/* Money-flow Sankey — income → categories → saved, for the current
           month. Pure SVG (no Recharts chunk). Uses the same current-month

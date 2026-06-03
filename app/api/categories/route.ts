@@ -17,7 +17,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { invalidateCategoriesForUser } from "@/lib/categories-cache";
-import { FLOW_ROLES } from "@/lib/categories/flow-role";
+import { FLOW_ROLES, transferKindForFlowRole } from "@/lib/categories/flow-role";
 import { logger } from "@/lib/log";
 import type { CategoryResponse } from "@/schemas/api/responses";
 
@@ -99,6 +99,12 @@ export async function POST(req: NextRequest) {
 
   const id = crypto.randomUUID();
   const env = await getEnvAsync();
+  // CONTRACT (lib/categories/flow-role): a wealth-building flow_role is an
+  // internal move, so it forces kind='transfer' regardless of the requested
+  // kind — otherwise savings-rate double-counts it as spending (migration 0060).
+  const kind = transferKindForFlowRole(c.flowRole)
+    ?? c.kind
+    ?? (c.isIncome ? "income" : "expense");
   try {
     await env.DB_CORE
       .prepare(
@@ -108,7 +114,7 @@ export async function POST(req: NextRequest) {
       .bind(
         id, user.id, c.name, c.icon ?? null,
         c.isIncome ? 1 : 0,
-        c.kind ?? (c.isIncome ? "income" : "expense"),
+        kind,
         c.flowRole ?? null,
       )
       .run();

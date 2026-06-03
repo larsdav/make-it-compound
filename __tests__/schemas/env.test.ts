@@ -66,6 +66,26 @@ describe("safeParseEnv", () => {
     expect(r.warnings.some((w) => w.includes("NODE_ENV is production"))).toBe(true);
   });
 
+  it("requires TURNSTILE_SECRET_KEY in production (login fails closed without it)", () => {
+    const r = safeParseEnv({ ...VALID_ENV, NODE_ENV: "production" });
+    expect(r.ok).toBe(false);
+    expect(r.errors.some((e) => e.variable === "TURNSTILE_SECRET_KEY")).toBe(true);
+  });
+
+  it("accepts a production env once TURNSTILE_SECRET_KEY is present", () => {
+    const r = safeParseEnv({
+      ...VALID_ENV,
+      NODE_ENV:             "production",
+      TURNSTILE_SECRET_KEY: "0x4AAAAAAA_secret",
+    });
+    expect(r.errors.some((e) => e.variable === "TURNSTILE_SECRET_KEY")).toBe(false);
+  });
+
+  it("does not require TURNSTILE_SECRET_KEY outside production", () => {
+    const r = safeParseEnv({ ...VALID_ENV, NODE_ENV: "development" });
+    expect(r.errors.some((e) => e.variable === "TURNSTILE_SECRET_KEY")).toBe(false);
+  });
+
   it("rejects non-numeric resilience overrides", () => {
     const r = safeParseEnv({ ...VALID_ENV, PLAID_RETRY_MAX: "not-a-number" });
     expect(r.ok).toBe(false);

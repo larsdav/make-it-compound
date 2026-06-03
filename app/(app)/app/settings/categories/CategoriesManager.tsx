@@ -11,8 +11,33 @@ interface Category {
   icon: string | null;
   color: string | null;
   is_income: boolean;
+  kind: string;
+  flow_role: string | null;
   is_archived: boolean;
   sort_order: number;
+}
+
+/** The full set of kinds a row can carry. The UI only lets users PICK the first
+ *  three; 'interest'/'reward' are system-managed (auto-created on Plaid sync) and
+ *  are preserved as-is on edit so renaming "Interest paid" doesn't reclassify it. */
+type CatKind = "expense" | "income" | "transfer" | "interest" | "reward";
+type FlowRole = "saving" | "investing" | "debt_paydown";
+
+const FLOW_ROLE_OPTIONS: { value: FlowRole | ""; label: string }[] = [
+  { value: "",             label: "None" },
+  { value: "saving",       label: "Savings" },
+  { value: "investing",    label: "Investing" },
+  { value: "debt_paydown", label: "Debt paydown" },
+];
+
+function kindLabel(kind: string, isIncome: boolean): string {
+  switch (kind) {
+    case "income":   return "Income";
+    case "transfer": return "Transfer";
+    case "interest": return "Interest";
+    case "reward":   return "Reward";
+    default:         return isIncome ? "Income" : "Expense";
+  }
 }
 
 const PRESET_COLORS = [
@@ -26,10 +51,11 @@ interface FormState {
   name: string;
   icon: string | null;
   color: string | null;
-  is_income: boolean;
+  kind: CatKind;
+  flowRole: FlowRole | null;
 }
 
-const DEFAULT_FORM: FormState = { name: "", icon: "💳", color: "#3b82f6", is_income: false };
+const DEFAULT_FORM: FormState = { name: "", icon: "💳", color: "#3b82f6", kind: "expense", flowRole: null };
 
 interface CategoryFormProps {
   form: FormState;
@@ -68,25 +94,61 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
         <div>
           <p className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5" id="cat-type-label">Type</p>
           <div className="flex gap-2" role="group" aria-labelledby="cat-type-label">
-            <button
-              type="button"
-              onClick={() => setForm(f => ({ ...f, is_income: false }))}
-              aria-pressed={!form.is_income}
-              className={`flex-1 py-2 rounded-xl text-sm font-medium border transition-colors ${!form.is_income ? "bg-brand-green text-white border-brand-green" : "border-stone-200 dark:border-gray-600 text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-500"}`}
-            >
-              Expense
-            </button>
-            <button
-              type="button"
-              onClick={() => setForm(f => ({ ...f, is_income: true }))}
-              aria-pressed={form.is_income}
-              className={`flex-1 py-2 rounded-xl text-sm font-medium border transition-colors ${form.is_income ? "bg-brand-green text-white border-brand-green" : "border-stone-200 dark:border-gray-600 text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-500"}`}
-            >
-              Income
-            </button>
+            {([
+              { k: "expense",  label: "Expense" },
+              { k: "income",   label: "Income" },
+              { k: "transfer", label: "Transfer" },
+            ] as const).map(({ k, label }) => (
+              <button
+                key={k}
+                type="button"
+                // Switching away from transfer clears any wealth-building role so
+                // we never leave a saving/investing tag on a non-transfer row.
+                onClick={() => setForm(f => ({ ...f, kind: k, flowRole: k === "transfer" ? f.flowRole : null }))}
+                aria-pressed={form.kind === k}
+                className={`flex-1 py-2 rounded-xl text-sm font-medium border transition-colors ${form.kind === k ? "bg-brand-green text-white border-brand-green" : "border-stone-200 dark:border-gray-600 text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-500"}`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
+          {(form.kind === "interest" || form.kind === "reward") && (
+            <p className="text-xs text-slate-400 mt-1.5">
+              System type ({kindLabel(form.kind, false)}) — pick a type above to change it.
+            </p>
+          )}
         </div>
       </div>
+
+      {/* Transfer categories are internal money moves, so they're excluded from
+          spending + savings-rate math. An optional role tags WHERE the money is
+          going for the wealth-building rollup. */}
+      {form.kind === "transfer" && (
+        <div>
+          <p className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5" id="cat-role-label">
+            Counts toward (optional)
+          </p>
+          <div className="flex flex-wrap gap-2" role="group" aria-labelledby="cat-role-label">
+            {FLOW_ROLE_OPTIONS.map(({ value, label }) => {
+              const active = (form.flowRole ?? "") === value;
+              return (
+                <button
+                  key={value || "none"}
+                  type="button"
+                  onClick={() => setForm(f => ({ ...f, flowRole: value || null }))}
+                  aria-pressed={active}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${active ? "bg-brand-green text-white border-brand-green" : "border-stone-200 dark:border-gray-600 text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-500"}`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-xs text-slate-400 mt-1.5">
+            Transfers (savings moves, card payments, brokerage contributions) are left out of spending and your savings rate.
+          </p>
+        </div>
+      )}
 
       <div>
         <p className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5" id="cat-icon-label">Icon</p>
@@ -175,7 +237,15 @@ export default function CategoriesManager({ categories }: { categories: Category
 
   function startEdit(cat: Category) {
     setEditId(cat.id);
-    setForm({ name: cat.name, icon: cat.icon, color: cat.color, is_income: cat.is_income });
+    // Derive the form kind from the row. Income falls out of is_income for
+    // legacy rows that predate the explicit kind column.
+    const kind: CatKind = cat.kind === "income" || cat.kind === "transfer"
+      || cat.kind === "interest" || cat.kind === "reward"
+      ? cat.kind
+      : cat.is_income ? "income" : "expense";
+    const flowRole = (["saving", "investing", "debt_paydown"] as const)
+      .includes(cat.flow_role as FlowRole) ? (cat.flow_role as FlowRole) : null;
+    setForm({ name: cat.name, icon: cat.icon, color: cat.color, kind, flowRole });
     setShowForm(false);
     setError(null);
   }
@@ -193,9 +263,16 @@ export default function CategoriesManager({ categories }: { categories: Category
     setSaving(true);
     setError(null);
 
+    const payload = {
+      name: form.name,
+      icon: form.icon,
+      color: form.color,
+      kind: form.kind,
+      flow_role: form.flowRole,
+    };
     const result = editId
-      ? await updateCategory(editId, form)
-      : await createCategory(form);
+      ? await updateCategory(editId, payload)
+      : await createCategory(payload);
 
     if (result?.error) {
       toast.error(result.error);
@@ -268,7 +345,12 @@ export default function CategoriesManager({ categories }: { categories: Category
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-brand-black dark:text-white">{cat.name}</p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">{cat.is_income ? "Income" : "Expense"}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {kindLabel(cat.kind, cat.is_income)}
+                        {cat.flow_role && (
+                          <> · {FLOW_ROLE_OPTIONS.find(o => o.value === cat.flow_role)?.label ?? cat.flow_role}</>
+                        )}
+                      </p>
                     </div>
                     <div
                       className="w-4 h-4 rounded-full shrink-0"

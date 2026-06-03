@@ -2,11 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import PageHero from "@/components/layout/PageHero";
 import RentVsBuyCalculator from "@/components/calculators/RentVsBuyCalculator";
+import JsonLd from "@/components/seo/JsonLd";
+import RelatedTools from "../RelatedTools";
+import { resourceBreadcrumb } from "../breadcrumb";
 
 export const metadata: Metadata = {
   title: "Rent vs. Buy Calculator — The Honest Version",
   description:
     "Most online rent-vs-buy calculators lie by leaving out maintenance, opportunity cost, and selling costs. This one doesn't. Run your numbers in 60 seconds.",
+  alternates: { canonical: "/resources/rent-vs-buy" },
   openGraph: {
     title: "Rent vs. Buy — The Honest Calculator | Make It Compound",
     description:
@@ -17,6 +21,7 @@ export const metadata: Metadata = {
 export default function RentVsBuyPage() {
   return (
     <>
+      <JsonLd data={resourceBreadcrumb("Rent vs. Buy Calculator", "rent-vs-buy")} />
       <PageHero
         eyebrow="Free Tool"
         headline="Rent vs. Buy — The Honest Version"
@@ -65,6 +70,9 @@ export default function RentVsBuyPage() {
           </p>
         </div>
       </section>
+
+      {/* ── Related tools ── */}
+      <RelatedTools current="rent-vs-buy" />
 
       {/* ── CTA ── */}
       <section className="bg-brand-green py-16 lg:py-20">

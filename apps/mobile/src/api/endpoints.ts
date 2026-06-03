@@ -270,7 +270,15 @@ export const updateNotificationPreferences = (input: Partial<NotificationPrefere
 export const getProfile = (): Promise<ProfileResponse> =>
   api("/api/profile");
 
-export const updateProfile = (input: { fullName?: string; householdSize?: number; monthlyIncomeCents?: number }) =>
+export const updateProfile = (input: {
+  fullName?: string;
+  householdSize?: number;
+  monthlyIncomeCents?: number;
+  pretax401kCents?: number | null;
+  pretaxMatchCents?: number | null;
+  pretaxHsaCents?: number | null;
+  grossIncomeCents?: number | null;
+}) =>
   api("/api/profile", { method: "PATCH", body: input });
 
 export const getHousehold = (): Promise<HouseholdResponse> =>

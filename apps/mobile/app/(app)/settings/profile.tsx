@@ -49,25 +49,45 @@ export default function ProfileScreen() {
   // useState initialisers. Keying on the server values means a refetch
   // (e.g. after save) remounts the form with fresh initial values — no
   // setState-in-effect needed to sync.
+  const d = query.data;
   return (
     <ProfileForm
-      key={`${query.data.fullName ?? ""}|${query.data.householdSize ?? ""}|${query.data.monthlyIncomeCents ?? ""}`}
-      data={query.data}
+      key={[d.fullName, d.householdSize, d.monthlyIncomeCents, d.pretax401kCents, d.pretaxMatchCents, d.pretaxHsaCents, d.grossIncomeCents].map((v) => v ?? "").join("|")}
+      data={d}
     />
   );
 }
+
+/** "" → null (clears the column); "12.34" → 1234 cents. */
+function toCents(s: string): number | null {
+  return s.trim() ? Math.round(parseFloat(s) * 100) : null;
+}
+/** cents → editable dollar string (whole dollars; no trailing .00 noise). */
+function fromCents(c: number | null): string {
+  return c ? (c / 100).toFixed(0) : "";
+}
+const money = (v: string) => v.replace(/[^\d.]/g, "");
 
 function ProfileForm({ data }: { data: ProfileData }) {
   const qc = useQueryClient();
   const [fullName,  setFullName]  = useState(data.fullName ?? "");
   const [household, setHousehold] = useState(data.householdSize ? String(data.householdSize) : "");
-  const [income,    setIncome]    = useState(data.monthlyIncomeCents ? (data.monthlyIncomeCents / 100).toFixed(0) : "");
+  const [income,    setIncome]    = useState(fromCents(data.monthlyIncomeCents));
+  const [k401,      setK401]      = useState(fromCents(data.pretax401kCents));
+  const [match,     setMatch]     = useState(fromCents(data.pretaxMatchCents));
+  const [hsa,       setHsa]       = useState(fromCents(data.pretaxHsaCents));
+  const [gross,     setGross]     = useState(fromCents(data.grossIncomeCents));
 
   const mut = useMutation({
     mutationFn: () => updateProfile({
       fullName:           fullName.trim() || undefined,
       householdSize:      household ? parseInt(household, 10) : undefined,
       monthlyIncomeCents: income    ? Math.round(parseFloat(income) * 100) : undefined,
+      // Pre-tax buckets send null when blank so a user can clear them.
+      pretax401kCents:    toCents(k401),
+      pretaxMatchCents:   toCents(match),
+      pretaxHsaCents:     toCents(hsa),
+      grossIncomeCents:   toCents(gross),
     }),
     onSuccess: () => {
       successHaptic();
@@ -88,7 +108,22 @@ function ProfileForm({ data }: { data: ProfileData }) {
             <Divider />
             <Field label="Household size" value={household} onChange={(v) => setHousehold(v.replace(/\D/g, "").slice(0, 2))} keyboardType="number-pad" placeholder="2" testID="profile-household" />
             <Divider />
-            <Field label="Monthly income (USD)" value={income} onChange={(v) => setIncome(v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="6500" testID="profile-income" />
+            <Field label="Monthly take-home income (USD)" value={income} onChange={(v) => setIncome(money(v))} keyboardType="decimal-pad" placeholder="6500" testID="profile-income" />
+          </Card>
+
+          <Text style={[typography.overline, styles.sectionLabel]}>Complete your paycheck</Text>
+          <Text style={[typography.caption, styles.sectionHint]}>
+            Grab your latest paystub. These pre-tax amounts never hit your bank account, so we can&apos;t
+            see them — adding them reveals your true savings rate. All optional, monthly.
+          </Text>
+          <Card style={styles.card}>
+            <Field label="401(k) / 403(b) (USD)" value={k401} onChange={(v) => setK401(money(v))} keyboardType="decimal-pad" placeholder="600" testID="profile-401k" />
+            <Divider />
+            <Field label="Employer match (USD)" value={match} onChange={(v) => setMatch(money(v))} keyboardType="decimal-pad" placeholder="300" testID="profile-match" />
+            <Divider />
+            <Field label="HSA (USD)" value={hsa} onChange={(v) => setHsa(money(v))} keyboardType="decimal-pad" placeholder="200" testID="profile-hsa" />
+            <Divider />
+            <Field label="Gross monthly income (USD)" value={gross} onChange={(v) => setGross(money(v))} keyboardType="decimal-pad" placeholder="7500" testID="profile-gross" />
           </Card>
 
           <Button label="Save" loading={mut.isPending} onPress={() => mut.mutate()} testID="profile-save" />
@@ -125,6 +160,8 @@ function Divider() { return <View style={styles.divider} />; }
 const styles = StyleSheet.create({
   content:    { padding: 16, gap: 16 },
   card:       { padding: 0 },
+  sectionLabel: { color: colors.text.muted, marginBottom: -8 },
+  sectionHint:  { color: colors.text.muted, marginBottom: -4 },
   field:      { paddingHorizontal: 16, paddingVertical: 12 },
   input:      { color: colors.text.primary, fontSize: 16, paddingVertical: 4, fontFamily: fontFamily.regular },
   divider:    { height: 1, backgroundColor: colors.surface.divider, marginLeft: 16 },

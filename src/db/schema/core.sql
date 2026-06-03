@@ -24,7 +24,13 @@ CREATE TABLE IF NOT EXISTS profiles (
                             CHECK (status IN ('invited','active','paused')),
   household_size          INTEGER,
   monthly_income_cents    INTEGER,
-  monthly_pretax_contributions_cents INTEGER,
+  -- Pre-tax paycheck breakdown (migration 0066) — folded into savings rate +
+  -- FI contribution since take-home income excludes pre-paycheck deferrals.
+  pretax_401k_cents       INTEGER,
+  pretax_match_cents      INTEGER,
+  pretax_hsa_cents        INTEGER,
+  gross_income_cents      INTEGER,
+  pretax_source           TEXT,
   coaching_notes          TEXT,
   invited_by              TEXT,
   last_active_at          TEXT,

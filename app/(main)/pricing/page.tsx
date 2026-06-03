@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import JsonLd from "@/components/seo/JsonLd";
 import { TRIAL_DAYS } from "@/schemas/domain/subscription";
 import {
   PRICE_MONTHLY_USD as MONTHLY_USD,
@@ -208,6 +209,49 @@ export default function PricingPage() {
           </div>
         </div>
       </section>
+
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "Product",
+          name: "Compound for Coaches",
+          description:
+            "Practice-management and live, read-only client budgeting dashboard for financial coaches, advisors, and planners. Every plan includes your own Compound app.",
+          brand: { "@type": "Brand", name: "Make It Compound" },
+          offers: {
+            "@type": "AggregateOffer",
+            priceCurrency: "USD",
+            lowPrice: Math.min(...COACH_TIERS.map((t) => t.priceUsd)),
+            highPrice: Math.max(...COACH_TIERS.map((t) => t.priceUsd)),
+            offerCount: COACH_TIERS.length,
+            offers: COACH_TIERS.map((tier) => ({
+              "@type": "Offer",
+              name: `${tier.name} — ${tier.cap}`,
+              price: String(tier.priceUsd),
+              priceCurrency: "USD",
+              priceSpecification: {
+                "@type": "UnitPriceSpecification",
+                price: String(tier.priceUsd),
+                priceCurrency: "USD",
+                billingDuration: "P1M",
+              },
+              url: "https://makeitcompound.com/pricing",
+              availability: "https://schema.org/InStock",
+            })),
+          },
+        }}
+      />
+      <JsonLd
+        data={{
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: FAQ.map((item) => ({
+            "@type": "Question",
+            name: item.q,
+            acceptedAnswer: { "@type": "Answer", text: item.a },
+          })),
+        }}
+      />
     </main>
   );
 }

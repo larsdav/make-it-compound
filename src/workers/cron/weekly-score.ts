@@ -17,6 +17,7 @@ import {
 } from "@/lib/health-score";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { loadHouseholdPretax } from "@/lib/savings/pretax";
 import type { CompoundEnv } from "@/lib/db/env";
 import { readCursor, writeCursor } from "./cursor";
 import { logger } from "@/lib/log";
@@ -63,6 +64,11 @@ export async function scoreOneUser(
     .bind(...scope.userIds)
     .first<{ total: number }>();
   const monthlyTakeHomeCents = incomeRow?.total ?? 0;
+
+  // Pre-paycheck saving (401k/match/HSA) + declared gross, household-summed.
+  // Folds into the savings sub-score so heavy pre-tax savers aren't scored as
+  // if they save nothing — same basis as the analytics "real savings rate" card.
+  const pretax = await loadHouseholdPretax(userId, cfEnv);
 
   // Spend in the prior 7-day window (UTC).
   const weekStart = new Date(scoreDate + "T00:00:00Z");
@@ -152,6 +158,10 @@ export async function scoreOneUser(
     topCategories,
     loggedIn,
     manualAction,
+    pretax401kCents:  pretax.four01kCents,
+    pretaxMatchCents: pretax.matchCents,
+    pretaxHsaCents:   pretax.hsaCents,
+    grossIncomeCents: pretax.grossIncomeCents || null,
   });
 
   // Narrative is generated lazily on first dashboard read

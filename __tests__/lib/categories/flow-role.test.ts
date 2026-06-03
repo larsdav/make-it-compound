@@ -1,4 +1,6 @@
-import { FLOW_ROLES, WEALTH_BUILDING_ROLES, isFlowRole } from "@/lib/categories/flow-role";
+import {
+  FLOW_ROLES, WEALTH_BUILDING_ROLES, isFlowRole, transferKindForFlowRole,
+} from "@/lib/categories/flow-role";
 
 describe("flow-role", () => {
   test("FLOW_ROLES contains the three expected values", () => {
@@ -21,5 +23,15 @@ describe("flow-role", () => {
     expect(isFlowRole("transfer")).toBe(false);
     expect(isFlowRole("")).toBe(false);
     expect(isFlowRole(42)).toBe(false);
+  });
+
+  test("transferKindForFlowRole forces 'transfer' for every wealth-building role", () => {
+    for (const r of FLOW_ROLES) expect(transferKindForFlowRole(r)).toBe("transfer");
+  });
+
+  test("transferKindForFlowRole returns null when the role is cleared/absent", () => {
+    // Clearing the tag must NOT rewrite kind — a genuine transfer stays a transfer.
+    expect(transferKindForFlowRole(null)).toBeNull();
+    expect(transferKindForFlowRole(undefined)).toBeNull();
   });
 });
