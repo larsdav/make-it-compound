@@ -25,6 +25,19 @@ import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "lib.household" });
 
+/**
+ * Hard ceiling on household size, INCLUDING the owner. One owner + 5 members.
+ *
+ * This is load-bearing for unit economics, not just UX: every member rides on
+ * the owner's single subscription (see gateForApp household bundling) but can
+ * link their own Plaid Items, so cost scales per-member while revenue does
+ * not. An uncapped household inverts the margin (a 20-person "household" at
+ * ~4 accounts each ≈ $24/mo Plaid against one $12 sub). Enforce at BOTH the
+ * invite path AND the redemption path — invite-time alone is bypassable by
+ * interleaving invites and redemptions.
+ */
+export const MAX_HOUSEHOLD_MEMBERS = 6;
+
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
@@ -200,19 +213,20 @@ export async function createHouseholdInvitation(
     return { ok: false, reason: "Too many pending invitations. Revoke one before sending another." };
   }
 
-  // Check if the email is already a member
-  const alreadyMember = await env.DB_CORE
+  // Reject if the household is already at capacity. Counts non-owner members;
+  // the owner is the +1, so the non-owner cap is MAX_HOUSEHOLD_MEMBERS - 1.
+  // NOTE: this is a pre-flight check only — redeemHouseholdInvitation re-checks
+  // at acceptance time, since pending invites don't count here and could
+  // otherwise overshoot the cap.
+  const memberCount = await env.DB_CORE
     .prepare(
       `SELECT COUNT(*) AS cnt FROM profiles
        WHERE household_id = ? AND id != ?`,
     )
     .bind(householdId, ownerId)
     .first<{ cnt: number }>();
-  if ((alreadyMember?.cnt ?? 0) > 0) {
-    // Allow up to 5 members total
-    if ((alreadyMember?.cnt ?? 0) >= 5) {
-      return { ok: false, reason: "Household is full (max 5 members)." };
-    }
+  if ((memberCount?.cnt ?? 0) >= MAX_HOUSEHOLD_MEMBERS - 1) {
+    return { ok: false, reason: `Household is full (max ${MAX_HOUSEHOLD_MEMBERS} including you).` };
   }
 
   const token     = crypto.randomUUID().replace(/-/g, "");
@@ -281,6 +295,20 @@ export async function redeemHouseholdInvitation(
   if (inv.accepted_at) return { ok: false, reason: "Invitation already redeemed." };
   if (new Date(inv.expires_at) < new Date()) return { ok: false, reason: "Invitation has expired." };
   if (inv.invited_by === userId) return { ok: false, reason: "Owner cannot accept their own invitation." };
+
+  // Capacity re-check (the real enforcement point — see MAX_HOUSEHOLD_MEMBERS).
+  // The invite-time check counts current members, but pending invites don't
+  // count there, so an owner can issue more invites than slots and overshoot
+  // by interleaving invites + redemptions. Count ALL profiles in the household
+  // (owner included) and reject once full. Not atomic against concurrent
+  // redemptions, but a single-digit cap makes any race overshoot harmless.
+  const occupancy = await env.DB_CORE
+    .prepare("SELECT COUNT(*) AS cnt FROM profiles WHERE household_id = ?")
+    .bind(inv.household_id)
+    .first<{ cnt: number }>();
+  if ((occupancy?.cnt ?? 0) >= MAX_HOUSEHOLD_MEMBERS) {
+    return { ok: false, reason: `This household is full (max ${MAX_HOUSEHOLD_MEMBERS} members).` };
+  }
 
   await env.DB_CORE.batch([
     env.DB_CORE

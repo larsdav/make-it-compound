@@ -12,6 +12,7 @@
  *   • Plaid Items count > 500 / 1000 / 2000
  *   • Resend monthly sends > 80% of plan limit
  *   • Users with > 5 active Plaid Items (outlier per user)
+ *   • Households with > 20 connected accounts on one shared subscription
  *   • Newly-detected orphaned Plaid Items (subscription cancelled but Item
  *     still active — we keep paying Plaid for nothing)
  *   • D1 size > 8 GB (warn) or > 9.5 GB (shard needed)
@@ -52,6 +53,15 @@ const RESEND_PLAN_LIMIT       = 3_000;     // Resend free tier
 const RESEND_USAGE_THRESHOLD  = 0.80;      // 80% of plan
 const PLAID_ITEM_TRIPWIRES    = [500, 1_000, 2_000];
 const PLAID_ITEMS_PER_USER    = 5;
+/**
+ * Connected-accounts ceiling for a single HOUSEHOLD scope. Every member rides
+ * on the owner's one subscription but links their own Plaid accounts, so cost
+ * scales per-member while revenue is flat — the per-user item check above
+ * (keyed on user_id) misses this entirely. At $0.30/account, 20 accounts ≈
+ * $6/mo of Plaid against a single $12 sub (~50% of revenue). A legit maxed
+ * 6-person household sits near here; anything well past it is worth a look.
+ */
+const HOUSEHOLD_ACCOUNTS_THRESHOLD = 20;
 const D1_WARN_BYTES           = 8 * 1024 ** 3;   // 8 GB
 const D1_SHARD_BYTES          = 9.5 * 1024 ** 3; // 9.5 GB
 
@@ -123,6 +133,47 @@ async function checkUsersOverItemThreshold(env: CostAlertEnv, alerts: Alert[]): 
     observed:  outliers.length,
     subject:   `${outliers.length} user(s) with > ${PLAID_ITEMS_PER_USER} active Plaid Items`,
     body:      `<p>The following users have more than ${PLAID_ITEMS_PER_USER} active Plaid Items — investigate before they multiply your Plaid bill:</p><ul>${list}</ul>`,
+  });
+}
+
+/**
+ * Per-household connected-account check. A household bundles up to 6 people on
+ * ONE subscription, each able to link their own Plaid accounts — so a single
+ * paying sub can carry many times the cost of a solo user. checkUsersOverItemThreshold
+ * is keyed on user_id and cannot see this, so we aggregate by household scope
+ * here. Lists households whose total connected accounts exceed the threshold.
+ */
+async function checkHouseholdPlaidCost(env: CostAlertEnv, alerts: Alert[]): Promise<void> {
+  const res = await env.DB_CORE
+    .prepare(
+      `SELECT p.household_id AS household_id, COUNT(*) AS accounts
+       FROM accounts a
+       JOIN profiles p ON p.id = a.user_id
+       WHERE a.plaid_item_id IS NOT NULL
+         AND a.plaid_item_id IN (SELECT id FROM plaid_items WHERE status = 'active')
+         AND p.household_id IS NOT NULL
+       GROUP BY p.household_id
+       HAVING accounts > ?
+       ORDER BY accounts DESC
+       LIMIT 20`,
+    )
+    .bind(HOUSEHOLD_ACCOUNTS_THRESHOLD)
+    .all<{ household_id: string; accounts: number }>();
+  const outliers = res.results ?? [];
+  if (outliers.length === 0) return;
+
+  const list = outliers
+    .map(
+      (o) =>
+        `<li><code>${o.household_id}</code> — ${o.accounts} accounts ≈ $${(o.accounts * 0.30).toFixed(2)}/mo Plaid on one sub</li>`,
+    )
+    .join("");
+  alerts.push({
+    metric:    "household_plaid_accounts",
+    threshold: HOUSEHOLD_ACCOUNTS_THRESHOLD,
+    observed:  outliers.length,
+    subject:   `${outliers.length} household(s) over ${HOUSEHOLD_ACCOUNTS_THRESHOLD} connected accounts`,
+    body:      `<p>These households have more than ${HOUSEHOLD_ACCOUNTS_THRESHOLD} connected Plaid accounts riding on a single subscription — their Plaid cost may be eating the $12/mo margin. Review for sub-sharing or unusually large households:</p><ul>${list}</ul>`,
   });
 }
 
@@ -301,6 +352,7 @@ export async function checkCostThresholds(env: CostAlertEnv): Promise<void> {
     checkPlaidItems(env, alerts),
     checkEmailUsage(env, alerts),
     checkUsersOverItemThreshold(env, alerts),
+    checkHouseholdPlaidCost(env, alerts),
     detectOrphanedPlaidItems(env, alerts),
     checkD1Size(env, alerts),
     checkEnrichFailures(env, alerts),

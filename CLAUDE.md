@@ -1165,6 +1165,22 @@ $5/mo until ~10k MAU; Resend free tier 3,000 sends/mo.
 \* At 10k MAU Workers Paid plus add-ons (Vectorize over-quota, KV reads) likely runs ~$30/mo.
 \*\* Resend Pro 50k sends/mo.
 
+> **Households break the per-user assumption above.** This table is keyed
+> *per paying user*, but a household bundles up to `MAX_HOUSEHOLD_MEMBERS`
+> (6) people onto the owner's **single** subscription (`gateForApp` household
+> bundling). Each member links their own Plaid accounts, so cost scales
+> per-member while revenue stays flat at one $12 sub. A maxed 6-person
+> household at ~4 accounts each ≈ 24 accounts × $0.30 = **$7.20/mo Plaid on
+> $12 revenue** — nothing like the ~$1.79 above. The real margin driver is
+> therefore cost-per-**account**, which is exactly what the `/admin`
+> dashboard's `plaidPerPayingUser` (Plaid cost ÷ active subs) and
+> `estimatedProfitMargin` already compute — trust those over this static
+> table. The 6-member ceiling is enforced at BOTH the invite and redemption
+> paths in [lib/household.ts](lib/household.ts) (`MAX_HOUSEHOLD_MEMBERS`);
+> `checkHouseholdPlaidCost` in `src/workers/cron/cost-alerts.ts` alerts on any
+> household exceeding 20 connected accounts (the per-user >5-items alert is
+> keyed on `user_id` and cannot see household aggregates).
+
 ### Automated alert thresholds
 
 Implemented in `src/workers/cron/cost-alerts.ts`. Each `(metric, threshold,
@@ -1178,6 +1194,7 @@ dedup ledger in `compound-audit`. Resetting an alert means deleting its row.
 | D1 aggregate size | 9.5 GB (shard) | same | Email admin — begin user-hash sharding on compound-ledger |
 | Resend monthly sends | 80% of plan limit | `email_send_counters.count` | Email admin — review Resend plan |
 | Plaid Items per user | > 5 active | inline SQL `GROUP BY user_id HAVING > 5` | Email admin — investigate outlier |
+| Connected accounts per household | > 20 | inline SQL `GROUP BY profiles.household_id` | Email admin — sub-sharing / oversized household eating the single-sub margin |
 | Orphaned Plaid Items | ≥ 1 new today | `plaid_orphaned_items` (idempotent insert per day) | Email admin — review at `/admin/orphaned-items` |
 | Plaid cost share of MRR | ≥ 10% | computed (admin UI only, not alerted) | Margin warning on dashboard |
 

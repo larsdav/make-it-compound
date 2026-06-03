@@ -23,6 +23,8 @@ import {
   ensureHousehold,
   getHouseholdReadScope,
   householdScopeSql,
+  redeemHouseholdInvitation,
+  MAX_HOUSEHOLD_MEMBERS,
 } from "@/lib/household";
 
 const dbCore = env.DB_CORE as unknown as MockD1;
@@ -264,5 +266,48 @@ describe("householdScopeSql", () => {
       "customer_id",
     );
     expect(whereClause).toBe("customer_id IN (?)");
+  });
+});
+
+// ── redeemHouseholdInvitation — capacity enforcement ─────────────────────────
+// The load-bearing cost control: every member rides on the owner's single
+// subscription but links their own Plaid accounts, so an uncapped household
+// inverts the unit economics. Invite-time alone is bypassable (pending invites
+// don't count there), so the cap MUST be re-checked here, at the only point
+// membership is actually written.
+
+describe("redeemHouseholdInvitation — household size cap", () => {
+  const validInvite = {
+    id:           "inv-1",
+    household_id: "hh-1",
+    invited_by:   "owner-1",
+    expires_at:   new Date(Date.now() + 86_400_000).toISOString(), // +1 day
+    accepted_at:  null,
+  };
+
+  it("rejects redemption when the household is already at MAX_HOUSEHOLD_MEMBERS", async () => {
+    dbCore._stmt.first
+      .mockResolvedValueOnce(validInvite)                          // invitation lookup
+      .mockResolvedValueOnce({ cnt: MAX_HOUSEHOLD_MEMBERS });      // occupancy count — full
+
+    const result = await redeemHouseholdInvitation("raw-token", "new-member", env as never);
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toMatch(/full/i);
+    // Crucially, no membership write happened — the cap blocks before the batch.
+    expect(dbCore.batch).not.toHaveBeenCalled();
+  });
+
+  it("allows redemption when the household has room", async () => {
+    dbCore._stmt.first
+      .mockResolvedValueOnce(validInvite)                          // invitation lookup
+      .mockResolvedValueOnce({ cnt: MAX_HOUSEHOLD_MEMBERS - 1 });  // occupancy count — one slot left
+    // memberSub lookup (Stripe cancel path) falls through to the default null.
+
+    const result = await redeemHouseholdInvitation("raw-token", "new-member", env as never);
+
+    expect(result.ok).toBe(true);
+    // Membership was written (invitation accepted + profile.household_id set).
+    expect(dbCore.batch).toHaveBeenCalledTimes(1);
   });
 });
