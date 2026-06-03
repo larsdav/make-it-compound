@@ -276,7 +276,7 @@ function clientCategories(c: ClientSpec) {
   return cats;
 }
 
-function pick<T>(arr: T[], i: number): T { return arr[i % arr.length]; }
+function pick<T>(arr: T[], i: number): T { return arr[i % arr.length]!; }
 
 // ── builders ───────────────────────────────────────────────────────────────--
 const PERIOD_END_30 = daysAheadISO(30);
@@ -338,7 +338,7 @@ function buildCoreRequired(coachId: string): string[] {
 
     // categories
     for (let i = 0; i < clientCategories(c).length; i++) {
-      const cat = clientCategories(c)[i];
+      const cat = clientCategories(c)[i]!;
       out.push(
         `INSERT OR REPLACE INTO categories (id, user_id, name, kind, is_income, icon, sort_order)
          VALUES (${q(cat.id)}, ${q(uid)}, ${q(cat.name)}, ${q(cat.kind)}, ${cat.isIncome}, ${q(cat.icon)}, ${i})`
@@ -428,7 +428,7 @@ function buildLedger(): string[] {
 
       // expense transactions per template category
       for (let ti = 0; ti < TEMPLATE.length; ti++) {
-        const t = TEMPLATE[ti];
+        const t = TEMPLATE[ti]!;
         let catTotal = t.base * scale;
         if (off === 0 && c.bumpDiningShopping && t.slug === "restaurants") catTotal *= 1.8;
         if (off === 0 && c.bumpDiningShopping && t.slug === "shopping") catTotal *= 2.2;
