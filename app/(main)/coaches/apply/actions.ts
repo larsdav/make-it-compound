@@ -86,6 +86,7 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
       privacyVersion:        PRIVACY_VERSION,
       coachAgreementVersion: COACH_AGREEMENT_VERSION,
       acceptedAt,
+      ip,
     },
   });
 

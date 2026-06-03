@@ -104,31 +104,33 @@ export async function acceptOnboardingTerms(input: { accepted: boolean }) {
   const { user, db } = await requireUser();
   const acceptedAt = new Date().toISOString();
 
+  // Capture the acceptance IP up front. It goes into audit_log (via
+  // auditAction below) AND onto the profiles row — audit_log is purged after
+  // 90 days, so the profiles columns are the permanent IP record.
+  let ip: string | null = null;
+  try {
+    const h = await headers();
+    ip = h.get("cf-connecting-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+  } catch { /* no request context — ip falls back to null */ }
+
   try {
     await db
       .prepare(
         `UPDATE profiles SET
            terms_accepted_at   = COALESCE(terms_accepted_at,   ?),
            terms_version       = COALESCE(terms_version,       ?),
+           terms_accepted_ip   = COALESCE(terms_accepted_ip,   ?),
            privacy_accepted_at = COALESCE(privacy_accepted_at, ?),
            privacy_version     = COALESCE(privacy_version,     ?),
+           privacy_accepted_ip = COALESCE(privacy_accepted_ip, ?),
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ?`,
       )
-      .bind(acceptedAt, TERMS_VERSION, acceptedAt, PRIVACY_VERSION, user.id)
+      .bind(acceptedAt, TERMS_VERSION, ip, acceptedAt, PRIVACY_VERSION, ip, user.id)
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };
   }
-
-  // auditAction already captures the request IP into audit_log.ip_address; we
-  // also mirror it into metadata for exact parity with the coach acceptance
-  // record (which stores ip in metadata too).
-  let ip: string | null = null;
-  try {
-    const h = await headers();
-    ip = h.get("cf-connecting-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
-  } catch { /* no request context — ip falls back to null */ }
 
   void auditAction({
     userId:       user.id,

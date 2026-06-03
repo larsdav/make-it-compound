@@ -69,28 +69,33 @@ export async function POST(req: Request) {
   // Record acceptance inline if it isn't already on file. COALESCE preserves
   // any earlier timestamp. This is the durable consent record for mobile.
   if (!existing?.terms_accepted_at) {
+    // The acceptance IP goes into audit_log AND onto the profiles row —
+    // audit_log is purged after 90 days, so the profiles columns are the
+    // permanent IP record.
+    const ip =
+      req.headers.get("cf-connecting-ip") ??
+      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+      null;
     try {
       await env.DB_CORE
         .prepare(
           `UPDATE profiles SET
              terms_accepted_at   = COALESCE(terms_accepted_at,   ?),
              terms_version       = COALESCE(terms_version,       ?),
+             terms_accepted_ip   = COALESCE(terms_accepted_ip,   ?),
              privacy_accepted_at = COALESCE(privacy_accepted_at, ?),
              privacy_version     = COALESCE(privacy_version,     ?),
+             privacy_accepted_ip = COALESCE(privacy_accepted_ip, ?),
              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
            WHERE id = ?`,
         )
-        .bind(completedAt, TERMS_VERSION, completedAt, PRIVACY_VERSION, user.id)
+        .bind(completedAt, TERMS_VERSION, ip, completedAt, PRIVACY_VERSION, ip, user.id)
         .run();
     } catch (err) {
       log.error("legal_stamp_failed", { userId: user.id, err });
       return serverError();
     }
 
-    const ip =
-      req.headers.get("cf-connecting-ip") ??
-      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-      null;
     void auditAction({
       userId:       user.id,
       action:       "legal.terms_accepted",

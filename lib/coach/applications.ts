@@ -12,6 +12,11 @@ export interface CoachApplicationInput {
     coachAgreementVersion: string;
     /** ISO-8601 timestamp of consent. The caller is the authoritative clock. */
     acceptedAt:            string;
+    /**
+     * Request IP at the moment of consent. Persisted onto profiles (permanent)
+     * in addition to audit_log (90-day window). Null when unavailable.
+     */
+    ip:                    string | null;
   };
 }
 
@@ -67,19 +72,22 @@ export async function submitCoachApplication(
     .prepare(
       `INSERT INTO profiles (
          id, full_name, role,
-         terms_accepted_at, terms_version,
-         privacy_accepted_at, privacy_version,
-         coach_agreement_accepted_at, coach_agreement_version
+         terms_accepted_at, terms_version, terms_accepted_ip,
+         privacy_accepted_at, privacy_version, privacy_accepted_ip,
+         coach_agreement_accepted_at, coach_agreement_version, coach_agreement_accepted_ip
        )
-       VALUES (?, ?, 'customer', ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, 'customer', ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          full_name                   = excluded.full_name,
          terms_accepted_at           = excluded.terms_accepted_at,
          terms_version               = excluded.terms_version,
+         terms_accepted_ip           = excluded.terms_accepted_ip,
          privacy_accepted_at         = excluded.privacy_accepted_at,
          privacy_version             = excluded.privacy_version,
+         privacy_accepted_ip         = excluded.privacy_accepted_ip,
          coach_agreement_accepted_at = excluded.coach_agreement_accepted_at,
          coach_agreement_version     = excluded.coach_agreement_version,
+         coach_agreement_accepted_ip = excluded.coach_agreement_accepted_ip,
          updated_at                  = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
     )
     .bind(
@@ -87,10 +95,13 @@ export async function submitCoachApplication(
       input.fullName,
       input.acceptance.acceptedAt,
       input.acceptance.termsVersion,
+      input.acceptance.ip,
       input.acceptance.acceptedAt,
       input.acceptance.privacyVersion,
+      input.acceptance.ip,
       input.acceptance.acceptedAt,
       input.acceptance.coachAgreementVersion,
+      input.acceptance.ip,
     )
     .run();
 

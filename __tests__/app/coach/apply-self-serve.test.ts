@@ -163,6 +163,7 @@ describe("submitCoachApplyForm — self-serve auto-approve", () => {
     expect(typeof passed.acceptance.privacyVersion).toBe("string");
     expect(typeof passed.acceptance.coachAgreementVersion).toBe("string");
     expect(typeof passed.acceptance.acceptedAt).toBe("string");
+    expect(passed.acceptance).toHaveProperty("ip");
   });
 
   it("does not pass background, motivation, or existingClientCount to submitCoachApplication", async () => {
