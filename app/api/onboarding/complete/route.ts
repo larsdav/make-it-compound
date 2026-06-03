@@ -17,6 +17,14 @@
  *
  * Web continues to use the Server Action so it can `redirect("/app")`
  * server-side. Mobile gets a JSON response and routes client-side.
+ *
+ * Legal acceptance: mobile has no separate "accept terms" step, so this
+ * route records acceptance inline. The caller MUST send `{ acceptedTerms:
+ * true }` the first time it completes onboarding (mirrors the web step-0
+ * checkbox and the coach signup `acceptedFlag`). Without it — and unless a
+ * prior acceptance is already on file — completion is rejected, so we never
+ * mark onboarding complete (or grant /app access) without a recorded,
+ * server-verified acceptance.
  */
 
 import { NextResponse } from "next/server";
@@ -24,27 +32,83 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
 import { ONBOARDING_TOTAL_STEPS } from "@/schemas/domain/lifecycle";
-import { unauthorized, serverError } from "@/lib/api-error";
+import { TERMS_VERSION, PRIVACY_VERSION } from "@/lib/legal/versions";
+import { unauthorized, serverError, badRequest } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.onboarding.complete" });
 
-export async function POST() {
+export async function POST(req: Request) {
   const user = await getApiUser();
   if (!user) return unauthorized();
 
   const env = await getEnvAsync();
 
+  let acceptedTerms = false;
+  try {
+    const body = (await req.json()) as { acceptedTerms?: unknown } | null;
+    acceptedTerms = body?.acceptedTerms === true;
+  } catch { /* empty / non-JSON body — treated as no acceptance flag */ }
+
   const existing = await env.DB_CORE
-    .prepare("SELECT onboarding_completed_at FROM profiles WHERE id = ? LIMIT 1")
+    .prepare("SELECT onboarding_completed_at, terms_accepted_at FROM profiles WHERE id = ? LIMIT 1")
     .bind(user.id)
-    .first<{ onboarding_completed_at: string | null }>();
+    .first<{ onboarding_completed_at: string | null; terms_accepted_at: string | null }>();
 
   if (existing?.onboarding_completed_at) {
     return NextResponse.json({ completedAt: existing.onboarding_completed_at });
   }
 
+  // Require a server-verified acceptance: either already on file, or sent now.
+  if (!existing?.terms_accepted_at && !acceptedTerms) {
+    return badRequest("You must accept the Terms & Conditions and Privacy Policy to continue.");
+  }
+
   const completedAt = new Date().toISOString();
+
+  // Record acceptance inline if it isn't already on file. COALESCE preserves
+  // any earlier timestamp. This is the durable consent record for mobile.
+  if (!existing?.terms_accepted_at) {
+    try {
+      await env.DB_CORE
+        .prepare(
+          `UPDATE profiles SET
+             terms_accepted_at   = COALESCE(terms_accepted_at,   ?),
+             terms_version       = COALESCE(terms_version,       ?),
+             privacy_accepted_at = COALESCE(privacy_accepted_at, ?),
+             privacy_version     = COALESCE(privacy_version,     ?),
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+           WHERE id = ?`,
+        )
+        .bind(completedAt, TERMS_VERSION, completedAt, PRIVACY_VERSION, user.id)
+        .run();
+    } catch (err) {
+      log.error("legal_stamp_failed", { userId: user.id, err });
+      return serverError();
+    }
+
+    const ip =
+      req.headers.get("cf-connecting-ip") ??
+      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+      null;
+    void auditAction({
+      userId:       user.id,
+      action:       "legal.terms_accepted",
+      resourceType: "profile",
+      resourceId:   user.id,
+      success:      true,
+      metadata:     { version: TERMS_VERSION, accepted_at: completedAt, ip, surface: "mobile_onboarding" },
+    });
+    void auditAction({
+      userId:       user.id,
+      action:       "legal.privacy_accepted",
+      resourceType: "profile",
+      resourceId:   user.id,
+      success:      true,
+      metadata:     { version: PRIVACY_VERSION, accepted_at: completedAt, ip, surface: "mobile_onboarding" },
+    });
+  }
+
   try {
     await env.DB_CORE
       .prepare(

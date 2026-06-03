@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { auditAction } from "@/lib/audit";
@@ -80,6 +80,77 @@ export async function setOnboardingStep(input: { step: number }) {
 }
 
 /**
+ * Record the user's explicit acceptance of the Terms & Conditions and Privacy
+ * Policy at onboarding step 0.
+ *
+ * This is the SERVER-SIDE enforcement of the step-0 checkbox. The durable
+ * acceptance record (the profiles {terms,privacy}_accepted_at + _version
+ * columns AND the hash-chained audit_log entries) is only ever written when
+ * the client sends an explicit `accepted === true` here — so the record can
+ * never assert consent the server didn't actually receive. This mirrors the
+ * server-validated acceptance flag on the coach signup path
+ * (`acceptedFlag` in app/(main)/coaches/apply/actions.ts).
+ *
+ * Recorded at step 0 (not at completion) so the record survives a user who
+ * accepts, advances, then resumes the wizard from another device days later —
+ * completeOnboarding() verifies this durable record rather than trusting a
+ * transient client flag. Idempotent: COALESCE preserves the first timestamp.
+ */
+export async function acceptOnboardingTerms(input: { accepted: boolean }) {
+  if (input?.accepted !== true) {
+    return { error: "Please accept the Terms & Conditions and Privacy Policy to continue." };
+  }
+
+  const { user, db } = await requireUser();
+  const acceptedAt = new Date().toISOString();
+
+  try {
+    await db
+      .prepare(
+        `UPDATE profiles SET
+           terms_accepted_at   = COALESCE(terms_accepted_at,   ?),
+           terms_version       = COALESCE(terms_version,       ?),
+           privacy_accepted_at = COALESCE(privacy_accepted_at, ?),
+           privacy_version     = COALESCE(privacy_version,     ?),
+           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ?`,
+      )
+      .bind(acceptedAt, TERMS_VERSION, acceptedAt, PRIVACY_VERSION, user.id)
+      .run();
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
+
+  // auditAction already captures the request IP into audit_log.ip_address; we
+  // also mirror it into metadata for exact parity with the coach acceptance
+  // record (which stores ip in metadata too).
+  let ip: string | null = null;
+  try {
+    const h = await headers();
+    ip = h.get("cf-connecting-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+  } catch { /* no request context — ip falls back to null */ }
+
+  void auditAction({
+    userId:       user.id,
+    action:       "legal.terms_accepted",
+    resourceType: "profile",
+    resourceId:   user.id,
+    success:      true,
+    metadata:     { version: TERMS_VERSION, accepted_at: acceptedAt, ip, surface: "onboarding" },
+  });
+  void auditAction({
+    userId:       user.id,
+    action:       "legal.privacy_accepted",
+    resourceType: "profile",
+    resourceId:   user.id,
+    success:      true,
+    metadata:     { version: PRIVACY_VERSION, accepted_at: acceptedAt, ip, surface: "onboarding" },
+  });
+
+  return {};
+}
+
+/**
  * Mark onboarding complete. Idempotent — subsequent calls don't reset the
  * timestamp. After this, middleware lets the user reach /app/*.
  */
@@ -87,13 +158,23 @@ export async function completeOnboarding() {
   const { user, db } = await requireUser();
 
   const existing = await db
-    .prepare("SELECT onboarding_completed_at FROM profiles WHERE id = ? LIMIT 1")
+    .prepare("SELECT onboarding_completed_at, terms_accepted_at FROM profiles WHERE id = ? LIMIT 1")
     .bind(user.id)
-    .first<{ onboarding_completed_at: string | null }>();
+    .first<{ onboarding_completed_at: string | null; terms_accepted_at: string | null }>();
 
   if (existing?.onboarding_completed_at) {
     // Already complete — don't overwrite the original timestamp.
     return {};
+  }
+
+  // Server-side gate: onboarding cannot complete unless acceptance of the
+  // Terms + Privacy Policy was already recorded (acceptOnboardingTerms at
+  // step 0). Without this, completeOnboarding would stamp an acceptance the
+  // server never verified — a record that asserts consent that may not have
+  // happened is worse than none. The wizard gates the checkbox client-side;
+  // this is the authoritative server-side enforcement.
+  if (!existing?.terms_accepted_at) {
+    return { error: "Please accept the Terms & Conditions and Privacy Policy to continue." };
   }
 
   const completedAt = new Date().toISOString();

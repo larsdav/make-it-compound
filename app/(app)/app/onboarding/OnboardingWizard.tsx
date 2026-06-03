@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { updateProfile } from "@/app/(app)/actions";
-import { setOnboardingStep, completeOnboarding, saveOnboardingAnswers } from "./actions";
+import { setOnboardingStep, completeOnboarding, saveOnboardingAnswers, acceptOnboardingTerms } from "./actions";
 import type { BiggestStress, EmergencyFund } from "@/schemas/domain/lifecycle";
 import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/form-validation";
 import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
@@ -169,12 +169,26 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
               )}
             </div>
 
+            {serverError && step === 0 && (
+              <p className="text-xs text-rose-600" role="alert">{serverError}</p>
+            )}
+
             <button
-              onClick={() => {
+              disabled={saving}
+              onClick={async () => {
                 if (!tosAccepted) { setTosError(true); return; }
+                // Record acceptance server-side BEFORE advancing — this is the
+                // durable, audit-logged consent record. Only advance if the
+                // server accepted it, so we never let a user past step 0
+                // without a recorded acceptance.
+                setSaving(true);
+                setServerError(null);
+                const res = await acceptOnboardingTerms({ accepted: true });
+                setSaving(false);
+                if (res?.error) { setServerError(res.error); return; }
                 goToStep(1);
               }}
-              className="w-full py-3 bg-brand-green text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors"
+              className="w-full py-3 bg-brand-green text-white rounded-xl font-semibold text-sm hover:bg-brand-green/90 transition-colors disabled:opacity-60"
             >
               Let&apos;s go →
             </button>

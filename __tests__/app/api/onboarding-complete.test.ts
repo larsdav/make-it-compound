@@ -49,11 +49,22 @@ async function flush() {
   await Promise.resolve();
 }
 
+/** Minimal Request stand-in: only json() + headers.get are used by the route. */
+function makeReq(body?: unknown): Request {
+  return {
+    json: async () => {
+      if (body === undefined) throw new Error("no body");
+      return body;
+    },
+    headers: { get: () => null },
+  } as unknown as Request;
+}
+
 describe("POST /api/onboarding/complete", () => {
   it("401 unauthenticated", async () => {
     mockGetUser.mockResolvedValue({ data: { user: null } });
     const { POST } = await import("@/app/api/onboarding/complete/route");
-    expect((await POST()).status).toBe(401);
+    expect((await POST(makeReq())).status).toBe(401);
   });
 
   it("returns existing timestamp when already complete (idempotent)", async () => {
@@ -61,11 +72,22 @@ describe("POST /api/onboarding/complete", () => {
       onboarding_completed_at: "2026-05-01T00:00:00Z",
     });
     const { POST } = await import("@/app/api/onboarding/complete/route");
-    const res = await POST();
+    const res = await POST(makeReq({}));
     expect(res.status).toBe(200);
     expect((await res.json() as Record<string, unknown>).completedAt).toBe("2026-05-01T00:00:00Z");
     expect(env.DB_CORE._stmt.run).not.toHaveBeenCalled();
     expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects with 400 when acceptance was never recorded and not sent", async () => {
+    env.DB_CORE._stmt.first.mockResolvedValueOnce({
+      onboarding_completed_at: null,
+      terms_accepted_at: null,
+    });
+    const { POST } = await import("@/app/api/onboarding/complete/route");
+    const res = await POST(makeReq({}));
+    expect(res.status).toBe(400);
+    expect(env.DB_CORE._stmt.run).not.toHaveBeenCalled();
   });
 
   it("writes the timestamp + audits + side-effects on first complete", async () => {
@@ -73,7 +95,7 @@ describe("POST /api/onboarding/complete", () => {
       .mockResolvedValueOnce(null)                              // pre-check: not complete
       .mockResolvedValue({ full_name: "Alex" });                 // welcome email lookup
     const { POST } = await import("@/app/api/onboarding/complete/route");
-    const res = await POST();
+    const res = await POST(makeReq({ acceptedTerms: true }));
     expect(res.status).toBe(200);
     const json = await res.json() as Record<string, unknown>;
     expect(typeof json.completedAt).toBe("string");

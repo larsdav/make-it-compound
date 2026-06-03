@@ -37,7 +37,11 @@ jest.mock("next/headers", () => ({
 const mockAudit = jest.fn();
 jest.mock("@/lib/audit", () => ({ auditAction: (...args: unknown[]) => mockAudit(...args) }));
 
-type ProfileRow = { onboarding_step: number; onboarding_completed_at: string | null } | null;
+type ProfileRow = {
+  onboarding_step: number;
+  onboarding_completed_at: string | null;
+  terms_accepted_at?: string | null;
+} | null;
 let profileRow: ProfileRow = { onboarding_step: 0, onboarding_completed_at: null };
 
 type Call = { sql: string; bindings: unknown[] };
@@ -64,7 +68,7 @@ beforeEach(() => {
   stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
 });
 
-import { setOnboardingStep, completeOnboarding } from "@/app/(app)/app/onboarding/actions";
+import { setOnboardingStep, completeOnboarding, acceptOnboardingTerms } from "@/app/(app)/app/onboarding/actions";
 
 function updateCall() {
   return calls.find((c) => c.sql.includes("UPDATE profiles"));
@@ -111,7 +115,8 @@ describe("setOnboardingStep", () => {
 
 describe("completeOnboarding", () => {
   it("stamps onboarding_completed_at, audits completion, and redirects to /app", async () => {
-    profileRow = { onboarding_step: 4, onboarding_completed_at: null };
+    // terms_accepted_at is set (recorded at step 0) — the completion gate passes.
+    profileRow = { onboarding_step: 4, onboarding_completed_at: null, terms_accepted_at: "2026-01-01T00:00:00Z" };
     // completeOnboarding ends with redirect("/app"); next/navigation's
     // redirect is mocked to throw "REDIRECT:/app" so we can observe both
     // the side effects (DB update + audit) AND the redirect.
@@ -122,11 +127,39 @@ describe("completeOnboarding", () => {
     expect(mockRedirect).toHaveBeenCalledWith("/app");
   });
 
+  it("refuses to complete when acceptance was never recorded (no terms_accepted_at)", async () => {
+    profileRow = { onboarding_step: 4, onboarding_completed_at: null, terms_accepted_at: null };
+    const r = await completeOnboarding();
+    expect(r.error).toMatch(/Terms/);
+    expect(updateCall()).toBeUndefined();
+    expect(mockRedirect).not.toHaveBeenCalled();
+  });
+
   it("is idempotent — re-running returns without redirect or update", async () => {
-    profileRow = { onboarding_step: 4, onboarding_completed_at: "2026-01-01T00:00:00Z" };
+    profileRow = { onboarding_step: 4, onboarding_completed_at: "2026-01-01T00:00:00Z", terms_accepted_at: "2026-01-01T00:00:00Z" };
     await completeOnboarding();
     expect(updateCall()).toBeUndefined();
     expect(mockAudit).not.toHaveBeenCalled();
     expect(mockRedirect).not.toHaveBeenCalled();
+  });
+});
+
+describe("acceptOnboardingTerms", () => {
+  it("rejects when accepted is not true — writes nothing", async () => {
+    const r = await acceptOnboardingTerms({ accepted: false });
+    expect(r.error).toMatch(/Terms/);
+    expect(updateCall()).toBeUndefined();
+    expect(mockAudit).not.toHaveBeenCalled();
+  });
+
+  it("stamps the acceptance columns and audits terms + privacy", async () => {
+    profileRow = { onboarding_step: 0, onboarding_completed_at: null, terms_accepted_at: null };
+    const r = await acceptOnboardingTerms({ accepted: true });
+    expect(r.error).toBeUndefined();
+    const upd = updateCall()!;
+    expect(upd.sql).toMatch(/terms_accepted_at/);
+    expect(upd.sql).toMatch(/privacy_accepted_at/);
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "legal.terms_accepted" }));
+    expect(mockAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "legal.privacy_accepted" }));
   });
 });
