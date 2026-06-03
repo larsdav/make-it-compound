@@ -27,8 +27,16 @@ const ACCESS_ITEMS = [
   { label: "Anything they could change — coach access is fully read-only", visible: false },
 ];
 
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+function formatDateTime(iso: string, timeZone: string): string {
+  // Log timestamps are stored UTC (schema default strftime(...'Z')). Render in
+  // the viewer's own timezone so the transparency log shows times that match
+  // their wall clock, with a short zone name to remove any ambiguity.
+  return new Date(iso).toLocaleString("en-US", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone,
+    timeZoneName: "short",
+  });
 }
 
 export default async function CoachSettingsPage() {
@@ -54,6 +62,16 @@ export default async function CoachSettingsPage() {
   let coachName: string | null = null;
   let recentAccess: { id: string; action: string; created_at: string }[] = [];
   let lastAccess: string | null = null;
+
+  // Viewer's own timezone — the log renders server-side on Workers (UTC), so
+  // without this the client would see UTC times instead of their local clock.
+  const viewerTz =
+    (
+      await env.DB_CORE
+        .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
+        .bind(user.id)
+        .first<{ preferred_timezone: string | null }>()
+    )?.preferred_timezone ?? "UTC";
 
   if (connection) {
     const [coachProfile, logsRes] = await Promise.all([
@@ -89,8 +107,8 @@ export default async function CoachSettingsPage() {
             <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Connected coach</p>
             <p className="text-lg font-bold text-brand-black dark:text-white">{coachName ?? "(no name set)"}</p>
             <p className="text-xs text-slate-400 mt-1">
-              Connected on {new Date(connection.accepted_at ?? connection.created_at).toLocaleDateString()}
-              {lastAccess && ` · last viewed your data on ${formatDateTime(lastAccess)}`}
+              Connected on {new Date(connection.accepted_at ?? connection.created_at).toLocaleDateString("en-US", { timeZone: viewerTz })}
+              {lastAccess && ` · last viewed your data on ${formatDateTime(lastAccess, viewerTz)}`}
             </p>
             <div className="mt-5">
               <DisconnectButton />
@@ -130,7 +148,7 @@ export default async function CoachSettingsPage() {
                 {recentAccess.map((log) => (
                   <li key={log.id} className="flex justify-between text-slate-600 dark:text-slate-400">
                     <span>{log.action.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</span>
-                    <span className="text-xs text-slate-400">{formatDateTime(log.created_at)}</span>
+                    <span className="text-xs text-slate-400">{formatDateTime(log.created_at, viewerTz)}</span>
                   </li>
                 ))}
               </ul>

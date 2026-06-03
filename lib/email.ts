@@ -193,14 +193,14 @@ export async function sendInviteEmail(
       </span>
     </div>
     <div style="padding:40px 32px">
-      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#1A1A18">You&apos;re Invited</h1>
+      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#1A1A18">You&apos;re invited</h1>
       <p style="margin:0 0 24px;font-size:15px;color:#475569;line-height:1.6">
         ${greeting} Your financial coaching portal is ready. Click the button below to create your account and get started.
       </p>
       <div style="text-align:center;margin:32px 0">
         <a href="${inviteUrl}"
            style="display:inline-block;background:#EF9F27;color:#1A1A18;font-weight:700;font-size:15px;padding:14px 32px;border-radius:12px;text-decoration:none">
-          Accept Invitation →
+          Accept invitation →
         </a>
       </div>
       <p style="margin:24px 0 0;font-size:13px;color:#94a3b8;text-align:center">
@@ -230,10 +230,13 @@ export async function sendInviteEmail(
 export async function sendDeletionScheduledEmail(
   email: string,
   scheduledAt: string,
+  timeZone: string = "UTC",
 ): Promise<void> {
   const cancelUrl  = `${SITE_URL}/auth/deletion-scheduled`;
+  // Pin to the user's timezone so the named deletion date matches their
+  // calendar — this builder runs server-side (Workers = UTC) with no browser.
   const formatted  = new Date(scheduledAt).toLocaleDateString("en-US", {
-    weekday: "long", year: "numeric", month: "long", day: "numeric",
+    weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone,
   });
 
   await trackedSend({
@@ -360,8 +363,8 @@ function billingEmail(
   });
 }
 
-export function sendTrialEndingEmail(email: string, trialEndIso: string | null): Promise<void> {
-  const dateStr = trialEndIso ? new Date(trialEndIso).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) : "soon";
+export function sendTrialEndingEmail(email: string, trialEndIso: string | null, timeZone: string = "UTC"): Promise<void> {
+  const dateStr = trialEndIso ? new Date(trialEndIso).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone }) : "soon";
   return billingEmail(
     email,
     `Your ${SITE_NAME} trial ends ${dateStr}`,
@@ -377,7 +380,7 @@ export function sendPaymentFailedEmail(email: string): Promise<void> {
   return billingEmail(
     email,
     `${SITE_NAME}: Payment failed`,
-    "We couldn't process your payment",
+    "We could not process your payment",
     `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your most recent payment didn't go through. Update your payment method to keep access to your account.</p>`,
     `${SITE_URL}/app/settings/billing`,
     "Update payment method",
@@ -674,7 +677,7 @@ export function sendSpendingAnomalyEmail(input: {
   const sig = (input.tierSig ?? "").slice(0, 120);
   return billingEmail(
     input.email,
-    `${SITE_NAME}: spending alert for ${new Date().toLocaleString("default", { month: "long" })}`,
+    `${SITE_NAME}: Spending alert for ${new Date().toLocaleString("default", { month: "long" })}`,
     "Heads up on your spending this month",
     `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">We noticed some categories running higher than usual:</p>
      <blockquote style="margin:0 0 16px;padding:12px 16px;border-left:3px solid #EF9F27;background:#FAF8F4;font-size:14px;color:#475569">
@@ -702,10 +705,11 @@ export async function sendDataExportEmail(
     downloadUrl:  string;
     expiresAt:    Date;
   },
+  timeZone: string = "UTC",
 ): Promise<void> {
   const totalRows  = Object.values(payload.rowCounts).reduce((s, n) => s + n, 0);
   const expiresLabel = payload.expiresAt.toLocaleDateString("en-US", {
-    year: "numeric", month: "long", day: "numeric",
+    year: "numeric", month: "long", day: "numeric", timeZone,
   });
 
   const rowSummary = Object.entries(payload.rowCounts)

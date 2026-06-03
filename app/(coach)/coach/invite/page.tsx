@@ -2,10 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
+import { getEnvAsync } from "@/lib/cf-context";
 import { listCoachInvitations } from "@/lib/coach/invitations";
 import { getClientLimitState } from "@/lib/coach/limits";
 import InviteForm from "./InviteForm";
+import BulkInviteForm from "./BulkInviteForm";
 import ResendButton from "./ResendButton";
+import CoachCodeCard from "./CoachCodeCard";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 
@@ -20,14 +23,34 @@ function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
+function InviteStatusBadge({ status }: { status: string }) {
+  const config: Record<string, { label: string; cls: string }> = {
+    redeemed: { label: "Accepted",  cls: "bg-emerald-100 text-emerald-700" },
+    expired:  { label: "Expired",   cls: "bg-stone-100 text-slate-500" },
+    cancelled:{ label: "Cancelled", cls: "bg-stone-100 text-slate-500" },
+    bounced:  { label: "Bounced",   cls: "bg-rose-100 text-rose-700" },
+  };
+  const { label, cls } = config[status] ?? { label: status, cls: "bg-stone-100 text-slate-500" };
+  return (
+    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${cls}`}>
+      {label}
+    </span>
+  );
+}
+
 export default async function CoachInvitePage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const [invitations, limit] = await Promise.all([
+  const env = await getEnvAsync();
+  const [invitations, limit, profile] = await Promise.all([
     listCoachInvitations(user.id),
     getClientLimitState(user.id),
+    env.DB_CORE
+      .prepare("SELECT coach_connection_code FROM profiles WHERE id = ? LIMIT 1")
+      .bind(user.id)
+      .first<{ coach_connection_code: string | null }>(),
   ]);
 
   const pending = invitations.filter((i) => i.status === "pending");
@@ -47,8 +70,20 @@ export default async function CoachInvitePage() {
         }
       />
 
-      <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6 mb-10">
+      <CoachCodeCard code={profile?.coach_connection_code ?? null} />
+
+      <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6 mb-6">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Invite one client</h2>
         <InviteForm />
+      </section>
+
+      <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6 mb-10">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-1">Invite your whole book at once</h2>
+        <p className="text-xs text-slate-500 mb-4 leading-relaxed">
+          Migrating existing clients? Paste a list of emails or upload a CSV export from your old tool —
+          we&apos;ll send each one an invitation. Up to {/* cap surfaced inside the form */}50 per batch.
+        </p>
+        <BulkInviteForm />
       </section>
 
       <section className="mb-10">
@@ -102,7 +137,7 @@ export default async function CoachInvitePage() {
                 {past.map((i) => (
                   <tr key={i.id} className="border-t border-stone-100 dark:border-gray-800">
                     <td className="px-6 py-4 text-brand-black dark:text-white">{i.invited_email}</td>
-                    <td className="px-6 py-4 text-slate-500">{i.status}</td>
+                    <td className="px-6 py-4"><InviteStatusBadge status={i.status} /></td>
                     <td className="px-6 py-4 text-slate-500">{formatDate(i.created_at)}</td>
                   </tr>
                 ))}

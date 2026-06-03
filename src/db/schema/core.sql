@@ -136,6 +136,7 @@ CREATE TABLE IF NOT EXISTS coach_profiles (
   bio                   TEXT,
   specialties           TEXT NOT NULL DEFAULT '[]', -- JSON array
   website               TEXT,
+  email                 TEXT,                        -- denormalized from Supabase auth (see migration 0048)
   connection_code       TEXT UNIQUE,
   application_status    TEXT NOT NULL DEFAULT 'pending'
                           CHECK (application_status IN ('pending','approved','rejected','withdrawn')),

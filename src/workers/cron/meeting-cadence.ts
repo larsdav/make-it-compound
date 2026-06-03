@@ -116,9 +116,9 @@ async function sendBriefEmail(
 
   const [coachRow, clientRow] = await Promise.all([
     env.DB_CORE
-      .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+      .prepare("SELECT full_name, preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
       .bind(row.coach_id)
-      .first<{ full_name: string | null }>(),
+      .first<{ full_name: string | null; preferred_timezone: string | null }>(),
     env.DB_CORE
       .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
       .bind(row.client_id)
@@ -134,7 +134,16 @@ async function sendBriefEmail(
     // something the morning of the session.
   }
 
-  const sessionAt = new Date(row.next_session_at).toLocaleString("en-US", { dateStyle: "long", timeStyle: "short" });
+  // Render the session time in the coach's timezone — this email runs on a
+  // Workers cron (UTC), so without an explicit timeZone the time would be off
+  // by the coach's UTC offset. timeZoneName makes the zone unambiguous.
+  const coachTz = coachRow?.preferred_timezone ?? "UTC";
+  const sessionAt = new Date(row.next_session_at).toLocaleString("en-US", {
+    dateStyle: "long",
+    timeStyle: "short",
+    timeZone: coachTz,
+    timeZoneName: "short",
+  });
   const coachName  = coachRow?.full_name ?? "Coach";
   const clientName = clientRow?.full_name ?? "your client";
   const subject = `Pre-session brief for ${clientName}`;

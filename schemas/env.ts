@@ -151,7 +151,17 @@ const optionalSchema = z.object({
   // the matching client widget key; when unset the client emits the sentinel
   // captchaToken="dev", which the helper rejects.
   TURNSTILE_SECRET_KEY:            z.string().min(1, "TURNSTILE_SECRET_KEY must not be empty.").optional(),
-  NEXT_PUBLIC_TURNSTILE_SITE_KEY:  z.string().min(1).optional(),
+  // Public widget key. Dev intentionally sets this to "" (empty) as a wrangler
+  // var to disable the captcha (see wrangler.jsonc env.dev), and the OpenNext
+  // runtime can surface an unset/empty NEXT_PUBLIC_* as `null` rather than
+  // `undefined` — both of which a bare `.optional()` REJECTS ("Invalid input:
+  // expected string, received null"), crashing the whole worker on boot
+  // (the 2026-06-03 dev 500). Normalize null/"" → undefined so an absent key
+  // is cleanly "disabled" while a real key still must be a non-empty string.
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY:  z.preprocess(
+    (v) => (v === "" || v === null ? undefined : v),
+    z.string().min(1).optional(),
+  ),
 
   // Monitoring
   SENTRY_DSN:        z.string().optional(),
@@ -159,6 +169,12 @@ const optionalSchema = z.object({
 
   // Standard Next.js
   NODE_ENV: z.enum(["development", "test", "production"]).optional(),
+
+  // Cloudflare environment marker (wrangler `vars`). "production" on the prod
+  // worker, "development" on the deployed dev worker. This — NOT NODE_ENV — is
+  // the real "is this production?" signal: OpenNext builds BOTH workers with
+  // NODE_ENV="production", so NODE_ENV can't tell prod from the dev worker.
+  ENVIRONMENT: z.enum(["development", "production"]).optional(),
 });
 
 /**
@@ -173,7 +189,14 @@ export const envSchema = requiredSchema.merge(optionalSchema).superRefine((env, 
   // the misconfiguration that broke prod login on 2026-06-03. Make it a hard
   // failure in production so a bad/absent value surfaces at deploy + /api/health
   // instead of silently locking everyone out.
-  if (env.NODE_ENV === "production" && !env.TURNSTILE_SECRET_KEY) {
+  //
+  // Key off ENVIRONMENT, not NODE_ENV: the deployed DEV worker is an OpenNext
+  // production build (NODE_ENV="production") but intentionally omits Turnstile.
+  // Using NODE_ENV here is what 500'd the entire dev worker on 2026-06-03.
+  const isProd = env.ENVIRONMENT
+    ? env.ENVIRONMENT === "production"
+    : env.NODE_ENV === "production";
+  if (isProd && !env.TURNSTILE_SECRET_KEY) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["TURNSTILE_SECRET_KEY"],

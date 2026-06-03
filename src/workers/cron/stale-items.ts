@@ -38,32 +38,49 @@ const SURFACE_AFTER_DAYS = 60;
 /** Don't send the same user another re-engage email within this window. */
 const REENGAGE_DEDUP_DAYS = 14;
 
+/** Page size for the candidate scan. Keyset-paginated on the unique Plaid
+ *  item_id so EVERY stale item is processed each run. A fixed `LIMIT 500` with
+ *  no cursor processed the same first 500 every week — at scale the bulk of
+ *  inactive items (the avoidable Plaid spend this cron exists to catch) were
+ *  never surfaced. Audit writes stay sequential (the hash chain is
+ *  order-dependent), so this paginates inline rather than fanning out. */
+const PAGE = 500;
+
 export async function runStaleItemDetector(env: StaleItemEnv): Promise<void> {
   const reengageCutoff = isoDaysAgo(REENGAGE_AFTER_DAYS);
 
   // Find candidates: any user with an active Plaid Item whose last_active_at
-  // is older than the re-engage threshold (or null = never seen). Limited to
-  // 500 per run; the cron repeats weekly so the backlog drains.
-  const { results } = await env.DB_CORE
-    .prepare(
-      `SELECT p.id AS user_id, p.last_active_at, pi.item_id AS plaid_item_id,
-              s.status AS subscription_status
-       FROM profiles p
-       JOIN plaid_items pi ON pi.user_id = p.id AND pi.status = 'active'
-       LEFT JOIN subscriptions s ON s.user_id = p.id
-       WHERE (p.last_active_at IS NULL OR p.last_active_at < ?)
-       LIMIT 500`,
-    )
-    .bind(reengageCutoff)
-    .all<Candidate>();
+  // is older than the re-engage threshold (or null = never seen). Keyset on
+  // pi.item_id (unique per row — a user with N items yields N rows, so a
+  // user_id cursor could skip the 2nd+ item at a page boundary).
+  let cursor = "";
+  for (;;) {
+    const { results } = await env.DB_CORE
+      .prepare(
+        `SELECT p.id AS user_id, p.last_active_at, pi.item_id AS plaid_item_id,
+                s.status AS subscription_status
+         FROM profiles p
+         JOIN plaid_items pi ON pi.user_id = p.id AND pi.status = 'active'
+         LEFT JOIN subscriptions s ON s.user_id = p.id
+         WHERE (p.last_active_at IS NULL OR p.last_active_at < ?)
+           AND pi.item_id > ?
+         ORDER BY pi.item_id
+         LIMIT ?`,
+      )
+      .bind(reengageCutoff, cursor, PAGE)
+      .all<Candidate>();
 
-  if (!results || results.length === 0) return;
+    if (!results || results.length === 0) return;
 
-  for (const row of results) {
-    const days = daysSince(row.last_active_at);
-    const decision = classify(days);
-    await executeDecision(env, row, decision);
-    await writeAudit(env, row.user_id, { decision, days, itemId: row.plaid_item_id });
+    for (const row of results) {
+      const days = daysSince(row.last_active_at);
+      const decision = classify(days);
+      await executeDecision(env, row, decision);
+      await writeAudit(env, row.user_id, { decision, days, itemId: row.plaid_item_id });
+    }
+
+    if (results.length < PAGE) return;
+    cursor = results[results.length - 1]!.plaid_item_id;
   }
 }
 

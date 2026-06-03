@@ -10,7 +10,7 @@
  *   • Tooltips explain rate limits + AI personalization toggle.
  */
 
-import { useState, useTransition, useId } from "react";
+import { useState, useTransition, useId, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -46,6 +46,7 @@ export default function OutreachClient({ cohorts }: Props) {
   const [personalize, setPersonalize] = useState(true);
   const [preview, setPreview] = useState<PreviewResult | null>(null);
   const [pending, startTransition] = useTransition();
+  const previewRef = useRef<HTMLElement | null>(null);
 
   function runPreview() {
     startTransition(async () => {
@@ -54,6 +55,9 @@ export default function OutreachClient({ cohorts }: Props) {
       setPreview(res);
       if (res.members.length === 0) {
         toast("Cohort is empty — nobody matches right now");
+      } else {
+        // Give React a tick to paint the preview, then scroll it into view.
+        setTimeout(() => previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
       }
     });
   }
@@ -162,7 +166,7 @@ export default function OutreachClient({ cohorts }: Props) {
       </section>
 
       {/* Preview */}
-      <section className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
+      <section ref={previewRef} className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
         <div className="flex items-baseline justify-between mb-3">
           <h2 className="text-sm font-bold text-brand-black dark:text-white">3. Preview</h2>
           <button

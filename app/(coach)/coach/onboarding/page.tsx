@@ -45,6 +45,13 @@ export default async function CoachOnboardingPage() {
         <p className="mt-4 text-base text-slate-600 leading-relaxed max-w-xl mx-auto">
           Pick a plan to unlock your dashboard, invite your clients, and start every session with their real numbers in front of you.
         </p>
+        <p className="mt-3 text-sm font-semibold text-brand-green">
+          30 days free · no credit card required · cancel any time
+        </p>
+        <p className="mt-4 text-sm text-slate-500">
+          Want to look around first?{" "}
+          <a href="/coaches/demo" className="text-brand-green underline">Tour a sample client dashboard →</a>
+        </p>
       </header>
 
       <section className="mb-10 grid grid-cols-1 md:grid-cols-3 gap-4">

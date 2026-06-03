@@ -5,6 +5,7 @@ import { z } from "zod";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { createCoachInvitation, resendInvitation } from "@/lib/coach/invitations";
+import { BULK_INVITE_MAX } from "@/lib/coach/invite-constants";
 import { sendClientInvitationEmail } from "@/lib/email";
 import { SITE_URL } from "@/lib/constants";
 import { auditAction } from "@/lib/audit";
@@ -100,6 +101,117 @@ export async function sendCoachInvite(formData: FormData): Promise<InviteResult>
     return { ok: false, error: `Invitation created but email failed: ${emailError}`, reason: "email_failed" };
   }
   return { ok: true };
+}
+
+const BulkInviteSchema = z.object({
+  emails:          z.array(z.string().email().max(254)).min(1).max(BULK_INVITE_MAX),
+  personalMessage: z.string().trim().max(2000).optional(),
+});
+
+export interface BulkInviteResult {
+  ok: boolean;
+  error?: string;
+  sent: number;
+  failed: number;
+  results: Array<{ email: string; ok: boolean; error?: string }>;
+}
+
+/**
+ * Bulk client invitation — paste/CSV path for a coach migrating an existing
+ * book. Reuses the single-invite primitives so limit enforcement, token
+ * hashing, and the invitation email are identical to the one-at-a-time flow.
+ *
+ * Emails are de-duplicated and processed sequentially so the per-client
+ * `enforceClientLimit` check fails closed the moment slots run out — the
+ * remaining recipients come back as failures with a clear reason rather than
+ * silently over-filling the plan.
+ */
+export async function sendBulkCoachInvites(input: {
+  emails: string[];
+  personalMessage?: string;
+}): Promise<BulkInviteResult> {
+  const coach = await assertCoach().catch(() => null);
+  if (!coach) return { ok: false, error: "Unauthorized", sent: 0, failed: 0, results: [] };
+
+  // Normalise + de-dupe before validation so the cap counts unique addresses.
+  const unique = Array.from(
+    new Set(input.emails.map((e) => e.trim().toLowerCase()).filter(Boolean)),
+  );
+  const parsed = BulkInviteSchema.safeParse({ emails: unique, personalMessage: input.personalMessage });
+  if (!parsed.success) {
+    const tooMany = unique.length > BULK_INVITE_MAX;
+    return {
+      ok: false,
+      error: tooMany
+        ? `Too many addresses — send at most ${BULK_INVITE_MAX} at a time.`
+        : "No valid email addresses found. Check the formatting and try again.",
+      sent: 0,
+      failed: 0,
+      results: [],
+    };
+  }
+
+  const message = parsed.data.personalMessage?.trim() || null;
+  const results: BulkInviteResult["results"] = [];
+
+  for (const email of parsed.data.emails) {
+    const created = await createCoachInvitation(coach.userId, email, message);
+    if (!created.ok) {
+      const error =
+        created.reason === "client_limit_reached"
+          ? `Plan limit reached (${created.limit ?? 0} clients)`
+          : created.reason === "no_active_coach_subscription"
+            ? "Choose a plan first"
+            : "Could not create invitation";
+      results.push({ email, ok: false, error });
+      // Once we hit the plan ceiling every subsequent invite will fail the
+      // same way — stop early and report the rest as skipped.
+      if (created.reason === "client_limit_reached") {
+        for (const rest of parsed.data.emails.slice(parsed.data.emails.indexOf(email) + 1)) {
+          results.push({ email: rest, ok: false, error: "Skipped — plan limit reached" });
+        }
+        break;
+      }
+      continue;
+    }
+
+    const inviteUrl = `${SITE_URL}/signup?invite=${created.token}`;
+    let emailError: string | null = null;
+    try {
+      await sendClientInvitationEmail({
+        toEmail:         email,
+        coachName:       coach.displayName,
+        inviteUrl,
+        personalMessage: message,
+      });
+    } catch (e) {
+      emailError = e instanceof Error ? e.message : String(e);
+      log.error("bulk_invite_email_failed", { err: emailError });
+    }
+
+    void auditAction({
+      userId:       coach.userId,
+      action:       "coach.invitation_sent",
+      resourceType: "coach_invitation",
+      resourceId:   created.invitationId,
+      success:      emailError === null,
+      metadata:     { invited_email: email, bulk: true, email_error: emailError ?? undefined },
+    });
+
+    results.push(
+      emailError
+        ? { email, ok: false, error: "Created, but email failed to send" }
+        : { email, ok: true },
+    );
+  }
+
+  const sent = results.filter((r) => r.ok).length;
+  const failed = results.length - sent;
+
+  revalidatePath("/coach/invite");
+  revalidatePath("/coach");
+
+  return { ok: sent > 0, sent, failed, results };
 }
 
 export async function resendCoachInvite(formData: FormData): Promise<InviteResult> {

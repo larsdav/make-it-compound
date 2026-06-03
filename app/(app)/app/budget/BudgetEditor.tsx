@@ -366,8 +366,8 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                       {delta !== null && (
                         <p className={`text-xs ${delta === 0 ? "text-slate-500 dark:text-slate-400" : delta > 0 ? "text-rose-400" : "text-emerald-500"}`}>
                           {delta === 0
-                            ? "same as last mo"
-                            : `${delta > 0 ? "+" : ""}${fmt(Math.abs(delta))} vs last mo`}
+                            ? "same as last month"
+                            : `${delta > 0 ? "+" : ""}${fmt(Math.abs(delta))} vs last month`}
                         </p>
                       )}
                     </div>

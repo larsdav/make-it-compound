@@ -19,20 +19,26 @@ import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResour
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { loadHouseholdPretax } from "@/lib/savings/pretax";
 import type { CompoundEnv } from "@/lib/db/env";
-import { readCursor, writeCursor } from "./cursor";
+import { scanAndEnqueue } from "./fanout-producer";
+import { recordCronRun } from "./heartbeat";
 import { logger } from "@/lib/log";
+import type { Queue } from "@cloudflare/workers-types";
 
 const log = logger.child({ module: "cron.weekly-score" });
 
 interface WeeklyScoreEnv {
-  DB_CORE:   D1Database;
-  DB_LEDGER: D1Database;
-  DB_AUDIT:  D1Database;
-  AI:        Ai;
-  KV_CACHE:  KVNamespace;
+  DB_CORE:      D1Database;
+  DB_LEDGER:    D1Database;
+  DB_AUDIT:     D1Database;
+  AI:           Ai;
+  KV_CACHE:     KVNamespace;
+  FANOUT_QUEUE: Queue<unknown>;
 }
 
-const BATCH_SIZE = 200;
+/** Producer page size — ids per keyset-pagination scan. The expensive
+ *  per-user work runs later in the fanout consumer, so this just bounds the
+ *  producer's own result-set size, not the total users covered. */
+const SCAN_PAGE = 1_000;
 
 /**
  * Score a single user for a given Monday. Exported so `/api/health-score/compute`
@@ -194,39 +200,42 @@ export async function scoreOneUser(
     .run();
 }
 
+/**
+ * Producer: scan every eligible user (onboarded + active/trialing sub) and
+ * enqueue one `weekly_score` fanout message each. The per-user scoring
+ * (scoreOneUser) runs in the fanout consumer. Idempotent via
+ * UNIQUE(user_id, score_date), so a queue retry is a no-op.
+ *
+ * Was an inline `BATCH_SIZE=200` cursor loop that only covered 200 users per
+ * weekly run — everyone past the first 200 got scored once every ceil(N/200)
+ * weeks. Fanning out gives full coverage every run.
+ */
 export async function runWeeklyScoreCron(env: WeeklyScoreEnv): Promise<void> {
   const scoreDate = mondayOfWeek();
+  const runDate   = new Date().toISOString();
 
-  // Cursor-paginate by user_id so weekly runs cover every eligible user
-  // across runs instead of re-scoring the same first page. Idempotent via
-  // UNIQUE(user_id, score_date), so a wrap-boundary re-score is a no-op.
-  const cursor = await readCursor(env.KV_CACHE, "weekly_score");
+  const enqueued = await scanAndEnqueue(
+    env.FANOUT_QUEUE,
+    async (cursor, limit) => {
+      const { results } = await env.DB_CORE
+        .prepare(
+          `SELECT p.id AS user_id
+           FROM profiles p
+           JOIN subscriptions s ON s.user_id = p.id
+           WHERE p.onboarding_completed_at IS NOT NULL
+             AND s.status IN ('active','trialing')
+             AND p.id > ?
+           ORDER BY p.id
+           LIMIT ?`,
+        )
+        .bind(cursor, limit)
+        .all<{ user_id: string }>();
+      return (results ?? []).map((r) => r.user_id);
+    },
+    (userId) => ({ kind: "weekly_score", userId, scoreDate, runDate }),
+    SCAN_PAGE,
+  );
 
-  // Eligible: completed onboarding + active or trialing subscription.
-  const { results } = await env.DB_CORE
-    .prepare(
-      `SELECT p.id AS user_id
-       FROM profiles p
-       JOIN subscriptions s ON s.user_id = p.id
-       WHERE p.onboarding_completed_at IS NOT NULL
-         AND s.status IN ('active','trialing')
-         AND p.id > ?
-       ORDER BY p.id
-       LIMIT ?`,
-    )
-    .bind(cursor, BATCH_SIZE)
-    .all<{ user_id: string }>();
-
-  const userIds = (results ?? []).map((r) => r.user_id);
-  await writeCursor(env.KV_CACHE, "weekly_score", userIds[userIds.length - 1] ?? null, userIds.length === BATCH_SIZE);
-
-  for (const userId of userIds) {
-    try {
-      await scoreOneUser(userId, scoreDate, env);
-    } catch (err) {
-      log.error("user_failed", { userId, err });
-    }
-  }
-
-  log.info("scored", { users: userIds.length, week: scoreDate });
+  await recordCronRun(env.KV_CACHE, "weekly_score", enqueued);
+  log.info("enqueued", { users: enqueued, week: scoreDate });
 }

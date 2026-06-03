@@ -131,7 +131,7 @@ const faqs = [
   {
     question: "How does client billing work?",
     answer:
-      "Each client pays $12/month (or $99/year) for the Compound consumer app. Or you can include their subscription in your coaching package and pay on their behalf. Your coach plan covers the platform for you.",
+      "Each client pays $12/month (or $99/year) for the Compound consumer app, billed to their own account. Your coach plan is separate and includes your own Compound app.",
   },
   {
     question: "Can I use Compound just for myself?",

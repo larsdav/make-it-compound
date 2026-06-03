@@ -408,12 +408,19 @@ async function processOneExport(job: DataExport): Promise<ExportOutcome> {
     const downloadUrl = `${SITE_URL}/api/account/export/${job.id}/download`;
     const expiresAt   = new Date(Date.now() + DOWNLOAD_TTL_DAYS * 24 * 60 * 60 * 1000);
 
+    const tz = (
+      await env.DB_CORE
+        .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
+        .bind(job.user_id)
+        .first<{ preferred_timezone: string | null }>()
+    )?.preferred_timezone ?? "UTC";
+
     await sendDataExportEmail(recipient, {
       format:     job.format,
       rowCounts:  generated.rowCounts,
       downloadUrl,
       expiresAt,
-    });
+    }, tz);
 
     await env.DB_CORE
       .prepare(

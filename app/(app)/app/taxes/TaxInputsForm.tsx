@@ -67,7 +67,7 @@ export default function TaxInputsForm(initial: Props) {
         aria-expanded={open}
       >
         <div className="min-w-0 pr-3">
-          <h2 className="text-sm font-bold text-brand-black dark:text-white">Your {initial.taxYear} numbers</h2>
+          <h2 className="text-sm font-bold text-brand-black dark:text-white">Your {initial.taxYear} Numbers</h2>
           <p className="text-xs text-slate-400 mt-0.5">
             {filledCount === 0
               ? "Filing status, AGI, 1098 mortgage interest, 1098-E student loan, quarterly estimates…"

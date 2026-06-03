@@ -153,7 +153,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     const result = await confirmAiCategoryAsRule(t.id);
     setSaving(false);
     if ((result as { error?: string } | null)?.error) {
-      toast.error("Couldn't save rule");
+      toast.error("Could not save rule");
       return;
     }
     setPillDismissed(true);
@@ -202,7 +202,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             onClick: async () => {
               const r = await updateTransactionCategory(t.id, newCatId, true);
               if ((r as { error?: string } | null)?.error) {
-                toast.error("Couldn't apply to all");
+                toast.error("Could not apply to all");
                 return;
               }
               toast.success(successMsg);
@@ -232,7 +232,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     setSaving(false);
     if ((result as { error?: string } | null)?.error) {
       setExcludedFromRate(prev); // rollback
-      toast.error("Couldn't update");
+      toast.error("Could not update");
       return;
     }
     toast.success(next ? "Marked as a one-off — kept out of your savings rate" : "Counting this in your savings rate again");
@@ -492,7 +492,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 "savings rate" alone left users unsure what it does. */}
             {!readOnly && t.amount_cents > 0 && (
               <p className="text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
-                A <span className="font-medium text-slate-500 dark:text-slate-400">one-off</span> is an unusual expense — a car repair, a medical bill, a flight — that isn&apos;t part of your normal monthly spending. Marking it keeps it out of your savings-rate and budget-health score so one rare expense doesn&apos;t make a good month look bad. It still counts in your spending totals.
+                A <span className="font-medium text-slate-500 dark:text-slate-400">one-off</span>{" "}is an unusual expense — a car repair, a medical bill, a flight — that isn&apos;t part of your normal monthly spending. Marking it keeps it out of your savings-rate and budget-health score so one rare expense doesn&apos;t make a good month look bad. It still counts in your spending totals.
               </p>
             )}
             </div>

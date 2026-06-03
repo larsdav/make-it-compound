@@ -86,6 +86,30 @@ describe("safeParseEnv", () => {
     expect(r.errors.some((e) => e.variable === "TURNSTILE_SECRET_KEY")).toBe(false);
   });
 
+  // The deployed DEV worker is an OpenNext production build (NODE_ENV="production")
+  // but sets ENVIRONMENT="development" and intentionally omits Turnstile. ENVIRONMENT
+  // must win over NODE_ENV here, or the whole dev worker 500s on boot (2026-06-03).
+  it("does not require TURNSTILE_SECRET_KEY when ENVIRONMENT=development despite NODE_ENV=production", () => {
+    const r = safeParseEnv({ ...VALID_ENV, NODE_ENV: "production", ENVIRONMENT: "development" });
+    expect(r.errors.some((e) => e.variable === "TURNSTILE_SECRET_KEY")).toBe(false);
+  });
+
+  it("requires TURNSTILE_SECRET_KEY when ENVIRONMENT=production", () => {
+    const r = safeParseEnv({ ...VALID_ENV, NODE_ENV: "production", ENVIRONMENT: "production" });
+    expect(r.errors.some((e) => e.variable === "TURNSTILE_SECRET_KEY")).toBe(true);
+  });
+
+  // Dev sets NEXT_PUBLIC_TURNSTILE_SITE_KEY="" (disabled) as a wrangler var, and
+  // the OpenNext runtime may surface it as null. A bare .optional() rejects both,
+  // crashing the worker on boot (2026-06-03 dev 500). Empty/null must be tolerated.
+  it.each([["empty string", ""], ["null", null]])(
+    "tolerates NEXT_PUBLIC_TURNSTILE_SITE_KEY = %s (treats as disabled)",
+    (_label, value) => {
+      const r = safeParseEnv({ ...VALID_ENV, NEXT_PUBLIC_TURNSTILE_SITE_KEY: value as unknown as string });
+      expect(r.errors.some((e) => e.variable === "NEXT_PUBLIC_TURNSTILE_SITE_KEY")).toBe(false);
+    },
+  );
+
   it("rejects non-numeric resilience overrides", () => {
     const r = safeParseEnv({ ...VALID_ENV, PLAID_RETRY_MAX: "not-a-number" });
     expect(r.ok).toBe(false);

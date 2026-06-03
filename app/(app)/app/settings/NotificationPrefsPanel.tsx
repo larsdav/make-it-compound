@@ -107,7 +107,7 @@ export default function NotificationPrefsPanel({ initial }: Props) {
         toast.success("Saved");
       } catch {
         setPrefs(previous); // rollback
-        toast.error("Couldn't save — try again");
+        toast.error("Could not save — try again");
       }
     });
   }

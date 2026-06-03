@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 interface Props {
   categoryName: string;
@@ -10,32 +11,74 @@ interface Props {
   onToggleRollover?: () => void;
 }
 
+const MENU_WIDTH = 208; // w-52
+const GAP = 6;
+
 /**
  * Per-row overflow menu (⋯) holding the low-frequency budget-row actions —
  * rollover toggle + remove. Keeps these off the row itself (no accidental
  * mobile taps) while staying discoverable, now that the global edit mode that
  * used to host them is gone. Click-outside / Escape close, matching ActionsMenu.
+ *
+ * The dropdown renders in a portal with fixed positioning anchored to the
+ * trigger. The budget rows live inside cards with `overflow-hidden` (for the
+ * rounded corners), which previously clipped a plain `absolute` dropdown on the
+ * lower rows. Portaling to <body> escapes that clip, and we flip the menu
+ * upward when there isn't room below so it's never cut off at the viewport edge.
  */
 export default function BudgetRowMenu({ categoryName, onDelete, rollover, onToggleRollover }: Props) {
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
+
+  const reposition = useCallback(() => {
+    const btn = btnRef.current;
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const menuH = menuRef.current?.offsetHeight ?? 96;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < menuH + GAP && rect.top > menuH + GAP;
+    const top = openUp ? rect.top - menuH - GAP : rect.bottom + GAP;
+    // Right-align with the trigger, clamped into the viewport on both edges.
+    const left = Math.min(
+      Math.max(8, rect.right - MENU_WIDTH),
+      window.innerWidth - MENU_WIDTH - 8,
+    );
+    setCoords({ top, left });
+  }, []);
+
+  // Position before the browser paints so there's no flash at the wrong spot.
+  useLayoutEffect(() => {
+    if (open) reposition();
+  }, [open, reposition]);
 
   useEffect(() => {
     if (!open) return;
-    function onDown(e: MouseEvent) { if (ref.current && !ref.current.contains(e.target as Node)) close(); }
+    function onDown(e: MouseEvent) {
+      const t = e.target as Node;
+      if (menuRef.current?.contains(t) || btnRef.current?.contains(t)) return;
+      close();
+    }
     function onKey(e: KeyboardEvent) { if (e.key === "Escape") close(); }
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
+    // Keep the fixed-position menu glued to the trigger as the page scrolls.
+    window.addEventListener("scroll", reposition, true);
+    window.addEventListener("resize", reposition);
     return () => {
       document.removeEventListener("mousedown", onDown);
       document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", reposition, true);
+      window.removeEventListener("resize", reposition);
     };
-  }, [open, close]);
+  }, [open, close, reposition]);
 
   return (
-    <div className="relative" ref={ref}>
+    <>
       <button
+        ref={btnRef}
         type="button"
         onClick={() => setOpen(v => !v)}
         aria-haspopup="true"
@@ -48,8 +91,19 @@ export default function BudgetRowMenu({ categoryName, onDelete, rollover, onTogg
         </svg>
       </button>
 
-      {open && (
-        <div role="menu" aria-label={`Actions for ${categoryName}`} className="absolute right-0 top-full mt-1.5 w-52 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl shadow-lg z-30 py-1.5">
+      {open && createPortal(
+        <div
+          ref={menuRef}
+          role="menu"
+          aria-label={`Actions for ${categoryName}`}
+          style={{
+            position: "fixed",
+            top: coords?.top ?? -9999,
+            left: coords?.left ?? -9999,
+            visibility: coords ? "visible" : "hidden",
+          }}
+          className="w-52 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl shadow-lg z-50 py-1.5"
+        >
           {onToggleRollover && (
             <button
               role="menuitem"
@@ -74,8 +128,9 @@ export default function BudgetRowMenu({ categoryName, onDelete, rollover, onTogg
             </svg>
             Remove from budget
           </button>
-        </div>
+        </div>,
+        document.body,
       )}
-    </div>
+    </>
   );
 }

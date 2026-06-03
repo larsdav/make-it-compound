@@ -52,7 +52,7 @@ export default function MfaPanel({ enrolled, factorId, unusedRecoveryCount = 0 }
       const supabase = createClient();
       const { error } = await supabase.auth.mfa.unenroll({ factorId });
       if (error) {
-        setError("Couldn't remove the authenticator. Please try again or contact support.");
+        setError("Could not remove the authenticator. Please try again or contact support.");
         setConfirmRemove(false);
       } else {
         router.refresh();

@@ -111,7 +111,7 @@ describe("scheduleDeletion", () => {
     expect(ts).toBeGreaterThan(before + 6.9 * 24 * 60 * 60 * 1000);
     expect(ts).toBeLessThan(before + 7.1 * 24 * 60 * 60 * 1000);
     expect(mockSignOut).toHaveBeenCalledWith("user-1", "global");
-    expect(sendDeletionScheduledEmail).toHaveBeenCalledWith("a@b.co", r.scheduledAt);
+    expect(sendDeletionScheduledEmail).toHaveBeenCalledWith("a@b.co", r.scheduledAt, "UTC");
   });
 
   it("is idempotent — already-scheduled accounts keep their original date", async () => {

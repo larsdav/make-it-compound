@@ -30,6 +30,15 @@ interface FanoutEnv {
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?:     string;
   ADMIN_ALERT_EMAIL?: string;
+  // Bindings used by the per-user cron handlers (weekly_score / mid_month_nudge
+  // / monthly_report) fanned out from the once-per-period producers. The
+  // consumer worker passes its full env, so these are always present at runtime.
+  DB_AUDIT:    import("@cloudflare/workers-types").D1Database;
+  DB_SESSIONS: import("@cloudflare/workers-types").D1Database;
+  AI:          import("@cloudflare/workers-types").Ai;
+  R2:          import("@cloudflare/workers-types").R2Bucket;
+  EMAIL_QUEUE: import("@cloudflare/workers-types").Queue<unknown>;
+  FANOUT_QUEUE: import("@cloudflare/workers-types").Queue<unknown>;
 }
 
 export async function handleFanoutBatch(
@@ -59,6 +68,37 @@ async function dispatchFanout(msg: FanoutQueueMessage, env: FanoutEnv): Promise<
       return runTransferPairing(msg.userId, env);
     case "coach_activation_reminder":
       return runCoachActivationReminder(msg.coachId, msg.runDate, env);
+    case "weekly_score": {
+      const { scoreOneUser } = await import("./cron/weekly-score");
+      return scoreOneUser(
+        msg.userId,
+        msg.scoreDate,
+        env as unknown as Parameters<typeof scoreOneUser>[2],
+      );
+    }
+    case "mid_month_nudge": {
+      const { nudgeOneUser } = await import("./cron/nudge");
+      return nudgeOneUser(
+        msg.userId,
+        env as unknown as Parameters<typeof nudgeOneUser>[1],
+      );
+    }
+    case "monthly_report": {
+      const { reportOneUser } = await import("./cron/monthly-report");
+      return reportOneUser(
+        msg.userId,
+        msg.monthKey,
+        env as unknown as Parameters<typeof reportOneUser>[2],
+      );
+    }
+    case "weekly_win": {
+      const { winOneUser } = await import("./cron/wins");
+      return winOneUser(
+        msg.userId,
+        msg.weekStart,
+        env as unknown as Parameters<typeof winOneUser>[2],
+      );
+    }
   }
 }
 

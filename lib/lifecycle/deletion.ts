@@ -35,9 +35,9 @@ export async function scheduleDeletion(userId: string, email: string): Promise<S
   const admin = createAdminClient();
 
   const existing = await env.DB_CORE
-    .prepare("SELECT deletion_scheduled_at FROM profiles WHERE id = ? LIMIT 1")
+    .prepare("SELECT deletion_scheduled_at, preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
     .bind(userId)
-    .first<{ deletion_scheduled_at: string | null }>();
+    .first<{ deletion_scheduled_at: string | null; preferred_timezone: string | null }>();
 
   if (existing?.deletion_scheduled_at && new Date(existing.deletion_scheduled_at).getTime() > Date.now()) {
     return { ok: true, scheduledAt: existing.deletion_scheduled_at, alreadyScheduled: true };
@@ -78,7 +78,7 @@ export async function scheduleDeletion(userId: string, email: string): Promise<S
     metadata:     { scheduled_at: scheduledAt },
   });
 
-  void sendDeletionScheduledEmail(email, scheduledAt).catch((err) => {
+  void sendDeletionScheduledEmail(email, scheduledAt, existing?.preferred_timezone ?? "UTC").catch((err) => {
     log.error("confirmation_email_failed", { err });
   });
 

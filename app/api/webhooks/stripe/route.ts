@@ -301,7 +301,14 @@ async function handleTrialWillEnd(sub: Stripe.Subscription) {
   if (!email) return;
 
   const trialEnd = sub.trial_end ? new Date(sub.trial_end * 1000).toISOString() : null;
-  void sendTrialEndingEmail(email, trialEnd).catch((err) => log.error("trial_ending_email_failed", { err }));
+  const env = await getEnvAsync();
+  const tz = (
+    await env.DB_CORE
+      .prepare("SELECT preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
+      .bind(userId)
+      .first<{ preferred_timezone: string | null }>()
+  )?.preferred_timezone ?? "UTC";
+  void sendTrialEndingEmail(email, trialEnd, tz).catch((err) => log.error("trial_ending_email_failed", { err }));
 }
 
 // â”€â”€ Coach subscription upsert â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

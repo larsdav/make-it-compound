@@ -136,7 +136,12 @@ function HeroSection() {
                 See How It Works
               </Button>
             </div>
-            <p className="mt-4 text-xs text-white/50">7-day free trial · no credit card required</p>
+            <p className="mt-4 text-xs text-white/50">30-day free trial · no credit card required</p>
+            <p className="mt-5 text-sm">
+              <Link href="/coaches/demo" className="text-brand-gold font-semibold underline underline-offset-4 hover:text-amber-300">
+                See a sample client dashboard — no signup →
+              </Link>
+            </p>
           </div>
 
           <div className="relative">
@@ -282,10 +287,12 @@ function FeatureSplitSection() {
   const coachFeatures = [
     "Live client dashboard — every client at a glance",
     "Read-only access to budgets, accounts, transactions, and goals",
+    "Book-of-business insights — net worth, savings rate, budget health",
     "Encrypted session notes — coach-private by design",
-    "Client invitation system — onboard in minutes",
-    "Client activity feed — see what they did since last session",
-    "Per-client cash-flow trends and budget-health scores",
+    "Action items, goal proposals & two-way client messaging",
+    "AI session brief — what changed since last time, before every call",
+    "Compliance-ready PDF exports + bulk client outreach",
+    "Client invitation system + your own public coach profile",
     "Full audit log — clients can see every access you make",
     "Your own Compound app included — no separate consumer subscription",
   ];
@@ -356,7 +363,7 @@ function SecuritySection() {
     },
     {
       title: "Read-only by design",
-      body:  "Coaches see everything. Coaches change nothing. The client always owns their data and can revoke coach access in one click.",
+      body:  "Coaches can read a client's financial data but never move money or edit it. Collaboration tools like notes and goal proposals are additive — the client always owns their data and can revoke access in one click.",
     },
     {
       title: "Built on trusted infrastructure",
@@ -429,13 +436,13 @@ function PricingSection() {
           ))}
         </div>
 
-        <p className="mt-6 text-center text-xs text-slate-500">7-day free trial on every plan · no credit card required · cancel any time</p>
+        <p className="mt-6 text-center text-xs text-slate-500">30-day free trial on every plan · no credit card required · cancel any time</p>
 
         <p className="mt-4 text-center text-sm text-slate-500 max-w-2xl mx-auto">
           Your subscription covers your own Compound app — no separate
           consumer plan needed. Clients pay <strong>${PRICE_MONTHLY_USD}/mo</strong> (or
-          <strong> ${PRICE_ANNUAL_USD}/yr</strong>) for the app, or you can roll
-          their subscription into your coaching package.
+          <strong> ${PRICE_ANNUAL_USD}/yr</strong>) for the app, billed to their
+          own account.
         </p>
       </div>
     </section>
@@ -494,7 +501,7 @@ const FAQ_ITEMS = [
     {
       question: "How does client billing work?",
       answer:
-        `Your coach plan covers the platform for you, including your own Compound app. Each client pays $${PRICE_MONTHLY_USD}/month (or $${PRICE_ANNUAL_USD}/year) for their Compound subscription, or you can include it in your coaching package and pay on their behalf.`,
+        `Your coach plan covers the platform for you, including your own Compound app. Each client pays $${PRICE_MONTHLY_USD}/month (or $${PRICE_ANNUAL_USD}/year) for their Compound subscription, billed to their own account — separate from your coach plan.`,
     },
     {
       question: "What happens if a client cancels or I cancel?",
@@ -548,7 +555,7 @@ function FinalCtaSection() {
           Stop coaching from spreadsheets.
         </h2>
         <p className="text-white/90 text-lg mb-10 leading-relaxed">
-          Sign up for Compound for Coaches. Two minutes to your dashboard. 7 days free.
+          Sign up for Compound for Coaches. Two minutes to your dashboard. 30 days free.
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <Button href="/coaches/apply" variant="primary" size="lg">

@@ -6,6 +6,7 @@ import { getCoachInsights } from "@/lib/coach/insights";
 import HelpHint from "@/components/ui/HelpHint";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
   title: "Coach · Insights",
@@ -95,6 +96,8 @@ export default async function CoachInsightsPage() {
               value={`${insights.clientsActiveLast7Days} / ${insights.clientsSampled}`}
               sub="Opened the app or checked notifications"
               tone={insights.clientsActiveLast7Days < Math.ceil(insights.clientsSampled / 2) ? "warn" : undefined}
+              href="/coach?filter=inactive"
+              hrefLabel="See inactive clients"
             />
           </div>
 
@@ -139,10 +142,10 @@ export default async function CoachInsightsPage() {
                 Until they re-auth, their transaction data is stale. Use the per-client view to nudge.
               </p>
               <Link
-                href="/coach"
+                href="/coach?filter=needs_attention"
                 className="inline-block mt-3 text-xs font-semibold text-rose-900 dark:text-rose-200 underline"
               >
-                Open client list →
+                View affected clients →
               </Link>
             </div>
           )}
@@ -177,14 +180,19 @@ export default async function CoachInsightsPage() {
 }
 
 function Stat({
-  label, value, sub, tone, tooltip,
-}: { label: string; value: string; sub?: string; tone?: "warn"; tooltip?: string }) {
+  label, value, sub, tone, tooltip, href, hrefLabel,
+}: { label: string; value: string; sub?: string; tone?: "warn"; tooltip?: string; href?: string; hrefLabel?: string }) {
   const valueClass = tone === "warn" ? "text-amber-600" : "text-brand-black dark:text-white";
   return (
     <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm" title={tooltip}>
       <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">{label}</p>
       <p className={`text-2xl font-bold tabular-nums ${valueClass}`}>{value}</p>
       {sub && <p className="text-xs text-slate-400 mt-1">{sub}</p>}
+      {href && (
+        <Link href={href} className="inline-block mt-2 text-xs font-semibold text-brand-green hover:underline">
+          {hrefLabel ?? "View clients →"}
+        </Link>
+      )}
     </div>
   );
 }

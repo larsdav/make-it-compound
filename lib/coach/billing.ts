@@ -18,6 +18,17 @@ import { getStripe } from "@/lib/stripe";
 import { clientLimitForPlan } from "@/lib/coach/limits";
 import type { CoachSubscriptionPlan, SubscriptionStatus } from "@/lib/types/db";
 
+/**
+ * Free-trial length for coach plans, in days.
+ *
+ * Longer than the consumer trial (`TRIAL_DAYS` = 7) on purpose: a coach's
+ * value only materialises after they invite clients, those clients sign up,
+ * connect a bank via Plaid, and accumulate enough transaction history for the
+ * dashboard/insights to populate — realistically 2–4 weeks. A 7-day coach
+ * trial routinely expired before the coach ever saw a populated dashboard.
+ */
+export const COACH_TRIAL_DAYS = 30;
+
 export const COACH_PLAN_DISPLAY: Record<CoachSubscriptionPlan, { name: string; priceUsd: number; clients: string }> = {
   starter: { name: "Starter", priceUsd: 49,  clients: "up to 10 clients" },
   growth:  { name: "Growth",  priceUsd: 99,  clients: "up to 30 clients" },
@@ -136,8 +147,12 @@ export async function createCoachCheckoutSession(input: {
     line_items: [{ price: priceId, quantity: 1 }],
     success_url: input.successUrl,
     cancel_url:  input.cancelUrl,
+    // Don't force a card up front — the marketing promises "no credit card
+    // required" for the trial. Stripe collects payment details only when the
+    // trial converts. Pairs with `trial_period_days` below.
+    payment_method_collection: "if_required",
     subscription_data: {
-      trial_period_days: 7,
+      trial_period_days: COACH_TRIAL_DAYS,
       metadata: { coach_id: input.coachId, subscription_kind: "coach", plan: input.plan },
     },
     metadata: { coach_id: input.coachId, subscription_kind: "coach", plan: input.plan },

@@ -14,24 +14,25 @@ import { signUnsubToken } from "@/lib/unsub-token";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
-import { readCursor, writeCursor } from "./cursor";
+import { scanAndEnqueue } from "./fanout-producer";
+import { recordCronRun } from "./heartbeat";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.nudge" });
 
 interface NudgeEnv {
-  DB_CORE:     D1Database;
-  DB_LEDGER:   D1Database;
-  EMAIL_QUEUE: Queue<unknown>;
-  AI:          Ai;
-  /** Optional — drives cross-run pagination so users past the BATCH cap are
-   *  eventually covered. Absent in some test envs; cron still works (always
-   *  processes the first page). */
-  KV_CACHE?:   KVNamespace;
+  DB_CORE:      D1Database;
+  DB_LEDGER:    D1Database;
+  EMAIL_QUEUE:  Queue<unknown>;
+  AI:           Ai;
+  KV_CACHE?:    KVNamespace;
+  FANOUT_QUEUE?: Queue<unknown>;
 }
 
 const MODEL = "@cf/meta/llama-3.2-3b-instruct";
-const BATCH = 200;
+/** Producer page size for the eligible-user scan. Per-user work runs in the
+ *  fanout consumer, so this only bounds the producer's result-set. */
+const SCAN_PAGE = 1_000;
 /** A user is "recently active" if any non-revoked session touched the app
  *  within this window. Drives whether the nudge subject is AI-personalized
  *  or templated — see generateSubject(). */
@@ -183,65 +184,85 @@ async function shouldSend(userId: string, env: NudgeEnv): Promise<boolean> {
   return ageDays >= 6;
 }
 
-export async function runNudgeCron(env: NudgeEnv): Promise<void> {
-  // Cursor-paginate by user_id so runs past the first BATCH eventually cover
-  // every eligible user instead of re-processing the same first page.
-  const cursor = await readCursor(env.KV_CACHE, "nudge");
-  const { results } = await env.DB_CORE
+/**
+ * Send one user's mid-month nudge. Runs in the fanout consumer (one message
+ * per user). Self-guarding: re-checks the 6-day dedup so a queue retry can't
+ * double-send. The AI subject is still gated to recently-active users, so
+ * fanning out to the whole base only pays inference for users who'll see it.
+ */
+export async function nudgeOneUser(userId: string, env: NudgeEnv): Promise<void> {
+  if (!(await shouldSend(userId, env))) return;
+
+  const profile = await env.DB_CORE
+    .prepare("SELECT full_name FROM profiles WHERE id = ? LIMIT 1")
+    .bind(userId)
+    .first<{ full_name: string | null }>();
+
+  const firstName  = (profile?.full_name?.split(" ")[0] ?? "there").trim() || "there";
+  const status     = await budgetStatus(userId, env);
+  const active     = await isRecentlyActive(userId, env);
+  const subject    = await generateSubject(env.AI, firstName, status, active);
+  const body       = bodyFor(status, firstName);
+  const unsubToken = await signUnsubToken(userId, "nudge");
+
+  await env.EMAIL_QUEUE.send({
+    type:   "mid_month_nudge",
+    userId,
+    subject,
+    body,
+    unsubToken,
+  });
+
+  await env.DB_CORE
     .prepare(
-      `SELECT p.id AS user_id, p.full_name,
-              COALESCE(np.nudges_enabled, 1)  AS nudges_enabled,
-              COALESCE(np.nudge_frequency, 'weekly') AS freq
-       FROM profiles p
-       LEFT JOIN notification_preferences np ON np.user_id = p.id
-       JOIN subscriptions s ON s.user_id = p.id
-       WHERE p.onboarding_completed_at IS NOT NULL
-         AND s.status IN ('active','trialing')
-         AND COALESCE(np.nudges_enabled, 1) = 1
-         AND COALESCE(np.nudge_frequency, 'weekly') != 'off'
-         AND p.id > ?
-       ORDER BY p.id
-       LIMIT ?`,
+      `INSERT INTO notification_log (id, user_id, notification_type, sent_at, email_subject)
+       VALUES (?, ?, 'mid_month_nudge', ?, ?)`,
     )
-    .bind(cursor, BATCH)
-    .all<{ user_id: string; full_name: string | null; nudges_enabled: number; freq: string }>();
+    .bind(crypto.randomUUID(), userId, new Date().toISOString(), subject)
+    .run();
+}
 
-  const page = results ?? [];
-  await writeCursor(env.KV_CACHE, "nudge", page[page.length - 1]?.user_id ?? null, page.length === BATCH);
-
-  let sent = 0;
-  for (const u of page) {
-    try {
-      if (!(await shouldSend(u.user_id, env))) continue;
-
-      const firstName = (u.full_name?.split(" ")[0] ?? "there").trim() || "there";
-      const status    = await budgetStatus(u.user_id, env);
-      const active    = await isRecentlyActive(u.user_id, env);
-      const subject   = await generateSubject(env.AI, firstName, status, active);
-      const body      = bodyFor(status, firstName);
-      const unsubToken = await signUnsubToken(u.user_id, "nudge");
-
-      await env.EMAIL_QUEUE.send({
-        type:        "mid_month_nudge",
-        userId:      u.user_id,
-        subject,
-        body,
-        unsubToken,
-      });
-
-      await env.DB_CORE
-        .prepare(
-          `INSERT INTO notification_log (id, user_id, notification_type, sent_at, email_subject)
-           VALUES (?, ?, 'mid_month_nudge', ?, ?)`,
-        )
-        .bind(crypto.randomUUID(), u.user_id, new Date().toISOString(), subject)
-        .run();
-
-      sent++;
-    } catch (err) {
-      log.error("user_failed", { userId: u.user_id, err });
-    }
+/**
+ * Producer: scan every nudge-eligible user (onboarded + active sub + nudges
+ * on) and enqueue one `mid_month_nudge` fanout message each. Per-user send
+ * happens in the consumer via nudgeOneUser. Opted-out users are filtered here
+ * so we never burn a queue message on them.
+ *
+ * Was an inline `BATCH=200` cursor loop — at >200 nudge-eligible users most
+ * never received the weekly check-in. Fanning out restores full coverage.
+ */
+export async function runNudgeCron(env: NudgeEnv): Promise<void> {
+  if (!env.FANOUT_QUEUE) {
+    log.error("no_fanout_queue", {});
+    return;
   }
+  const runDate = new Date().toISOString();
 
-  log.info("enqueued", { count: sent });
+  const enqueued = await scanAndEnqueue(
+    env.FANOUT_QUEUE,
+    async (cursor, limit) => {
+      const { results } = await env.DB_CORE
+        .prepare(
+          `SELECT p.id AS user_id
+           FROM profiles p
+           LEFT JOIN notification_preferences np ON np.user_id = p.id
+           JOIN subscriptions s ON s.user_id = p.id
+           WHERE p.onboarding_completed_at IS NOT NULL
+             AND s.status IN ('active','trialing')
+             AND COALESCE(np.nudges_enabled, 1) = 1
+             AND COALESCE(np.nudge_frequency, 'weekly') != 'off'
+             AND p.id > ?
+           ORDER BY p.id
+           LIMIT ?`,
+        )
+        .bind(cursor, limit)
+        .all<{ user_id: string }>();
+      return (results ?? []).map((r) => r.user_id);
+    },
+    (userId) => ({ kind: "mid_month_nudge", userId, runDate }),
+    SCAN_PAGE,
+  );
+
+  await recordCronRun(env.KV_CACHE, "nudge", enqueued);
+  log.info("enqueued", { count: enqueued });
 }

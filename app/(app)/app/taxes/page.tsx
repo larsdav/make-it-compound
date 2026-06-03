@@ -306,7 +306,7 @@ export default async function TaxesPage({
       {/* Schedule A breakdown */}
       {hasItemizedData && (
         <div className="space-y-3">
-          <h2 className="text-lg font-bold text-brand-black dark:text-white px-1">Schedule A itemized — {taxYear}</h2>
+          <h2 className="text-lg font-bold text-brand-black dark:text-white px-1">Schedule A Itemized — {taxYear}</h2>
 
           {/* Mortgage interest */}
           {mortgageInterest > 0 && (

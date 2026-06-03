@@ -1,5 +1,5 @@
--- 0048: denormalize coach email onto coach_profiles
--- Apply to: compound-sessions
+-- 0048: denormalize coach email onto coach_profiles (compound-core)
+-- Apply to: compound-core
 --
 -- auth.users lives in Supabase, not D1, so any code path needing a coach's
 -- email today round-trips through the Supabase admin API. The activation-
@@ -7,7 +7,15 @@
 -- subscription); the bulk-outreach + nudge paths do the same. Stash the
 -- email on the row at signup time so D1 alone can answer the lookup.
 --
--- Backfilling existing rows is a one-time script run from the admin tool;
--- the column stays nullable so the migration itself never blocks.
+-- HISTORY (2026-06-03): this file originally said `Apply to: compound-sessions`
+-- and ran `ALTER TABLE coach_profiles ADD COLUMN email TEXT`. That target was
+-- wrong — coach_profiles lives in compound-core (see core.sql + 0017/0029/0033),
+-- not sessions. It applied on dev only because dev's compound-sessions had a
+-- stray coach_profiles table; it errored on prod ("no such table"). The `email`
+-- column was already present on coach_profiles in compound-core on BOTH envs
+-- (added out-of-band before this was caught) and is now declared inline in
+-- core.sql for fresh-DB parity. This migration is therefore a recorded no-op:
+-- the column already exists everywhere the code reads it. Kept (not deleted)
+-- so the migration number is never reused and the ledger stays append-only.
 
-ALTER TABLE coach_profiles ADD COLUMN email TEXT;
+SELECT 1;

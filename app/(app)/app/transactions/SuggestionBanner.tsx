@@ -84,7 +84,7 @@ export default function SuggestionBanner({ merchantLabel, categoryName, category
     startTransition(async () => {
       const res = await bulkUpdateTransactionCategory(ids, categoryId);
       if ((res as { error?: string } | null)?.error) {
-        toast.error((res as { error?: string }).error ?? "Couldn't apply");
+        toast.error((res as { error?: string }).error ?? "Could not apply");
         return;
       }
       toast.success(`${ids.length} ${merchantLabel} transactions categorized as ${categoryName}.`);

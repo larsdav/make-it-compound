@@ -720,7 +720,7 @@ function PlanEventModal({ onClose, existing, onDelete }: {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 border-b border-stone-100 dark:border-gray-800 flex items-center justify-between">
-          <h2 id="plan-event-title" className="text-base font-bold text-brand-black dark:text-white">Plan an event</h2>
+          <h2 id="plan-event-title" className="text-base font-bold text-brand-black dark:text-white">Plan an Event</h2>
           <button
             type="button"
             onClick={onClose}

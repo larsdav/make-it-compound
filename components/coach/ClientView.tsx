@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { getEnvAsync } from "@/lib/cf-context";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import ClientSnapshotPdfButton from "./ClientSnapshotPdfButton";
+import ClientTransactions from "./ClientTransactions";
 
 /**
  * Read-only client view shared by:
@@ -21,6 +23,13 @@ export interface ClientViewProps {
 
 function fmt(cents: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+}
+
+// Whole-dollar variant for the headline stat cards. The 5-up grid is too
+// narrow for cents at text-2xl, so balances in the thousands overflow the
+// card. Tables/goals/budget below keep full precision (they have room).
+function fmtWhole(cents: number) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(cents / 100);
 }
 
 interface AccountRow {
@@ -98,7 +107,19 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
   const now = new Date();
   const monthStart = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
 
-  const [profile, accountsRes, txRes, budgetsRes, goalsRes] = await Promise.all([
+  // Last 6 calendar months (oldest → newest) for the cash-flow trend.
+  const trendMonths = Array.from({ length: 6 }, (_, i) => {
+    const m = new Date(now.getFullYear(), now.getMonth() - (5 - i), 1);
+    return `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}`;
+  });
+  const trendStart = `${trendMonths[0]}-01`;
+
+  // Cashflow exclusion — mirrors what analytics + weekly-score use so the
+  // savings rate here matches what the client sees in their own app.
+  const transferCatIds = await getTransferCategoryIds(customerId, env).catch(() => [] as string[]);
+  const cashExcl = transferExclusionClause(transferCatIds);
+
+  const [profile, accountsRes, txRes, budgetsRes, cashflowRes, goalsRes, spendByCatRes, trendRes] = await Promise.all([
     env.DB_CORE
       .prepare("SELECT full_name, created_at FROM profiles WHERE id = ? LIMIT 1")
       .bind(customerId)
@@ -123,14 +144,24 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
          FROM transactions
          WHERE user_id = ?
          ORDER BY date DESC, id DESC
-         LIMIT 20`,
+         LIMIT 300`,
       )
       .bind(customerId)
       .all<TxRow>(),
     env.DB_CORE
-      .prepare("SELECT amount_cents FROM budgets WHERE user_id = ? AND month = ?")
+      .prepare("SELECT category_id, amount_cents FROM budgets WHERE user_id = ? AND month = ?")
       .bind(customerId, monthStart)
-      .all<{ amount_cents: number }>(),
+      .all<{ category_id: string; amount_cents: number }>(),
+    env.DB_LEDGER
+      .prepare(
+        `SELECT
+           COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
+           COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END), 0) AS expense
+         FROM transactions
+         WHERE user_id = ? AND date >= ?${cashExcl.sql}`,
+      )
+      .bind(customerId, monthStart, ...cashExcl.binds)
+      .first<{ income: number; expense: number }>(),
     env.DB_CORE
       .prepare(
         `SELECT g.id, g.name, g.type, g.emoji, g.target_amount_cents, g.current_amount_cents,
@@ -143,17 +174,55 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
       )
       .bind(customerId)
       .all<GoalRow>(),
+    // Per-category spend this month (expense rows only, transfers excluded) so
+    // the coach can coach the line items, not just a single total.
+    env.DB_LEDGER
+      .prepare(
+        `SELECT category_id, COALESCE(SUM(amount_cents),0) AS spent
+         FROM transactions
+         WHERE user_id = ? AND date >= ? AND amount_cents > 0${cashExcl.sql}
+         GROUP BY category_id`,
+      )
+      .bind(customerId, monthStart, ...cashExcl.binds)
+      .all<{ category_id: string | null; spent: number }>(),
+    // 6-month income vs expense trend.
+    env.DB_LEDGER
+      .prepare(
+        `SELECT substr(date,1,7) AS month,
+                COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END),0) AS income,
+                COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END),0) AS expense
+         FROM transactions
+         WHERE user_id = ? AND date >= ?${cashExcl.sql}
+         GROUP BY month`,
+      )
+      .bind(customerId, trendStart, ...cashExcl.binds)
+      .all<{ month: string; income: number; expense: number }>(),
   ]);
 
   const accounts = accountsRes.results ?? [];
   const recentTx = txRes.results ?? [];
   const budgetTotals = budgetsRes.results ?? [];
+  const spendByCat = spendByCatRes.results ?? [];
   const goals = goalsRes.results ?? [];
   const goalsWithProgress = goals.map((g) => ({ ...g, ...computeGoalProgress(g) }));
 
-  // Cross-DB enrichment: pull category names in one round-trip from compound-core.
+  const incomeCents  = cashflowRes?.income  ?? 0;
+  const expenseCents = cashflowRes?.expense ?? 0;
+  const savingsRatePct = incomeCents > 0
+    ? Math.round(Math.max(0, (incomeCents - expenseCents) / incomeCents) * 100)
+    : null;
+
+  // Cross-DB enrichment: pull category names in one round-trip from
+  // compound-core. Gather ids from transactions, budgets, AND month spend so
+  // every surface that shows a category name resolves it.
   const categoryIds = Array.from(
-    new Set(recentTx.map((t) => t.category_id).filter((id): id is string => !!id)),
+    new Set(
+      [
+        ...recentTx.map((t) => t.category_id),
+        ...budgetTotals.map((b) => b.category_id),
+        ...spendByCat.map((s) => s.category_id),
+      ].filter((id): id is string => !!id),
+    ),
   );
   const catMap = new Map<string, string>();
   if (categoryIds.length > 0) {
@@ -164,6 +233,39 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
       .all<CategoryRow>();
     for (const c of catRes.results ?? []) catMap.set(c.id, c.name);
   }
+
+  // Per-category budget vs. actual for the current month. Merge budgeted
+  // (from compound-core) with spent (from compound-ledger), keyed by
+  // category. Categories with a budget OR spend show up; sorted by spend.
+  const spentByCatId = new Map<string, number>();
+  for (const s of spendByCat) {
+    if (s.category_id) spentByCatId.set(s.category_id, s.spent);
+  }
+  const budgetByCatId = new Map<string, number>();
+  for (const b of budgetTotals) budgetByCatId.set(b.category_id, b.amount_cents);
+  const budgetVsActual = Array.from(new Set([...budgetByCatId.keys(), ...spentByCatId.keys()]))
+    .map((id) => ({
+      id,
+      name: catMap.get(id) ?? "Uncategorized",
+      budgetedCents: budgetByCatId.get(id) ?? 0,
+      spentCents: spentByCatId.get(id) ?? 0,
+    }))
+    // Only show rows the coach can act on — either budgeted or actually spent.
+    .filter((r) => r.budgetedCents > 0 || r.spentCents > 0)
+    .sort((a, b) => b.spentCents - a.spentCents)
+    .slice(0, 10);
+
+  // Cash-flow trend — map grouped results onto the fixed 6-month window so
+  // months with no activity still render a zero bar.
+  const trendByMonth = new Map<string, { income: number; expense: number }>();
+  for (const r of trendRes.results ?? []) trendByMonth.set(r.month, { income: r.income, expense: r.expense });
+  const trend = trendMonths.map((m) => ({
+    month: m,
+    income: trendByMonth.get(m)?.income ?? 0,
+    expense: trendByMonth.get(m)?.expense ?? 0,
+  }));
+  const trendMax = Math.max(1, ...trend.map((t) => Math.max(t.income, t.expense)));
+  const hasTrend = trend.some((t) => t.income > 0 || t.expense > 0);
 
   const totalAssets = accounts
     .filter((a) => a.type === "depository" || a.type === "investment")
@@ -212,22 +314,121 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
         />
       </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-10">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 mb-10">
         <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
           <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Assets</p>
-          <p className="text-2xl font-bold text-brand-black dark:text-white">{fmt(totalAssets)}</p>
+          <p className="text-2xl font-bold text-brand-black dark:text-white tabular-nums">{fmtWhole(totalAssets)}</p>
         </div>
         <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
           <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Debt</p>
-          <p className="text-2xl font-bold text-brand-black dark:text-white">{fmt(totalDebt)}</p>
+          <p className="text-2xl font-bold text-brand-black dark:text-white tabular-nums">{fmtWhole(totalDebt)}</p>
         </div>
         <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
           <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
-            Budget · {now.toLocaleDateString("en-US", { month: "long" })}
+            Income · {now.toLocaleDateString("en-US", { month: "short" })}
           </p>
-          <p className="text-2xl font-bold text-brand-black dark:text-white">{fmt(totalBudgeted)}</p>
+          <p className="text-2xl font-bold text-brand-black dark:text-white tabular-nums">{fmtWhole(incomeCents)}</p>
+        </div>
+        <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
+          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">
+            Spent · {now.toLocaleDateString("en-US", { month: "short" })}
+          </p>
+          <p className={`text-2xl font-bold tabular-nums ${expenseCents > incomeCents && incomeCents > 0 ? "text-rose-600" : "text-brand-black dark:text-white"}`}>
+            {fmtWhole(expenseCents)}
+          </p>
+          {incomeCents > 0 && (
+            <p className="text-xs text-slate-400 mt-1 tabular-nums">
+              {fmtWhole(incomeCents - expenseCents)} {incomeCents >= expenseCents ? "left" : "over"}
+            </p>
+          )}
+        </div>
+        <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
+          <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Savings rate</p>
+          <p className={`text-2xl font-bold tabular-nums ${
+            savingsRatePct === null ? "text-slate-400" :
+            savingsRatePct >= 20   ? "text-emerald-600" :
+            savingsRatePct >= 10   ? "text-amber-600"   : "text-rose-600"
+          }`}>
+            {savingsRatePct === null ? "—" : `${savingsRatePct}%`}
+          </p>
+          <p className="text-xs text-slate-400 mt-1">this month</p>
         </div>
       </div>
+
+      {/* ── Cash-flow trend (6 months) ── */}
+      <section className="mb-10" aria-label="Six-month cash flow">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Cash flow — last 6 months</h2>
+        <div className="bg-white dark:bg-gray-900 rounded-2xl p-6 shadow-sm">
+          {!hasTrend ? (
+            <p className="text-sm text-slate-500 text-center py-4">Not enough history yet — check back once a few weeks of transactions have synced.</p>
+          ) : (
+            <>
+              <div className="flex items-end gap-3" role="img" aria-label="Monthly income versus spending for the last six months">
+                {trend.map((t) => {
+                  const incH = Math.round((t.income / trendMax) * 100);
+                  const expH = Math.round((t.expense / trendMax) * 100);
+                  return (
+                    <div key={t.month} className="flex-1 flex flex-col items-center gap-1.5 min-w-0">
+                      <div className="flex items-end gap-1 h-28 w-full justify-center">
+                        <div className="w-1/3 bg-emerald-500 rounded-t" style={{ height: `${Math.max(2, incH)}%` }} title={`Income ${fmt(t.income)}`} />
+                        <div className="w-1/3 bg-rose-400 rounded-t" style={{ height: `${Math.max(2, expH)}%` }} title={`Spent ${fmt(t.expense)}`} />
+                      </div>
+                      <span className="text-[10px] text-slate-400">
+                        {new Date(t.month + "-02").toLocaleDateString("en-US", { month: "short", timeZone: "UTC" })}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex gap-4 mt-4 text-xs text-slate-500">
+                <span className="flex items-center"><span className="inline-block w-2.5 h-2.5 rounded-sm bg-emerald-500 mr-1.5" aria-hidden="true" />Income</span>
+                <span className="flex items-center"><span className="inline-block w-2.5 h-2.5 rounded-sm bg-rose-400 mr-1.5" aria-hidden="true" />Spent</span>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+
+      {/* ── Budget vs. actual (per category, current month) ── */}
+      <section className="mb-10" aria-label="Budget versus actual">
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">
+          Budget vs. actual — {now.toLocaleDateString("en-US", { month: "long" })}
+        </h2>
+        <div className="bg-white dark:bg-gray-900 rounded-2xl p-6 shadow-sm">
+          {budgetVsActual.length === 0 ? (
+            <p className="px-2 py-6 text-sm text-slate-500 text-center">
+              No budget or spending recorded this month yet.
+            </p>
+          ) : (
+            <ul className="space-y-3">
+              {budgetVsActual.map((r) => {
+                const hasBudget = r.budgetedCents > 0;
+                const over = hasBudget && r.spentCents > r.budgetedCents;
+                const pct = hasBudget ? Math.min(100, Math.round((r.spentCents / r.budgetedCents) * 100)) : 0;
+                return (
+                  <li key={r.id}>
+                    <div className="flex items-baseline justify-between text-sm mb-1.5 gap-3">
+                      <span className="font-medium text-brand-black dark:text-white truncate">{r.name}</span>
+                      <span className={`tabular-nums shrink-0 ${over ? "text-rose-600 font-semibold" : "text-slate-500"}`}>
+                        {fmt(r.spentCents)}
+                        {hasBudget ? <> / {fmt(r.budgetedCents)}</> : <span className="text-slate-400"> · no budget</span>}
+                        {over && <span className="ml-2 text-xs">over</span>}
+                      </span>
+                    </div>
+                    <div className="h-2 bg-stone-100 dark:bg-gray-800 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full ${over ? "bg-rose-500" : hasBudget ? "bg-brand-green" : "bg-stone-300 dark:bg-gray-600"}`}
+                        style={{ width: hasBudget ? `${pct}%` : "100%" }}
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </section>
 
       {/* ── Goals — visible to coach so on-track conversations are data-driven. ── */}
       <section className="mb-10" aria-label="Client savings goals">
@@ -323,33 +524,13 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
         </div>
       </section>
 
-      <section>
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Recent transactions</h2>
-        <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
-          {recentTx.length === 0 ? (
-            <p className="px-6 py-8 text-sm text-slate-500 text-center">No transactions yet.</p>
-          ) : (
-            <table className="w-full min-w-[480px] text-sm">
-              <thead className="bg-stone-50 dark:bg-gray-800 text-xs text-slate-500 uppercase tracking-wider">
-                <tr><th className="text-left px-6 py-3">Date</th><th className="text-left px-6 py-3">Merchant</th><th className="text-left px-6 py-3">Category</th><th className="text-right px-6 py-3">Amount</th></tr>
-              </thead>
-              <tbody>
-                {recentTx.map((t) => {
-                  const catName = t.category_id ? catMap.get(t.category_id) ?? null : null;
-                  return (
-                    <tr key={t.id} className="border-t border-stone-100 dark:border-gray-800">
-                      <td className="px-6 py-3 text-slate-500">{t.date}</td>
-                      <td className="px-6 py-3 text-brand-black dark:text-white">{t.merchant_name ?? t.name}</td>
-                      <td className="px-6 py-3 text-slate-500">{catName ?? "—"}</td>
-                      <td className="px-6 py-3 text-right font-medium">{fmt(t.amount_cents)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </section>
+      <ClientTransactions
+        transactions={recentTx.map((t) => ({
+          ...t,
+          category_name: t.category_id ? (catMap.get(t.category_id) ?? null) : null,
+        }))}
+        categories={Array.from(catMap.entries()).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))}
+      />
     </div>
   );
 }

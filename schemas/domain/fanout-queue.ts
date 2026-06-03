@@ -33,6 +33,40 @@ export type FanoutQueueMessage =
       kind:        "coach_activation_reminder";
       coachId:     string;
       runDate:     string;
+    }
+  // ── Per-user crons, fanned out (was inline BATCH=200 loops) ──────────────
+  // The producer (runWeeklyScoreCron / runNudgeCron / runMonthlyReportCron)
+  // scans every eligible user and enqueues one of these per user. Each
+  // per-user unit of work is idempotent (ON CONFLICT / dedup ledger / R2
+  // head-check) so a queue retry across a wrap boundary is harmless.
+  | {
+      kind:      "weekly_score";
+      userId:    string;
+      // The Monday (YYYY-MM-DD) the score is for — frozen at producer time so
+      // a retry hours later still writes the row for the intended week.
+      scoreDate: string;
+      runDate:   string;
+    }
+  | {
+      kind:    "mid_month_nudge";
+      userId:  string;
+      runDate: string;
+    }
+  | {
+      kind:     "monthly_report";
+      userId:   string;
+      // Prior-month key (YYYY-MM) the report covers — frozen at producer time.
+      monthKey: string;
+      runDate:  string;
+    }
+  | {
+      kind:      "weekly_win";
+      userId:    string;
+      // The Monday (YYYY-MM-DD) of the week being celebrated — frozen at
+      // producer time so a retry still keys the weekly_wins row to the right
+      // week (idempotent via ON CONFLICT (user_id, week_start)).
+      weekStart: string;
+      runDate:   string;
     };
 
 export const FANOUT_QUEUE_NAME = "compound-fanout-queue";

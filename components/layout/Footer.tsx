@@ -164,6 +164,12 @@ export default function Footer() {
             <Link href="/disclaimer" className="hover:text-brand-green transition-colors">
               Disclaimer
             </Link>
+            <Link href="/security" className="hover:text-brand-green transition-colors">
+              Security
+            </Link>
+            <Link href="/dpa" className="hover:text-brand-green transition-colors">
+              DPA
+            </Link>
             <Link href="/subprocessors" className="hover:text-brand-green transition-colors">
               Sub-processors
             </Link>

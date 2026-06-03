@@ -2,18 +2,21 @@
 
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { nudgeClient } from "./actions";
 
 export interface ClientRow {
-  customerId:   string;
-  fullName:     string | null;
-  connectedAt:  string;
-  lastActiveAt: string | null;
-  plaidStatus:  "healthy" | "needs_reauth" | "no_connection";
-  hasBudget:    boolean;
-  budgetHealth: "on_track" | "needs_attention" | "no_data";
+  customerId:    string;
+  fullName:      string | null;
+  connectedAt:   string;
+  lastActiveAt:  string | null;
+  nextSessionAt: string | null;
+  plaidStatus:   "healthy" | "needs_reauth" | "no_connection";
+  hasBudget:     boolean;
+  budgetHealth:  "on_track" | "over_budget" | "needs_attention" | "no_data";
+  budgetedCents: number;
+  spentCents:    number;
 }
 
 type Filter = "all" | "active" | "needs_attention" | "inactive";
@@ -25,14 +28,37 @@ function fmtDate(iso: string | null): string {
   });
 }
 
+function fmtSessionDate(iso: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  const now = new Date();
+  const diffMs = d.getTime() - now.getTime();
+  const diffDays = Math.ceil(diffMs / 86_400_000);
+  if (diffDays < 0) return "overdue";
+  if (diffDays === 0) return "Today";
+  if (diffDays === 1) return "Tomorrow";
+  if (diffDays <= 6) return `${diffDays}d`;
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+function fmtCents(cents: number): string {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(cents / 100);
+}
+
 function daysAgo(iso: string | null): number | null {
   if (!iso) return null;
   return Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000);
 }
 
+const VALID_FILTERS: Filter[] = ["all", "active", "needs_attention", "inactive"];
+function parseFilter(raw: string | null): Filter {
+  return VALID_FILTERS.includes(raw as Filter) ? (raw as Filter) : "all";
+}
+
 export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
   const router = useRouter();
-  const [filter, setFilter] = useState<Filter>("all");
+  const searchParams = useSearchParams();
+  const [filter, setFilter] = useState<Filter>(() => parseFilter(searchParams.get("filter")));
   const [query,  setQuery]  = useState("");
   const [pendingNudge, startTransition] = useTransition();
   const [nudgingId, setNudgingId] = useState<string | null>(null);
@@ -44,7 +70,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
         if (filter === "all") return true;
         const d = daysAgo(r.lastActiveAt);
         if (filter === "active")          return d !== null && d <= 7;
-        if (filter === "needs_attention") return r.budgetHealth === "needs_attention" || r.plaidStatus === "needs_reauth";
+        if (filter === "needs_attention") return r.budgetHealth === "needs_attention" || r.budgetHealth === "over_budget" || r.plaidStatus === "needs_reauth";
         if (filter === "inactive")        return d === null || d > 30;
         return true;
       })
@@ -56,7 +82,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
     for (const r of rows) {
       const d = daysAgo(r.lastActiveAt);
       if (d !== null && d <= 7) a++;
-      if (r.budgetHealth === "needs_attention" || r.plaidStatus === "needs_reauth") n++;
+      if (r.budgetHealth === "needs_attention" || r.budgetHealth === "over_budget" || r.plaidStatus === "needs_reauth") n++;
       if (d === null || d > 30) i++;
     }
     return { all: rows.length, active: a, needs_attention: n, inactive: i };
@@ -93,7 +119,12 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
             <button
               key={f.id}
               type="button"
-              onClick={() => setFilter(f.id)}
+              onClick={() => {
+                setFilter(f.id);
+                const params = new URLSearchParams(searchParams.toString());
+                if (f.id === "all") params.delete("filter"); else params.set("filter", f.id);
+                router.replace(`/coach?${params.toString()}`, { scroll: false });
+              }}
               className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
                 filter === f.id
                   ? "bg-brand-green text-white border-brand-green"
@@ -141,6 +172,11 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                       </p>
                       <p className="text-xs text-slate-500 mt-0.5">
                         Last active {c.lastActiveAt ? fmtDate(c.lastActiveAt) : "never"}
+                        {c.nextSessionAt && (
+                          <span className={`ml-2 font-semibold ${new Date(c.nextSessionAt) <= new Date() ? "text-rose-600" : "text-brand-green"}`}>
+                            · {fmtSessionDate(c.nextSessionAt)}
+                          </span>
+                        )}
                       </p>
                     </div>
                     <Link
@@ -151,7 +187,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                     </Link>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 mt-3">
-                    <BudgetBadge health={c.budgetHealth} />
+                    <BudgetBadge health={c.budgetHealth} budgetedCents={c.budgetedCents} spentCents={c.spentCents} />
                     <PlaidBadge status={c.plaidStatus} />
                     {stale && (
                       <button
@@ -176,8 +212,8 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
             <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-slate-500">
               <tr>
                 <th className="text-left px-6 py-3">Client</th>
-                <th className="text-left px-6 py-3">Connected</th>
                 <th className="text-left px-6 py-3">Last active</th>
+                <th className="text-left px-6 py-3">Next session</th>
                 <th className="text-left px-6 py-3">Budget health</th>
                 <th className="text-left px-6 py-3">Sync</th>
                 <th className="text-right px-6 py-3"></th>
@@ -187,16 +223,25 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
               {visible.map((c) => {
                 const d = daysAgo(c.lastActiveAt);
                 const stale = d === null || d > 14;
+                const sessionOverdue = c.nextSessionAt && new Date(c.nextSessionAt) <= new Date();
                 return (
                   <tr key={c.customerId} className="border-t border-stone-100 dark:border-gray-800">
                     <td className="px-6 py-4 text-sm text-brand-black dark:text-white">
                       {c.fullName ?? <span className="text-slate-400">(no name set)</span>}
                     </td>
-                    <td className="px-6 py-4 text-sm text-slate-500">{fmtDate(c.connectedAt)}</td>
                     <td className="px-6 py-4 text-sm text-slate-500">
                       {c.lastActiveAt ? fmtDate(c.lastActiveAt) : <span className="text-slate-400">never</span>}
                     </td>
-                    <td className="px-6 py-4 text-sm"><BudgetBadge health={c.budgetHealth} /></td>
+                    <td className="px-6 py-4 text-sm">
+                      {c.nextSessionAt ? (
+                        <span className={`font-semibold ${sessionOverdue ? "text-rose-600" : "text-brand-black dark:text-white"}`}>
+                          {fmtSessionDate(c.nextSessionAt)}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
+                    <td className="px-6 py-4 text-sm"><BudgetBadge health={c.budgetHealth} budgetedCents={c.budgetedCents} spentCents={c.spentCents} /></td>
                     <td className="px-6 py-4 text-sm"><PlaidBadge status={c.plaidStatus} /></td>
                     <td className="px-6 py-4 text-right whitespace-nowrap">
                       {stale && (
@@ -229,20 +274,32 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
   );
 }
 
-function BudgetBadge({ health }: { health: ClientRow["budgetHealth"] }) {
+function BudgetBadge({ health, budgetedCents, spentCents }: {
+  health: ClientRow["budgetHealth"];
+  budgetedCents: number;
+  spentCents: number;
+}) {
   const styles = {
     on_track:        "bg-emerald-100 text-emerald-700",
+    over_budget:     "bg-rose-100 text-rose-700",
     needs_attention: "bg-amber-100 text-amber-700",
     no_data:         "bg-stone-100 text-slate-500",
   } as const;
   const label = {
     on_track:        "on track",
+    over_budget:     "over budget",
     needs_attention: "needs attention",
     no_data:         "no data",
   } as const;
+  const showAmount = (health === "on_track" || health === "over_budget") && budgetedCents > 0;
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${styles[health]}`}>
+    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold ${styles[health]}`}>
       {label[health]}
+      {showAmount && (
+        <span className="opacity-70 font-normal">
+          {fmtCents(spentCents)}/{fmtCents(budgetedCents)}
+        </span>
+      )}
     </span>
   );
 }

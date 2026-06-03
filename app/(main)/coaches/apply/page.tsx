@@ -19,8 +19,9 @@ export default function CoachApplyPage() {
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Compound for Coaches</p>
           <h1 className="text-3xl lg:text-5xl font-bold text-brand-black leading-tight">Sign Up as a Coach</h1>
           <p className="mt-4 text-base text-slate-600 leading-relaxed">
-            Tell us about your practice and you&apos;re in. No waiting list, no approval window — pick a plan, get
-            7 days free, and start inviting clients today.
+            Just your name and email to start — no waiting list, no approval window. Pick a plan, get
+            30 days free, and start inviting clients today. You&apos;ll add your bio, photo, and booking
+            link from your coach settings once you&apos;re in.
           </p>
         </header>
         <ApplyForm />

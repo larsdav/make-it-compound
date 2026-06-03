@@ -56,11 +56,15 @@ export default async function BillingPage({
     env.KV_CACHE.get(`annual_upsell_dismissed:${user.id}`).catch(() => null),
     getAppBundlingState(user.id),
     env.DB_CORE
-      .prepare("SELECT household_id, household_role FROM profiles WHERE id = ? LIMIT 1")
+      .prepare("SELECT household_id, household_role, preferred_timezone FROM profiles WHERE id = ? LIMIT 1")
       .bind(user.id)
-      .first<{ household_id: string | null; household_role: string | null }>()
+      .first<{ household_id: string | null; household_role: string | null; preferred_timezone: string | null }>()
       .catch(() => null),
   ]);
+
+  // Pin billing dates to the user's timezone so they match the trial-ending /
+  // renewal emails (server-rendered on Workers = UTC without this).
+  const tz = householdProfile?.preferred_timezone ?? "UTC";
 
   const isHouseholdMember =
     householdProfile?.household_id != null &&
@@ -132,7 +136,7 @@ export default async function BillingPage({
     // so they know exactly when their individual billing stops.
     const subEndsAt =
       sub?.status === "active" && sub.current_period_ends_at
-        ? new Date(sub.current_period_ends_at).toLocaleDateString("en-US", { timeZone: "UTC" })
+        ? new Date(sub.current_period_ends_at).toLocaleDateString("en-US", { timeZone: tz })
         : null;
 
     return (
@@ -252,7 +256,7 @@ export default async function BillingPage({
               <div className="flex justify-between">
                 <dt className="text-slate-500 dark:text-slate-400">Trial ends</dt>
                 <dd className="text-brand-black dark:text-white font-medium">
-                  {new Date(sub.trial_ends_at).toLocaleDateString("en-US", { timeZone: "UTC" })}
+                  {new Date(sub.trial_ends_at).toLocaleDateString("en-US", { timeZone: tz })}
                 </dd>
               </div>
             )}
@@ -260,7 +264,7 @@ export default async function BillingPage({
               <div className="flex justify-between">
                 <dt className="text-slate-500 dark:text-slate-400">Renews</dt>
                 <dd className="text-brand-black dark:text-white font-medium">
-                  {new Date(sub.current_period_ends_at).toLocaleDateString("en-US", { timeZone: "UTC" })}
+                  {new Date(sub.current_period_ends_at).toLocaleDateString("en-US", { timeZone: tz })}
                 </dd>
               </div>
             )}

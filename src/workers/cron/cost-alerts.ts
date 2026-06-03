@@ -22,6 +22,7 @@
  */
 
 import type { D1Database, KVNamespace } from "@cloudflare/workers-types";
+import { sendAdminAlert } from "./alert-email";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.cost-alerts" });
@@ -92,7 +93,7 @@ async function checkEmailUsage(env: CostAlertEnv, alerts: Alert[]): Promise<void
       threshold: RESEND_USAGE_THRESHOLD,
       observed:  pct,
       subject:   `Resend usage at ${Math.round(pct * 100)}% of plan`,
-      body:      `<p>You've sent <strong>${count.toLocaleString()}</strong> emails this month against a plan limit of ${RESEND_PLAN_LIMIT.toLocaleString()}. At ${Math.round(pct * 100)}% utilisation, plan to upgrade Resend before the cap.</p>`,
+      body:      `<p>You've sent <strong>${count.toLocaleString()}</strong> emails this month against a plan limit of ${RESEND_PLAN_LIMIT.toLocaleString()}. At ${Math.round(pct * 100)}% utilization, plan to upgrade Resend before the cap.</p>`,
     });
   }
 }
@@ -281,26 +282,13 @@ async function recordAlertFired(
 }
 
 async function sendAlertEmail(env: CostAlertEnv, alert: Alert): Promise<void> {
-  if (!env.RESEND_API_KEY || !env.ADMIN_ALERT_EMAIL) {
-    log.warn("send_skipped", { reason: "missing RESEND_API_KEY or ADMIN_ALERT_EMAIL" });
-    return;
-  }
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization:  `Bearer ${env.RESEND_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from:    "Compound <hello@makeitcompound.com>",
-      to:      [env.ADMIN_ALERT_EMAIL],
-      subject: `[cost-alert] ${alert.subject}`,
-      html:    `<div style="font-family:system-ui,sans-serif;max-width:560px;margin:0 auto;padding:24px"><h2 style="color:#1A1A18">${alert.subject}</h2>${alert.body}<p style="font-size:12px;color:#94a3b8;margin-top:24px;border-top:1px solid #e2e8f0;padding-top:12px">Sent by the daily cost-alert cron. Dedup: this alert fires at most once per month per (metric, threshold).</p></div>`,
-    }),
-  });
-  if (!res.ok) {
-    throw new Error(`Resend failed ${res.status}: ${await res.text()}`);
-  }
+  await sendAdminAlert(
+    env,
+    "cost-alert",
+    alert.subject,
+    alert.body,
+    "Sent by the daily cost-alert cron. Dedup: this alert fires at most once per month per (metric, threshold).",
+  );
 }
 
 // ── Entry point ──────────────────────────────────────────────────────────────

@@ -759,11 +759,17 @@ well inside D1.
 | **8 GB** (warn) | `alert:db_size:<dbName>:<date>` set in KV — admin dashboard surfaces a banner |
 | **9.5 GB** (shard needed) | `alert:db_shard_needed:<dbName>` set in KV with no TTL — surfaces until cleared after sharding |
 
-At 9.5 GB the response is to shard `compound-ledger` by `user_id`-hash
-into multiple D1s and update `LedgerRouter` to route per-user. The
-archive job is intentionally aggressive (24-month cutoff) so we should
-never hit 9.5 GB before product-market fit; if we do, the shard work is
-a one-week project, not an emergency.
+At 9.5 GB the response is to shard `compound-ledger`. The implemented
+`LedgerRouter` ([lib/db/ledger-router.ts](lib/db/ledger-router.ts)) shards by
+**date range** (each shard owns a `[startDate, endDate]` window; reads fan out
+across overlapping shards, writes go to the current shard) — NOT by user_id
+hash. Step-by-step procedure (provision the new D1 via wrangler, apply the
+ledger schema, add the binding to both worker configs, seal the current shard +
+register the next in the KV `ledger:db:registry`, deploy, clear the alert) is in
+**[docs/ledger-sharding-runbook.md](docs/ledger-sharding-runbook.md)**. The
+archive job is intentionally aggressive (24-month cutoff) so we should never hit
+9.5 GB before product-market fit; if we do, the shard work is a one-week
+project, not an emergency.
 
 ---
 

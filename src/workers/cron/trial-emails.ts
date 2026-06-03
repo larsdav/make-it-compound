@@ -63,7 +63,17 @@ async function alreadySent(
   return !!row;
 }
 
-async function pickCandidates(env: TrialEmailEnv, stage: Stage): Promise<Candidate[]> {
+/** Page size for the per-stage candidate scan. Keyset-paginated by user_id so
+ *  every trial ending on the target date is covered, regardless of how many
+ *  signed up that day — a fixed cap silently dropped the overflow (and, on
+ *  day 7, left their stale `trialing` row un-cancelled). */
+const PAGE = 500;
+
+async function pickCandidates(
+  env:    TrialEmailEnv,
+  stage:  Stage,
+  cursor: string,
+): Promise<Candidate[]> {
   // Window: trial_ends_at falls on the target date (UTC).
   const target = new Date();
   target.setUTCDate(target.getUTCDate() + STAGE_OFFSET_DAYS[stage]);
@@ -93,67 +103,78 @@ async function pickCandidates(env: TrialEmailEnv, stage: Stage): Promise<Candida
              OR (os.status = 'trialing' AND os.trial_ends_at > ?)
            )
          )
-       LIMIT 500`,
+         AND s.user_id > ?
+       ORDER BY s.user_id
+       LIMIT ?`,
     )
-    .bind(`${yyyy_mm_dd}%`, nowIso)
+    .bind(`${yyyy_mm_dd}%`, nowIso, cursor, PAGE)
     .all<Candidate>();
   return results ?? [];
 }
 
 async function sendStage(env: TrialEmailEnv, stage: Stage): Promise<number> {
-  const candidates = await pickCandidates(env, stage);
+  // Keyset-paginate by user_id until a short page. The day-7 status flip only
+  // touches rows we've already passed (user_id <= cursor), so cancelling mid-
+  // scan never disturbs a later page.
+  let cursor = "";
   let sent = 0;
-  for (const c of candidates) {
-    try {
-      if (await alreadySent(env.DB_CORE, c.user_id, stage)) continue;
-      const firstName = (c.full_name?.split(" ")[0] ?? "there").trim() || "there";
+  for (;;) {
+    const candidates = await pickCandidates(env, stage, cursor);
+    if (candidates.length === 0) break;
+    for (const c of candidates) {
+      try {
+        if (await alreadySent(env.DB_CORE, c.user_id, stage)) continue;
+        const firstName = (c.full_name?.split(" ")[0] ?? "there").trim() || "there";
 
-      await env.EMAIL_QUEUE.send({
-        type:    "trial_email",
-        stage,
-        userId:  c.user_id,
-        firstName,
-        subject: STAGE_SUBJECT[stage](firstName),
-      });
+        await env.EMAIL_QUEUE.send({
+          type:    "trial_email",
+          stage,
+          userId:  c.user_id,
+          firstName,
+          subject: STAGE_SUBJECT[stage](firstName),
+        });
 
-      await env.DB_CORE
-        .prepare(
-          `INSERT INTO notification_log
-             (id, user_id, notification_type, sent_at, email_subject)
-           VALUES (?, ?, 'reengagement', ?, ?)`,
-        )
-        .bind(
-          crypto.randomUUID(),
-          c.user_id,
-          new Date().toISOString(),
-          `trial:${stage}:${STAGE_SUBJECT[stage](firstName)}`,
-        )
-        .run();
-
-      // On day-7, flip status to `cancelled` so admin metrics + UI reflect
-      // the lapse. The gate's date check (`trial_ends_at < now`) is the
-      // authoritative cut-off so a missed cron run doesn't leave access
-      // open — this just keeps the row consistent with reality. Only
-      // touches subs that haven't been upgraded to a paid Stripe plan.
-      if (stage === "day_7") {
         await env.DB_CORE
           .prepare(
-            `UPDATE subscriptions
-             SET status       = 'cancelled',
-                 cancelled_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
-                 updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-             WHERE user_id = ?
-               AND status = 'trialing'
-               AND stripe_subscription_id IS NULL`,
+            `INSERT INTO notification_log
+               (id, user_id, notification_type, sent_at, email_subject)
+             VALUES (?, ?, 'reengagement', ?, ?)`,
           )
-          .bind(c.user_id)
+          .bind(
+            crypto.randomUUID(),
+            c.user_id,
+            new Date().toISOString(),
+            `trial:${stage}:${STAGE_SUBJECT[stage](firstName)}`,
+          )
           .run();
-      }
 
-      sent++;
-    } catch (err) {
-      log.error("user_stage_failed", { stage, userId: c.user_id, err });
+        // On day-7, flip status to `cancelled` so admin metrics + UI reflect
+        // the lapse. The gate's date check (`trial_ends_at < now`) is the
+        // authoritative cut-off so a missed cron run doesn't leave access
+        // open — this just keeps the row consistent with reality. Only
+        // touches subs that haven't been upgraded to a paid Stripe plan.
+        if (stage === "day_7") {
+          await env.DB_CORE
+            .prepare(
+              `UPDATE subscriptions
+               SET status       = 'cancelled',
+                   cancelled_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                   updated_at   = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               WHERE user_id = ?
+                 AND status = 'trialing'
+                 AND stripe_subscription_id IS NULL`,
+            )
+            .bind(c.user_id)
+            .run();
+        }
+
+        sent++;
+      } catch (err) {
+        log.error("user_stage_failed", { stage, userId: c.user_id, err });
+      }
     }
+    if (candidates.length < PAGE) break;
+    cursor = candidates[candidates.length - 1]!.user_id;
   }
   return sent;
 }

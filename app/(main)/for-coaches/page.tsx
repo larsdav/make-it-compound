@@ -43,7 +43,12 @@ export default function ForCoachesPage() {
               See Pricing
             </Link>
           </div>
-          <p className="mt-4 text-xs text-slate-500">7-day free trial · no credit card required · cancel any time</p>
+          <p className="mt-4 text-xs text-slate-500">30-day free trial · no credit card required · cancel any time</p>
+          <p className="mt-6 text-sm">
+            <Link href="/coaches/demo" className="text-brand-green font-semibold underline underline-offset-4 hover:text-brand-green/80">
+              Or take a 2-minute tour of a sample client dashboard — no signup →
+            </Link>
+          </p>
         </div>
       </section>
 
@@ -95,12 +100,18 @@ export default function ForCoachesPage() {
           <h2 className="text-3xl lg:text-4xl font-bold text-center mb-12">What You Get</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {[
-              { title: "Live client dashboard",         body: "See every client at a glance — connection status, budget health, last activity." },
-              { title: "Real transaction data",         body: "Not self-reported estimates. Actual bank transactions, categorised and updated throughout the day via Plaid." },
-              { title: "Session notes",                 body: "Private notes attached to each client. Encrypted at rest. Clients never see them." },
-              { title: "Client invitation system",      body: "Onboard existing clients in minutes — one email, one signup link." },
-              { title: "Read-only access",              body: "You see everything. You change nothing. Clients keep full control of their data." },
-              { title: "Your clients control their data", body: "They can disconnect from you at any time. Trust is the product." },
+              { title: "Live client dashboard",          body: "Every client at a glance — connection status, budget health, savings rate, and last activity. Filter to who needs attention." },
+              { title: "Real transaction data",          body: "Not self-reported estimates. Actual bank transactions, categorised and updated throughout the day via Plaid." },
+              { title: "Book-of-business insights",      body: "Combined net worth, aggregate savings rate, budget-health histogram, and top merchants across your whole roster." },
+              { title: "Encrypted session notes",        body: "Private notes attached to each client. Encrypted at rest. Clients never see them — a hard privacy boundary." },
+              { title: "Action items & goal proposals",  body: "Assign follow-ups and propose savings goals your client can accept in one tap. Coaching that continues between sessions." },
+              { title: "Two-way client messaging",       body: "A private thread with each client, right next to their numbers. No more chasing context over email." },
+              { title: "AI session brief",               body: "A one-glance summary of what changed since last session, generated automatically before every call." },
+              { title: "Meeting cadence tracking",       body: "Set a rhythm per client and see at a glance who's overdue for their next check-in." },
+              { title: "Compliance-ready exports",       body: "One-click PDF of a client's snapshot or your session-notes history — for your records or a compliance file." },
+              { title: "Bulk client outreach",           body: "Message a whole cohort (inactive, over budget, new) at once, AI-personalised per recipient." },
+              { title: "Your own public coach profile",  body: "A directory card and shareable link so prospective clients can find you and book an intro call." },
+              { title: "Read-only on their money",       body: "You can never move money or change a client's data. They keep full control and can disconnect any time." },
             ].map((f) => (
               <div key={f.title} className="bg-stone-50 rounded-2xl p-6">
                 <h3 className="font-bold text-lg mb-2 text-brand-green">{f.title}</h3>
@@ -118,6 +129,11 @@ export default function ForCoachesPage() {
           <p className="text-base lg:text-lg leading-relaxed opacity-90">
             Compound exists because the tool every financial coach wanted didn&apos;t exist yet — live client data, encrypted session notes, and a real budgeting app the client actually uses.
           </p>
+          <p className="mt-6 text-sm">
+            <Link href="/security" className="text-brand-gold font-semibold underline underline-offset-4 hover:text-amber-300">
+              See how we protect client data + read the DPA →
+            </Link>
+          </p>
         </div>
       </section>
 
@@ -125,7 +141,7 @@ export default function ForCoachesPage() {
       <section id="pricing" className="bg-white">
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
           <h2 className="text-3xl lg:text-4xl font-bold text-center mb-2">Coach Plans</h2>
-          <p className="text-sm text-slate-500 text-center mb-12">7-day free trial on every plan · cancel any time · all plans include unlimited sessions and notes</p>
+          <p className="text-sm text-slate-500 text-center mb-12">30-day free trial on every plan · cancel any time · all plans include unlimited sessions and notes</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {COACH_TIERS.map((tier) => (
               <div
@@ -143,7 +159,7 @@ export default function ForCoachesPage() {
             ))}
           </div>
           <p className="text-xs text-slate-500 text-center mt-10 max-w-xl mx-auto">
-            Your clients use Compound&apos;s consumer plan at $12/month. Or cover their subscription as part of your coaching package.
+            Your coach plan includes your own Compound app. Your clients use Compound&apos;s consumer plan at $12/month, billed to their own account.
           </p>
         </div>
       </section>
@@ -161,11 +177,11 @@ export default function ForCoachesPage() {
               { q: "Is client financial data secure?",
                 a: "Yes. Bank tokens are encrypted with AES-256-GCM. RLS policies enforce that only the customer, their connected coach, and platform admin can read their rows." },
               { q: "How does client billing work?",
-                a: "Each client pays $12/month for the Compound consumer app. Your coach plan covers the platform fee for you, separate from their subscription." },
+                a: "Each client pays $12/month for the Compound consumer app, billed to their own account. Your coach plan is separate and includes your own Compound app — you're never double-charged for using the product yourself." },
               { q: "What happens to my clients if I cancel?",
                 a: "Their data is untouched. They keep their Compound account. The coach connection stays in our records but you lose dashboard access until you resubscribe." },
               { q: "Who can sign up?",
-                a: "Any financial coach, advisor, or planner. We collect a short profile (background + how you work with clients) when you sign up — used to populate your directory card. Self-serve sign-up; no approval window." },
+                a: "Any financial coach, advisor, or planner. Sign-up takes just your name and email — self-serve, no approval window. You add your bio, photo, specialties, and booking link from your coach settings afterward to populate your directory card." },
             ].map((item) => (
               <details key={item.q} className="bg-white rounded-2xl p-6 group">
                 <summary className="font-bold cursor-pointer list-none flex items-center justify-between">
@@ -189,7 +205,7 @@ export default function ForCoachesPage() {
           >
             Start Your Free Trial
           </Link>
-          <p className="mt-4 text-xs text-slate-500">7 days free · no credit card required</p>
+          <p className="mt-4 text-xs text-slate-500">30 days free · no credit card required</p>
         </div>
       </section>
     </main>

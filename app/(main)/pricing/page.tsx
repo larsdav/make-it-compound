@@ -49,7 +49,7 @@ const FAQ = [
   },
   {
     q: "How does client billing work?",
-    a: `Each client pays $${MONTHLY_USD}/month (or $${ANNUAL_USD}/year) for the Compound consumer app. Or you can include their subscription in your coaching package and pay on their behalf — either way works.`,
+    a: `Each client pays $${MONTHLY_USD}/month (or $${ANNUAL_USD}/year) for the Compound consumer app, billed to their own account. Your coach plan is separate and already includes your own Compound app.`,
   },
   {
     q: "What happens if I cancel?",
@@ -75,7 +75,12 @@ export default function PricingPage() {
           Pricing built around your client load.
         </h1>
         <p className="text-lg text-slate-600 max-w-xl mx-auto">
-          Cancel any time. Your subscription covers your own Compound app too.
+          30-day free trial, no credit card required. Cancel any time. Your subscription covers your own Compound app too.
+        </p>
+        <p className="mt-5 text-sm">
+          <Link href="/coaches/demo" className="text-brand-green font-semibold underline underline-offset-4 hover:text-brand-green/80">
+            See a sample client dashboard first — no signup →
+          </Link>
         </p>
       </section>
 

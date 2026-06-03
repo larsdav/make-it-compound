@@ -19,6 +19,8 @@ import type {
   R2Bucket,
 } from "@cloudflare/workers-types";
 import { checkCostThresholds } from "./cost-alerts";
+import { checkCronHeartbeats } from "./heartbeat";
+import { sendFanoutBatch } from "./fanout-producer";
 import { checkAuditChainIntegrity } from "./audit-integrity";
 import { runEnrichDrainCron } from "./enrich-drain";
 import type { AuditAction } from "@/lib/audit";
@@ -144,6 +146,7 @@ export async function runDailyCron(env: DailyCronEnv): Promise<void> {
     archiveOldTransactions(env),
     cleanupNotifications(env),
     checkCostThresholds(env),
+    checkCronHeartbeats(env),
     checkAuditChainIntegrity(env),
     notifyUpcomingBills(env),
     notifyCoachesWithoutSubscription(env),
@@ -268,21 +271,6 @@ async function retryTransferPairing(env: DailyCronEnv): Promise<void> {
     log.info("transfer_pairing_enqueued", { users: results.length });
   } catch (err) {
     log.error("transfer_pairing_failed", { err });
-  }
-}
-
-/**
- * Queue.sendBatch is capped at 100 messages per call. Helper chunks large
- * lists into 100-message batches.
- */
-async function sendFanoutBatch(
-  queue:    import("@cloudflare/workers-types").Queue<unknown>,
-  messages: Array<import("@/schemas/domain/fanout-queue").FanoutQueueMessage>,
-): Promise<void> {
-  const CHUNK = 100;
-  for (let i = 0; i < messages.length; i += CHUNK) {
-    const slice = messages.slice(i, i + CHUNK);
-    await queue.sendBatch(slice.map((body) => ({ body })));
   }
 }
 

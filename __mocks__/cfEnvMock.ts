@@ -130,6 +130,7 @@ export function createMockEnv() {
     PLAID_QUEUE:  mockQueue(),
     STRIPE_QUEUE: mockQueue(),
     EMAIL_QUEUE:  mockQueue(),
+    FANOUT_QUEUE: mockQueue(),
     R2:           mockR2(),
     VECTORIZE:    mockVectorize(),
     AI:           mockAI(),

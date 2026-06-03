@@ -24,7 +24,27 @@ const eslintConfig = defineConfig([
       // Sentry/OTel later without touching call sites. lib/log.ts itself is
       // the only allow-listed caller — see the per-file override below.
       "no-console": "error",
+      // Project rule (docs/scale-roadmap.md → the ledger "seam"): the
+      // transactions ledger is the one store that has to move at scale, so all
+      // access must funnel through lib/db/ledger.ts (ledgerForUser /
+      // allLedgerShards) — the single swap point for sharding / migrating off
+      // a single D1. WARN, not error: the existing ~140 direct `env.DB_LEDGER`
+      // reads are the known migration backlog (resolver-only landing — they
+      // drain over time); this just stops NEW direct accesses from being added
+      // silently. Matches property access only, so the binding's TYPE
+      // declarations (DB_LEDGER: D1Database) and DB_LEDGER_ID are unaffected.
+      "no-restricted-syntax": ["warn", {
+        selector: "MemberExpression[property.name='DB_LEDGER']",
+        message:
+          "Reach the transactions ledger via ledgerForUser(userId, env) or allLedgerShards(env) from lib/db/ledger.ts — not env.DB_LEDGER directly. It's the single swap point for future ledger sharding/migration (docs/scale-roadmap.md).",
+      }],
     },
+  },
+  {
+    // The ledger resolver + the (currently-unused) date-range router are the
+    // ONE place raw DB_LEDGER access is correct — they ARE the seam.
+    files: ["lib/db/ledger.ts", "lib/db/ledger-router.ts"],
+    rules: { "no-restricted-syntax": "off" },
   },
   {
     // The logger module is the one place raw console.* is allowed —
@@ -47,7 +67,10 @@ const eslintConfig = defineConfig([
       "jest.setup.ts",
       "instrumentation.ts",
     ],
-    rules: { "no-console": "off" },
+    // Tests print to stdout by design, and test fixtures poke bindings like
+    // env.DB_LEDGER directly to exercise the resolver — neither is a
+    // production call site, so the ledger-seam guard doesn't apply here.
+    rules: { "no-console": "off", "no-restricted-syntax": "off" },
   },
   {
     // Playwright fixtures destructure a `use` parameter that the

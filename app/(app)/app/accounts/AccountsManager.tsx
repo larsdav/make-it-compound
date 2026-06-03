@@ -252,7 +252,7 @@ function AccountForm({
             min="0"
             max="999999999"
             defaultValue={initial?.available_balance_cents != null ? (initial.available_balance_cents / 100).toFixed(2) : ""}
-            placeholder="optional"
+            placeholder="Optional"
             form={formId}
             onChange={() => onChange("available_balance")}
             aria-describedby={fieldErrors.available_balance ? `${formId}-avail-err` : undefined}
@@ -588,7 +588,7 @@ export default function AccountsManager({
             return (
               <div className="mt-3 bg-stone-50 dark:bg-gray-800/60 rounded-2xl p-4">
                 <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
-                  Track 401k, IRA, brokerage, or HSA accounts so net worth stays complete. Multiple IRAs / HSAs are fine; we&apos;ll suffix the name (#2, #3) so they&apos;re easy to tell apart.
+                  Track 401(k), IRA, brokerage, or HSA accounts so net worth stays complete. Multiple IRAs / HSAs are supported — we&apos;ll suffix the name (#2, #3) so they&apos;re easy to tell apart.
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {TILES.map((tile) => (

@@ -22,6 +22,17 @@ html {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* iOS Safari auto-zooms the viewport whenever a focused form control has a
+   font-size under 16px (our inputs use text-sm = 14px) and never zooms back
+   out. Force 16px on phones so focusing an input doesn't jolt the layout. */
+@media (max-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 /* Visible keyboard focus for interactive elements that don't already have it */
 a:focus-visible,
 button:focus-visible,

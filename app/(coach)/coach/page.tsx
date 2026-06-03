@@ -6,6 +6,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { listConnectedCustomers } from "@/lib/coach/access";
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import { getClientLimitState } from "@/lib/coach/limits";
+import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 import ClientsTable, { type ClientRow } from "./ClientsTable";
 import WelcomeCard from "@/components/coach/WelcomeCard";
 import PageShell from "@/components/app/PageShell";
@@ -45,44 +46,74 @@ export default async function CoachDashboardPage() {
     getClientLimitState(user.id),
   ]);
 
-  // Enrich each connected customer with health signals via three grouped queries.
+  // Enrich each connected customer with health signals via grouped queries.
   const customerIds = customers.map((c) => c.customerId);
-  type PlaidItemRow = { user_id: string; status: "active" | "needs_reauth" | "disconnected" };
-  type BudgetRow = { user_id: string };
-  type ActivityRow = { id: string; last_active_at: string | null };
+  type PlaidItemRow   = { user_id: string; status: "active" | "needs_reauth" | "disconnected" };
+  type BudgetSumRow   = { user_id: string; budgeted: number };
+  type SpendRow       = { user_id: string; spent: number };
+  type ActivityRow    = { id: string; last_active_at: string | null };
+  type CadenceRow     = { client_id: string; next_session_at: string | null };
 
-  let plaidItems: PlaidItemRow[] = [];
-  let budgets: BudgetRow[] = [];
-  let profilesActivity: ActivityRow[] = [];
+  const now2          = new Date();
+  const monthStart    = `${now2.getUTCFullYear()}-${String(now2.getUTCMonth() + 1).padStart(2, "0")}-01`;
+
+  let plaidItems:       PlaidItemRow[] = [];
+  let budgetSums:       BudgetSumRow[] = [];
+  let spendRows:        SpendRow[]     = [];
+  let profilesActivity: ActivityRow[]  = [];
+  let cadenceRows:      CadenceRow[]   = [];
 
   if (customerIds.length > 0) {
     const placeholders = customerIds.map(() => "?").join(",");
-    const [p, b, pa] = await Promise.all([
+
+    // Transfer/reward exclusion across all clients so spending totals match
+    // what clients see in their own app.
+    const excludedCatIds = await getCashflowExcludedCategoryIdsForUsers(customerIds, env);
+    const cashExcl = transferExclusionClause(excludedCatIds);
+
+    const [p, b, sp, pa, cad] = await Promise.all([
       env.DB_CORE
         .prepare(`SELECT user_id, status FROM plaid_items WHERE user_id IN (${placeholders})`)
         .bind(...customerIds)
         .all<PlaidItemRow>(),
       env.DB_CORE
-        .prepare(`SELECT DISTINCT user_id FROM budgets WHERE user_id IN (${placeholders})`)
-        .bind(...customerIds)
-        .all<BudgetRow>(),
+        .prepare(`SELECT user_id, COALESCE(SUM(amount_cents),0) AS budgeted FROM budgets WHERE user_id IN (${placeholders}) AND month = ? GROUP BY user_id`)
+        .bind(...customerIds, monthStart)
+        .all<BudgetSumRow>(),
+      env.DB_LEDGER
+        .prepare(
+          `SELECT user_id, COALESCE(SUM(amount_cents),0) AS spent FROM transactions WHERE user_id IN (${placeholders}) AND date >= ? AND amount_cents > 0${cashExcl.sql} GROUP BY user_id`,
+        )
+        .bind(...customerIds, monthStart, ...cashExcl.binds)
+        .all<SpendRow>(),
       env.DB_CORE
         .prepare(`SELECT id, last_active_at FROM profiles WHERE id IN (${placeholders})`)
         .bind(...customerIds)
         .all<ActivityRow>(),
+      env.DB_SESSIONS
+        .prepare(`SELECT client_id, next_session_at FROM coach_meeting_cadences WHERE coach_id = ? AND client_id IN (${placeholders})`)
+        .bind(user.id, ...customerIds)
+        .all<CadenceRow>()
+        .catch(() => ({ results: [] as CadenceRow[] })),
     ]);
-    plaidItems = p.results ?? [];
-    budgets = b.results ?? [];
-    profilesActivity = pa.results ?? [];
+    plaidItems       = p.results   ?? [];
+    budgetSums       = b.results   ?? [];
+    spendRows        = sp.results  ?? [];
+    profilesActivity = pa.results  ?? [];
+    cadenceRows      = cad.results ?? [];
   }
 
-  const plaidByUser = new Map<string, "active" | "needs_reauth" | "disconnected" | null>();
+  const plaidByUser    = new Map<string, "active" | "needs_reauth" | "disconnected" | null>();
   for (const u of customerIds) plaidByUser.set(u, null);
   for (const r of plaidItems) plaidByUser.set(r.user_id, r.status);
 
-  const budgetByUser = new Set<string>(budgets.map((b) => b.user_id));
+  const budgetedByUser = new Map<string, number>(budgetSums.map((b) => [b.user_id, b.budgeted]));
+  const spentByUser    = new Map<string, number>(spendRows.map((s) => [s.user_id, s.spent]));
   const activityByUser = new Map<string, string | null>(
     profilesActivity.map((p) => [p.id, p.last_active_at]),
+  );
+  const nextSessionByUser = new Map<string, string | null>(
+    cadenceRows.map((c) => [c.client_id, c.next_session_at]),
   );
 
   const enrichedRows: ClientRow[] = customers.map((c) => {
@@ -90,21 +121,37 @@ export default async function CoachDashboardPage() {
     const plaidStatus = plaid === "active"       ? "healthy"
                        : plaid === "needs_reauth" ? "needs_reauth"
                        :                            "no_connection";
-    const hasBudget   = budgetByUser.has(c.customerId);
-    const lastActiveAt = activityByUser.get(c.customerId) ?? null;
+    const budgeted    = budgetedByUser.get(c.customerId) ?? 0;
+    const spent       = spentByUser.get(c.customerId) ?? 0;
+    const hasBudget   = budgeted > 0;
+    const lastActiveAt    = activityByUser.get(c.customerId) ?? null;
+    const nextSessionAt   = nextSessionByUser.get(c.customerId) ?? null;
 
+    // Budget health: needs bank sync + budget set + not over budget by >10%.
     let budgetHealth: ClientRow["budgetHealth"] = "no_data";
-    if (hasBudget && plaidStatus === "healthy") budgetHealth = "on_track";
-    if (!hasBudget || plaidStatus === "needs_reauth") budgetHealth = "needs_attention";
+    if (plaidStatus === "needs_reauth") {
+      budgetHealth = "needs_attention";
+    } else if (!hasBudget || plaidStatus === "no_connection") {
+      budgetHealth = "no_data";
+    } else if (budgeted > 0 && spent > budgeted * 1.1) {
+      budgetHealth = "over_budget";
+    } else if (budgeted > 0 && spent > budgeted * 0.8) {
+      budgetHealth = "on_track";
+    } else {
+      budgetHealth = "on_track";
+    }
 
     return {
       customerId:   c.customerId,
       fullName:     c.fullName,
       connectedAt:  c.connectedAt,
       lastActiveAt,
+      nextSessionAt,
       plaidStatus,
       hasBudget,
       budgetHealth,
+      budgetedCents: budgeted,
+      spentCents:    spent,
     };
   });
 
@@ -114,7 +161,7 @@ export default async function CoachDashboardPage() {
     const d = relativeDays(r.lastActiveAt);
     return d !== null && d <= 7;
   }).length;
-  const needAttention     = enrichedRows.filter((r) => r.budgetHealth === "needs_attention").length;
+  const needAttention     = enrichedRows.filter((r) => r.budgetHealth === "needs_attention" || r.budgetHealth === "over_budget").length;
   const inactive30Plus    = enrichedRows.filter((r) => {
     const d = relativeDays(r.lastActiveAt);
     return d !== null && d > 30;
