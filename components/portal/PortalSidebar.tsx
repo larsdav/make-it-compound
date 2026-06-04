@@ -568,10 +568,21 @@ export default function PortalSidebar({
         >
           <HamburgerIcon />
         </button>
-        <Link href="/" className="block">
-          <span className="text-sm font-bold text-brand-black dark:text-white tracking-tight">
-            Make It <span className="text-brand-green">Compound</span>
-          </span>
+        <Link href="/" className="block min-w-0" aria-label={branding?.logoUrl ? branding.displayName : "Make It Compound"}>
+          {branding?.logoUrl ? (
+            <Image
+              src={branding.logoUrl}
+              alt={branding.displayName}
+              width={140}
+              height={28}
+              unoptimized
+              className="h-6 w-auto max-w-[140px] object-contain object-left"
+            />
+          ) : (
+            <span className="text-sm font-bold text-brand-black dark:text-white tracking-tight">
+              Make It <span className="text-brand-green">Compound</span>
+            </span>
+          )}
         </Link>
         <div className="ml-auto">
           <ThemeToggle />
@@ -599,10 +610,21 @@ export default function PortalSidebar({
         aria-hidden={!mobileOpen}
       >
         <div className="px-5 py-4 border-b border-stone-100 dark:border-gray-800 flex items-center justify-between shrink-0">
-          <Link href="/" onClick={() => setMobileOpen(false)}>
-            <span className="text-base font-bold text-brand-black dark:text-white tracking-tight">
-              Make It <span className="text-brand-green">Compound</span>
-            </span>
+          <Link href="/" onClick={() => setMobileOpen(false)} className="min-w-0">
+            {branding?.logoUrl ? (
+              <Image
+                src={branding.logoUrl}
+                alt={branding.displayName}
+                width={160}
+                height={32}
+                unoptimized
+                className="h-7 w-auto max-w-[160px] object-contain object-left"
+              />
+            ) : (
+              <span className="text-base font-bold text-brand-black dark:text-white tracking-tight">
+                Make It <span className="text-brand-green">Compound</span>
+              </span>
+            )}
             <span className="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">{portalSubtitle}</span>
           </Link>
           <button

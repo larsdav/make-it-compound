@@ -29,16 +29,26 @@ export default function BrandLogoUpload({ isPro, currentKey }: Props) {
     if (!file.type.startsWith("image/")) { toast.error("Please pick an image file");      return; }
 
     setBusy(true);
+    // Hard timeout so a request that never resolves (e.g. a redirect to an
+    // auth gate, or an unavailable transform binding) surfaces an error
+    // instead of spinning on "Uploading…" forever.
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 30_000);
     try {
       const fd = new FormData();
       fd.append("image", file);
-      const res  = await fetch("/api/coach/brand-logo", { method: "POST", body: fd });
+      const res  = await fetch("/api/coach/brand-logo", { method: "POST", body: fd, signal: ctrl.signal });
       const json = (await res.json().catch(() => ({}))) as { error?: string; key?: string };
       if (!res.ok) { toast.error(json.error ?? "Upload failed"); return; }
       setLocalKey(json.key ?? null);
       toast.success("Logo updated");
       router.refresh();
+    } catch (err) {
+      toast.error(err instanceof DOMException && err.name === "AbortError"
+        ? "Upload timed out — please try again."
+        : "Upload failed — check your connection and try again.");
     } finally {
+      clearTimeout(timer);
       setBusy(false);
     }
   }
@@ -47,13 +57,18 @@ export default function BrandLogoUpload({ isPro, currentKey }: Props) {
     if (!localKey) return;
     if (!confirm("Remove your white-label logo?")) return;
     setBusy(true);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 30_000);
     try {
-      const res = await fetch("/api/coach/brand-logo", { method: "DELETE" });
+      const res = await fetch("/api/coach/brand-logo", { method: "DELETE", signal: ctrl.signal });
       if (!res.ok) { toast.error("Failed to remove"); return; }
       setLocalKey(null);
       toast.success("Removed");
       router.refresh();
+    } catch {
+      toast.error("Failed to remove — please try again.");
     } finally {
+      clearTimeout(timer);
       setBusy(false);
     }
   }
