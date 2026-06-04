@@ -8,7 +8,7 @@ import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import { getClientLimitState } from "@/lib/coach/limits";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 import ClientsTable, { type ClientRow } from "./ClientsTable";
-import WelcomeCard from "@/components/coach/WelcomeCard";
+import CoachSetupChecklist from "@/components/coach/CoachSetupChecklist";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 
@@ -38,9 +38,20 @@ export default async function CoachDashboardPage() {
 
   const [profile, customers, sub, limit] = await Promise.all([
     env.DB_CORE
-      .prepare("SELECT coach_connection_code FROM profiles WHERE id = ? LIMIT 1")
+      .prepare(
+        `SELECT p.coach_connection_code AS coach_connection_code,
+                cp.short_bio           AS short_bio,
+                cp.avatar_r2_key       AS avatar_r2_key
+         FROM profiles p
+         LEFT JOIN coach_profiles cp ON cp.id = p.id
+         WHERE p.id = ? LIMIT 1`,
+      )
       .bind(user.id)
-      .first<{ coach_connection_code: string | null }>(),
+      .first<{
+        coach_connection_code: string | null;
+        short_bio: string | null;
+        avatar_r2_key: string | null;
+      }>(),
     listConnectedCustomers(user.id),
     getCoachSubscriptionState(user.id),
     getClientLimitState(user.id),
@@ -186,10 +197,21 @@ export default async function CoachDashboardPage() {
         }
       />
 
-      <WelcomeCard
-        connectionCode={profile?.coach_connection_code ?? null}
-        hasClients={enrichedRows.length > 0}
-      />
+      {(() => {
+        const hasPhoto   = !!profile?.avatar_r2_key;
+        const hasBio     = !!profile?.short_bio?.trim();
+        const hasClients = enrichedRows.length > 0;
+        // Hide the checklist only once every step is genuinely done.
+        if (hasPhoto && hasBio && hasClients) return null;
+        return (
+          <CoachSetupChecklist
+            hasPhoto={hasPhoto}
+            hasBio={hasBio}
+            hasClients={hasClients}
+            connectionCode={profile?.coach_connection_code ?? null}
+          />
+        );
+      })()}
 
       {/* Summary cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-8">

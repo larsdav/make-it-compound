@@ -63,8 +63,12 @@ export interface PublicCoachLanding {
 }
 
 /**
- * Public read — surfaces ONLY approved + accepting coaches. A coach who
- * pauses acceptance still owns the slug but the landing page 404s.
+ * Public read — surfaces approved coaches only. Unclaimed slugs and
+ * un-approved coaches return null (the page 404s, which also prevents
+ * enumeration of pending applications). An approved coach who has PAUSED
+ * acceptance is still returned, with `acceptingClients: false` — the landing
+ * page renders a "not currently accepting clients" message instead of a bare
+ * 404, so a shared link doesn't look broken.
  */
 export async function getPublicCoachBySlug(slug: string): Promise<PublicCoachLanding | null> {
   const env = await getEnvAsync();
@@ -94,7 +98,6 @@ export async function getPublicCoachBySlug(slug: string): Promise<PublicCoachLan
     }>();
   if (!row) return null;
   if (row.application_status !== "approved") return null;
-  if (row.is_accepting_clients !== 1)        return null;
 
   let specialties: string[] = [];
   try { specialties = JSON.parse(row.specialties) as string[]; } catch { specialties = []; }
@@ -109,7 +112,7 @@ export async function getPublicCoachBySlug(slug: string): Promise<PublicCoachLan
     avatarR2Key:    row.avatar_r2_key,
     specialties,
     connectionCode: row.coach_connection_code,
-    acceptingClients: true,
+    acceptingClients: row.is_accepting_clients === 1,
   };
 }
 

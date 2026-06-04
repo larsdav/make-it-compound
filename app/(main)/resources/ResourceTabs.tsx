@@ -16,7 +16,7 @@ import { useSyncExternalStore } from "react";
  * rejects the latter, and (b) USES is the idiomatic way to bind React to
  * an external source like `location.hash`. `history.replaceState` does NOT
  * fire `hashchange`, so tab clicks dispatch a custom event to nudge the
- * store — same pattern used in components/coach/WelcomeCard.tsx.
+ * store — same localStorage-dismiss pattern used elsewhere in the app.
  */
 
 type TabId = "coaches" | "anyone";

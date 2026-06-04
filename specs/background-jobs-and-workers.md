@@ -1,0 +1,90 @@
+# Background Jobs & Workers
+
+## Purpose
+
+Two deployed Cloudflare Workers run this app: the **main worker** (Next app) and
+the **consumer worker** (queues, crons, Durable Objects, workflows). All async
+work — Plaid sync, email, notifications, retention, cost alerts, AI narratives —
+runs off the request path so user requests never block.
+
+## Invariants
+
+- **Two workers; shared secrets/bindings go on BOTH.** Anything the consumer needs
+  (`RESEND_API_KEY`, `DATA_ENCRYPTION_KEY`, Plaid creds, `JOBS_TRIGGER_SECRET`,
+  `FCM_SERVICE_ACCOUNT_JSON`, D1/KV/Queue bindings) must be set on the consumer
+  worker too. `lib/plaid/sync.ts` runs in the consumer.
+- **Deploy the consumer AFTER the main worker for the same env** (CLAUDE.md deploy
+  procedure). Forgetting the consumer leaves sync running old code.
+- **Transaction sync never blocks a user request.** Plaid webhooks enqueue to
+  `PLAID_QUEUE`; the consumer auto-fires and calls `lib/plaid/sync` directly. There
+  is no cron polling for transactions.
+- **Webhook processing is idempotent.** Raw payloads are stored before processing;
+  duplicates process once (`webhook_events` dedup). Failed webhooks retry 3× then
+  move to `failed_webhooks` (compound-audit) with an admin alert.
+- **`/api/jobs/*` is the reconciliation path, not the primary path.** It drains the
+  `transactions_sync_queue` D1 table for stuck/stale jobs. It is bearer-gated by
+  `JOBS_TRIGGER_SECRET` (set on BOTH workers; consumer calls the main worker's
+  reconcile route via the `MAIN_APP`/`MAIN_APP` service binding).
+- **Crons are bounded per invocation.** Batch caps (e.g. archive 200 groups/run,
+  weekly-score `BATCH=200`) protect the worker CPU budget; backlogs drain over
+  multiple ticks. Lifting a cap multiplies AI/email cost — make the per-user work
+  lazy first (see [ai-features.md](ai-features.md)).
+- **Cost/retention alerts fire at most once per `(metric, threshold, month)`** via
+  the `cost_alert_history` dedup ledger (compound-audit). Resetting = deleting the
+  row.
+
+## Components
+
+### Consumer worker (`wrangler.consumer.jsonc`)
+- `src/workers/queue-consumer.ts` — drains `PLAID_QUEUE` (sync + auto-categorize)
+  and the email queue. Wrapped in `@sentry/cloudflare withSentry`.
+- `src/workers/notification-hub.ts` — `NotificationHub` Durable Object (one per
+  user). See [notifications-and-realtime.md](notifications-and-realtime.md).
+- `src/workers/push-delivery.ts` — native push dispatch.
+- `src/workers/fanout.ts` + `src/workers/cron/fanout-producer.ts` — fanout queue.
+- `src/workers/workflows/account-deletion.ts`,
+  `src/workers/workflows/plaid-onboarding.ts` — Cloudflare Workflows (durable,
+  multi-step).
+
+### Crons (`src/workers/cron/`)
+- `daily.ts` — `runDailyCron` at **02:00 UTC**: `archiveOldTransactions`,
+  retention sweeps, `checkD1Sizes`, Plaid orphan detection,
+  `notifyCoachesWithoutSubscription`, cost checks. (One pass, no separate retention
+  worker.)
+- `cost-alerts.ts` — `checkCostThresholds`, `checkHouseholdPlaidCost`.
+- `weekly-score.ts` — weekly budget-health score (narrative is LAZY, not generated
+  here).
+- `nudge.ts` — mid-month nudge. `monthly-report.ts` — monthly report email.
+- `trial-emails.ts`, `stale-items.ts`, `meeting-cadence.ts`, `wins.ts`,
+  `enrich-drain.ts` (≤250/day), `fund-metrics-drain.ts`, `audit-integrity.ts`,
+  `heartbeat.ts`, `alert-email.ts`.
+
+### Main worker
+- Forwards `warn`/`error` to Sentry via the `CONSUMER` service binding
+  (`lib/log.ts`, tagged `source_worker:"main"`); `instrumentation.ts#onRequestError`
+  routes Next server errors through that path. Direct `@sentry/nextjs` init is OFF
+  (pulls `@sentry/node` + OpenTelemetry, which OpenNext can't bundle).
+
+## Edge cases & rationale
+
+- **"item not found" dead-letters** are skipped, not retried — orphaned Items from
+  a failed initial link. See [plaid-integration.md](plaid-integration.md).
+- **Client-side Sentry is a no-op by design** — browser crashes surface via
+  `app/global-error.tsx` + per-segment `error.tsx` digests.
+- **The 0xC0000409 prod deploy crash** during static gen is transient memory
+  pressure — retry once with a clean `.open-next` (CLAUDE.md).
+
+## Implemented by
+
+- `wrangler.jsonc` (main), `wrangler.consumer.jsonc` (consumer) — bindings, crons,
+  queues, DO + workflow declarations
+- `src/workers/**` — all of the above
+- `lib/log.ts` — Sentry forwarding; `lib/queue/` — queue + webhook-events helpers
+- `app/api/jobs/*`, `app/api/plaid/webhook/route.ts` — enqueue + reconcile
+- [docs/background-jobs.md](../docs/background-jobs.md),
+  [docs/cold-start-and-worker-split.md](../docs/cold-start-and-worker-split.md),
+  [docs/infrastructure.md](../docs/infrastructure.md)
+
+## Tests
+
+- `__tests__/` queue/cron/webhook suites (jest)

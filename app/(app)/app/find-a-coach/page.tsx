@@ -20,6 +20,7 @@ interface CoachRow {
   specialties:          string;
   booking_url:          string | null;
   avatar_r2_key:        string | null;
+  profile_avatar_r2_key: string | null;
   created_at:           string;
 }
 
@@ -40,11 +41,13 @@ export default async function FindACoachPage() {
 
   const { results } = await env.DB_CORE
     .prepare(
-      `SELECT id, display_name, short_bio, bio, specialties,
-              booking_url, avatar_r2_key, created_at
-       FROM coach_profiles
-       WHERE application_status = 'approved' AND is_accepting_clients = 1
-       ORDER BY created_at DESC
+      `SELECT cp.id, cp.display_name, cp.short_bio, cp.bio, cp.specialties,
+              cp.booking_url, cp.avatar_r2_key,
+              p.avatar_r2_key AS profile_avatar_r2_key, cp.created_at
+       FROM coach_profiles cp
+       LEFT JOIN profiles p ON p.id = cp.id
+       WHERE cp.application_status = 'approved' AND cp.is_accepting_clients = 1
+       ORDER BY cp.created_at DESC
        LIMIT 30`,
     )
     .all<CoachRow>();
@@ -61,7 +64,12 @@ export default async function FindACoachPage() {
       bio,
       specialties,
       bookingUrl:  c.booking_url ?? "",
-      avatarUrl:   c.avatar_r2_key ? r2Url(c.avatar_r2_key) : null,
+      // Directory photo first; fall back to the coach's personal avatar so a
+      // coach who never set a dedicated directory shot still shows a face.
+      avatarUrl:   (() => {
+        const key = c.avatar_r2_key ?? c.profile_avatar_r2_key;
+        return key ? r2Url(key) : null;
+      })(),
     };
   });
 

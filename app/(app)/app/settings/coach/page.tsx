@@ -31,9 +31,15 @@ function formatDateTime(iso: string, timeZone: string): string {
   // Log timestamps are stored UTC (schema default strftime(...'Z')). Render in
   // the viewer's own timezone so the transparency log shows times that match
   // their wall clock, with a short zone name to remove any ambiguity.
+  // NB: dateStyle/timeStyle cannot be combined with explicit component
+  // options like timeZoneName — doing so throws "TypeError: Invalid option"
+  // (ECMA-402). Spell out the components so we can still show the zone name.
   return new Date(iso).toLocaleString("en-US", {
-    dateStyle: "medium",
-    timeStyle: "short",
+    year:         "numeric",
+    month:        "short",
+    day:          "numeric",
+    hour:         "numeric",
+    minute:       "2-digit",
     timeZone,
     timeZoneName: "short",
   });

@@ -1,0 +1,113 @@
+# Transactions & Categorization
+
+## Purpose
+
+Transactions are the core data of the app: synced from Plaid (or created
+manually), categorized (manually, by rule, or by AI), splittable, and the basis
+for budgets, savings rate, cash flow, and analytics. Categories carry two
+orthogonal axes — `kind` (cash-flow) and `flow_role` (reporting) — that must not
+be confused.
+
+## Invariants
+
+- **`kind` is the cash-flow axis; `flow_role` is an orthogonal reporting tag.**
+  - `category.kind` ∈ `expense | income | transfer | reward | interest`. Every
+    savings-rate / safe-to-spend / cash-flow aggregate keys off `kind` via
+    `transferExclusionClause`.
+  - `category.flow_role` ∈ `saving | investing | debt_paydown | null` is a
+    reporting tag that **no aggregate reads**.
+  - A category that moves money toward saving/investing MUST be `kind='transfer'`
+    AND may carry a `flow_role`. Setting `flow_role` without `kind='transfer'`
+    makes savings-rate double-count it as spending — this was the migration-0060
+    bug. (Fixed by 0060; `flow_role` added by 0061.)
+- **Aggregates exclude only `kind='transfer'`.** Transfer-like categories seeded
+  as `expense` silently inflate spending. New transfer categories MUST be
+  `kind='transfer'`.
+- **Category cache invalidation is mandatory.** After any create/update/delete/
+  archive of a category, call `invalidateCategoriesForUser(userId, env)`
+  (KV `categories:<userId>:v3`). Active contract in CLAUDE.md.
+- **Every transaction query filters by `user_id`** (D1 has no RLS) and uses a
+  `LIMIT`. No `SELECT *`; cursor pagination, not OFFSET. See
+  [database-and-migrations.md](database-and-migrations.md).
+- **Manual rows are protected from Plaid deletes.** Transaction delete paths carry
+  `is_manual=1` in the WHERE clause so Plaid-sourced rows can't be deleted via the
+  manual path.
+- **Splits: the parent amount lives in core; the ledger parent is nulled.** Splits
+  are stored in `compound-core`; the ledger parent row is zeroed/nulled so totals
+  don't double-count. The transactions page loads + attaches `splits[]` for the
+  row's badge / breakdown / un-split UI.
+- **Income is stored as negative cents** in the manual-create path (`POST
+  /api/transactions`), matching the sign convention the aggregates expect.
+
+## Data model
+
+- `transactions` (compound-ledger) — hot rows, 24-month window. Has FTS5 for
+  search (triggers cascade on delete/archive). `plaid_transaction_id` (partial
+  index where not null), `is_manual`, merchant logo (0015), `excluded_from_rate`
+  (0067), entity id (0041), category fields.
+- Transaction splits — stored in `compound-core` (parent nulled in ledger).
+- `transaction_links` (0057) / `transaction-links` API — link related txns.
+- `transaction_monthly_summary` (compound-ledger) — permanent per-`(user, month,
+  category_key)` aggregates for >24-month analytics.
+- `categories` — user/household categories; `kind` (0003), `flow_role` (0061),
+  `source` (0043), household scoping (0051). Tax-line mapping
+  (`categories/[id]/tax-line`).
+- `category_rules` — auto-categorization rules; household + normalization (0013),
+  amount bound (0019), collapse amount rules (0045), entity id (0039).
+- `dismissed_default_rules` (0075) — tombstones for deleted default rules.
+
+## Flows
+
+### Auto-categorization
+- On Plaid sync (queue consumer), uncategorized transactions are categorized by
+  `llama-3.2-3b-instruct` (Workers AI). See [ai-features.md](ai-features.md).
+- Deterministic `category_rules` (merchant/amount-bound) apply first/alongside;
+  AI is the fallback. Rules are managed at `/app/settings/rules`.
+
+### Default category rules (re-seed behavior)
+- The default-rule seed runs on **every login**, not just first login. Without a
+  tombstone, a deleted default rule re-appears on next login. Migration 0075
+  (`dismissed_default_rules`) records dismissals so deleted defaults stay deleted.
+  Seed logic: `lib/onboarding/default-category-rules.ts`.
+
+### Manual transactions
+- `POST /api/transactions` (income → negative cents); `PATCH /api/transactions/[id]`
+  (category/note); `DELETE` (manual-only); `POST /api/transactions/bulk`
+  (`op: categorize|delete`). All mirror Server Actions in `app/(app)/actions.ts`.
+
+### Search
+- Text search via FTS5; **semantic** search via `bge-base-en-v1.5` + Vectorize
+  (user-isolated filter mandatory — see [ai-features.md](ai-features.md)).
+
+### Export
+- `/api/transactions/export` (CSV, cap 5,000) and `/api/transactions/export-pdf`
+  (jsPDF, lazy-loaded client-side). Export falls back to the R2 archive for months
+  older than the hot window — see
+  [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md).
+
+## Edge cases & rationale
+
+- **Default-split penny bug** was fixed — the default split row reconciles to the
+  cent so the parent total matches the sum of splits.
+- **`transactions_category_text` was dropped (0027)** — category is referenced by
+  id, not free text.
+- **Clearbit logos were scrubbed (0046/0047)** from ledger + cache.
+
+## Implemented by
+
+- `app/(main)/c/[slug]` is unrelated; transactions UI is under
+  `app/(app)/app/transactions` + `app/(app)/actions.ts`
+- `lib/mutations/transactions.ts`, `lib/mutations/categories.ts` — shared SQL
+- `lib/categories/system.ts` — `transferExclusionClause`, transfer category ids;
+  `lib/categories/flow-role.ts` — `kind`/`flow_role` mapping
+- `lib/categories-cache.ts` — `invalidateCategoriesForUser` + KV key
+  `categories:<userId>:v3` (the `v3` bump is because `flow_role` was added)
+- `lib/transactions/` — transaction logic, splits, `transferExclusionClause`
+- `lib/transfers/` — transfer pairing (0038)
+- `lib/onboarding/default-category-rules.ts` — default rule seed
+- `app/api/transactions/*`, `app/api/categories/*`, `app/api/transaction-links/*`
+
+## Tests
+
+- `__tests__/` transaction/category/splits suites (jest); `slug.test.ts` for coach
+  slug is unrelated

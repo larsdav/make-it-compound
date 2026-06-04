@@ -157,6 +157,8 @@ export type AuditAction =
   | "coach.accepting_clients_toggled"
   | "coach.avatar.update"
   | "coach.avatar.delete"
+  | "coach.brand_logo.update"
+  | "coach.brand_logo.delete"
   | "coach.nudge_sent"
   | "coach.activation_reminder_sent"
   | "coach.action_item.created"

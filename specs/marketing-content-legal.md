@@ -1,0 +1,91 @@
+# Marketing, Content & Legal
+
+## Purpose
+
+The public marketing site (`/` and siblings), the Sanity-backed blog/resources,
+and the legal-acceptance system. The site leads with the coach pitch; individuals
+are the secondary self-serve path.
+
+## Invariants
+
+- **Naming conventions are binding** (see [00-architecture.md](00-architecture.md)).
+  "Make It Compound" (company) and "Compound" (app) coexist — never substitute one
+  for the other. Forbidden: "Make It Compound App", "The Compound App",
+  "MIC Compound".
+- **The home page section order is fixed** (coach-first, as of 2026-05-25):
+  1. Hero — "Your clients' real numbers — live, in one dashboard." CTA `Apply to
+     Join` (→ `/coaches/apply`), secondary `See How It Works`
+  2. Social proof bar
+  3. Problem (coach POV)
+  4. How It Works (`#how-it-works`)
+  5. Feature split (coach green card primary + client white card secondary)
+  6. Security
+  7. Pricing — three coach tiers (`#pricing`)
+  8. Individuals (secondary) — single $12/mo trial CTA
+  9. FAQ (8 Q, accordion, collapsed)
+  10. Final CTA
+- **Pricing has one source of truth per audience.** Coach tiers + caps:
+  `lib/coach/plans.ts` (`COACH_PLANS`, re-exported as `COACH_TIERS`). Consumer
+  display: `app/(main)/_home/pricing-constants.ts` (`PRICE_MONTHLY_USD`,
+  `PRICE_ANNUAL_USD`, `PRICE_ANNUAL_SAVINGS_PCT`, `TRIAL_DAYS`). Displayed amounts
+  MUST match the live Stripe products. See
+  [subscriptions-and-billing.md](subscriptions-and-billing.md).
+- **All `[PLACEHOLDER: …]` markers must be resolved before launch.** Find them with
+  `grep -rn "\[PLACEHOLDER" app/ components/`. Known ones: hero screenshot
+  (`/images/screenshot.png` placeholder), pricing finalization notes, mobile Team
+  ID / SHA-256.
+- **Legal acceptance is recorded and version-pinned.** Terms / Privacy / Coach
+  Agreement consent is stored on `profiles` + audited, pinned by version +
+  content-hash, and re-prompted on a version bump. See memory
+  `legal-acceptance-architecture`.
+- **`/studio` (Sanity) is dev-only** — blocked in production.
+- **`/app/*` is noindex; legal pages are linked from footer + login.**
+
+## Marketing routes
+
+`/`, `/about`, `/pricing`, `/for-coaches`, `/coaches/apply`, `/coaches/demo`,
+`/contact`, `/blog` + `/blog/[slug]`, `/resources` (+ `debt-payoff-calculator`,
+`loan-calculators`, `rent-vs-buy`), `/help` + `/help/[slug]`, `/signup`, `/login`.
+
+Legal/trust pages: `/terms`, `/privacy`, `/cookies`, `/disclaimer`, `/dpa`,
+`/subprocessors`, `/security`.
+
+## Content (Sanity)
+
+- Blog + resources rendered from Sanity CMS via `next-sanity`.
+- Sanity content is embedding-indexed for marketing-site semantic search
+  (`bge-base-en-v1.5` + Vectorize) — see [ai-features.md](ai-features.md).
+- `/api/webhooks/sanity` revalidates content on publish.
+- Studio at `/studio` (dev only). Sanity Studio bundles (~4 MB) never hit a
+  production user route.
+
+## Legal acceptance flow
+
+1. Consent captured at signup / coach apply, recorded to `profiles` columns +
+   `legal_acceptance` audit (migrations 0037, 0068 IP, 0071 UA + hash).
+2. Each acceptance pins the document **version + content hash**.
+3. On a version bump, the user is re-prompted at `/app/legal/reaccept` (and coaches
+   for the Coach Agreement) before continuing.
+
+## Edge cases & rationale
+
+- **Coach-first is intentional** (pivot 2026-05-25). Don't reorder to lead with
+  individuals.
+- **Pricing drift is a launch blocker** — the pre-deployment checklist verifies the
+  constants match Stripe.
+
+## Implemented by
+
+- `app/(main)/**` — marketing + legal pages; `app/(main)/_home/**` — home sections
+  + `pricing-constants.ts`
+- `lib/coach/plans.ts` — coach tier source of truth
+- `lib/legal/` — acceptance recording + version/hash pinning
+- `sanity/`, `sanity.config.ts`, `next-sanity` — CMS
+- `app/api/webhooks/sanity/route.ts` — content revalidation
+- [blog-strategy.md](../blog-strategy.md),
+  [re-engagement-email-strategy.md](../re-engagement-email-strategy.md) — content
+  strategy
+
+## Tests
+
+- `__tests__/` marketing/legal suites; `e2e/` homepage + pricing + login monitors

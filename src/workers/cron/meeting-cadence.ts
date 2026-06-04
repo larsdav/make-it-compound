@@ -138,9 +138,15 @@ async function sendBriefEmail(
   // Workers cron (UTC), so without an explicit timeZone the time would be off
   // by the coach's UTC offset. timeZoneName makes the zone unambiguous.
   const coachTz = coachRow?.preferred_timezone ?? "UTC";
+  // NB: dateStyle/timeStyle cannot be combined with timeZoneName — the pair
+  // throws "TypeError: Invalid option" (ECMA-402). Spell out the components.
   const sessionAt = new Date(row.next_session_at).toLocaleString("en-US", {
-    dateStyle: "long",
-    timeStyle: "short",
+    weekday:      "long",
+    year:         "numeric",
+    month:        "long",
+    day:          "numeric",
+    hour:         "numeric",
+    minute:       "2-digit",
     timeZone: coachTz,
     timeZoneName: "short",
   });

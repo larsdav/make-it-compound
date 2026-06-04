@@ -1,0 +1,92 @@
+# Data Lifecycle & Retention
+
+## Purpose
+
+How data is born, archived, and erased. Three tables grow unbounded
+(`transactions`, `audit_log`, `webhook_events`) and are kept inside D1's 10 GB
+per-database ceiling via R2 archival (not partitioning — D1 has none). Account
+deletion fully erases a user; bank disconnection erases that bank's data.
+
+## Invariants
+
+- **Account deletion is a complete erase, in order.** (1) revoke all sessions,
+  (2) revoke all Plaid access tokens via `revokeAllUserPlaidItems`, (3) delete all
+  transactions/accounts/financial data, (4) delete all audit logs for the user,
+  (5) delete the user record, (6) confirm no orphaned records remain. Driven by
+  the account-deletion workflow.
+- **Bank disconnection erases that bank's data.** Revoke the Plaid token, delete
+  associated transactions + account records, audit-log it.
+- **Transactions hot window is 24 months in D1; older rows live in R2** as NDJSON
+  at `archives/transactions/<userId>/<YYYY-MM>.ndjson`, with permanent
+  `transaction_monthly_summary` aggregates kept in D1 forever.
+- **R2 objects are never auto-deleted by the app.** If 7-year compliance retention
+  is needed, configure an R2 bucket lifecycle policy in the Cloudflare dashboard —
+  do not add a delete job.
+- **`webhook_events` in failed/dead_letter/received status are NEVER deleted** —
+  only flagged (`flagged_for_review_at`) at 90 days. Only `processed` rows are
+  archived + deleted at 90 days.
+- **Any code path reading raw history beyond 24 months MUST fall back to R2.** The
+  pattern is `isArchivedMonth(month)` + `loadFromArchive(R2, userId, month)`. The
+  export endpoint already does this; new long-range readers must too.
+- **Long-range aggregates read `transaction_monthly_summary`, not raw rows.**
+
+## Retention schedule
+
+Runs nightly at **02:00 UTC** inside `runDailyCron` (`src/workers/cron/daily.ts`)
+— no separate retention worker.
+
+| Action | Source | Target | Threshold |
+|---|---|---|---|
+| Archive + delete | `audit_log` | R2 NDJSON `archives/audit/<YYYY>/<MM>/` | > 90 days |
+| Archive + delete | `transactions` (compound-ledger) | R2 NDJSON + `transaction_monthly_summary` upsert | > 24 months |
+| Archive + delete | `webhook_events` (processed) | R2 NDJSON `archives/webhooks/<YYYY>/<MM>/` | > 90 days |
+| Flag for review | `webhook_events` (failed/dead_letter/received) | set `flagged_for_review_at` | > 90 days — NEVER deleted |
+| Archive + delete | `email_events` (bounces + complaints) | R2 NDJSON | > 1 year (sender-reputation evidence) |
+| Archive + delete | `email_events` (other types) | R2 NDJSON | > 90 days |
+
+## Archive job behavior (`archiveOldTransactions`)
+
+1. Find transactions where `date < first-of-month-24-months-ago`.
+2. Group by `(user_id, month)` — up to 200 groups per cron invocation (bounded so
+   the worker CPU budget is never blown; a first-time backlog drains over several
+   ticks).
+3. Per group: stream NDJSON to R2 → upsert `transaction_monthly_summary` →
+   `DELETE` raw rows from D1. FTS5 triggers cascade automatically.
+
+## D1 size monitoring + 10 GB ceiling
+
+`checkD1Sizes` runs daily in the same cron and writes to KV:
+
+| Threshold | Action |
+|---|---|
+| 8 GB (warn) | `alert:db_size:<dbName>:<date>` in KV → admin banner |
+| 9.5 GB (shard) | `alert:db_shard_needed:<dbName>` (no TTL) until cleared after sharding |
+
+At 9.5 GB, shard `compound-ledger`. The implemented `LedgerRouter`
+(`lib/db/ledger-router.ts`) shards by **date range** (each shard owns a
+`[startDate, endDate]` window; reads fan out across overlapping shards, writes go
+to the current shard) — NOT by user_id hash. Procedure:
+[docs/ledger-sharding-runbook.md](../docs/ledger-sharding-runbook.md).
+
+## Edge cases & rationale
+
+- **The 24-month cutoff is deliberately aggressive** so we should never hit 9.5 GB
+  before product-market fit; sharding is a one-week project, not an emergency.
+- **Data minimization.** Store only actively-used fields — no hoarding Plaid
+  response fields. Plaid tokens are deleted immediately on disconnection.
+
+## Implemented by
+
+- `src/workers/cron/daily.ts` — `runDailyCron`: `archiveOldTransactions`,
+  `checkD1Sizes`, retention sweeps, orphan detection, cost checks
+- `src/workers/workflows/account-deletion.ts` + `/api/account/delete`,
+  `/api/jobs/hard-delete`, `/api/internal/account-deletion/step`
+- `lib/plaid/revoke.ts` — token revocation on delete/disconnect
+- `lib/db/ledger-router.ts` — date-range sharding
+- `app/api/transactions/export/route.ts` — R2 fallback reference impl
+- [docs/data-retention.md](../docs/data-retention.md),
+  [docs/ledger-sharding-runbook.md](../docs/ledger-sharding-runbook.md)
+
+## Tests
+
+- `__tests__/` archive/retention/deletion suites (jest)

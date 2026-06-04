@@ -1,0 +1,102 @@
+# Security
+
+## Purpose
+
+The security contract for the whole codebase. These rules are non-negotiable and
+apply to every route, action, query, and worker. Many exist because of a specific
+past incident — weakening one re-opens that hole.
+
+## Invariants (non-negotiable)
+
+- **Identity is server-derived, always.** D1 has no RLS. Every query MUST filter by
+  `user_id`, and that `user_id` MUST come from the server-side Supabase session
+  (`await getUser()` / verified bearer JWT) — NEVER from a request body or URL
+  param. This is the single most important rule in the codebase.
+- **Service role key is server-only.** `SUPABASE_SERVICE_ROLE_KEY` and
+  `DATA_ENCRYPTION_KEY` are never prefixed `NEXT_PUBLIC_`, never referenced in
+  client code.
+- **All secrets in env vars, validated on startup.** `schemas/env.ts` (Zod) fails
+  fast if any required var is missing. Nothing hardcoded.
+- **All IDs are UUIDs.** No sequential integers anywhere.
+- **Field-level encryption (AES-256-GCM)** on Plaid access tokens, Plaid item IDs,
+  bank account masks, any third-party OAuth tokens, and session notes. Key in env
+  (`DATA_ENCRYPTION_KEY`, 64 hex); `DATA_ENCRYPTION_KEY_V<N>` +
+  `ENCRYPTION_KEY_VERSION` support rotation. Decrypted values never logged or
+  returned raw.
+- **Unauthorized → 404, not 403, on enumerable surfaces.** `/coach/*`, `/admin/*`,
+  and `/api/health` return 404 (no body) to unauthorized callers. Cross-user
+  resource misses on `/api/*` return 404 (not 403) AND fire
+  `detectUnauthorizedAccess` so probes show in the anomaly log.
+- **Admin is gated by role AND email.** `role='admin'` alone is insufficient for
+  `/admin/*` — email must also match `ADMIN_EMAIL`. Admin bypass does NOT cross the
+  `session_notes` privacy boundary (see [coach-platform.md](coach-platform.md)).
+- **All `/api/*` input is Zod-validated.** Responses strip excess fields; errors
+  are generic (no stack traces, no internal field names). New routes return the
+  `{ error, code?, issues? }` shape via `apiError()` (`lib/api-error.ts`);
+  legacy-route migration is incremental.
+- **CORS locked** to production domain + localhost. HTTP always redirects to HTTPS.
+- **Plaid webhooks validate the `Plaid-Verification` signature** on every request;
+  Stripe + Resend webhooks verify their signatures (`STRIPE_WEBHOOK_SECRET`,
+  Svix `RESEND_WEBHOOK_SECRET`).
+
+## Audit logging
+
+Every sensitive event writes to `audit_log` (compound-audit): login/logout, failed
+logins, any read/write of financial data, Plaid connect/disconnect, account
+deletion, settings changes, anomaly detections. Schema: `id, user_id, action,
+resource_type, resource_id, ip_address, user_agent, timestamp, success`. The log is
+hash-chained (migration 0006) and integrity-checked by `audit-integrity` cron.
+
+## Anomaly detection
+
+Alerts logged + emailed to `ADMIN_ALERT_EMAIL` when:
+- 10+ failed logins from one IP in 10 min
+- a single user reads 1000+ records in 60 s
+- a Plaid webhook fails signature validation
+- a request attempts to access another user's resource (`detectUnauthorizedAccess`)
+
+## Rate limiting
+
+- Magic link: 5 / email / 15 min. Auth endpoints: 10 / IP / 15 min.
+- Coach connection-code lookups: 5 failed / hour / IP; failures audit-logged.
+- Coach apply: 3 / IP / day. Plaid refresh-balance: 5 / min / IP.
+- Configured at the Cloudflare layer where noted; app-level where finer-grained.
+
+## Security headers (Cloudflare / next.config)
+
+Strict-Transport-Security, X-Content-Type-Options, X-Frame-Options,
+Content-Security-Policy (violations → `/api/csp-report`), Referrer-Policy,
+Permissions-Policy.
+
+## Health check
+
+`/api/health` is gated by the `x-health-token` header (`HEALTH_CHECK_SECRET`).
+Missing/wrong token → **404 with no body** (cannot be confirmed to exist). Success
+body is `{ status, timestamp }` only. The same secret must be set in CF, the GitHub
+Actions repo secret, and the uptime monitor. See
+[docs/health-check.md](../docs/health-check.md).
+
+## Edge cases & rationale
+
+- **Turnstile fails closed** — see [auth-and-sessions.md](auth-and-sessions.md). A
+  missing secret blocks login rather than letting bots through.
+- **Schema drift is a security/correctness hazard** — ad-hoc DDL on one env caused
+  `no such column` in prod. All schema changes go through numbered migrations
+  applied to every env. See [database-and-migrations.md](database-and-migrations.md).
+- **Logging scrubs sensitive fields** automatically (`lib/log.ts`). No
+  `console.log` in production code.
+
+## Implemented by
+
+- `lib/auth/` — `getUser()`, bearer/JWKS path
+- `lib/encryption.ts` — AES-256-GCM + rotation; session-note helpers
+- `lib/api-error.ts` — `apiError()` response shape
+- `schemas/env.ts` — startup secret validation
+- `lib/log.ts` — structured logging + scrubbing; Sentry forwarding
+- `middleware.ts` — gating, header injection, Turnstile
+- anomaly/audit: `lib/` audit helpers + `src/workers/cron/audit-integrity.ts`
+- [SECURITY.md](../SECURITY.md) — disclosure policy + operational detail
+
+## Tests
+
+- `__tests__/` security/auth/encryption suites; `e2e/` protected-route checks

@@ -47,9 +47,15 @@ export default async function CoachSettingsPage({
   const [rawProfile, sub, publicSlug, branding] = await Promise.all([
     env.DB_CORE
       .prepare(
-        `SELECT display_name, short_bio, bio, website, booking_url, specialties,
-                is_accepting_clients, connection_code, client_limit, avatar_r2_key
-         FROM coach_profiles WHERE id = ? LIMIT 1`,
+        // connection_code lives on profiles, not coach_profiles — migration 0070
+        // permanently nulled coach_profiles.connection_code (the canonical column
+        // is profiles.coach_connection_code).
+        `SELECT cp.display_name, cp.short_bio, cp.bio, cp.website, cp.booking_url,
+                cp.specialties, cp.is_accepting_clients, cp.client_limit, cp.avatar_r2_key,
+                p.coach_connection_code AS connection_code
+         FROM coach_profiles cp
+         JOIN profiles p ON p.id = cp.id
+         WHERE cp.id = ? LIMIT 1`,
       )
       .bind(user.id)
       .first<{
@@ -168,6 +174,7 @@ export default async function CoachSettingsPage({
             isPro={sub.hasActive && sub.plan === "pro"}
             initialColor={branding?.brandColor ?? null}
             initialTagline={branding?.brandTagline ?? null}
+            initialLogoKey={branding?.logoR2Key ?? null}
           />
         </div>
       )}

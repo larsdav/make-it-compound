@@ -7,8 +7,8 @@
  *     the caller isn't on the Pro plan.
  *   • Live preview swatch so coaches see what their brand color
  *     looks like before saving.
- *   • Tooltip explaining where the branding renders ("client sidebar +
- *     transactional emails").
+ *   • Logo, color, and name/tagline all render inside connected clients'
+ *     in-app portal (sidebar header + accent color).
  */
 
 import { useState, useTransition } from "react";
@@ -16,17 +16,19 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { updateBranding } from "@/app/(coach)/coach/settings/branding.actions";
+import BrandLogoUpload from "@/components/coach/BrandLogoUpload";
 
 interface Props {
   isPro:          boolean;
   initialColor:   string | null;
   initialTagline: string | null;
+  initialLogoKey: string | null;
 }
 
 const DEFAULT_GREEN = "#085041";
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
-export default function BrandingCard({ isPro, initialColor, initialTagline }: Props) {
+export default function BrandingCard({ isPro, initialColor, initialTagline, initialLogoKey }: Props) {
   const router = useRouter();
   const [color, setColor] = useState(initialColor ?? "");
   const [tagline, setTagline] = useState(initialTagline ?? "");
@@ -61,9 +63,10 @@ export default function BrandingCard({ isPro, initialColor, initialTagline }: Pr
       </header>
       <p
         className="text-xs text-slate-500 mb-4 leading-relaxed"
-        title="When set, your clients see 'Coached by <your name>' in their sidebar and your color accent everywhere."
+        title="Renders in your connected clients' in-app portal: your logo in the sidebar header, your name/tagline beneath it, and your color on accents and buttons."
       >
-        Show your name + color accent inside the Compound app for your connected clients.
+        Your logo, name, and color render inside the Compound app for your connected clients —
+        the sidebar header shows your logo, and your color accents buttons and highlights throughout.
       </p>
 
       {!isPro && (
@@ -76,6 +79,13 @@ export default function BrandingCard({ isPro, initialColor, initialTagline }: Pr
           </Link>
         </div>
       )}
+
+      {/* Logo upload posts to its own Pro-gated route — kept outside the
+          color/tagline <form> so it isn't disabled by the form's pointer-events
+          wrapper (it manages its own isPro disable + upsell). */}
+      <div className={`mb-4 ${!isPro ? "opacity-60 pointer-events-none" : ""}`}>
+        <BrandLogoUpload isPro={isPro} currentKey={initialLogoKey} />
+      </div>
 
       <form onSubmit={submit} className={`space-y-4 ${!isPro ? "opacity-60 pointer-events-none" : ""}`}>
         <label className="block">

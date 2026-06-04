@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import ThemeToggle from "@/components/portal/ThemeToggle";
 import UserAvatar from "@/components/app/UserAvatar";
@@ -387,15 +388,19 @@ export default function PortalSidebar({
   userEmail: string;
   userFullName?: string | null;
   avatarKey?: string | null;
-  coachBranding?: { displayName: string; brandTagline: string | null } | null;
+  coachBranding?: { displayName: string; brandTagline: string | null; logoUrl: string | null } | null;
 }) {
   const pathname = usePathname();
+  // Coach white-label only applies inside the client portal (/app/*). Coaches
+  // and admins viewing their own dashboards keep the Compound header.
+  const inClientPortal = !pathname.startsWith("/coach") && !pathname.startsWith("/admin");
+  const branding = inClientPortal ? coachBranding : null;
   const portalSubtitle = pathname.startsWith("/coach")
     ? "Coach Dashboard"
     : pathname.startsWith("/admin")
       ? "Admin Console"
-      : coachBranding
-        ? (coachBranding.brandTagline || `Coached by ${coachBranding.displayName}`)
+      : branding
+        ? (branding.brandTagline || `Coached by ${branding.displayName}`)
         : "Client Portal";
 
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -496,15 +501,37 @@ export default function PortalSidebar({
         {/* Sidebar header */}
         <div className={`border-b border-stone-100 dark:border-gray-800 flex items-center shrink-0 ${collapsed ? "justify-center py-[18px] px-2" : "px-5 py-5 gap-2"}`}>
           {collapsed ? (
-            // Collapsed: just the "C" monogram
-            <Link href="/" aria-label="Make It Compound" className="text-base font-bold text-brand-green">
-              C
+            // Collapsed: coach logo (if white-labelled) else the "C" monogram
+            <Link href="/" aria-label={branding?.logoUrl ? branding.displayName : "Make It Compound"} className="text-base font-bold text-brand-green">
+              {branding?.logoUrl ? (
+                <Image
+                  src={branding.logoUrl}
+                  alt={branding.displayName}
+                  width={32}
+                  height={32}
+                  unoptimized
+                  className="h-7 w-7 object-contain"
+                />
+              ) : (
+                "C"
+              )}
             </Link>
           ) : (
             <Link href="/" className="flex-1 min-w-0 block">
-              <span className="text-base font-bold text-brand-black dark:text-white tracking-tight">
-                Make It <span className="text-brand-green">Compound</span>
-              </span>
+              {branding?.logoUrl ? (
+                <Image
+                  src={branding.logoUrl}
+                  alt={branding.displayName}
+                  width={160}
+                  height={32}
+                  unoptimized
+                  className="h-7 w-auto max-w-[160px] object-contain object-left"
+                />
+              ) : (
+                <span className="text-base font-bold text-brand-black dark:text-white tracking-tight">
+                  Make It <span className="text-brand-green">Compound</span>
+                </span>
+              )}
               <span className="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">{portalSubtitle}</span>
             </Link>
           )}

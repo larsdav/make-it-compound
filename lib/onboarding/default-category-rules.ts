@@ -53,7 +53,6 @@ export const DEFAULT_CATEGORY_RULES: ReadonlyArray<DefaultRule> = [
   { pattern: "MEIJER",      categoryName: "Groceries" },
   { pattern: "STOP & SHOP", categoryName: "Groceries" },
   { pattern: "H-E-B",       categoryName: "Groceries" },
-  { pattern: "HEB ",        categoryName: "Groceries" },
   { pattern: "SPROUTS",     categoryName: "Groceries" },
   { pattern: "FRESH MARKET", categoryName: "Groceries" },
   { pattern: "WINCO",       categoryName: "Groceries" },
@@ -129,14 +128,12 @@ export const DEFAULT_CATEGORY_RULES: ReadonlyArray<DefaultRule> = [
   { pattern: "SHELL",       categoryName: "Gas" },
   { pattern: "EXXON",       categoryName: "Gas" },
   { pattern: "CHEVRON",     categoryName: "Gas" },
-  { pattern: "BP ",         categoryName: "Gas" },
   { pattern: "MOBIL",       categoryName: "Gas" },
   { pattern: "MARATHON",    categoryName: "Gas" },
   { pattern: "SUNOCO",      categoryName: "Gas" },
   { pattern: "VALERO",      categoryName: "Gas" },
   { pattern: "PHILLIPS 66", categoryName: "Gas" },
   { pattern: "CITGO",       categoryName: "Gas" },
-  { pattern: "76 ",         categoryName: "Gas" },
   { pattern: "ARCO",        categoryName: "Gas" },
   { pattern: "SPEEDWAY",    categoryName: "Gas" },
   { pattern: "KWIK TRIP",   categoryName: "Gas" },
@@ -145,13 +142,11 @@ export const DEFAULT_CATEGORY_RULES: ReadonlyArray<DefaultRule> = [
   { pattern: "SHEETZ",      categoryName: "Gas" },
   { pattern: "WAWA",        categoryName: "Gas" },
   { pattern: "QUIKTRIP",    categoryName: "Gas" },
-  { pattern: "QT ",         categoryName: "Gas" },
   { pattern: "RACETRAC",    categoryName: "Gas" },
   { pattern: "BUC-EE",      categoryName: "Gas" },
   { pattern: "BUCEES",      categoryName: "Gas" },
 
   // Pharmacy
-  { pattern: "CVS",        categoryName: "Pharmacy" },
   { pattern: "WALGREENS",  categoryName: "Pharmacy" },
   { pattern: "RITE AID",   categoryName: "Pharmacy" },
 
@@ -173,6 +168,15 @@ export const DEFAULT_CATEGORY_RULES: ReadonlyArray<DefaultRule> = [
   { pattern: "BOOKING.COM",       categoryName: "Travel" },
   { pattern: "PRICELINE",         categoryName: "Travel" },
 ] as const;
+
+/**
+ * Set of every default pattern, for the delete path to recognize when a
+ * user is removing a seeded rule (→ write a tombstone so it doesn't
+ * re-seed) vs. one of their own (→ no tombstone needed).
+ */
+export const DEFAULT_RULE_PATTERNS: ReadonlySet<string> = new Set(
+  DEFAULT_CATEGORY_RULES.map((r) => r.pattern),
+);
 
 /**
  * Idempotent seed — inserts each default rule only when no rule with the
@@ -197,8 +201,20 @@ export async function seedDefaultCategoryRules(
     .all<{ pattern: string }>();
   const existing = new Set((existingRules ?? []).map((r) => r.pattern));
 
+  // Patterns the user has explicitly deleted (migration 0075). Without this
+  // the seed re-inserts a default the moment its row is gone — i.e. on the
+  // very next login after the user deletes it. Tombstoned patterns stay gone.
+  const { results: dismissedRows } = await db
+    .prepare("SELECT pattern FROM dismissed_default_rules WHERE user_id = ?")
+    .bind(userId)
+    .all<{ pattern: string }>();
+  const dismissed = new Set((dismissedRows ?? []).map((r) => r.pattern));
+
   const toInsert = DEFAULT_CATEGORY_RULES.filter(
-    (r) => !existing.has(r.pattern) && nameToId.has(r.categoryName),
+    (r) =>
+      !existing.has(r.pattern) &&
+      !dismissed.has(r.pattern) &&
+      nameToId.has(r.categoryName),
   );
   if (toInsert.length === 0) return { inserted: 0 };
 

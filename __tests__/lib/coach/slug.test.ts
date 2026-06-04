@@ -118,7 +118,7 @@ describe("getPublicCoachBySlug", () => {
     expect(r).toBeNull();
   });
 
-  it("returns null when the coach paused acceptance", async () => {
+  it("returns the coach with acceptingClients=false when acceptance is paused (soft page, not 404)", async () => {
     env.DB_CORE._stmt.first.mockResolvedValue({
       id: "c-1", display_name: "Pat",
       short_bio: null, bio: null, website: null, booking_url: null, avatar_r2_key: null,
@@ -127,7 +127,8 @@ describe("getPublicCoachBySlug", () => {
       coach_connection_code: "MIC-XXXXXX",
     });
     const r = await getPublicCoachBySlug("pat-jones");
-    expect(r).toBeNull();
+    expect(r).not.toBeNull();
+    expect(r?.acceptingClients).toBe(false);
   });
 
   it("returns mapped data + parses specialties JSON when approved & accepting", async () => {

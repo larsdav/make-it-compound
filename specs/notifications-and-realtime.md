@@ -1,0 +1,106 @@
+# Notifications & Realtime
+
+## Purpose
+
+Three notification channels (in-app, email, native push) plus a WebSocket
+invalidation layer that keeps the portal UI fresh without page reloads. Per-user
+isolation is enforced at the routing layer by a Durable Object keyed on user id.
+
+## Invariants
+
+- **One NotificationHub Durable Object per user.** The consumer worker owns a
+  `NotificationHub` DO keyed by `idFromName(userId)` — user isolation is enforced
+  at the routing layer, so no cross-user leakage is possible.
+- **Server mutations push invalidation after commit.** Server-side changes that
+  happen without user action (Plaid sync, Stripe status flip, coach access events)
+  call `lib/realtime.pushInvalidate(userId, tables)` AFTER commit, which posts
+  `mic:invalidate` to the user's DO, fanned out to every open socket.
+- **Pages opt into realtime explicitly via `<RealtimeMount tables={[...]} />`** and
+  list ONLY the tables they read. The mount debounces a burst into a single
+  `router.refresh()` (default 500ms) so a 200-row sync doesn't trigger 200
+  re-renders.
+- **`notify()` is the single in-app entry point** and unconditionally appends a
+  fire-and-forget push dispatch after the in-app row insert + WebSocket fanout.
+  It no-ops for users with no `device_tokens` — safe to call for web-only users.
+  There is NO feature flag gating push (the old flag system was removed).
+- **Realtime scope is intentionally narrow.** Enabled tables (migration 0022):
+  `transactions`, `accounts`, `plaid_items`, `transactions_sync_queue`,
+  `subscriptions`, `coach_access_log`. Explicitly NOT enabled: `audit_log`,
+  `webhook_events` (high-volume write paths the user never needs live).
+- **Transaction subscriptions are user-scoped on the wire.** The `transactions`
+  RealtimeMount passes `filter: user_id=eq.<id>` so only the caller's rows are
+  broadcast.
+- **Dead push tokens are pruned.** The dispatcher deletes `device_tokens` rows on
+  `UNREGISTERED` / `INVALID_ARGUMENT` so the next notification doesn't retry them.
+- **Push is coalesced by type.** `collapseKey = notification type` so an
+  hour-offline phone doesn't buzz five times on reconnect.
+
+## Data model
+
+- Notifications (compound-notifs DB; split out by migration 0020) — per-user
+  in-app rows; spending anomaly (0052), monthly report (0055), recurring detected
+  (0064) types.
+- Notification prefs — channels (0054), in-app monthly report (0056).
+- `device_tokens` (0018) — FCM/APNs tokens for native push.
+- `push_subscriptions` (0058) — Web Push (VAPID) subscriptions.
+- `email_events` (compound-audit) — delivery tracking; bounces/complaints kept 1yr,
+  others 90d (see [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md)).
+- `email_send_counters` — Resend send counters (webhook is source of truth when
+  `RESEND_WEBHOOK_SECRET` set).
+
+## Flows
+
+### In-app + realtime
+1. Mutation commits → `notify()` inserts the in-app row → WebSocket fanout via the
+   user's DO → fire-and-forget push dispatch.
+2. Open pages with a matching `<RealtimeMount>` receive `mic:invalidate`, debounce,
+   and `router.refresh()`.
+
+### Email (Resend)
+- Transactional: magic link, welcome, bank connected, bank re-auth required,
+  unusual activity, account deletion confirmation, data export ready, billing
+  (renewed / payment failed / trial ending), coach approved/activation. All have
+  plain-text fallbacks.
+- Main worker sends inline; consumer worker sends from the email queue. `RESEND_*`
+  secrets on BOTH workers.
+- `/api/webhooks/resend` (Svix-signed) becomes source of truth for
+  `email_send_counters` when configured; inline `trackEmailSend()` defers to it.
+
+### Native push (FCM HTTP v1)
+- Register at `/api/devices/register` (`{ platform, token, appVersion? }`),
+  unregister at `/api/devices/unregister` (idempotent, by token).
+- Transport: FCM HTTP v1 (Android native + iOS via FCM→APNs proxy). Auth via
+  `FCM_SERVICE_ACCOUNT_JSON` (base64 or raw). Dispatch in `lib/notifications/push.ts`.
+
+### Web push
+- VAPID: `/api/push/vapid`, `/api/push/subscribe`; `/api/notifications/token`.
+
+## Optimistic mutation pattern (UI contract)
+
+Every user-initiated mutation: (1) optimistically update local state, (2) call the
+Server Action, (3) on success rely on the action's `revalidatePath()` +
+`router.refresh()` if needed, (4) on error roll back + `toast.error`. Reference:
+`TransactionRow.handleCategoryChange`.
+
+## Edge cases & rationale
+
+- **`pushInvalidate` is post-commit only** — pushing before commit would refresh
+  clients into stale reads.
+- **Push has no flag** because the old `lib/features.ts` / `feature_flags` system
+  was removed (moved to Cloudflare Flagship, which currently has no in-code
+  readers). Don't add a flag check expecting one to exist.
+
+## Implemented by
+
+- `src/workers/notification-hub.ts` — the DO; `src/workers/push-delivery.ts`
+- `lib/realtime.ts` — `pushInvalidate`
+- `components/portal/RealtimeMount.tsx`, `components/portal/NotificationsBell/`
+  (`useNotificationStream`)
+- `lib/notifications.ts` — `notify()`; `lib/notifications/push.ts` —
+  `dispatchPushIfTokens`
+- `lib/email/` + `lib/email/templates/` — Resend send paths
+- `app/api/{notifications,devices,push}/*`, `app/api/webhooks/resend/route.ts`
+
+## Tests
+
+- `__tests__/` notification/push/email suites (jest)

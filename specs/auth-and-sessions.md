@@ -1,0 +1,111 @@
+# Authentication & Sessions
+
+## Purpose
+
+Authentication is magic-link only (no passwords), handled by Supabase. The
+middleware enforces session validity, idle/absolute lifetime caps, and human
+verification (Turnstile) on every protected request. Optional TOTP MFA adds a
+second factor. A short-lived KV profile cache backs the per-request gate.
+
+## Invariants
+
+- **Magic link only.** No passwords. Supabase generates, delivers, and manages
+  the session. New users are routed through `/app/onboarding` before the app.
+- **Identity comes from the server session.** `await getUser()` (cookie) or the
+  bearer-JWT path in `lib/auth/api-user.ts`. NEVER trust a `user_id` from a body
+  or URL param. This is the single most important security invariant — see
+  [security.md](security.md).
+- **Supabase JWTs are ES256 (asymmetric).** Both Supabase projects sign with
+  ES256 signing keys. The server MUST verify via **JWKS**, not an HS256 shared
+  secret. The mobile bearer path broke once by assuming HS256 (2026-06-02).
+- **Sessions: 120-minute sliding idle window, 12-hour hard absolute cap.**
+  Enforced by middleware via the HMAC-signed `mic-activity` cookie, formatted
+  `<issued>.<last_active>.<sig>`. Both bounds are enforced; the absolute cap is
+  not extended by activity.
+- **Logout is server-side.** Logout invalidates the session server-side, not just
+  the client cookie, and broadcasts on `BroadcastChannel('mic-auth')` so other
+  open tabs unmount sensitive UI immediately.
+- **Refresh-token rotation is on.** Old tokens are invalidated after use.
+- **Turnstile fails closed.** Human-verification (Cloudflare Turnstile) is
+  enforced app-side via `verifyTurnstileToken`. A missing/misnamed
+  `TURNSTILE_SECRET_KEY` makes verification fail **closed** ("Verification is
+  temporarily unavailable"), including on deployed dev. `schemas/env.ts` requires
+  it in prod. Supabase's own CAPTCHA is OFF — verification is app-enforced.
+- **All `/app/*` is protected.** Unauthenticated requests redirect to login.
+  `/coach/*` and `/admin/*` return **404** (not 403) to unauthorized callers so
+  routes can't be enumerated.
+
+## Data model
+
+- **Supabase Auth** — users, magic-link sessions, refresh tokens (external).
+- `mic-activity` cookie — HMAC-signed `<issued>.<last_active>.<sig>`; the only
+  state driving idle/absolute expiry.
+- `active_sessions` (migration 0008) — server-side session tracking for
+  revocation on logout / account deletion.
+- `mfa_recovery_codes` (migration 0007) — hashed TOTP recovery codes.
+- KV `profile:<userId>` (30s TTL, `lib/subscription.ts`) — cached profile row the
+  middleware reads each request. Cached columns: `role`,
+  `onboarding_completed_at`, `deletion_scheduled_at`, `full_name`,
+  `preferred_timezone`, `avatar_r2_key`, `household_id`.
+
+## Flows
+
+### Sign-in (magic link)
+1. User submits email at `/login` (Turnstile token attached).
+2. App verifies Turnstile (`verifyTurnstileToken`) — fails closed if the secret
+   is missing.
+3. Supabase sends the magic link. Rate limit: 5 per email per 15 min; auth
+   endpoints 10 per IP per 15 min (Cloudflare-level).
+4. Link click → `/auth/callback` → session established.
+5. New user → `/app/onboarding`; returning user → `/app/dashboard`.
+6. If an invite cookie is present, `/auth/callback` consumes it and redeems the
+   coach/household invitation (see [coach-platform.md](coach-platform.md)).
+
+### Per-request gate (middleware)
+1. Read Supabase session; if none → redirect to login (or 404 for coach/admin).
+2. Validate `mic-activity`: reject if past 12h absolute or 120min idle; otherwise
+   slide `last_active` and re-sign.
+3. Load `profile:<userId>` from KV (or DB on miss) for role + gate columns.
+4. Run subscription/coach gating (`gateForApp`) for `/app/*` — see
+   [subscriptions-and-billing.md](subscriptions-and-billing.md).
+5. The `IdleWatcher` (client, mounted in every portal layout) shows a warning
+   toast 1 minute before idle expiry and force-logs-out the tab on expiry.
+
+### MFA (TOTP)
+- Enroll at `/auth/mfa/enroll`; recovery codes at `/auth/mfa/recovery`; challenge
+  at `/auth/mfa`. SMS MFA is explicitly out of scope — TOTP only.
+
+## Edge cases & rationale
+
+- **Profile-cache invalidation is correctness-critical.** Any code path that
+  writes a cached profile column MUST call
+  `invalidateProfileCache(env.KV_CACHE, userId)`. Gate columns (`role`,
+  `onboarding_completed_at`, `deletion_scheduled_at`) cannot tolerate the 30s TTL;
+  cosmetic columns should still bust. This is an active contract in CLAUDE.md.
+- **Accept-invite Turnstile gap** was closed 2026-06-04 — the accept-invite path
+  now also enforces app-side verification. Mobile has no Turnstile (bearer path).
+- **`dateStyle` + `timeZoneName` throws on Workers.** Combining `dateStyle`/
+  `timeStyle` with `timeZoneName` in `toLocaleString` throws "Invalid option" on
+  the Workers runtime; this caused a `/app/settings/coach` 500. Build date strings
+  without that combination.
+- **Dev auth quirk.** The Next 16.2.6 `isAbsoluteUrl` hydration error can detach
+  client `onSubmit` handlers in dev; test auth in a production build
+  (`npm run preview`). See CLAUDE.md "Known issues".
+
+## Implemented by
+
+- `middleware.ts` — session validation, gating, Turnstile (invokes the timeout
+  helper at the "Idle session timeout + absolute session lifetime" block, ~L423)
+- `lib/session-timeout.ts` — the `mic-activity` HMAC cookie (`COOKIE_NAME`),
+  120-min idle + 12h absolute enforcement
+- `lib/auth/` — `getUser()`, `api-user.ts` (`getApiUser` — Bearer-first, then
+  cookie; bearer verified via lazily-imported `jwt-fast` / JWKS)
+- `lib/subscription.ts` — KV profile cache + `invalidateProfileCache`
+- `lib/mfa/` — TOTP enroll/challenge/recovery
+- `app/(auth)/*` — login, signup, callback, MFA, accept-invite pages
+- `lib/middleware/` — Turnstile verification helpers
+
+## Tests
+
+- `__tests__/` auth/session suites (jest)
+- `e2e/` Playwright auth flows (run against a production build per the dev quirk)

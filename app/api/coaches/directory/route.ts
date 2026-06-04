@@ -31,6 +31,7 @@ interface CoachRow {
   specialties:          string;   // JSON array
   booking_url:          string | null;
   avatar_r2_key:        string | null;
+  profile_avatar_r2_key: string | null;
   created_at:           string;
 }
 
@@ -65,27 +66,29 @@ export async function GET(req: NextRequest) {
   const [cursorTime, cursorId] = cursor ? cursor.split("|") : [undefined, undefined];
 
   const filters: string[] = [
-    "application_status = 'approved'",
-    "is_accepting_clients = 1",
+    "cp.application_status = 'approved'",
+    "cp.is_accepting_clients = 1",
   ];
   const binds: Array<string | number> = [];
 
   if (specialty) {
     // SQLite JSON1 not guaranteed on D1 — use LIKE on the JSON array string.
-    filters.push("specialties LIKE ?");
+    filters.push("cp.specialties LIKE ?");
     binds.push(`%"${specialty}"%`);
   }
   if (cursorTime && cursorId) {
-    filters.push("(created_at, id) < (?, ?)");
+    filters.push("(cp.created_at, cp.id) < (?, ?)");
     binds.push(cursorTime, cursorId);
   }
 
   const sql = `
-    SELECT id, display_name, short_bio, bio, specialties,
-           booking_url, avatar_r2_key, created_at
-    FROM coach_profiles
+    SELECT cp.id, cp.display_name, cp.short_bio, cp.bio, cp.specialties,
+           cp.booking_url, cp.avatar_r2_key,
+           p.avatar_r2_key AS profile_avatar_r2_key, cp.created_at
+    FROM coach_profiles cp
+    LEFT JOIN profiles p ON p.id = cp.id
     WHERE ${filters.join(" AND ")}
-    ORDER BY created_at DESC, id DESC
+    ORDER BY cp.created_at DESC, cp.id DESC
     LIMIT ?`;
 
   const { results } = await env.DB_CORE.prepare(sql).bind(...binds, limit + 1).all<CoachRow>();
@@ -108,7 +111,11 @@ export async function GET(req: NextRequest) {
       bio,
       specialties,
       bookingUrl:   c.booking_url ?? "",
-      avatarUrl:    c.avatar_r2_key ? r2Url(c.avatar_r2_key) : null,
+      // Directory photo first; fall back to the coach's personal avatar.
+      avatarUrl:    (() => {
+        const key = c.avatar_r2_key ?? c.profile_avatar_r2_key;
+        return key ? r2Url(key) : null;
+      })(),
     };
   });
 

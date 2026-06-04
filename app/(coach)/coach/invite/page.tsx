@@ -48,10 +48,25 @@ export default async function CoachInvitePage() {
     listCoachInvitations(user.id),
     getClientLimitState(user.id),
     env.DB_CORE
-      .prepare("SELECT coach_connection_code FROM profiles WHERE id = ? LIMIT 1")
+      .prepare(
+        `SELECT p.coach_connection_code AS coach_connection_code,
+                cp.short_bio           AS short_bio,
+                cp.avatar_r2_key       AS avatar_r2_key
+         FROM profiles p
+         LEFT JOIN coach_profiles cp ON cp.id = p.id
+         WHERE p.id = ? LIMIT 1`,
+      )
       .bind(user.id)
-      .first<{ coach_connection_code: string | null }>(),
+      .first<{
+        coach_connection_code: string | null;
+        short_bio: string | null;
+        avatar_r2_key: string | null;
+      }>(),
   ]);
+
+  // Soft nudge: clients see the coach's profile when they receive an invite,
+  // so warn (never block) when the photo or bio is still missing.
+  const profileIncomplete = !profile?.avatar_r2_key || !profile?.short_bio?.trim();
 
   const pending = invitations.filter((i) => i.status === "pending");
   const past    = invitations.filter((i) => i.status !== "pending");
@@ -71,6 +86,23 @@ export default async function CoachInvitePage() {
       />
 
       <CoachCodeCard code={profile?.coach_connection_code ?? null} />
+
+      {profileIncomplete && (
+        <div className="mb-6 bg-amber-50 border border-amber-200 rounded-2xl p-4 text-sm text-amber-900 flex items-start gap-3">
+          <span aria-hidden="true" className="mt-0.5">👋</span>
+          <p>
+            Clients see your profile when they get your invite.{" "}
+            {!profile?.avatar_r2_key && !profile?.short_bio?.trim()
+              ? "Add a photo and short bio"
+              : !profile?.avatar_r2_key
+                ? "Add a photo"
+                : "Add a short bio"}{" "}
+            so the invitation lands with a face and a few words.{" "}
+            <Link href="/coach/settings" className="underline font-semibold">Finish your profile →</Link>
+            <span className="block text-xs text-amber-700 mt-1">You can still invite clients now — this is just a suggestion.</span>
+          </p>
+        </div>
+      )}
 
       <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6 mb-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Invite one client</h2>

@@ -2453,7 +2453,20 @@ export async function deleteCategoryRule(id: string) {
     // they themselves wrote pre-household. The composite scope mirrors
     // sharedResourceWhere().
     const { householdId } = await getHouseholdKey(user.id, env);
+
+    // Capture the pattern before deleting so we can tombstone it if it's a
+    // seeded default — otherwise seedDefaultCategoryRules re-inserts it on the
+    // user's next login (it runs every login). Scope mirrors the DELETE below.
+    let deletedPattern: string | null = null;
     if (householdId) {
+      const row = await core
+        .prepare(
+          `SELECT pattern FROM category_rules
+           WHERE id = ? AND (household_id = ? OR (household_id IS NULL AND user_id = ?))`,
+        )
+        .bind(id, householdId, user.id)
+        .first<{ pattern: string }>();
+      deletedPattern = row?.pattern ?? null;
       await core
         .prepare(
           `DELETE FROM category_rules
@@ -2462,10 +2475,28 @@ export async function deleteCategoryRule(id: string) {
         .bind(id, householdId, user.id)
         .run();
     } else {
+      const row = await core
+        .prepare("SELECT pattern FROM category_rules WHERE id = ? AND user_id = ? AND household_id IS NULL")
+        .bind(id, user.id)
+        .first<{ pattern: string }>();
+      deletedPattern = row?.pattern ?? null;
       await core
         .prepare("DELETE FROM category_rules WHERE id = ? AND user_id = ? AND household_id IS NULL")
         .bind(id, user.id)
         .run();
+    }
+
+    // Tombstone deleted defaults so they don't re-seed (migration 0075).
+    if (deletedPattern) {
+      const { DEFAULT_RULE_PATTERNS } = await import("@/lib/onboarding/default-category-rules");
+      if (DEFAULT_RULE_PATTERNS.has(deletedPattern)) {
+        await core
+          .prepare(
+            "INSERT OR IGNORE INTO dismissed_default_rules (user_id, pattern) VALUES (?, ?)",
+          )
+          .bind(user.id, deletedPattern)
+          .run();
+      }
     }
   } catch (err) {
     return { error: toUserMessage(err) };

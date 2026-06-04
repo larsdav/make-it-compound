@@ -3,6 +3,7 @@ import { requireRequestUser } from "@/lib/auth/request-user";
 import { getRequestProfile, type RequestProfile } from "@/lib/auth/request-profile";
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import { getBrandingForClient } from "@/lib/coach/branding";
+import { r2Url } from "@/lib/r2-public-url";
 import { ThemeProvider } from "@/components/portal/ThemeProvider";
 import ReauthBanner from "@/components/portal/ReauthBanner";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
@@ -53,9 +54,19 @@ export default async function AppLayout({
     }
   }
 
-  // Pro-tier coach white-label — surfaces in the client sidebar subtitle.
-  // Null for everyone whose coach isn't on Pro (or isn't connected).
+  // Pro-tier coach white-label — surfaces in the client sidebar (logo + name +
+  // tagline) and recolors the portal accent. Null for everyone whose coach
+  // isn't on Pro (or isn't connected).
   const coachBranding = await getBrandingForClient(user.id).catch(() => null);
+  const coachLogoUrl = coachBranding?.logoR2Key ? r2Url(coachBranding.logoR2Key) : null;
+
+  // Override the `--color-brand-green` design token at the portal root so every
+  // `bg-brand-green` / `text-brand-green` utility (Tailwind v4 `@theme inline`
+  // compiles these to `var(--color-brand-green)`) repaints to the coach's
+  // color without touching individual classnames. Validated #RRGGBB upstream.
+  const brandStyle = coachBranding?.brandColor
+    ? ({ "--color-brand-green": coachBranding.brandColor } as React.CSSProperties)
+    : undefined;
 
   return (
     <ThemeProvider>
@@ -69,7 +80,7 @@ export default async function AppLayout({
       <TimezoneSync storedTimezone={profile?.preferredTimezone ?? null} />
       <ServiceWorkerRegister />
       <InstallPrompt />
-      <div className="min-h-screen flex bg-brand-cream dark:bg-gray-950">
+      <div className="min-h-screen flex bg-brand-cream dark:bg-gray-950" style={brandStyle}>
         <PortalSidebar
           isAdmin={profile?.role === "admin"}
           isCoach={profile?.role === "coach" || profile?.role === "admin"}
@@ -78,7 +89,11 @@ export default async function AppLayout({
           avatarKey={profile?.avatarR2Key ?? null}
           coachBranding={
             coachBranding
-              ? { displayName: coachBranding.displayName, brandTagline: coachBranding.brandTagline }
+              ? {
+                  displayName:  coachBranding.displayName,
+                  brandTagline: coachBranding.brandTagline,
+                  logoUrl:      coachLogoUrl,
+                }
               : null
           }
         />

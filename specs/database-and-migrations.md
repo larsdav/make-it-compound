@@ -1,0 +1,104 @@
+# Database & Migrations
+
+## Purpose
+
+All application data lives in **six Cloudflare D1 databases**. D1 has no RLS, no
+native partitioning, and a 10 GB-per-database ceiling. This spec defines the
+database boundaries, the migration discipline that prevents schema drift, and the
+query rules that keep plans flat at scale.
+
+## Invariants
+
+- **Six D1 databases, each with a clear owner of data:**
+
+  | DB | Owns |
+  |---|---|
+  | `compound-core` | live app state (profiles, accounts, plaid_items, categories, budgets, goals, debts, splits) |
+  | `compound-ledger` | transactions + holdings + `transaction_monthly_summary` + recurring_streams |
+  | `compound-audit` | `audit_log` + `webhook_events` + `email_events` + `budget_reallocations` + `failed_webhooks` |
+  | `compound-sessions` | coach↔client interaction tables (coach_profiles, coach_connections, session_notes, invitations, messages, etc.) |
+  | `compound-cache` | global cross-user cache (`merchant_intelligence`, `fund_metrics`) |
+  | `compound-notifs` | per-user notifications |
+
+- **D1 has no RLS — every query filters by `user_id` explicitly,** from the
+  verified session. See [security.md](security.md).
+- **No ad-hoc DDL, ever.** Every `ALTER`/`CREATE TABLE`/`CREATE INDEX` lands as a
+  new numbered file under `src/db/migrations/NNNN_*.sql` and is applied to **every
+  environment** (prod + dev). Hand-running DDL against one env caused the
+  2026-05-23 `no such column` drift. After applying, audit other envs with
+  `SELECT sql FROM sqlite_master WHERE type='table' AND name=...` for parity.
+- **Every migration file declares its target DB.** Line 1 or 2 must carry
+  `-- Apply to: compound-<db>`. The migrate script routes on this comment and
+  ERRORS if it's missing.
+- **Migrations are applied via `npm run migrate[:dev]`** (idempotent — tracked in a
+  `schema_migrations` table per DB; already-applied files are skipped). This is
+  step 0 of every deploy, to BOTH envs for a full deploy. See CLAUDE.md "Deploy
+  Procedure".
+- **Numbering is monotonic and never reused.** Next free zero-padded `NNNN_`
+  prefix. Duplicate numbers broke lexical ordering before; racing PRs must bump.
+  (Note: a few duplicate numbers exist historically — `0018`, `0019`, `0021b`,
+  `0050b`, `0051b` — do not add more; pick the next clean integer.)
+- **Per-env DB names:** prod uses the plain name (`compound-core`); dev appends
+  `-dev`. The `--env dev` flag handles this.
+
+## Query rules (enforce in review)
+
+- **Never `SELECT *`.** Spell out columns. (`webhook_events` columns are hoisted to
+  `WEBHOOK_EVENT_COLUMNS` in `lib/queue/webhook-events.ts` — copy that trick.)
+- **Always filter by `user_id` first** on user-scoped queries (composite index
+  needs it leading).
+- **Always set a `LIMIT`,** even on admin pages.
+- **Cursor pagination, not OFFSET** — `where (date, id) < (last_date, last_id)
+  order by date desc, id desc`.
+
+### Row caps (rule of thumb)
+
+| Surface | Cap |
+|---|---|
+| `/app/transactions` | 100 / page |
+| `/app/analytics` 6-month window | 2,000 |
+| `/api/transactions/export` | 5,000 |
+| Admin user/subscription list | 500 |
+| Single-row lookup (`assertCoachAccess`) | 1 (`.maybeSingle()`) |
+
+## Index conventions
+
+Every owned-data table gets: (1) composite `(user_id, <time/sort> desc)`,
+(2) composite/single index on every FK, (3) partial indexes for nullable lookups
+(e.g. `transactions_plaid_idx on (plaid_transaction_id) where ... is not null`).
+
+## Sessions API (read-your-writes)
+
+Writes obtain a session via `openWriteSession(env.DB_*)` (forces primary) and flush
+the bookmark cookie via `flushBookmark(session)` before returning, so a user reads
+their own write on a replica. The shared parameter type is `D1Queryable` (satisfied
+by `D1Database` and `D1DatabaseSession`). Shared write SQL lives in `lib/mutations/`
+— see [budgets-goals-debts.md](budgets-goals-debts.md) and CLAUDE.md "Mobile API".
+
+## Connection model
+
+The Supabase JS client uses the REST endpoint (auth only) — there is no direct
+Postgres pooling concern for app code. Raw-Postgres processes (none in normal app
+flow) would use the transaction-mode pooler; DDL would use the direct connection.
+(D1 is the app database; this note is for any out-of-band Supabase admin work.)
+
+## Edge cases & rationale
+
+- **`compound-ledger` is the only unbounded DB** and is kept small by the 24-month
+  archive job, with date-range sharding (`lib/db/ledger-router.ts`) as the 9.5 GB
+  escape hatch. See [data-lifecycle-and-retention.md](data-lifecycle-and-retention.md).
+- **Tables migrated between DBs** leave a drop companion (e.g. `0021b`, `0050b`) —
+  apply both halves to the right DBs.
+
+## Implemented by
+
+- `src/db/schema/{core,ledger,audit,sessions}.sql` — base schema
+- `src/db/migrations/NNNN_*.sql` — incremental migrations
+- `scripts/` migrate script (reads `-- Apply to:` comment; `schema_migrations`)
+- `lib/db/` — `server-session` (`openWriteSession`, `flushBookmark`, `D1Queryable`),
+  `ledger-router.ts`
+- `wrangler.jsonc` / `wrangler.consumer.jsonc` — D1 bindings (both workers)
+
+## Tests
+
+- `__tests__/` DB/mutation suites; migration parity verified at deploy time

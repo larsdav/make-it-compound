@@ -17,9 +17,12 @@ interface Params {
  * and click "Connect with <name>" to start the signup flow with the
  * coach code pre-filled.
  *
- * 404s if the slug isn't claimed, the coach isn't approved, or the coach
- * has paused acceptance. Indexed by search engines (different from the
- * gated app routes) so coaches get SEO value.
+ * 404s if the slug isn't claimed or the coach isn't approved. An approved
+ * coach who has PAUSED acceptance still renders — but with a "not currently
+ * accepting clients" message instead of the signup CTA, so a shared link
+ * never looks broken. Indexed by search engines when accepting (different
+ * from the gated app routes) so coaches get SEO value; the paused state is
+ * marked noindex so we don't surface a dead-end in search.
  */
 
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
@@ -34,7 +37,7 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
       description: coach.shortBio ?? `Work with ${coach.displayName} via Compound.`,
       images:      coach.avatarR2Key ? [r2Url(coach.avatarR2Key)] : undefined,
     },
-    robots: { index: true, follow: true },
+    robots: { index: coach.acceptingClients, follow: true },
   };
 }
 
@@ -128,31 +131,64 @@ export default async function PublicCoachLandingPage({
         className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 sm:p-8 mb-6"
         aria-label="Get started"
       >
-        <h2 className="text-xl font-bold text-brand-black dark:text-white mb-2">
-          Ready to work with {coach.displayName.split(" ")[0]}?
-        </h2>
-        <p className="text-sm text-slate-600 dark:text-slate-300 mb-5 leading-relaxed">
-          Sign up for Compound and your coach will be connected automatically — no codes to copy,
-          no extra steps. Free 7-day trial, $12/month after.
-        </p>
-        <div className="flex flex-col sm:flex-row gap-3">
-          <Link
-            href={signupHref}
-            className="inline-flex items-center justify-center px-5 py-3 rounded-xl bg-brand-green text-white font-semibold text-sm sm:text-base hover:bg-brand-green/85 min-h-[44px]"
-          >
-            Sign up &amp; connect with {coach.displayName.split(" ")[0]}
-          </Link>
-          {coach.bookingUrl && (
-            <a
-              href={coach.bookingUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center justify-center px-5 py-3 rounded-xl border-2 border-brand-green text-brand-green font-semibold text-sm sm:text-base hover:bg-brand-green/5 min-h-[44px]"
-            >
-              Book a free intro call →
-            </a>
-          )}
-        </div>
+        {coach.acceptingClients ? (
+          <>
+            <h2 className="text-xl font-bold text-brand-black dark:text-white mb-2">
+              Ready to work with {coach.displayName.split(" ")[0]}?
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300 mb-5 leading-relaxed">
+              Sign up for Compound and your coach will be connected automatically — no codes to copy,
+              no extra steps. Free 7-day trial, $12/month after.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-3">
+              <Link
+                href={signupHref}
+                className="inline-flex items-center justify-center px-5 py-3 rounded-xl bg-brand-green text-white font-semibold text-sm sm:text-base hover:bg-brand-green/85 min-h-[44px]"
+              >
+                Sign up &amp; connect with {coach.displayName.split(" ")[0]}
+              </Link>
+              {coach.bookingUrl && (
+                <a
+                  href={coach.bookingUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center px-5 py-3 rounded-xl border-2 border-brand-green text-brand-green font-semibold text-sm sm:text-base hover:bg-brand-green/5 min-h-[44px]"
+                >
+                  Book a free intro call →
+                </a>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <h2 className="text-xl font-bold text-brand-black dark:text-white mb-2">
+              {coach.displayName.split(" ")[0]} isn&apos;t accepting new clients right now
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-300 mb-5 leading-relaxed">
+              This coach has paused new connections. You can still start with Compound on your
+              own — a free 7-day trial, $12/month after — and connect a coach whenever you&apos;re
+              ready{coach.bookingUrl ? ", or reach out to them directly below" : ""}.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-3">
+              <Link
+                href="/signup"
+                className="inline-flex items-center justify-center px-5 py-3 rounded-xl bg-brand-green text-white font-semibold text-sm sm:text-base hover:bg-brand-green/85 min-h-[44px]"
+              >
+                Start your free trial
+              </Link>
+              {coach.bookingUrl && (
+                <a
+                  href={coach.bookingUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center px-5 py-3 rounded-xl border-2 border-brand-green text-brand-green font-semibold text-sm sm:text-base hover:bg-brand-green/5 min-h-[44px]"
+                >
+                  Contact {coach.displayName.split(" ")[0]} →
+                </a>
+              )}
+            </div>
+          </>
+        )}
         {coach.website && (
           <p className="mt-4 text-xs text-slate-500">
             <a

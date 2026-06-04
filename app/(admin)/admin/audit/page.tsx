@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { getEnvAsync } from "@/lib/cf-context";
+import { getRequestProfile } from "@/lib/auth/request-profile";
 
 export const metadata: Metadata = {
   title: "Admin · Audit log",
@@ -17,6 +18,13 @@ interface RawAuditRow {
 
 export default async function AuditLogPage() {
   const env = await getEnvAsync();
+
+  // Render timestamps in the admin's preferred timezone (falls back to UTC).
+  // The middleware stamps the profile onto x-mic-profile for portal routes;
+  // getRequestProfile reads it without a D1 round-trip.
+  const profile = await getRequestProfile();
+  const timeZone = profile?.preferredTimezone || "UTC";
+
   const { results } = await env.DB_AUDIT
     .prepare(
       `SELECT id, user_id, action, target_user_id, metadata, created_at
@@ -63,7 +71,7 @@ export default async function AuditLogPage() {
                 {rows.map((r) => (
                   <tr key={r.id}>
                     <td className="px-6 py-3 text-slate-500 dark:text-slate-400 whitespace-nowrap text-xs">
-                      {new Date(r.created_at).toLocaleString("en-US", { timeZone: "UTC" })}
+                      {new Date(r.created_at).toLocaleString("en-US", { timeZone, timeZoneName: "short" })}
                     </td>
                     <td className="px-6 py-3 font-medium text-brand-black dark:text-white">{r.action}</td>
                     <td className="px-6 py-3 text-slate-500 dark:text-slate-400 font-mono text-xs max-w-[240px] truncate">

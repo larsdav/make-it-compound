@@ -42,13 +42,17 @@ export default async function CoachLayout({ children }: { children: React.ReactN
   // back to a direct read only if the header is missing; fail closed on a
   // transient proxy hiccup — any error → "no role" → notFound() below
   // (anti-enumeration).
-  let profile: { role: string | null } | null = await getRequestProfile();
+  let profile: { role: string | null; fullName: string | null; avatarR2Key: string | null } | null =
+    await getRequestProfile();
   if (!profile) {
     try {
-      profile = await env.DB_CORE
-        .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
+      const row = await env.DB_CORE
+        .prepare("SELECT role, full_name, avatar_r2_key FROM profiles WHERE id = ? LIMIT 1")
         .bind(user.id)
-        .first<{ role: string }>();
+        .first<{ role: string | null; full_name: string | null; avatar_r2_key: string | null }>();
+      if (row) {
+        profile = { role: row.role, fullName: row.full_name, avatarR2Key: row.avatar_r2_key };
+      }
     } catch (err) {
       log.error("profile_lookup_failed", { userId: user.id, err });
     }
@@ -86,6 +90,8 @@ export default async function CoachLayout({ children }: { children: React.ReactN
           isAdmin={profile.role === "admin"}
           isCoach={profile.role === "coach" || profile.role === "admin"}
           userEmail={user.email ?? ""}
+          userFullName={profile.fullName ?? null}
+          avatarKey={profile.avatarR2Key ?? null}
         />
         <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 pt-14 lg:pt-0 outline-none relative flex flex-col">
           {/* Notifications bell — single mount, positioned responsively.
