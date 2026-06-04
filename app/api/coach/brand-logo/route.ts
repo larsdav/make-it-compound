@@ -21,10 +21,15 @@ const log = logger.child({ module: "api.coach.brand-logo" });
  *
  * Logos are variable-aspect (wordmarks are wide), so unlike the square avatar
  * we scale-down to a max width and let height ride — no forced crop.
+ *
+ * SVG is intentionally NOT accepted: SVGs can carry <script>/event handlers,
+ * and the stored object is publicly navigable on the assets domain, so a
+ * malicious SVG would be a stored-XSS vector on direct navigation. Raster
+ * formats are normalised to webp by IMAGES, which strips any active content.
  */
 
 const MAX_BYTES  = 8 * 1024 * 1024;
-const ALLOWED    = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/svg+xml"]);
+const ALLOWED    = new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]);
 const MAX_WIDTH  = 320;
 const QUALITY    = 85;
 
@@ -75,35 +80,25 @@ export async function POST(request: NextRequest) {
 
   const env = await getEnvAsync();
 
-  // SVGs can't be raster-transformed by IMAGES — store them as-is (they're
-  // already tiny + crisp at any size). Everything else is normalised to webp.
-  const ts = Date.now();
+  // Always normalise through IMAGES to webp — this re-encodes the pixels and
+  // drops any embedded active content, so only inert raster data is stored.
   let bytes: ArrayBuffer;
-  let storedType: string;
-  let ext: string;
-  if (baseType === "image/svg+xml") {
-    bytes = await file.arrayBuffer();
-    storedType = "image/svg+xml";
-    ext = "svg";
-  } else {
-    try {
-      const result = await env.IMAGES
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .input(file.stream() as any)
-        .transform({ width: MAX_WIDTH, fit: "scale-down" })
-        .output({ format: "image/webp", quality: QUALITY });
-      bytes = await result.response().arrayBuffer();
-    } catch (err) {
-      log.error("images_transform_failed", { coachId, err });
-      return serverError("Failed to process image");
-    }
-    storedType = "image/webp";
-    ext = "webp";
+  try {
+    const result = await env.IMAGES
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      .input(file.stream() as any)
+      .transform({ width: MAX_WIDTH, fit: "scale-down" })
+      .output({ format: "image/webp", quality: QUALITY });
+    bytes = await result.response().arrayBuffer();
+  } catch (err) {
+    log.error("images_transform_failed", { coachId, err });
+    return serverError("Failed to process image");
   }
 
-  const newKey = `coach-brand-logos/${coachId}-${ts}.${ext}`;
+  const ts     = Date.now();
+  const newKey = `coach-brand-logos/${coachId}-${ts}.webp`;
   await env.R2.put(newKey, bytes, {
-    httpMetadata: { contentType: storedType, cacheControl: "public, max-age=31536000, immutable" },
+    httpMetadata: { contentType: "image/webp", cacheControl: "public, max-age=31536000, immutable" },
   });
 
   const previous = await env.DB_CORE

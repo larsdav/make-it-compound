@@ -98,11 +98,11 @@ export default function BrandLogoUpload({ isPro, currentKey }: Props) {
           )}
         </div>
       </div>
-      <p className="text-[11px] text-slate-400">PNG, SVG, or JPG · wide wordmark works best · scaled to 320px wide.</p>
+      <p className="text-[11px] text-slate-400">PNG or JPG · wide wordmark works best · scaled to 320px wide.</p>
       <input
         ref={inputRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp,image/gif,image/svg+xml"
+        accept="image/jpeg,image/png,image/webp,image/gif"
         className="hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
