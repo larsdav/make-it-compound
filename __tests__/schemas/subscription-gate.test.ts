@@ -65,7 +65,10 @@ describe("gateForApp", () => {
     );
     expect(r.allow).toBe(false);
     if (!r.allow) {
-      expect(r.redirectTo).toBe("/pricing");
+      // Expired-trial users have an existing account — route them to billing
+      // (where they can subscribe directly) rather than the public /pricing
+      // page, whose CTAs go to /signup and dead-end in a redirect loop.
+      expect(r.redirectTo).toBe("/app/settings/billing");
       expect(r.reason).toBe("trial_expired");
     }
   });

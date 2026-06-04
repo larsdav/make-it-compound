@@ -47,6 +47,9 @@ export const subscriptionSchema = z.object({
   trial_ends_at:          isoTimestamp.nullable(),
   current_period_ends_at: isoTimestamp.nullable(),
   cancelled_at:           isoTimestamp.nullable(),
+  // Pending cancel-at-period-end (migration 0072). Stored as 0/1 in D1.
+  cancel_at_period_end:   z.number().int().default(0),
+  cancel_at:              isoTimestamp.nullable().optional(),
   created_at:             isoTimestamp,
   updated_at:             isoTimestamp,
 });
@@ -175,7 +178,10 @@ export function gateForApp(
       && subscription.trial_ends_at
       && new Date(subscription.trial_ends_at).getTime() < now.getTime()
     ) {
-      return deny("/pricing", "trial_expired");
+      // Trial expired users have an existing account — send them to billing
+      // where they can subscribe directly, not to /pricing where the CTAs
+      // go to /signup and leave them stuck in a redirect loop.
+      return deny("/app/settings/billing", "trial_expired");
     }
     return { allow: true };
   }

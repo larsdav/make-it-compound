@@ -76,6 +76,13 @@ jest.mock("@/lib/audit", () => ({
   writeAuditLog: jest.fn().mockResolvedValue(undefined),
 }));
 
+// In-app admin churn alert — capture invocations to assert the no→yes
+// cancel-at-period-end transition fires it.
+const notify = jest.fn().mockResolvedValue("notif-1");
+jest.mock("@/lib/notifications", () => ({
+  notify: (...a: unknown[]) => notify(...a),
+}));
+
 const revokeAllUserPlaidItems = jest.fn().mockResolvedValue(undefined);
 jest.mock("@/lib/plaid/revoke", () => ({
   revokeAllUserPlaidItems: (...a: unknown[]) => revokeAllUserPlaidItems(...a),
@@ -102,13 +109,18 @@ function instrumentCore(): SqlLog[] {
   stmt.bind.mockImplementation((...binds: unknown[]) => { lastBinds = binds; return stmt; });
   stmt.first.mockImplementation(async () => {
     if (lastSql.includes("FROM subscriptions") && lastSql.includes("stripe_customer_id")) {
-      return { user_id: "u-1" };
+      // Existing consumer row with NO pending cancel (cancel_at_period_end 0)
+      // so a webhook carrying cancel_at_period_end=true is a fresh transition.
+      return { user_id: "u-1", cancel_at_period_end: 0 };
     }
     if (lastSql.includes("FROM subscriptions") && lastSql.includes("stripe_subscription_id")) {
       return { user_id: "u-1" };
     }
     if (lastSql.includes("FROM coach_subscriptions")) {
       return null; // no existing row — drive the metadata path
+    }
+    if (lastSql.includes("FROM profiles") && lastSql.includes("role = 'admin'")) {
+      return { id: "admin-1" }; // resolve the admin for the in-app churn alert
     }
     return null;
   });
@@ -262,6 +274,76 @@ describe("POST /api/webhooks/stripe", () => {
     // Email send is fire-and-forget; let the microtask queue drain.
     await new Promise((r) => setTimeout(r, 0));
     expect(sendSubscriptionCancelledEmail).toHaveBeenCalledWith("user@example.com");
+  });
+
+  it("stores cancel_at_period_end and alerts the admin on a scheduled cancellation", async () => {
+    const coreLog = instrumentCore();
+    instrumentAudit();
+    verifyStripeSignature.mockReturnValue({
+      id: "evt_cancel_scheduled",
+      type: "customer.subscription.updated",
+      data: {
+        object: {
+          id: "sub_consumer",
+          customer: "cus_consumer",
+          status: "active", // still active — cancel-at-period-end keeps access
+          trial_end: null,
+          canceled_at: null,
+          cancel_at_period_end: true,
+          cancel_at: 1_705_000_000,
+          items: {
+            data: [{ price: { id: "price_consumer_m" }, current_period_end: 1_705_000_000 }],
+          },
+        },
+      },
+    });
+
+    const { POST } = await import("@/app/api/webhooks/stripe/route");
+    const res = await POST(buildRequest({}));
+
+    expect(res.status).toBe(200);
+    const upsert = coreLog.find((r) => r.sql.includes("INSERT INTO subscriptions"));
+    expect(upsert).toBeDefined();
+    // Bind order: id, user, customer, sub, plan, status, trial, period,
+    // cancelled, cancel_at_period_end(9), cancel_at(10).
+    expect(upsert!.binds[9]).toBe(1);
+    expect(upsert!.binds[10]).not.toBeNull();
+    // Admin got the in-app churn alert, tagged as a consumer cancellation.
+    expect(notify).toHaveBeenCalledTimes(1);
+    const arg = notify.mock.calls[0][0] as { userId: string; type: string; metadata?: { kind?: string } };
+    expect(arg.userId).toBe("admin-1");
+    expect(arg.type).toBe("system");
+    expect(arg.metadata?.kind).toBe("consumer");
+  });
+
+  it("does NOT re-alert when cancel_at_period_end was already set", async () => {
+    const coreLog = instrumentCore();
+    instrumentAudit();
+    // Existing row already pending cancel → no new transition, no alert.
+    env.DB_CORE._stmt.first.mockImplementation(async () => ({ user_id: "u-1", cancel_at_period_end: 1 }));
+    verifyStripeSignature.mockReturnValue({
+      id: "evt_cancel_repeat",
+      type: "customer.subscription.updated",
+      data: {
+        object: {
+          id: "sub_consumer",
+          customer: "cus_consumer",
+          status: "active",
+          trial_end: null,
+          canceled_at: null,
+          cancel_at_period_end: true,
+          cancel_at: 1_705_000_000,
+          items: { data: [{ price: { id: "price_consumer_m" }, current_period_end: 1_705_000_000 }] },
+        },
+      },
+    });
+
+    const { POST } = await import("@/app/api/webhooks/stripe/route");
+    const res = await POST(buildRequest({}));
+
+    expect(res.status).toBe(200);
+    expect(coreLog.find((r) => r.sql.includes("INSERT INTO subscriptions"))).toBeDefined();
+    expect(notify).not.toHaveBeenCalled();
   });
 
   it("ignores unknown event types but still records them as processed", async () => {

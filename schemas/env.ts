@@ -150,7 +150,18 @@ const optionalSchema = z.object({
   // below makes it required in production. NEXT_PUBLIC_TURNSTILE_SITE_KEY is
   // the matching client widget key; when unset the client emits the sentinel
   // captchaToken="dev", which the helper rejects.
-  TURNSTILE_SECRET_KEY:            z.string().min(1, "TURNSTILE_SECRET_KEY must not be empty.").optional(),
+  //
+  // Dev (local + deployed dev worker) intentionally leaves this unset or sets
+  // it to "" to disable the captcha, and the OpenNext runtime can surface an
+  // empty/unset value as null. A bare `.min(1).optional()` REJECTS both "" and
+  // null (optional only permits *absent*) — that fails env validation in the
+  // instrumentation hook and breaks dev boot. Normalize null/"" → undefined so
+  // an empty value is cleanly "disabled"; a real key still must be non-empty.
+  // Production is still enforced by the superRefine below (fail-closed).
+  TURNSTILE_SECRET_KEY:            z.preprocess(
+    (v) => (v === "" || v === null ? undefined : v),
+    z.string().min(1, "TURNSTILE_SECRET_KEY must not be empty.").optional(),
+  ),
   // Public widget key. Dev intentionally sets this to "" (empty) as a wrangler
   // var to disable the captcha (see wrangler.jsonc env.dev), and the OpenNext
   // runtime can surface an unset/empty NEXT_PUBLIC_* as `null` rather than

@@ -1,11 +1,18 @@
 /**
  * Cloudflare Turnstile server-side verification.
  *
- * Forms that hand the captcha token straight to Supabase (sign-in,
- * signup, accept-invite) do NOT need this helper — Supabase verifies
- * the token natively when `captchaToken` is passed to signInWithOtp.
+ * IMPORTANT: the Supabase project's NATIVE captcha is intentionally OFF
+ * (so the native app, which can't render a widget, can still sign in).
+ * That means passing `captchaToken` to `signInWithOtp` does NOTHING —
+ * Supabase ignores it. EVERY auth surface that sends a magic link must
+ * therefore verify the token in our own server code via this helper.
+ * (A stale version of this comment claimed the opposite and left the
+ * accept-invite path unprotected — don't reintroduce that assumption.)
  *
- * Use this helper for forms whose POST handler is our own code:
+ * Use this helper for every form whose POST/Server-Action handler is our
+ * own code, including:
+ *   - /auth/sign-in + /signup (server actions)
+ *   - /auth/accept-invite (server action)
  *   - /coaches/apply (server action)
  *   - /api/coach/connect (route handler)
  *
@@ -29,6 +36,11 @@ export async function verifyTurnstileToken(
   secret: string | null | undefined,
   remoteIp?: string | null,
 ): Promise<TurnstileResult> {
+  // Always skip in local dev — NODE_ENV=development means next dev or jest.
+  if (process.env.NODE_ENV === "development") {
+    return { ok: true, skipped: true };
+  }
+
   if (!secret) {
     // Fail closed in production: a missing secret must NOT silently disable
     // the CAPTCHA on abuse-sensitive endpoints (coach apply, coach connect).

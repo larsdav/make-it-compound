@@ -77,14 +77,15 @@ export async function submitCoachApplication(
   await env.DB_CORE
     .prepare(
       `INSERT INTO profiles (
-         id, full_name, role,
+         id, full_name, email, role,
          terms_accepted_at, terms_version, terms_accepted_ip, terms_accepted_ua, terms_content_hash,
          privacy_accepted_at, privacy_version, privacy_accepted_ip, privacy_accepted_ua, privacy_content_hash,
          coach_agreement_accepted_at, coach_agreement_version, coach_agreement_accepted_ip, coach_agreement_accepted_ua, coach_agreement_content_hash
        )
-       VALUES (?, ?, 'customer', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, ?, 'customer', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          full_name                    = excluded.full_name,
+         email                        = excluded.email,
          terms_accepted_at            = excluded.terms_accepted_at,
          terms_version                = excluded.terms_version,
          terms_accepted_ip            = excluded.terms_accepted_ip,
@@ -105,6 +106,7 @@ export async function submitCoachApplication(
     .bind(
       userId,
       input.fullName,
+      wantedEmail,
       input.acceptance.acceptedAt,
       input.acceptance.termsVersion,
       input.acceptance.ip,

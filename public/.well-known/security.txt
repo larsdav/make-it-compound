@@ -1,0 +1,10 @@
+# Make It Compound — security contact (RFC 9116)
+# https://www.rfc-editor.org/rfc/rfc9116
+# Keep `Expires` in the future; refresh during the annual security review.
+
+Contact: mailto:security@makeitcompound.com
+Contact: mailto:hello@makeitcompound.com
+Expires: 2027-06-04T00:00:00.000Z
+Preferred-Languages: en
+Canonical: https://makeitcompound.com/.well-known/security.txt
+Policy: https://makeitcompound.com/security

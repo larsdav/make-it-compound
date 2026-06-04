@@ -157,7 +157,10 @@ export async function createCoachCheckoutSession(input: {
     // trial converts. Pairs with `trial_period_days` below.
     payment_method_collection: "if_required",
     subscription_data: {
-      trial_period_days: COACH_TRIAL_DAYS,
+      // Only grant the 30-day trial on a coach's first Checkout. If a
+      // coach_subscriptions row already exists they've had their trial
+      // (active, cancelled, or otherwise) — no second trial on re-subscribe.
+      ...(!existingSub ? { trial_period_days: COACH_TRIAL_DAYS } : {}),
       metadata: { coach_id: input.coachId, subscription_kind: "coach", plan: input.plan },
     },
     metadata: { coach_id: input.coachId, subscription_kind: "coach", plan: input.plan },

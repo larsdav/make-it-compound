@@ -51,7 +51,6 @@ export default async function AccountSettingsPage() {
         <div className="mb-5 pb-5 border-b border-stone-100 dark:border-gray-800">
           <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1">Email</p>
           <p className="text-sm text-brand-black dark:text-white">{user.email}</p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Email cannot be changed here. Contact your coach to update it.</p>
         </div>
         <SettingsForm
           fullName={profile?.full_name ?? null}

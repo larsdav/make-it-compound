@@ -42,7 +42,8 @@ export default async function BillingPage({
   const [sub, annualDismissed, bundling, householdProfile] = await Promise.all([
     env.DB_CORE
       .prepare(
-        `SELECT plan, status, trial_ends_at, current_period_ends_at, stripe_customer_id
+        `SELECT plan, status, trial_ends_at, current_period_ends_at, stripe_customer_id,
+                cancel_at_period_end, cancel_at
          FROM subscriptions WHERE user_id = ? LIMIT 1`,
       )
       .bind(user.id)
@@ -52,6 +53,8 @@ export default async function BillingPage({
         trial_ends_at: string | null;
         current_period_ends_at: string | null;
         stripe_customer_id: string | null;
+        cancel_at_period_end: number | null;
+        cancel_at: string | null;
       }>(),
     env.KV_CACHE.get(`annual_upsell_dismissed:${user.id}`).catch(() => null),
     getAppBundlingState(user.id),
@@ -203,9 +206,43 @@ export default async function BillingPage({
   // reads ?upgrade=annual and selects STRIPE_ANNUAL_PRICE_ID.
   const portalUrl = "/api/stripe/portal?upgrade=annual";
 
-  const statusMeta = sub ? STATUS_LABELS[sub.status] : null;
+  // Capture time once. Date.now() is intentional here — server components
+  // render once per request, so there's no re-render purity concern.
+  // eslint-disable-next-line react-hooks/purity -- server component
+  const nowMs = Date.now();
+  const isTrialExpired =
+    sub?.status === "trialing" &&
+    !!sub.trial_ends_at &&
+    new Date(sub.trial_ends_at).getTime() < nowMs;
+
+  // An expired trial still reads `trialing` in the DB until the daily cron
+  // flips it, so surface the effective state ("Trial expired", red) rather
+  // than the raw "Trial" (green) label which misleadingly implies it's live.
+  const statusMeta = isTrialExpired
+    ? { label: "Trial expired", tone: "bad" as const }
+    : sub
+    ? STATUS_LABELS[sub.status]
+    : null;
+  const trialEndsAtFormatted = sub?.trial_ends_at
+    ? new Date(sub.trial_ends_at).toLocaleDateString("en-US", { timeZone: tz })
+    : null;
   const hasStripeCustomer = !!sub?.stripe_customer_id;
-  const needsCheckout = !hasStripeCustomer || sub?.status === "cancelled" || sub?.status === "past_due";
+  const needsCheckout =
+    !hasStripeCustomer ||
+    sub?.status === "cancelled" ||
+    sub?.status === "past_due" ||
+    isTrialExpired;
+
+  // Scheduled cancel-at-period-end: status is still active/trialing but the
+  // subscription won't renew. Show "Cancels on <date>" + a resume nudge
+  // instead of the misleading "Renews <date>".
+  const isPendingCancellation =
+    (sub?.status === "active" || sub?.status === "trialing") &&
+    sub?.cancel_at_period_end === 1;
+  const endsAtRaw = sub?.cancel_at ?? sub?.current_period_ends_at ?? null;
+  const endsAtFormatted = endsAtRaw
+    ? new Date(endsAtRaw).toLocaleDateString("en-US", { timeZone: tz })
+    : null;
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
@@ -235,6 +272,22 @@ export default async function BillingPage({
         </div>
       )}
 
+      {isTrialExpired && (
+        <div className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-sm text-rose-800">
+          Your free trial ended{trialEndsAtFormatted ? ` on ${trialEndsAtFormatted}` : ""}, so
+          your access is paused. Subscribe below to pick up right where you left off — your data
+          and setup are still here.
+        </div>
+      )}
+
+      {isPendingCancellation && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-800">
+          Your subscription is set to cancel{endsAtFormatted ? ` on ${endsAtFormatted}` : " at the end of the billing period"} and
+          won&apos;t renew. You keep full access until then. Changed your mind? Use{" "}
+          <span className="font-semibold">Manage Billing</span> below to resume.
+        </div>
+      )}
+
       {/* Current plan */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Current Plan</h2>
@@ -252,19 +305,25 @@ export default async function BillingPage({
                 </span>
               </dd>
             </div>
-            {sub.trial_ends_at && (
+            {trialEndsAtFormatted && (
               <div className="flex justify-between">
-                <dt className="text-slate-500 dark:text-slate-400">Trial ends</dt>
-                <dd className="text-brand-black dark:text-white font-medium">
-                  {new Date(sub.trial_ends_at).toLocaleDateString("en-US", { timeZone: tz })}
+                <dt className="text-slate-500 dark:text-slate-400">
+                  {isTrialExpired ? "Trial ended" : "Trial ends"}
+                </dt>
+                <dd className={`font-medium ${isTrialExpired ? "text-rose-700 dark:text-rose-400" : "text-brand-black dark:text-white"}`}>
+                  {trialEndsAtFormatted}
                 </dd>
               </div>
             )}
             {sub.current_period_ends_at && (
               <div className="flex justify-between">
-                <dt className="text-slate-500 dark:text-slate-400">Renews</dt>
-                <dd className="text-brand-black dark:text-white font-medium">
-                  {new Date(sub.current_period_ends_at).toLocaleDateString("en-US", { timeZone: tz })}
+                <dt className="text-slate-500 dark:text-slate-400">
+                  {isPendingCancellation ? "Cancels on" : "Renews"}
+                </dt>
+                <dd className={`font-medium ${isPendingCancellation ? "text-amber-700 dark:text-amber-400" : "text-brand-black dark:text-white"}`}>
+                  {(isPendingCancellation && endsAtFormatted)
+                    ? endsAtFormatted
+                    : new Date(sub.current_period_ends_at).toLocaleDateString("en-US", { timeZone: tz })}
                 </dd>
               </div>
             )}
@@ -281,11 +340,14 @@ export default async function BillingPage({
             <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">
               {sub?.status === "past_due"   ? "Update Your Payment Method"
                : sub?.status === "cancelled" ? "Welcome Back — Pick Up Where You Left Off"
-               :                                "Start Your Subscription"}
+               : isTrialExpired              ? "Your Free Trial Has Ended"
+               :                              "Start Your Subscription"}
             </h2>
             <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 leading-relaxed">
               {sub?.status === "cancelled"
                 ? "Your data is still here — everything you set up before is waiting. Reactivate to regain access."
+                : isTrialExpired
+                ? "Your data and setup are preserved. Subscribe to pick up right where you left off."
                 : "Subscribe to keep access after your free trial. You'll go to Stripe's secure checkout."}
             </p>
             <CheckoutButtons />

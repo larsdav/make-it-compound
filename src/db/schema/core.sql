@@ -18,6 +18,10 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS profiles (
   id                      TEXT PRIMARY KEY,
   full_name               TEXT,
+  -- Denormalized from Supabase auth.users (migration 0073) so D1 rows are
+  -- human-identifiable without a Supabase round-trip. Convenience mirror, not
+  -- source of truth — populated on login + coach signup, backfilled in bulk.
+  email                   TEXT,
   role                    TEXT NOT NULL DEFAULT 'customer'
                             CHECK (role IN ('user','client','customer','coach','admin')),
   status                  TEXT NOT NULL DEFAULT 'active'
@@ -84,6 +88,7 @@ CREATE TABLE IF NOT EXISTS profiles (
 );
 CREATE INDEX IF NOT EXISTS idx_profiles_role         ON profiles(role);
 CREATE INDEX IF NOT EXISTS idx_profiles_status       ON profiles(status);
+CREATE INDEX IF NOT EXISTS idx_profiles_email        ON profiles(email);
 CREATE INDEX IF NOT EXISTS idx_profiles_invited_by   ON profiles(invited_by);
 CREATE INDEX IF NOT EXISTS idx_profiles_deletion     ON profiles(deletion_scheduled_at)
   WHERE deletion_scheduled_at IS NOT NULL;
@@ -138,6 +143,11 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   trial_ends_at          TEXT,
   current_period_ends_at TEXT,
   cancelled_at           TEXT,
+  -- Pending cancel-at-period-end (migration 0072). Stripe keeps status
+  -- `active` until the period actually ends; these flag the scheduled churn
+  -- so the UI shows "Cancels on <date>" instead of "Renews <date>".
+  cancel_at_period_end   INTEGER NOT NULL DEFAULT 0,
+  cancel_at              TEXT,
   created_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -189,6 +199,9 @@ CREATE TABLE IF NOT EXISTS coach_subscriptions (
   trial_ends_at               TEXT,
   current_period_ends_at      TEXT,
   cancelled_at                TEXT,
+  -- Pending cancel-at-period-end (migration 0072) — see subscriptions table.
+  cancel_at_period_end        INTEGER NOT NULL DEFAULT 0,
+  cancel_at                   TEXT,
   created_at                  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at                  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );

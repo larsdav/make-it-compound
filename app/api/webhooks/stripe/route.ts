@@ -28,9 +28,52 @@ import {
   sendSubscriptionRenewedEmail,
 } from "@/lib/email";
 import type { SubscriptionStatus } from "@/lib/types/db";
+import { notify } from "@/lib/notifications";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.webhooks.stripe" });
+
+/**
+ * In-app churn alert for the platform admin when a customer (or coach)
+ * schedules a cancel-at-period-end. Fires only on the no→yes transition so
+ * repeated `customer.subscription.updated` events don't re-notify. Best-
+ * effort — a notify failure must never fail the webhook (Stripe would retry
+ * the whole envelope and we'd double-apply the canonical state write).
+ */
+async function notifyAdminOfScheduledCancel(opts: {
+  kind:      "consumer" | "coach";
+  endsAtIso: string | null;
+  stripeSubId: string;
+}): Promise<void> {
+  try {
+    const env = await getEnvAsync();
+    // One admin in this model — resolve by role. ADMIN_EMAIL lives only in the
+    // JWT layer (profiles has no email column), so role is the join key here.
+    const admin = await env.DB_CORE
+      .prepare("SELECT id FROM profiles WHERE role = 'admin' LIMIT 1")
+      .first<{ id: string }>();
+    if (!admin?.id) return;
+
+    const when = opts.endsAtIso
+      ? new Date(opts.endsAtIso).toLocaleDateString("en-US", { timeZone: "UTC" })
+      : "the end of the billing period";
+    const who = opts.kind === "coach" ? "A coach" : "A customer";
+
+    await notify({
+      userId:    admin.id,
+      type:      "system",
+      title:     `${who} scheduled a cancellation`,
+      body:      `Their ${opts.kind} subscription is set to cancel on ${when}. They keep access until then.`,
+      actionUrl: "/admin",
+      // Once per scheduled-cancel window: re-cancelling after a resume (new
+      // cancel_at) fires a fresh alert; Stripe retries of the same window don't.
+      dedupeId:  `admin_churn:${opts.stripeSubId}:${opts.endsAtIso ?? "period_end"}`,
+      metadata:  { kind: opts.kind, stripe_subscription_id: opts.stripeSubId, ends_at: opts.endsAtIso },
+    });
+  } catch (err) {
+    log.error("admin_churn_notify_failed", { err });
+  }
+}
 
 /**
  * Read `current_period_end` from either the SubscriptionItem (modern SDK)
@@ -88,9 +131,15 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
   const plan   = planForPriceId(priceId) ?? "monthly";
   const status = statusFromStripe(sub.status);
 
-  const metaUserId     = (sub.metadata?.mic_user_id as string | undefined) ?? null;
-  const existingUserId = await userIdForCustomer(customerId);
-  const userId         = existingUserId ?? metaUserId;
+  const env = await getEnvAsync();
+  // Resolve the user + prior cancel state in one read so we can both upsert by
+  // user_id and detect a fresh cancel-at-period-end (no→yes) for the admin alert.
+  const existingRow = await env.DB_CORE
+    .prepare("SELECT user_id, cancel_at_period_end FROM subscriptions WHERE stripe_customer_id = ? LIMIT 1")
+    .bind(customerId)
+    .first<{ user_id: string; cancel_at_period_end: number | null }>();
+  const metaUserId = (sub.metadata?.mic_user_id as string | undefined) ?? null;
+  const userId     = existingRow?.user_id ?? metaUserId;
   if (!userId) {
     log.error("cannot_resolve_user_id", { customerId });
     return;
@@ -101,14 +150,21 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
   const trialEndsAt         = sub.trial_end   ? new Date(sub.trial_end   * 1000).toISOString() : null;
   const cancelledAt         = sub.canceled_at ? new Date(sub.canceled_at * 1000).toISOString() : null;
 
-  const env = await getEnvAsync();
+  // Cancel-at-period-end: Stripe keeps status `active` and only sets these.
+  // `cancel_at` is the scheduled end; fall back to the period end for display.
+  const cancelAtPeriodEnd = sub.cancel_at_period_end ? 1 : 0;
+  const cancelAt          = sub.cancel_at ? new Date(sub.cancel_at * 1000).toISOString() : null;
+  const wasScheduledToCancel = (existingRow?.cancel_at_period_end ?? 0) === 1;
+  const newlyScheduledCancel = cancelAtPeriodEnd === 1 && !wasScheduledToCancel;
+
   try {
     await env.DB_CORE
       .prepare(
         `INSERT INTO subscriptions
            (id, user_id, stripe_customer_id, stripe_subscription_id, plan, status,
-            trial_ends_at, current_period_ends_at, cancelled_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            trial_ends_at, current_period_ends_at, cancelled_at,
+            cancel_at_period_end, cancel_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(user_id) DO UPDATE SET
            stripe_customer_id     = excluded.stripe_customer_id,
            stripe_subscription_id = excluded.stripe_subscription_id,
@@ -117,6 +173,8 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
            trial_ends_at          = excluded.trial_ends_at,
            current_period_ends_at = excluded.current_period_ends_at,
            cancelled_at           = excluded.cancelled_at,
+           cancel_at_period_end   = excluded.cancel_at_period_end,
+           cancel_at              = excluded.cancel_at,
            updated_at             = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
       )
       .bind(
@@ -129,6 +187,8 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
         trialEndsAt,
         currentPeriodEndsAt,
         cancelledAt,
+        cancelAtPeriodEnd,
+        cancelAt,
       )
       .run();
   } catch (err) {
@@ -138,6 +198,14 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
   // Fan out to household members — they ride on this (owner's) consumer sub.
   const { invalidateHouseholdGateCaches } = await import("@/lib/subscription");
   await invalidateHouseholdGateCaches(env, userId);
+
+  if (newlyScheduledCancel) {
+    await notifyAdminOfScheduledCancel({
+      kind:        "consumer",
+      endsAtIso:   cancelAt ?? currentPeriodEndsAt,
+      stripeSubId: sub.id,
+    });
+  }
 }
 
 async function handleInvoicePaymentSucceeded(invoice: Stripe.Invoice) {
@@ -325,11 +393,12 @@ async function upsertCoachSubscription(
     return;
   }
 
-  // Resolve coach user id: existing row by customer, else metadata.coach_id.
+  // Resolve coach user id + prior cancel state: existing row by customer,
+  // else metadata.coach_id.
   const existing = await env.DB_CORE
-    .prepare("SELECT coach_id FROM coach_subscriptions WHERE stripe_customer_id = ? LIMIT 1")
+    .prepare("SELECT coach_id, cancel_at_period_end FROM coach_subscriptions WHERE stripe_customer_id = ? LIMIT 1")
     .bind(customerId)
-    .first<{ coach_id: string }>();
+    .first<{ coach_id: string; cancel_at_period_end: number | null }>();
 
   let coachId: string | null = existing?.coach_id ?? null;
   if (!coachId) {
@@ -340,19 +409,25 @@ async function upsertCoachSubscription(
     return;
   }
 
-  const status      = statusFromStripe(sub.status);
-  const periodEnd   = readPeriodEndSec(sub);
-  const trialEnd    = sub.trial_end   ? new Date(sub.trial_end   * 1000).toISOString() : null;
-  const cancelledAt = sub.canceled_at ? new Date(sub.canceled_at * 1000).toISOString() : null;
-  const limit       = clientLimitForPlan(coachPlan);
+  const status        = statusFromStripe(sub.status);
+  const periodEnd     = readPeriodEndSec(sub);
+  const periodEndIso  = periodEnd ? new Date(periodEnd * 1000).toISOString() : null;
+  const trialEnd      = sub.trial_end   ? new Date(sub.trial_end   * 1000).toISOString() : null;
+  const cancelledAt   = sub.canceled_at ? new Date(sub.canceled_at * 1000).toISOString() : null;
+  const limit         = clientLimitForPlan(coachPlan);
+
+  const cancelAtPeriodEnd = sub.cancel_at_period_end ? 1 : 0;
+  const cancelAt          = sub.cancel_at ? new Date(sub.cancel_at * 1000).toISOString() : null;
+  const wasScheduledToCancel = (existing?.cancel_at_period_end ?? 0) === 1;
+  const newlyScheduledCancel = cancelAtPeriodEnd === 1 && !wasScheduledToCancel;
 
   await env.DB_CORE
     .prepare(
       `INSERT INTO coach_subscriptions
          (id, coach_id, stripe_customer_id, stripe_subscription_id, plan, status,
           client_limit, covers_client_subscriptions, trial_ends_at,
-          current_period_ends_at, cancelled_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+          current_period_ends_at, cancelled_at, cancel_at_period_end, cancel_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
        ON CONFLICT(coach_id) DO UPDATE SET
          stripe_customer_id     = excluded.stripe_customer_id,
          stripe_subscription_id = excluded.stripe_subscription_id,
@@ -362,6 +437,8 @@ async function upsertCoachSubscription(
          trial_ends_at          = excluded.trial_ends_at,
          current_period_ends_at = excluded.current_period_ends_at,
          cancelled_at           = excluded.cancelled_at,
+         cancel_at_period_end   = excluded.cancel_at_period_end,
+         cancel_at              = excluded.cancel_at,
          updated_at             = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
     )
     .bind(
@@ -373,12 +450,22 @@ async function upsertCoachSubscription(
       status,
       limit,
       trialEnd,
-      periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
+      periodEndIso,
       cancelledAt,
+      cancelAtPeriodEnd,
+      cancelAt,
     )
     .run();
   const { invalidateGateCache } = await import("@/lib/subscription");
   await invalidateGateCache(env.KV_CACHE, coachId);
+
+  if (newlyScheduledCancel) {
+    await notifyAdminOfScheduledCancel({
+      kind:        "coach",
+      endsAtIso:   cancelAt ?? periodEndIso,
+      stripeSubId: sub.id,
+    });
+  }
 
   // Keep coach_profiles.client_limit in lockstep.
   await env.DB_CORE

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Turnstile } from "@marsidev/react-turnstile";
-import { createClient } from "@/lib/auth/client";
+import { requestInviteMagicLink } from "./actions";
 
 /**
  * Coach client / household invite acceptance — magic-link flow.
@@ -32,8 +32,6 @@ export default function AcceptInviteForm({
     setStatus("loading");
     setErrorMsg("");
 
-    const supabase = createClient();
-
     // The confirm route redirects to /api/invites/redeem?token=... which marks
     // the invite redeemed. Token-hash (cookie-free) route — see /auth/confirm
     // for why we no longer use the PKCE /auth/callback.
@@ -41,16 +39,17 @@ export default function AcceptInviteForm({
       `/api/invites/redeem?token=${token}`
     )}`;
 
-    const { error } = await supabase.auth.signInWithOtp({
-      email: invite.email,
-      options: {
-        emailRedirectTo: redirectTo,
-        ...(siteKey ? { captchaToken } : {}),
-      },
+    // Send via the server action so Turnstile is verified app-side and the
+    // invite is re-validated server-side. Supabase native CAPTCHA is off, so
+    // a client-side signInWithOtp here would be an unprotected email-send.
+    const result = await requestInviteMagicLink({
+      token,
+      redirectTo,
+      ...(siteKey ? { captchaToken: captchaToken ?? undefined } : {}),
     });
 
-    if (error) {
-      setErrorMsg("Couldn't send the sign-in link. Please try again or contact support.");
+    if (result?.error) {
+      setErrorMsg(result.error);
       setStatus("error");
       return;
     }

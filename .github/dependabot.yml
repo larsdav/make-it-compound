@@ -1,0 +1,47 @@
+# Automated dependency + GitHub Actions update PRs.
+#
+# Complements the CI `audit` job (npm audit --audit-level=high) and the
+# `secret-scan` (gitleaks) / `sast` (Semgrep) jobs: those FAIL the build on a
+# known-vulnerable or leaked dependency, but they don't open the PR that fixes
+# it. Dependabot does. The `github-actions` ecosystem below also keeps Action
+# refs current — pin Actions to commit SHAs and Dependabot will bump the SHA
+# when a new release lands (supply-chain hardening without manual tracking).
+version: 2
+updates:
+  # ── Web app (root package.json) ──────────────────────────────────────────
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "security"]
+    # Group low-risk bumps into one PR to cut review noise; security patches
+    # and majors still come through individually so they get real scrutiny.
+    groups:
+      minor-and-patch:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+    # Security advisories always open their own PR regardless of schedule.
+
+  # ── Native app (Expo / React Native) ─────────────────────────────────────
+  - package-ecosystem: "npm"
+    directory: "/apps/mobile"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    labels: ["dependencies", "mobile"]
+    groups:
+      minor-and-patch:
+        applies-to: version-updates
+        update-types: ["minor", "patch"]
+
+  # ── GitHub Actions (CI workflows) ────────────────────────────────────────
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    labels: ["ci", "security"]

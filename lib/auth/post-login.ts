@@ -53,10 +53,24 @@ export async function completePostAuth(
       ).map(b => b.toString(16).padStart(2, "0")).join("");
       await env.DB_CORE
         .prepare(
-          "INSERT OR IGNORE INTO profiles (id, role, onboarding_step, unsubscribe_token) VALUES (?, 'customer', 0, ?)",
+          "INSERT OR IGNORE INTO profiles (id, email, role, onboarding_step, unsubscribe_token) VALUES (?, ?, 'customer', 0, ?)",
         )
-        .bind(user.id, newUnsubToken)
+        .bind(user.id, user.email ?? null, newUnsubToken)
         .run();
+
+      // Backfill / refresh the denormalized email (migration 0073) for any
+      // existing row whose stored email is missing or stale. Cheap idempotent
+      // write that keeps the D1 mirror in step with Supabase on every login,
+      // and self-heals every legacy row the moment its owner signs in.
+      if (user.email) {
+        await env.DB_CORE
+          .prepare(
+            "UPDATE profiles SET email = ? WHERE id = ? AND (email IS NULL OR email <> ?)",
+          )
+          .bind(user.email, user.id, user.email)
+          .run()
+          .catch((err: unknown) => log.error("backfillEmail_failed", { userId: user.id, err }));
+      }
 
       // Record this device + Supabase session in our active_sessions mirror
       // so the user can see + revoke it from /app/settings. Must run after the

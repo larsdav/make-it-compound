@@ -79,7 +79,12 @@ export async function POST(req: NextRequest) {
       // Pass our internal user_id and plan tag through to the eventual
       // subscription so the webhook handler can correlate.
       subscription_data: {
-        trial_period_days: 7,
+        // Never grant a Stripe trial — the local free-trial row created at
+        // signup is the one and only trial. A subscriptions row already exists
+        // for every user who reaches Checkout (ensureSubscription runs at
+        // first auth), so passing trial_period_days here would give them a
+        // second 7-day window on top of the no-card local trial.
+
         metadata: {
           mic_user_id: user.id,
           mic_plan:    plan,

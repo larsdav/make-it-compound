@@ -30,6 +30,10 @@ export interface Subscription {
   trial_ends_at: string | null;
   current_period_ends_at: string | null;
   cancelled_at: string | null;
+  /** 1 when the customer scheduled a cancel-at-period-end (status stays active). */
+  cancel_at_period_end: number;
+  /** ISO timestamp the subscription is scheduled to actually end, when set. */
+  cancel_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -232,7 +236,8 @@ export async function invalidateHouseholdGateCaches(
 
 const SELECT_COLS =
   "id, user_id, stripe_customer_id, stripe_subscription_id, plan, status, " +
-  "trial_ends_at, current_period_ends_at, cancelled_at, created_at, updated_at";
+  "trial_ends_at, current_period_ends_at, cancelled_at, " +
+  "cancel_at_period_end, cancel_at, created_at, updated_at";
 
 export async function ensureSubscription(userId: string): Promise<EnsureSubscriptionResult> {
   const env = await getEnvAsync();

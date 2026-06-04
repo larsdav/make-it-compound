@@ -31,6 +31,7 @@
     "migrate:export": "tsx scripts/migrate-supabase-to-cloudflare.ts",
     "migrate:apply": "node scripts/apply-migrations.mjs",
     "backfill:household-coverage": "node scripts/backfill-household-coverage.mjs",
+    "backfill:profile-emails": "tsx scripts/backfill-profile-emails.ts",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:debug": "playwright test --debug",
