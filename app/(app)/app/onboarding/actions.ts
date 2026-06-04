@@ -15,6 +15,7 @@ import {
   type OnboardingAnswers,
 } from "@/schemas/domain/lifecycle";
 import { TERMS_VERSION, PRIVACY_VERSION } from "@/lib/legal/versions";
+import { TERMS_CONTENT_HASH, PRIVACY_CONTENT_HASH } from "@/lib/legal/content";
 
 /**
  * Onboarding state lives on the profiles row so a user who drops off
@@ -96,7 +97,7 @@ export async function setOnboardingStep(input: { step: number }) {
  * completeOnboarding() verifies this durable record rather than trusting a
  * transient client flag. Idempotent: COALESCE preserves the first timestamp.
  */
-export async function acceptOnboardingTerms(input: { accepted: boolean }) {
+export async function acceptOnboardingTerms(input: { accepted: boolean; ua?: string | null }) {
   if (input?.accepted !== true) {
     return { error: "Please accept the Terms & Conditions and Privacy Policy to continue." };
   }
@@ -104,14 +105,20 @@ export async function acceptOnboardingTerms(input: { accepted: boolean }) {
   const { user, db } = await requireUser();
   const acceptedAt = new Date().toISOString();
 
-  // Capture the acceptance IP up front. It goes into audit_log (via
-  // auditAction below) AND onto the profiles row — audit_log is purged after
-  // 90 days, so the profiles columns are the permanent IP record.
+  // Capture the acceptance IP + User-Agent. IP comes from server-side request
+  // headers (reliable in CF runtime). UA is passed from the client via the
+  // `ua` parameter (navigator.userAgent) because in the CF/OpenNext runtime
+  // Server Actions may not surface request headers — the header store is empty
+  // rather than throwing, so the try/catch below wouldn't help. Client UA is
+  // equally valid evidence: it's the device the user was actually using.
   let ip: string | null = null;
+  let ua: string | null = input.ua?.slice(0, 512) ?? null;
   try {
     const h = await headers();
     ip = h.get("cf-connecting-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
-  } catch { /* no request context — ip falls back to null */ }
+    // Only fall back to header UA if the client didn't supply one.
+    if (!ua) ua = h.get("user-agent")?.slice(0, 512) ?? null;
+  } catch { /* no request context — ip/ua fall back to null */ }
 
   try {
     await db
@@ -120,13 +127,21 @@ export async function acceptOnboardingTerms(input: { accepted: boolean }) {
            terms_accepted_at   = COALESCE(terms_accepted_at,   ?),
            terms_version       = COALESCE(terms_version,       ?),
            terms_accepted_ip   = COALESCE(terms_accepted_ip,   ?),
+           terms_accepted_ua   = COALESCE(terms_accepted_ua,   ?),
+           terms_content_hash  = COALESCE(terms_content_hash,  ?),
            privacy_accepted_at = COALESCE(privacy_accepted_at, ?),
            privacy_version     = COALESCE(privacy_version,     ?),
            privacy_accepted_ip = COALESCE(privacy_accepted_ip, ?),
+           privacy_accepted_ua = COALESCE(privacy_accepted_ua, ?),
+           privacy_content_hash = COALESCE(privacy_content_hash, ?),
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ?`,
       )
-      .bind(acceptedAt, TERMS_VERSION, ip, acceptedAt, PRIVACY_VERSION, ip, user.id)
+      .bind(
+        acceptedAt, TERMS_VERSION, ip, ua, TERMS_CONTENT_HASH,
+        acceptedAt, PRIVACY_VERSION, ip, ua, PRIVACY_CONTENT_HASH,
+        user.id,
+      )
       .run();
   } catch (err) {
     return { error: toUserMessage(err) };
@@ -138,7 +153,7 @@ export async function acceptOnboardingTerms(input: { accepted: boolean }) {
     resourceType: "profile",
     resourceId:   user.id,
     success:      true,
-    metadata:     { version: TERMS_VERSION, accepted_at: acceptedAt, ip, surface: "onboarding" },
+    metadata:     { version: TERMS_VERSION, content_hash: TERMS_CONTENT_HASH, accepted_at: acceptedAt, ip, ua, surface: "onboarding" },
   });
   void auditAction({
     userId:       user.id,
@@ -146,7 +161,7 @@ export async function acceptOnboardingTerms(input: { accepted: boolean }) {
     resourceType: "profile",
     resourceId:   user.id,
     success:      true,
-    metadata:     { version: PRIVACY_VERSION, accepted_at: acceptedAt, ip, surface: "onboarding" },
+    metadata:     { version: PRIVACY_VERSION, content_hash: PRIVACY_CONTENT_HASH, accepted_at: acceptedAt, ip, ua, surface: "onboarding" },
   });
 
   return {};
@@ -154,7 +169,9 @@ export async function acceptOnboardingTerms(input: { accepted: boolean }) {
 
 /**
  * Mark onboarding complete. Idempotent — subsequent calls don't reset the
- * timestamp. After this, middleware lets the user reach /app/*.
+ * timestamp. After this, middleware lets the user reach /app/*. Lands the
+ * user on the dashboard, where the GettingStartedChecklist guides the
+ * remaining setup (connect a bank, set a budget, create a goal).
  */
 export async function completeOnboarding() {
   const { user, db } = await requireUser();
@@ -165,7 +182,9 @@ export async function completeOnboarding() {
     .first<{ onboarding_completed_at: string | null; terms_accepted_at: string | null }>();
 
   if (existing?.onboarding_completed_at) {
-    // Already complete — don't overwrite the original timestamp.
+    // Already complete — don't overwrite the original timestamp. The caller
+    // navigates client-side; the row is already stamped so the middleware
+    // gate lets the destination through without the bridge cookie.
     return {};
   }
 
@@ -191,18 +210,22 @@ export async function completeOnboarding() {
         `UPDATE profiles SET
            onboarding_step           = ?,
            onboarding_completed_at   = ?,
-           terms_accepted_at         = COALESCE(terms_accepted_at,   ?),
-           terms_version             = COALESCE(terms_version,       ?),
-           privacy_accepted_at       = COALESCE(privacy_accepted_at, ?),
-           privacy_version           = COALESCE(privacy_version,     ?),
+           terms_accepted_at         = COALESCE(terms_accepted_at,    ?),
+           terms_version             = COALESCE(terms_version,        ?),
+           terms_accepted_ua         = COALESCE(terms_accepted_ua,    ?),
+           terms_content_hash        = COALESCE(terms_content_hash,   ?),
+           privacy_accepted_at       = COALESCE(privacy_accepted_at,  ?),
+           privacy_version           = COALESCE(privacy_version,      ?),
+           privacy_accepted_ua       = COALESCE(privacy_accepted_ua,  ?),
+           privacy_content_hash      = COALESCE(privacy_content_hash, ?),
            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ?`,
       )
       .bind(
         ONBOARDING_TOTAL_STEPS - 1,
         completedAt,
-        completedAt, TERMS_VERSION,
-        completedAt, PRIVACY_VERSION,
+        completedAt, TERMS_VERSION, null, TERMS_CONTENT_HASH,
+        completedAt, PRIVACY_VERSION, null, PRIVACY_CONTENT_HASH,
         user.id,
       )
       .run();
@@ -238,7 +261,7 @@ export async function completeOnboarding() {
     resourceType: "profile",
     resourceId:   user.id,
     success:      true,
-    metadata:     { version: TERMS_VERSION, accepted_at: completedAt, surface: "onboarding" },
+    metadata:     { version: TERMS_VERSION, content_hash: TERMS_CONTENT_HASH, accepted_at: completedAt, surface: "onboarding" },
   });
   void auditAction({
     userId:       user.id,
@@ -246,7 +269,7 @@ export async function completeOnboarding() {
     resourceType: "profile",
     resourceId:   user.id,
     success:      true,
-    metadata:     { version: PRIVACY_VERSION, accepted_at: completedAt, surface: "onboarding" },
+    metadata:     { version: PRIVACY_VERSION, content_hash: PRIVACY_CONTENT_HASH, accepted_at: completedAt, surface: "onboarding" },
   });
 
   // Welcome email + in-app notification. Fire-and-forget so a Resend hiccup

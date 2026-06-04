@@ -100,7 +100,7 @@ describe("OnboardingPage redirect logic", () => {
       full_name: "Jane",
       monthly_income_cents: 500000,
       household_size: 2,
-      onboarding_step: 4,
+      onboarding_step: 3,
       onboarding_completed_at: "2026-05-01T00:00:00Z",
     };
     accountCount = 3;
@@ -112,7 +112,7 @@ describe("OnboardingPage redirect logic", () => {
       full_name: "Jane",
       monthly_income_cents: 500000,
       household_size: 2,
-      onboarding_step: 4,
+      onboarding_step: 3,
       onboarding_completed_at: "2026-05-01T00:00:00Z",
     };
     accountCount = 0;

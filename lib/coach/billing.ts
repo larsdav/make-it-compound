@@ -58,13 +58,14 @@ export interface CoachSubscriptionState {
   plan:                CoachSubscriptionPlan | null;
   clientLimit:         number;
   currentPeriodEndsAt: string | null;
+  trialEndsAt:         string | null;
 }
 
 export async function getCoachSubscriptionState(coachId: string): Promise<CoachSubscriptionState> {
   const env = await getEnvAsync();
   const data = await env.DB_CORE
     .prepare(
-      "SELECT plan, status, client_limit, current_period_ends_at " +
+      "SELECT plan, status, client_limit, current_period_ends_at, trial_ends_at " +
       "FROM coach_subscriptions WHERE coach_id = ? LIMIT 1",
     )
     .bind(coachId)
@@ -73,18 +74,22 @@ export async function getCoachSubscriptionState(coachId: string): Promise<CoachS
       status: SubscriptionStatus;
       client_limit: number;
       current_period_ends_at: string | null;
+      trial_ends_at: string | null;
     }>();
 
   if (!data) {
-    return { hasActive: false, status: null, plan: null, clientLimit: 0, currentPeriodEndsAt: null };
+    return { hasActive: false, status: null, plan: null, clientLimit: 0, currentPeriodEndsAt: null, trialEndsAt: null };
   }
 
+  const trialLive = !data.trial_ends_at || new Date(data.trial_ends_at) > new Date();
+
   return {
-    hasActive: data.status === "active" || data.status === "trialing",
+    hasActive: data.status === "active" || (data.status === "trialing" && trialLive),
     status: data.status,
     plan: data.plan,
     clientLimit: data.client_limit,
     currentPeriodEndsAt: data.current_period_ends_at,
+    trialEndsAt: data.trial_ends_at,
   };
 }
 

@@ -13,12 +13,11 @@ interface Props {
   email: string;
   profile: { full_name: string | null; monthly_income_cents: number | null; household_size: number | null } | null;
   hasAccounts: boolean;
-  hasBudgets: boolean;
   /** Step to resume on (clamped server-side to a valid index). */
   initialStep: number;
 }
 
-const STEPS = ["Welcome", "Profile", "Accounts", "Budget", "Done"] as const;
+const STEPS = ["Welcome", "Profile", "Accounts", "Done"] as const;
 
 type FieldErrors = { full_name: string | null; household_size: string | null; monthly_income: string | null };
 
@@ -27,7 +26,7 @@ const inputErrCls = "w-full px-3 py-2.5 border border-rose-400 rounded-xl text-s
 const labelCls    = "block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5";
 const errCls      = "text-xs text-rose-500 mt-1";
 
-export default function OnboardingWizard({ email, profile, hasAccounts, hasBudgets, initialStep }: Props) {
+export default function OnboardingWizard({ email, profile, hasAccounts, initialStep }: Props) {
   const router = useRouter();
   const [step, setStep] = useState(initialStep);
   const [saving, setSaving] = useState(false);
@@ -183,7 +182,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
                 // without a recorded acceptance.
                 setSaving(true);
                 setServerError(null);
-                const res = await acceptOnboardingTerms({ accepted: true });
+                const res = await acceptOnboardingTerms({ accepted: true, ua: navigator.userAgent });
                 setSaving(false);
                 if (res?.error) { setServerError(res.error); return; }
                 goToStep(1);
@@ -415,80 +414,45 @@ export default function OnboardingWizard({ email, profile, hasAccounts, hasBudge
 
             <div className="flex flex-col gap-2">
               {hasAccounts ? (
-                <Link
-                  href="/app/accounts"
-                  className="w-full py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold text-center hover:bg-brand-green/90 transition-colors"
-                >
-                  Manage accounts
-                </Link>
+                <>
+                  <div className="flex items-center gap-3 p-4 bg-emerald-50 dark:bg-emerald-950/30 rounded-xl border border-emerald-200 dark:border-emerald-900/40">
+                    <span className="text-xl" aria-hidden="true">✓</span>
+                    <p className="text-sm font-medium text-emerald-700 dark:text-emerald-400">Bank account connected!</p>
+                  </div>
+                  <button
+                    onClick={() => goToStep(3)}
+                    className="w-full py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold text-center hover:bg-brand-green/90 transition-colors"
+                  >
+                    Continue →
+                  </button>
+                </>
               ) : (
-                <PlaidLinkButton
-                  label="Connect a bank →"
-                  className="w-full py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold text-center hover:bg-brand-green/90 transition-colors disabled:opacity-50"
-                  onLinked={() => goToStep(3)}
-                />
+                <>
+                  <PlaidLinkButton
+                    label="Connect a bank →"
+                    className="w-full py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold text-center hover:bg-brand-green/90 transition-colors disabled:opacity-50"
+                    onLinked={() => goToStep(3)}
+                  />
+                  <button
+                    onClick={() => goToStep(3)}
+                    className="w-full py-2.5 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-600 transition-colors"
+                  >
+                    Skip for now
+                  </button>
+                </>
               )}
-              {!hasAccounts && (
-                <Link
-                  href="/app/accounts"
-                  className="w-full py-2.5 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 text-center hover:border-stone-300 dark:hover:border-gray-600 transition-colors"
-                >
-                  Add manually instead
-                </Link>
-              )}
-              <button
-                onClick={() => goToStep(3)}
-                className="w-full py-2.5 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-600 transition-colors"
-              >
-                Skip for now
-              </button>
             </div>
           </div>
         )}
 
-        {/* Step 3: Budget */}
+        {/* Step 3: Done */}
         {step === 3 && (
-          <div className="space-y-5">
-            <div>
-              <h2 className="text-xl font-bold text-brand-black dark:text-white mb-1">Set Your Budget</h2>
-              <p className="text-sm text-slate-500 dark:text-slate-400">Assign monthly spending limits to your categories.</p>
-            </div>
-
-            {hasBudgets ? (
-              <div className="flex items-center gap-3 p-4 bg-emerald-50 dark:bg-emerald-950/30 rounded-xl border border-emerald-200 dark:border-emerald-900/40">
-                <span className="text-xl" aria-hidden="true">✓</span>
-                <p className="text-sm font-medium text-emerald-700 dark:text-emerald-400">Budget already set up!</p>
-              </div>
-            ) : (
-              <div className="p-4 bg-stone-50 dark:bg-gray-800 rounded-xl border border-stone-200 dark:border-gray-700 text-sm text-slate-500 dark:text-slate-400">
-                Head to the Budget page to set monthly limits for each spending category.
-              </div>
-            )}
-
-            <div className="flex flex-col gap-2">
-              <Link
-                href="/app/budget"
-                className="w-full py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold text-center hover:bg-brand-green/90 transition-colors"
-              >
-                {hasBudgets ? "View budget" : "Set up budget →"}
-              </Link>
-              <button
-                onClick={() => goToStep(4)}
-                className="w-full py-2.5 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-600 transition-colors"
-              >
-                Skip for now
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* Step 4: Done */}
-        {step === 4 && (
           <div className="text-center space-y-4">
             <div className="text-5xl mb-2" aria-hidden="true">🎉</div>
             <h2 className="text-2xl font-bold text-brand-black dark:text-white">You&apos;re all set!</h2>
             <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
-              Your financial dashboard is ready. Start by reviewing your accounts and setting a monthly budget.
+              Your financial dashboard is ready. A quick checklist there will walk you through
+              connecting a bank, setting your first budget, and creating a savings goal.
             </p>
 
             {serverError && (

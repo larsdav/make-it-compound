@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
@@ -19,7 +20,7 @@ export default async function AccountSettingsPage() {
     .prepare(
       `SELECT full_name, household_size, monthly_income_cents,
               pretax_401k_cents, pretax_match_cents, pretax_hsa_cents, gross_income_cents,
-              avatar_r2_key
+              avatar_r2_key, role
        FROM profiles WHERE id = ? LIMIT 1`,
     )
     .bind(user.id)
@@ -32,6 +33,7 @@ export default async function AccountSettingsPage() {
       pretax_hsa_cents:      number | null;
       gross_income_cents:    number | null;
       avatar_r2_key:         string | null;
+      role:                  string | null;
     }>();
 
   return (
@@ -62,6 +64,23 @@ export default async function AccountSettingsPage() {
           email={user.email ?? ""}
         />
       </div>
+
+      {profile?.role === "customer" && (
+        <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6 flex items-center justify-between gap-4">
+          <div>
+            <p className="text-sm font-semibold text-brand-black dark:text-white">Are you a financial coach?</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Get a read-only dashboard for every client and manage your whole practice in one place.
+            </p>
+          </div>
+          <Link
+            href="/coaches/apply"
+            className="shrink-0 text-xs font-semibold text-brand-green hover:underline"
+          >
+            Apply for Compound for Coaches →
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

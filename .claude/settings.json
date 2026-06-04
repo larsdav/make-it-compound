@@ -143,7 +143,9 @@
       "mcp__plugin_supabase_supabase__get_logs",
       "WebFetch(domain:plaid.com)",
       "mcp__plugin_cloudflare_cloudflare-observability__observability_keys",
-      "mcp__plugin_sentry_sentry__find_projects"
+      "mcp__plugin_sentry_sentry__find_projects",
+      "mcp__plugin_legalzoom_legalzoom__check_attorney_consultation_entitlements",
+      "mcp__plugin_legalzoom_legalzoom__add_bap_to_cart"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",

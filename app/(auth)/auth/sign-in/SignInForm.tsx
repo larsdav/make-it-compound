@@ -43,9 +43,12 @@ export default function SignInForm({
     setStatus("loading");
     setErrorMsg("");
 
-    const redirectTo = `${window.location.origin}/auth/callback${
-      nextPath ? `?next=${encodeURIComponent(nextPath)}` : ""
-    }`;
+    // Point at the token-hash confirm route (cookie-free) rather than the
+    // PKCE /auth/callback. Always include a `?next=` so the Supabase email
+    // template can append `&token_hash=…` to {{ .RedirectTo }} cleanly.
+    const redirectTo = `${window.location.origin}/auth/confirm?next=${encodeURIComponent(
+      nextPath ?? "/app",
+    )}`;
 
     const result = await requestMagicLink({
       email,

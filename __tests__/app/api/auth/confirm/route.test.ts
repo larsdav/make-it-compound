@@ -1,0 +1,113 @@
+import { NextRequest } from "next/server";
+
+const mockVerifyOtp = jest.fn();
+const mockGetAuthenticatorAssuranceLevel = jest.fn();
+const mockGetUser = jest.fn().mockResolvedValue({ data: { user: null } });
+
+jest.mock("@/lib/auth/server", () => ({
+  createClient: jest.fn().mockResolvedValue({
+    auth: {
+      verifyOtp: mockVerifyOtp,
+      getUser: mockGetUser,
+      mfa: { getAuthenticatorAssuranceLevel: mockGetAuthenticatorAssuranceLevel },
+    },
+  }),
+}));
+
+jest.mock("@/lib/audit", () => ({ writeAuditLog: jest.fn(), auditAction: jest.fn() }));
+
+jest.mock("next/server", () => {
+  const actual = jest.requireActual("next/server");
+  return {
+    ...actual,
+    NextResponse: {
+      redirect: (url: URL | string) => ({
+        status: 302,
+        headers: { location: url.toString() },
+        url: url.toString(),
+      }),
+    },
+  };
+});
+
+describe("GET /auth/confirm", () => {
+  beforeEach(() => {
+    jest.resetModules();
+    mockVerifyOtp.mockResolvedValue({ data: {}, error: null });
+    // Default: no MFA enrolled — redirect to enroll
+    mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+      data: { currentLevel: "aal1", nextLevel: "aal1" },
+    });
+  });
+
+  async function callRoute(params: Record<string, string>) {
+    const { GET } = await import("@/app/auth/confirm/route");
+    const url = new URL("http://localhost/auth/confirm");
+    Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
+    return GET(new NextRequest(url));
+  }
+
+  it("redirects to login with missing_code when token_hash absent", async () => {
+    const res = await callRoute({ type: "magiclink" });
+    expect(res.url).toContain("/login");
+    expect(res.url).toContain("error=missing_code");
+  });
+
+  it("redirects to login with missing_code when type absent", async () => {
+    const res = await callRoute({ token_hash: "abc" });
+    expect(res.url).toContain("error=missing_code");
+  });
+
+  it("rejects an unknown type without calling verifyOtp", async () => {
+    const res = await callRoute({ token_hash: "abc", type: "bogus" });
+    expect(res.url).toContain("error=missing_code");
+    expect(mockVerifyOtp).not.toHaveBeenCalled();
+  });
+
+  it("verifies and redirects to /auth/mfa/enroll when no MFA factor enrolled", async () => {
+    const res = await callRoute({ token_hash: "good", type: "magiclink" });
+    expect(mockVerifyOtp).toHaveBeenCalledWith({ type: "magiclink", token_hash: "good" });
+    expect(res.url).toContain("/auth/mfa/enroll");
+  });
+
+  it("redirects to /app when session is already AAL2", async () => {
+    mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+      data: { currentLevel: "aal2", nextLevel: "aal2" },
+    });
+    const res = await callRoute({ token_hash: "good", type: "magiclink" });
+    expect(res.url).toContain("/app");
+    expect(res.url).not.toContain("/auth/mfa");
+  });
+
+  it("preserves next param through the MFA redirect", async () => {
+    mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+      data: { currentLevel: "aal1", nextLevel: "aal2" },
+    });
+    const res = await callRoute({ token_hash: "good", type: "magiclink", next: "/app/budget" });
+    expect(res.url).toContain("/auth/mfa");
+    expect(res.url).toContain("next=");
+  });
+
+  it("rejects an off-origin next param (falls back to /app)", async () => {
+    mockGetAuthenticatorAssuranceLevel.mockResolvedValue({
+      data: { currentLevel: "aal2", nextLevel: "aal2" },
+    });
+    const res = await callRoute({ token_hash: "good", type: "magiclink", next: "https://evil.com" });
+    expect(res.url).not.toContain("evil.com");
+    expect(res.url).toContain("/app");
+  });
+
+  it("maps an expired token to error=link_expired", async () => {
+    mockVerifyOtp.mockResolvedValueOnce({ data: {}, error: { message: "Token has expired" } });
+    const res = await callRoute({ token_hash: "stale", type: "magiclink" });
+    expect(res.url).toContain("/login");
+    expect(res.url).toContain("error=link_expired");
+    expect(res.url).toContain("eid=");
+  });
+
+  it("maps a generic failure to error=link_invalid", async () => {
+    mockVerifyOtp.mockResolvedValueOnce({ data: {}, error: { message: "nope" } });
+    const res = await callRoute({ token_hash: "bad", type: "magiclink" });
+    expect(res.url).toContain("error=link_invalid");
+  });
+});

@@ -34,9 +34,10 @@ export default function AcceptInviteForm({
 
     const supabase = createClient();
 
-    // The callback redirects to /api/invites/redeem?token=... which marks
-    // the invite redeemed.
-    const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(
+    // The confirm route redirects to /api/invites/redeem?token=... which marks
+    // the invite redeemed. Token-hash (cookie-free) route — see /auth/confirm
+    // for why we no longer use the PKCE /auth/callback.
+    const redirectTo = `${window.location.origin}/auth/confirm?next=${encodeURIComponent(
       `/api/invites/redeem?token=${token}`
     )}`;
 

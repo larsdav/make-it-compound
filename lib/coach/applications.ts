@@ -17,6 +17,12 @@ export interface CoachApplicationInput {
      * in addition to audit_log (90-day window). Null when unavailable.
      */
     ip:                    string | null;
+    /** Request User-Agent at consent (truncated). Null when unavailable. */
+    ua:                    string | null;
+    /** SHA-256 of the exact document source accepted (lib/legal/content.ts). */
+    termsContentHash:          string;
+    privacyContentHash:        string;
+    coachAgreementContentHash: string;
   };
 }
 
@@ -72,23 +78,29 @@ export async function submitCoachApplication(
     .prepare(
       `INSERT INTO profiles (
          id, full_name, role,
-         terms_accepted_at, terms_version, terms_accepted_ip,
-         privacy_accepted_at, privacy_version, privacy_accepted_ip,
-         coach_agreement_accepted_at, coach_agreement_version, coach_agreement_accepted_ip
+         terms_accepted_at, terms_version, terms_accepted_ip, terms_accepted_ua, terms_content_hash,
+         privacy_accepted_at, privacy_version, privacy_accepted_ip, privacy_accepted_ua, privacy_content_hash,
+         coach_agreement_accepted_at, coach_agreement_version, coach_agreement_accepted_ip, coach_agreement_accepted_ua, coach_agreement_content_hash
        )
-       VALUES (?, ?, 'customer', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       VALUES (?, ?, 'customer', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
-         full_name                   = excluded.full_name,
-         terms_accepted_at           = excluded.terms_accepted_at,
-         terms_version               = excluded.terms_version,
-         terms_accepted_ip           = excluded.terms_accepted_ip,
-         privacy_accepted_at         = excluded.privacy_accepted_at,
-         privacy_version             = excluded.privacy_version,
-         privacy_accepted_ip         = excluded.privacy_accepted_ip,
-         coach_agreement_accepted_at = excluded.coach_agreement_accepted_at,
-         coach_agreement_version     = excluded.coach_agreement_version,
-         coach_agreement_accepted_ip = excluded.coach_agreement_accepted_ip,
-         updated_at                  = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
+         full_name                    = excluded.full_name,
+         terms_accepted_at            = excluded.terms_accepted_at,
+         terms_version                = excluded.terms_version,
+         terms_accepted_ip            = excluded.terms_accepted_ip,
+         terms_accepted_ua            = excluded.terms_accepted_ua,
+         terms_content_hash           = excluded.terms_content_hash,
+         privacy_accepted_at          = excluded.privacy_accepted_at,
+         privacy_version              = excluded.privacy_version,
+         privacy_accepted_ip          = excluded.privacy_accepted_ip,
+         privacy_accepted_ua          = excluded.privacy_accepted_ua,
+         privacy_content_hash         = excluded.privacy_content_hash,
+         coach_agreement_accepted_at  = excluded.coach_agreement_accepted_at,
+         coach_agreement_version      = excluded.coach_agreement_version,
+         coach_agreement_accepted_ip  = excluded.coach_agreement_accepted_ip,
+         coach_agreement_accepted_ua  = excluded.coach_agreement_accepted_ua,
+         coach_agreement_content_hash = excluded.coach_agreement_content_hash,
+         updated_at                   = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
     )
     .bind(
       userId,
@@ -96,12 +108,18 @@ export async function submitCoachApplication(
       input.acceptance.acceptedAt,
       input.acceptance.termsVersion,
       input.acceptance.ip,
+      input.acceptance.ua,
+      input.acceptance.termsContentHash,
       input.acceptance.acceptedAt,
       input.acceptance.privacyVersion,
       input.acceptance.ip,
+      input.acceptance.ua,
+      input.acceptance.privacyContentHash,
       input.acceptance.acceptedAt,
       input.acceptance.coachAgreementVersion,
       input.acceptance.ip,
+      input.acceptance.ua,
+      input.acceptance.coachAgreementContentHash,
     )
     .run();
 
@@ -138,12 +156,34 @@ export async function approveCoachApplication(
 
   const existing = await env.DB_CORE
     .prepare(
-      "SELECT application_status, connection_code FROM coach_profiles WHERE id = ? LIMIT 1",
+      `SELECT cp.application_status, p.coach_connection_code, p.coach_agreement_accepted_at
+       FROM coach_profiles cp
+       JOIN profiles p ON p.id = cp.id
+       WHERE cp.id = ? LIMIT 1`,
     )
     .bind(applicantId)
-    .first<{ application_status: string; connection_code: string | null }>();
-  if (existing?.application_status === "approved" && existing.connection_code) {
-    return { ok: true, connectionCode: existing.connection_code, alreadyApproved: true };
+    .first<{ application_status: string; coach_connection_code: string | null; coach_agreement_accepted_at: string | null }>();
+  if (existing?.application_status === "approved" && existing.coach_connection_code) {
+    return { ok: true, connectionCode: existing.coach_connection_code, alreadyApproved: true };
+  }
+
+  // Chokepoint invariant: this is the ONLY path that flips profiles.role to
+  // 'coach'. A coach gains read access to clients' financial data and accepts
+  // the Coach Agreement's data-handling obligations, so we refuse to promote
+  // anyone whose Coach Agreement acceptance was never recorded. The public
+  // apply flow (submitCoachApplyForm → submitCoachApplication) writes
+  // coach_agreement_accepted_at immediately before calling this, so the happy
+  // path is unaffected; this guard protects any future caller (e.g. an admin
+  // "promote to coach" action) from silently creating an un-consented coach.
+  // Legacy already-approved coaches are returned above before this check, so
+  // they are never blocked by it.
+  if (!existing?.coach_agreement_accepted_at) {
+    return {
+      ok: false,
+      error:
+        "Coach Agreement acceptance is not on file for this user. They must accept the " +
+        "Coach Agreement (via the coach signup form) before being approved as a coach.",
+    };
   }
 
   const code = await ensureConnectionCode(applicantId);
@@ -157,13 +197,12 @@ export async function approveCoachApplication(
              application_status = 'approved',
              approved_at        = ?,
              approved_by        = ?,
-             connection_code    = ?,
              rejection_reason   = NULL,
              rejected_at        = NULL,
              updated_at         = strftime('%Y-%m-%dT%H:%M:%fZ','now')
            WHERE id = ? AND application_status != 'approved'`,
         )
-        .bind(now, approvedById, code, applicantId),
+        .bind(now, approvedById, applicantId),
       env.DB_CORE
         .prepare(
           `UPDATE profiles SET
@@ -182,16 +221,29 @@ export async function approveCoachApplication(
   // coach-route gate stops 404ing the new coach within 30s.
   await invalidateProfileCache(env.KV_CACHE, applicantId);
 
+  // Auto-provision a 30-day trial subscription so the coach can access the
+  // dashboard immediately without going through Stripe Checkout first.
+  // ON CONFLICT DO NOTHING preserves any existing subscription (e.g., if
+  // approveCoachApplication is called again after billing is already set up).
+  const trialEndsAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  await env.DB_CORE
+    .prepare(
+      `INSERT INTO coach_subscriptions (id, coach_id, plan, status, client_limit, trial_ends_at)
+       VALUES (?, ?, 'starter', 'trialing', 10, ?)
+       ON CONFLICT(coach_id) DO NOTHING`,
+    )
+    .bind(crypto.randomUUID(), applicantId, trialEndsAt)
+    .run();
+
   return { ok: true, connectionCode: code };
 }
 
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 function generateCandidate(): string {
+  const buf = crypto.getRandomValues(new Uint8Array(6));
   let code = "MIC-";
-  for (let i = 0; i < 6; i++) {
-    code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
-  }
+  for (let i = 0; i < 6; i++) code += CODE_ALPHABET[buf[i]! % CODE_ALPHABET.length];
   return code;
 }
 

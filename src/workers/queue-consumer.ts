@@ -649,11 +649,33 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
     return;
   }
 
-  const { subject, html } = await renderEmail(msg, env);
+  // For marketing emails, fetch the user's DB unsubscribe token so we can
+  // set RFC 8058 List-Unsubscribe headers (used by email clients' one-click
+  // unsubscribe button) and populate the reengage footer. Transactional
+  // types (bank warnings, trial emails) skip this — CAN-SPAM prohibits
+  // List-Unsubscribe on required transactional mail.
+  const MARKETING_TYPES = new Set(["reengage", "mid_month_nudge", "win_of_week", "monthly_report"]);
+  let unsubToken: string | null = null;
+  if (MARKETING_TYPES.has(msg.type) && "userId" in msg && msg.userId) {
+    try {
+      const row = await env.DB_CORE
+        .prepare("SELECT unsubscribe_token FROM profiles WHERE id = ? LIMIT 1")
+        .bind(msg.userId)
+        .first<{ unsubscribe_token: string | null }>();
+      unsubToken = row?.unsubscribe_token ?? null;
+    } catch { /* best-effort — send without headers on DB failure */ }
+  }
+
+  const { subject, html } = await renderEmail(msg, env, unsubToken);
   if (!subject || !html) {
     log.warn("email_no_body", { type: msg.type });
     return;
   }
+
+  const siteUrl = "https://makeitcompound.com";
+  const unsubUrl = unsubToken
+    ? `${siteUrl}/unsubscribe?token=${encodeURIComponent(unsubToken)}&channel=product_updates`
+    : null;
 
   // Always call Resend through the same path. Plain HTML — Resend dynamic
   // templates are optional and the body we generate is self-contained.
@@ -668,6 +690,12 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
       to: [recipient],
       subject,
       html,
+      ...(unsubUrl && {
+        headers: {
+          "List-Unsubscribe": `<${unsubUrl}>`,
+          "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        },
+      }),
     }),
   });
   if (!res.ok) {
@@ -748,7 +776,7 @@ async function bumpEmailCounter(env: ConsumerEnv): Promise<void> {
     .run();
 }
 
-async function renderEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promise<{ subject: string; html: string }> {
+async function renderEmail(msg: EmailQueueMessage, env: ConsumerEnv, unsubToken: string | null = null): Promise<{ subject: string; html: string }> {
   const siteUrl = "https://makeitcompound.com";
   const wrap = (innerHtml: string, footerHtml = "") => `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;padding:0;background:#FAF8F4;font-family:system-ui,sans-serif">
 <div style="max-width:560px;margin:24px auto;padding:24px;background:#fff;border-radius:16px;color:#1A1A18">
@@ -782,6 +810,7 @@ ${footerHtml}
           `<p style="color:#475569;font-size:14px;margin:0 0 8px">${escapeHtml(copy.previewText)}</p>
            <h2 style="margin:0 0 16px;font-size:20px">${escapeHtml(copy.bodyHeadline)}</h2>
            <p><a href="${siteUrl}/app" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your dashboard</a></p>`,
+          unsubToken ? unsubFooterDb(unsubToken, "product_updates", siteUrl) : "",
         ),
       };
     }
@@ -834,6 +863,11 @@ function escapeHtml(s: string): string {
 
 function unsubFooter(token: string, type: string, siteUrl: string): string {
   const url = `${siteUrl}/api/notifications/unsubscribe?token=${encodeURIComponent(token)}&type=${type}`;
+  return `<p style="margin-top:24px;color:#6b7280;font-size:12px;text-align:center"><a href="${url}" style="color:#6b7280">Unsubscribe from these emails</a></p>`;
+}
+
+function unsubFooterDb(token: string, channel: string, siteUrl: string): string {
+  const url = `${siteUrl}/unsubscribe?token=${encodeURIComponent(token)}&channel=${channel}`;
   return `<p style="margin-top:24px;color:#6b7280;font-size:12px;text-align:center"><a href="${url}" style="color:#6b7280">Unsubscribe from these emails</a></p>`;
 }
 

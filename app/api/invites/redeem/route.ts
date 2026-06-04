@@ -4,6 +4,9 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { invalidateProfileCache } from "@/lib/subscription";
 import { invitesRedeemQuerySchema } from "@/schemas/api";
 import { sha256Hex } from "@/lib/crypto";
+import { auditAction } from "@/lib/audit";
+import { TERMS_VERSION, PRIVACY_VERSION } from "@/lib/legal/versions";
+import { TERMS_CONTENT_HASH, PRIVACY_CONTENT_HASH } from "@/lib/legal/content";
 
 interface InviteRow {
   id: string;
@@ -61,6 +64,20 @@ export async function GET(request: NextRequest) {
     const fullName = [invite.first_name, invite.last_name].filter(Boolean).join(" ") || null;
     const now = new Date().toISOString();
 
+    // Record Terms + Privacy acceptance here. The invite-acceptance form
+    // (AcceptInviteForm) requires the TOS checkbox before it sends the
+    // magic link, but that checkbox is client-side gating only — redeem is
+    // the first authenticated server-side point at which we can durably
+    // record the consent the invitee gave. COALESCE preserves any later
+    // onboarding-step-0 stamp from overwriting it. Without this, an invited
+    // user who never finishes the onboarding wizard would have no recorded
+    // acceptance despite having ticked the box.
+    const ip =
+      request.headers.get("cf-connecting-ip") ??
+      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+      null;
+    const ua = request.headers.get("user-agent")?.slice(0, 512) ?? null;
+
     try {
       await env.DB_CORE.batch([
         env.DB_CORE
@@ -69,18 +86,50 @@ export async function GET(request: NextRequest) {
         env.DB_CORE
           .prepare(
             `UPDATE profiles SET
-               full_name      = COALESCE(?, full_name),
-               household_size = COALESCE(?, household_size),
-               invited_by     = COALESCE(?, invited_by),
-               status         = 'active',
-               updated_at     = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               full_name            = COALESCE(?, full_name),
+               household_size       = COALESCE(?, household_size),
+               invited_by           = COALESCE(?, invited_by),
+               status               = 'active',
+               terms_accepted_at    = COALESCE(terms_accepted_at,    ?),
+               terms_version        = COALESCE(terms_version,        ?),
+               terms_accepted_ip    = COALESCE(terms_accepted_ip,    ?),
+               terms_accepted_ua    = COALESCE(terms_accepted_ua,    ?),
+               terms_content_hash   = COALESCE(terms_content_hash,   ?),
+               privacy_accepted_at  = COALESCE(privacy_accepted_at,  ?),
+               privacy_version      = COALESCE(privacy_version,      ?),
+               privacy_accepted_ip  = COALESCE(privacy_accepted_ip,  ?),
+               privacy_accepted_ua  = COALESCE(privacy_accepted_ua,  ?),
+               privacy_content_hash = COALESCE(privacy_content_hash, ?),
+               updated_at           = strftime('%Y-%m-%dT%H:%M:%fZ','now')
              WHERE id = ?`,
           )
-          .bind(fullName, invite.household_size, invite.invited_by, user.id),
+          .bind(
+            fullName, invite.household_size, invite.invited_by,
+            now, TERMS_VERSION, ip, ua, TERMS_CONTENT_HASH,
+            now, PRIVACY_VERSION, ip, ua, PRIVACY_CONTENT_HASH,
+            user.id,
+          ),
       ]);
       // full_name is a cached profile column — bust so the sidebar/header
       // pick it up immediately instead of after the 30s TTL.
       await invalidateProfileCache(env.KV_CACHE, user.id);
+
+      void auditAction({
+        userId:       user.id,
+        action:       "legal.terms_accepted",
+        resourceType: "profile",
+        resourceId:   user.id,
+        success:      true,
+        metadata:     { version: TERMS_VERSION, content_hash: TERMS_CONTENT_HASH, accepted_at: now, ip, ua, surface: "invite_redeem" },
+      });
+      void auditAction({
+        userId:       user.id,
+        action:       "legal.privacy_accepted",
+        resourceType: "profile",
+        resourceId:   user.id,
+        success:      true,
+        metadata:     { version: PRIVACY_VERSION, content_hash: PRIVACY_CONTENT_HASH, accepted_at: now, ip, ua, surface: "invite_redeem" },
+      });
     } catch {
       // Non-fatal: user is authenticated; redirect to app and let onboarding handle any gaps
     }

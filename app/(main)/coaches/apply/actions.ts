@@ -17,6 +17,11 @@ import {
   PRIVACY_VERSION,
   COACH_AGREEMENT_VERSION,
 } from "@/lib/legal/versions";
+import {
+  TERMS_CONTENT_HASH,
+  PRIVACY_CONTENT_HASH,
+  COACH_AGREEMENT_CONTENT_HASH,
+} from "@/lib/legal/content";
 
 const acceptedFlag = z
   .unknown()
@@ -43,6 +48,7 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
     headersList.get("cf-connecting-ip") ??
     headersList.get("x-forwarded-for")?.split(",")[0]?.trim() ??
     "unknown";
+  const ua = headersList.get("user-agent")?.slice(0, 512) ?? null;
 
   const env = await getEnvAsync();
   const ipLimit = await rateLimitKv(env.KV_CACHE, `coach-apply:ip:${ip}`, 3, 24 * 60 * 60 * 1000);
@@ -87,6 +93,10 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
       coachAgreementVersion: COACH_AGREEMENT_VERSION,
       acceptedAt,
       ip,
+      ua,
+      termsContentHash:          TERMS_CONTENT_HASH,
+      privacyContentHash:        PRIVACY_CONTENT_HASH,
+      coachAgreementContentHash: COACH_AGREEMENT_CONTENT_HASH,
     },
   });
 
@@ -126,7 +136,7 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
     resourceType: "profile",
     resourceId:   result.userId,
     success:      true,
-    metadata:     { version: TERMS_VERSION, accepted_at: acceptedAt, ip, surface: "coach_signup" },
+    metadata:     { version: TERMS_VERSION, content_hash: TERMS_CONTENT_HASH, accepted_at: acceptedAt, ip, ua, surface: "coach_signup" },
   });
   const auditPrivacy = auditAction({
     userId:       result.userId,
@@ -134,7 +144,7 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
     resourceType: "profile",
     resourceId:   result.userId,
     success:      true,
-    metadata:     { version: PRIVACY_VERSION, accepted_at: acceptedAt, ip, surface: "coach_signup" },
+    metadata:     { version: PRIVACY_VERSION, content_hash: PRIVACY_CONTENT_HASH, accepted_at: acceptedAt, ip, ua, surface: "coach_signup" },
   });
   const auditCoachAgr = auditAction({
     userId:       result.userId,
@@ -142,7 +152,7 @@ export async function submitCoachApplyForm(formData: FormData): Promise<CoachApp
     resourceType: "profile",
     resourceId:   result.userId,
     success:      true,
-    metadata:     { version: COACH_AGREEMENT_VERSION, accepted_at: acceptedAt, ip, surface: "coach_signup" },
+    metadata:     { version: COACH_AGREEMENT_VERSION, content_hash: COACH_AGREEMENT_CONTENT_HASH, accepted_at: acceptedAt, ip, ua, surface: "coach_signup" },
   });
   if (cfCtx.ctx?.waitUntil) {
     cfCtx.ctx.waitUntil(auditSignup);

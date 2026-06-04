@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/auth/client";
 import RecoveryCodesDisplay from "@/components/auth/RecoveryCodesDisplay";
@@ -22,11 +22,20 @@ export default function MfaEnrollForm({ next }: { next: string }) {
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    async function enroll() {
+  // Kick off (or retry) enrollment. Wrapped in try/catch because a thrown
+  // listFactors/enroll (network drop, Supabase 5xx, an exception rather than
+  // an `{ error }` return) would otherwise leave `enrolling` true forever and
+  // the user staring at a spinner with no way out. On any failure we stop the
+  // spinner and surface a retry. Memoised so the "Try again" button and the
+  // watchdog can re-invoke the exact same path.
+  const startEnroll = useCallback(async () => {
+    setError("");
+    setEnrolling(true);
+    try {
       const supabase = createClient();
 
-      const { data: existing } = await supabase.auth.mfa.listFactors();
+      const { data: existing, error: listErr } = await supabase.auth.mfa.listFactors();
+      if (listErr) throw listErr;
       const totpFactors = existing?.totp ?? [];
 
       // If a verified factor already exists the user should be at /auth/mfa, not here.
@@ -55,10 +64,27 @@ export default function MfaEnrollForm({ next }: { next: string }) {
       setSecret(data.totp.secret);
       setEnrolling(false);
       setTimeout(() => inputRef.current?.focus(), 100);
+    } catch (e) {
+      log.error("enroll_start_failed", { reason: e instanceof Error ? e.message : String(e) });
+      setError("Couldn't start setup — check your connection and try again.");
+      setEnrolling(false);
     }
+  }, [next, router]);
 
-    enroll();
-  }, []);
+  useEffect(() => { startEnroll(); }, [startEnroll]);
+
+  // Watchdog: if we're still spinning after 12s with nothing to show, treat it
+  // as a stall and flip to the retry UI rather than hanging indefinitely. The
+  // cleanup clears the timer the moment `enrolling` flips false (success or
+  // handled error), so this only fires on a genuine hang.
+  useEffect(() => {
+    if (!enrolling) return;
+    const t = setTimeout(() => {
+      setEnrolling(false);
+      setError(prev => prev || "Setup is taking longer than expected. Please try again.");
+    }, 12_000);
+    return () => clearTimeout(t);
+  }, [enrolling]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -129,9 +155,18 @@ export default function MfaEnrollForm({ next }: { next: string }) {
 
   if (error && !factorId) {
     return (
-      <p className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">
-        {error}
-      </p>
+      <div className="space-y-4">
+        <p role="alert" className="text-sm text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-4 py-3">
+          {error}
+        </p>
+        <button
+          type="button"
+          onClick={() => startEnroll()}
+          className="w-full bg-brand-green text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 transition-colors text-sm"
+        >
+          Try again
+        </button>
+      </div>
     );
   }
 

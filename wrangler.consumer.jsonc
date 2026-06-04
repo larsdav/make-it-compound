@@ -227,6 +227,20 @@
     // Without this entry the DSN is undefined and Sentry stays disabled.
     "NEXT_PUBLIC_SENTRY_DSN": "https://bf927ebe80a9fde25483b56b98f66358@o4511429637767168.ingest.us.sentry.io/4511429641830400",
     "ENVIRONMENT": "production",
+    "RESEND_FROM_EMAIL": "noreply@makeitcompound.com",
+    "ADMIN_ALERT_EMAIL": "david.larsen@makeitcompound.com",
+    "NEXT_PUBLIC_SUPABASE_URL": "https://vhtgxnhchlbucrkonogx.supabase.co",
+    "AI_GATEWAY_URL": "https://gateway.ai.cloudflare.com/v1/64aa1ee0afc40580ee580b68139fd0ed/make-it-compound",
+    // Stripe price IDs — needed by cron + queue handlers that generate
+    // coach billing events and emails (e.g. plan-tier lookup in coach emails).
+    // Must match the mode of STRIPE_SECRET_KEY on this worker (live in prod).
+    "STRIPE_COACH_STARTER_PRICE_ID": "price_1TZyW0QuW6FHaC0ZogUlMSYJ",
+    "STRIPE_COACH_GROWTH_PRICE_ID":  "price_1TZyWrQuW6FHaC0ZMBAuKdWM",
+    "STRIPE_COACH_PRO_PRICE_ID":     "price_1TZyXSQuW6FHaC0ZLWxvGkZ9",
+    "STRIPE_MONTHLY_PRICE_ID":       "price_1TZyYDQuW6FHaC0ZV3N0PHwF",
+    "STRIPE_ANNUAL_PRICE_ID":        "price_1TZyXsQuW6FHaC0Z69c1gYgP",
+    "STRIPE_PUBLISHABLE_KEY":        "pk_live_51TZWV2QuW6FHaC0ZtHVphdDN2YBxCSNawa1FbEKV6NqOHYhNJlII6MwTEWCT2FZIZBrDjnrwLRjl1kADJEunIKzR004Ky1t0Gm",
+    "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY": "pk_live_51TZWV2QuW6FHaC0ZtHVphdDN2YBxCSNawa1FbEKV6NqOHYhNJlII6MwTEWCT2FZIZBrDjnrwLRjl1kADJEunIKzR004Ky1t0Gm",
   },
   // ── Dev environment ────────────────────────────────────────────────────
   // Deploy: `npm run consumer:deploy:dev`. Lives at
@@ -350,7 +364,21 @@
         "NEXT_PUBLIC_SENTRY_DSN": "",
         // Off in dev — sandbox investment data is fake + don't risk
         // billable calls from a sandbox environment.
-        "PLAID_INVESTMENTS_ENABLED": "false"
+        "PLAID_INVESTMENTS_ENABLED": "false",
+        "RESEND_FROM_EMAIL": "noreply@makeitcompound.com",
+        "ADMIN_ALERT_EMAIL": "david.larsen@makeitcompound.com",
+        "NEXT_PUBLIC_SUPABASE_URL": "https://dkbkxcjoasijpditqrqw.supabase.co",
+        "AI_GATEWAY_URL": "https://gateway.ai.cloudflare.com/v1/64aa1ee0afc40580ee580b68139fd0ed/make-it-compound",
+        // Stripe price IDs (TEST mode) — must match the test-mode
+        // STRIPE_SECRET_KEY on the dev consumer worker.
+        "STRIPE_COACH_STARTER_PRICE_ID": "price_1TZWpHQzXLZUxSN6g6ka2Zhs",
+        "STRIPE_COACH_GROWTH_PRICE_ID":  "price_1TZWt9QzXLZUxSN6XPT2hmuc",
+        "STRIPE_COACH_PRO_PRICE_ID":     "price_1TZWtgQzXLZUxSN6NojkU6fn",
+        "STRIPE_MONTHLY_PRICE_ID":       "price_1TZWrtQzXLZUxSN6Wad8ySTC",
+        "STRIPE_ANNUAL_PRICE_ID":        "price_1TZWsVQzXLZUxSN6faD9IJAP",
+        "STRIPE_SECRET_KEY":             "sk_test_51TZWVGQzXLZUxSN6RgPZ0kRA6BDRkvYwKzfxm1AFtPTTl2DFqQUeOqLAEJ4wHBhjFgt1fMZmAczjVPe0j3YXCKu900DjgJd7kO",
+        "STRIPE_PUBLISHABLE_KEY":        "pk_test_51TZWVGQzXLZUxSN6jPHSZraBXQ66ighozafFTr67BBUxp4zykwwBr5j4mpyeFgLq6I0JAnOTZyOKrnBOmPOA7yug00SViDxGYk",
+        "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY": "pk_test_51TZWVGQzXLZUxSN6jPHSZraBXQ66ighozafFTr67BBUxp4zykwwBr5j4mpyeFgLq6I0JAnOTZyOKrnBOmPOA7yug00SViDxGYk"
       }
     }
   }

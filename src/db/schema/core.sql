@@ -60,15 +60,25 @@ CREATE TABLE IF NOT EXISTS profiles (
   -- columns (incl. the acceptance IP) are the permanent, always-queryable
   -- record. Versions are short strings (e.g. "2026-05-26") sourced from
   -- lib/legal/versions.ts so we can re-prompt on material changes.
+  -- _accepted_ua + _content_hash (migration 0071) round out the durable
+  -- proof: the accepting User-Agent, and the SHA-256 of the exact document
+  -- source the user accepted (from lib/legal/content.ts) so the precise text
+  -- is reproducible, not just the version label.
   terms_accepted_at           TEXT,
   terms_version               TEXT,
   terms_accepted_ip           TEXT,
+  terms_accepted_ua           TEXT,
+  terms_content_hash          TEXT,
   privacy_accepted_at         TEXT,
   privacy_version             TEXT,
   privacy_accepted_ip         TEXT,
+  privacy_accepted_ua         TEXT,
+  privacy_content_hash        TEXT,
   coach_agreement_accepted_at TEXT,
   coach_agreement_version     TEXT,
   coach_agreement_accepted_ip TEXT,
+  coach_agreement_accepted_ua  TEXT,
+  coach_agreement_content_hash TEXT,
   created_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at              TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );

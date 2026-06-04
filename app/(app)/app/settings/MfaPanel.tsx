@@ -2,21 +2,20 @@
 
 import { useState, useTransition, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { createClient } from "@/lib/auth/client";
 import RecoveryCodesDisplay from "@/components/auth/RecoveryCodesDisplay";
 import { regenerateRecoveryCodesAction } from "./recovery-codes-actions";
+import { removeAuthenticatorAction } from "./mfa-actions";
 
 interface Props {
   enrolled:           boolean;
-  factorId:           string | null;
   unusedRecoveryCount?: number;
 }
 
-export default function MfaPanel({ enrolled, factorId, unusedRecoveryCount = 0 }: Props) {
+export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [confirmReplace, setConfirmReplace] = useState(false);
   const [confirmRegen, setConfirmRegen] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
   const [newCodes, setNewCodes] = useState<string[] | null>(null);
@@ -24,12 +23,12 @@ export default function MfaPanel({ enrolled, factorId, unusedRecoveryCount = 0 }
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (!confirmRemove) return;
+    if (!confirmReplace) return;
     const firstFocusable = dialogRef.current?.querySelector<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])");
     firstFocusable?.focus();
 
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") { setConfirmRemove(false); triggerRef.current?.focus(); }
+      if (e.key === "Escape") { setConfirmReplace(false); triggerRef.current?.focus(); }
       if (e.key !== "Tab" || !dialogRef.current) return;
       const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>("button, [href], input, [tabindex]:not([tabindex='-1'])")).filter(el => !el.hasAttribute("disabled"));
       if (focusable.length === 0) return;
@@ -39,24 +38,28 @@ export default function MfaPanel({ enrolled, factorId, unusedRecoveryCount = 0 }
     }
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [confirmRemove]);
+  }, [confirmReplace]);
 
-  function handleEnroll() {
-    router.push("/auth/mfa/enroll?next=/app/settings");
-  }
-
-  function handleRemove() {
-    if (!factorId) return;
+  // "Replace" removes the current factor server-side (with a step-up check),
+  // then sends the user straight into enrollment for the new device. MFA is
+  // mandatory, so we never just remove — we always re-key.
+  function handleReplace() {
     setError(null);
     startTransition(async () => {
-      const supabase = createClient();
-      const { error } = await supabase.auth.mfa.unenroll({ factorId });
-      if (error) {
-        setError("Could not remove the authenticator. Please try again or contact support.");
-        setConfirmRemove(false);
-      } else {
-        router.refresh();
+      const result = await removeAuthenticatorAction();
+      if (!result.ok) {
+        // Step-up required → bounce through MFA verify; the user lands back
+        // here afterwards and can retry the replacement.
+        if (result.stepUpUrl) {
+          window.location.href = result.stepUpUrl;
+          return;
+        }
+        setError(result.error);
+        setConfirmReplace(false);
+        return;
       }
+      // Old factor gone — walk straight into enrolling the new authenticator.
+      router.push("/auth/mfa/enroll?next=/app/settings/security");
     });
   }
 
@@ -100,20 +103,24 @@ export default function MfaPanel({ enrolled, factorId, unusedRecoveryCount = 0 }
           <button
             ref={triggerRef}
             type="button"
-            onClick={() => setConfirmRemove(true)}
+            onClick={() => setConfirmReplace(true)}
             aria-haspopup="dialog"
-            className="flex-shrink-0 text-xs font-semibold text-rose-600 hover:text-rose-700 transition-colors"
+            className="flex-shrink-0 text-xs font-semibold text-brand-green hover:text-brand-gold transition-colors"
           >
-            Remove
+            Replace
           </button>
         ) : (
-          <button
-            type="button"
-            onClick={handleEnroll}
+          // Plain anchor, NOT a button+router.push: enrollment is pure
+          // navigation, so it must not depend on React hydration attaching an
+          // onClick. The Next 16.2.6 `isAbsoluteUrl` hydration race (see
+          // CLAUDE.md "Known issues") can leave client handlers unattached in
+          // dev, which made "Set up" silently dead. A real href always works.
+          <a
+            href="/auth/mfa/enroll?next=/app/settings/security"
             className="flex-shrink-0 text-xs font-semibold text-brand-green hover:text-brand-gold transition-colors"
           >
             Set up →
-          </button>
+          </a>
         )}
       </div>
 
@@ -199,8 +206,8 @@ export default function MfaPanel({ enrolled, factorId, unusedRecoveryCount = 0 }
         </div>
       )}
 
-      {/* Remove confirmation */}
-      {confirmRemove && (
+      {/* Replace confirmation */}
+      {confirmReplace && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" aria-hidden="true">
           <div
             ref={dialogRef}
@@ -211,26 +218,26 @@ export default function MfaPanel({ enrolled, factorId, unusedRecoveryCount = 0 }
             className="bg-white dark:bg-gray-900 rounded-2xl p-6 max-w-sm w-full shadow-xl"
           >
             <h2 id="mfa-dialog-title" className="text-lg font-bold text-brand-black dark:text-white mb-2">
-              Remove authenticator?
+              Replace authenticator?
             </h2>
             <p id="mfa-dialog-desc" className="text-sm text-slate-500 mb-6">
-              You&apos;ll still be able to sign in with a magic link, but you&apos;ll lose the extra security layer. You can re-enroll any time.
+              Two-factor authentication is required on your account. We&apos;ll remove your current authenticator and take you straight to setting up a new one — have your new device ready. You&apos;ll get a fresh set of recovery codes too.
             </p>
             <div className="flex gap-3">
               <button
                 type="button"
-                onClick={() => { setConfirmRemove(false); triggerRef.current?.focus(); }}
+                onClick={() => { setConfirmReplace(false); triggerRef.current?.focus(); }}
                 className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={handleRemove}
+                onClick={handleReplace}
                 disabled={isPending}
-                className="flex-1 px-4 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 transition-colors disabled:opacity-50"
+                className="flex-1 px-4 py-2.5 rounded-xl bg-brand-green text-white text-sm font-semibold hover:bg-emerald-800 transition-colors disabled:opacity-50"
               >
-                {isPending ? "Removing…" : "Yes, remove"}
+                {isPending ? "Removing…" : "Yes, replace"}
               </button>
             </div>
           </div>

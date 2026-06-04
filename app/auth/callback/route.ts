@@ -1,5 +1,4 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { cookies } from "next/headers";
 
 /**
  * Map a Supabase exchange-failure reason to a stable user-facing error
@@ -16,20 +15,20 @@ function classifyExchangeFailure(message: string, sbCookies: string[]): string {
 }
 import { createClient } from "@/lib/auth/server";
 import { safeNextPath } from "@/lib/auth/safe-next";
-import { writeAuditLog, auditAction } from "@/lib/audit";
-import { ensureSubscription } from "@/lib/subscription";
-import { redeemInvitation } from "@/lib/coach/invitations";
-import { redeemHouseholdInvitation } from "@/lib/household";
-import { getEnvAsync } from "@/lib/cf-context";
+import { completePostAuth } from "@/lib/auth/post-login";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "auth.callback" });
 
-const COACH_INVITE_COOKIE     = "mic_invite_token";
-const HOUSEHOLD_INVITE_COOKIE = "mic_household_invite";
-
 /**
- * Supabase OTP / magic-link callback.
+ * Supabase OTP / magic-link callback — PKCE code-exchange path.
+ *
+ * NOTE: PKCE binds the link to the verifier cookie of the browser that
+ * requested it, so it is fragile across stale/second links, incognito, and
+ * cross-browser clicks (the `link_state_lost` family below). New magic-link
+ * emails route through /auth/confirm (token-hash, cookie-free) instead; this
+ * route stays for OAuth and any in-flight PKCE links already in inboxes.
+ *
  * After exchanging the code we check MFA status:
  *   - No factors enrolled  → enroll flow (/auth/mfa/enroll)
  *   - Factor enrolled, AAL1 → verify flow (/auth/mfa)
@@ -101,205 +100,5 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(redirectUrl);
   }
 
-  const { data: { user } } = await supabase.auth.getUser();
-  if (user) {
-    void writeAuditLog(request, { userId: user.id, action: "auth.login", success: true });
-
-    // Bootstrap a profiles row for first-time sign-ins. The old Supabase
-    // setup had a Postgres trigger that did this on auth.users insert;
-    // that doesn't exist in D1 so we do it explicitly here. Idempotent via
-    // INSERT OR IGNORE — existing profile rows are untouched.
-    //
-    // recordSignIn runs inside this same block (after the INSERT OR IGNORE)
-    // because active_sessions has a FK → profiles(id). On first sign-in the
-    // profile row must exist before we insert into active_sessions or D1
-    // will reject the insert with a FK constraint error.
-    try {
-      const env = await getEnvAsync();
-      await env.DB_CORE
-        .prepare(
-          "INSERT OR IGNORE INTO profiles (id, role, onboarding_step) VALUES (?, 'customer', 0)",
-        )
-        .bind(user.id)
-        .run();
-
-      // Record this device + Supabase session in our active_sessions mirror
-      // so the user can see + revoke it from /app/settings. Must run after the
-      // profiles INSERT above because active_sessions has a FK → profiles(id).
-      try {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const accessToken = sessionData?.session?.access_token;
-        let supabaseSid: string | null = null;
-        if (accessToken) {
-          const parts = accessToken.split(".");
-          if (parts.length >= 2) {
-            try {
-              const payload = JSON.parse(
-                atob(parts[1]!.replace(/-/g, "+").replace(/_/g, "/")),
-              ) as { session_id?: string };
-              supabaseSid = payload.session_id ?? null;
-            } catch { /* malformed JWT — fall through */ }
-          }
-        }
-        const ip =
-          request.headers.get("cf-connecting-ip") ??
-          request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
-          null;
-        const { recordSignIn } = await import("@/lib/sessions");
-        await recordSignIn(env.DB_CORE, {
-          userId:    user.id,
-          supabaseSid,
-          ip,
-          userAgent: request.headers.get("user-agent"),
-        });
-      } catch (err) {
-        log.error("recordSignIn_failed", { userId: user.id, err });
-      }
-
-      // Seed the default category list. Idempotent — only inserts categories
-      // the user doesn't already have by name. Catches users who landed here
-      // before the default-seed shipped.
-      const { seedDefaultCategories } = await import("@/lib/onboarding/default-categories");
-      await seedDefaultCategories(user.id, env.DB_CORE).catch((err) => {
-        log.error("seedDefaultCategories_failed", { userId: user.id, err });
-      });
-
-      // Seed the default merchant-rule list AFTER categories so the rules
-      // can reference category ids by name. Lets Plaid sync auto-categorize
-      // common merchants (Starbucks, Netflix, Amazon, etc.) without an AI
-      // round-trip.
-      const { seedDefaultCategoryRules } = await import("@/lib/onboarding/default-category-rules");
-      await seedDefaultCategoryRules(user.id, env.DB_CORE).catch((err) => {
-        log.error("seedDefaultCategoryRules_failed", { userId: user.id, err });
-      });
-
-      // Backfill the MIC-XXXXXX code for any coach or admin missing one.
-      // Brand-new approved coaches get this via approveCoachApplication; the
-      // self-heal below covers admins and any legacy rows from the migration.
-      try {
-        const row = await env.DB_CORE
-          .prepare("SELECT role, coach_connection_code FROM profiles WHERE id = ? LIMIT 1")
-          .bind(user.id)
-          .first<{ role: string | null; coach_connection_code: string | null }>();
-        if (
-          row &&
-          (row.role === "coach" || row.role === "admin") &&
-          !row.coach_connection_code
-        ) {
-          const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-          for (let attempt = 0; attempt < 5; attempt++) {
-            let code = "MIC-";
-            for (let i = 0; i < 6; i++) {
-              code += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
-            }
-            try {
-              await env.DB_CORE
-                .prepare(
-                  "UPDATE profiles SET coach_connection_code = ? " +
-                  "WHERE id = ? AND coach_connection_code IS NULL",
-                )
-                .bind(code, user.id)
-                .run();
-              break;
-            } catch {
-              // unique-collision on coach_connection_code — retry
-            }
-          }
-        }
-      } catch (err) {
-        log.error("backfillConnectionCode_failed", { userId: user.id, err });
-      }
-    } catch (err) {
-      log.error("ensureProfile_failed", { userId: user.id, err });
-    }
-
-    // Bootstrap a 7-day free trial for new self-serve customers. Idempotent —
-    // existing users (including the grandfathered legacy_free cohort) keep
-    // their current row. We block on this so the subsequent middleware
-    // subscription check sees the new row instead of bouncing to /pricing.
-    try {
-      await ensureSubscription(user.id);
-    } catch (err) {
-      // Don't fail auth if the subscription bootstrap fails — log it and let
-      // the user through; middleware will handle the missing-row case.
-      log.error("ensureSubscription_failed", { userId: user.id, err });
-    }
-
-    // Pre-warm the KV-backed caches the next page render will read. Fire-and-
-    // forget — never block the redirect on cache warmup. The accounts-lite
-    // cache backs the transactions filter dropdown + several hot lookups; if
-    // the user goes straight to /app/transactions after auth, it's already
-    // hot when the page renders.
-    try {
-      const env = await getEnvAsync();
-      const { getAccountsLiteForUser } = await import("@/lib/accounts-cache");
-      void getAccountsLiteForUser(user.id, env).catch((err) => log.warn("accounts_warmup_failed", { userId: user.id, err }));
-    } catch (err) {
-      log.warn("accounts_warmup_setup_failed", { userId: user.id, err });
-    }
-
-    // Coach invitation redemption — if this user signed up via /signup?invite=
-    // the page stored the token in an HttpOnly cookie. Consume it now so the
-    // coach_connections row is created before the user lands on /app.
-    try {
-      const cookieStore = await cookies();
-      const inviteToken = cookieStore.get(COACH_INVITE_COOKIE)?.value;
-      if (inviteToken) {
-        cookieStore.set(COACH_INVITE_COOKIE, "", { path: "/", maxAge: 0 });
-        const result = await redeemInvitation(inviteToken, user.id);
-        void auditAction({
-          userId:       user.id,
-          action:       result.ok ? "coach.invitation_accepted" : "coach.invitation_rejected",
-          resourceType: "coach_invitation",
-          success:      result.ok,
-          metadata:     { reason: result.reason },
-        });
-      }
-    } catch (err) {
-      log.error("coach_invite_redemption_failed", { userId: user.id, err });
-    }
-
-    // Household invitation redemption — partner clicked /signup?household_invite=<token>
-    // and the signup page stored the token in an HttpOnly cookie.
-    try {
-      const cookieStore2 = await cookies();
-      const householdToken = cookieStore2.get(HOUSEHOLD_INVITE_COOKIE)?.value;
-      if (householdToken) {
-        cookieStore2.set(HOUSEHOLD_INVITE_COOKIE, "", { path: "/", maxAge: 0 });
-        const env = await getEnvAsync();
-        const hResult = await redeemHouseholdInvitation(householdToken, user.id, env);
-        if (!hResult.ok) {
-          log.warn("household_invite_rejected", { userId: user.id, reason: hResult.reason });
-        }
-      }
-    } catch (err) {
-      log.error("household_invite_redemption_failed", { userId: user.id, err });
-    }
-  }
-
-  // Dev env: MFA enforcement disabled so test accounts can iterate without
-  // setting up TOTP. Production keeps the full enroll/challenge gate below.
-  if (process.env.ENVIRONMENT === "development") {
-    return NextResponse.redirect(`${origin}${next}`);
-  }
-
-  // Check current assurance level and enrolled factors
-  const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  const currentLevel = aalData?.currentLevel;
-  const nextLevel = aalData?.nextLevel;
-
-  // Already at AAL2 — no MFA step needed
-  if (currentLevel === "aal2") {
-    return NextResponse.redirect(`${origin}${next}`);
-  }
-
-  // Has enrolled factors but hasn't completed MFA challenge yet
-  if (nextLevel === "aal2") {
-    const redirectTo = encodeURIComponent(next);
-    return NextResponse.redirect(`${origin}/auth/mfa?next=${redirectTo}`);
-  }
-
-  // No factors enrolled — send to enrollment
-  const redirectTo = encodeURIComponent(next);
-  return NextResponse.redirect(`${origin}/auth/mfa/enroll?next=${redirectTo}`);
+  return completePostAuth(request, supabase, origin, next);
 }

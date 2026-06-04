@@ -513,7 +513,11 @@ export async function sendCoachApprovedEmail(input: {
        <li>Growth — $99/mo, up to 30 clients</li>
        <li>Pro — $199/mo, unlimited clients</li>
      </ul>`,
-    `${SITE_URL}/coach/onboarding`,
+    // Route through magic-link sign-in — the applicant has no session yet, and
+    // /coach/onboarding 404s for unauthenticated callers (anti-enumeration in
+    // middleware.ts). /login?next= sends the link, then /auth/confirm lands
+    // them on onboarding signed in.
+    `${SITE_URL}/login?next=${encodeURIComponent("/coach/onboarding")}`,
     "Choose your plan",
     `coach-approved/${input.email}`,
   );
@@ -541,7 +545,10 @@ export async function sendCoachActivationReminderEmail(input: {
        <li><strong>Pro — $199/mo</strong>, unlimited clients</li>
      </ul>
      <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Your plan covers your own Compound app — so you can run the tool on your own money while you onboard your first client.</p>`,
-    `${SITE_URL}/coach/onboarding`,
+    // Sign-in first — see note in sendCoachApprovedEmail. A coach returning
+    // days later almost certainly has no live session, so linking straight to
+    // /coach/onboarding would 404.
+    `${SITE_URL}/login?next=${encodeURIComponent("/coach/onboarding")}`,
     "Choose your plan",
     `coach-activation-reminder/${input.email}`,
   );

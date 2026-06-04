@@ -290,8 +290,8 @@ function buildCoreRequired(coachId: string): string[] {
      VALUES (${q(coachId)}, 'Jordan Avery', 'coach', 'active', ${q(daysAgoISO(120))}, 'MIC-DEMO01', ${q(daysAgoISO(0))})`
   );
   out.push(
-    `INSERT OR REPLACE INTO coach_profiles (id, display_name, bio, specialties, email, connection_code, application_status, approved_at, is_accepting_clients, client_limit)
-     VALUES (${q(coachId)}, 'Jordan Avery, AFC®', 'Accredited Financial Counselor helping families build savings habits and pay down debt.', '["debt payoff","budgeting","first-time savers"]', ${q(COACH_EMAIL)}, 'MIC-DEMO01', 'approved', ${q(daysAgoISO(120))}, 1, 30)`
+    `INSERT OR REPLACE INTO coach_profiles (id, display_name, bio, specialties, email, application_status, approved_at, is_accepting_clients, client_limit)
+     VALUES (${q(coachId)}, 'Jordan Avery, AFC®', 'Accredited Financial Counselor helping families build savings habits and pay down debt.', '["debt payoff","budgeting","first-time savers"]', ${q(COACH_EMAIL)}, 'approved', ${q(daysAgoISO(120))}, 1, 30)`
   );
   out.push(
     `INSERT OR REPLACE INTO coach_subscriptions (id, coach_id, plan, status, client_limit, current_period_ends_at)

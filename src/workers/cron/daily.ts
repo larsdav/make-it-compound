@@ -276,30 +276,50 @@ async function retryTransferPairing(env: DailyCronEnv): Promise<void> {
 
 // ── Coach activation reminder ───────────────────────────────────────────────
 //
-// Coaches sign up self-serve at /coaches/apply and are auto-approved. If they
-// never pick a plan at /coach/onboarding their dashboard stays gated. Once
-// they've been approved 7+ days with no active coach_subscriptions row, send
-// a single email reminding them to pick a plan. Dedup via KV — one reminder
+// Coaches get a 30-day auto-provisioned trial when approved. Seven days before
+// the trial expires, send a single email reminding them to pick a paid plan.
+// Also catches older coaches approved before auto-provisioning who have no
+// subscription row at all (approved 7+ days ago). Dedup via KV — one reminder
 // per coach, ever, no follow-ups.
 
 async function notifyCoachesWithoutSubscription(env: DailyCronEnv): Promise<void> {
   try {
-    const cutoff = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    const now = new Date().toISOString();
+    // Trial expiring within 7 days and not yet on a paid plan.
+    const warningWindowEnd = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    // Fallback: coaches approved 7+ days ago who somehow have no subscription row.
+    const legacyCutoff = new Date(Date.now() - 7 * 86_400_000).toISOString();
     const { results } = await env.DB_CORE
       .prepare(
         `SELECT cp.id AS coach_id
            FROM coach_profiles cp
           WHERE cp.application_status = 'approved'
-            AND cp.approved_at IS NOT NULL
-            AND cp.approved_at <= ?
-            AND NOT EXISTS (
-              SELECT 1 FROM coach_subscriptions cs
-               WHERE cs.coach_id = cp.id
-                 AND cs.status IN ('active','trialing','past_due')
+            AND (
+              -- Trial expiring within 7 days with no paid subscription yet
+              EXISTS (
+                SELECT 1 FROM coach_subscriptions cs
+                 WHERE cs.coach_id = cp.id
+                   AND cs.status = 'trialing'
+                   AND cs.trial_ends_at IS NOT NULL
+                   AND cs.trial_ends_at <= ?
+                   AND cs.trial_ends_at > ?
+                   AND cs.stripe_subscription_id IS NULL
+              )
+              OR
+              -- Pre-auto-provisioning coaches: approved 7+ days ago, no sub row
+              (
+                cp.approved_at IS NOT NULL
+                AND cp.approved_at <= ?
+                AND NOT EXISTS (
+                  SELECT 1 FROM coach_subscriptions cs2
+                   WHERE cs2.coach_id = cp.id
+                     AND cs2.status IN ('active','trialing','past_due')
+                )
+              )
             )
           LIMIT 2000`,
       )
-      .bind(cutoff)
+      .bind(warningWindowEnd, now, legacyCutoff)
       .all<{ coach_id: string }>();
 
     if (!results?.length) return;

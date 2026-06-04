@@ -128,15 +128,18 @@ export async function refreshSessionActivity(
   if (now - last < REFRESH_THROTTLE_MS) return;
   recentRefreshes.set(key, now);
 
+  const ts = new Date().toISOString();
   try {
-    await db
-      .prepare(
+    await db.batch([
+      db.prepare(
         "UPDATE active_sessions " +
         "SET last_active_at = ?, ip = COALESCE(?, ip) " +
         "WHERE user_id = ? AND supabase_sid = ? AND revoked_at IS NULL",
-      )
-      .bind(new Date().toISOString(), args.ip ?? null, args.userId, args.supabaseSid)
-      .run();
+      ).bind(ts, args.ip ?? null, args.userId, args.supabaseSid),
+      db.prepare(
+        "UPDATE profiles SET last_active_at = ? WHERE id = ?",
+      ).bind(ts, args.userId),
+    ]);
   } catch {
     // Best-effort — never let a session-activity write break a request.
     recentRefreshes.delete(key);

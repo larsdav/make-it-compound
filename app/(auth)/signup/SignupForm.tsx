@@ -29,8 +29,9 @@ export default function SignupForm() {
     setErrorMsg("");
 
     // After auth, land in onboarding so first-time customers don't see the
-    // gate logic flicker.
-    const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent("/app/onboarding")}`;
+    // gate logic flicker. Token-hash confirm route (cookie-free) — see
+    // /auth/confirm for why we no longer use the PKCE /auth/callback.
+    const redirectTo = `${window.location.origin}/auth/confirm?next=${encodeURIComponent("/app/onboarding")}`;
 
     const result = await requestSignupMagicLink({
       email,

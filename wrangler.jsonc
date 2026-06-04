@@ -262,7 +262,23 @@
 		// NOTE: the dedicated Holdings/Projection UI is still paused — only the
 		// account BALANCE renders today; synced holdings detail has no surface yet.
 		"PLAID_INVESTMENTS_ENABLED": "true",
-		"NEXT_PUBLIC_R2_PUBLIC_URL": "https://assets.makeitcompound.com"
+		"NEXT_PUBLIC_R2_PUBLIC_URL": "https://assets.makeitcompound.com",
+		// Stripe price IDs (LIVE mode). Not secret — Stripe price IDs are
+		// exposed client-side in Checkout anyway, so they live here as plaintext
+		// for visibility/version-control instead of `wrangler secret`. These
+		// MUST belong to the same Stripe account/mode as the live
+		// STRIPE_SECRET_KEY or checkout.sessions.create throws "No such price"
+		// (the /api/coach/stripe/checkout 500). Coach IDs drive
+		// lib/coach/billing.coachPriceIdForPlan; monthly/annual drive consumer
+		// checkout.
+		"STRIPE_COACH_STARTER_PRICE_ID": "price_1TZyW0QuW6FHaC0ZogUlMSYJ",
+		"STRIPE_COACH_GROWTH_PRICE_ID":  "price_1TZyWrQuW6FHaC0ZMBAuKdWM",
+		"STRIPE_COACH_PRO_PRICE_ID":     "price_1TZyXSQuW6FHaC0ZLWxvGkZ9",
+		"STRIPE_MONTHLY_PRICE_ID":       "price_1TZyYDQuW6FHaC0ZV3N0PHwF",
+		"STRIPE_ANNUAL_PRICE_ID":        "price_1TZyXsQuW6FHaC0Z69c1gYgP",
+		"STRIPE_PUBLISHABLE_KEY":        "pk_live_51TZWV2QuW6FHaC0ZtHVphdDN2YBxCSNawa1FbEKV6NqOHYhNJlII6MwTEWCT2FZIZBrDjnrwLRjl1kADJEunIKzR004Ky1t0Gm",
+		"NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY": "pk_live_51TZWV2QuW6FHaC0ZtHVphdDN2YBxCSNawa1FbEKV6NqOHYhNJlII6MwTEWCT2FZIZBrDjnrwLRjl1kADJEunIKzR004Ky1t0Gm",
+		"RESEND_FROM_EMAIL": "noreply@makeitcompound.com"
 	},
 	// ── Dev environment ────────────────────────────────────────────────────
 	// Deploy: `npm run deploy:dev` (wraps `wrangler deploy --env dev`).
@@ -433,7 +449,19 @@
 				// Off in dev for the same reason — sandbox investment data is
 				// fake + we don't want billable calls.
 				"PLAID_INVESTMENTS_ENABLED": "false",
-				"NEXT_PUBLIC_R2_PUBLIC_URL": "https://dev-assets.makeitcompound.com"
+				"NEXT_PUBLIC_R2_PUBLIC_URL": "https://dev-assets.makeitcompound.com",
+				// Stripe price IDs (TEST mode) — must match the test-mode
+				// STRIPE_SECRET_KEY on the dev worker. Same plaintext rationale as
+				// the prod block above.
+				"STRIPE_COACH_STARTER_PRICE_ID": "price_1TZWpHQzXLZUxSN6g6ka2Zhs",
+				"STRIPE_COACH_GROWTH_PRICE_ID":  "price_1TZWt9QzXLZUxSN6XPT2hmuc",
+				"STRIPE_COACH_PRO_PRICE_ID":     "price_1TZWtgQzXLZUxSN6NojkU6fn",
+				"STRIPE_MONTHLY_PRICE_ID":       "price_1TZWrtQzXLZUxSN6Wad8ySTC",
+				"STRIPE_ANNUAL_PRICE_ID":        "price_1TZWsVQzXLZUxSN6faD9IJAP",
+				"STRIPE_SECRET_KEY":             "sk_test_51TZWVGQzXLZUxSN6RgPZ0kRA6BDRkvYwKzfxm1AFtPTTl2DFqQUeOqLAEJ4wHBhjFgt1fMZmAczjVPe0j3YXCKu900DjgJd7kO",
+				"STRIPE_PUBLISHABLE_KEY":        "pk_test_51TZWVGQzXLZUxSN6jPHSZraBXQ66ighozafFTr67BBUxp4zykwwBr5j4mpyeFgLq6I0JAnOTZyOKrnBOmPOA7yug00SViDxGYk",
+				"NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY": "pk_test_51TZWVGQzXLZUxSN6jPHSZraBXQ66ighozafFTr67BBUxp4zykwwBr5j4mpyeFgLq6I0JAnOTZyOKrnBOmPOA7yug00SViDxGYk",
+				"RESEND_FROM_EMAIL": "noreply@makeitcompound.com"
 			}
 		}
 	}

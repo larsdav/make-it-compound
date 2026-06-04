@@ -4,6 +4,7 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { rateLimit } from "@/lib/rate-limit";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 import { gateForApp, isPathAlwaysAllowed } from "@/schemas/domain/subscription";
+import { getStaleLegalDocs } from "@/lib/legal/reaccept";
 import { verifyAccessTokenFast } from "@/lib/auth/jwt-fast";
 import { buildCsp } from "@/lib/csp";
 import { timingSafeEqualStr } from "@/lib/crypto";
@@ -22,7 +23,7 @@ const log = logger.child({ module: "middleware" });
  *
  * Marketing pages, the studio, and auth pages are untouched.
  */
-const AUTH_PATHS = ["/auth/callback", "/auth/mfa", "/api/auth/"];
+const AUTH_PATHS = ["/auth/callback", "/auth/confirm", "/auth/mfa", "/api/auth/"];
 
 /** Sets the CSP response header (plus the nonce for server components) and the
  *  Reporting-Endpoints header that maps the CSP `report-to` group to our
@@ -330,14 +331,14 @@ export async function middleware(request: NextRequest) {
   }
 
   // CRITICAL: do NOT run the slow-path Supabase getUser() on the magic-link
-  // callback. The SDK's storage-consistency pass during that call writes
+  // entry routes. The SDK's storage-consistency pass during that call writes
   // empty values into our setAll for cookies the SDK considers "stale" —
   // including the PKCE code-verifier the route handler is about to need.
   // The verifier arrives intact, gets clobbered to "" by middleware, and
   // exchangeCodeForSession then fails with pkce_code_verifier_not_found.
-  // The callback route creates its own session via exchangeCodeForSession;
-  // it doesn't need middleware to pre-verify anything.
-  const isCallbackRoute = pathname === "/auth/callback";
+  // Both /auth/callback (PKCE) and /auth/confirm (token-hash) mint their own
+  // session in the route handler; neither needs middleware to pre-verify.
+  const isCallbackRoute = pathname === "/auth/callback" || pathname === "/auth/confirm";
   if (!user && !isCallbackRoute) {
     const sb = ensureSupabase();
     const { data } = await sb.auth.getUser();
@@ -482,6 +483,7 @@ export async function middleware(request: NextRequest) {
   // Skipped for the onboarding page itself (else infinite redirect) and the
   // deletion-scheduled page (so users can reach the cancel flow).
   const isOnboardingRoute        = pathname.startsWith("/app/onboarding");
+  const isReacceptRoute          = pathname.startsWith("/app/legal/reaccept");
   const isDeletionScheduledRoute = pathname.startsWith("/auth/deletion-scheduled");
   const needsProfileCheck = isAppRoute || isAdminRoute || isCoachRoute;
 
@@ -491,7 +493,7 @@ export async function middleware(request: NextRequest) {
     // during that window will throw "getCloudflareContext not initialized".
     // We catch it and let the request continue with null profile/sub so
     // route handlers can render — they'll do their own auth/data checks.
-    let profile:      { role: string | null; onboarding_completed_at: string | null; deletion_scheduled_at: string | null; full_name: string | null; preferred_timezone: string | null; avatar_r2_key: string | null; household_id: string | null } | null = null;
+    let profile:      { role: string | null; onboarding_completed_at: string | null; deletion_scheduled_at: string | null; full_name: string | null; preferred_timezone: string | null; avatar_r2_key: string | null; household_id: string | null; terms_version: string | null; privacy_version: string | null; coach_agreement_version: string | null } | null = null;
     let subscription: { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null } | null = null;
     // coach_subscriptions row for the same user. Used by gateForApp to
     // grant /app/* access while a coach is paying for the practice
@@ -530,6 +532,9 @@ export async function middleware(request: NextRequest) {
         preferred_timezone: string | null;
         avatar_r2_key: string | null;
         household_id: string | null;
+        terms_version: string | null;
+        privacy_version: string | null;
+        coach_agreement_version: string | null;
       };
 
       // Profile: served from the 30s KV cache when present, else a single
@@ -539,11 +544,22 @@ export async function middleware(request: NextRequest) {
       // round-trip. Gate-relevant writes bust this key via
       // invalidateProfileCache(); onboarding is also cookie-guarded below.
       const profilePromise: Promise<ProfileShape | null> = cachedProfile
-        ? Promise.resolve(cachedProfile)
+        ? // A pre-feature cached blob may lack the version keys. Coalesce the
+          // optional CachedProfile fields to null so the shape satisfies
+          // ProfileShape; getStaleLegalDocs treats null as "not stale", so an
+          // old cache entry never false-triggers the re-acceptance gate — it
+          // simply waits out the 30s TTL, then reads real versions from D1.
+          Promise.resolve({
+            ...cachedProfile,
+            terms_version:           cachedProfile.terms_version ?? null,
+            privacy_version:         cachedProfile.privacy_version ?? null,
+            coach_agreement_version: cachedProfile.coach_agreement_version ?? null,
+          })
         : env.DB_CORE
             .prepare(
               "SELECT role, onboarding_completed_at, deletion_scheduled_at, " +
-              "       full_name, preferred_timezone, avatar_r2_key, household_id " +
+              "       full_name, preferred_timezone, avatar_r2_key, household_id, " +
+              "       terms_version, privacy_version, coach_agreement_version " +
               "FROM profiles WHERE id = ? LIMIT 1",
             )
             .bind(user.id)
@@ -684,7 +700,8 @@ export async function middleware(request: NextRequest) {
       const isCoachOrAdmin = profile?.role === "coach" || profile?.role === "admin";
       const hasActiveCoachSub =
         coachSubscription?.status === "active" ||
-        coachSubscription?.status === "trialing";
+        (coachSubscription?.status === "trialing" &&
+          (!coachSubscription.trial_ends_at || new Date(coachSubscription.trial_ends_at) > new Date()));
 
       if (isCoachOrAdmin && hasActiveCoachSub) {
         // Active coach subscription — let them use the app without the
@@ -702,11 +719,32 @@ export async function middleware(request: NextRequest) {
       }
     }
 
+    // ── Legal re-acceptance gate ────────────────────────────────────────────
+    // A user who previously accepted a now-superseded version of the Terms,
+    // Privacy Policy, or Coach Agreement must re-accept before continuing. Only
+    // fires for fully-onboarded users (first-time acceptance is the onboarding /
+    // coach-apply path's job) and never on the reaccept route itself (no loop).
+    // getStaleLegalDocs treats NULL/undefined stored versions as "not stale", so
+    // legacy rows and a stale post-deploy profile cache never false-trigger.
+    if (
+      isAppRoute &&
+      profile?.onboarding_completed_at &&
+      !isReacceptRoute &&
+      profile &&
+      getStaleLegalDocs(profile).length > 0
+    ) {
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = "/app/legal/reaccept";
+      redirectUrl.search   = "";
+      return NextResponse.redirect(redirectUrl);
+    }
+
     // ── Subscription gate ───────────────────────────────────────────────────
     // Runs after onboarding so a new user mid-wizard never gets bounced to
     // /pricing. Bypassed for paths that should remain reachable even on a
-    // lapsed sub (settings/billing so they can pay; onboarding handled above).
-    if (isAppRoute && !isOnboardingRoute) {
+    // lapsed sub (settings/billing so they can pay; onboarding + reaccept
+    // handled above, kept reachable so a stale-version user can re-accept).
+    if (isAppRoute && !isOnboardingRoute && !isReacceptRoute) {
       const decision = gateForApp(subscription, {
         coachSubscription,
         householdOwnerSubscription: householdOwnerSub,

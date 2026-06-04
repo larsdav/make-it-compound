@@ -12,7 +12,7 @@ import { uuid, isoTimestamp, email } from "@/schemas/primitives";
 // ── Onboarding ────────────────────────────────────────────────────────────────
 
 /** Max step index — must match STEPS.length in the wizard. */
-export const ONBOARDING_TOTAL_STEPS = 5; // Welcome, Profile, Accounts, Budget, Done
+export const ONBOARDING_TOTAL_STEPS = 4; // Welcome, Profile, Accounts, Done
 
 export const onboardingStepSchema = z
   .number()

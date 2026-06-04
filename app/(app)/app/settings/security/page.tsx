@@ -52,7 +52,6 @@ async function MfaSection() {
   return (
     <MfaPanel
       enrolled={!!totpFactor}
-      factorId={totpFactor?.id ?? null}
       unusedRecoveryCount={unusedRecoveryCount}
     />
   );

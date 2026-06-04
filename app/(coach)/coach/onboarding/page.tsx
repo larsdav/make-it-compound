@@ -12,9 +12,9 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 /**
- * Post-approval landing. Asks the coach to pick a plan before they can use
- * the dashboard. If they already have an active subscription we bounce
- * straight to /coach.
+ * Shown when a coach has no active subscription — either their 30-day trial
+ * has expired, or they are an older coach approved before auto-provisioning
+ * was in place. If they already have an active subscription we bounce to /coach.
  */
 export default async function CoachOnboardingPage() {
   const supabase = await createClient();
@@ -22,6 +22,11 @@ export default async function CoachOnboardingPage() {
   if (!user) redirect("/login");
   const sub = await getCoachSubscriptionState(user.id);
   if (sub.hasActive) redirect("/coach");
+
+  // Distinguish between a trial that has run out vs. a brand-new coach with
+  // no subscription row at all (edge case for coaches approved before the
+  // auto-provisioning change).
+  const trialExpired = sub.status === "trialing";
 
   const tiers = [
     { name: "Starter", price: 49,  cap: "Up to 10 clients",  desc: "Solo practitioners getting started." },
@@ -41,17 +46,24 @@ export default async function CoachOnboardingPage() {
     <div className="max-w-4xl mx-auto px-6 lg:px-10 py-16 lg:py-24">
       <header className="mb-10 text-center">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-3">Compound for Coaches</p>
-        <h1 className="text-3xl lg:text-5xl font-bold text-brand-black dark:text-white">Welcome — let&apos;s set you up.</h1>
-        <p className="mt-4 text-base text-slate-600 leading-relaxed max-w-xl mx-auto">
-          Pick a plan to unlock your dashboard, invite your clients, and start every session with their real numbers in front of you.
-        </p>
-        <p className="mt-3 text-sm font-semibold text-brand-green">
-          30 days free · no credit card required · cancel any time
-        </p>
-        <p className="mt-4 text-sm text-slate-500">
-          Want to look around first?{" "}
-          <a href="/coaches/demo" className="text-brand-green underline">Tour a sample client dashboard →</a>
-        </p>
+        {trialExpired ? (
+          <>
+            <h1 className="text-3xl lg:text-5xl font-bold text-brand-black dark:text-white">Your free trial has ended.</h1>
+            <p className="mt-4 text-base text-slate-600 leading-relaxed max-w-xl mx-auto">
+              Choose a plan to get back into your dashboard and keep working with your clients.
+            </p>
+          </>
+        ) : (
+          <>
+            <h1 className="text-3xl lg:text-5xl font-bold text-brand-black dark:text-white">Choose a plan to get started.</h1>
+            <p className="mt-4 text-base text-slate-600 leading-relaxed max-w-xl mx-auto">
+              Pick a plan to unlock your dashboard, invite your clients, and start every session with their real numbers in front of you.
+            </p>
+            <p className="mt-3 text-sm font-semibold text-brand-green">
+              30 days free · no credit card required · cancel any time
+            </p>
+          </>
+        )}
       </header>
 
       <section className="mb-10 grid grid-cols-1 md:grid-cols-3 gap-4">

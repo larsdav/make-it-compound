@@ -21,16 +21,30 @@ export default async function MfaEnrollPage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  // If already AAL2, skip
+  // Decide based on whether a VERIFIED factor actually exists — NOT on the
+  // session's `currentLevel`. After a user removes their authenticator the
+  // access-token `aal` claim stays "aal2" for the life of the session (the
+  // assurance level never downgrades until re-login). Gating on currentLevel
+  // alone bounced re-enrollment straight back to settings — the user could
+  // never set up a new authenticator without logging out first.
+  //
+  // `nextLevel === "aal2"` is the reliable "a verified factor exists" signal:
+  // GoTrue derives it from the user's enrolled+verified factors, so it flips
+  // back to "aal1" the moment the factor is unenrolled.
   const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  if (aalData?.currentLevel === "aal2") {
-    redirect(next);
-  }
+  const hasVerifiedFactor = aalData?.nextLevel === "aal2";
 
-  // If a verified factor exists but session is AAL1, send to verify instead
-  if (aalData?.nextLevel === "aal2") {
+  if (hasVerifiedFactor) {
+    // Already fully set up. If the session is elevated there's nothing to do;
+    // otherwise it's an AAL1 session that needs to verify, not re-enroll.
+    if (aalData?.currentLevel === "aal2") {
+      redirect(next);
+    }
     redirect(`/auth/mfa?next=${encodeURIComponent(next)}`);
   }
+
+  // No verified factor → proceed to enrollment, even if the session still
+  // reports a stale `currentLevel` of "aal2" left over from a removed factor.
 
   const nextPath = next;
 

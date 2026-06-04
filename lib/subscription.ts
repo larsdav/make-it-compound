@@ -135,6 +135,13 @@ export interface CachedProfile {
   preferred_timezone:      string | null;
   avatar_r2_key:           string | null;
   household_id:            string | null;
+  // Accepted legal-document versions — read by the middleware re-acceptance
+  // gate (lib/legal/reaccept.ts). Nullable: legacy rows / non-coaches. A stale
+  // cache lacking these keys reads `undefined`, which the gate treats as
+  // "not stale" (never a false re-prompt right after deploy).
+  terms_version?:           string | null;
+  privacy_version?:         string | null;
+  coach_agreement_version?: string | null;
 }
 
 const PROFILE_CACHE_PREFIX = "profile:";

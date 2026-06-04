@@ -37,14 +37,10 @@ export default async function OnboardingPage() {
     redirect("/coach/onboarding");
   }
 
-  const [accountRow, budgetRow] = await Promise.all([
-    env.DB_CORE.prepare("SELECT COUNT(*) AS n FROM accounts WHERE user_id = ?")
-      .bind(user.id).first<{ n: number }>(),
-    env.DB_CORE.prepare("SELECT COUNT(*) AS n FROM budgets WHERE user_id = ?")
-      .bind(user.id).first<{ n: number }>(),
-  ]);
+  const accountRow = await env.DB_CORE
+    .prepare("SELECT COUNT(*) AS n FROM accounts WHERE user_id = ?")
+    .bind(user.id).first<{ n: number }>();
   const accountCount = accountRow?.n ?? 0;
-  const budgetCount = budgetRow?.n ?? 0;
 
   // If onboarding is already complete AND the user has data, send them home.
   // If they finished the wizard but have no accounts (e.g. disconnected the
@@ -67,7 +63,6 @@ export default async function OnboardingPage() {
         email={user.email ?? ""}
         profile={profile}
         hasAccounts={accountCount > 0}
-        hasBudgets={budgetCount > 0}
         initialStep={resumeStep}
       />
     </div>
