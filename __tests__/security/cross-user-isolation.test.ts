@@ -70,7 +70,18 @@ function makeMockDB() {
     s._params = undefined;
     return s;
   });
-  return { prepare };
+  const batch = jest.fn(async (statements: any[]) =>
+    statements.map((s) => {
+      recorded.push({ sql: s._sql, params: s._params ?? [] });
+      return { success: true, meta: { changes: 0, last_row_id: 0 } };
+    }),
+  );
+  // Server Actions wrap each binding in a D1 write session via
+  // openWriteSession(db) → db.withSession("first-primary"). The returned session
+  // shares the same prepare/batch (so query recording still works) and exposes
+  // getBookmark() for flushBookmark(). See lib/db/server-session.ts.
+  const withSession = jest.fn(() => ({ prepare, batch, getBookmark: () => null }));
+  return { prepare, batch, withSession };
 }
 
 const dbCore   = makeMockDB();

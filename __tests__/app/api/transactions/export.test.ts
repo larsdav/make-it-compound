@@ -84,8 +84,9 @@ describe("GET /api/transactions/export", () => {
       meta: {},
       success: true,
     });
-    // DB_CORE returns categories on first .all() and accounts on second.
+    // DB_CORE call order: transaction_splits (none here) → categories → accounts.
     env.DB_CORE._stmt.all
+      .mockResolvedValueOnce({ results: [], meta: {}, success: true }) // splits for t1 — not split
       .mockResolvedValueOnce({ results: [{ id: "c1", name: "Food" }], meta: {}, success: true })
       .mockResolvedValueOnce({ results: [{ id: "a1", name: "Checking", mask: "1234" }], meta: {}, success: true });
 
@@ -96,6 +97,56 @@ describe("GET /api/transactions/export", () => {
     const body = await res.text();
     expect(body).toContain("Test Merchant");
     expect(body).toContain("Food");
+  });
+
+  it("expands a split transaction into one CSV line per leg", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: mockUser } });
+    env.DB_LEDGER._stmt.all.mockResolvedValue({
+      results: [
+        {
+          id: "t1",
+          date: "2026-05-01",
+          name: "Costco",
+          merchant_name: null,
+          amount_cents: 10000, // $100 split below
+          pending: 0,
+          notes: null,
+          category_id: null, // split parents have a null category
+          account_id: "a1",
+        },
+      ],
+      meta: {},
+      success: true,
+    });
+    // DB_CORE order: splits → categories → accounts.
+    env.DB_CORE._stmt.all
+      .mockResolvedValueOnce({
+        results: [
+          { transaction_id: "t1", category_id: "c1", amount_cents: 6000, note: null },
+          { transaction_id: "t1", category_id: "c2", amount_cents: 4000, note: "household" },
+        ],
+        meta: {},
+        success: true,
+      })
+      .mockResolvedValueOnce({
+        results: [{ id: "c1", name: "Groceries" }, { id: "c2", name: "Household" }],
+        meta: {},
+        success: true,
+      })
+      .mockResolvedValueOnce({ results: [{ id: "a1", name: "Checking", mask: "1234" }], meta: {}, success: true });
+
+    const { GET } = await import("@/app/api/transactions/export/route");
+    const res = await GET(buildRequest({ month: "2026-05" }));
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    const lines = body.trim().split("\n");
+    // header + 2 split legs (NOT a single parent line)
+    expect(lines).toHaveLength(3);
+    expect(body).toContain("Groceries");
+    expect(body).toContain("Household");
+    expect(body).toContain("-60.00");
+    expect(body).toContain("-40.00");
+    expect(body).toContain("(split) household");
   });
 
   it("returns 500 when database query fails", async () => {

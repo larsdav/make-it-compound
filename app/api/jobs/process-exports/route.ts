@@ -18,6 +18,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { verifyJobsTrigger } from "@/lib/queue/auth";
 import { processNextExport } from "@/lib/lifecycle/data-export";
+import { unauthorized, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.jobs.process-exports" });
@@ -28,7 +29,8 @@ const MAX_CAP     = 20;
 export async function POST(req: NextRequest) {
   const auth = verifyJobsTrigger(req.headers.get("authorization"));
   if (!auth.authorized) {
-    return NextResponse.json({ error: "Unauthorized", reason: auth.reason }, { status: 401 });
+    log.warn("unauthorized", { reason: auth.reason });
+    return unauthorized();
   }
 
   const maxParam = req.nextUrl.searchParams.get("max");
@@ -41,6 +43,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
     log.error("process_exports_failed", { err });
-    return NextResponse.json({ error: "Worker failed" }, { status: 500 });
+    return serverError("Worker failed");
   }
 }

@@ -1,0 +1,44 @@
+// Barrel export for all shared DB mutation helpers.
+// Import from here to use the shared SQL helpers in Server Actions and API routes.
+
+export {
+  dbCreateAccount,
+  dbRenameAccount,
+  dbUpdateAccount,
+  dbDeleteAccount,
+} from "./accounts";
+export type { AccountData } from "./accounts";
+
+export {
+  dbUpdateTransactionCategory,
+  dbUpdateTransactionNote,
+  dbCreateTransaction,
+  dbDeleteTransaction,
+  dbBulkCategorize,
+  dbBulkDelete,
+  dbSetTransactionExcludedFromRate,
+} from "./transactions";
+
+export {
+  dbUpdateCategory,
+  dbArchiveCategory,
+} from "./categories";
+
+export {
+  dbUpsertBudget,
+  dbUpsertBudgets,
+  dbCopyLastMonthBudget,
+  dbCoverFromCategory,
+  dbDeleteBudget,
+} from "./budgets";
+
+export {
+  dbApplyRoundupToGoal,
+  dbCreateGoal,
+  dbUpdateGoal,
+  dbDeleteGoal,
+} from "./goals";
+
+export {
+  dbUpsertNetWorthSnapshot,
+} from "./net-worth";

@@ -52,6 +52,18 @@ interface Transaction {
   /** User-marked one-off — excluded from the savings rate + health score
    *  (migration 0067) but still shown in spending totals. */
   excluded_from_rate?: boolean;
+  /** Category breakdown when this transaction has been split. Empty array
+   *  when not split. The parent's category_id is null while splits exist. */
+  splits?: TransactionSplit[];
+}
+
+interface TransactionSplit {
+  category_id: string | null;
+  category_name: string | null;
+  category_icon: string | null;
+  category_color: string | null;
+  amount_cents: number;
+  note: string | null;
 }
 
 interface Props {

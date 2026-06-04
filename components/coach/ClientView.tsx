@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getEnvAsync } from "@/lib/cf-context";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { loadSplitsInRange } from "@/lib/transactions/splits";
 import ClientSnapshotPdfButton from "./ClientSnapshotPdfButton";
 import ClientTransactions from "./ClientTransactions";
 
@@ -46,6 +47,11 @@ interface TxRow {
   merchant_name: string | null;
   amount_cents: number;
   category_id: string | null;
+}
+interface SplitDisplay {
+  category_id: string | null;
+  amount_cents: number;
+  note: string | null;
 }
 interface CategoryRow { id: string; name: string }
 
@@ -212,15 +218,53 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
     ? Math.round(Math.max(0, (incomeCents - expenseCents) / incomeCents) * 100)
     : null;
 
+  // ── Splits ──────────────────────────────────────────────────────────────
+  // Split parents have a NULL category_id, so without folding splits back in
+  // the coach's per-category spend (spendByCat) drops split money into a bare
+  // "Uncategorized" bucket and the recent-tx list shows split rows with no
+  // category. Load the month's splits for both fixes.
+  const monthSplits = await loadSplitsInRange(env, [customerId], monthStart, `${monthStart.slice(0, 7)}-31`)
+    .catch(() => []);
+  // Per-parent breakdown for the recent-tx list (notes + own-month-agnostic).
+  // The recent-tx list spans up to 300 rows / many months, so query its splits
+  // directly by parent id rather than reusing the month-bounded helper.
+  const splitsByParent = new Map<string, SplitDisplay[]>();
+  const recentTxIds = recentTx.map((t) => t.id);
+  if (recentTxIds.length > 0) {
+    for (let i = 0; i < recentTxIds.length; i += 500) {
+      const chunk = recentTxIds.slice(i, i + 500);
+      const ph = chunk.map(() => "?").join(",");
+      const { results } = await env.DB_CORE
+        .prepare(
+          `SELECT transaction_id, category_id, amount_cents, note
+           FROM transaction_splits
+           WHERE user_id = ? AND transaction_id IN (${ph})
+           ORDER BY rowid ASC`,
+        )
+        .bind(customerId, ...chunk)
+        .all<{ transaction_id: string; category_id: string | null; amount_cents: number; note: string | null }>();
+      for (const s of results ?? []) {
+        const arr = splitsByParent.get(s.transaction_id) ?? [];
+        arr.push({ category_id: s.category_id, amount_cents: s.amount_cents, note: s.note });
+        splitsByParent.set(s.transaction_id, arr);
+      }
+    }
+  }
+
   // Cross-DB enrichment: pull category names in one round-trip from
-  // compound-core. Gather ids from transactions, budgets, AND month spend so
-  // every surface that shows a category name resolves it.
+  // compound-core. Gather ids from transactions, budgets, month spend, AND
+  // splits so every surface that shows a category name resolves it.
+  const splitCatIds = [
+    ...monthSplits.map((s) => s.category_id),
+    ...Array.from(splitsByParent.values()).flat().map((s) => s.category_id),
+  ];
   const categoryIds = Array.from(
     new Set(
       [
         ...recentTx.map((t) => t.category_id),
         ...budgetTotals.map((b) => b.category_id),
         ...spendByCat.map((s) => s.category_id),
+        ...splitCatIds,
       ].filter((id): id is string => !!id),
     ),
   );
@@ -240,6 +284,17 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
   const spentByCatId = new Map<string, number>();
   for (const s of spendByCat) {
     if (s.category_id) spentByCatId.set(s.category_id, s.spent);
+  }
+  // Fold split outflows into the per-category spend. Splits share the txn sign
+  // convention (positive = outflow); skip income legs and transfer categories
+  // so this matches the cashExcl-filtered aggregate above.
+  const transferCatSet = new Set(transferCatIds);
+  for (const s of monthSplits) {
+    if (s.amount_cents <= 0) continue;
+    if (s.category_id && transferCatSet.has(s.category_id)) continue;
+    const key = s.category_id ?? "";
+    if (!key) continue; // uncategorized split legs aren't actionable line items
+    spentByCatId.set(key, (spentByCatId.get(key) ?? 0) + s.amount_cents);
   }
   const budgetByCatId = new Map<string, number>();
   for (const b of budgetTotals) budgetByCatId.set(b.category_id, b.amount_cents);
@@ -528,6 +583,11 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
         transactions={recentTx.map((t) => ({
           ...t,
           category_name: t.category_id ? (catMap.get(t.category_id) ?? null) : null,
+          splits: (splitsByParent.get(t.id) ?? []).map((s) => ({
+            category_id: s.category_id,
+            category_name: s.category_id ? (catMap.get(s.category_id) ?? null) : null,
+            amount_cents: s.amount_cents,
+          })),
         }))}
         categories={Array.from(catMap.entries()).map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))}
       />

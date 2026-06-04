@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
+import { fmtCentsRound } from "@/lib/format";
 import { nudgeClient } from "./actions";
 
 export interface ClientRow {
@@ -41,9 +42,7 @@ function fmtSessionDate(iso: string | null): string {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 }
 
-function fmtCents(cents: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(cents / 100);
-}
+const fmtCents = fmtCentsRound;
 
 function daysAgo(iso: string | null): number | null {
   if (!iso) return null;

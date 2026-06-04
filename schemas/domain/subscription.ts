@@ -104,8 +104,9 @@ export type GateDecision =
  */
 export function gateForApp(
   subscription: {
-    status:         z.infer<typeof subscriptionStatusSchema>;
-    trial_ends_at?: string | null;
+    status:                 z.infer<typeof subscriptionStatusSchema>;
+    trial_ends_at?:         string | null;
+    current_period_ends_at?: string | null;
   } | null,
   options: {
     coachSubscription?: {
@@ -188,10 +189,20 @@ export function gateForApp(
   if (subscription.status === "past_due") {
     return deny("/app/settings/billing", "past_due");
   }
-  // Cancelled users have an existing account — sending them to /pricing
-  // forces them to re-discover their login and figure out how to come back.
-  // /app/settings/billing renders a "Welcome back" reactivation card instead.
+  // Cancelled-but-still-within-paid-period: Stripe marks the subscription
+  // `canceled` immediately when cancel_at_period_end fires the deletion event,
+  // but the user has already paid through current_period_ends_at. Grant access
+  // until that date passes, then fall through to the billing redirect.
   if (subscription.status === "cancelled") {
+    if (
+      subscription.current_period_ends_at &&
+      new Date(subscription.current_period_ends_at).getTime() > now.getTime()
+    ) {
+      return { allow: true };
+    }
+    // Cancelled users have an existing account — sending them to /pricing
+    // forces them to re-discover their login and figure out how to come back.
+    // /app/settings/billing renders a "Welcome back" reactivation card instead.
     return deny("/app/settings/billing", "cancelled");
   }
   return deny("/pricing", subscription.status);

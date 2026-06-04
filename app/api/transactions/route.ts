@@ -30,6 +30,7 @@ import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 import type { TransactionsResponse } from "@/schemas/api/responses";
+import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 
 const log = logger.child({ module: "api.transactions" });
 
@@ -208,9 +209,10 @@ export async function POST(req: NextRequest) {
   const signed = input.isIncome ? -amountCents : amountCents;
   const id     = crypto.randomUUID();
 
-  const env = await getEnvAsync();
+  const env    = await getEnvAsync();
+  const ledger = openWriteSession(env.DB_LEDGER);
   try {
-    await env.DB_LEDGER
+    await ledger
       .prepare(
         `INSERT INTO transactions
            (id, user_id, date, name, merchant_name, amount_cents,
@@ -235,6 +237,7 @@ export async function POST(req: NextRequest) {
     resourceId:   id,
     success:      true,
   });
+  await flushBookmark(ledger);
 
   return NextResponse.json({ id }, { status: 201 });
 }

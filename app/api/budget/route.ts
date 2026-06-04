@@ -26,6 +26,7 @@ import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { logger } from "@/lib/log";
 import type { BudgetsResponse } from "@/schemas/api/responses";
+import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 
 const log = logger.child({ module: "api.budget" });
 
@@ -98,11 +99,12 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ updated: 0 });
   }
 
-  const env = await getEnvAsync();
+  const env  = await getEnvAsync();
+  const core = openWriteSession(env.DB_CORE);
   try {
-    await env.DB_CORE.batch(
+    await core.batch(
       items.map((i) =>
-        env.DB_CORE
+        core
           .prepare(
             `INSERT INTO budgets (id, user_id, category_id, month, amount_cents)
              VALUES (?, ?, ?, ?, ?)
@@ -125,6 +127,7 @@ export async function PUT(req: NextRequest) {
     success:      true,
     metadata:     { count: items.length },
   });
+  await flushBookmark(core);
 
   return NextResponse.json({ updated: items.length });
 }

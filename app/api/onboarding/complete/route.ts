@@ -139,6 +139,15 @@ export async function POST(req: Request) {
     return serverError();
   }
 
+  // `onboarding_completed_at` is a gate column cached in KV (`profile:<userId>`)
+  // and read by middleware on every /app request. Bust it so the next
+  // /api/mobile/boot doesn't redirect a just-finished user back into
+  // onboarding for the 30s TTL. Mirrors the Server Action path.
+  try {
+    const { invalidateProfileCache } = await import("@/lib/subscription");
+    await invalidateProfileCache(env.KV_CACHE, user.id);
+  } catch { /* non-fatal — 30s TTL covers it */ }
+
   void auditAction({
     userId:       user.id,
     action:       "onboarding.completed",

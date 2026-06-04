@@ -20,7 +20,7 @@
 import { NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { unauthorized } from "@/lib/api-error";
+import { unauthorized, rateLimited, serverError } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
 import { mondayOfWeek } from "@/lib/health-score";
 import { scoreOneUser } from "@/src/workers/cron/weekly-score";
@@ -35,7 +35,7 @@ export async function POST() {
 
   const limit = rateLimit(`health-score-compute:${user.id}`, 5, 60 * 60 * 1000);
   if (!limit.allowed) {
-    return NextResponse.json({ error: "Too many requests — try again in an hour." }, { status: 429 });
+    return rateLimited(60 * 60, "Too many requests — try again in an hour.");
   }
 
   const env = await getEnvAsync();
@@ -48,7 +48,7 @@ export async function POST() {
     await scoreOneUser(user.id, scoreDate, env as unknown as Parameters<typeof scoreOneUser>[2]);
   } catch (err) {
     log.error("compute_failed", { userId: user.id, err });
-    return NextResponse.json({ error: "Could not compute score — please try again." }, { status: 500 });
+    return serverError("Could not compute score — please try again.");
   }
 
   void auditAction({

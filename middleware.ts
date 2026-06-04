@@ -494,7 +494,7 @@ export async function middleware(request: NextRequest) {
     // We catch it and let the request continue with null profile/sub so
     // route handlers can render — they'll do their own auth/data checks.
     let profile:      { role: string | null; onboarding_completed_at: string | null; deletion_scheduled_at: string | null; full_name: string | null; preferred_timezone: string | null; avatar_r2_key: string | null; household_id: string | null; terms_version: string | null; privacy_version: string | null; coach_agreement_version: string | null } | null = null;
-    let subscription: { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null } | null = null;
+    let subscription: { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null; current_period_ends_at?: string | null } | null = null;
     // coach_subscriptions row for the same user. Used by gateForApp to
     // grant /app/* access while a coach is paying for the practice
     // platform (Compound is bundled into the coach plan). Only fetched
@@ -572,9 +572,9 @@ export async function middleware(request: NextRequest) {
       if (!cachedGate) {
         gateReads.push(
           env.DB_CORE
-            .prepare("SELECT status, trial_ends_at FROM subscriptions WHERE user_id = ? LIMIT 1")
+            .prepare("SELECT status, trial_ends_at, current_period_ends_at FROM subscriptions WHERE user_id = ? LIMIT 1")
             .bind(user.id)
-            .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }>(),
+            .first<{ status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null; current_period_ends_at: string | null }>(),
         );
         if (isAppRoute) {
           gateReads.push(
@@ -620,6 +620,7 @@ export async function middleware(request: NextRequest) {
         subscription = (gateResults[0] as {
           status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
           trial_ends_at: string | null;
+          current_period_ends_at: string | null;
         } | null) ?? null;
         coachSubscription = (gateResults[1] as {
           status: "trialing" | "active" | "past_due" | "cancelled" | "paused";

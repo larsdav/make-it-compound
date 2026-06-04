@@ -10,9 +10,8 @@
  *   - the full account shape (mirrors `updateAccount`), or
  *   - `{ name }` only (mirrors `renameAccount` — balance/type untouched).
  *
- * The SQL is duplicated from the Server Action by design; both paths
- * converge on `invalidateAccountsForUser` for the KV cache bust. TODO:
- * extract a shared helper once the mobile surface stabilises.
+ * SQL shared with Server Actions via `lib/mutations/accounts`. Both paths
+ * converge on `invalidateAccountsForUser` for the KV cache bust.
  */
 
 import { NextResponse, type NextRequest } from "next/server";

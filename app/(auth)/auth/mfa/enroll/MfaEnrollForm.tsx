@@ -29,8 +29,6 @@ export default function MfaEnrollForm({ next }: { next: string }) {
   // spinner and surface a retry. Memoised so the "Try again" button and the
   // watchdog can re-invoke the exact same path.
   const startEnroll = useCallback(async () => {
-    setError("");
-    setEnrolling(true);
     try {
       const supabase = createClient();
 
@@ -71,7 +69,8 @@ export default function MfaEnrollForm({ next }: { next: string }) {
     }
   }, [next, router]);
 
-  useEffect(() => { startEnroll(); }, [startEnroll]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- startEnroll is async; all setState calls happen after awaits, not synchronously
+  useEffect(() => { void startEnroll(); }, [startEnroll]);
 
   // Watchdog: if we're still spinning after 12s with nothing to show, treat it
   // as a stall and flip to the retry UI rather than hanging indefinitely. The
@@ -161,7 +160,7 @@ export default function MfaEnrollForm({ next }: { next: string }) {
         </p>
         <button
           type="button"
-          onClick={() => startEnroll()}
+          onClick={() => { setError(""); setEnrolling(true); void startEnroll(); }}
           className="w-full bg-brand-green text-white font-bold py-3.5 px-6 rounded-xl hover:bg-emerald-800 transition-colors text-sm"
         >
           Try again

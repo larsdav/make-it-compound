@@ -16,6 +16,7 @@
 import { getEnvAsync } from "@/lib/cf-context";
 import { getStripe } from "@/lib/stripe";
 import { clientLimitForPlan } from "@/lib/coach/limits";
+import { COACH_PLAN_BY_KEY, coachPriceIdForPlan, coachPlanForPriceId } from "@/lib/coach/plans";
 import type { CoachSubscriptionPlan, SubscriptionStatus } from "@/lib/types/db";
 
 /**
@@ -29,28 +30,14 @@ import type { CoachSubscriptionPlan, SubscriptionStatus } from "@/lib/types/db";
  */
 export const COACH_TRIAL_DAYS = 30;
 
-export const COACH_PLAN_DISPLAY: Record<CoachSubscriptionPlan, { name: string; priceUsd: number; clients: string }> = {
-  starter: { name: "Starter", priceUsd: 49,  clients: "up to 10 clients" },
-  growth:  { name: "Growth",  priceUsd: 99,  clients: "up to 30 clients" },
-  pro:     { name: "Pro",     priceUsd: 199, clients: "unlimited clients" },
-};
+/** Keyed plan display data. Derived from the canonical `COACH_PLANS`. */
+export const COACH_PLAN_DISPLAY: Record<CoachSubscriptionPlan, { name: string; priceUsd: number; clients: string }> =
+  COACH_PLAN_BY_KEY;
 
-export function coachPriceIdForPlan(plan: CoachSubscriptionPlan): string | null {
-  switch (plan) {
-    case "starter": return process.env.STRIPE_COACH_STARTER_PRICE_ID ?? null;
-    case "growth":  return process.env.STRIPE_COACH_GROWTH_PRICE_ID  ?? null;
-    case "pro":     return process.env.STRIPE_COACH_PRO_PRICE_ID     ?? null;
-  }
-}
-
-/** Reverse lookup. Returns null when the price id isn't a coach plan. */
-export function coachPlanForPriceId(priceId: string | null | undefined): CoachSubscriptionPlan | null {
-  if (!priceId) return null;
-  if (priceId === process.env.STRIPE_COACH_STARTER_PRICE_ID) return "starter";
-  if (priceId === process.env.STRIPE_COACH_GROWTH_PRICE_ID)  return "growth";
-  if (priceId === process.env.STRIPE_COACH_PRO_PRICE_ID)     return "pro";
-  return null;
-}
+// Stripe price-id ↔ plan mapping lives in lib/coach/plans.ts (dep-free, no
+// import cycle with lib/stripe.ts). Re-exported here for back-compat with
+// existing callers/tests that import them from this module.
+export { coachPriceIdForPlan, coachPlanForPriceId };
 
 export interface CoachSubscriptionState {
   hasActive:           boolean;

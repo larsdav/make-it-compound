@@ -1,8 +1,15 @@
 "use client";
 
 import { useState, useMemo } from "react";
-import type { FreedomResult } from "@/lib/freedom";
-import { DEFAULT_SAFE_WITHDRAWAL_RATE, DEFAULT_ANNUAL_REAL_RETURN, yearsToTarget } from "@/lib/freedom";
+import type { FreedomResult, FreedomInput } from "@/lib/freedom";
+import { DEFAULT_SAFE_WITHDRAWAL_RATE, DEFAULT_ANNUAL_REAL_RETURN, yearsToTarget, computeFreedom } from "@/lib/freedom";
+
+/** Raw inputs for client-side what-if recompute (mirrors FreedomRecomputeInput
+ *  in lib/freedom-inputs, redeclared here to avoid importing that server file). */
+type RecomputeInput = Omit<FreedomInput, "today">;
+
+const MAX_EXTRA_CENTS = 200_000; // $2,000/mo ceiling on the what-if slider
+const EXTRA_STEP_CENTS = 2_500;  // $25 increments
 
 /* ── helpers ───────────────────────────────────────────────────────────── */
 
@@ -45,10 +52,12 @@ export default function FreedomHeroCard({
   freedom,
   savingsRatePct,
   insufficientData,
+  recompute,
 }: {
   freedom:          FreedomResult;
   savingsRatePct:   number | null;
   insufficientData: boolean;
+  recompute?:       RecomputeInput;
 }) {
   const hasDebt = freedom.debtFree !== null;
   const hasFi   = freedom.financialIndependence !== null && freedom.financialIndependence.date !== null;
@@ -56,6 +65,14 @@ export default function FreedomHeroCard({
   const [view, setView] = useState<View>(freedom.freedomKind);
   const [swr, setSwr] = useState(DEFAULT_SAFE_WITHDRAWAL_RATE);
   const [showSwrPicker, setShowSwrPicker] = useState(false);
+  const [extraCents, setExtraCents] = useState(0);
+
+  // Re-run the debt-payoff projection live as the "pay $X/mo extra" slider moves.
+  // Extra payments only accelerate the debt side; the FI projection is unchanged.
+  const liveFreedom = useMemo(() => {
+    if (!recompute || extraCents <= 0) return freedom;
+    return computeFreedom({ ...recompute, extraDebtPaymentCents: extraCents });
+  }, [recompute, extraCents, freedom]);
   const showToggle = hasDebt && hasFi;
   const active: View = view === "debt_free" && !hasDebt ? "financial_independence"
     : view === "financial_independence" && !hasFi ? "debt_free"
@@ -102,8 +119,14 @@ export default function FreedomHeroCard({
   }
 
   const isDebtView = active === "debt_free";
-  const date     = isDebtView ? freedom.debtFree?.date ?? null : (customFi?.date ?? freedom.financialIndependence?.date ?? null);
+  const date     = isDebtView ? liveFreedom.debtFree?.date ?? null : (customFi?.date ?? freedom.financialIndependence?.date ?? null);
   const headline = isDebtView ? "Debt-free by" : "Work-optional by";
+
+  // Months pulled forward + interest avoided vs the current minimum-payment plan.
+  const monthsSooner = (freedom.debtFree && liveFreedom.debtFree)
+    ? Math.max(0, freedom.debtFree.months - liveFreedom.debtFree.months)
+    : 0;
+  const interestSavedCents = liveFreedom.debtFree?.interestSavedVsMinimumCents ?? 0;
 
   return (
     <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-brand-green via-emerald-800 to-emerald-950 p-6 sm:p-8 text-white shadow-lg shadow-emerald-950/20">
@@ -144,7 +167,9 @@ export default function FreedomHeroCard({
             <span className="text-sm font-medium text-brand-gold">{yearsAway(date)}</span>
           </div>
           <p className="mt-1 text-xs text-emerald-200/70">
-            {isDebtView ? "at your current minimum payments" : "at your current savings pace"}
+            {isDebtView
+              ? (extraCents > 0 ? `paying ${fmtMoney(extraCents)}/mo extra` : "at your current minimum payments")
+              : "at your current savings pace"}
           </p>
         </div>
 
@@ -156,7 +181,7 @@ export default function FreedomHeroCard({
           {isDebtView ? (
             <>
               <Stat label="Debt remaining" value={fmtMoney(freedom.toxicDebtCents)} />
-              <Stat label="Interest left" value={fmtMoney(freedom.debtFree?.totalInterestCents ?? 0)} />
+              <Stat label="Interest left" value={fmtMoney(liveFreedom.debtFree?.totalInterestCents ?? 0)} />
               {freedom.strategicDebtCents > 0 && (
                 <Stat label="Good debt (kept)" value={fmtMoney(freedom.strategicDebtCents)} hint="mortgage / low-rate — not rushed" />
               )}
@@ -215,6 +240,41 @@ export default function FreedomHeroCard({
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {isDebtView && recompute && hasDebt && (
+          <div className="mt-5 rounded-xl bg-white/10 p-3 backdrop-blur-sm">
+            <div className="flex items-baseline justify-between gap-2">
+              <label htmlFor="freedom-extra" className="text-xs font-medium text-emerald-100">
+                What if I pay extra each month?
+              </label>
+              <span className="text-sm font-bold text-brand-gold">
+                +{fmtMoney(extraCents)}/mo
+              </span>
+            </div>
+            <input
+              id="freedom-extra"
+              type="range"
+              min={0}
+              max={MAX_EXTRA_CENTS}
+              step={EXTRA_STEP_CENTS}
+              value={extraCents}
+              onChange={(e) => setExtraCents(Number(e.target.value))}
+              aria-valuetext={`${fmtMoney(extraCents)} per month extra`}
+              className="mt-2 w-full accent-brand-gold"
+            />
+            <div className="mt-1 flex justify-between text-[10px] text-emerald-200/60">
+              <span>$0</span>
+              <span>{fmtMoney(MAX_EXTRA_CENTS)}/mo</span>
+            </div>
+            <p className="mt-2 text-xs text-emerald-100" aria-live="polite">
+              {extraCents <= 0
+                ? "Drag to see how much sooner you'd be free."
+                : monthsSooner > 0
+                  ? <>Debt-free <span className="font-semibold text-white">{monthsSooner} mo sooner</span>, saving <span className="font-semibold text-white">{fmtMoney(interestSavedCents)}</span> in interest.</>
+                  : "Already on the fastest realistic track — nice."}
+            </p>
           </div>
         )}
 

@@ -17,6 +17,7 @@ import { projectGoal, resolveGoalCurrentCents } from "@/lib/goals";
 import { track } from "@/lib/analytics/track";
 import { getHouseholdKey, getHouseholdReadScope, householdScopeSql, sharedResourceWhere } from "@/lib/household";
 import type { GoalResponse, GoalsResponse } from "@/schemas/api/responses";
+import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 
 interface GoalRow {
   id:                      string;
@@ -117,9 +118,10 @@ export async function POST(req: NextRequest) {
   const body = goalCreateSchema.safeParse(await req.json().catch(() => ({})));
   if (!body.success) return badRequest("Invalid request", body.error.issues);
 
-  const env = await getEnvAsync();
-  const id  = crypto.randomUUID();
-  const d   = body.data;
+  const env  = await getEnvAsync();
+  const core = openWriteSession(env.DB_CORE);
+  const id   = crypto.randomUUID();
+  const d    = body.data;
   const { householdId } = await getHouseholdKey(user.id, env);
 
   // For account-linked goals, snapshot the current balance so progress is
@@ -134,7 +136,7 @@ export async function POST(req: NextRequest) {
     // remain linkable, matching the dropdown built on /app/goals.
     const readScope = await getHouseholdReadScope(user.id, env);
     const aSc = householdScopeSql(readScope, "user_id");
-    const acct = await env.DB_CORE
+    const acct = await core
       .prepare(
         `SELECT current_balance_cents FROM accounts
          WHERE id = ? AND ${aSc.whereClause} LIMIT 1`,
@@ -151,7 +153,7 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  await env.DB_CORE
+  await core
     .prepare(
       `INSERT INTO goals (id, user_id, household_id, name, type, emoji, color,
                           target_amount_cents, current_amount_cents,
@@ -180,6 +182,7 @@ export async function POST(req: NextRequest) {
     value:  d.targetAmount,
     metadata: { type: d.type, family_visible: String(d.isFamilyVisible) },
   });
+  await flushBookmark(core);
 
   return NextResponse.json({ id }, { status: 201 });
 }

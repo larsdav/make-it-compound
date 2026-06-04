@@ -6,25 +6,23 @@
  * Reads from D1 only — never calls Plaid synchronously. Refresh is a
  * separate explicit action via /api/plaid/refresh-balance.
  *
- * The POST handler duplicates the SQL + zod shape from
- * `app/(app)/actions.ts:createAccount` so that the mobile client can hit
- * a REST endpoint while the web app keeps using the Server Action. The
- * two paths converge on `lib/accounts-cache.invalidateAccountsForUser`
- * for cache invalidation. If you change one, change the other — there's
- * a TODO to extract a shared helper in the actions file once the mobile
- * surface stabilises.
+ * The POST handler shares SQL with the `createAccount` Server Action via
+ * `lib/mutations/accounts.dbCreateAccount`. Both paths converge on
+ * `lib/accounts-cache.invalidateAccountsForUser` for cache invalidation.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { decryptAccountMask, encryptAccountMask } from "@/lib/encryption";
+import { decryptAccountMask } from "@/lib/encryption";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 import type { AccountsResponse } from "@/schemas/api/responses";
+import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
+import { dbCreateAccount } from "@/lib/mutations";
 
 const log = logger.child({ module: "api.accounts" });
 
@@ -119,30 +117,21 @@ export async function POST(req: NextRequest) {
   const parsed = createSchema.safeParse(await req.json().catch(() => ({})));
   if (!parsed.success) return badRequest("Invalid input", parsed.error.issues);
 
-  const env = await getEnvAsync();
+  const env  = await getEnvAsync();
   const input = parsed.data;
-  const id    = crypto.randomUUID();
+  const core  = openWriteSession(env.DB_CORE);
 
+  let id: string;
   try {
-    await env.DB_CORE
-      .prepare(
-        `INSERT INTO accounts
-           (id, user_id, name, institution_name, mask, type, subtype,
-            current_balance_cents, available_balance_cents, is_manual)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-      )
-      .bind(
-        id,
-        user.id,
-        input.name,
-        input.institutionName || null,
-        input.mask ? encryptAccountMask(input.mask) : null,
-        input.type,
-        input.subtype,
-        Math.round(parseFloat(input.currentBalance || "0") * 100),
-        input.availableBalance ? Math.round(parseFloat(input.availableBalance) * 100) : null,
-      )
-      .run();
+    id = await dbCreateAccount(core, user.id, {
+      name:                 input.name,
+      institutionName:      input.institutionName,
+      mask:                 input.mask,
+      type:                 input.type,
+      subtype:              input.subtype,
+      currentBalanceCents:  Math.round(parseFloat(input.currentBalance || "0") * 100),
+      availableBalanceCents: input.availableBalance ? Math.round(parseFloat(input.availableBalance) * 100) : null,
+    });
   } catch (err) {
     log.error("insert_failed", { userId: user.id, err });
     return serverError();
@@ -156,6 +145,7 @@ export async function POST(req: NextRequest) {
     success:      true,
   });
   await invalidateAccountsForUser(user.id, env);
+  await flushBookmark(core);
 
   return NextResponse.json({ id }, { status: 201 });
 }

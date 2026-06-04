@@ -23,6 +23,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { verifyJobsTrigger } from "@/lib/queue/auth";
 import { findDueDeletions } from "@/lib/lifecycle/deletion";
 import { getEnvAsync } from "@/lib/cf-context";
+import { unauthorized, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.jobs.hard-delete" });
@@ -43,7 +44,8 @@ function isAlreadyExistsError(err: unknown): boolean {
 export async function POST(req: NextRequest) {
   const auth = verifyJobsTrigger(req.headers.get("authorization"));
   if (!auth.authorized) {
-    return NextResponse.json({ error: "Unauthorized", reason: auth.reason }, { status: 401 });
+    log.warn("unauthorized", { reason: auth.reason });
+    return unauthorized();
   }
 
   const maxParam = req.nextUrl.searchParams.get("max");
@@ -91,6 +93,6 @@ export async function POST(req: NextRequest) {
     });
   } catch (err) {
     log.error("worker_failed", { err });
-    return NextResponse.json({ error: "Worker failed" }, { status: 500 });
+    return serverError("Worker failed");
   }
 }

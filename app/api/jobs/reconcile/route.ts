@@ -18,6 +18,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { runReconciliation } from "@/lib/queue/reconciliation";
 import { verifyJobsTrigger } from "@/lib/queue/auth";
+import { unauthorized, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.jobs.reconcile" });
@@ -25,7 +26,8 @@ const log = logger.child({ module: "api.jobs.reconcile" });
 export async function POST(req: NextRequest) {
   const auth = verifyJobsTrigger(req.headers.get("authorization"));
   if (!auth.authorized) {
-    return NextResponse.json({ error: "Unauthorized", reason: auth.reason }, { status: 401 });
+    log.warn("unauthorized", { reason: auth.reason });
+    return unauthorized();
   }
 
   try {
@@ -33,6 +35,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
     log.error("reconciliation_failed", { err });
-    return NextResponse.json({ error: "Reconciliation failed" }, { status: 500 });
+    return serverError("Reconciliation failed");
   }
 }

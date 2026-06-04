@@ -4,6 +4,8 @@
  * are unenrolled.
  */
 
+export {};
+
 const mockGetUser = jest.fn();
 const mockGetAal = jest.fn();
 const mockListFactors = jest.fn();

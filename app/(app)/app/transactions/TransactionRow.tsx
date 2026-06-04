@@ -42,6 +42,18 @@ interface Transaction {
   /** User-marked one-off — excluded from the savings rate + health score
    *  (migration 0067) but still counted in spending totals. */
   excluded_from_rate?: boolean;
+  /** Per-category breakdown when this row has been split. Empty/undefined
+   *  when not split. While splits exist the parent's category_id is null. */
+  splits?: TransactionSplit[];
+}
+
+interface TransactionSplit {
+  category_id: string | null;
+  category_name: string | null;
+  category_icon: string | null;
+  category_color: string | null;
+  amount_cents: number;
+  note: string | null;
 }
 
 /** Pick the best name to show. Enrich's clean name > raw Plaid > raw description. */
@@ -72,11 +84,18 @@ function fmt(cents: number) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 }
 
-function makeSplitRows(amountCents: number): SplitInput[] {
-  const half = (Math.abs(amountCents) / 200).toFixed(2);
+export function makeSplitRows(amountCents: number): SplitInput[] {
+  // Split the total across two rows that always sum back to the exact
+  // amount. Halving with toFixed(2) drops the odd penny on odd-cent totals
+  // (e.g. $10.01 → 5.00 + 5.00 = $10.00), which leaves the default split
+  // unbalanced and makes the client's "must total" guard reject the save.
+  // Give the remainder cent to the first row instead.
+  const total = Math.abs(amountCents);
+  const first = Math.ceil(total / 2);
+  const second = total - first;
   return [
-    { category_id: null, amount: half, note: "" },
-    { category_id: null, amount: half, note: "" },
+    { category_id: null, amount: (first / 100).toFixed(2), note: "" },
+    { category_id: null, amount: (second / 100).toFixed(2), note: "" },
   ];
 }
 
@@ -264,21 +283,33 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     if (result?.error) { toast.error(result.error); return; }
     toast.success("Transaction split");
     setSplitMode(false);
+    // The server nulls the parent's category on split. Mirror that locally so
+    // `isSplit` flips on without waiting for a remount; the refreshed props
+    // (t.splits) drive the breakdown.
+    setCategoryId("");
     router.refresh();
   }
 
-  async function _handleUnsplit() {
+  async function handleUnsplit() {
+    if (!confirm("Remove this split? The transaction goes back to a single category.")) return;
     setSplitSaving(true);
     const result = await unsplitTransaction(t.id);
     setSplitSaving(false);
     if (result?.error) { toast.error(result.error); return; }
     toast.success("Split removed");
+    setSplitMode(false);
     router.refresh();
   }
 
   const splitTotal = splits.reduce((s, r) => s + Math.round(parseFloat(r.amount || "0") * 100), 0);
   const txnCents = Math.abs(t.amount_cents);
   const splitDiff = splitTotal - txnCents;
+
+  // A row is "split" when it has saved split rows AND no own category
+  // (the split nulls the parent's category_id). The breakdown drives both
+  // the collapsed badge and the expanded summary.
+  const savedSplits = t.splits ?? [];
+  const isSplit = savedSplits.length > 0 && !categoryId;
 
   return (
     <div className={`transition-colors ${expanded ? "bg-stone-50 dark:bg-gray-800" : "hover:bg-stone-50 dark:hover:bg-gray-800"}`}>
@@ -313,12 +344,22 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             {displayName(t)}
           </p>
           <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-            {cat && (
+            {cat && !isSplit && (
               <span
                 className="text-xs font-medium px-1.5 py-0.5 rounded-md"
                 style={{ backgroundColor: cat.color ? `${cat.color}18` : undefined, color: cat.color ?? undefined }}
               >
                 {cat.name}
+              </span>
+            )}
+            {isSplit && (
+              <span
+                className="text-xs font-medium px-1.5 py-0.5 rounded-md bg-stone-100 dark:bg-gray-800 text-slate-600 dark:text-slate-300"
+                title={savedSplits
+                  .map((s) => `${s.category_name ?? "Uncategorized"}: ${fmt(Math.abs(s.amount_cents))}`)
+                  .join(" · ")}
+              >
+                ⇄ Split · {savedSplits.length} categories
               </span>
             )}
             {acct && (
@@ -408,8 +449,37 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
               )}
             </div>
           )}
+          {/* Split breakdown — shown in place of the single-category control
+              when this row is split. Read-only summary; use "Edit split" /
+              "Remove split" below to change it. */}
+          {isSplit && !splitMode && (
+            <div className="rounded-xl border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-900 divide-y divide-stone-100 dark:divide-gray-800">
+              <div className="px-3.5 py-2 flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  Split into {savedSplits.length}
+                </span>
+                <span className="text-xs text-slate-500 dark:text-slate-400">{fmt(txnCents)}</span>
+              </div>
+              {savedSplits.map((s, i) => (
+                <div key={i} className="px-3.5 py-2 flex items-center justify-between gap-3">
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    <span
+                      className="text-xs font-medium px-1.5 py-0.5 rounded-md shrink-0"
+                      style={{ backgroundColor: s.category_color ? `${s.category_color}18` : undefined, color: s.category_color ?? undefined }}
+                    >
+                      {s.category_icon ? `${s.category_icon} ` : ""}{s.category_name ?? "Uncategorized"}
+                    </span>
+                    {s.note && <span className="text-xs text-slate-400 dark:text-slate-500 italic truncate">{s.note}</span>}
+                  </span>
+                  <span className="text-sm font-medium text-brand-black dark:text-white shrink-0">{fmt(Math.abs(s.amount_cents))}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {/* Category */}
+            {/* Category — hidden while split; the breakdown above replaces it. */}
+            {!isSplit && (
             <div>
               <label htmlFor={`txn-${t.id}-category`} className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
                 Category
@@ -425,6 +495,7 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
                 <CategoryOptions categories={allCategories} />
               </select>
             </div>
+            )}
 
             {/* Notes */}
             <div>
@@ -452,16 +523,41 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
             <div className="space-y-2 pt-1">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => { setSplits(makeSplitRows(t.amount_cents)); setSplitMode(true); }}
-                  className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-brand-green transition-colors"
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
-                  </svg>
-                  Split transaction
-                </button>
+                {!readOnly && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      // Pre-fill the editor with existing splits when re-editing,
+                      // otherwise seed a balanced two-row default.
+                      setSplits(
+                        isSplit
+                          ? savedSplits.map((s) => ({
+                              category_id: s.category_id,
+                              amount: (Math.abs(s.amount_cents) / 100).toFixed(2),
+                              note: s.note ?? "",
+                            }))
+                          : makeSplitRows(t.amount_cents),
+                      );
+                      setSplitMode(true);
+                    }}
+                    className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-brand-green transition-colors"
+                  >
+                    <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                    </svg>
+                    {isSplit ? "Edit split" : "Split transaction"}
+                  </button>
+                )}
+                {!readOnly && isSplit && (
+                  <button
+                    type="button"
+                    onClick={handleUnsplit}
+                    disabled={splitSaving}
+                    className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-rose-500 transition-colors disabled:opacity-50"
+                  >
+                    {splitSaving ? "Removing…" : "Remove split"}
+                  </button>
+                )}
                 {/* One-off toggle — only for expense rows (excluding income from
                     the rate would hurt it). Hidden for read-only shared rows. */}
                 {!readOnly && t.amount_cents > 0 && (

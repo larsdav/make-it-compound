@@ -20,12 +20,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { GrossSavingsBreakdown } from "@/lib/savings-rate";
-
-function fmtMoney(cents: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency", currency: "USD", maximumFractionDigits: 0,
-  }).format(Math.round(cents / 100));
-}
+import { fmtCentsRound as fmtMoney } from "@/lib/format";
 
 function prefersReducedMotion(): boolean {
   return typeof window !== "undefined"

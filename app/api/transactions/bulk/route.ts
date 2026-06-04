@@ -29,6 +29,7 @@ import { invalidateRecurringCaches } from "@/lib/recurring";
 import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
+import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 
 const log = logger.child({ module: "api.transactions.bulk" });
 
@@ -57,12 +58,13 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
   const data = parsed.data;
 
-  const env = await getEnvAsync();
+  const env    = await getEnvAsync();
+  const ledger = openWriteSession(env.DB_LEDGER);
   const placeholders = data.ids.map(() => "?").join(",");
 
   try {
     if (data.op === "categorize") {
-      await env.DB_LEDGER
+      await ledger
         .prepare(
           `UPDATE transactions SET category_id = ?,
              ai_confidence = CASE WHEN ? IS NOT NULL THEN 'high' ELSE ai_confidence END
@@ -79,7 +81,7 @@ export async function POST(req: NextRequest) {
       });
       await invalidateRecurringCaches(user.id, env);
     } else {
-      await env.DB_LEDGER
+      await ledger
         .prepare(
           `DELETE FROM transactions
            WHERE id IN (${placeholders}) AND user_id = ? AND is_manual = 1`,
@@ -99,5 +101,6 @@ export async function POST(req: NextRequest) {
     return serverError();
   }
 
+  await flushBookmark(ledger);
   return NextResponse.json({ ok: true });
 }

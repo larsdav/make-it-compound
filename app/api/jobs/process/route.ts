@@ -20,6 +20,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { processQueue, DEFAULT_MAX_JOBS_PER_RUN } from "@/lib/queue/worker";
 import { verifyJobsTrigger } from "@/lib/queue/auth";
+import { unauthorized, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.jobs.process" });
@@ -27,7 +28,8 @@ const log = logger.child({ module: "api.jobs.process" });
 export async function POST(req: NextRequest) {
   const auth = verifyJobsTrigger(req.headers.get("authorization"));
   if (!auth.authorized) {
-    return NextResponse.json({ error: "Unauthorized", reason: auth.reason }, { status: 401 });
+    log.warn("unauthorized", { reason: auth.reason });
+    return unauthorized();
   }
 
   // Cap the per-invocation work so a runaway job doesn't blow the CPU budget.
@@ -39,6 +41,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, ...result });
   } catch (err) {
     log.error("worker_failed", { err });
-    return NextResponse.json({ error: "Worker failed" }, { status: 500 });
+    return serverError("Worker failed");
   }
 }

@@ -70,11 +70,11 @@ export default async function Home() {
             "Budgeting app built for financial coaches — live read-only client data, encrypted session notes, and client onboarding tools.",
           offers: {
             "@type": "Offer",
-            price: "49",
+            price: String(COACH_TIERS[0]?.priceUsd ?? 49),
             priceCurrency: "USD",
             priceSpecification: {
               "@type": "UnitPriceSpecification",
-              price: "49",
+              price: String(COACH_TIERS[0]?.priceUsd ?? 49),
               priceCurrency: "USD",
               billingDuration: "P1M",
             },

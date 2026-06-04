@@ -170,7 +170,7 @@ The `/` home page (in `app/(main)/page.tsx`) is composed of these sections in or
 9. **FAQ** — 8 questions, accordion (`Accordion` component, collapsed by default)
 10. **Final CTA** — Apply to Join + Try It as an Individual
 
-Pricing display values live in **`app/(main)/_home/pricing-constants.ts`** — `PRICE_MONTHLY_USD`, `PRICE_ANNUAL_USD`, `PRICE_ANNUAL_SAVINGS_PCT`, `TRIAL_DAYS` (individual / consumer pricing). Coach-tier prices are sourced from `STRIPE_COACH_*_PRICE_ID` env vars and currently hard-coded on the home + `/pricing` + `/for-coaches` pages (Starter $49, Growth $99, Pro $199). If those numbers change, update all three pages.
+Consumer pricing display values live in **`app/(main)/_home/pricing-constants.ts`** — `PRICE_MONTHLY_USD`, `PRICE_ANNUAL_USD`, `PRICE_ANNUAL_SAVINGS_PCT`, `TRIAL_DAYS`. Coach-tier prices + caps (Starter $49 / Growth $99 / Pro $199, 10 / 30 / unlimited clients) are defined ONCE in **`lib/coach/plans.ts`** (`COACH_PLANS`) — the single source of truth shared by marketing (`COACH_TIERS` re-export → home `/`, `/pricing`, `/for-coaches`, coach onboarding), server billing (`COACH_PLAN_DISPLAY` in `lib/coach/billing.ts`), and limit enforcement (`clientLimitForPlan` in `lib/coach/limits.ts`). Change prices/caps there and verify the matching `STRIPE_COACH_*_PRICE_ID` Stripe products — billing math always uses Stripe as the truth.
 
 ### `[PLACEHOLDER]` markers
 
@@ -1369,12 +1369,7 @@ Mobile parity routes for every consumer-facing action in `app/(app)/actions.ts`:
 | `applyRoundupToGoal` | `POST   /api/goals/[goalId]/roundup` (clamps to target, returns `{ completed, newTotal }`) |
 | `upsertNetWorthSnapshot` | `POST   /api/net-worth/snapshot` (month computed server-side) |
 
-**Pattern:** SQL is deliberately duplicated between the Server Action and
-the REST mirror today — both converge on the same cache-invalidation
-helper (`invalidateAccountsForUser`, `invalidateCategoriesForUser`,
-`invalidateRecurringCaches`). When the mobile surface stabilises, extract
-a shared `lib/` helper that both call. Action ↔ route drift is the main
-maintenance risk until then.
+**Pattern:** SQL lives in shared helpers under `lib/mutations/` (one file per domain: `accounts`, `transactions`, `categories`, `budgets`, `goals`, `net-worth`). Both the Server Action and the REST mirror call the same helper — no duplication. The parameter type is `D1Queryable` (exported from `lib/db/server-session`), which is satisfied by both `D1Database` and `D1DatabaseSession`. Server Actions and API routes obtain a session via `openWriteSession(env.DB_CORE)` (forces primary) and flush the bookmark cookie via `flushBookmark(session)` before returning. Cache-invalidation helpers (`invalidateAccountsForUser`, `invalidateCategoriesForUser`, `invalidateRecurringCaches`) and `revalidatePath` stay in the caller, not in the shared helper.
 
 **Cross-user safety on every mirror:** `WHERE user_id = ?` (or
 household-scoped `sharedResourceWhere`) is mandatory. No-row-matched

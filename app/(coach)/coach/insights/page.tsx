@@ -6,6 +6,7 @@ import { getCoachInsights } from "@/lib/coach/insights";
 import HelpHint from "@/components/ui/HelpHint";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import { fmtCentsRound } from "@/lib/format";
 import type { ReactNode } from "react";
 
 export const metadata: Metadata = {
@@ -18,9 +19,7 @@ export const metadata: Metadata = {
 // instead of caching the page render itself.
 export const dynamic = "force-dynamic";
 
-function fmtUsd(cents: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(cents / 100);
-}
+const fmtUsd = fmtCentsRound;
 
 export default async function CoachInsightsPage() {
   const supabase = await createClient();

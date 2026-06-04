@@ -28,6 +28,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { unauthorized, badRequest, apiError, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
+import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 
 const log = logger.child({ module: "api.budget.copy-last-month" });
 
@@ -54,13 +55,14 @@ export async function POST(req: NextRequest) {
   const prevDate = new Date(Date.UTC(yr, mo - 2, 1));
   const prevMonth = `${prevDate.getUTCFullYear()}-${String(prevDate.getUTCMonth() + 1).padStart(2, "0")}-01`;
 
-  const env = await getEnvAsync();
+  const env  = await getEnvAsync();
+  const core = openWriteSession(env.DB_CORE);
   const { householdId } = await getHouseholdKey(user.id, env);
   const scope = sharedResourceWhere(householdId, user.id);
 
   let prev: PrevRow[];
   try {
-    const { results } = await env.DB_CORE
+    const { results } = await core
       .prepare(`SELECT category_id, amount_cents FROM budgets
                 WHERE ${scope.sql} AND month = ?`)
       .bind(...scope.binds, prevMonth)
@@ -76,9 +78,9 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    await env.DB_CORE.batch(
+    await core.batch(
       prev.map((p) =>
-        env.DB_CORE
+        core
           .prepare(
             `INSERT INTO budgets (id, user_id, category_id, month, amount_cents)
              VALUES (?, ?, ?, ?, ?)
@@ -94,6 +96,7 @@ export async function POST(req: NextRequest) {
     return serverError();
   }
 
+  await flushBookmark(core);
   return NextResponse.json({
     sourceMonth: prevMonth,
     destMonth:   dest,

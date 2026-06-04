@@ -32,6 +32,7 @@ import { getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, apiError, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
+import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 
 const log = logger.child({ module: "api.budget.cover" });
 
@@ -58,18 +59,19 @@ export async function POST(req: NextRequest) {
     return apiError(400, "Source and destination must differ.", { code: "same_category" });
   }
 
-  const env = await getEnvAsync();
+  const env  = await getEnvAsync();
+  const core = openWriteSession(env.DB_CORE);
   const { householdId } = await getHouseholdKey(user.id, env);
   const scope = sharedResourceWhere(householdId, user.id);
 
   const [fromRow, toRow] = await Promise.all([
-    env.DB_CORE
+    core
       .prepare(`SELECT id, amount_cents FROM budgets
                 WHERE ${scope.sql} AND category_id = ? AND month = ?
                 LIMIT 1`)
       .bind(...scope.binds, input.fromCategoryId, input.month)
       .first<{ id: string; amount_cents: number }>(),
-    env.DB_CORE
+    core
       .prepare(`SELECT id, amount_cents FROM budgets
                 WHERE ${scope.sql} AND category_id = ? AND month = ?
                 LIMIT 1`)
@@ -85,18 +87,18 @@ export async function POST(req: NextRequest) {
 
   const reallocId = crypto.randomUUID();
   try {
-    await env.DB_CORE.batch([
-      env.DB_CORE
+    await core.batch([
+      core
         .prepare(`UPDATE budgets SET amount_cents = amount_cents - ?,
                     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
                   WHERE id = ?`)
         .bind(input.amountCents, fromRow.id),
-      env.DB_CORE
+      core
         .prepare(`UPDATE budgets SET amount_cents = amount_cents + ?,
                     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
                   WHERE id = ?`)
         .bind(input.amountCents, toRow.id),
-      env.DB_CORE
+      core
         .prepare(
           `INSERT INTO budget_reallocations
              (id, user_id, household_id, month, from_category_id, to_category_id, amount_cents, note)
@@ -125,6 +127,7 @@ export async function POST(req: NextRequest) {
       amount_cents:     input.amountCents,
     },
   });
+  await flushBookmark(core);
 
   return NextResponse.json({ id: reallocId });
 }

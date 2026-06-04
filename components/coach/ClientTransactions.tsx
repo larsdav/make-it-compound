@@ -10,6 +10,8 @@ interface TxRow {
   amount_cents: number;
   category_id: string | null;
   category_name: string | null;
+  /** Category breakdown when the row is split (parent category_id is null). */
+  splits?: Array<{ category_id: string | null; category_name: string | null; amount_cents: number }>;
 }
 
 interface Props {
@@ -41,10 +43,16 @@ export default function ClientTransactions({ transactions, categories }: Props) 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return transactions.filter((t) => {
-      if (categoryFilter !== "all" && t.category_id !== categoryFilter) return false;
+      if (categoryFilter !== "all") {
+        // A split row matches the category filter if ANY leg is that category.
+        const matchesParent = t.category_id === categoryFilter;
+        const matchesSplitLeg = (t.splits ?? []).some((s) => s.category_id === categoryFilter);
+        if (!matchesParent && !matchesSplitLeg) return false;
+      }
       if (monthFilter !== "all" && !t.date.startsWith(monthFilter)) return false;
       if (q) {
-        const hay = `${t.merchant_name ?? ""} ${t.name} ${t.category_name ?? ""}`.toLowerCase();
+        const splitNames = (t.splits ?? []).map((s) => s.category_name ?? "").join(" ");
+        const hay = `${t.merchant_name ?? ""} ${t.name} ${t.category_name ?? ""} ${splitNames}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -119,7 +127,20 @@ export default function ClientTransactions({ transactions, categories }: Props) 
                 <tr key={t.id} className="border-t border-stone-100 dark:border-gray-800">
                   <td className="px-6 py-3 text-slate-500">{t.date}</td>
                   <td className="px-6 py-3 text-brand-black dark:text-white">{t.merchant_name ?? t.name}</td>
-                  <td className="px-6 py-3 text-slate-500">{t.category_name ?? "—"}</td>
+                  <td className="px-6 py-3 text-slate-500">
+                    {(t.splits ?? []).length > 0 ? (
+                      <span className="flex flex-col gap-0.5">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">⇄ Split</span>
+                        {t.splits!.map((s, i) => (
+                          <span key={i} className="text-xs">
+                            {(s.category_name ?? "Uncategorized")} · {fmt(Math.abs(s.amount_cents))}
+                          </span>
+                        ))}
+                      </span>
+                    ) : (
+                      t.category_name ?? "—"
+                    )}
+                  </td>
                   <td className="px-6 py-3 text-right font-medium tabular-nums">{fmt(t.amount_cents)}</td>
                 </tr>
               ))}

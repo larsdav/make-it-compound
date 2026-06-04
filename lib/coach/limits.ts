@@ -7,6 +7,7 @@
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
+import { COACH_PLAN_BY_KEY } from "@/lib/coach/plans";
 
 export interface ClientLimitState {
   ok: boolean;
@@ -71,9 +72,5 @@ export async function getClientLimitState(coachId: string): Promise<{ limit: num
 }
 
 export function clientLimitForPlan(plan: "starter" | "growth" | "pro"): number {
-  switch (plan) {
-    case "starter": return 10;
-    case "growth": return 30;
-    case "pro": return 100_000;
-  }
+  return COACH_PLAN_BY_KEY[plan].clientLimit;
 }

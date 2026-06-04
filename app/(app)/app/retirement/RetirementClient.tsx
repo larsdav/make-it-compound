@@ -5,6 +5,7 @@ import { useEffect, useId, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { upsertHolding, deleteHolding } from "@/app/(app)/actions";
 import { projectHolding, HORIZONS } from "@/lib/projection";
+import { fmtCentsRound } from "@/lib/format";
 
 export type HoldingMetrics = {
   name: string | null;
@@ -39,8 +40,7 @@ type SearchHit = {
 };
 
 function fmtCents(c: number | null | undefined): string {
-  if (c == null) return "—";
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(c / 100);
+  return c == null ? "—" : fmtCentsRound(c);
 }
 
 function fmtPct(bps: number | null | undefined): string {

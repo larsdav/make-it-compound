@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
+import { COACH_TIERS } from "@/app/(main)/_home/pricing-constants";
 import BillingActions from "../settings/billing/BillingActions";
 
 export const metadata: Metadata = {
@@ -28,11 +29,6 @@ export default async function CoachOnboardingPage() {
   // auto-provisioning change).
   const trialExpired = sub.status === "trialing";
 
-  const tiers = [
-    { name: "Starter", price: 49,  cap: "Up to 10 clients",  desc: "Solo practitioners getting started." },
-    { name: "Growth",  price: 99,  cap: "Up to 30 clients",  desc: "A growing book of business.", featured: true },
-    { name: "Pro",     price: 199, cap: "Unlimited clients", desc: "Full practice with a team or large roster." },
-  ];
   const included = [
     "Live read-only dashboard for every client",
     "Encrypted, coach-private session notes",
@@ -67,7 +63,7 @@ export default async function CoachOnboardingPage() {
       </header>
 
       <section className="mb-10 grid grid-cols-1 md:grid-cols-3 gap-4">
-        {tiers.map((tier) => (
+        {COACH_TIERS.map((tier) => (
           <div
             key={tier.name}
             className={`rounded-2xl p-6 border-2 bg-white dark:bg-gray-900 ${
@@ -82,10 +78,10 @@ export default async function CoachOnboardingPage() {
             <h3 className="text-lg font-bold text-brand-black dark:text-white mb-1">{tier.name}</h3>
             <p className="text-xs text-slate-500 mb-3">{tier.cap}</p>
             <p className="mb-2">
-              <span className="text-3xl font-bold text-brand-black dark:text-white">${tier.price}</span>
+              <span className="text-3xl font-bold text-brand-black dark:text-white">${tier.priceUsd}</span>
               <span className="text-slate-500 text-sm ml-1">/ mo</span>
             </p>
-            <p className="text-xs text-slate-500 leading-relaxed">{tier.desc}</p>
+            <p className="text-xs text-slate-500 leading-relaxed">{tier.description}</p>
           </div>
         ))}
       </section>

@@ -166,8 +166,11 @@ describe("#10 transactions export uses UTC month end", () => {
 describe("#11 CSV export sign convention", () => {
   it("uses absolute value + explicit sign per row", () => {
     const src = readSource("app/api/transactions/export/route.ts");
-    expect(src).toMatch(/Math\.abs\(t\.amount_cents\)/);
-    expect(src).toMatch(/t\.amount_cents > 0 \?\s*`-\$\{absAmount\}`\s*:\s*absAmount/);
+    // The sign logic now lives in a `signed()` helper (shared by the parent
+    // and per-split-leg rows). Assert the helper's shape rather than an inline
+    // ternary on t.amount_cents.
+    expect(src).toMatch(/Math\.abs\(cents\)/);
+    expect(src).toMatch(/cents > 0 \?\s*`-\$\{abs\}`\s*:\s*abs/);
     // The old broken ternary must be gone.
     expect(src).not.toMatch(/t\.amount_cents < 0 \? amount : `-\$\{amount\}`/);
   });

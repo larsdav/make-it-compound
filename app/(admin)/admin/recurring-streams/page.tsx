@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getEnvAsync } from "@/lib/cf-context";
+import { fmtCents } from "@/lib/format";
 import SyncButton from "./SyncButton";
 
 export const metadata: Metadata = {
@@ -27,9 +28,6 @@ interface StreamRow {
   updated_at:           string;
 }
 
-function fmtCents(c: number): string {
-  return `$${(c / 100).toFixed(2)}`;
-}
 
 function statusBadge(status: string): { label: string; cls: string } {
   switch (status) {

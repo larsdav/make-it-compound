@@ -25,6 +25,8 @@ import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
+import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
+import { dbUpsertNetWorthSnapshot } from "@/lib/mutations";
 
 const log = logger.child({ module: "api.net-worth.snapshot" });
 
@@ -44,28 +46,21 @@ export async function POST(req: NextRequest) {
   if (!parsed.success) return badRequest("Invalid body", parsed.error.flatten());
   const { netWorthCents, assetsCents, debtsCents } = parsed.data;
 
-  const env = await getEnvAsync();
-  const now   = new Date();
-  const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
+  const env  = await getEnvAsync();
+  const core = openWriteSession(env.DB_CORE);
 
+  let month: string;
   try {
-    await env.DB_CORE
-      .prepare(
-        `INSERT INTO net_worth_snapshots
-           (id, user_id, month, net_worth_cents, assets_cents, debts_cents)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(user_id, month) DO UPDATE SET
-           net_worth_cents = excluded.net_worth_cents,
-           assets_cents    = excluded.assets_cents,
-           debts_cents     = excluded.debts_cents,
-           updated_at      = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
-      )
-      .bind(crypto.randomUUID(), user.id, month, netWorthCents, assetsCents, debtsCents)
-      .run();
+    month = await dbUpsertNetWorthSnapshot(core, user.id, {
+      netWorthCents,
+      assetsCents,
+      debtsCents,
+    });
   } catch (err) {
     log.error("insert_failed", { userId: user.id, err });
     return serverError();
   }
 
+  await flushBookmark(core);
   return NextResponse.json({ month });
 }

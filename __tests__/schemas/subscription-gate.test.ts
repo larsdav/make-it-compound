@@ -8,7 +8,8 @@
  *   trialing                 allow                        —
  *   active                   allow                        —
  *   past_due                 deny + "past_due"            /app/settings/billing
- *   cancelled                deny + "cancelled"           /app/settings/billing   ← reactivation card
+ *   cancelled (period ended) deny + "cancelled"           /app/settings/billing   ← reactivation card
+ *   cancelled (period live)  allow                        —                       ← cancel-at-period-end
  *   paused                   deny + "paused"              /pricing
  *   null (no subscription)   deny + "no_subscription"     /pricing
  */
@@ -31,7 +32,29 @@ describe("gateForApp", () => {
   });
 
   it("redirects cancelled users to /app/settings/billing (reactivation card)", () => {
-    const r = gateForApp({ status: "cancelled" });
+    const r = gateForApp({ status: "cancelled", current_period_ends_at: null });
+    expect(r.allow).toBe(false);
+    if (!r.allow) {
+      expect(r.redirectTo).toBe("/app/settings/billing");
+      expect(r.reason).toBe("cancelled");
+    }
+  });
+
+  it("allows cancelled users whose paid period has not yet ended (cancel-at-period-end)", () => {
+    const now = new Date("2026-06-04T00:00:00Z");
+    const r = gateForApp(
+      { status: "cancelled", current_period_ends_at: "2027-06-04T00:00:00Z" },
+      { now },
+    );
+    expect(r).toEqual({ allow: true });
+  });
+
+  it("blocks cancelled users once their paid period has passed", () => {
+    const now = new Date("2026-06-04T00:00:00Z");
+    const r = gateForApp(
+      { status: "cancelled", current_period_ends_at: "2026-05-01T00:00:00Z" },
+      { now },
+    );
     expect(r.allow).toBe(false);
     if (!r.allow) {
       expect(r.redirectTo).toBe("/app/settings/billing");

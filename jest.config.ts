@@ -32,7 +32,11 @@ const config: Config = {
   testMatch: ["**/__tests__/**/*.{ts,tsx}", "**/*.test.{ts,tsx}"],
   // apps/mobile is a separate Expo/React-Native package with its own
   // jest-expo preset. Its tests are run via `cd apps/mobile && npm test`.
-  testPathIgnorePatterns: ["/node_modules/", "/e2e/", "/apps/mobile/"],
+  // .claude/worktrees holds scratch agent git worktrees — full repo copies whose
+  // duplicate test files + manual mocks (e.g. cfEnvMock) otherwise collide in
+  // jest's haste map and make module resolution (e.g. db.withSession) nondeterministic.
+  testPathIgnorePatterns: ["/node_modules/", "/e2e/", "/apps/mobile/", "/\\.claude/"],
+  modulePathIgnorePatterns: ["/\\.claude/"],
   transform: {},
 };
 

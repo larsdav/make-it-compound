@@ -9,21 +9,12 @@ import { getTaxInputs } from "@/lib/tax/inputs";
 import { Inline1098Form, ManualAprForm, PayoffSlider } from "./InterestClient";
 import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
+import { fmtCents, fmtCentsRound as fmt } from "@/lib/format";
 
 export const metadata: Metadata = {
   title: "Interest paid",
   robots: { index: false, follow: false },
 };
-
-function fmt(cents: number): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency", currency: "USD", maximumFractionDigits: 0,
-  }).format(cents / 100);
-}
-
-function fmtCents(cents: number): string {
-  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
-}
 
 function monthLabel(ym: string): string {
   const [y, m] = ym.split("-").map(Number) as [number, number];

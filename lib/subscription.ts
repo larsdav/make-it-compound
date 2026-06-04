@@ -55,6 +55,10 @@ export interface EnsureSubscriptionResult {
 export type GateRow = {
   status: "trialing" | "active" | "past_due" | "cancelled" | "paused";
   trial_ends_at: string | null;
+  // Only the consumer `sub` carries this (the coach/owner gate rows don't select
+  // it). Optional so the same shape covers all three; gateForApp also types it
+  // optional and only reads it for the cancel-at-period-end grace window.
+  current_period_ends_at?: string | null;
 } | null;
 
 export interface GateCacheShape {

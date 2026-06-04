@@ -15,6 +15,7 @@
  */
 
 import Stripe from "stripe";
+import { coachPlanForPriceId } from "@/lib/coach/plans";
 import type { SubscriptionPlan } from "@/lib/types/db";
 
 let cached: Stripe | null = null;
@@ -47,12 +48,11 @@ export function planForPriceId(priceId: string | null | undefined): Subscription
  */
 export type SubscriptionKind = "consumer" | "coach" | "unknown";
 export function subscriptionKindForPriceId(priceId: string | null | undefined): SubscriptionKind {
-  if (!priceId) return "unknown";
-  if (priceId === process.env.STRIPE_MONTHLY_PRICE_ID)        return "consumer";
-  if (priceId === process.env.STRIPE_ANNUAL_PRICE_ID)         return "consumer";
-  if (priceId === process.env.STRIPE_COACH_STARTER_PRICE_ID)  return "coach";
-  if (priceId === process.env.STRIPE_COACH_GROWTH_PRICE_ID)   return "coach";
-  if (priceId === process.env.STRIPE_COACH_PRO_PRICE_ID)      return "coach";
+  // Derived from the same per-kind price-id lookups the rest of the app uses
+  // (planForPriceId here + coachPlanForPriceId in lib/coach/plans) so adding a
+  // new tier only requires touching one of those, never this classifier.
+  if (planForPriceId(priceId)) return "consumer";
+  if (coachPlanForPriceId(priceId)) return "coach";
   return "unknown";
 }
 

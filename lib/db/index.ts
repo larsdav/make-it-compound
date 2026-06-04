@@ -10,6 +10,9 @@ export type {
   D1SessionClient,
 } from "./session-db";
 
+export { openWriteSession, openReadSession, flushBookmark } from "./server-session";
+export type { D1Queryable } from "./server-session";
+
 export { CustomerDB, AccessDeniedError } from "./customer-db";
 export { CoachDB } from "./coach-db";
 export { AdminDB } from "./admin-db";

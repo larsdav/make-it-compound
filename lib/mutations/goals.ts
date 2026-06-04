@@ -1,0 +1,151 @@
+/**
+ * Shared SQL helpers for goal and round-up mutations.
+ *
+ * Accepts any D1Queryable (D1Database or D1DatabaseSession). Audit, revalidatePath,
+ * and analytics stay in the caller.
+ */
+
+import type { D1Queryable } from "@/lib/db/server-session";
+
+/**
+ * Apply a round-up contribution to a goal. Atomically writes a contribution row
+ * and updates the goal's current_amount_cents + status in a single batch.
+ *
+ * Returns { completed, newTotal } — newTotal is capped at target_amount_cents.
+ */
+export async function dbApplyRoundupToGoal(
+  db: D1Queryable,
+  userId: string,
+  goal: {
+    id: string;
+    household_id: string | null;
+    target_amount_cents: number;
+    current_amount_cents: number;
+  },
+  amountCents: number,
+): Promise<{ completed: boolean; newTotal: number }> {
+  const rawTotal  = goal.current_amount_cents + amountCents;
+  const newTotal  = Math.min(Math.max(rawTotal, 0), goal.target_amount_cents);
+  const completed = newTotal >= goal.target_amount_cents;
+
+  await db.batch([
+    db.prepare(
+      `INSERT INTO savings_goal_contributions
+         (id, goal_id, user_id, household_id, amount_cents, note)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).bind(
+      crypto.randomUUID(), goal.id, userId, goal.household_id,
+      amountCents, "Round-up savings (weekly)",
+    ),
+    db.prepare(
+      `UPDATE goals SET current_amount_cents = ?,
+         status = ?,
+         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE id = ?`,
+    ).bind(newTotal, completed ? "completed" : "active", goal.id),
+  ]);
+
+  return { completed, newTotal };
+}
+
+/**
+ * Insert a new goal. Returns the generated UUID.
+ */
+export async function dbCreateGoal(
+  db: D1Queryable,
+  userId: string,
+  householdId: string | null,
+  data: {
+    name: string;
+    type: string;
+    targetAmountCents: number;
+    currentAmountCents: number;
+    targetDate: string | null;
+    accountId: string | null;
+    startingBalanceCents?: number | null;
+  },
+): Promise<string> {
+  const id = crypto.randomUUID();
+  await db
+    .prepare(
+      `INSERT INTO goals (id, user_id, household_id, name, type, target_amount_cents,
+                          current_amount_cents, target_date, account_id, status,
+                          starting_balance_cents)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+    )
+    .bind(
+      id,
+      userId,
+      householdId,
+      data.name,
+      data.type,
+      data.targetAmountCents,
+      data.currentAmountCents,
+      data.targetDate,
+      data.accountId,
+      data.startingBalanceCents ?? null,
+    )
+    .run();
+  return id;
+}
+
+/**
+ * Update an existing goal. Scoped to the household.
+ * Returns the number of rows changed.
+ */
+export async function dbUpdateGoal(
+  db: D1Queryable,
+  id: string,
+  whereClause: string,
+  scopeBinds: unknown[],
+  data: {
+    name: string;
+    type: string;
+    targetAmountCents: number;
+    currentAmountCents: number;
+    targetDate: string | null;
+    accountId: string | null;
+  },
+): Promise<number> {
+  const res = await db
+    .prepare(
+      `UPDATE goals SET
+         name                 = ?,
+         type                 = ?,
+         target_amount_cents  = ?,
+         current_amount_cents = ?,
+         target_date          = ?,
+         account_id           = ?,
+         updated_at           = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+       WHERE id = ? AND ${whereClause}`,
+    )
+    .bind(
+      data.name,
+      data.type,
+      data.targetAmountCents,
+      data.currentAmountCents,
+      data.targetDate,
+      data.accountId,
+      id,
+      ...scopeBinds,
+    )
+    .run();
+  return res.meta?.changes ?? 0;
+}
+
+/**
+ * Delete (hard-delete) a goal. Scoped to the household.
+ * Returns the number of rows changed.
+ */
+export async function dbDeleteGoal(
+  db: D1Queryable,
+  id: string,
+  whereClause: string,
+  scopeBinds: unknown[],
+): Promise<number> {
+  const res = await db
+    .prepare(`DELETE FROM goals WHERE id = ? AND ${whereClause}`)
+    .bind(id, ...scopeBinds)
+    .run();
+  return res.meta?.changes ?? 0;
+}

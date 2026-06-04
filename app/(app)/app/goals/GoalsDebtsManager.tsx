@@ -67,6 +67,7 @@ type Debt = {
   balance_cents: number; original_balance_cents: number;
   apr_basis_points: number; min_payment_cents: number;
   payoff_strategy: string;
+  treatment: string | null;
   account_id: string | null;
   account_balance_cents: number | null;
   accounts: { name: string } | null;
@@ -438,6 +439,15 @@ function DebtFormCard({
             <option value="snowball">Snowball (lowest balance first)</option>
           </select>
         </div>
+        <div>
+          <label htmlFor={`${formId}-treatment`} className={labelCls}>Freedom classification</label>
+          <select id={`${formId}-treatment`} name="treatment" form={formId} defaultValue={initial?.treatment ?? "auto"} className={inputCls}>
+            <option value="auto">Automatic (by type &amp; APR)</option>
+            <option value="payoff">Crush it (debt-free countdown)</option>
+            <option value="strategic">Good debt (carry it)</option>
+          </select>
+          <p className="text-xs text-slate-400 mt-1">How your freedom date treats this debt. Default classifies high-rate debt as &ldquo;crush it&rdquo; and mortgages as &ldquo;good debt.&rdquo;</p>
+        </div>
       </div>
       <div className="flex justify-end gap-2 pt-1">
         <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-700 transition-colors">Cancel</button>
@@ -606,6 +616,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
       min_payment: fd.get("min_payment") as string,
       payoff_strategy: fd.get("payoff_strategy") as string,
       account_id: fd.get("account_id") as string,
+      treatment: (fd.get("treatment") as string) || "auto",
     };
     const result = id ? await updateDebt(id, data) : await createDebt(data);
     setSaving(false);
@@ -1012,6 +1023,14 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                         )}
                         <span className="text-slate-200 dark:text-slate-700" aria-hidden="true">·</span>
                         <span className="text-xs px-1.5 py-0.5 rounded bg-stone-100 dark:bg-gray-800 text-slate-500 dark:text-slate-400">{d.payoff_strategy.charAt(0).toUpperCase() + d.payoff_strategy.slice(1)}</span>
+                        {d.treatment === "payoff" && (
+                          <><span className="text-slate-200 dark:text-slate-700" aria-hidden="true">·</span>
+                          <span className="text-xs px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400" title="Forced into your debt-free countdown">Crush it</span></>
+                        )}
+                        {d.treatment === "strategic" && (
+                          <><span className="text-slate-200 dark:text-slate-700" aria-hidden="true">·</span>
+                          <span className="text-xs px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400" title="Carried on purpose — excluded from your debt-free countdown">Good debt</span></>
+                        )}
                       </div>
                     </div>
                     <div className="flex items-start gap-1">

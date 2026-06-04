@@ -8,6 +8,8 @@
  * re-enrollment bounces straight back to settings and the user is stuck.
  */
 
+export {};
+
 const mockRedirect = jest.fn((url: string) => {
   throw new Error(`REDIRECT:${url}`);
 });

@@ -376,6 +376,8 @@ CREATE TABLE IF NOT EXISTS debts (
   payoff_strategy        TEXT NOT NULL DEFAULT 'avalanche'
                            CHECK (payoff_strategy IN ('avalanche','snowball')),
   starting_balance_cents INTEGER,                    -- migration 0053; snapshot of linked account balance at link time (NULL = not linked)
+  treatment              TEXT                         -- migration 0074; user/coach override for Freedom classification (NULL/'auto' = type+APR, 'payoff' = force toxic, 'strategic' = force productive)
+                           CHECK (treatment IN ('auto','payoff','strategic')),
   created_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at             TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );

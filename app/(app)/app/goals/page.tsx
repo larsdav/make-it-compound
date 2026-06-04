@@ -47,6 +47,7 @@ export default async function GoalsPage() {
     apr_basis_points: number;
     min_payment_cents: number;
     payoff_strategy: string;
+    treatment: string | null;
     account_id: string | null;
     account_balance_cents: number | null;
   };
@@ -79,7 +80,7 @@ export default async function GoalsPage() {
     env.DB_CORE
       .prepare(
         `SELECT d.id, d.user_id, d.name, d.type, d.balance_cents, d.original_balance_cents,
-                d.apr_basis_points, d.min_payment_cents, d.payoff_strategy, d.account_id,
+                d.apr_basis_points, d.min_payment_cents, d.payoff_strategy, d.treatment, d.account_id,
                 a.current_balance_cents AS account_balance_cents
          FROM debts d
          LEFT JOIN accounts a ON a.id = d.account_id

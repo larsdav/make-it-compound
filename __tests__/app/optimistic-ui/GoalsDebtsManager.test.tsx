@@ -85,6 +85,7 @@ function makeDebt(over: Partial<Debt> = {}): Debt {
     apr_basis_points:       over.apr_basis_points ?? 2400,
     min_payment_cents:      over.min_payment_cents ?? 5_000,
     payoff_strategy:        over.payoff_strategy ?? "avalanche",
+    treatment:              over.treatment ?? null,
     account_id:             over.account_id ?? null,
     account_balance_cents:  over.account_balance_cents ?? null,
     accounts:               over.accounts ?? null,

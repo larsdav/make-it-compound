@@ -83,6 +83,7 @@ export default async function ReportsPage() {
         freedom={snapshot.freedom}
         savingsRatePct={savingsRatePct}
         insufficientData={snapshot.insufficientData}
+        recompute={snapshot.recompute}
       />
 
       <ReportsList items={items} />

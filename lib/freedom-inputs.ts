@@ -18,12 +18,12 @@
  *     → behaves exactly as before. See [[lib/income]].
  *   • investableNetWorth = depository + investment balances only. Excludes
  *     primary-residence / 'other' assets (a home doesn't fund the 4% rule).
- *   • treatment override (debts.treatment) doesn't exist yet → debts auto-
- *     classify by type + APR.
+ *   • treatment override (debts.treatment, migration 0074) wins when set to
+ *     'payoff'/'strategic'; NULL/'auto' → debts auto-classify by type + APR.
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
-import { computeFreedom, type FreedomResult, type FreedomDebt, type DebtType } from "@/lib/freedom";
+import { computeFreedom, type FreedomResult, type FreedomDebt, type DebtType, type FreedomInput } from "@/lib/freedom";
 import { resolveMonthlyIncome, type ResolvedIncome } from "@/lib/income";
 import { resolveDebtBalanceCents } from "@/lib/debts";
 import {
@@ -32,12 +32,19 @@ import {
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { loadHouseholdPretax } from "@/lib/savings/pretax";
 
+/** The exact, serializable inputs the snapshot was computed from, so the client
+ *  can re-run `computeFreedom` live (e.g. the "what if I pay $X/mo extra" slider)
+ *  without a round-trip. `extraDebtPaymentCents` is the baseline (0). */
+export type FreedomRecomputeInput = Omit<FreedomInput, "today">;
+
 export interface FreedomSnapshot {
   freedom:      FreedomResult;
   income:       ResolvedIncome;
   monthlySpendingCents: number;
   /** True when there isn't enough data to render the FI side meaningfully. */
   insufficientData: boolean;
+  /** Raw inputs for client-side what-if recomputation. See above. */
+  recompute:    FreedomRecomputeInput;
 }
 
 /** `'YYYY-MM'` → comparable integer month ordinal (year*12 + monthIdx). */
@@ -173,13 +180,13 @@ export async function getFreedomSnapshot(userId: string, env: CompoundEnv): Prom
     env.DB_CORE
       .prepare(
         `SELECT d.id, d.type, d.balance_cents, d.apr_basis_points, d.min_payment_cents,
-                d.account_id, a.current_balance_cents AS account_balance_cents
+                d.treatment, d.account_id, a.current_balance_cents AS account_balance_cents
          FROM debts d
          LEFT JOIN accounts a ON a.id = d.account_id
          WHERE ${debtScope.sql.replace(/\buser_id\b/g, "d.user_id").replace(/\bhousehold_id\b/g, "d.household_id")}`,
       )
       .bind(...debtScope.binds)
-      .all<{ id: string; type: string; balance_cents: number; apr_basis_points: number; min_payment_cents: number; account_id: string | null; account_balance_cents: number | null }>(),
+      .all<{ id: string; type: string; balance_cents: number; apr_basis_points: number; min_payment_cents: number; treatment: string | null; account_id: string | null; account_balance_cents: number | null }>(),
     env.DB_CORE
       .prepare(
         `SELECT type, COALESCE(current_balance_cents, 0) AS bal FROM accounts
@@ -211,6 +218,7 @@ export async function getFreedomSnapshot(userId: string, env: CompoundEnv): Prom
     }),
     aprBps:          d.apr_basis_points,
     minPaymentCents: d.min_payment_cents,
+    treatment:       (d.treatment ?? undefined) as FreedomDebt["treatment"],
   }));
 
   const investableNetWorthCents = (accountRows.results ?? [])
@@ -223,16 +231,17 @@ export async function getFreedomSnapshot(userId: string, env: CompoundEnv): Prom
   const monthlyWealthContributionCents =
     Math.max(0, income.monthlyIncomeCents - spendCents) + pretax.totalCents;
 
-  const freedom = computeFreedom({
+  const recompute: FreedomRecomputeInput = {
     debts,
     extraDebtPaymentCents:          0,
     monthlyIncomeCents:             income.monthlyIncomeCents,
     monthlySpendingCents:           spendCents,
     investableNetWorthCents,
     monthlyWealthContributionCents,
-  });
+  };
+  const freedom = computeFreedom(recompute);
 
   const insufficientData = income.monthlyIncomeCents <= 0 || spendCents <= 0;
 
-  return { freedom, income, monthlySpendingCents: spendCents, insufficientData };
+  return { freedom, income, monthlySpendingCents: spendCents, insufficientData, recompute };
 }

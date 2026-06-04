@@ -23,14 +23,31 @@ import { requireRequestUser } from "@/lib/auth/request-user";
 import { invalidateProfileCache } from "@/lib/subscription";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { logger } from "@/lib/log";
+import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
+import {
+  dbCreateAccount, dbRenameAccount, dbUpdateAccount, dbDeleteAccount,
+  dbUpdateTransactionCategory, dbUpdateTransactionNote,
+  dbCreateTransaction, dbDeleteTransaction,
+  dbBulkCategorize, dbBulkDelete, dbSetTransactionExcludedFromRate,
+  dbUpdateCategory, dbArchiveCategory,
+  dbApplyRoundupToGoal, dbCreateGoal, dbUpdateGoal, dbDeleteGoal,
+  dbUpsertNetWorthSnapshot,
+} from "@/lib/mutations";
 
 const log = logger.child({ module: "app.actions" });
 
 // Resolve the bindings once per call. Done as a separate helper so we don't
 // pay the cost on calls that exit early on validation errors.
+// Each DB binding is wrapped in a write session (first-primary) so every
+// write lands on the primary and the bookmark can be flushed to the cookie.
 async function getDbs() {
   const env = await getEnvAsync();
-  return { core: env.DB_CORE, ledger: env.DB_LEDGER, audit: env.DB_AUDIT, env };
+  return {
+    core:   openWriteSession(env.DB_CORE),
+    ledger: openWriteSession(env.DB_LEDGER),
+    audit:  openWriteSession(env.DB_AUDIT),
+    env,
+  };
 }
 
 // ── Profile ──────────────────────────────────────────────────────────────────
@@ -48,6 +65,7 @@ export async function saveTimezone(timezone: string): Promise<void> {
     .bind(timezone, user.id)
     .run();
   await invalidateProfileCache(env.KV_CACHE, user.id);
+  await flushBookmark(core);
 }
 
 const money2dp = (label: string) =>
@@ -135,6 +153,7 @@ export async function updateProfile(input: {
   // full_name is a cached profile column — bust so the sidebar/header reflect
   // the rename immediately.
   await invalidateProfileCache(env.KV_CACHE, user.id);
+  await flushBookmark(core);
   void auditAction({ userId: user.id, action: "profile.update", resourceType: "profile", resourceId: user.id, success: true });
   revalidatePath("/app/settings");
   return {};
@@ -153,6 +172,7 @@ export async function dismissGettingStarted(): Promise<void> {
     .prepare("UPDATE profiles SET getting_started_dismissed = 1 WHERE id = ?")
     .bind(user.id)
     .run();
+  await flushBookmark(core);
   revalidatePath("/app");
 }
 
@@ -171,6 +191,7 @@ export async function dismissHint(hintKey: string): Promise<void> {
     .prepare("INSERT OR IGNORE INTO user_hint_dismissals (user_id, hint_key) VALUES (?, ?)")
     .bind(user.id, hintKey)
     .run();
+  await flushBookmark(core);
   revalidatePath("/app");
 }
 
@@ -264,6 +285,7 @@ export async function upsertBudgets(
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  await flushBookmark(core);
   revalidatePath("/app/budget");
   return {};
 }
@@ -313,6 +335,7 @@ export async function copyLastMonthBudget(currentMonthStart: string) {
       /* best-effort — amounts already copied; rollover flag is a bonus */
     }
   }
+  await flushBookmark(core);
   revalidatePath("/app/budget");
   return result;
 }
@@ -443,6 +466,7 @@ export async function coverFromCategory(input: {
     },
   });
 
+  await flushBookmark(core);
   revalidatePath("/app/budget");
   revalidatePath("/app");
   return {};
@@ -463,6 +487,7 @@ export async function deleteBudget(id: string) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  await flushBookmark(core);
   revalidatePath("/app/budget");
   return {};
 }
@@ -497,31 +522,15 @@ export async function applyRoundupToGoal(input: { goal_id: string; amount_cents:
     .first<{ id: string; household_id: string | null; target_amount_cents: number; current_amount_cents: number; archived_at: string | null }>();
   if (!goal || goal.archived_at) return { error: "Goal not found." };
 
-  const rawTotal  = goal.current_amount_cents + input.amount_cents;
-  const newTotal  = Math.min(Math.max(rawTotal, 0), goal.target_amount_cents);
-  const completed = newTotal >= goal.target_amount_cents;
-
+  let completed: boolean;
+  let newTotal: number;
   try {
-    await core.batch([
-      core
-        .prepare(
-          `INSERT INTO savings_goal_contributions
-             (id, goal_id, user_id, household_id, amount_cents, note)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          crypto.randomUUID(), input.goal_id, user.id, goal.household_id,
-          input.amount_cents, "Round-up savings (weekly)",
-        ),
-      core
-        .prepare(
-          `UPDATE goals SET current_amount_cents = ?,
-             status = ?,
-             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-           WHERE id = ?`,
-        )
-        .bind(newTotal, completed ? "completed" : "active", input.goal_id),
-    ]);
+    // D1DatabaseSession is structurally compatible with Pick<D1Database, "prepare" | "batch">.
+    // TypeScript accepts this without casting because both types have the same method signatures.
+    ({ completed, newTotal } = await dbApplyRoundupToGoal(
+      core as unknown as Parameters<typeof dbApplyRoundupToGoal>[0],
+      user.id, goal, input.amount_cents,
+    ));
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -534,6 +543,7 @@ export async function applyRoundupToGoal(input: { goal_id: string; amount_cents:
     success:      true,
     metadata:     { source: "roundup", amount_cents: input.amount_cents, completed },
   });
+  await flushBookmark(core);
   revalidatePath("/app/goals");
   revalidatePath("/app");
   return { completed, newTotal };
@@ -601,6 +611,7 @@ export async function createGoal(input: GoalInput) {
       target_date:        input.target_date || null,
     },
   });
+  await flushBookmark(core);
   revalidatePath("/app/goals");
   return {};
 }
@@ -656,6 +667,7 @@ export async function updateGoal(id: string, input: GoalInput) {
       target_date:         input.target_date || null,
     },
   });
+  await flushBookmark(core);
   revalidatePath("/app/goals");
   return {};
 }
@@ -685,6 +697,7 @@ export async function deleteGoal(id: string) {
     resourceId:   id,
     success:      true,
   });
+  await flushBookmark(core);
   revalidatePath("/app/goals");
   return {};
 }
@@ -724,6 +737,10 @@ export type DebtInput = {
   min_payment: string;
   payoff_strategy: string;
   account_id: string;
+  // Freedom-classification override (migration 0074). "" / "auto" = classify by
+  // type + APR; "payoff" = force into the debt-free countdown; "strategic" =
+  // carry it / exclude from the countdown. Stored as NULL for "" and "auto".
+  treatment?: string;
 };
 
 const debtSchema = z.object({
@@ -735,7 +752,14 @@ const debtSchema = z.object({
   min_payment: z.string().regex(/^\d*\.?\d{0,2}$/),
   payoff_strategy: z.enum(["avalanche", "snowball", ""]),
   account_id: z.string(),
+  treatment: z.enum(["auto", "payoff", "strategic", ""]).optional(),
 });
+
+// "" and "auto" both mean "no override" → store NULL so only an explicit
+// payoff/strategic choice ever persists.
+function debtTreatmentValue(treatment: string | undefined): string | null {
+  return treatment === "payoff" || treatment === "strategic" ? treatment : null;
+}
 
 export async function createDebt(input: DebtInput) {
   if (!debtSchema.safeParse(input).success) return { error: "Invalid input" };
@@ -756,8 +780,8 @@ export async function createDebt(input: DebtInput) {
         `INSERT INTO debts (id, user_id, household_id, name, type, balance_cents,
                             original_balance_cents, apr_basis_points,
                             min_payment_cents, payoff_strategy, account_id,
-                            starting_balance_cents)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                            starting_balance_cents, treatment)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         debtId,
@@ -772,6 +796,7 @@ export async function createDebt(input: DebtInput) {
         input.payoff_strategy || "avalanche",
         input.account_id || null,
         startingBalanceCents,
+        debtTreatmentValue(input.treatment),
       )
       .run();
   } catch (err) {
@@ -790,6 +815,7 @@ export async function createDebt(input: DebtInput) {
       payoff_strategy: input.payoff_strategy || "avalanche",
     },
   });
+  await flushBookmark(core);
   revalidatePath("/app/goals");
   return {};
 }
@@ -822,6 +848,7 @@ export async function updateDebt(id: string, input: DebtInput) {
            payoff_strategy         = ?,
            account_id              = ?,
            starting_balance_cents  = ?,
+           treatment               = ?,
            updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ? AND ${scope.sql}`,
       )
@@ -835,6 +862,7 @@ export async function updateDebt(id: string, input: DebtInput) {
         input.payoff_strategy || "avalanche",
         input.account_id || null,
         startingBalanceCents,
+        debtTreatmentValue(input.treatment),
         id,
         ...scope.binds,
       )
@@ -858,6 +886,7 @@ export async function updateDebt(id: string, input: DebtInput) {
       payoff_strategy: input.payoff_strategy || "avalanche",
     },
   });
+  await flushBookmark(core);
   revalidatePath("/app/goals");
   return {};
 }
@@ -886,6 +915,7 @@ export async function deleteDebt(id: string) {
     resourceId:   id,
     success:      true,
   });
+  await flushBookmark(core);
   revalidatePath("/app/goals");
   return {};
 }
@@ -1127,7 +1157,7 @@ export async function updateTransactionCategory(
   // can change the icon/color shown alongside a recurring entry. Cheap
   // to bust here so the dashboard reflects the change on next render.
   await invalidateRecurringCaches(user.id, env);
-
+  await flushBookmark(core, ledger);
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
@@ -1152,6 +1182,7 @@ export async function updateTransactionNote(id: string, notes: string) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  await flushBookmark(ledger);
   revalidatePath("/app/transactions");
   return {};
 }
@@ -1195,6 +1226,7 @@ export async function setTransactionExcludedFromRate(id: string, excluded: boole
     success:      true,
     metadata:     { excluded },
   });
+  await flushBookmark(ledger);
   revalidatePath("/app/transactions");
   revalidatePath("/app/analytics");
   revalidatePath("/app/reports");
@@ -1216,26 +1248,20 @@ export async function upsertNetWorthSnapshot(net_worth_cents: number, assets_cen
   const user = await requireRequestUser();
   const { core } = await getDbs();
 
-  const now = new Date();
-  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
-
   try {
-    await core
-      .prepare(
-        `INSERT INTO net_worth_snapshots
-           (id, user_id, month, net_worth_cents, assets_cents, debts_cents)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(user_id, month) DO UPDATE SET
-           net_worth_cents = excluded.net_worth_cents,
-           assets_cents    = excluded.assets_cents,
-           debts_cents     = excluded.debts_cents,
-           updated_at      = strftime('%Y-%m-%dT%H:%M:%fZ','now')`,
-      )
-      .bind(crypto.randomUUID(), user.id, month, net_worth_cents, assets_cents, debts_cents)
-      .run();
+    await dbUpsertNetWorthSnapshot(
+      core as unknown as Parameters<typeof dbUpsertNetWorthSnapshot>[0],
+      user.id,
+      {
+        netWorthCents: net_worth_cents,
+        assetsCents:   assets_cents,
+        debtsCents:    debts_cents,
+      },
+    );
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  await flushBookmark(core);
   return {};
 }
 
@@ -1264,28 +1290,19 @@ const accountSchema = z.object({
 export async function createAccount(input: AccountInput) {
   if (!accountSchema.safeParse(input).success) return { error: "Invalid input" };
   const user = await requireRequestUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
 
+  let id: string;
   try {
-    await core
-      .prepare(
-        `INSERT INTO accounts
-           (id, user_id, name, institution_name, mask, type, subtype,
-            current_balance_cents, available_balance_cents, is_manual)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-      )
-      .bind(
-        crypto.randomUUID(),
-        user.id,
-        input.name,
-        input.institution_name || null,
-        input.mask ? encryptAccountMask(input.mask) : null,
-        input.type,
-        input.subtype,
-        Math.round(parseFloat(input.current_balance || "0") * 100),
-        input.available_balance ? Math.round(parseFloat(input.available_balance) * 100) : null,
-      )
-      .run();
+    id = await dbCreateAccount(core as unknown as Parameters<typeof dbCreateAccount>[0], user.id, {
+      name:                 input.name,
+      institutionName:      input.institution_name,
+      mask:                 input.mask,
+      type:                 input.type,
+      subtype:              input.subtype,
+      currentBalanceCents:  Math.round(parseFloat(input.current_balance || "0") * 100),
+      availableBalanceCents: input.available_balance ? Math.round(parseFloat(input.available_balance) * 100) : null,
+    });
   } catch (err) {
     return { error: toUserMessage(err) };
   }
@@ -1293,10 +1310,12 @@ export async function createAccount(input: AccountInput) {
     userId:       user.id,
     action:       "account.create",
     resourceType: "account",
+    resourceId:   id,
     success:      true,
     metadata:     { name: input.name, type: input.type, subtype: input.subtype },
   });
-  await invalidateAccountsForUser(user.id, await getEnvAsync());
+  await invalidateAccountsForUser(user.id, env);
+  await flushBookmark(core);
   revalidatePath("/app/accounts");
   return {};
 }
@@ -1314,23 +1333,15 @@ export async function renameAccount(id: string, name: string) {
   if (trimmed.length > 100) return { error: "Name must be 100 characters or fewer" };
 
   const user = await requireRequestUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
 
-  let updated;
+  let changes: number;
   try {
-    updated = await core
-      .prepare(
-        `UPDATE accounts SET
-           name       = ?,
-           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ? AND user_id = ?`,
-      )
-      .bind(trimmed, id, user.id)
-      .run();
+    changes = await dbRenameAccount(core as unknown as Parameters<typeof dbRenameAccount>[0], user.id, id, trimmed);
   } catch (err) {
     return { error: toUserMessage(err) };
   }
-  if ((updated.meta?.changes ?? 0) === 0) {
+  if (changes === 0) {
     void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "account" });
     return { error: "Account not found" };
   }
@@ -1342,7 +1353,8 @@ export async function renameAccount(id: string, name: string) {
     success:      true,
     metadata:     { renamed: true },
   });
-  await invalidateAccountsForUser(user.id, await getEnvAsync());
+  await invalidateAccountsForUser(user.id, env);
+  await flushBookmark(core);
   revalidatePath("/app/accounts");
   return {};
 }
@@ -1351,39 +1363,23 @@ export async function updateAccount(id: string, input: AccountInput) {
   if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
   if (!accountSchema.safeParse(input).success) return { error: "Invalid input" };
   const user = await requireRequestUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
 
-  let updated;
+  let changes: number;
   try {
-    updated = await core
-      .prepare(
-        `UPDATE accounts SET
-           name                    = ?,
-           institution_name        = ?,
-           mask                    = ?,
-           type                    = ?,
-           subtype                 = ?,
-           current_balance_cents   = ?,
-           available_balance_cents = ?,
-           updated_at              = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-         WHERE id = ? AND user_id = ?`,
-      )
-      .bind(
-        input.name,
-        input.institution_name || null,
-        input.mask ? encryptAccountMask(input.mask) : null,
-        input.type,
-        input.subtype,
-        Math.round(parseFloat(input.current_balance || "0") * 100),
-        input.available_balance ? Math.round(parseFloat(input.available_balance) * 100) : null,
-        id,
-        user.id,
-      )
-      .run();
+    changes = await dbUpdateAccount(core as unknown as Parameters<typeof dbUpdateAccount>[0], user.id, id, {
+      name:                 input.name,
+      institutionName:      input.institution_name,
+      mask:                 input.mask,
+      type:                 input.type,
+      subtype:              input.subtype,
+      currentBalanceCents:  Math.round(parseFloat(input.current_balance || "0") * 100),
+      availableBalanceCents: input.available_balance ? Math.round(parseFloat(input.available_balance) * 100) : null,
+    });
   } catch (err) {
     return { error: toUserMessage(err) };
   }
-  if ((updated.meta?.changes ?? 0) === 0) {
+  if (changes === 0) {
     void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "account" });
     return { error: "Account not found." };
   }
@@ -1395,7 +1391,8 @@ export async function updateAccount(id: string, input: AccountInput) {
     success:      true,
     metadata:     { name: input.name, type: input.type, subtype: input.subtype },
   });
-  await invalidateAccountsForUser(user.id, await getEnvAsync());
+  await invalidateAccountsForUser(user.id, env);
+  await flushBookmark(core);
   revalidatePath("/app/accounts");
   return {};
 }
@@ -1403,24 +1400,21 @@ export async function updateAccount(id: string, input: AccountInput) {
 export async function deleteAccount(id: string) {
   if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
   const user = await requireRequestUser();
-  const { core } = await getDbs();
+  const { core, env } = await getDbs();
 
   const account = await core
     .prepare("SELECT name, type, subtype FROM accounts WHERE id = ? AND user_id = ? LIMIT 1")
     .bind(id, user.id)
     .first<{ name: string; type: string; subtype: string | null }>();
 
-  let res;
+  let changes: number;
   try {
-    res = await core
-      .prepare("DELETE FROM accounts WHERE id = ? AND user_id = ?")
-      .bind(id, user.id)
-      .run();
+    changes = await dbDeleteAccount(core as unknown as Parameters<typeof dbDeleteAccount>[0], user.id, id);
   } catch (err) {
     void auditAction({ userId: user.id, action: "account.delete", resourceType: "account", resourceId: id, success: false });
     return { error: toUserMessage(err) };
   }
-  if ((res.meta?.changes ?? 0) === 0) {
+  if (changes === 0) {
     void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: id, resourceType: "account" });
     return { error: "Account not found." };
   }
@@ -1432,7 +1426,8 @@ export async function deleteAccount(id: string) {
     success:      true,
     metadata:     account ? { name: account.name, type: account.type, subtype: account.subtype } : undefined,
   });
-  await invalidateAccountsForUser(user.id, await getEnvAsync());
+  await invalidateAccountsForUser(user.id, env);
+  await flushBookmark(core);
   revalidatePath("/app/accounts");
   return {};
 }
@@ -1528,6 +1523,7 @@ export async function upsertHolding(input: HoldingInput) {
     success:      true,
     metadata:     { holding_symbol: symbol },
   });
+  await flushBookmark(ledger);
   revalidatePath("/app/accounts");
   revalidatePath("/app/retirement");
   return {};
@@ -1552,6 +1548,7 @@ export async function deleteHolding(id: string) {
 
   await recomputeInvestmentBalance(user.id, row.account_id, env);
   await invalidateAccountsForUser(user.id, env);
+  await flushBookmark(ledger);
   revalidatePath("/app/accounts");
   revalidatePath("/app/retirement");
   return {};
@@ -1772,6 +1769,7 @@ export async function createCategory(input: CategoryInput) {
   } else {
     await invalidateCategoriesForUser(user.id, env);
   }
+  await flushBookmark(core);
   revalidatePath("/app/settings/categories");
   revalidatePath("/app/budget");
   revalidatePath("/app/transactions");
@@ -1803,6 +1801,7 @@ export async function updateCategory(id: string, input: CategoryInput) {
   } else {
     await invalidateCategoriesForUser(user.id, env);
   }
+  await flushBookmark(core);
   revalidatePath("/app/settings/categories");
   revalidatePath("/app/budget");
   revalidatePath("/app/transactions");
@@ -1832,6 +1831,7 @@ export async function archiveCategory(id: string, archive: boolean) {
   } else {
     await invalidateCategoriesForUser(user.id, env);
   }
+  await flushBookmark(core);
   revalidatePath("/app/settings/categories");
   revalidatePath("/app/budget");
   revalidatePath("/app/transactions");
@@ -1915,6 +1915,7 @@ export async function createTransaction(input: TransactionInput) {
     .catch(() => undefined);
 
   void auditAction({ userId: user.id, action: "transaction.create", resourceType: "transaction", success: true });
+  await flushBookmark(ledger);
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
@@ -1942,6 +1943,7 @@ export async function deleteTransaction(id: string) {
     return { error: "Transaction not found." };
   }
   void auditAction({ userId: user.id, action: "transaction.delete", resourceType: "transaction", resourceId: id, success: true });
+  await flushBookmark(ledger);
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
@@ -2083,6 +2085,7 @@ export async function bulkUpdateTransactionCategory(ids: string[], category_id: 
     metadata: { count: ids.length, rules_written: rulesWritten },
   });
   await invalidateRecurringCaches(user.id, env);
+  await flushBookmark(core, ledger);
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
@@ -2107,6 +2110,7 @@ export async function bulkDeleteTransactions(ids: string[]) {
     return { error: toUserMessage(err) };
   }
   void auditAction({ userId: user.id, action: "transaction.delete", resourceType: "transaction", success: true, metadata: { count: ids.length } });
+  await flushBookmark(ledger);
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
@@ -2147,6 +2151,7 @@ export async function bulkSetExcludedFromRate(ids: string[], excluded: boolean) 
     success:      true,
     metadata:     { count: ids.length, excluded },
   });
+  await flushBookmark(ledger);
   revalidatePath("/app/transactions");
   revalidatePath("/app/analytics");
   revalidatePath("/app/reports");
@@ -2179,6 +2184,7 @@ export async function updateCoachingNotes(clientId: string, notes: string) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  await flushBookmark(core);
   revalidatePath(`/admin/clients/${clientId}`);
   return {};
 }
@@ -2433,6 +2439,7 @@ export async function createCategoryRule(input: RuleInput) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  await flushBookmark(core);
   revalidatePath("/app/settings/rules");
   return {};
 }
@@ -2463,6 +2470,7 @@ export async function deleteCategoryRule(id: string) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  await flushBookmark(core);
   revalidatePath("/app/settings/rules");
   return {};
 }
@@ -2483,7 +2491,9 @@ export async function applyCategorizationRules() {
   // got fundamentally different results from a sync, and a stale legacy
   // `(VENMO → Daycare)` rule could blanket every Venmo charge here even
   // though sync correctly skipped it. Single source of truth now.
-  const rules = await loadRulesForScope(core, user.id, householdId);
+  // Read-only call — use the raw binding (not the session) so external
+  // helpers that expect D1Database receive the correct type.
+  const rules = await loadRulesForScope(env.DB_CORE, user.id, householdId);
 
   const uncatRes = await ledger
     .prepare(
@@ -2541,6 +2551,7 @@ export async function applyCategorizationRules() {
 
   if (updates.length > 0) {
     await invalidateRecurringCaches(user.id, env);
+    await flushBookmark(ledger);
     revalidatePath("/app/transactions");
     revalidatePath("/app/budget");
     revalidatePath("/app");
@@ -2600,6 +2611,7 @@ export async function setCategoryTarget(input: {
         )
         .run();
     }
+    await flushBookmark(core);
     revalidatePath("/app/budget");
     return { ok: true };
   } catch {
@@ -2619,6 +2631,7 @@ export async function removeCategoryTarget(categoryId: string) {
       .prepare(`DELETE FROM category_targets WHERE ${scope.sql} AND category_id = ?`)
       .bind(...scope.binds, categoryId)
       .run();
+    await flushBookmark(core);
     revalidatePath("/app/budget");
     return { ok: true };
   } catch {
@@ -2642,6 +2655,7 @@ export async function toggleBudgetRollover(budgetId: string, rollover: boolean) 
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  await flushBookmark(core);
   revalidatePath("/app/budget");
   return {};
 }
@@ -2705,6 +2719,7 @@ export async function splitTransaction(transactionId: string, splits: SplitInput
     return { error: toUserMessage(err) };
   }
 
+  await flushBookmark(core, ledger);
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   return {};
@@ -2723,6 +2738,7 @@ export async function unsplitTransaction(transactionId: string) {
   } catch (err) {
     return { error: toUserMessage(err) };
   }
+  await flushBookmark(core);
   revalidatePath("/app/transactions");
   return {};
 }
@@ -2816,6 +2832,7 @@ export async function importTransactions(rows: CsvRow[]) {
     )
     .catch(() => undefined);
 
+  await flushBookmark(ledger);
   revalidatePath("/app/transactions");
   revalidatePath("/app/budget");
   revalidatePath("/app");
@@ -2888,6 +2905,7 @@ export async function adminUpdateClient(
   await invalidateProfileCache(env.KV_CACHE, clientId);
 
   void auditAction({ userId: adminUser.id, action: "admin.update_client", resourceType: "user", resourceId: clientId, success: true });
+  await flushBookmark(core);
   revalidatePath(`/admin/clients/${clientId}`);
   revalidatePath("/admin");
   return {};

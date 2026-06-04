@@ -102,12 +102,13 @@ export async function GET(req: NextRequest) {
   };
 
   let txns: RawTxn[];
+  // Hoisted so the splits query below can reuse the same household scope.
+  const scope = await getHouseholdReadScope(user.id, env);
   try {
     // Export includes every household member's transactions so the family
     // sees one combined ledger. R2 archive fallback still reads per-user
     // because archive files are stamped per user id at write time — we
     // merge across all members in the household.
-    const scope = await getHouseholdReadScope(user.id, env);
     const txnSc = householdScopeSql(scope, "user_id");
     const res = await env.DB_LEDGER
       .prepare(
@@ -135,9 +136,41 @@ export async function GET(req: NextRequest) {
     return serverError("Could not load transactions.");
   }
 
+  // Splits: a split parent has a NULL category_id, so without this its CSV
+  // row would export with a blank Category and the breakdown would be lost.
+  // Load splits for the exported parents and emit one CSV line per leg below.
+  type ExportSplit = { category_id: string | null; amount_cents: number; note: string | null };
+  const splitsByParent = new Map<string, ExportSplit[]>();
+  const txnIds = txns.map((t) => t.id);
+  if (txnIds.length > 0) {
+    const splitSc = householdScopeSql(scope, "user_id");
+    for (let i = 0; i < txnIds.length; i += 500) {
+      const chunk = txnIds.slice(i, i + 500);
+      const ph = chunk.map(() => "?").join(",");
+      const { results } = await env.DB_CORE
+        .prepare(
+          `SELECT transaction_id, category_id, amount_cents, note
+           FROM transaction_splits
+           WHERE ${splitSc.whereClause} AND transaction_id IN (${ph})
+           ORDER BY rowid ASC`,
+        )
+        .bind(...splitSc.binds, ...chunk)
+        .all<{ transaction_id: string; category_id: string | null; amount_cents: number; note: string | null }>();
+      for (const s of results ?? []) {
+        const arr = splitsByParent.get(s.transaction_id) ?? [];
+        arr.push({ category_id: s.category_id, amount_cents: s.amount_cents, note: s.note });
+        splitsByParent.set(s.transaction_id, arr);
+      }
+    }
+  }
+
   // Cross-DB hydrate: categories + accounts from compound-core — both queries
   // are independent of each other so run them in parallel.
-  const catIds = Array.from(new Set(txns.map((t) => t.category_id).filter((x): x is string => !!x)));
+  const splitCatIds = Array.from(splitsByParent.values()).flat().map((s) => s.category_id);
+  const catIds = Array.from(new Set([
+    ...txns.map((t) => t.category_id),
+    ...splitCatIds,
+  ].filter((x): x is string => !!x)));
   const accountIds = Array.from(new Set(txns.map((t) => t.account_id)));
   const catMap = new Map<string, string>();
   const accMap = new Map<string, { name: string; mask: string | null }>();
@@ -164,29 +197,42 @@ export async function GET(req: NextRequest) {
   });
 
   try {
+    // Plaid stores positive amount_cents for outflows (spend) and negative
+    // for inflows (income). Standard accounting CSV convention is spend
+    // negative / income positive, so we flip the sign on output.
+    const signed = (cents: number) => {
+      const abs = (Math.abs(cents) / 100).toFixed(2);
+      return cents > 0 ? `-${abs}` : abs;
+    };
     const rows = [
       ["Date", "Merchant", "Amount", "Category", "Account", "Pending", "Notes"],
-      ...txns.map((t) => {
-        const catName = t.category_id ? catMap.get(t.category_id) ?? "" : "";
+      ...txns.flatMap((t) => {
         const acct = accMap.get(t.account_id) ?? null;
-        // Plaid stores positive amount_cents for outflows (spend) and
-        // negative for inflows (income). Standard accounting CSV
-        // convention: spend negative, income positive — so flip the sign.
-        // The old code did `t.amount_cents < 0 ? amount : -amount` but
-        // `amount.toFixed(2)` already preserves sign, so income rows
-        // (negative cents) ended up output as "-10.00" instead of "10.00",
-        // making every single row negative.
-        const absAmount = (Math.abs(t.amount_cents) / 100).toFixed(2);
-        const signedAmount = t.amount_cents > 0 ? `-${absAmount}` : absAmount;
-        return [
+        const acctLabel = acct ? `${acct.name}${acct.mask ? ` ····${decryptAccountMask(acct.mask)}` : ""}` : "";
+        const legs = splitsByParent.get(t.id);
+        // Split parent → one CSV line per leg so the per-category breakdown
+        // survives export. Each leg inherits the parent's date/merchant/account
+        // and is tagged "(split)" in Notes so it's unambiguous in the sheet.
+        if (legs && legs.length > 0) {
+          return legs.map((leg) => [
+            t.date,
+            t.merchant_name ?? t.name,
+            signed(leg.amount_cents),
+            leg.category_id ? catMap.get(leg.category_id) ?? "" : "",
+            acctLabel,
+            t.pending === 1 ? "Yes" : "No",
+            leg.note ? `(split) ${leg.note}` : "(split)",
+          ]);
+        }
+        return [[
           t.date,
           t.merchant_name ?? t.name,
-          signedAmount,
-          catName,
-          acct ? `${acct.name}${acct.mask ? ` ····${decryptAccountMask(acct.mask)}` : ""}` : "",
+          signed(t.amount_cents),
+          t.category_id ? catMap.get(t.category_id) ?? "" : "",
+          acctLabel,
           t.pending === 1 ? "Yes" : "No",
           t.notes ?? "",
-        ];
+        ]];
       }),
     ];
 

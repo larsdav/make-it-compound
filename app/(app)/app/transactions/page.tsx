@@ -242,7 +242,15 @@ export default async function TransactionsPage({
   // Hydrate join shapes the rendering code expects.
   const catById = new Map(allCategories.map((c) => [c.id, c]));
   const accountById = new Map(accountsLite.map((a) => [a.id, a]));
-  const txns = (txnsRes.results ?? []).map((t) => {
+  type TxnSplit = {
+    category_id: string | null;
+    category_name: string | null;
+    category_icon: string | null;
+    category_color: string | null;
+    amount_cents: number;
+    note: string | null;
+  };
+  const txnsBase = (txnsRes.results ?? []).map((t) => {
     const cat = t.category_id ? catById.get(t.category_id) ?? null : null;
     const acc = accountById.get(t.account_id) ?? null;
     return {
@@ -252,8 +260,50 @@ export default async function TransactionsPage({
       excluded_from_rate: t.excluded_from_rate === 1,
       categories: cat ? { name: cat.name, color: cat.color, icon: cat.icon } : null,
       accounts: acc ? { name: acc.name, mask: acc.mask } : null,
+      splits: [] as TxnSplit[],
     };
   });
+
+  // ── Splits ────────────────────────────────────────────────────────────────
+  // transaction_splits lives in compound-core (the parent txn is in ledger).
+  // Load the splits for the rows on THIS page only, then attach them so the
+  // row can render its category breakdown instead of a bare "Uncategorized".
+  // Without this the split is saved but invisible — the parent's category_id
+  // is nulled on split, so the row would otherwise look uncategorized.
+  type RawSplit = { transaction_id: string; category_id: string | null; amount_cents: number; note: string | null };
+  const splitsByTxn: Record<string, TxnSplit[]> = {};
+  const pageTxnIds = txnsBase.map((t) => t.id);
+  if (pageTxnIds.length > 0) {
+    const splitScope = householdScopeSql(scope, "user_id");
+    // Chunk to stay under SQLite's ~999 host-parameter ceiling. PAGE_SIZE is
+    // 50 so this is one round-trip in practice.
+    for (let i = 0; i < pageTxnIds.length; i += 500) {
+      const chunk = pageTxnIds.slice(i, i + 500);
+      const ph = chunk.map(() => "?").join(",");
+      const { results } = await env.DB_CORE
+        .prepare(
+          `SELECT transaction_id, category_id, amount_cents, note
+           FROM transaction_splits
+           WHERE ${splitScope.whereClause}
+             AND transaction_id IN (${ph})
+           ORDER BY rowid ASC`,
+        )
+        .bind(...splitScope.binds, ...chunk)
+        .all<RawSplit>();
+      for (const s of results ?? []) {
+        const cat = s.category_id ? catById.get(s.category_id) ?? null : null;
+        (splitsByTxn[s.transaction_id] ??= []).push({
+          category_id: s.category_id,
+          category_name: cat?.name ?? null,
+          category_icon: cat?.icon ?? null,
+          category_color: cat?.color ?? null,
+          amount_cents: s.amount_cents,
+          note: s.note,
+        });
+      }
+    }
+  }
+  const txns = txnsBase.map((t) => ({ ...t, splits: splitsByTxn[t.id] ?? [] }));
 
   // Already decrypted by getAccountsLiteForUser.
   const decryptedAccounts = accountsLite;
