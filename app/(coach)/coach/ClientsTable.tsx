@@ -91,13 +91,18 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
   function handleNudge(customerId: string) {
     setNudgingId(customerId);
     startTransition(async () => {
-      const res = await nudgeClient(customerId);
-      setNudgingId(null);
-      if (res.ok) {
-        toast.success("Check-in email sent");
-        router.refresh();
-      } else {
-        toast.error(res.error);
+      try {
+        const res = await nudgeClient(customerId);
+        if (res.ok) {
+          toast.success("Check-in email sent");
+          router.refresh();
+        } else {
+          toast.error(res.error);
+        }
+      } catch {
+        toast.error("Couldn't reach the server. Please try again.");
+      } finally {
+        setNudgingId(null);
       }
     });
   }

@@ -137,8 +137,9 @@ All `/api/*` errors share this body:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET    | `/api/reports/monthly` | List available monthly reports |
+| GET    | `/api/reports/monthly` | List available monthly reports (each item flags `hasPdf`) |
 | GET    | `/api/reports/monthly/[month]` | One month's report |
+| GET    | `/api/reports/monthly/[month]/pdf` | Download that month's rendered PDF (404 if none) |
 | GET    | `/api/insights/latest` | This week's AI insight |
 | DELETE | `/api/insights/latest` | Dismiss it |
 | GET    | `/api/wins/latest` | This week's win card |

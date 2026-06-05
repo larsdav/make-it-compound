@@ -49,7 +49,17 @@ export default function InlineAmount({ valueCents, ariaLabel, onSave }: Props) {
     if (!Number.isFinite(parsed) || parsed < 0 || parsed === shown) return;
     setOptimistic({ base: valueCents, value: parsed });
     setSaving(true);
-    const err = await onSave(parsed);
+    let err: string | null | void;
+    try {
+      err = await onSave(parsed);
+    } catch {
+      // onSave threw (server action / fetch rejected) — clear the saving
+      // state and revert the optimistic value so the row doesn't stay dimmed
+      // showing an unsaved amount.
+      setSaving(false);
+      setOptimistic(null);
+      return;
+    }
     setSaving(false);
     if (err) setOptimistic(null); // revert — parent surfaces the toast
   }

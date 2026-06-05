@@ -11,6 +11,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { fetchJson } from "@/lib/fetch-json";
 
 type InsightType = "spending" | "savings" | "debt" | "wins" | "general";
 
@@ -49,10 +50,11 @@ export function SpendingInsightCard({ initialData }: { initialData?: Insight }) 
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/insights/latest");
-        if (!res.ok) throw new Error("fetch_failed");
-        const json = (await res.json()) as Insight;
-        if (!cancelled) setData(json);
+        // GET is idempotent — bound it with a timeout (so a stalled server
+        // can't pin the spinner) and one retry to absorb a transient blip.
+        const res = await fetchJson<Insight>("/api/insights/latest", { timeoutMs: 10_000, retries: 1 });
+        if (!res.ok || !res.data) throw new Error("fetch_failed");
+        if (!cancelled) setData(res.data);
       } catch {
         if (!cancelled) setError(true);
       } finally {

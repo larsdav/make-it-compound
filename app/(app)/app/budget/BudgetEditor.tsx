@@ -87,7 +87,16 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
     setDrillLoading(p => ({ ...p, [categoryId]: true }));
     const [yr, mo] = (month as string).split("-").map(Number) as [number, number];
     const monthEnd = new Date(yr, mo, 0).toISOString().split("T")[0]!;
-    const result = await getBudgetCategoryTransactions(categoryId, monthStart, monthEnd);
+    let result: Awaited<ReturnType<typeof getBudgetCategoryTransactions>>;
+    try {
+      result = await getBudgetCategoryTransactions(categoryId, monthStart, monthEnd);
+    } catch {
+      // Server action threw — clear the loading flag so the drill-down doesn't
+      // spin on "Loading transactions…" forever.
+      setDrillLoading(p => ({ ...p, [categoryId]: false }));
+      toast.error("Couldn't load transactions. Please try again.");
+      return;
+    }
     setDrillLoading(p => ({ ...p, [categoryId]: false }));
     setDrillData(p => ({ ...p, [categoryId]: result.data }));
   }
@@ -103,13 +112,25 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
   }
 
   async function handleDelete(id: string) {
-    const result = await deleteBudget(id);
+    let result: Awaited<ReturnType<typeof deleteBudget>>;
+    try {
+      result = await deleteBudget(id);
+    } catch {
+      toast.error("Couldn't reach the server. Please try again.");
+      return;
+    }
     if (result.error) { toast.error(result.error); setError(result.error); return; }
     router.refresh();
   }
 
   async function handleToggleRollover(id: string, current: boolean) {
-    const result = await toggleBudgetRollover(id, !current);
+    let result: Awaited<ReturnType<typeof toggleBudgetRollover>>;
+    try {
+      result = await toggleBudgetRollover(id, !current);
+    } catch {
+      toast.error("Couldn't reach the server. Please try again.");
+      return;
+    }
     if (result?.error) { toast.error(result.error); return; }
     toast.success(current ? "Rollover disabled" : "Rollover enabled");
     router.refresh();
@@ -269,7 +290,15 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
           <button
             onClick={async () => {
               setSaving(true); setError("");
-              const result = await copyLastMonthBudget(monthStart);
+              let result: Awaited<ReturnType<typeof copyLastMonthBudget>>;
+              try {
+                result = await copyLastMonthBudget(monthStart);
+              } catch {
+                setSaving(false);
+                const msg = "Couldn't reach the server. Please try again.";
+                toast.error(msg); setError(msg);
+                return;
+              }
               setSaving(false);
               if (result.error) { toast.error(result.error); setError(result.error); }
               else { toast.success("Last month's budget copied"); router.refresh(); }

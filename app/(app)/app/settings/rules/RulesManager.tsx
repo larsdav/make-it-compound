@@ -62,12 +62,20 @@ export default function RulesManager({
     if (wireNeedsAmount) { setAddError("Payment apps like Venmo need an exact amount — otherwise the rule never matches."); return; }
     setAddError(null);
     setSaving(true);
-    const result = await createCategoryRule({
-      pattern: pattern.trim(),
-      match_type: matchType,
-      category_id: categoryId,
-      amount_cents: amountCents,
-    });
+    let result: Awaited<ReturnType<typeof createCategoryRule>>;
+    try {
+      result = await createCategoryRule({
+        pattern: pattern.trim(),
+        match_type: matchType,
+        category_id: categoryId,
+        amount_cents: amountCents,
+      });
+    } catch {
+      // Server action threw — clear saving so the Add button isn't stuck.
+      setSaving(false);
+      toast.error("Couldn't reach the server. Check your connection and try again.");
+      return;
+    }
     setSaving(false);
     if (result?.error) { toast.error(result.error); return; }
     toast.success("Rule added");
@@ -76,18 +84,29 @@ export default function RulesManager({
   }
 
   async function handleDelete(id: string) {
-    const result = await deleteCategoryRule(id);
+    let result: Awaited<ReturnType<typeof deleteCategoryRule>>;
+    try {
+      result = await deleteCategoryRule(id);
+    } catch {
+      toast.error("Couldn't reach the server. Please try again.");
+      return;
+    }
     if (result?.error) toast.error(result.error);
     else { toast.success("Rule deleted"); router.refresh(); }
   }
 
   function handleApply() {
     startTransition(async () => {
-      const r = await applyCategorizationRules();
-      toast.success(`Applied rules to ${r.applied} transaction${r.applied !== 1 ? "s" : ""}`, {
-        description: r.applied === 0 ? "No uncategorized transactions matched." : undefined,
-      });
-      router.refresh();
+      try {
+        const r = await applyCategorizationRules();
+        toast.success(`Applied rules to ${r.applied} transaction${r.applied !== 1 ? "s" : ""}`, {
+          description: r.applied === 0 ? "No uncategorized transactions matched." : undefined,
+        });
+        router.refresh();
+      } catch {
+        // Without this the transition settles but the user gets no feedback.
+        toast.error("Couldn't apply rules. Check your connection and try again.");
+      }
     });
   }
 

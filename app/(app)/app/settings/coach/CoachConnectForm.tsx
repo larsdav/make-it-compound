@@ -72,6 +72,12 @@ export default function CoachConnectForm() {
           siteKey={siteKey}
           onSuccess={(token) => setCaptchaToken(token)}
           onExpire={() => setCaptchaToken(null)}
+          // Without onError a failed challenge leaves the token null and the
+          // submit button permanently disabled with no message.
+          onError={() => {
+            setCaptchaToken(null);
+            setError("Couldn't load the verification challenge. Refresh the page and try again.");
+          }}
           options={{ theme: "light" }}
         />
       )}

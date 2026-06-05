@@ -5,9 +5,9 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/auth/client";
 import RecoveryCodesDisplay from "@/components/auth/RecoveryCodesDisplay";
 import { issueRecoveryCodesAction } from "./actions";
-import { logger } from "@/lib/log";
+import { logClientError } from "@/lib/log-client";
 
-const log = logger.child({ module: "auth.mfa.enroll-form" });
+const MODULE = "auth.mfa.enroll-form";
 
 export default function MfaEnrollForm({ next }: { next: string }) {
   const router = useRouter();
@@ -34,7 +34,13 @@ export default function MfaEnrollForm({ next }: { next: string }) {
 
       const { data: existing, error: listErr } = await supabase.auth.mfa.listFactors();
       if (listErr) throw listErr;
-      const totpFactors = existing?.totp ?? [];
+      // NOTE: `data.totp` contains ONLY verified factors (auth-js filters by
+      // status === "verified"). Unverified leftovers from a previous incomplete
+      // enrollment live only in `data.all`. We must scan `all` — otherwise the
+      // cleanup below misses those leftovers and the next enroll() collides on
+      // the default empty friendly name ("A factor with the friendly name ""
+      // for this user already exists").
+      const totpFactors = (existing?.all ?? []).filter(f => f.factor_type === "totp");
 
       // If a verified factor already exists the user should be at /auth/mfa, not here.
       // This can happen if the server-side redirect missed it (e.g. race condition).
@@ -46,7 +52,7 @@ export default function MfaEnrollForm({ next }: { next: string }) {
 
       // Clean up any leftover unverified factors from previous incomplete enrollments.
       // Only unverified factors can be removed at AAL1 — verified ones require AAL2.
-      for (const f of totpFactors) {
+      for (const f of totpFactors.filter(f => f.status === "unverified")) {
         await supabase.auth.mfa.unenroll({ factorId: f.id });
       }
 
@@ -63,7 +69,7 @@ export default function MfaEnrollForm({ next }: { next: string }) {
       setEnrolling(false);
       setTimeout(() => inputRef.current?.focus(), 100);
     } catch (e) {
-      log.error("enroll_start_failed", { reason: e instanceof Error ? e.message : String(e) });
+      logClientError("auth.mfa_enroll_start_failed", e, { module: MODULE });
       setError("Couldn't start setup — check your connection and try again.");
       setEnrolling(false);
     }
@@ -93,42 +99,53 @@ export default function MfaEnrollForm({ next }: { next: string }) {
     setLoading(true);
     setError("");
 
-    const supabase = createClient();
+    try {
+      const supabase = createClient();
 
-    const { data: challenge, error: challengeErr } = await supabase.auth.mfa.challenge({ factorId });
-    if (challengeErr || !challenge) {
-      setError(challengeErr?.message ?? "Could not create challenge.");
+      const { data: challenge, error: challengeErr } = await supabase.auth.mfa.challenge({ factorId });
+      if (challengeErr || !challenge) {
+        setError(challengeErr?.message ?? "Could not create challenge.");
+        setLoading(false);
+        return;
+      }
+
+      const { error: verifyErr } = await supabase.auth.mfa.verify({
+        factorId,
+        challengeId: challenge.id,
+        code: digits,
+      });
+
+      if (verifyErr) {
+        setError("Incorrect code — double-check your app's time sync and try again.");
+        setCode("");
+        setLoading(false);
+        inputRef.current?.focus();
+        return;
+      }
+
+      // Enrollment verified — session is now AAL2. Issue recovery codes
+      // before navigating away so the user MUST see + acknowledge them.
+      const issued = await issueRecoveryCodesAction();
+      if (!issued.ok) {
+        // Don't block the user from finishing enrollment if codes fail to
+        // issue — they can regenerate from settings. Log + continue.
+        logClientError("auth.mfa_recovery_codes_issue_failed", issued.error, { module: MODULE });
+        router.replace(next);
+        return;
+      }
+
+      setRecoveryCodes(issued.codes);
       setLoading(false);
-      return;
-    }
-
-    const { error: verifyErr } = await supabase.auth.mfa.verify({
-      factorId,
-      challengeId: challenge.id,
-      code: digits,
-    });
-
-    if (verifyErr) {
-      setError("Incorrect code — double-check your app's time sync and try again.");
+    } catch (e) {
+      // A challenge/verify/issue call threw (network drop, Supabase 5xx)
+      // rather than returning an { error }. Mirror startEnroll's handling so
+      // the form doesn't hang on the spinner forever.
+      logClientError("auth.mfa_enroll_confirm_failed", e, { module: MODULE });
+      setError("Couldn't reach the server. Check your connection and try again.");
       setCode("");
       setLoading(false);
       inputRef.current?.focus();
-      return;
     }
-
-    // Enrollment verified — session is now AAL2. Issue recovery codes
-    // before navigating away so the user MUST see + acknowledge them.
-    const issued = await issueRecoveryCodesAction();
-    if (!issued.ok) {
-      // Don't block the user from finishing enrollment if codes fail to
-      // issue — they can regenerate from settings. Log + continue.
-      log.error("recovery_codes_issue_failed", { reason: issued.error });
-      router.replace(next);
-      return;
-    }
-
-    setRecoveryCodes(issued.codes);
-    setLoading(false);
   }
 
   if (recoveryCodes) {

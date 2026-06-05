@@ -11,7 +11,8 @@
  * independently for a single user (e.g. admin "regenerate" button later).
  */
 
-import type { D1Database, Ai } from "@cloudflare/workers-types";
+import type { D1Database, Ai, R2Bucket } from "@cloudflare/workers-types";
+import type { MonthlyReportListItem } from "@/schemas/api/responses";
 import { z } from "zod";
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
@@ -272,7 +273,69 @@ export async function assembleMonthlyReport(
   };
 }
 
-/** Build the R2 key for a report. */
+/** Build the R2 key for a report's JSON payload. */
 export function reportKey(userId: string, monthKey: string): string {
   return `reports/${userId}/${monthKey}.json`;
+}
+
+/** Build the R2 key for a report's rendered PDF (sibling of the JSON). */
+export function reportPdfKey(userId: string, monthKey: string): string {
+  return `reports/${userId}/${monthKey}.pdf`;
+}
+
+/**
+ * List a user's stored monthly reports (newest first, up to `limit` months).
+ *
+ * Reads the `reports/{userId}/` R2 prefix, which holds both `{month}.json`
+ * (the report payload) and `{month}.pdf` (the rendered PDF). We key the list
+ * off the JSON objects and set `hasPdf` from the sibling `.pdf` presence so
+ * the web page + the mobile list route share one implementation. Objects that
+ * fail schema validation are skipped (never surface a corrupt row).
+ */
+export async function listMonthlyReports(
+  userId: string,
+  env:    { R2: R2Bucket },
+  limit:  number = 12,
+): Promise<MonthlyReportListItem[]> {
+  const listed = await env.R2.list({ prefix: `reports/${userId}/`, limit: limit * 2 + 8 });
+  const objects = listed.objects ?? [];
+
+  // Months that have a rendered PDF available.
+  const pdfMonths = new Set<string>();
+  for (const o of objects) {
+    const m = o.key.match(/\/(\d{4}-\d{2})\.pdf$/);
+    if (m) pdfMonths.add(m[1]!);
+  }
+
+  // JSON payloads, newest first.
+  const jsonKeys = objects
+    .map((o) => o.key)
+    .filter((k) => k.endsWith(".json"))
+    .sort((a, b) => b.localeCompare(a))
+    .slice(0, limit);
+
+  const settled = await Promise.all(
+    jsonKeys.map(async (key) => {
+      try {
+        const r = await env.R2.get(key);
+        if (!r) return null;
+        const parsed = monthlyReportSchema.safeParse(await r.json());
+        if (!parsed.success) return null;
+        const d = parsed.data;
+        return {
+          month:            d.month,
+          label:            d.label,
+          headline:         d.headline,
+          totalIncomeCents: d.totalIncomeCents,
+          totalSpentCents:  d.totalSpentCents,
+          totalSavedCents:  d.totalSavedCents,
+          healthScore:      d.healthScore,
+          hasPdf:           pdfMonths.has(d.month),
+        } satisfies MonthlyReportListItem;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return settled.filter((x): x is MonthlyReportListItem => x !== null);
 }

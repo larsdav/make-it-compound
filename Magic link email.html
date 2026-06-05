@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign in to Compound</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&display=swap');
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background-color: #0f1117;
+      font-family: 'DM Sans', -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      padding: 40px 16px;
+    }
+
+    .wrapper {
+      max-width: 480px;
+      margin: 0 auto;
+    }
+
+    .logo-row {
+      text-align: center;
+      margin-bottom: 32px;
+    }
+
+    .logo {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .logo-mark {
+      width: 32px;
+      height: 32px;
+      background: linear-gradient(135deg, #1D9E75 0%, #0F6E56 100%);
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .logo-mark svg {
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke: #fff;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .logo-text {
+      font-size: 17px;
+      font-weight: 600;
+      color: #e2e8f0;
+      letter-spacing: -0.3px;
+    }
+
+    .card {
+      background: #181c24;
+      border: 1px solid #2a3040;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+
+    .card-accent {
+      height: 3px;
+      background: linear-gradient(90deg, #1D9E75 0%, #5DCAA5 60%, #9FE1CB 100%);
+    }
+
+    .card-body {
+      padding: 40px 40px 36px;
+    }
+
+    .heading {
+      font-size: 22px;
+      font-weight: 600;
+      color: #f1f5f9;
+      letter-spacing: -0.4px;
+      margin-bottom: 8px;
+    }
+
+    .subheading {
+      font-size: 15px;
+      color: #64748b;
+      line-height: 1.6;
+      margin-bottom: 32px;
+    }
+
+    .code-label {
+      font-size: 13px;
+      font-weight: 500;
+      color: #64748b;
+      text-align: center;
+      margin-bottom: 12px;
+    }
+
+    .code-box {
+      background: #0f1117;
+      border: 1px solid #2a3040;
+      border-radius: 12px;
+      padding: 22px 16px;
+      text-align: center;
+      margin-bottom: 28px;
+    }
+
+    .code {
+      font-size: 34px;
+      font-weight: 600;
+      color: #5DCAA5;
+      letter-spacing: 10px;
+      /* trailing margin offsets the last letter-spacing gap so the code stays optically centered */
+      margin-left: 10px;
+    }
+
+    .or-divider {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+
+    .or-divider .line {
+      flex: 1;
+      height: 1px;
+      background: #2a3040;
+    }
+
+    .or-divider .or {
+      font-size: 12px;
+      font-weight: 500;
+      color: #475569;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 14px 24px;
+      background: #1D9E75;
+      color: #ffffff;
+      font-family: 'DM Sans', sans-serif;
+      font-size: 15px;
+      font-weight: 500;
+      text-align: center;
+      text-decoration: none;
+      border-radius: 10px;
+      letter-spacing: -0.1px;
+      margin-bottom: 32px;
+    }
+
+    .divider {
+      height: 1px;
+      background: #2a3040;
+      margin-bottom: 24px;
+    }
+
+    .footer-text {
+      font-size: 13px;
+      color: #334155;
+      line-height: 1.6;
+      text-align: center;
+    }
+
+    .footer-outer {
+      text-align: center;
+      margin-top: 28px;
+    }
+
+    .footer-outer p {
+      font-size: 12px;
+      color: #334155;
+      line-height: 1.7;
+    }
+
+    .footer-outer a {
+      color: #475569;
+    }
+
+    @media (max-width: 560px) {
+      .card-body { padding: 28px 24px 24px; }
+      .code { font-size: 30px; letter-spacing: 8px; margin-left: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+
+    <div class="logo-row">
+      <div class="logo">
+        <div class="logo-mark">
+          <svg viewBox="0 0 18 18">
+            <polyline points="2,13 6,8 10,11 16,4"/>
+          </svg>
+        </div>
+        <span class="logo-text">Compound</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-accent"></div>
+      <div class="card-body">
+
+        <h1 class="heading">Sign in to Compound</h1>
+        <p class="subheading">Enter this code in the Compound app, or use the button below to sign in on the web. Expires in 10 minutes.</p>
+
+        <p class="code-label">Your verification code</p>
+        <div class="code-box">
+          <span class="code">{{ .Token }}</span>
+        </div>
+
+        <div class="or-divider">
+          <span class="line"></span>
+          <span class="or">or</span>
+          <span class="line"></span>
+        </div>
+
+        <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=magiclink&next=/app" class="btn">Sign in on the web →</a>
+
+        <div class="divider"></div>
+
+        <p class="footer-text">
+          If you didn't request this, you can safely ignore this email — your account remains secure.
+        </p>
+
+      </div>
+    </div>
+
+    <div class="footer-outer">
+      <p>
+        Sent by <a href="https://makeitcompound.com">Make It Compound</a><br>
+        Questions? <a href="mailto:hello@makeitcompound.com">hello@makeitcompound.com</a>
+      </p>
+    </div>
+
+  </div>
+</body>
+</html>
+
+
+--confirm email address
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Confirm your email · Compound</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&display=swap');
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background-color: #0f1117;
+      font-family: 'DM Sans', -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      padding: 40px 16px;
+    }
+
+    .wrapper {
+      max-width: 480px;
+      margin: 0 auto;
+    }
+
+    .logo-row {
+      text-align: center;
+      margin-bottom: 32px;
+    }
+
+    .logo {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .logo-mark {
+      width: 32px;
+      height: 32px;
+      background: linear-gradient(135deg, #1D9E75 0%, #0F6E56 100%);
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .logo-mark svg {
+      width: 18px;
+      height: 18px;
+      fill: none;
+      stroke: #fff;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .logo-text {
+      font-size: 17px;
+      font-weight: 600;
+      color: #e2e8f0;
+      letter-spacing: -0.3px;
+    }
+
+    .card {
+      background: #181c24;
+      border: 1px solid #2a3040;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+
+    .card-accent {
+      height: 3px;
+      background: linear-gradient(90deg, #1D9E75 0%, #5DCAA5 60%, #9FE1CB 100%);
+    }
+
+    .card-body {
+      padding: 40px 40px 36px;
+    }
+
+    .heading {
+      font-size: 22px;
+      font-weight: 600;
+      color: #f1f5f9;
+      letter-spacing: -0.4px;
+      margin-bottom: 8px;
+    }
+
+    .subheading {
+      font-size: 15px;
+      color: #64748b;
+      line-height: 1.6;
+      margin-bottom: 32px;
+    }
+
+    .code-label {
+      font-size: 13px;
+      font-weight: 500;
+      color: #64748b;
+      text-align: center;
+      margin-bottom: 12px;
+    }
+
+    .code-box {
+      background: #0f1117;
+      border: 1px solid #2a3040;
+      border-radius: 12px;
+      padding: 22px 16px;
+      text-align: center;
+      margin-bottom: 28px;
+    }
+
+    .code {
+      font-size: 34px;
+      font-weight: 600;
+      color: #5DCAA5;
+      letter-spacing: 10px;
+      /* trailing margin offsets the last letter-spacing gap so the code stays optically centered */
+      margin-left: 10px;
+    }
+
+    .or-divider {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+
+    .or-divider .line {
+      flex: 1;
+      height: 1px;
+      background: #2a3040;
+    }
+
+    .or-divider .or {
+      font-size: 12px;
+      font-weight: 500;
+      color: #475569;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    .btn {
+      display: block;
+      width: 100%;
+      padding: 14px 24px;
+      background: #1D9E75;
+      color: #ffffff;
+      font-family: 'DM Sans', sans-serif;
+      font-size: 15px;
+      font-weight: 500;
+      text-align: center;
+      text-decoration: none;
+      border-radius: 10px;
+      letter-spacing: -0.1px;
+      margin-bottom: 32px;
+    }
+
+    .divider {
+      height: 1px;
+      background: #2a3040;
+      margin-bottom: 24px;
+    }
+
+    .footer-text {
+      font-size: 13px;
+      color: #334155;
+      line-height: 1.6;
+      text-align: center;
+    }
+
+    .footer-outer {
+      text-align: center;
+      margin-top: 28px;
+    }
+
+    .footer-outer p {
+      font-size: 12px;
+      color: #334155;
+      line-height: 1.7;
+    }
+
+    .footer-outer a {
+      color: #475569;
+    }
+
+    @media (max-width: 560px) {
+      .card-body { padding: 28px 24px 24px; }
+      .code { font-size: 30px; letter-spacing: 8px; margin-left: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+
+    <div class="logo-row">
+      <div class="logo">
+        <div class="logo-mark">
+          <svg viewBox="0 0 18 18">
+            <polyline points="2,13 6,8 10,11 16,4"/>
+          </svg>
+        </div>
+        <span class="logo-text">Compound</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-accent"></div>
+      <div class="card-body">
+
+        <h1 class="heading">Confirm your email</h1>
+        <p class="subheading">Welcome to Compound. Enter this code in the app, or use the button below to confirm your email and finish setting up your account. Expires in 10 minutes.</p>
+
+        <p class="code-label">Your confirmation code</p>
+        <div class="code-box">
+          <span class="code">{{ .Token }}</span>
+        </div>
+
+        <div class="or-divider">
+          <span class="line"></span>
+          <span class="or">or</span>
+          <span class="line"></span>
+        </div>
+
+       <a href="{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=signup&next=/app/onboarding" class="btn">Confirm &amp; get started →</a>
+
+        <div class="divider"></div>
+
+        <p class="footer-text">
+          If you didn't create a Compound account, you can safely ignore this email — no account will be created.
+        </p>
+
+      </div>
+    </div>
+
+    <div class="footer-outer">
+      <p>
+        Sent by <a href="https://makeitcompound.com">Make It Compound</a><br>
+        Questions? <a href="mailto:hello@makeitcompound.com">hello@makeitcompound.com</a>
+      </p>
+    </div>
+
+  </div>
+</body>
+</html>

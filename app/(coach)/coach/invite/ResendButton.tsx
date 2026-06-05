@@ -12,15 +12,19 @@ export default function ResendButton({ invitationId }: { invitationId: string })
   function onClick() {
     setFeedback(null);
     startTransition(async () => {
-      const fd = new FormData();
-      fd.append("invitationId", invitationId);
-      const res = await resendCoachInvite(fd);
-      if (res.ok) {
-        setFeedback({ kind: "ok", text: "Resent" });
-        setTimeout(() => setFeedback(null), 4000);
-        router.refresh();
-      } else {
-        setFeedback({ kind: "error", text: res.error });
+      try {
+        const fd = new FormData();
+        fd.append("invitationId", invitationId);
+        const res = await resendCoachInvite(fd);
+        if (res.ok) {
+          setFeedback({ kind: "ok", text: "Resent" });
+          setTimeout(() => setFeedback(null), 4000);
+          router.refresh();
+        } else {
+          setFeedback({ kind: "error", text: res.error });
+        }
+      } catch {
+        setFeedback({ kind: "error", text: "Couldn't reach the server. Please try again." });
       }
     });
   }

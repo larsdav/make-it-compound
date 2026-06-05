@@ -23,6 +23,7 @@ import type {
   TransactionResponse,
   TransactionsResponse as SharedTransactionsResponse,
   CategoryResponse,
+  WealthBuildingResponse as SharedWealthBuildingResponse,
   BudgetRowResponse,
   BudgetsResponse as SharedBudgetsResponse,
   GoalType as SharedGoalType,
@@ -40,6 +41,9 @@ import type {
   RecurringResponse as SharedRecurringResponse,
   HouseholdMemberResponse,
   HouseholdResponse as SharedHouseholdResponse,
+  MonthlyReportResponse as SharedMonthlyReportResponse,
+  MonthlyReportListItem as SharedMonthlyReportListItem,
+  MonthlyReportsListResponse as SharedMonthlyReportsListResponse,
 } from "@shared/api/responses";
 
 // ── Mobile-only ───────────────────────────────────────────────────────────────
@@ -99,6 +103,14 @@ export interface TransactionFilters {
 // ── Categories ──────────────────────────────────────────────────────────────
 
 export type Category = CategoryResponse;
+
+/** Wealth-building reporting tag on a category (orthogonal to `kind`). Mirrors
+ *  the server's lib/categories/flow-role FLOW_ROLES. A category carrying any of
+ *  these is an internal money-move, so the server forces kind='transfer'. */
+export type FlowRole = "saving" | "investing" | "debt_paydown";
+
+/** GET /api/wealth-building — saving + investing transfer rollup over a window. */
+export type WealthBuildingResponse = SharedWealthBuildingResponse;
 
 // ── Budgets ─────────────────────────────────────────────────────────────────
 
@@ -186,6 +198,12 @@ export interface ProfileResponse {
 
 export type HouseholdMember = HouseholdMemberResponse;
 export type HouseholdResponse = SharedHouseholdResponse;
+
+// ── Monthly reports ────────────────────────────────────────────────────────
+
+export type MonthlyReport            = SharedMonthlyReportResponse;
+export type MonthlyReportListItem    = SharedMonthlyReportListItem;
+export type MonthlyReportsResponse   = SharedMonthlyReportsListResponse;
 
 // ── Plaid ──────────────────────────────────────────────────────────────────
 

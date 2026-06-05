@@ -45,29 +45,37 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
   function handleRevoke(sessionId: string) {
     setError(null);
     startTransition(async () => {
-      const result = await revokeSessionAction(sessionId);
-      if (!result.ok) {
-        setError(result.error);
-        return;
+      try {
+        const result = await revokeSessionAction(sessionId);
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
+        router.refresh();
+      } catch {
+        setError("Couldn't reach the server. Check your connection and try again.");
       }
-      router.refresh();
     });
   }
 
   function handleRevokeAllOthers() {
     setError(null);
     startTransition(async () => {
-      const result = await revokeAllOtherSessionsAction();
-      setConfirmAll(false);
-      if (!result.ok) {
-        if (result.stepUpUrl) {
-          window.location.href = result.stepUpUrl;
+      try {
+        const result = await revokeAllOtherSessionsAction();
+        setConfirmAll(false);
+        if (!result.ok) {
+          if (result.stepUpUrl) {
+            window.location.href = result.stepUpUrl;
+            return;
+          }
+          setError(result.error);
           return;
         }
-        setError(result.error);
-        return;
+        router.refresh();
+      } catch {
+        setError("Couldn't reach the server. Check your connection and try again.");
       }
-      router.refresh();
     });
   }
 

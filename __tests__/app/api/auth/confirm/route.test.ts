@@ -110,4 +110,17 @@ describe("GET /auth/confirm", () => {
     const res = await callRoute({ token_hash: "bad", type: "magiclink" });
     expect(res.url).toContain("error=link_invalid");
   });
+
+  it("does NOT bounce to /login when the AAL check THROWS — falls back to enroll", async () => {
+    // REGRESSION: getAuthenticatorAssuranceLevel() throwing (network drop /
+    // Supabase 5xx) used to reject completePostAuth, sending the user back to
+    // /login DESPITE a freshly-minted valid session ("I clicked my link and
+    // got kicked out"). It must instead default to the enroll redirect; the
+    // middleware MFA gate re-checks AAL on the next request.
+    mockGetAuthenticatorAssuranceLevel.mockRejectedValueOnce(new Error("network down"));
+    const res = await callRoute({ token_hash: "good", type: "magiclink", next: "/app/budget" });
+    expect(res.url).not.toContain("/login");
+    expect(res.url).toContain("/auth/mfa/enroll");
+    expect(res.url).toContain("next=");
+  });
 });

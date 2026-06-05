@@ -3,11 +3,14 @@
  * REST endpoint. The query-key catalog in queryClient.ts pairs with this.
  */
 
-import { api, apiText } from "./client";
+import { api, apiText, apiBinaryBase64 } from "./client";
 import type {
+  MonthlyReport,
+  MonthlyReportsResponse,
   AccountsResponse,
   BootResponse,
   Category,
+  FlowRole,
   GoalType,
   GoalsResponse,
   GoalDetail,
@@ -25,6 +28,7 @@ import type {
   TransactionFilters,
   PlaidLinkTokenResponse,
   VersionResponse,
+  WealthBuildingResponse,
 } from "./types";
 
 // ── Mobile-only ────────────────────────────────────────────────────────────
@@ -134,14 +138,40 @@ export const listCategories = (includeArchived = false): Promise<{ categories: C
   return api(`/api/categories${tail}`);
 };
 
-export const createCategory = (input: { name: string; icon?: string; isIncome?: boolean }) =>
+// `flowRole` ('saving' | 'investing' | 'debt_paydown' | null) is the wealth-building
+// reporting tag (lib/categories/flow-role on the server). The server forces
+// kind='transfer' whenever a flowRole is set, so the client need not send `kind`
+// alongside it — but `kind` is accepted for the explicit Expense/Income/Transfer
+// type toggle. Mirrors the web CategoriesManager + the /api/categories contract.
+export const createCategory = (input: {
+  name: string;
+  icon?: string;
+  isIncome?: boolean;
+  kind?: "expense" | "income" | "transfer";
+  flowRole?: FlowRole | null;
+}) =>
   api<{ id: string }>("/api/categories", { method: "POST", body: input });
 
 export const updateCategory = (
   id: string,
-  input: { name?: string; icon?: string | null; color?: string | null; isIncome?: boolean; archived?: boolean },
+  input: {
+    name?: string;
+    icon?: string | null;
+    color?: string | null;
+    isIncome?: boolean;
+    archived?: boolean;
+    flowRole?: FlowRole | null;
+  },
 ) =>
   api(`/api/categories/${id}`, { method: "PATCH", body: input });
+
+// ── Wealth-building ──────────────────────────────────────────────────────────
+
+/** "Money moved toward your future" — saving + investing transfer rollup over
+ *  the last `months` (~30-day) window. Mirrors the web dashboard card; the web
+ *  default is months=1. Returns zeros when nothing was tagged (card hides). */
+export const getWealthBuilding = (months = 1): Promise<WealthBuildingResponse> =>
+  api(`/api/wealth-building?months=${months}`);
 
 // ── Budgets ────────────────────────────────────────────────────────────────
 
@@ -307,6 +337,18 @@ export const createStripeCheckout = (
 
 export const createStripePortal = (): Promise<{ url: string }> =>
   api("/api/stripe/portal", { method: "POST" });
+
+// ── Monthly reports ──────────────────────────────────────────────────────────
+
+export const getMonthlyReports = (limit = 12): Promise<MonthlyReportsResponse> =>
+  api(`/api/reports/monthly?limit=${limit}`);
+
+export const getMonthlyReport = (month: string): Promise<MonthlyReport> =>
+  api(`/api/reports/monthly/${month}`);
+
+/** Fetch the rendered monthly-report PDF as base64 (for share/save). */
+export const downloadMonthlyReportPdf = (month: string): Promise<string> =>
+  apiBinaryBase64(`/api/reports/monthly/${month}/pdf`);
 
 // ── Net worth ──────────────────────────────────────────────────────────────
 

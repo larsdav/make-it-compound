@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
-import { monthlyReportSchema } from "@/lib/reports/monthly";
+import { listMonthlyReports } from "@/lib/reports/monthly";
 import { getFreedomSnapshot } from "@/lib/freedom-inputs";
 import ReportsList from "./ReportsList";
 import FreedomHeroCard from "@/components/app/FreedomHeroCard";
@@ -13,16 +13,6 @@ export const metadata: Metadata = {
   title:  "Monthly Reports",
   robots: { index: false, follow: false },
 };
-
-interface ListItem {
-  month:       string;
-  label:       string;
-  headline:    string;
-  totalIncome: number;
-  totalSpent:  number;
-  totalSaved:  number;
-  healthScore: number | null;
-}
 
 export default async function ReportsPage() {
   const supabase = await createClient();
@@ -38,34 +28,10 @@ export default async function ReportsPage() {
   // getFreedomSnapshot, so the rate and the FI date can never contradict.
   const savingsRatePct = snapshot.savingsRatePct;
 
-  // R2 listing of /reports/{userId}/{YYYY-MM}.json. R2 sorts ascending; we
-  // reverse to newest-first.
-  const listed = await env.R2.list({ prefix: `reports/${user.id}/`, limit: 24 });
-  const objects = (listed.objects ?? []).sort((a, b) => b.key.localeCompare(a.key)).slice(0, 12);
-
-  const settled = await Promise.all(
-    objects.map(async (obj) => {
-      try {
-        const r = await env.R2.get(obj.key);
-        if (!r) return null;
-        const parsed = monthlyReportSchema.safeParse(await r.json());
-        if (!parsed.success) return null;
-        const d = parsed.data;
-        return {
-          month:       d.month,
-          label:       d.label,
-          headline:    d.headline,
-          totalIncome: d.totalIncomeCents,
-          totalSpent:  d.totalSpentCents,
-          totalSaved:  d.totalSavedCents,
-          healthScore: d.healthScore,
-        } satisfies ListItem;
-      } catch {
-        return null;
-      }
-    }),
-  );
-  const items = settled.filter((x): x is ListItem => x !== null);
+  // At-a-glance list of /reports/{userId}/{YYYY-MM}.json, newest first, each
+  // flagged with whether a rendered PDF is available for download. Shared with
+  // the mobile REST mirror (GET /api/reports/monthly) via listMonthlyReports.
+  const items = await listMonthlyReports(user.id, env);
 
   return (
     <PageShell width="standard" className="space-y-6">

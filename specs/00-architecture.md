@@ -30,6 +30,23 @@ D1. Everything is served from `makeitcompound.com`.
 - **Deploys run migrations first, to BOTH envs for a full deploy.** Schema must
   never lag the worker. The canonical procedure is in [CLAUDE.md](../CLAUDE.md)
   "Deploy Procedure" — that section is authoritative for operations.
+- **Handled client errors must be observable.** A caught error in a browser
+  component is invisible to Sentry by default (the SDK only auto-captures
+  *unhandled* errors + error-boundary throws), and the server logger
+  (`lib/log.ts`) no-ops its Sentry forward in the browser. So every meaningful
+  client `catch` calls `logClientError(event, err, { module })`
+  ([lib/log-client.ts](../lib/log-client.ts)) — it captures a Sentry Issue
+  (tagged `evt`/`module`, PII-scrubbed via the shared `beforeSend`) AND mirrors
+  a `console.error` line. All `error.tsx`/`global-error.tsx` boundaries use it
+  (NOT the server `logger`) so client render crashes actually reach Sentry.
+  Low-stakes high-frequency UI toggles may stay toast-only to avoid Issue noise.
+- **Client `fetch` that gates a spinner must have a timeout.** A bare `fetch`
+  only rejects on a *network* failure, so a stalled (accepted-but-silent) server
+  pins the spinner forever even behind a `try/catch`. Read-on-mount loads use
+  `fetchJson(url, { timeoutMs, retries })` ([lib/fetch-json.ts](../lib/fetch-json.ts)),
+  which bounds the wait with `AbortSignal.timeout` and adds opt-in exponential-
+  backoff retry. **Retry is for idempotent requests only** (GET, or a deduped
+  POST) — never a payment/irreversible write; the helper defaults to `retries: 0`.
 
 ## Product model
 

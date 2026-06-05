@@ -190,17 +190,21 @@
   // full tail coverage) but traces drop to 10% sampling and don't persist.
   // Persisted traces multiply by every queue message + every cron tick, so
   // they're the dominant observability cost on this worker.
+  // Destinations forward OTLP data to Sentry; names must match the
+  // dashboard entries at Workers & Pages → Observability → Destinations.
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1,
     "logs": {
       "enabled": true,
-      "invocation_logs": true
+      "invocation_logs": true,
+      "destinations": ["sentry-logs"]
     },
     "traces": {
       "enabled": true,
       "persist": false,
-      "head_sampling_rate": 0.1
+      "head_sampling_rate": 1,
+      "destinations": ["sentry-traces"]
     }
   },
   "vars": {
@@ -343,11 +347,12 @@
         ]
       },
       "observability": {
-        // Dev — cheapest tier. Bump when actively debugging.
+        // Dev — cheapest tier. Bump when actively debugging. Destinations
+        // wired to the same Sentry endpoints as prod for dev-side visibility.
         "enabled": true,
         "head_sampling_rate": 0.1,
-        "logs":   { "enabled": true, "invocation_logs": true },
-        "traces": { "enabled": true, "persist": false, "head_sampling_rate": 0.01 }
+        "logs":   { "enabled": true, "invocation_logs": true, "destinations": ["sentry-logs"] },
+        "traces": { "enabled": true, "persist": false, "head_sampling_rate": 0.01, "destinations": ["sentry-traces"] }
       },
       "vars": {
         "CLOUDFLARE_ACCOUNT_ID": "64aa1ee0afc40580ee580b68139fd0ed",

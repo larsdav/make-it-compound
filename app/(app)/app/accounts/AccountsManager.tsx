@@ -8,6 +8,7 @@ import { createAccount, updateAccount, deleteAccount, renameAccount, type Accoun
 import { validateRequired, validateAmount, validateMask, hasErrors } from "@/lib/form-validation";
 import { Sparkline } from "@/components/app/Sparkline";
 import { fmtRelativeTime } from "@/lib/format";
+import { logClientError } from "@/lib/log-client";
 
 // react-plaid-link is ~490 KB minified. Keep it out of the /app/accounts
 // initial bundle so LCP isn't paying for a chunk that only fires when the
@@ -377,7 +378,16 @@ export default function AccountsManager({
     if (hasErrors(errors)) return;
 
     setSaving(true); setServerError("");
-    const result = await createAccount(Object.fromEntries(fd) as AccountInput);
+    let result: Awaited<ReturnType<typeof createAccount>>;
+    try {
+      result = await createAccount(Object.fromEntries(fd) as AccountInput);
+    } catch (e) {
+      logClientError("accounts.create_failed", e, { module: "accounts.manager" });
+      setSaving(false);
+      const msg = "Couldn't reach the server. Check your connection and try again.";
+      toast.error(msg); setServerError(msg);
+      return;
+    }
     setSaving(false);
     if (result.error) { toast.error(result.error); setServerError(result.error); return; }
     toast.success("Account added");
@@ -399,7 +409,16 @@ export default function AccountsManager({
     if (hasErrors(errors)) return;
 
     setSaving(true); setServerError("");
-    const result = await updateAccount(id, Object.fromEntries(fd) as AccountInput);
+    let result: Awaited<ReturnType<typeof updateAccount>>;
+    try {
+      result = await updateAccount(id, Object.fromEntries(fd) as AccountInput);
+    } catch (e) {
+      logClientError("accounts.update_failed", e, { module: "accounts.manager" });
+      setSaving(false);
+      const msg = "Couldn't reach the server. Check your connection and try again.";
+      toast.error(msg); setServerError(msg);
+      return;
+    }
     setSaving(false);
     if (result.error) { toast.error(result.error); setServerError(result.error); return; }
     toast.success("Account updated");
@@ -419,15 +438,22 @@ export default function AccountsManager({
     // we router.refresh() so the parent ships an array without this row.
     startTransition(async () => {
       removeAccountOptimistically(id);
-      const result = await deleteAccount(id);
-      setDeletingId(null);
-      if (result.error) {
-        toast.error(result.error);
-        setServerError(result.error);
-        return;
+      try {
+        const result = await deleteAccount(id);
+        setDeletingId(null);
+        if (result.error) {
+          toast.error(result.error);
+          setServerError(result.error);
+          return;
+        }
+        toast.success("Account deleted");
+        router.refresh();
+      } catch (e) {
+        logClientError("accounts.delete_failed", e, { module: "accounts.manager" });
+        setDeletingId(null);
+        toast.error("Couldn't delete the account. Check your connection and try again.");
+        router.refresh();
       }
-      toast.success("Account deleted");
-      router.refresh();
     });
   }
 

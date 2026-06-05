@@ -87,15 +87,26 @@ export default function SettingsForm({
     setSaving(true);
     setSaved(false);
     setServerError("");
-    const result = await updateProfile({
-      full_name: fullNameVal,
-      household_size: householdVal,
-      monthly_income: incomeVal,
-      pretax_401k: k401Val,
-      pretax_match: matchVal,
-      pretax_hsa: hsaVal,
-      gross_income: grossVal,
-    });
+    let result: Awaited<ReturnType<typeof updateProfile>>;
+    try {
+      result = await updateProfile({
+        full_name: fullNameVal,
+        household_size: householdVal,
+        monthly_income: incomeVal,
+        pretax_401k: k401Val,
+        pretax_match: matchVal,
+        pretax_hsa: hsaVal,
+        gross_income: grossVal,
+      });
+    } catch {
+      // Server action threw (dropped connection / aborted RPC) — clear saving
+      // so the button isn't stuck on "Saving…".
+      setSaving(false);
+      const msg = "Couldn't reach the server. Check your connection and try again.";
+      toast.error(msg);
+      setServerError(msg);
+      return;
+    }
     setSaving(false);
     if (result.error) {
       if ("fieldErrors" in result && result.fieldErrors) {

@@ -1,9 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { logger } from "@/lib/log";
-
-const log = logger.child({ module: "app.error" });
+import { logClientError } from "@/lib/log-client";
 
 export default function AppError({
   error,
@@ -13,7 +11,7 @@ export default function AppError({
   reset: () => void;
 }) {
   useEffect(() => {
-    log.error("boundary_caught", { err: error, digest: error.digest });
+    logClientError("boundary_caught", error, { module: "app.error", digest: error.digest });
   }, [error]);
 
   return (

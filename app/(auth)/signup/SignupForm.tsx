@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Turnstile } from "@marsidev/react-turnstile";
 import { requestSignupMagicLink } from "@/app/(auth)/auth/sign-in/actions";
+import { logClientError } from "@/lib/log-client";
 
 /**
  * Signup — magic-link flow (link in email, no in-app code entry).
@@ -33,18 +34,26 @@ export default function SignupForm() {
     // /auth/confirm for why we no longer use the PKCE /auth/callback.
     const redirectTo = `${window.location.origin}/auth/confirm?next=${encodeURIComponent("/app/onboarding")}`;
 
-    const result = await requestSignupMagicLink({
-      email,
-      redirectTo,
-      ...(siteKey && captchaToken && captchaToken !== "dev" ? { captchaToken } : {}),
-    });
+    try {
+      const result = await requestSignupMagicLink({
+        email,
+        redirectTo,
+        ...(siteKey && captchaToken && captchaToken !== "dev" ? { captchaToken } : {}),
+      });
 
-    if (result?.error) {
-      setErrorMsg(result.error);
+      if (result?.error) {
+        setErrorMsg(result.error);
+        setStatus("error");
+        return;
+      }
+      setStatus("sent");
+    } catch (e) {
+      // Server action threw (dropped connection / aborted RPC) — reset out of
+      // the loading spinner so the user isn't stuck. See SignInForm.
+      logClientError("auth.signup_request_failed", e, { module: "auth.signup" });
+      setErrorMsg("Couldn't reach the server. Check your connection and try again.");
       setStatus("error");
-      return;
     }
-    setStatus("sent");
   }
 
   if (status === "sent") {
@@ -92,6 +101,13 @@ export default function SignupForm() {
           siteKey={siteKey}
           onSuccess={(token) => setCaptchaToken(token)}
           onExpire={() => setCaptchaToken(null)}
+          // See SignInForm — without onError a failed challenge silently
+          // disables submit with no message.
+          onError={() => {
+            setCaptchaToken(null);
+            setErrorMsg("Couldn't load the verification challenge. Refresh the page and try again.");
+            setStatus("error");
+          }}
           options={{ theme: "light" }}
         />
       )}

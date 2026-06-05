@@ -39,23 +39,27 @@ export default function TaxInputsForm(initial: Props) {
 
   async function save() {
     startTransition(async () => {
-      const res = await fetch("/api/tax-inputs", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          taxYear:                       initial.taxYear,
-          filingStatus:                  filingStatus || null,
-          agiCents:                      agi || null,
-          mortgageInterest1098Cents:     mortgage1098 || null,
-          studentLoanInterest1098ECents: studentLoan || null,
-          scheduleCGrossCents:           scheduleC || null,
-          quarterlyPaidCents:            quarterly || null,
-          charitableExtraCents:          charitable || null,
-        }),
-      });
-      if (!res.ok) { toast.error("Could not save tax inputs"); return; }
-      toast.success("Saved");
-      router.refresh();
+      try {
+        const res = await fetch("/api/tax-inputs", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            taxYear:                       initial.taxYear,
+            filingStatus:                  filingStatus || null,
+            agiCents:                      agi || null,
+            mortgageInterest1098Cents:     mortgage1098 || null,
+            studentLoanInterest1098ECents: studentLoan || null,
+            scheduleCGrossCents:           scheduleC || null,
+            quarterlyPaidCents:            quarterly || null,
+            charitableExtraCents:          charitable || null,
+          }),
+        });
+        if (!res.ok) { toast.error("Could not save tax inputs"); return; }
+        toast.success("Saved");
+        router.refresh();
+      } catch {
+        toast.error("Couldn't reach the server. Check your connection and try again.");
+      }
     });
   }
 

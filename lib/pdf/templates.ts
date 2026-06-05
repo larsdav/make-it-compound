@@ -9,6 +9,8 @@
  * escapeHtml().
  */
 
+import type { MonthlyReport } from "@/lib/reports/monthly";
+
 function escapeHtml(s: string): string {
   return s
     .replace(/&/g, "&amp;")
@@ -369,5 +371,111 @@ export function renderComplianceExportHtml(input: CompliancePdfInput): string {
     `Compliance export · ${input.clientName ?? "Client"}`,
     body,
     `Compound compliance export · generated ${new Date().toISOString()}`,
+  );
+}
+
+// ─── Monthly family report ───────────────────────────────────────────────────
+
+/**
+ * Branded PDF of a monthly family report. Mirrors the on-screen
+ * (/app/reports) + email content: header band, income/spent/saved stats,
+ * top categories vs budget, biggest win, goal progress, health score, coach
+ * insight, and next-month focus. Fed by the same MonthlyReport payload the
+ * cron persists to R2, so the PDF can never contradict the dashboard.
+ */
+export function renderMonthlyReportPdfHtml(report: MonthlyReport, firstName: string): string {
+  const net = report.totalIncomeCents - report.totalSpentCents;
+  const generated = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+  const catRows = report.topCategories.length === 0
+    ? `<tr><td colspan="3" class="muted">No tracked spending this month.</td></tr>`
+    : report.topCategories.map((c) => {
+        const overUnder = c.deltaCents > 0
+          ? `${fmtCents(c.deltaCents)} over budget`
+          : `${fmtCents(-c.deltaCents)} under budget`;
+        return `<tr>
+          <td>${escapeHtml(c.name)}</td>
+          <td class="right">${fmtCents(c.spentCents)}</td>
+          <td class="right muted">${escapeHtml(overUnder)}</td>
+        </tr>`;
+      }).join("");
+
+  const winBlock = report.biggestWin
+    ? `<div class="band" style="margin-top:6px;">
+         <div class="eyebrow">🎉 Biggest win of the month</div>
+         <div style="font-size:13pt; font-weight:700; margin:4px 0 2px;">${escapeHtml(report.biggestWin.title)}</div>
+         <div class="sub">${escapeHtml(report.biggestWin.narrative)}</div>
+       </div>`
+    : "";
+
+  const goalRows = report.goalProgress.length === 0
+    ? `<p class="muted"><em>No active goals yet.</em></p>`
+    : report.goalProgress.map((g) => {
+        const pct = Math.max(0, Math.min(g.percent, 100));
+        return `<div style="margin:8px 0;">
+          <div style="display:flex; justify-content:space-between; font-size:9pt;">
+            <span style="font-weight:700;">${escapeHtml(g.title)}</span>
+            <span class="muted">${fmtCents(g.currentCents)} / ${fmtCents(g.targetCents)} · ${pct}%</span>
+          </div>
+          <div style="height:7px; background:var(--paper-soft); border-radius:4px; overflow:hidden; margin-top:3px;">
+            <div style="height:7px; width:${pct}%; background:var(--brand-green); border-radius:4px;"></div>
+          </div>
+        </div>`;
+      }).join("");
+
+  const scoreLine = report.healthScore !== null
+    ? `Budget health score: <strong>${report.healthScore}/100</strong>${
+        report.prevHealthScore !== null && report.prevHealthScore !== report.healthScore
+          ? ` (${report.healthScore > report.prevHealthScore ? "▲" : "▼"} ${Math.abs(report.healthScore - report.prevHealthScore)} vs last month)`
+          : ""
+      }`
+    : `Your first budget health score lands soon.`;
+
+  const coachBlock = report.coachInsight
+    ? `<h2>Coach insight</h2><div class="note"><div class="body">${escapeHtml(report.coachInsight)}</div></div>`
+    : "";
+
+  const body = `
+    <div class="band">
+      <div class="right">${escapeHtml(generated)}</div>
+      <div class="eyebrow">MAKE IT COMPOUND · MONTHLY REPORT</div>
+      <h1>${escapeHtml(report.label)}</h1>
+      <div class="sub">${escapeHtml(report.headline)}</div>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="label">Income</div><div class="value">${fmtCents(report.totalIncomeCents)}</div></div>
+      <div class="stat"><div class="label">Spent</div><div class="value">${fmtCents(report.totalSpentCents)}</div></div>
+      <div class="stat"><div class="label">Saved</div><div class="value">${fmtCents(report.totalSavedCents)}</div></div>
+      <div class="stat"><div class="label">Net</div><div class="value">${fmtCents(net)}</div></div>
+    </div>
+
+    <h2>Top categories</h2>
+    <table>
+      <thead><tr><th>Category</th><th class="right">Spent</th><th class="right">vs budget</th></tr></thead>
+      <tbody>${catRows}</tbody>
+    </table>
+
+    ${winBlock}
+
+    <h2>Goal progress</h2>
+    ${goalRows}
+
+    <p style="margin-top:14px;">${scoreLine}</p>
+
+    ${coachBlock}
+
+    <h2>Next month</h2>
+    <p>${escapeHtml(report.nextMonthPreview)}</p>
+
+    <p class="muted" style="margin-top:18px; font-size:7pt;">
+      Prepared for ${escapeHtml(firstName)}. The insights in this report are for informational
+      purposes only and are not financial, investment, tax, or legal advice.
+    </p>
+  `;
+
+  return page(
+    `Monthly Report · ${report.label}`,
+    body,
+    `Make It Compound · makeitcompound.com`,
   );
 }

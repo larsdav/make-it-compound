@@ -257,10 +257,24 @@ export async function completePostAuth(
     return NextResponse.redirect(`${origin}${next}`);
   }
 
-  // Check current assurance level and enrolled factors
-  const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-  const currentLevel = aalData?.currentLevel;
-  const nextLevel = aalData?.nextLevel;
+  // Check current assurance level and enrolled factors. If this throws
+  // (network drop, Supabase 5xx) we must NOT reject the whole route — the
+  // session is already valid, so bouncing to /login here would be a confusing
+  // "I clicked my link and got kicked out". Default to the enrollment redirect
+  // on failure: the middleware MFA gate re-checks AAL on the next request and
+  // will route an enrolled-but-unverified user to /auth/mfa anyway, so the
+  // worst case is one extra hop, never a lost session.
+  let currentLevel: string | undefined;
+  let nextLevel: string | undefined;
+  try {
+    const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    currentLevel = aalData?.currentLevel ?? undefined;
+    nextLevel = aalData?.nextLevel ?? undefined;
+  } catch (err) {
+    log.error("getAAL_failed", { userId: user?.id, err });
+    const redirectTo = encodeURIComponent(next);
+    return NextResponse.redirect(`${origin}/auth/mfa/enroll?next=${redirectTo}`);
+  }
 
   // Already at AAL2 — no MFA step needed
   if (currentLevel === "aal2") {

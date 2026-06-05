@@ -178,17 +178,21 @@
 	// but traces drop to 10% sampling and DON'T persist. Persisted traces
 	// scale linearly with invocations and are the most expensive observability
 	// tier; head sampling alone gives enough signal for performance work.
+	// Destinations forward OTLP data to Sentry; names must match the
+	// dashboard entries at Workers & Pages → Observability → Destinations.
 	"observability": {
 		"enabled": true,
 		"head_sampling_rate": 1,
 		"logs": {
 			"enabled": true,
-			"invocation_logs": true
+			"invocation_logs": true,
+			"destinations": ["sentry-logs"]
 		},
 		"traces": {
 			"enabled": true,
 			"persist": false,
-			"head_sampling_rate": 0.1
+			"head_sampling_rate": 1,
+			"destinations": ["sentry-traces"]
 		}
 	},
 	// Realistic CPU budget. Default Workers Paid limit is 30s. We cap at
@@ -400,11 +404,12 @@
 			},
 			"observability": {
 				// Dev — cheap. Traces sampled at 1% and not persisted. Bump
-				// when actively debugging a dev-only repro.
+				// when actively debugging a dev-only repro. Destinations wired
+				// to the same Sentry endpoints as prod for dev-side visibility.
 				"enabled": true,
 				"head_sampling_rate": 0.1,
-				"logs": { "enabled": true, "invocation_logs": true },
-				"traces": { "enabled": true, "persist": false, "head_sampling_rate": 0.01 }
+				"logs": { "enabled": true, "invocation_logs": true, "destinations": ["sentry-logs"] },
+				"traces": { "enabled": true, "persist": false, "head_sampling_rate": 0.01, "destinations": ["sentry-traces"] }
 			},
 			"limits": { "cpu_ms": 15000 },
 			// Smart placement is unnecessary in dev (no production latency

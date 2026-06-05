@@ -94,47 +94,37 @@ function emit(level: LogLevel, base: LogFields, event: string, fields?: LogField
   // on Workers (build-time injection didn't always surface). Sentry's own
   // `enabled` flag (set from DSN presence at withSentry init time) is the
   // authoritative dev/CI gate.
-  if (level === "info" || level === "warn" || level === "error") {
-    forwardToSentry(level, event, merged, rawErr);
+  if (level === "error") {
+    forwardToSentry(event, merged, rawErr);
   }
 }
 
 /**
- * Forward warn/error events to Sentry.
+ * Forward error events to Sentry as Issues (captureException).
+ *
+ * Logs/traces now reach Sentry via Cloudflare's native OTLP export
+ * (wrangler.jsonc observability.destinations). This path only handles
+ * what OTLP can't: grouping errors as deduplicated Issues with stack traces.
  *
  *   • Consumer worker: an active @sentry/cloudflare client exists (set up
- *     by `withSentry` in queue-consumer.ts), so we call captureException /
- *     captureMessage directly here.
- *   • Main worker (Next.js via OpenNext): @sentry/nextjs cannot be bundled
- *     in (its @sentry/node + @opentelemetry/* transitive deps require
- *     Node-only modules that esbuild can't resolve for the Workers
- *     target), so no SDK is initialised on this worker. Instead we POST
- *     the event over the CONSUMER service binding to /__sentry-forward,
- *     which re-emits through the consumer's already-initialised client.
+ *     by `withSentry`), so we call captureException directly.
+ *   • Main worker: @sentry/nextjs can't be bundled (Node-only deps), so we
+ *     POST to the consumer's /__sentry-forward handler over the service binding.
  *
- * Both paths are fire-and-forget via ctx.waitUntil — never block the
- * originating request on Sentry I/O. Both paths catch their own errors;
- * the structured JSON line is already on the console via emit() above so
- * the signal is never lost.
+ * Both paths are fire-and-forget via ctx.waitUntil and catch their own errors.
  */
 function forwardToSentry(
-  level: "info" | "warn" | "error",
   event: string,
   fields: LogFields,
   rawErr?: unknown,
 ): void {
-  // Browser: no SDK, nothing to do. Client errors will land in tail via
-  // console.error and (if re-enabled) in @sentry/nextjs's client bundle.
   if (typeof window !== "undefined") return;
+  // Only forward when there's an actual error to make an Issue from.
+  if (rawErr === undefined || rawErr === null) return;
 
-  // `fields` is already redacted; we keep its `err` ({ name, msg }) in `rest`
-  // so the Logs-tab entry still shows the error inline. `rawErr` is the
-  // un-redacted original used to build the Issue (real message + stack).
   const { module: mod, ...rest } = fields as { module?: string } & LogFields;
   const tags: Record<string, string> = { evt: event };
   if (typeof mod === "string") tags.module = mod;
-  // Attach the user id (if the caller supplied one) so Sentry can group and
-  // filter Issues/Logs by affected user — no PII, id only.
   const userId = typeof rest.userId === "string" ? rest.userId
     : typeof rest.userId === "number" ? String(rest.userId)
     : undefined;
@@ -142,70 +132,29 @@ function forwardToSentry(
 
   const work = (async () => {
     try {
-      // Path 1: consumer worker — direct capture via the active client.
-      // `@sentry/cloudflare` is lightweight (only depends on @sentry/core
-      // and @opentelemetry/api types) so it bundles cleanly into both
-      // workers — but getClient() returns null on the main worker because
-      // nothing has called withSentry there.
-      //
-      // IMPORTANT: use a string literal (not a variable) so esbuild can
-      // statically bundle it for the consumer worker. The webpackIgnore
-      // comment stops webpack from bundling it in the main worker, where
-      // it will fail at runtime and fall through to forwardViaConsumer.
+      // IMPORTANT: use a string literal so esbuild statically bundles this for
+      // the consumer worker. The webpackIgnore comment prevents webpack from
+      // bundling it in the main worker, where it falls through to forwardViaConsumer.
       const Sentry = await import(/* webpackIgnore: true */ "@sentry/cloudflare")
         .catch(() => null) as null | {
           getClient: () => unknown;
           captureException: (err: unknown, ctx?: unknown) => void;
-          logger: {
-            info:  (msg: string, attrs?: Record<string, unknown>) => void;
-            warn:  (msg: string, attrs?: Record<string, unknown>) => void;
-            error: (msg: string, attrs?: Record<string, unknown>) => void;
-          };
-          flush: (timeoutMs?: number) => Promise<boolean>;
         };
 
       if (Sentry && Sentry.getClient()) {
-        const attrs: Record<string, unknown> = {
-          ...rest,
-          ...(typeof mod === "string" ? { module: mod } : {}),
-          source_worker: "consumer",
-        };
-        // Real Error instances fingerprint as Issues for grouping, carrying
-        // the original message + stack. For non-Error errors (strings,
-        // objects) build a synthetic Error whose message is the actual thrown
-        // value (not the bare event slug) so the Issue is self-describing.
-        if (level === "error") {
-          if (rawErr instanceof Error) {
-            Sentry.captureException(rawErr, { level: "error", tags, extra: rest, user });
-          } else if (rawErr !== undefined && rawErr !== null) {
-            const detail = stringifyErr(rawErr);
-            const synth = new Error(`${event}: ${detail}`);
-            synth.name = "LoggedError";
-            Sentry.captureException(synth, { level: "error", tags, extra: { ...rest, originalErr: detail }, user });
-          }
+        if (rawErr instanceof Error) {
+          Sentry.captureException(rawErr, { level: "error", tags, extra: rest, user });
+        } else {
+          const detail = stringifyErr(rawErr);
+          const synth = new Error(`${event}: ${detail}`);
+          synth.name = "LoggedError";
+          Sentry.captureException(synth, { level: "error", tags, extra: { ...rest, originalErr: detail }, user });
         }
-        switch (level) {
-          case "info":  Sentry.logger.info (event, attrs); break;
-          case "warn":  Sentry.logger.warn (event, attrs); break;
-          case "error": Sentry.logger.error(event, attrs); break;
-        }
-        // DO NOT call Sentry.flush() here. In the scheduled-handler context,
-        // withSentry's wrapScheduledHandler adds flushAndDispose to
-        // ctx.waitUntil which correctly waits for all pending work before
-        // flushing. Calling flush from a floating promise races with that
-        // mechanism and can cause the client to be disposed before our
-        // Sentry.logger.* events reach the transport.
-        console.debug(`[sentry-forward] local capture ok: evt=${event} level=${level}`);
         return;
-      } else if (Sentry) {
-        // Sentry module loaded but no active client — happens if the dynamic
-        // import resolved on the main worker (webpack ignored it) or before
-        // withSentry has been called. Fall through to the service-binding path.
-        console.debug(`[sentry-forward] no client: evt=${event} level=${level}`);
       }
 
-      // Path 2: main worker — forward to the consumer via service binding.
-      await forwardViaConsumer(level, event, fields, rawErr);
+      // Main worker — forward to the consumer via service binding.
+      await forwardViaConsumer(event, fields, rawErr);
     } catch {
       // Never let logging itself throw.
     }
@@ -233,13 +182,12 @@ function forwardToSentry(
 }
 
 /**
- * POST the event to the consumer worker's /__sentry-forward handler.
- * Uses OpenNext's cf-context to resolve the CONSUMER service binding +
- * JOBS_TRIGGER_SECRET. If either is missing, silently drop — the console
- * line above is still in tail.
+ * POST the error to the consumer worker's /__sentry-forward handler so it
+ * can call captureException via its active @sentry/cloudflare client.
+ * Uses OpenNext's cf-context to resolve the CONSUMER binding + secret.
+ * Silently drops if either is missing — the console line is still in tail.
  */
 async function forwardViaConsumer(
-  level: "info" | "warn" | "error",
   event: string,
   fields: LogFields,
   rawErr?: unknown,
@@ -262,39 +210,20 @@ async function forwardViaConsumer(
     return;
   }
 
-  // Serialise the ORIGINAL error (rawErr — not the redacted copy in `fields`)
-  // into the wire shape the consumer's /__sentry-forward handler expects, so
-  // the receiver can rebuild an Error WITH its real message + stack for
-  // fingerprinting + grouping in Sentry. A non-Error thrown value still
-  // produces an Issue, titled with the stringified value rather than nothing.
-  //
-  // The redacted `fields` (which keeps `err: { name, msg }`) is forwarded as
-  // `fields` so the consumer's Logs-tab entry shows the error inline too.
   const serialisedErr = rawErr instanceof Error
     ? { name: rawErr.name, msg: rawErr.message, stack: rawErr.stack }
-    : rawErr !== undefined && rawErr !== null
-      ? { name: "LoggedError", msg: stringifyErr(rawErr) }
-      : undefined;
+    : { name: "LoggedError", msg: stringifyErr(rawErr) };
 
-  const res = await env.CONSUMER.fetch("https://consumer/__sentry-forward", {
+  await env.CONSUMER.fetch("https://consumer/__sentry-forward", {
     method: "POST",
     headers: {
       "content-type":  "application/json",
       "x-jobs-secret": env.JOBS_TRIGGER_SECRET,
     },
-    body: JSON.stringify({
-      level,
-      event,
-      fields,
-      err: serialisedErr,
-    }),
+    body: JSON.stringify({ event, fields, err: serialisedErr }),
   }).catch((err: unknown) => {
     console.warn(`[sentry-forward] consumer fetch failed: ${err instanceof Error ? err.message : String(err)}`);
-    return null;
   });
-  if (res && typeof (res as { status?: number }).status === "number") {
-    console.debug(`[sentry-forward] consumer responded ${(res as { status: number }).status} (evt=${event})`);
-  }
 }
 
 /**

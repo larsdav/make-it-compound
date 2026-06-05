@@ -35,7 +35,16 @@ export default function PushToggle() {
 
   async function enable() {
     setBusy(true);
-    const r = await subscribeToPush();
+    let r: Awaited<ReturnType<typeof subscribeToPush>>;
+    try {
+      r = await subscribeToPush();
+    } catch {
+      // subscribeToPush threw (network during registration / SW error) —
+      // clear busy so the toggle isn't stuck on "…".
+      setBusy(false);
+      toast.error("Couldn't enable push notifications");
+      return;
+    }
     setBusy(false);
     if (r.ok) {
       setState("on");
@@ -52,7 +61,13 @@ export default function PushToggle() {
 
   async function disable() {
     setBusy(true);
-    await unsubscribeFromPush();
+    try {
+      await unsubscribeFromPush();
+    } catch {
+      setBusy(false);
+      toast.error("Couldn't turn off push notifications. Please try again.");
+      return;
+    }
     setBusy(false);
     setState("off");
     toast.success("Push notifications off for this device");

@@ -251,14 +251,19 @@ export default function SubscriptionsClient({
       // Optimistic updates must be dispatched inside the transition, before
       // the await — the row vanishes immediately and reverts on error.
       if (opts?.optimisticHide) hideSubOptimistically(merchant);
-      const res = await fn();
-      setBusyMerchant(null);
-      if (res?.error) {
-        toast.error(res.error);
-        return;
+      try {
+        const res = await fn();
+        if (res?.error) {
+          toast.error(res.error);
+          return;
+        }
+        toast.success(successMsg);
+        router.refresh();
+      } catch {
+        toast.error("Couldn't reach the server. Please try again.");
+      } finally {
+        setBusyMerchant(null);
       }
-      toast.success(successMsg);
-      router.refresh();
     });
   }
 

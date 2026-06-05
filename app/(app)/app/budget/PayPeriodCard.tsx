@@ -67,23 +67,31 @@ export default function PayPeriodCard({ initialSchedule, monthlyExpectedCents, t
       return;
     }
     startTransition(async () => {
-      const res = await savePaySchedule({ frequency, anchorDate, amountCents });
-      if (res?.error) { toast.error(res.error); return; }
-      setSchedule({ frequency, anchorDate, amountCents });
-      setEditing(false);
-      toast.success("Paycheck cadence saved");
-      router.refresh();
+      try {
+        const res = await savePaySchedule({ frequency, anchorDate, amountCents });
+        if (res?.error) { toast.error(res.error); return; }
+        setSchedule({ frequency, anchorDate, amountCents });
+        setEditing(false);
+        toast.success("Paycheck cadence saved");
+        router.refresh();
+      } catch {
+        toast.error("Couldn't reach the server. Please try again.");
+      }
     });
   }
 
   function remove() {
     startTransition(async () => {
-      const res = await deletePaySchedule();
-      if (res?.error) { toast.error(res.error); return; }
-      setSchedule(null);
-      setEditing(false);
-      toast.success("Paycheck cadence removed");
-      router.refresh();
+      try {
+        const res = await deletePaySchedule();
+        if (res?.error) { toast.error(res.error); return; }
+        setSchedule(null);
+        setEditing(false);
+        toast.success("Paycheck cadence removed");
+        router.refresh();
+      } catch {
+        toast.error("Couldn't reach the server. Please try again.");
+      }
     });
   }
 

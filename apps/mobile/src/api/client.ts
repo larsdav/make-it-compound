@@ -172,6 +172,37 @@ export async function apiText(path: string, opts: FetchOptions = {}): Promise<{ 
   return { rawText: await res.text() };
 }
 
+const B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/** Encode bytes to base64 without relying on Buffer/btoa (Hermes lacks both). */
+function bytesToBase64(bytes: Uint8Array): string {
+  let out = "";
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i]!;
+    const b1 = i + 1 < bytes.length ? bytes[i + 1]! : 0;
+    const b2 = i + 2 < bytes.length ? bytes[i + 2]! : 0;
+    out += B64_ALPHABET[b0 >> 2];
+    out += B64_ALPHABET[((b0 & 0x03) << 4) | (b1 >> 4)];
+    out += i + 1 < bytes.length ? B64_ALPHABET[((b1 & 0x0f) << 2) | (b2 >> 6)] : "=";
+    out += i + 2 < bytes.length ? B64_ALPHABET[b2 & 0x3f] : "=";
+  }
+  return out;
+}
+
+/**
+ * Variant of api() for binary downloads (PDF). Returns the body base64-encoded
+ * so it can be handed straight to expo-file-system's Base64 write. Bearer auth
+ * + 401-refresh are inherited from doFetch.
+ */
+export async function apiBinaryBase64(path: string, opts: FetchOptions = {}): Promise<string> {
+  const res = await doFetch(path, opts, true);
+  if (!res.ok) {
+    throw new ApiError(res.status, `Download failed (${res.status})`);
+  }
+  const buf = await res.arrayBuffer();
+  return bytesToBase64(new Uint8Array(buf));
+}
+
 export async function api<T>(path: string, opts: FetchOptions = {}): Promise<T> {
   const res = await doFetch(path, opts, true);
 

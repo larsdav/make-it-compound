@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import Script from "next/script";
 import { Toaster } from "sonner";
 import { OfflineBanner } from "@/components/OfflineBanner";
+import { WebVitals } from "@/components/WebVitals";
 import "./globals.css";
 
 const inter = Inter({
@@ -110,6 +111,7 @@ export default async function RootLayout({
           Skip to main content
         </a>
         <OfflineBanner />
+        <WebVitals />
         {children}
         <Toaster richColors position="top-right" />
         {/* Cloudflare Web Analytics — privacy-friendly, no cookies */}

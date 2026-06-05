@@ -65,11 +65,19 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
     if (!category_id) { toast.error("Pick a category"); return; }
     if (!cents || cents <= 0) { toast.error("Enter a target amount"); return; }
     setSaving(true);
-    const res = await setCategoryTarget({
-      category_id,
-      target_cents: cents,
-      target_date: date || null,
-    });
+    let res: Awaited<ReturnType<typeof setCategoryTarget>>;
+    try {
+      res = await setCategoryTarget({
+        category_id,
+        target_cents: cents,
+        target_date: date || null,
+      });
+    } catch {
+      // Server action threw — clear saving so the button isn't stuck.
+      setSaving(false);
+      toast.error("Couldn't reach the server. Check your connection and try again.");
+      return;
+    }
     setSaving(false);
     if (res?.error) { toast.error(res.error); return; }
     toast.success("Target saved");
@@ -78,7 +86,13 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
   }
 
   async function remove(categoryId: string) {
-    const res = await removeCategoryTarget(categoryId);
+    let res: Awaited<ReturnType<typeof removeCategoryTarget>>;
+    try {
+      res = await removeCategoryTarget(categoryId);
+    } catch {
+      toast.error("Couldn't reach the server. Please try again.");
+      return;
+    }
     if (res?.error) { toast.error(res.error); return; }
     toast.success("Target removed");
     router.refresh();

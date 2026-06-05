@@ -21,13 +21,14 @@ import { ScreenContainer } from "@/components/ScreenContainer";
 import { Card } from "@/components/Card";
 import { ProgressBar } from "@/components/ProgressBar";
 import { MerchantAvatar } from "@/components/MerchantAvatar";
+import { WealthBuildingCard } from "@/components/WealthBuildingCard";
 import { ErrorView } from "@/components/ErrorView";
 import { SkeletonCard, SkeletonBlock } from "@/components/Skeleton";
 import { colors } from "@/theme/colors";
 import { typography } from "@/theme/typography";
 import { radius } from "@/theme/tokens";
 import {
-  boot, listAccounts, listGoals, listTransactions, upsertNetWorthSnapshot,
+  boot, listAccounts, listGoals, listTransactions, upsertNetWorthSnapshot, getWealthBuilding,
 } from "@/api/endpoints";
 import { qk } from "@/api/queryClient";
 import type { BootResponse } from "@/api/types";
@@ -47,13 +48,17 @@ export default function DashboardScreen() {
     ],
   });
 
+  // Wealth-building rollup (saving + investing transfers this month). Display-only;
+  // the card hides itself when nothing was set aside, matching the web dashboard.
+  const wealthQ = useQuery({ queryKey: qk.wealthBuilding, queryFn: () => getWealthBuilding(1) });
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await Promise.all([
-      bootQ.refetch(), accountsQ.refetch(), goalsQ.refetch(), txQ.refetch(),
+      bootQ.refetch(), accountsQ.refetch(), goalsQ.refetch(), txQ.refetch(), wealthQ.refetch(),
     ]);
     setRefreshing(false);
-  }, [bootQ, accountsQ, goalsQ, txQ]);
+  }, [bootQ, accountsQ, goalsQ, txQ, wealthQ]);
 
   // Derived: net worth (assets − liabilities). Credit balances are
   // stored as negative current_balance_cents, so a simple sum works.
@@ -183,6 +188,9 @@ export default function DashboardScreen() {
             </Text>
           </Card>
         )}
+
+        {/* Wealth-building rollup (auto-hides when nothing tagged) */}
+        {wealthQ.data ? <WealthBuildingCard totals={wealthQ.data} /> : null}
 
         {/* Top goal */}
         {goalsQ.isLoading ? (

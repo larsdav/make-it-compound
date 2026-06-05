@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { logClientError } from "@/lib/log-client";
 
 export default function DeleteAccountPanel() {
   const [open, setOpen] = useState(false);
@@ -41,7 +42,8 @@ export default function DeleteAccountPanel() {
         }
         setError(data.error ?? "Deletion failed. Please try again or contact support.");
       }
-    } catch {
+    } catch (e) {
+      logClientError("account.delete_request_failed", e, { module: "settings.delete-account" });
       setError("Something went wrong. Please try again.");
     } finally {
       setLoading(false);

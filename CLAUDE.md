@@ -278,6 +278,9 @@ STRIPE_COACH_PRO_PRICE_ID=           # $199/mo — unlimited clients
 # Market data (investment projections)
 FMP_API_KEY=                         # Financial Modeling Prep key. Optional — used as fallback to Yahoo Finance via /stable/profile when Yahoo returns empty. Without it, Yahoo failures surface as "data unavailable" in the projection card. Free Basic tier (250 calls/day) is sufficient.
 
+# Cloudflare platform
+CLOUDFLARE_API_TOKEN=                # Token with "Browser Rendering: Edit". Drives all HTML→PDF rendering via the Browser Rendering REST API (lib/pdf/render.ts) — coach snapshot/compliance exports + transactions export on the MAIN worker, AND the monthly-report PDF in the cron on the CONSUMER worker. Set on BOTH workers. PDF generation is best-effort (fails closed to "no PDF"), but the monthly-report PDF + coach/transactions exports won't work without it. CLOUDFLARE_ACCOUNT_ID (already a var) is the other half.
+
 # Native push
 FCM_SERVICE_ACCOUNT_JSON=            # Service-account JSON (base64 or raw) for FCM HTTP v1. Main worker. Powers native push (Android + iOS via FCM→APNs proxy).
 

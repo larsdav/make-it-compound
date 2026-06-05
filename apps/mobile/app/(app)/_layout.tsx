@@ -137,6 +137,7 @@ export default function AppLayout() {
       <Tabs.Screen name="recurring" options={{ href: null }} />
       <Tabs.Screen name="taxes"     options={{ href: null }} />
       <Tabs.Screen name="insights"  options={{ href: null }} />
+      <Tabs.Screen name="reports"   options={{ href: null }} />
       <Tabs.Screen name="settings"  options={{ href: null, headerShown: false }} />
       <Tabs.Screen name="notifications" options={{ href: null }} />
       <Tabs.Screen name="tx"        options={{ href: null, headerShown: false }} />

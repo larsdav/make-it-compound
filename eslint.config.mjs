@@ -48,10 +48,11 @@ const eslintConfig = defineConfig([
     rules: { "no-restricted-syntax": "off" },
   },
   {
-    // The logger module is the one place raw console.* is allowed —
-    // it routes structured JSON through console.{debug,info,warn,error}
-    // so wrangler tail's severity colouring still works.
-    files: ["lib/log.ts"],
+    // The logger modules are the one place raw console.* is allowed —
+    // lib/log.ts routes structured JSON through console.{debug,info,warn,error}
+    // (server / Workers tail); lib/log-client.ts is its browser counterpart,
+    // mirroring a console.error line alongside the Sentry capture.
+    files: ["lib/log.ts", "lib/log-client.ts"],
     rules: { "no-console": "off" },
   },
   {

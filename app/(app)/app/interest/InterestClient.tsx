@@ -33,19 +33,23 @@ export function Inline1098Form(p: Inline1098FormProps) {
 
   function save() {
     startTransition(async () => {
-      const res = await fetch("/api/tax-inputs", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          taxYear: p.taxYear,
-          mortgageInterest1098Cents:     mort || null,
-          studentLoanInterest1098ECents: stud || null,
-        }),
-      });
-      if (!res.ok) { toast.error("Could not save 1098 amounts"); return; }
-      toast.success("Saved");
-      setOpen(false);
-      router.refresh();
+      try {
+        const res = await fetch("/api/tax-inputs", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            taxYear: p.taxYear,
+            mortgageInterest1098Cents:     mort || null,
+            studentLoanInterest1098ECents: stud || null,
+          }),
+        });
+        if (!res.ok) { toast.error("Could not save 1098 amounts"); return; }
+        toast.success("Saved");
+        setOpen(false);
+        router.refresh();
+      } catch {
+        toast.error("Couldn't reach the server. Check your connection and try again.");
+      }
     });
   }
 
@@ -137,30 +141,34 @@ export function ManualAprForm(p: ManualAprFormProps) {
     }
     const aprBps = Math.round(n * 100);
     startTransition(async () => {
-      const res = p.debtId
-        ? await fetch(`/api/debts/${p.debtId}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ aprBasisPoints: aprBps }),
-          })
-        : await fetch("/api/debts", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              name:                 p.accountName,
-              type:                 p.debtType,
-              balanceCents:         Math.abs(p.balanceCents),
-              originalBalanceCents: Math.abs(p.balanceCents),
-              aprBasisPoints:       aprBps,
-              minPaymentCents:      0,
-              payoffStrategy:       "avalanche",
-              accountId:            p.accountId,
-            }),
-          });
-      if (!res.ok) { toast.error("Could not save APR"); return; }
-      toast.success("APR saved");
-      setOpen(false);
-      router.refresh();
+      try {
+        const res = p.debtId
+          ? await fetch(`/api/debts/${p.debtId}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ aprBasisPoints: aprBps }),
+            })
+          : await fetch("/api/debts", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                name:                 p.accountName,
+                type:                 p.debtType,
+                balanceCents:         Math.abs(p.balanceCents),
+                originalBalanceCents: Math.abs(p.balanceCents),
+                aprBasisPoints:       aprBps,
+                minPaymentCents:      0,
+                payoffStrategy:       "avalanche",
+                accountId:            p.accountId,
+              }),
+            });
+        if (!res.ok) { toast.error("Could not save APR"); return; }
+        toast.success("APR saved");
+        setOpen(false);
+        router.refresh();
+      } catch {
+        toast.error("Couldn't reach the server. Check your connection and try again.");
+      }
     });
   }
 

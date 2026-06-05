@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { reacceptLegal } from "./actions";
+import { logClientError } from "@/lib/log-client";
 
 /**
  * Client half of the re-acceptance interstitial: an affirmative checkbox + the
@@ -25,9 +26,19 @@ export default function ReacceptForm({ docLabels }: { docLabels: string[] }) {
     setError(null);
     setSubmitting(true);
     // On success the server action redirects; if it returns, it's an error.
-    const result = await reacceptLegal({ accepted: true, ua: navigator.userAgent });
-    if (result?.error) {
-      setError(result.error);
+    try {
+      const result = await reacceptLegal({ accepted: true, ua: navigator.userAgent });
+      if (result?.error) {
+        setError(result.error);
+        setSubmitting(false);
+      }
+    } catch (e) {
+      // Server action threw (dropped connection / aborted RPC). The success
+      // path is a framework-handled redirect (not a catchable throw here), so
+      // landing in this catch means a genuine failure — reset out of the
+      // submitting state instead of hanging on the disabled button.
+      logClientError("legal.reaccept_failed", e, { module: "legal.reaccept" });
+      setError("Couldn't reach the server. Check your connection and try again.");
       setSubmitting(false);
     }
   }

@@ -16,10 +16,17 @@ let mockProfileRow: { role: string | null; onboarding_completed_at: string | nul
   deletion_scheduled_at: null,
 };
 let mockSubRow: { status: string } | null = { status: "active" };
+// When true, the profile read REJECTS — simulates a transient D1 blip so we
+// can assert the middleware fails OPEN (no onboarding bounce / no premature
+// coach 404) rather than treating the throw as "profile is null".
+let mockProfileThrows = false;
 
 const mockDbFirst = jest.fn(async function (this: { _sql?: string }) {
   const sql = this._sql ?? "";
-  if (sql.includes("FROM profiles")) return mockProfileRow;
+  if (sql.includes("FROM profiles")) {
+    if (mockProfileThrows) throw new Error("D1_ERROR: transient");
+    return mockProfileRow;
+  }
   if (sql.includes("FROM subscriptions")) return mockSubRow;
   return null;
 });
@@ -108,6 +115,7 @@ describe("middleware", () => {
       deletion_scheduled_at:   null,
     };
     mockSubRow = { status: "active" };
+    mockProfileThrows = false;
     process.env.NEXT_PUBLIC_SUPABASE_URL = "https://test.supabase.co";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = "test-anon-key";
   });
@@ -331,5 +339,44 @@ describe("middleware", () => {
     const { middleware } = await import("@/middleware");
     await middleware(makeRequest("/auth/mfa"));
     expect(mockNextResponseRedirect).not.toHaveBeenCalled();
+  });
+
+  // ── Fail-open on a transient profile-lookup failure ─────────────────────
+  // REGRESSION: when the profile D1 read THREW (blip / binding race) the catch
+  // left `profile = null`, and the onboarding gate read that as "onboarding
+  // incomplete" → bounced a fully-onboarded user into /app/onboarding. Worse,
+  // the coach gate 404'd a real coach. The fix marks the lookup as FAILED and
+  // fails OPEN on those gates (page-level guards remain the backstop).
+
+  it("does NOT bounce an /app user to onboarding when the profile read throws", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: "user-uuid", email: "u@example.com" } } });
+    mockProfileThrows = true;
+    const { middleware } = await import("@/middleware");
+    await middleware(makeRequest("/app/budget"));
+    const calls = mockNextResponseRedirect.mock.calls.map((c) => c[0] as string);
+    expect(calls.some((url) => url.includes("/app/onboarding"))).toBe(false);
+    expect(calls.some((url) => url.includes("/coach/onboarding"))).toBe(false);
+  });
+
+  it("does NOT 404 a /coach request when the profile read throws (fails open to page guard)", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: "coach-uuid", email: "c@example.com" } } });
+    mockProfileThrows = true;
+    const { middleware } = await import("@/middleware");
+    const res = await middleware(makeRequest("/coach"));
+    // Not a 404 from the middleware coach gate — the (coach) layout re-reads
+    // role and fails closed there if it truly can't confirm.
+    expect((res as unknown as { status?: number }).status).not.toBe(404);
+  });
+
+  it("STILL 404s /admin when the profile read throws (admin fails closed)", async () => {
+    // Admin is the highest-privilege surface and must NOT fail open — the
+    // email-match + role invariant has to hold even during a D1 blip.
+    process.env.ADMIN_EMAIL = "real-admin@example.com";
+    mockGetUser.mockResolvedValue({ data: { user: { id: "admin-uuid", email: "real-admin@example.com" } } });
+    mockProfileThrows = true;
+    const { middleware } = await import("@/middleware");
+    const res = await middleware(makeRequest("/admin"));
+    expect((res as unknown as { status: number }).status).toBe(404);
+    delete process.env.ADMIN_EMAIL;
   });
 });

@@ -11,7 +11,10 @@
  */
 
 import type { D1Database, Queue, Ai, R2Bucket, KVNamespace } from "@cloudflare/workers-types";
-import { assembleMonthlyReport, priorMonthRange, reportKey } from "@/lib/reports/monthly";
+import { assembleMonthlyReport, priorMonthRange, reportKey, reportPdfKey, monthlyReportSchema, type MonthlyReport } from "@/lib/reports/monthly";
+import { renderMonthlyReportPdfHtml } from "@/lib/pdf/templates";
+import { renderHtmlToPdf } from "@/lib/pdf/render";
+import type { CompoundEnv } from "@/lib/db/env";
 import { signUnsubToken } from "@/lib/unsub-token";
 import { scanAndEnqueue } from "./fanout-producer";
 import { recordCronRun } from "./heartbeat";
@@ -29,6 +32,10 @@ interface MonthlyReportEnv {
   EMAIL_QUEUE:  Queue<unknown>;
   KV_CACHE?:    KVNamespace;
   FANOUT_QUEUE?: Queue<unknown>;
+  // Browser Rendering (REST) — drives the monthly-report PDF. Optional: when
+  // unset the PDF step is skipped and the report still delivers as JSON+email.
+  CLOUDFLARE_ACCOUNT_ID?: string;
+  CLOUDFLARE_API_TOKEN?:  string;
 }
 
 /** Producer page size for the eligible-user scan. */
@@ -55,6 +62,31 @@ async function isRecentlyActive(userId: string, env: MonthlyReportEnv): Promise<
 }
 
 /**
+ * Render the monthly-report PDF via Browser Rendering (REST) and store it at
+ * `reports/{userId}/{month}.pdf`. Best-effort: skips silently when the
+ * Browser Rendering token isn't configured, and swallows any render/store
+ * error so the JSON + email path is never blocked by PDF failures.
+ */
+async function renderAndStorePdf(
+  report:   MonthlyReport,
+  firstName: string,
+  monthKey: string,
+  userId:   string,
+  env:      MonthlyReportEnv,
+): Promise<void> {
+  if (!env.CLOUDFLARE_API_TOKEN) return; // optional — skip when unconfigured
+  try {
+    const html = renderMonthlyReportPdfHtml(report, firstName);
+    const pdf = await renderHtmlToPdf(env as unknown as CompoundEnv, html, { format: "Letter" });
+    await env.R2.put(reportPdfKey(userId, monthKey), pdf, {
+      httpMetadata: { contentType: "application/pdf" },
+    });
+  } catch (err) {
+    log.error("pdf_render_failed", { userId, monthKey, err });
+  }
+}
+
+/**
  * Build + deliver one user's monthly report. Runs in the fanout consumer.
  * Idempotent via the R2 head-check (the report object is the dedup key), so a
  * queue retry never double-sends. The AI narrative inside assembleMonthlyReport
@@ -67,10 +99,6 @@ export async function reportOneUser(
 ): Promise<void> {
   const objKey = reportKey(userId, monthKey);
 
-  // Idempotency: if the R2 object already exists, skip the rebuild + send.
-  const existing = await env.R2.head(objKey).catch(() => null);
-  if (existing) return;
-
   const prefs = await env.DB_CORE
     .prepare(
       `SELECT p.full_name,
@@ -82,6 +110,24 @@ export async function reportOneUser(
     )
     .bind(userId)
     .first<{ full_name: string | null; enabled: number; inapp_enabled: number }>();
+  const firstName = (prefs?.full_name?.split(" ")[0] ?? "there").trim() || "there";
+
+  // Idempotency: the JSON object is the dedup key for the build + email send,
+  // so a queue retry never double-sends. The PDF is tracked separately — if a
+  // prior run wrote the JSON but the PDF is missing (token unset then, or a
+  // transient render failure), backfill just the PDF without re-sending.
+  const existing = await env.R2.head(objKey).catch(() => null);
+  if (existing) {
+    const pdfExisting = await env.R2.head(reportPdfKey(userId, monthKey)).catch(() => null);
+    if (!pdfExisting) {
+      const r = await env.R2.get(objKey).catch(() => null);
+      if (r) {
+        const parsed = monthlyReportSchema.safeParse(await r.json().catch(() => null));
+        if (parsed.success) await renderAndStorePdf(parsed.data, firstName, monthKey, userId, env);
+      }
+    }
+    return;
+  }
 
   const active = await isRecentlyActive(userId, env);
   const report = await assembleMonthlyReport(userId, env, active);
@@ -90,6 +136,9 @@ export async function reportOneUser(
   await env.R2.put(objKey, JSON.stringify(report), {
     httpMetadata: { contentType: "application/json" },
   });
+
+  // Render + store the branded PDF (best-effort — never blocks the email/JSON).
+  await renderAndStorePdf(report, firstName, monthKey, userId, env);
 
   // Drop an in-app bell notification ("Your <Month> report is ready").
   // Independent of the email opt-out below — a user who muted the email may
@@ -116,7 +165,6 @@ export async function reportOneUser(
 
   if (!prefs?.enabled) return;
 
-  const firstName  = (prefs?.full_name?.split(" ")[0] ?? "there").trim() || "there";
   const unsubToken = await signUnsubToken(userId, "monthly_report");
 
   await env.EMAIL_QUEUE.send({
@@ -124,6 +172,7 @@ export async function reportOneUser(
     userId,
     firstName,
     report,
+    month:   monthKey,
     unsubToken,
     subject: `${report.label} — your Compound month in numbers`,
   });

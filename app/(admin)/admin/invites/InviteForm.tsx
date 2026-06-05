@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { validateEmail, validateHouseholdSize } from "@/lib/form-validation";
+import { logClientError } from "@/lib/log-client";
+import { fetchJson } from "@/lib/fetch-json";
 
 type Status = "idle" | "loading" | "success" | "error";
 
@@ -43,14 +45,26 @@ export default function InviteForm() {
     setErrorMsg("");
     setResult(null);
 
-    const res = await fetch("/api/admin/invite", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, first_name, last_name, household_size }),
-    });
-    const data = (await res.json().catch(() => ({}))) as { error?: string; inviteUrl?: string; emailSent?: boolean };
+    // Creating an invite is NOT idempotent (re-POST = duplicate invite/email),
+    // so no retry — but a timeout still bounds a stalled request so the form
+    // can't hang on "Creating…" forever.
+    let result: Awaited<ReturnType<typeof fetchJson<{ error?: string; inviteUrl?: string; emailSent?: boolean }>>>;
+    try {
+      result = await fetchJson("/api/admin/invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, first_name, last_name, household_size }),
+      });
+    } catch (e) {
+      // fetch rejected / timed out — dropped connection or a stalled server.
+      logClientError("admin.invite_create_failed", e, { module: "admin.invites" });
+      setErrorMsg("Couldn't reach the server. Check your connection and try again.");
+      setStatus("error");
+      return;
+    }
+    const data = result.data ?? {};
 
-    if (!res.ok) {
+    if (!result.ok) {
       setErrorMsg(data.error ?? "Couldn't create invite.");
       setStatus("error");
       return;

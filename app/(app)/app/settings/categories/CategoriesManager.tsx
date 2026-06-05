@@ -270,9 +270,19 @@ export default function CategoriesManager({ categories }: { categories: Category
       kind: form.kind,
       flow_role: form.flowRole,
     };
-    const result = editId
-      ? await updateCategory(editId, payload)
-      : await createCategory(payload);
+    let result: Awaited<ReturnType<typeof updateCategory>>;
+    try {
+      result = editId
+        ? await updateCategory(editId, payload)
+        : await createCategory(payload);
+    } catch {
+      // Server action threw — clear saving so the button isn't stuck.
+      const msg = "Couldn't reach the server. Check your connection and try again.";
+      toast.error(msg);
+      setError(msg);
+      setSaving(false);
+      return;
+    }
 
     if (result?.error) {
       toast.error(result.error);
@@ -290,7 +300,15 @@ export default function CategoriesManager({ categories }: { categories: Category
 
   async function handleArchive(id: string, archive: boolean) {
     setSaving(true);
-    await archiveCategory(id, archive);
+    try {
+      await archiveCategory(id, archive);
+    } catch {
+      // Server action threw — clear saving so the row's buttons aren't stuck
+      // disabled.
+      setSaving(false);
+      toast.error("Couldn't reach the server. Please try again.");
+      return;
+    }
     setSaving(false);
     toast.success(archive ? "Category archived" : "Category restored");
     router.refresh();

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { coverFromCategory } from "@/app/(app)/actions";
+import { logClientError } from "@/lib/log-client";
 
 interface BudgetRow {
   id:           string;
@@ -63,13 +64,23 @@ export default function CoverFromCategoryModal({
       return;
     }
     setSaving(true);
-    const res = await coverFromCategory({
-      month,
-      from_category_id: fromRow.category_id,
-      to_category_id:   toRow.category_id,
-      amount_cents:     amountCents,
-      note:             note.trim() || undefined,
-    });
+    let res: Awaited<ReturnType<typeof coverFromCategory>>;
+    try {
+      res = await coverFromCategory({
+        month,
+        from_category_id: fromRow.category_id,
+        to_category_id:   toRow.category_id,
+        amount_cents:     amountCents,
+        note:             note.trim() || undefined,
+      });
+    } catch (e) {
+      // Server action threw (dropped connection / aborted RPC) — clear saving
+      // so the button isn't stuck on "Moving…".
+      logClientError("budget.cover_failed", e, { module: "budget.cover" });
+      setSaving(false);
+      toast.error("Couldn't reach the server. Check your connection and try again.");
+      return;
+    }
     setSaving(false);
     if (res?.error) {
       toast.error(res.error);

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Turnstile } from "@marsidev/react-turnstile";
 import { requestMagicLink } from "./actions";
+import { logClientError } from "@/lib/log-client";
 
 /**
  * Sign-in — magic-link flow. Earlier this form ran a 6-digit OTP code
@@ -50,20 +51,30 @@ export default function SignInForm({
       nextPath ?? "/app",
     )}`;
 
-    const result = await requestMagicLink({
-      email,
-      redirectTo,
-      // Forward only real Turnstile tokens; the "dev" placeholder used
-      // when no site key is configured isn't a valid Supabase value.
-      ...(siteKey && captchaToken && captchaToken !== "dev" ? { captchaToken } : {}),
-    });
+    try {
+      const result = await requestMagicLink({
+        email,
+        redirectTo,
+        // Forward only real Turnstile tokens; the "dev" placeholder used
+        // when no site key is configured isn't a valid Supabase value.
+        ...(siteKey && captchaToken && captchaToken !== "dev" ? { captchaToken } : {}),
+      });
 
-    if (result?.error) {
-      setErrorMsg(result.error);
+      if (result?.error) {
+        setErrorMsg(result.error);
+        setStatus("error");
+        return;
+      }
+      setStatus("sent");
+    } catch (e) {
+      // The server action threw rather than returning an { error } — a
+      // dropped connection / aborted RPC mid-submit. Without this catch the
+      // form would hang on the loading spinner forever. Reset to an error
+      // state with a retry message so the user can try again.
+      logClientError("auth.signin_request_failed", e, { module: "auth.sign-in" });
+      setErrorMsg("Couldn't reach the server. Check your connection and try again.");
       setStatus("error");
-      return;
     }
-    setStatus("sent");
   }
 
   if (status === "sent") {
@@ -114,6 +125,15 @@ export default function SignInForm({
           siteKey={siteKey}
           onSuccess={(token) => setCaptchaToken(token)}
           onExpire={() => setCaptchaToken(null)}
+          // Without onError a failed-to-load / errored challenge leaves the
+          // token null and the submit button permanently disabled with no
+          // message — a silent dead-end. Surface a retry message and clear
+          // any stale token so the widget can re-issue one.
+          onError={() => {
+            setCaptchaToken(null);
+            setErrorMsg("Couldn't load the verification challenge. Refresh the page and try again.");
+            setStatus("error");
+          }}
           options={{ theme: "light" }}
         />
       )}

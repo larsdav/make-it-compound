@@ -10,6 +10,7 @@
  */
 
 import { useEffect, useState } from "react";
+import { fetchJson } from "@/lib/fetch-json";
 
 interface Components {
   spendingVsBudget:    number;
@@ -51,10 +52,9 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
         // Let the browser honor the server's Cache-Control header
         // (private, max-age=600, stale-while-revalidate=21600). Score
         // updates weekly so re-fetching on every mount was wasteful.
-        const res = await fetch("/api/health-score/latest");
-        if (!res.ok) return;
-        const json = (await res.json()) as Payload;
-        if (!cancelled) setData(json);
+        const res = await fetchJson<Payload>("/api/health-score/latest", { timeoutMs: 10_000, retries: 1 });
+        if (!res.ok || !res.data) return;
+        if (!cancelled) setData(res.data);
       } finally {
         if (!cancelled) setLoading(false);
       }

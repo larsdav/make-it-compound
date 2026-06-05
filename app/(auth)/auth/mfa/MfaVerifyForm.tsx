@@ -4,6 +4,7 @@ import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/auth/client";
 import { markMfaVerifiedAction } from "./actions";
+import { logClientError } from "@/lib/log-client";
 
 export default function MfaVerifyForm({ next }: { next: string }) {
   const router = useRouter();
@@ -24,44 +25,55 @@ export default function MfaVerifyForm({ next }: { next: string }) {
     setLoading(true);
     setError("");
 
-    const supabase = createClient();
+    try {
+      const supabase = createClient();
 
-    // Get the TOTP factor id
-    const { data: factors } = await supabase.auth.mfa.listFactors();
-    const totp = factors?.totp?.[0];
-    if (!totp) {
-      setError("No authenticator app found. Please re-enroll.");
-      setLoading(false);
-      return;
-    }
+      // Get the TOTP factor id
+      const { data: factors } = await supabase.auth.mfa.listFactors();
+      const totp = factors?.totp?.[0];
+      if (!totp) {
+        setError("No authenticator app found. Please re-enroll.");
+        setLoading(false);
+        return;
+      }
 
-    // Create a challenge then immediately verify it
-    const { data: challenge, error: challengeErr } = await supabase.auth.mfa.challenge({ factorId: totp.id });
-    if (challengeErr || !challenge) {
-      setError(challengeErr?.message ?? "Could not start MFA challenge.");
-      setLoading(false);
-      return;
-    }
+      // Create a challenge then immediately verify it
+      const { data: challenge, error: challengeErr } = await supabase.auth.mfa.challenge({ factorId: totp.id });
+      if (challengeErr || !challenge) {
+        setError(challengeErr?.message ?? "Could not start MFA challenge.");
+        setLoading(false);
+        return;
+      }
 
-    const { error: verifyErr } = await supabase.auth.mfa.verify({
-      factorId: totp.id,
-      challengeId: challenge.id,
-      code: digits,
-    });
+      const { error: verifyErr } = await supabase.auth.mfa.verify({
+        factorId: totp.id,
+        challengeId: challenge.id,
+        code: digits,
+      });
 
-    if (verifyErr) {
-      setError("Incorrect code. Please try again.");
+      if (verifyErr) {
+        setError("Incorrect code. Please try again.");
+        setCode("");
+        setLoading(false);
+        inputRef.current?.focus();
+        return;
+      }
+
+      // Stamp the step-up cookie so sensitive actions can recognise that
+      // MFA was just done. Non-fatal if this fails — Supabase already
+      // promoted the session to AAL2 client-side.
+      await markMfaVerifiedAction();
+      router.replace(next);
+    } catch (e) {
+      // A challenge/verify/listFactors call threw (network drop, Supabase
+      // 5xx) rather than returning an { error }. Without this the form hangs
+      // on the spinner forever. Reset with a retry message.
+      logClientError("auth.mfa_verify_failed", e, { module: "auth.mfa.verify" });
+      setError("Couldn't reach the server. Check your connection and try again.");
       setCode("");
       setLoading(false);
       inputRef.current?.focus();
-      return;
     }
-
-    // Stamp the step-up cookie so sensitive actions can recognise that
-    // MFA was just done. Non-fatal if this fails — Supabase already
-    // promoted the session to AAL2 client-side.
-    await markMfaVerifiedAction();
-    router.replace(next);
   }
 
   return (

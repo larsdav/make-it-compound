@@ -34,6 +34,8 @@ function invalidateForTables(qc: ReturnType<typeof useQueryClient>, tables: stri
     switch (t) {
       case "transactions":
         qc.invalidateQueries({ queryKey: ["transactions"] });
+        // New/changed transfers shift the saving + investing rollup.
+        qc.invalidateQueries({ queryKey: qk.wealthBuilding });
         break;
       case "accounts":
         qc.invalidateQueries({ queryKey: qk.accounts.all });
@@ -58,6 +60,8 @@ function invalidateForTables(qc: ReturnType<typeof useQueryClient>, tables: stri
         break;
       case "categories":
         qc.invalidateQueries({ queryKey: qk.categories });
+        // A flow_role retag changes which transfers count as wealth-building.
+        qc.invalidateQueries({ queryKey: qk.wealthBuilding });
         break;
     }
   }

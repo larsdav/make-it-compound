@@ -231,9 +231,13 @@ function HoldingCard({ holding, isPlaidManaged }: { holding: HoldingRow; isPlaid
     if (isPlaidManaged) return;
     if (!confirm(`Remove ${holding.symbol}?`)) return;
     startTransition(async () => {
-      const res = await deleteHolding(holding.id);
-      if (res?.error) toast.error(res.error);
-      else toast.success("Holding removed");
+      try {
+        const res = await deleteHolding(holding.id);
+        if (res?.error) toast.error(res.error);
+        else toast.success("Holding removed");
+      } catch {
+        toast.error("Couldn't reach the server. Please try again.");
+      }
     });
   }
 

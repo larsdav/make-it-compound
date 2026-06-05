@@ -47,7 +47,14 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
   async function handleExclude() {
     setBusy(true);
     setOpen(false);
-    const result = await markBillNotRecurring(merchantKey);
+    let result: { error?: string };
+    try {
+      result = await markBillNotRecurring(merchantKey);
+    } catch {
+      setBusy(false);
+      toast.error("Couldn't reach the server. Please try again.");
+      return;
+    }
     setBusy(false);
     if (result.error) { toast.error(result.error); return; }
     setExcluded(true);
@@ -55,10 +62,14 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
       action: {
         label: "Undo",
         onClick: async () => {
-          const r = await undoMarkNotRecurring(merchantKey);
-          if (r.error) { toast.error(r.error); return; }
-          setExcluded(false);
-          router.refresh();
+          try {
+            const r = await undoMarkNotRecurring(merchantKey);
+            if (r.error) { toast.error(r.error); return; }
+            setExcluded(false);
+            router.refresh();
+          } catch {
+            toast.error("Couldn't undo — please try again.");
+          }
         },
       },
     });
@@ -68,7 +79,14 @@ export default function BillFeedbackButton({ merchantKey, frequencyMonths, frequ
   async function handleFrequency(freq: FrequencyValue) {
     setBusy(true);
     setOpen(false);
-    const result = await setBillFrequency(merchantKey, freq);
+    let result: { error?: string };
+    try {
+      result = await setBillFrequency(merchantKey, freq);
+    } catch {
+      setBusy(false);
+      toast.error("Couldn't reach the server. Please try again.");
+      return;
+    }
     setBusy(false);
     if (result.error) { toast.error(result.error); return; }
     toast.success("Billing frequency updated");

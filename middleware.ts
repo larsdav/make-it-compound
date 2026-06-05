@@ -519,6 +519,14 @@ export async function middleware(request: NextRequest) {
       | { status: "trialing" | "active" | "past_due" | "cancelled" | "paused"; trial_ends_at: string | null }
       | null = null;
     let isHouseholdMember = false;
+    // Distinguishes "profile genuinely null" (new row, etc.) from "the lookup
+    // threw" (D1 blip, binding race). The onboarding/coach/admin gates below
+    // must fail OPEN on a thrown lookup — otherwise a transient D1 error
+    // bounces a fully-onboarded user back into the onboarding wizard (or 404s
+    // a real coach) mid-session. The sub + legal-reaccept gates already treat
+    // null as "not stale"/allow, so this only changes the onboarding-style
+    // gates that would otherwise fail INTO a redirect.
+    let profileLookupFailed = false;
     try {
       const { getCloudflareContext } = await import("@opennextjs/cloudflare");
       const ctx = await getCloudflareContext({ async: true });
@@ -673,7 +681,10 @@ export async function middleware(request: NextRequest) {
     } catch (err) {
       // Dev-only race: OpenNext bindings not ready yet. In production this
       // shouldn't happen; if it does we'd rather log and let the page render
-      // than 500 the whole request.
+      // than 500 the whole request. Mark the lookup as FAILED (not "profile
+      // is null") so the onboarding/coach/admin gates below fail open rather
+      // than bouncing an established user into onboarding / 404ing a coach.
+      profileLookupFailed = true;
       log.error("profile_sub_lookup_failed", { err });
     }
 
@@ -704,6 +715,7 @@ export async function middleware(request: NextRequest) {
     const onboardingDoneCookie = request.cookies.has("mic-onboarding-done");
     if (
       isAppRoute &&
+      !profileLookupFailed &&
       !profile?.onboarding_completed_at &&
       !onboardingDoneCookie &&
       !isOnboardingRoute
@@ -772,15 +784,22 @@ export async function middleware(request: NextRequest) {
 
     // ── Coach gate ──────────────────────────────────────────────────────────
     // Customers (and anyone else without role coach|admin) get a 404 — not
-    // 403 — so they can't confirm /coach/* exists.
-    if (isCoachRoute && profile?.role !== "coach" && profile?.role !== "admin") {
+    // 403 — so they can't confirm /coach/* exists. A FAILED profile lookup
+    // (D1 blip) is NOT an authorization decision — skip the gate rather than
+    // 404 a legitimate coach mid-session; the page does its own auth checks.
+    if (isCoachRoute && !profileLookupFailed && profile?.role !== "coach" && profile?.role !== "admin") {
       return new NextResponse("Not found", { status: 404 });
     }
 
     // ── Admin gate ──────────────────────────────────────────────────────────
     // Per spec: 404 (not 403) for unauthorized callers, AND the email must
     // match ADMIN_EMAIL when set. Role alone isn't sufficient — there's only
-    // ever one admin.
+    // ever one admin. Unlike the coach gate, admin does NOT fail open on a
+    // lookup error: it's the highest-privilege surface and the email invariant
+    // must hold even during a D1 blip. A legitimate admin caught by a transient
+    // failure 404s here, but the (admin) layout's own fail-closed role re-read
+    // would bounce them to /app anyway — so failing closed here costs nothing
+    // and preserves the no-enumeration + email-match guarantees.
     if (isAdminRoute) {
       const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
       const isAdminEmail = adminEmail ? user.email?.toLowerCase() === adminEmail : true;

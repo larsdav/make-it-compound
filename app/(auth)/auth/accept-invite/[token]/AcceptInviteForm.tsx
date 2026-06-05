@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Turnstile } from "@marsidev/react-turnstile";
 import { requestInviteMagicLink } from "./actions";
+import { logClientError } from "@/lib/log-client";
 
 /**
  * Coach client / household invite acceptance — magic-link flow.
@@ -42,18 +43,26 @@ export default function AcceptInviteForm({
     // Send via the server action so Turnstile is verified app-side and the
     // invite is re-validated server-side. Supabase native CAPTCHA is off, so
     // a client-side signInWithOtp here would be an unprotected email-send.
-    const result = await requestInviteMagicLink({
-      token,
-      redirectTo,
-      ...(siteKey ? { captchaToken: captchaToken ?? undefined } : {}),
-    });
+    try {
+      const result = await requestInviteMagicLink({
+        token,
+        redirectTo,
+        ...(siteKey ? { captchaToken: captchaToken ?? undefined } : {}),
+      });
 
-    if (result?.error) {
-      setErrorMsg(result.error);
+      if (result?.error) {
+        setErrorMsg(result.error);
+        setStatus("error");
+        return;
+      }
+      setStatus("sent");
+    } catch (e) {
+      // Server action threw (dropped connection / aborted RPC) — reset out of
+      // the loading spinner so the user isn't stuck. See SignInForm.
+      logClientError("auth.invite_request_failed", e, { module: "auth.accept-invite" });
+      setErrorMsg("Couldn't reach the server. Check your connection and try again.");
       setStatus("error");
-      return;
     }
-    setStatus("sent");
   }
 
   if (status === "sent") {
@@ -93,6 +102,13 @@ export default function AcceptInviteForm({
             siteKey={siteKey}
             onSuccess={(token) => setCaptchaToken(token)}
             onExpire={() => setCaptchaToken(null)}
+            // See SignInForm — without onError a failed challenge silently
+            // disables submit with no message.
+            onError={() => {
+              setCaptchaToken(null);
+              setErrorMsg("Couldn't load the verification challenge. Refresh the page and try again.");
+              setStatus("error");
+            }}
             options={{ theme: "light" }}
           />
         )}

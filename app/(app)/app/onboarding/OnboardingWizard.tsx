@@ -8,6 +8,7 @@ import { setOnboardingStep, completeOnboarding, saveOnboardingAnswers, acceptOnb
 import type { BiggestStress, EmergencyFund } from "@/schemas/domain/lifecycle";
 import { validateRequired, validateHouseholdSize, validateAmount, hasErrors } from "@/lib/form-validation";
 import { PlaidLinkButton } from "@/components/plaid/PlaidLinkButton";
+import { logClientError } from "@/lib/log-client";
 
 interface Props {
   email: string;
@@ -73,7 +74,17 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
 
     setSaving(true);
     setServerError(null);
-    const result = await updateProfile({ full_name: fullName, household_size: householdSize, monthly_income: monthlyIncome });
+    let result: Awaited<ReturnType<typeof updateProfile>>;
+    try {
+      result = await updateProfile({ full_name: fullName, household_size: householdSize, monthly_income: monthlyIncome });
+    } catch (e) {
+      // Server action threw (dropped connection / aborted RPC) — reset out of
+      // the saving state so the wizard isn't stuck on a disabled button.
+      logClientError("onboarding.save_profile_failed", e, { module: "onboarding.wizard" });
+      setServerError("Couldn't reach the server. Check your connection and try again.");
+      setSaving(false);
+      return;
+    }
     setSaving(false);
     if (result?.error) { setServerError(result.error); return; }
 
@@ -93,7 +104,18 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
 
   async function finishOnboarding() {
     setSaving(true);
-    const result = await completeOnboarding();
+    setServerError(null);
+    let result: Awaited<ReturnType<typeof completeOnboarding>>;
+    try {
+      result = await completeOnboarding();
+    } catch (e) {
+      // Success is a framework-handled server redirect (not a catchable throw),
+      // so landing here is a genuine failure — reset out of the saving state.
+      logClientError("onboarding.complete_failed", e, { module: "onboarding.wizard" });
+      setServerError("Couldn't reach the server. Check your connection and try again.");
+      setSaving(false);
+      return;
+    }
     setSaving(false);
     if (result?.error) {
       setServerError(result.error);
@@ -182,7 +204,15 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                 // without a recorded acceptance.
                 setSaving(true);
                 setServerError(null);
-                const res = await acceptOnboardingTerms({ accepted: true, ua: navigator.userAgent });
+                let res: Awaited<ReturnType<typeof acceptOnboardingTerms>>;
+                try {
+                  res = await acceptOnboardingTerms({ accepted: true, ua: navigator.userAgent });
+                } catch (e) {
+                  logClientError("onboarding.accept_terms_failed", e, { module: "onboarding.wizard" });
+                  setServerError("Couldn't reach the server. Check your connection and try again.");
+                  setSaving(false);
+                  return;
+                }
                 setSaving(false);
                 if (res?.error) { setServerError(res.error); return; }
                 goToStep(1);

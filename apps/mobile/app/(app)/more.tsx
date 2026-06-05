@@ -83,6 +83,15 @@ export default function MoreScreen() {
             testID="more-insights"
           />
           <ListRow
+            icon="document-text-outline"
+            title="Monthly Reports"
+            subtitle="Your month in numbers, with PDF"
+            onPress={() => router.push("/(app)/reports")}
+            chevron
+            divider
+            testID="more-reports"
+          />
+          <ListRow
             icon="receipt-outline"
             title="Taxes"
             subtitle="Deductible spend by category"

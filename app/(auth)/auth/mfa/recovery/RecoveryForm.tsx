@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { redeemRecoveryCodeAction } from "./actions";
+import { logClientError } from "@/lib/log-client";
 
 export default function RecoveryForm({ next }: { next: string }) {
   const [code, setCode] = useState("");
@@ -18,17 +19,26 @@ export default function RecoveryForm({ next }: { next: string }) {
     setLoading(true);
     setError("");
 
-    const result = await redeemRecoveryCodeAction({ code });
-    if (!result.ok) {
-      setError(result.error);
+    try {
+      const result = await redeemRecoveryCodeAction({ code });
+      if (!result.ok) {
+        setError(result.error);
+        setLoading(false);
+        inputRef.current?.focus();
+        return;
+      }
+
+      // Code consumed + old factor deleted. The next stop is enrollment —
+      // hard-navigate so middleware picks up the new AAL state cleanly.
+      window.location.href = `/auth/mfa/enroll?next=${encodeURIComponent(next)}`;
+    } catch (e) {
+      // Server action threw (dropped connection / aborted RPC) — reset out of
+      // the loading spinner so the user isn't stuck with no feedback.
+      logClientError("auth.recovery_redeem_failed", e, { module: "auth.mfa.recovery" });
+      setError("Couldn't reach the server. Check your connection and try again.");
       setLoading(false);
       inputRef.current?.focus();
-      return;
     }
-
-    // Code consumed + old factor deleted. The next stop is enrollment —
-    // hard-navigate so middleware picks up the new AAL state cleanly.
-    window.location.href = `/auth/mfa/enroll?next=${encodeURIComponent(next)}`;
   }
 
   return (

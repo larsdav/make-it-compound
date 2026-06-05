@@ -17,6 +17,7 @@ import CategoryOptions from "@/components/app/CategoryOptions";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
 import { isPaymentNetwork } from "@/lib/merchants/variable-spend";
 import { recordRecentCategory } from "@/lib/ui/category-sort";
+import { logClientError } from "@/lib/log-client";
 
 interface Category {
   id: string;
@@ -169,7 +170,14 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
 
   async function approveAiRule() {
     setSaving(true);
-    const result = await confirmAiCategoryAsRule(t.id);
+    let result: Awaited<ReturnType<typeof confirmAiCategoryAsRule>>;
+    try {
+      result = await confirmAiCategoryAsRule(t.id);
+    } catch {
+      setSaving(false);
+      toast.error("Couldn't reach the server. Please try again.");
+      return;
+    }
     setSaving(false);
     if ((result as { error?: string } | null)?.error) {
       toast.error("Could not save rule");
@@ -185,7 +193,16 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     const prev = categoryId;
     setCategoryId(newCatId);
     setSaving(true);
-    const result = await updateTransactionCategory(t.id, newCatId || null);
+    let result: Awaited<ReturnType<typeof updateTransactionCategory>>;
+    try {
+      result = await updateTransactionCategory(t.id, newCatId || null);
+    } catch (e) {
+      logClientError("transactions.category_update_failed", e, { module: "transactions.row" });
+      setSaving(false);
+      setCategoryId(prev); // rollback the optimistic change
+      toast.error("Couldn't reach the server. Please try again.");
+      return;
+    }
     setSaving(false);
     if ((result as { error?: string } | null)?.error) {
       setCategoryId(prev);
@@ -219,13 +236,17 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
           action: {
             label: actionLabel,
             onClick: async () => {
-              const r = await updateTransactionCategory(t.id, newCatId, true);
-              if ((r as { error?: string } | null)?.error) {
-                toast.error("Could not apply to all");
-                return;
+              try {
+                const r = await updateTransactionCategory(t.id, newCatId, true);
+                if ((r as { error?: string } | null)?.error) {
+                  toast.error("Could not apply to all");
+                  return;
+                }
+                toast.success(successMsg);
+                router.refresh();
+              } catch {
+                toast.error("Couldn't reach the server. Please try again.");
               }
-              toast.success(successMsg);
-              router.refresh();
             },
           },
         });
@@ -237,7 +258,13 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
   async function handleNotesSave() {
     if (notes === (t.notes ?? "")) return;
     setSaving(true);
-    await updateTransactionNote(t.id, notes);
+    try {
+      await updateTransactionNote(t.id, notes);
+    } catch {
+      setSaving(false);
+      toast.error("Couldn't save the note. Please try again.");
+      return;
+    }
     setSaving(false);
     router.refresh();
   }
@@ -247,7 +274,15 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
     const prev = excludedFromRate;
     setExcludedFromRate(next); // optimistic
     setSaving(true);
-    const result = await setTransactionExcludedFromRate(t.id, next);
+    let result: Awaited<ReturnType<typeof setTransactionExcludedFromRate>>;
+    try {
+      result = await setTransactionExcludedFromRate(t.id, next);
+    } catch {
+      setSaving(false);
+      setExcludedFromRate(prev); // rollback
+      toast.error("Couldn't reach the server. Please try again.");
+      return;
+    }
     setSaving(false);
     if ((result as { error?: string } | null)?.error) {
       setExcludedFromRate(prev); // rollback
@@ -278,7 +313,15 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
       return;
     }
     setSplitSaving(true);
-    const result = await splitTransaction(t.id, splits.map(s => ({ ...s, category_id: s.category_id || null })));
+    let result: Awaited<ReturnType<typeof splitTransaction>>;
+    try {
+      result = await splitTransaction(t.id, splits.map(s => ({ ...s, category_id: s.category_id || null })));
+    } catch (e) {
+      logClientError("transactions.split_failed", e, { module: "transactions.row" });
+      setSplitSaving(false);
+      toast.error("Couldn't reach the server. Please try again.");
+      return;
+    }
     setSplitSaving(false);
     if (result?.error) { toast.error(result.error); return; }
     toast.success("Transaction split");
@@ -293,7 +336,15 @@ export default function TransactionRow({ transaction: t, allCategories, isRecurr
   async function handleUnsplit() {
     if (!confirm("Remove this split? The transaction goes back to a single category.")) return;
     setSplitSaving(true);
-    const result = await unsplitTransaction(t.id);
+    let result: Awaited<ReturnType<typeof unsplitTransaction>>;
+    try {
+      result = await unsplitTransaction(t.id);
+    } catch (e) {
+      logClientError("transactions.unsplit_failed", e, { module: "transactions.row" });
+      setSplitSaving(false);
+      toast.error("Couldn't reach the server. Please try again.");
+      return;
+    }
     setSplitSaving(false);
     if (result?.error) { toast.error(result.error); return; }
     toast.success("Split removed");

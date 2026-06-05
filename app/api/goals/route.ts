@@ -10,7 +10,10 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { unauthorized, badRequest } from "@/lib/api-error";
+import { unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "api.goals" });
 import { auditAction } from "@/lib/audit";
 import { goalCreateSchema } from "@/schemas/domain/goals";
 import { projectGoal, resolveGoalCurrentCents } from "@/lib/goals";
@@ -53,62 +56,67 @@ export async function GET() {
   const { householdId } = await getHouseholdKey(user.id, env);
   const scope = sharedResourceWhere(householdId, user.id);
 
-  const { results: goals } = await env.DB_CORE
-    .prepare(
-      `SELECT g.id, g.name, g.type, g.emoji, g.color, g.target_amount_cents,
-              g.current_amount_cents, g.target_date, g.is_family_visible,
-              g.status, g.created_at, g.account_id, g.starting_balance_cents,
-              a.current_balance_cents AS account_balance_cents
-       FROM goals g
-       LEFT JOIN accounts a ON a.id = g.account_id
-       WHERE ${scope.sql.replace(/\buser_id\b/g, "g.user_id").replace(/\bhousehold_id\b/g, "g.household_id")}
-         AND g.archived_at IS NULL
-       ORDER BY g.created_at DESC`,
-    )
-    .bind(...scope.binds)
-    .all<GoalRow>();
+  try {
+    const { results: goals } = await env.DB_CORE
+      .prepare(
+        `SELECT g.id, g.name, g.type, g.emoji, g.color, g.target_amount_cents,
+                g.current_amount_cents, g.target_date, g.is_family_visible,
+                g.status, g.created_at, g.account_id, g.starting_balance_cents,
+                a.current_balance_cents AS account_balance_cents
+         FROM goals g
+         LEFT JOIN accounts a ON a.id = g.account_id
+         WHERE ${scope.sql.replace(/\buser_id\b/g, "g.user_id").replace(/\bhousehold_id\b/g, "g.household_id")}
+           AND g.archived_at IS NULL
+         ORDER BY g.created_at DESC`,
+      )
+      .bind(...scope.binds)
+      .all<GoalRow>();
 
-  // Recent-pace lookup: sum of contributions per goal in the last 60 days.
-  const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
-  const { results: pace } = await env.DB_CORE
-    .prepare(
-      `SELECT goal_id, SUM(amount_cents) AS recent_total
-       FROM savings_goal_contributions
-       WHERE ${scope.sql} AND contributed_at >= ?
-       GROUP BY goal_id`,
-    )
-    .bind(...scope.binds, since)
-    .all<{ goal_id: string; recent_total: number }>();
-  const recentByGoal = new Map((pace ?? []).map((p) => [p.goal_id, Math.round(p.recent_total / 2)]));
+    // Recent-pace lookup: sum of contributions per goal in the last 60 days.
+    const since = new Date(Date.now() - 60 * 86_400_000).toISOString();
+    const { results: pace } = await env.DB_CORE
+      .prepare(
+        `SELECT goal_id, SUM(amount_cents) AS recent_total
+         FROM savings_goal_contributions
+         WHERE ${scope.sql} AND contributed_at >= ?
+         GROUP BY goal_id`,
+      )
+      .bind(...scope.binds, since)
+      .all<{ goal_id: string; recent_total: number }>();
+    const recentByGoal = new Map((pace ?? []).map((p) => [p.goal_id, Math.round(p.recent_total / 2)]));
 
-  const items = (goals ?? []).map((g) => {
-    const currentAmount = resolveCurrentAmount(g);
-    const projection = projectGoal({
-      targetCents:         g.target_amount_cents,
-      currentCents:        currentAmount,
-      targetDate:          g.target_date,
-      recentMonthlyCents:  recentByGoal.get(g.id) ?? 0,
+    const items = (goals ?? []).map((g) => {
+      const currentAmount = resolveCurrentAmount(g);
+      const projection = projectGoal({
+        targetCents:         g.target_amount_cents,
+        currentCents:        currentAmount,
+        targetDate:          g.target_date,
+        recentMonthlyCents:  recentByGoal.get(g.id) ?? 0,
+      });
+      return {
+        id:               g.id,
+        title:            g.name,
+        type:             g.type as GoalResponse["type"],
+        emoji:            g.emoji,
+        color:            g.color,
+        targetAmount:     g.target_amount_cents,
+        currentAmount,
+        targetDate:       g.target_date,
+        isFamilyVisible:  !!g.is_family_visible,
+        status:           g.status as GoalResponse["status"],
+        accountId:        g.account_id,
+        percentComplete:  g.target_amount_cents > 0
+          ? Math.min(Math.round((currentAmount / g.target_amount_cents) * 100), 100)
+          : 0,
+        projection,
+      } satisfies GoalResponse;
     });
-    return {
-      id:               g.id,
-      title:            g.name,
-      type:             g.type as GoalResponse["type"],
-      emoji:            g.emoji,
-      color:            g.color,
-      targetAmount:     g.target_amount_cents,
-      currentAmount,
-      targetDate:       g.target_date,
-      isFamilyVisible:  !!g.is_family_visible,
-      status:           g.status as GoalResponse["status"],
-      accountId:        g.account_id,
-      percentComplete:  g.target_amount_cents > 0
-        ? Math.min(Math.round((currentAmount / g.target_amount_cents) * 100), 100)
-        : 0,
-      projection,
-    } satisfies GoalResponse;
-  });
 
-  return NextResponse.json({ goals: items } satisfies GoalsResponse);
+    return NextResponse.json({ goals: items } satisfies GoalsResponse);
+  } catch (err) {
+    logger.error("GET /api/goals failed", { userId: user.id, err });
+    return serverError();
+  }
 }
 
 export async function POST(req: NextRequest) {

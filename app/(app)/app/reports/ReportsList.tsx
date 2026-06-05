@@ -10,16 +10,12 @@
  */
 
 import { useState } from "react";
+import { toast } from "sonner";
+import { fetchJson } from "@/lib/fetch-json";
+import { logClientError } from "@/lib/log-client";
+import type { MonthlyReportListItem } from "@/schemas/api/responses";
 
-interface ListItem {
-  month:       string;
-  label:       string;
-  headline:    string;
-  totalIncome: number;
-  totalSpent:  number;
-  totalSaved:  number;
-  healthScore: number | null;
-}
+type ListItem = MonthlyReportListItem;
 
 interface FullReport {
   month:        string;
@@ -72,17 +68,32 @@ function ReportCard({ item }: { item: ListItem }) {
   const [expanded, setExpanded] = useState(false);
   const [full, setFull]         = useState<FullReport | null>(null);
   const [loading, setLoading]   = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   async function toggle() {
     if (expanded) { setExpanded(false); return; }
     setExpanded(true);
     if (full) return;
+    setLoadError(false);
     setLoading(true);
     try {
-      const res = await fetch(`/api/reports/monthly/${item.month}`, { cache: "no-store" });
-      if (!res.ok) return;
-      const json = await res.json() as FullReport;
-      setFull(json);
+      // GET — bound with a timeout (stalled server can't pin the spinner) and
+      // one retry to absorb a transient blip.
+      const res = await fetchJson<FullReport>(`/api/reports/monthly/${item.month}`, {
+        cache: "no-store",
+        timeoutMs: 12_000,
+        retries: 1,
+      });
+      if (!res.ok || !res.data) {
+        setLoadError(true);
+        toast.error("Could not load report details. Please try again.");
+        return;
+      }
+      setFull(res.data);
+    } catch (e) {
+      logClientError("reports.load_detail_failed", e, { module: "reports.list" });
+      setLoadError(true);
+      toast.error("Could not load report details. Check your connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -107,9 +118,9 @@ function ReportCard({ item }: { item: ListItem }) {
             <p className="text-xs font-semibold text-brand-green uppercase tracking-wider mb-1">{item.label}</p>
             <p className="text-sm text-brand-black dark:text-white font-medium mb-2 leading-snug">{item.headline}</p>
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-              <span className="text-gray-500 dark:text-gray-400">Income <strong className="text-brand-black dark:text-white">{fmt(item.totalIncome)}</strong></span>
-              <span className="text-gray-500 dark:text-gray-400">Spent <strong className="text-rose-600">{fmt(item.totalSpent)}</strong></span>
-              <span className="text-gray-500 dark:text-gray-400">Saved <strong className="text-brand-green">{fmt(item.totalSaved)}</strong></span>
+              <span className="text-gray-500 dark:text-gray-400">Income <strong className="text-brand-black dark:text-white">{fmt(item.totalIncomeCents)}</strong></span>
+              <span className="text-gray-500 dark:text-gray-400">Spent <strong className="text-rose-600">{fmt(item.totalSpentCents)}</strong></span>
+              <span className="text-gray-500 dark:text-gray-400">Saved <strong className="text-brand-green">{fmt(item.totalSavedCents)}</strong></span>
             </div>
           </div>
           <div className="shrink-0 text-right">
@@ -127,7 +138,26 @@ function ReportCard({ item }: { item: ListItem }) {
         <div className="border-t border-stone-100 dark:border-gray-800 px-5 py-5">
           {loading && <p className="text-sm text-gray-400">Loading…</p>}
           {!loading && full && <FullReportBody report={full} />}
-          {!loading && !full && <p className="text-sm text-gray-400">Could not load this report.</p>}
+          {!loading && !full && loadError && (
+            <p className="text-sm text-rose-600 dark:text-rose-400">
+              Could not load this report. <button className="underline" onClick={toggle}>Try again</button>
+            </p>
+          )}
+          {!loading && !full && !loadError && <p className="text-sm text-gray-400">Could not load this report.</p>}
+          {item.hasPdf && (
+            <div className="mt-5 pt-4 border-t border-stone-100 dark:border-gray-800">
+              <a
+                href={`/api/reports/monthly/${item.month}/pdf`}
+                className="inline-flex items-center gap-2 text-sm font-semibold text-brand-green hover:underline"
+                download
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16" />
+                </svg>
+                Download PDF
+              </a>
+            </div>
+          )}
         </div>
       )}
     </li>

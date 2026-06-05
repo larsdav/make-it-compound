@@ -61,7 +61,8 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 | `deleteTransaction` | `DELETE /api/transactions/[id]` (`is_manual=1` in WHERE) |
 | `bulkUpdateTransactionCategory` | `POST /api/transactions/bulk` `{op:"categorize",ids,categoryId}` |
 | `bulkDeleteTransactions` | `POST /api/transactions/bulk` `{op:"delete",ids}` |
-| `updateCategory` / `archiveCategory` | `PATCH /api/categories/[categoryId]` (`archived` field folds both) |
+| `createCategory` | `POST /api/categories` (`flowRole` sets the wealth-building tag; server forces `kind='transfer'` when set — lib/categories/flow-role) |
+| `updateCategory` / `archiveCategory` | `PATCH /api/categories/[categoryId]` (`archived` field folds both; `flowRole` editable, same kind='transfer' enforcement) |
 | `upsertBudgets` | `PUT /api/budget` |
 | `copyLastMonthBudget` | `POST /api/budget/copy-last-month` |
 | `coverFromCategory` | `POST /api/budget/cover` (stable error codes) |
@@ -69,6 +70,14 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 | `applyRoundupToGoal` | `POST /api/goals/[goalId]/roundup` (clamps to target) |
 | `upsertNetWorthSnapshot` | `POST /api/net-worth/snapshot` (month computed server-side) |
 | `getPaySchedule` / `savePaySchedule` / `deletePaySchedule` | `GET` / `PUT` / `DELETE /api/pay-schedule` (shape `payScheduleResponseSchema`) |
+
+**Read-only card mirrors** (server-rendered web cards exposed as GET for the
+mobile dashboard, no Server Action behind them):
+
+| Web surface | REST mirror |
+|---|---|
+| `WealthBuildingCard` (dashboard, `getWealthBuildingTotals`) | `GET /api/wealth-building?months=` (shape `wealthBuildingSchema`; saving + investing `flow_role` rollup, household-scoped; client auto-hides when `totalCents<=0`) |
+| `/app/reports` + `ReportsList` (monthly reports list/detail) | `GET /api/reports/monthly?limit=` (list, shape `monthlyReportsListResponseSchema`, each item carries `hasPdf`) · `GET /api/reports/monthly/[month]` (full report) · `GET /api/reports/monthly/[month]/pdf` (streams the cron-rendered PDF from R2; 404 if none). Mobile screen: `apps/mobile/app/(app)/reports.tsx`. |
 
 ## API conventions (all `/api/*`)
 

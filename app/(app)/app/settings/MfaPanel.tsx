@@ -46,20 +46,25 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
   function handleReplace() {
     setError(null);
     startTransition(async () => {
-      const result = await removeAuthenticatorAction();
-      if (!result.ok) {
-        // Step-up required → bounce through MFA verify; the user lands back
-        // here afterwards and can retry the replacement.
-        if (result.stepUpUrl) {
-          window.location.href = result.stepUpUrl;
+      try {
+        const result = await removeAuthenticatorAction();
+        if (!result.ok) {
+          // Step-up required → bounce through MFA verify; the user lands back
+          // here afterwards and can retry the replacement.
+          if (result.stepUpUrl) {
+            window.location.href = result.stepUpUrl;
+            return;
+          }
+          setError(result.error);
+          setConfirmReplace(false);
           return;
         }
-        setError(result.error);
+        // Old factor gone — walk straight into enrolling the new authenticator.
+        router.push("/auth/mfa/enroll?next=/app/settings/security");
+      } catch {
+        setError("Couldn't reach the server. Check your connection and try again.");
         setConfirmReplace(false);
-        return;
       }
-      // Old factor gone — walk straight into enrolling the new authenticator.
-      router.push("/auth/mfa/enroll?next=/app/settings/security");
     });
   }
 

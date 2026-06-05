@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { sendCoachInvite } from "./actions";
+import { logClientError } from "@/lib/log-client";
 
 export default function InviteForm() {
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "error">("idle");
@@ -14,17 +15,25 @@ export default function InviteForm() {
     setStatus("sending");
     setError("");
     const form = e.currentTarget;
-    const result = await sendCoachInvite(new FormData(form));
-    if (result.ok) {
-      setStatus("sent");
-      form.reset();
-      // revalidatePath inside the action only invalidates the cache; the
-      // current route doesn't re-fetch until we tell it to. Without this
-      // the pending-invitations list above the form stays stale until the
-      // coach navigates away and back.
-      router.refresh();
-    } else {
-      setError(result.error);
+    try {
+      const result = await sendCoachInvite(new FormData(form));
+      if (result.ok) {
+        setStatus("sent");
+        form.reset();
+        // revalidatePath inside the action only invalidates the cache; the
+        // current route doesn't re-fetch until we tell it to. Without this
+        // the pending-invitations list above the form stays stale until the
+        // coach navigates away and back.
+        router.refresh();
+      } else {
+        setError(result.error);
+        setStatus("error");
+      }
+    } catch (e) {
+      // Server action threw (dropped connection / aborted RPC) — reset out of
+      // the sending state so the button isn't stuck on a disabled spinner.
+      logClientError("coach.invite_send_failed", e, { module: "coach.invite" });
+      setError("Couldn't reach the server. Check your connection and try again.");
       setStatus("error");
     }
   }

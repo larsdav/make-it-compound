@@ -45,9 +45,11 @@ export default function Avatar({ src, name, size = "md" }: AvatarProps) {
 
   return (
     <div
+      role="img"
+      aria-label={name}
       className={`${sizeClass[size]} rounded-full bg-brand-green text-white flex items-center justify-center font-semibold shrink-0`}
     >
-      {getInitials(name)}
+      <span aria-hidden="true">{getInitials(name)}</span>
     </div>
   );
 }

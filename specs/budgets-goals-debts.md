@@ -132,7 +132,9 @@ score, and coach views.
   unavailable", never block render.
 - **Net worth** — `upsertNetWorthSnapshot` / `/api/net-worth/snapshot`.
 - **Reports** — monthly report (`/app/reports`, `/api/reports/monthly`) with AI
-  narrative; health score (`/api/health-score/*`).
+  narrative; health score (`/api/health-score/*`). The monthly cron also stores a
+  downloadable PDF per report (`/api/reports/monthly/[month]/pdf`, linked from the
+  page + email); list items carry `hasPdf`.
 - **Freedom hero card** (`/app/reports`, `FreedomHeroCard`) — one unified "when
   are you free?" date spanning debt payoff → $0 → financial independence
   ([lib/freedom.ts](../lib/freedom.ts) pure engine, `getFreedomSnapshot` for the

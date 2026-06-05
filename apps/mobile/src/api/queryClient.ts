@@ -78,4 +78,5 @@ export const qk = {
   notificationPrefs: ["notification-prefs"] as const,
   insights:   ["insights"] as const,
   netWorth:   ["net-worth"] as const,
+  wealthBuilding: ["wealth-building"] as const,
 } as const;

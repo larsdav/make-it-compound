@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Turnstile } from "@marsidev/react-turnstile";
 import { submitCoachApplyForm, type CoachApplyResult } from "./actions";
+import { logClientError } from "@/lib/log-client";
 
 type Status = "idle" | "submitting" | "submitted" | "error";
 
@@ -65,9 +66,17 @@ export default function ApplyForm() {
     if (siteKey && captchaToken && captchaToken !== "dev") {
       fd.set("captchaToken", captchaToken);
     }
-    const result: CoachApplyResult = await submitCoachApplyForm(fd);
-    if (result.ok) setStatus("submitted");
-    else { setError(result.error); setStatus("error"); }
+    try {
+      const result: CoachApplyResult = await submitCoachApplyForm(fd);
+      if (result.ok) setStatus("submitted");
+      else { setError(result.error); setStatus("error"); }
+    } catch (e) {
+      // Server action threw (dropped connection / aborted RPC) — reset out of
+      // the submitting state so the user isn't stuck on a disabled button.
+      logClientError("coach.apply_submit_failed", e, { module: "coach.apply" });
+      setError("Couldn't reach the server. Check your connection and try again.");
+      setStatus("error");
+    }
   }
 
   if (status === "submitted") {
@@ -149,6 +158,13 @@ export default function ApplyForm() {
           siteKey={siteKey}
           onSuccess={(token) => setCaptchaToken(token)}
           onExpire={() => setCaptchaToken(null)}
+          // Without onError a failed challenge leaves the token null and the
+          // submit button permanently disabled with no message.
+          onError={() => {
+            setCaptchaToken(null);
+            setError("Couldn't load the verification challenge. Refresh the page and try again.");
+            setStatus("error");
+          }}
           options={{ theme: "light" }}
         />
       )}

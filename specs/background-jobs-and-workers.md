@@ -54,7 +54,13 @@ runs off the request path so user requests never block.
 - `cost-alerts.ts` — `checkCostThresholds`, `checkHouseholdPlaidCost`.
 - `weekly-score.ts` — weekly budget-health score (narrative is LAZY, not generated
   here).
-- `nudge.ts` — mid-month nudge. `monthly-report.ts` — monthly report email.
+- `nudge.ts` — mid-month nudge. `monthly-report.ts` — monthly report email. Also
+  renders a branded PDF (`renderMonthlyReportPdfHtml` → Browser Rendering REST via
+  `lib/pdf/render.ts`) and stores it at `reports/{userId}/{month}.pdf` for the
+  web/email/mobile download. Best-effort: needs `CLOUDFLARE_API_TOKEN` (Browser
+  Rendering: Edit) on the consumer worker; when unset the PDF is skipped and the
+  JSON + email still deliver. PDF presence is tracked separately from the JSON so a
+  retry can backfill it.
 - `trial-emails.ts`, `stale-items.ts`, `meeting-cadence.ts`, `wins.ts`,
   `enrich-drain.ts` (≤250/day), `fund-metrics-drain.ts`, `audit-integrity.ts`,
   `heartbeat.ts`, `alert-email.ts`.

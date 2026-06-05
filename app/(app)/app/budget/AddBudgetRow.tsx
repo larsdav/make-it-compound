@@ -56,7 +56,16 @@ export default function AddBudgetRow({
     if (amtErr) { setError(amtErr); return; }
     setError(null);
     setBusy(true);
-    const result = await onAdd(catId, Math.round(parseFloat(amount) * 100));
+    let result: string | null | void;
+    try {
+      result = await onAdd(catId, Math.round(parseFloat(amount) * 100));
+    } catch {
+      // onAdd threw (server action / fetch rejected) — reset busy so the Add
+      // button doesn't stay stuck disabled.
+      setError("Couldn't reach the server. Check your connection and try again.");
+      setBusy(false);
+      return;
+    }
     setBusy(false);
     if (result) { setError(result); return; }
     setCatId(""); setAmount("");

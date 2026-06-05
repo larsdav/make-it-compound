@@ -81,6 +81,19 @@ export const categorySchema = z.object({
 });
 export const categoriesResponseSchema = z.object({ categories: z.array(categorySchema) });
 
+// ── Wealth-building rollup ──────────────────────────────────────────────────
+
+/** GET /api/wealth-building — "money moved toward your future" over a window.
+ *  The inverse view of the transfer exclusion: sums `flow_role` saving +
+ *  investing transfers (see server lib/wealth-building). Household-scoped.
+ *  `monthsBack` echoes the requested window so the client can label it. */
+export const wealthBuildingSchema = z.object({
+  savingCents:    z.number(),
+  investingCents: z.number(),
+  totalCents:     z.number(),
+  monthsBack:     z.number(),
+});
+
 // ── Budgets ─────────────────────────────────────────────────────────────────
 
 export const budgetRowSchema = z.object({
@@ -254,6 +267,53 @@ export const payScheduleResponseSchema = z.object({
   schedule: payScheduleSchema.nullable(),
 });
 
+// ── Monthly reports ───────────────────────────────────────────────────────────
+
+// Full report payload (GET /api/reports/monthly/[month]). Mirrors
+// monthlyReportSchema in lib/reports/monthly.ts — keep the two in lockstep.
+export const monthlyReportResponseSchema = z.object({
+  month:            z.string(),
+  label:            z.string(),
+  headline:         z.string(),
+  totalIncomeCents: z.number(),
+  totalSpentCents:  z.number(),
+  totalSavedCents:  z.number(),
+  topCategories:    z.array(z.object({
+    name:          z.string(),
+    spentCents:    z.number(),
+    budgetedCents: z.number(),
+    deltaCents:    z.number(),
+  })),
+  biggestWin:       z.object({ title: z.string(), narrative: z.string() }).nullable(),
+  goalProgress:     z.array(z.object({
+    title:        z.string(),
+    currentCents: z.number(),
+    targetCents:  z.number(),
+    percent:      z.number(),
+  })),
+  healthScore:      z.number().nullable(),
+  prevHealthScore:  z.number().nullable(),
+  coachInsight:     z.string().nullable(),
+  nextMonthPreview: z.string(),
+  generatedAt:      z.string(),
+});
+
+// At-a-glance list item (GET /api/reports/monthly). `hasPdf` gates the
+// Download button on web + mobile.
+export const monthlyReportListItemSchema = z.object({
+  month:            z.string(),
+  label:            z.string(),
+  headline:         z.string(),
+  totalIncomeCents: z.number(),
+  totalSpentCents:  z.number(),
+  totalSavedCents:  z.number(),
+  healthScore:      z.number().nullable(),
+  hasPdf:           z.boolean(),
+});
+export const monthlyReportsListResponseSchema = z.object({
+  reports: z.array(monthlyReportListItemSchema),
+});
+
 // ── Inferred types (what the mobile client imports via `import type`) ──────────
 
 export type AccountResponse        = z.infer<typeof accountSchema>;
@@ -262,6 +322,7 @@ export type TransactionResponse    = z.infer<typeof transactionSchema>;
 export type TransactionsResponse   = z.infer<typeof transactionsResponseSchema>;
 export type CategoryResponse       = z.infer<typeof categorySchema>;
 export type CategoriesResponse     = z.infer<typeof categoriesResponseSchema>;
+export type WealthBuildingResponse = z.infer<typeof wealthBuildingSchema>;
 export type BudgetRowResponse      = z.infer<typeof budgetRowSchema>;
 export type BudgetsResponse        = z.infer<typeof budgetsResponseSchema>;
 export type GoalType               = z.infer<typeof goalTypeSchema>;
@@ -284,3 +345,6 @@ export type HouseholdResponse      = z.infer<typeof householdResponseSchema>;
 export type PayFrequency           = z.infer<typeof payFrequencySchema>;
 export type PayScheduleResponse    = z.infer<typeof payScheduleSchema>;
 export type PayScheduleGetResponse = z.infer<typeof payScheduleResponseSchema>;
+export type MonthlyReportResponse      = z.infer<typeof monthlyReportResponseSchema>;
+export type MonthlyReportListItem      = z.infer<typeof monthlyReportListItemSchema>;
+export type MonthlyReportsListResponse = z.infer<typeof monthlyReportsListResponseSchema>;

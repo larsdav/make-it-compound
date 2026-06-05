@@ -4,6 +4,7 @@ import { useState, useId } from "react";
 import { useRouter } from "next/navigation";
 import { sendBulkCoachInvites, type BulkInviteResult } from "./actions";
 import { BULK_INVITE_MAX } from "@/lib/coach/invite-constants";
+import { logClientError } from "@/lib/log-client";
 
 /** Pull every email-looking token out of pasted text or a CSV file. */
 function extractEmails(raw: string): string[] {
@@ -46,7 +47,17 @@ export default function BulkInviteForm() {
     setStatus("sending");
     setError("");
     setResult(null);
-    const res = await sendBulkCoachInvites({ emails, personalMessage: message.trim() || undefined });
+    let res: BulkInviteResult;
+    try {
+      res = await sendBulkCoachInvites({ emails, personalMessage: message.trim() || undefined });
+    } catch (e) {
+      // Server action threw (dropped connection / aborted RPC) — reset out of
+      // the sending state so the button isn't stuck on a disabled spinner.
+      logClientError("coach.bulk_invite_send_failed", e, { module: "coach.invite.bulk" });
+      setError("Couldn't reach the server. Check your connection and try again.");
+      setStatus("idle");
+      return;
+    }
     if (!res.ok && res.results.length === 0) {
       setError(res.error ?? "Bulk invite failed.");
       setStatus("idle");

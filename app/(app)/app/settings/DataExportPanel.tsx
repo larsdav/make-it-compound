@@ -24,21 +24,25 @@ export default function DataExportPanel({ email, recentExports }: Props) {
   function submit() {
     setMessage(null);
     startTransition(async () => {
-      const res = await requestExport({ format });
-      if ("error" in res && res.error) {
-        // Step-up challenge — bounce through MFA verify, user lands back here.
-        const stepUpUrl = (res as { stepUpUrl?: string }).stepUpUrl;
-        if (stepUpUrl) {
-          window.location.href = stepUpUrl;
+      try {
+        const res = await requestExport({ format });
+        if ("error" in res && res.error) {
+          // Step-up challenge — bounce through MFA verify, user lands back here.
+          const stepUpUrl = (res as { stepUpUrl?: string }).stepUpUrl;
+          if (stepUpUrl) {
+            window.location.href = stepUpUrl;
+            return;
+          }
+          setMessage({ kind: "error", text: res.error });
           return;
         }
-        setMessage({ kind: "error", text: res.error });
-        return;
+        setMessage({
+          kind: "ok",
+          text: `We're preparing your ${format.toUpperCase()} export and will email it to ${email} when ready.`,
+        });
+      } catch {
+        setMessage({ kind: "error", text: "Couldn't reach the server. Check your connection and try again." });
       }
-      setMessage({
-        kind: "ok",
-        text: `We're preparing your ${format.toUpperCase()} export and will email it to ${email} when ready.`,
-      });
     });
   }
 

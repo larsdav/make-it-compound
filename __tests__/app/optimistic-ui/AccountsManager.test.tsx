@@ -162,4 +162,24 @@ describe("AccountsManager — no-refresh + optimistic UI", () => {
     });
     expect(mockRefresh).not.toHaveBeenCalled();
   });
+
+  it("recovers (toast + row reappears) when the delete action THROWS", async () => {
+    // REGRESSION: deleteAccount throwing (dropped connection mid-transition)
+    // used to leave the per-row deleting flag set and surface NO feedback —
+    // the optimistic removal would persist with no error shown. The handler
+    // now catches, clears the flag, toasts, and router.refresh()es so the row
+    // returns to the truth.
+    const { toast } = jest.requireMock("sonner") as { toast: { error: jest.Mock } };
+    mockDelete.mockRejectedValueOnce(new Error("Failed to fetch"));
+    render(<AccountsManager accounts={[makeAccount({ id: "a", name: "Checking" })]} currentUserId={TEST_USER_ID} />);
+
+    fireEvent.click(screen.getByLabelText("Delete Checking"));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    // The handler calls router.refresh() in the catch so the parent re-ships
+    // the real array (row still exists server-side).
+    expect(mockRefresh).toHaveBeenCalled();
+    // And the optimistic state is discarded — the row is back.
+    await waitFor(() => expect(screen.getByText("Checking")).toBeInTheDocument());
+  });
 });

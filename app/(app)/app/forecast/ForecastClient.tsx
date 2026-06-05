@@ -460,9 +460,14 @@ export function ForecastClient({ payload }: { payload: ForecastPayload }) {
 
 function handleDelete(id: string, startTransition: (cb: () => void) => void) {
   startTransition(async () => {
-    const res = await deletePlannedEvent(id);
-    if (res?.error) toast.error(res.error);
-    else toast.success("Removed");
+    try {
+      const res = await deletePlannedEvent(id);
+      if (res?.error) toast.error(res.error);
+      else toast.success("Removed");
+    } catch {
+      // Without this the transition settles but the user gets no feedback.
+      toast.error("Couldn't remove it. Check your connection and try again.");
+    }
   });
 }
 
@@ -695,9 +700,17 @@ function PlanEventModal({ onClose, existing, onDelete }: {
       return;
     }
     setSubmitting(true);
-    const res = await createPlannedEvent({
-      kind, label: label.trim(), amountCents: cents, occursOn, recurrence,
-    });
+    let res: Awaited<ReturnType<typeof createPlannedEvent>>;
+    try {
+      res = await createPlannedEvent({
+        kind, label: label.trim(), amountCents: cents, occursOn, recurrence,
+      });
+    } catch {
+      // Server action threw — clear submitting so the button isn't stuck.
+      setSubmitting(false);
+      toast.error("Couldn't reach the server. Check your connection and try again.");
+      return;
+    }
     setSubmitting(false);
     if (res?.error) {
       toast.error(res.error);

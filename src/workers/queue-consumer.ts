@@ -150,7 +150,7 @@ type EmailQueueMessage =
   // Sent by the recurring crons (lib/workers/cron/*.ts):
   | { type: "mid_month_nudge"; userId: string; subject: string; body: string; unsubToken: string }
   | { type: "win_of_week"; userId: string; firstName: string; subject: string; winTitle: string; winNarrative: string; unsubToken: string }
-  | { type: "monthly_report"; userId: string; firstName: string; subject: string; report: unknown; unsubToken: string }
+  | { type: "monthly_report"; userId: string; firstName: string; subject: string; report: unknown; month: string; unsubToken: string }
   | { type: "trial_email"; userId: string; firstName: string; subject: string; stage: "day_4" | "day_6" | "day_7" };
 
 // Wake-signal payload emitted by lib/queue/sync-queue.enqueueSync. The
@@ -180,7 +180,12 @@ interface SyncTriggerQueueMessage {
  *   → deadlock, worker is killed, outcome: "exception"
  */
 async function withSentryFlush(work: Promise<unknown>): Promise<void> {
-  await work.catch(() => undefined);
+  // Must NOT rethrow — doing so creates a deadlock with withSentry's own
+  // flush logic (see comment above). Log errors so they reach Sentry via
+  // log.error's captureException path before we swallow them.
+  await work.catch((err) => {
+    log.error("cron_unhandled_error", { err });
+  });
 }
 
 // ── Top-level worker ─────────────────────────────────────────────────────────
@@ -302,7 +307,16 @@ const consumerWorker = {
         }
         // Promise.allSettled so one failing job doesn't abort the rest.
         // ctx.waitUntil keeps the worker alive until everything resolves.
-        ctx.waitUntil(withSentryFlush(Promise.allSettled(jobs)));
+        // Log each rejection so failures are visible in Sentry/tail.
+        ctx.waitUntil(withSentryFlush(
+          Promise.allSettled(jobs).then((results) => {
+            for (const r of results) {
+              if (r.status === "rejected") {
+                log.error("cron_job_failed", { err: r.reason });
+              }
+            }
+          }),
+        ));
         return;
       }
       case "*/5 * * * *":
@@ -372,11 +386,9 @@ export default withSentry(
     environment:      env.ENVIRONMENT ?? "production",
     tracesSampleRate: 0,
     sendDefaultPii:   false,
-    // Sentry Logs (separate ingest from Issues) — required for
-    // Sentry.logger.info/warn/error to ship under the "Logs" tab.
-    // Cost stays bounded because we only forward warn/error/info from
-    // app code (debug stays console-only).
-    enableLogs:       true,
+    // Logs now reach Sentry via Cloudflare's native OTLP export — no need
+    // for the SDK's Sentry.logger.* path.
+    enableLogs:       false,
     beforeSend:       beforeSend as never,
     initialScope: {
       tags: { worker: "consumer" },
@@ -679,25 +691,34 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
 
   // Always call Resend through the same path. Plain HTML — Resend dynamic
   // templates are optional and the body we generate is self-contained.
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${env.RESEND_API_KEY}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      from: "Compound <hello@makeitcompound.com>",
-      to: [recipient],
-      subject,
-      html,
-      ...(unsubUrl && {
-        headers: {
-          "List-Unsubscribe": `<${unsubUrl}>`,
-          "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
-        },
+  // 15s timeout guards against a hung Resend API stalling the queue batch.
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15_000);
+  let res: Response;
+  try {
+    res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: "Compound <hello@makeitcompound.com>",
+        to: [recipient],
+        subject,
+        html,
+        ...(unsubUrl && {
+          headers: {
+            "List-Unsubscribe": `<${unsubUrl}>`,
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+          },
+        }),
       }),
-    }),
-  });
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
   if (!res.ok) {
     throw new Error(`Resend failed ${res.status}: ${await res.text()}`);
   }
@@ -837,7 +858,7 @@ ${footerHtml}
       return {
         subject: msg.subject,
         html: wrap(
-          `<p>Hey ${escapeHtml(msg.firstName)} — your monthly report is ready in the dashboard.</p><p><a href="${siteUrl}/app/reports" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your report</a></p>`,
+          `<p>Hey ${escapeHtml(msg.firstName)} — your monthly report is ready in the dashboard.</p><p><a href="${siteUrl}/app/reports" style="display:inline-block;padding:12px 20px;background:#085041;color:#fff;text-decoration:none;border-radius:12px;font-weight:600">Open your report</a></p><p style="font-size:13px"><a href="${siteUrl}/api/reports/monthly/${encodeURIComponent(msg.month)}/pdf" style="color:#085041;font-weight:600">⬇ Download PDF</a></p>`,
           unsubFooter(msg.unsubToken, "monthly_report", siteUrl),
         ),
       };
@@ -1025,10 +1046,9 @@ interface NotificationForPush {
 // Failures here are silent — losing one error event must never cascade.
 
 interface SentryForwardBody {
-  level:  "info" | "warn" | "error";
   event:  string;
   fields?: Record<string, unknown>;
-  err?:    { name?: string; msg?: string; stack?: string };
+  err:    { name?: string; msg?: string; stack?: string };
 }
 
 async function handleSentryForward(request: Request, env: ConsumerEnv): Promise<Response> {
@@ -1039,65 +1059,24 @@ async function handleSentryForward(request: Request, env: ConsumerEnv): Promise<
 
   let body: SentryForwardBody | null = null;
   try { body = (await request.json()) as SentryForwardBody; } catch { return new Response("bad body", { status: 400 }); }
-  if (!body || (body.level !== "info" && body.level !== "warn" && body.level !== "error") || typeof body.event !== "string") {
+  if (!body || typeof body.event !== "string" || !body.err) {
     return new Response("bad body", { status: 400 });
   }
 
   try {
-    // Sentry SDK exposes `logger` (under Logs tab — enableLogs:true above)
-    // plus the classic captureException for Errors with grouping.
-    const Sentry = await import("@sentry/cloudflare") as typeof import("@sentry/cloudflare") & {
-      logger: {
-        info:  (msg: string, attrs?: Record<string, unknown>) => void;
-        warn:  (msg: string, attrs?: Record<string, unknown>) => void;
-        error: (msg: string, attrs?: Record<string, unknown>) => void;
-      };
-      flush: (timeoutMs?: number) => Promise<boolean>;
-    };
+    const Sentry = await import("@sentry/cloudflare") as typeof import("@sentry/cloudflare");
 
-    const attrs: Record<string, unknown> = {
-      ...(body.fields ?? {}),
-      // Side-channel attribute so the Logs UI can filter by origin.
-      source_worker: "main",
-    };
+    const tags: Record<string, string> = { evt: body.event, source_worker: "main" };
+    const mod = body.fields && typeof body.fields.module === "string" ? body.fields.module : undefined;
+    if (mod) tags.module = mod;
+    const uid = body.fields && typeof body.fields.userId === "string" ? body.fields.userId : undefined;
+    const user = uid ? { id: uid } : undefined;
 
-    // Real Error instances also fingerprint as an Issue for grouping, now
-    // carrying the original message + stack forwarded from the main worker.
-    if (body.level === "error" && body.err) {
-      const tags: Record<string, string> = { evt: body.event, source_worker: "main" };
-      const mod = body.fields && typeof body.fields.module === "string" ? body.fields.module : undefined;
-      if (mod) tags.module = mod;
-
-      // Attach the affected user id (id only — no PII) for grouping/filtering.
-      const uid = body.fields && typeof body.fields.userId === "string" ? body.fields.userId : undefined;
-      const user = uid ? { id: uid } : undefined;
-
-      const synth = new Error(body.err.msg ?? body.event);
-      synth.name  = body.err.name ?? "Error";
-      if (body.err.stack) synth.stack = body.err.stack;
-      Sentry.captureException(synth, { level: "error", tags, extra: body.fields ?? {}, user });
-    }
-
-    // Always also ship the log line so it appears in the Logs tab —
-    // routine warns/infos that aren't tied to an Error still show up.
-    switch (body.level) {
-      case "info":  Sentry.logger.info (body.event, attrs); break;
-      case "warn":  Sentry.logger.warn (body.event, attrs); break;
-      case "error": Sentry.logger.error(body.event, attrs); break;
-    }
-
-    // CRITICAL: Sentry Logs are batched on a flush interval. On a short-
-    // lived Worker request the isolate can terminate before the batch
-    // ships, dropping the event silently. Explicit flush awaits the
-    // network round-trip before the response returns. 2 s ceiling so a
-    // Sentry outage can't stall the forward path indefinitely. errors
-    // captured via captureException flush on a separate path and don't
-    // need this — that's why Issues appear but Logs don't.
-    await Sentry.flush(2000).catch(() => undefined);
-    log.info("sentry_forward_ok", { evt: body.event, level: body.level });
+    const synth = new Error(body.err.msg ?? body.event);
+    synth.name  = body.err.name ?? "Error";
+    if (body.err.stack) synth.stack = body.err.stack;
+    Sentry.captureException(synth, { level: "error", tags, extra: body.fields ?? {}, user });
   } catch (err) {
-    // Never let logging-of-logging fail visibly. Emit a tail line so the
-    // failure is at least observable in Cloudflare Logs.
     log.warn("sentry_forward_failed", { evt: body.event, err: err instanceof Error ? err.message : String(err) });
   }
 

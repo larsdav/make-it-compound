@@ -9,13 +9,13 @@ OTP; every `/api/*` request rides the existing bearer path
 
 | Tab | Screens |
 |---|---|
-| **Home** | Dashboard (greeting, net worth, top goal, recent activity, plan) |
+| **Home** | Dashboard (greeting, net worth, wealth-building rollup, top goal, recent activity, plan) |
 | **Activity** | Transactions list (search + filter sheet + bulk select + infinite scroll) → tx detail (categorize sheet, notes, delete) |
 | **Budget** | Per-category month view, inline-edit sheet, copy-last-month |
 | **Goals** | List → goal detail (contribute sheet, progress, delete) → new-goal form |
 | **More** | Accounts (list/detail/new/edit), Debts (list/detail/new), Subscriptions (recurring with price-hike/unused flags), Insights (AI weekly + top merchants + month-over-month shifts), Taxes (deductibles by tax line + estimated savings), Notifications (list with mark-read/dismiss), Settings hub |
 
-**Settings sub-screens:** Profile · Notification preferences · Security & lock (biometric) · Household (invite/remove) · Categories editor (create / archive)
+**Settings sub-screens:** Profile · Notification preferences · Security & lock (biometric) · Household (invite/remove) · Categories editor (create / edit name+type / wealth-building flow-role for transfers / archive)
 
 **System / utility screens:** Sign-in (email) · Verify OTP · Update required · Onboarding (3-step welcome → profile → connect-a-bank) · Connect a bank (Plaid Link) · Billing (Stripe Checkout via web-browser; Customer Portal for paid users) · Notifications screen
 

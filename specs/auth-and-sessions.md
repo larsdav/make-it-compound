@@ -105,6 +105,14 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   cosmetic columns should still bust. This is an active contract in CLAUDE.md.
 - **Accept-invite Turnstile gap** was closed 2026-06-04 — the accept-invite path
   now also enforces app-side verification. Mobile has no Turnstile (bearer path).
+- **MFA enroll must clean up unverified leftovers via `listFactors().all`.**
+  auth-js's `listFactors().totp` is filtered to `status === "verified"` only;
+  unverified factors from an abandoned enrollment live solely in `.all`. The
+  enroll form (`MfaEnrollForm`) scans `.all` (filtered to `factor_type==="totp"`)
+  and unenrolls the unverified ones before calling `enroll()`. Skipping this lets
+  a leftover unverified factor collide with the default empty friendly name —
+  `enroll()` throws `A factor with the friendly name "" for this user already
+  exists`. (Fixed 2026-06-05.)
 - **`dateStyle` + `timeZoneName` throws on Workers.** Combining `dateStyle`/
   `timeStyle` with `timeZoneName` in `toLocaleString` throws "Invalid option" on
   the Workers runtime; this caused a `/app/settings/coach` 500. Build date strings
@@ -112,6 +120,39 @@ second factor. A short-lived KV profile cache backs the per-request gate.
 - **Dev auth quirk.** The Next 16.2.6 `isAbsoluteUrl` hydration error can detach
   client `onSubmit` handlers in dev; test auth in a production build
   (`npm run preview`). See CLAUDE.md "Known issues".
+- **No client handler may strand the user on a stuck spinner.** This is a
+  codebase-wide convention, established while hardening auth but applied to
+  every interactive client form/handler that sets a loading flag then `await`s
+  a server action / Supabase SDK call / `fetch`: the `await` MUST be inside a
+  `try` that resets the loading flag (via `catch` or `finally`) and surfaces a
+  retry message (inline error or `toast.error`). A call that *throws* (dropped
+  connection, aborted RPC, Supabase/route 5xx) — vs. returning `{ error }` —
+  would otherwise leave the control disabled on a spinner forever. For
+  optimistic handlers, the `catch` also rolls back the optimistic state (and
+  `router.refresh()`es so the server truth returns). Auth surfaces covered:
+  `SignInForm`, `SignupForm`, `AcceptInviteForm`, `MfaVerifyForm`,
+  `MfaEnrollForm`, `RecoveryForm`, plus auth-adjacent `coaches/apply`
+  `ApplyForm`, `ReacceptForm`, `OnboardingWizard`, coach + admin `InviteForm`.
+  The `MfaEnrollForm` `startEnroll` (12s watchdog + "Try again") and
+  `ReportsList`/`DeleteAccountPanel` (`try/finally`) are the reference patterns.
+- **Turnstile widgets must wire `onError`.** All six `<Turnstile>` usages set
+  `onError` (not just `onSuccess`/`onExpire`). Without it, a failed-to-load /
+  errored challenge leaves `captchaToken` null and the submit button
+  permanently disabled with no message — a silent dead-end on a flaky network.
+- **The post-auth bootstrap must not drop a valid session.** `completePostAuth`
+  wraps the `getAuthenticatorAssuranceLevel()` call (and every profile-bootstrap
+  step) so a thrown call defaults to the `/auth/mfa/enroll` redirect rather than
+  rejecting the route — a rejected route would bounce a user with a freshly
+  minted session back to `/login` ("clicked my link, got kicked out"). The
+  middleware MFA gate re-checks AAL on the next request, so the worst case is
+  one extra hop.
+- **Middleware gates fail OPEN on a *thrown* profile lookup, except admin.**
+  A D1 blip on the profile read sets `profileLookupFailed` (distinct from
+  "profile is null"); the onboarding and coach gates skip rather than bounce a
+  fully-onboarded user into onboarding or 404 a real coach (the `(app)`/`(coach)`
+  layouts re-read role and fail closed as the backstop). The **admin** gate
+  still fails closed — highest-privilege surface, the role+`ADMIN_EMAIL`
+  invariant must hold even during a blip.
 
 ## Implemented by
 

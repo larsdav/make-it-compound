@@ -9,6 +9,7 @@ import {
   type GoalInput, type DebtInput,
 } from "@/app/(app)/actions";
 import { validateRequired, validateAmount, validateApr, hasErrors } from "@/lib/form-validation";
+import { logClientError } from "@/lib/log-client";
 import { resolveGoalCurrentCents } from "@/lib/goals";
 import { resolveDebtBalanceCents } from "@/lib/debts";
 import LedgerHistory from "@/components/app/LedgerHistory";
@@ -558,7 +559,16 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
       target_date: targetDateRaw ? `${targetDateRaw}-01` : "",
       account_id: fd.get("account_id") as string,
     };
-    const result = id ? await updateGoal(id, data) : await createGoal(data);
+    let result: Awaited<ReturnType<typeof updateGoal>>;
+    try {
+      result = id ? await updateGoal(id, data) : await createGoal(data);
+    } catch (e) {
+      logClientError("goals.save_failed", e, { module: "goals.manager" });
+      setSaving(false);
+      const msg = "Couldn't reach the server. Check your connection and try again.";
+      toast.error(msg); setServerError(msg);
+      return;
+    }
     setSaving(false);
     if (result.error) { toast.error(result.error); setServerError(result.error); return; }
     const currentAmt = parseFloat(currentAmtStr) || 0;
@@ -586,13 +596,22 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
     // keeps the optimistic state visible until the server call resolves.
     startTransition(async () => {
       removeGoalOptimistically(id);
-      const result = await deleteGoal(id);
-      setDeletingGoalId(null);
-      if (result.error) {
-        toast.error(result.error);
-        setServerError(result.error);
-      } else {
-        toast.success("Goal deleted");
+      try {
+        const result = await deleteGoal(id);
+        setDeletingGoalId(null);
+        if (result.error) {
+          toast.error(result.error);
+          setServerError(result.error);
+        } else {
+          toast.success("Goal deleted");
+          router.refresh();
+        }
+      } catch (e) {
+        // Clear the per-row deleting flag and surface the failure; the
+        // optimistic removal reverts when the transition settles + refresh.
+        logClientError("goals.delete_failed", e, { module: "goals.manager" });
+        setDeletingGoalId(null);
+        toast.error("Couldn't delete the goal. Check your connection and try again.");
         router.refresh();
       }
     });
@@ -618,7 +637,16 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
       account_id: fd.get("account_id") as string,
       treatment: (fd.get("treatment") as string) || "auto",
     };
-    const result = id ? await updateDebt(id, data) : await createDebt(data);
+    let result: Awaited<ReturnType<typeof updateDebt>>;
+    try {
+      result = id ? await updateDebt(id, data) : await createDebt(data);
+    } catch (e) {
+      logClientError("debts.save_failed", e, { module: "goals.manager" });
+      setSaving(false);
+      const msg = "Couldn't reach the server. Check your connection and try again.";
+      toast.error(msg); setServerError(msg);
+      return;
+    }
     setSaving(false);
     if (result.error) { toast.error(result.error); setServerError(result.error); return; }
     const balance = parseFloat(balanceStr) || 0;
@@ -642,13 +670,20 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
     setDeletingDebtId(id);
     startTransition(async () => {
       removeDebtOptimistically(id);
-      const result = await deleteDebt(id);
-      setDeletingDebtId(null);
-      if (result.error) {
-        toast.error(result.error);
-        setServerError(result.error);
-      } else {
-        toast.success("Debt deleted");
+      try {
+        const result = await deleteDebt(id);
+        setDeletingDebtId(null);
+        if (result.error) {
+          toast.error(result.error);
+          setServerError(result.error);
+        } else {
+          toast.success("Debt deleted");
+          router.refresh();
+        }
+      } catch (e) {
+        logClientError("debts.delete_failed", e, { module: "goals.manager" });
+        setDeletingDebtId(null);
+        toast.error("Couldn't delete the debt. Check your connection and try again.");
         router.refresh();
       }
     });
