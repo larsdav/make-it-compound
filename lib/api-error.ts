@@ -19,6 +19,10 @@ export interface ApiErrorOptions {
   code?:    string;
   issues?:  unknown;
   headers?: HeadersInit;
+  /** Arbitrary extra fields merged into the response body (e.g. stepUpUrl).
+   *  Use sparingly — only for well-known client-consumed keys that can't fit
+   *  into the standard `code`/`issues` slots. */
+  extra?:   Record<string, unknown>;
 }
 
 export function apiError(
@@ -29,6 +33,7 @@ export function apiError(
   const body: Record<string, unknown> = { error: message };
   if (opts.code)    body.code   = opts.code;
   if (opts.issues)  body.issues = opts.issues;
+  if (opts.extra)   Object.assign(body, opts.extra);
   return NextResponse.json(body, { status, headers: opts.headers });
 }
 

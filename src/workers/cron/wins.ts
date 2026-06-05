@@ -12,7 +12,7 @@ import type { D1Database, Queue, KVNamespace } from "@cloudflare/workers-types";
 import { detectWin, mondayOfThisWeek } from "@/lib/wins/detector";
 import { signUnsubToken } from "@/lib/unsub-token";
 import { scanAndEnqueue } from "./fanout-producer";
-import { recordCronRun } from "./heartbeat";
+import { recordCronRun, recordCronMetric } from "./heartbeat";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.wins" });
@@ -24,6 +24,8 @@ interface WinsCronEnv {
   EMAIL_QUEUE:  Queue<unknown>;
   KV_CACHE?:    KVNamespace;
   FANOUT_QUEUE?: Queue<unknown>;
+  ANALYTICS?:   import("@cloudflare/workers-types").AnalyticsEngineDataset;
+  ENVIRONMENT?:  string;
 }
 
 /** Producer page size for the eligible-user scan. */
@@ -139,5 +141,6 @@ export async function runWinsCron(env: WinsCronEnv): Promise<void> {
   );
 
   await recordCronRun(env.KV_CACHE, "wins", enqueued);
+  recordCronMetric(env, "wins", enqueued);
   log.info("enqueued", { count: enqueued, weekStart });
 }

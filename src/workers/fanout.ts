@@ -15,6 +15,7 @@ import type { MessageBatch } from "@cloudflare/workers-types";
 import type { FanoutQueueMessage } from "@/schemas/domain/fanout-queue";
 import type { RecurringBill } from "@/lib/recurring";
 import { logger } from "@/lib/log";
+import { writeMetric } from "@/lib/analytics/metric";
 
 const log = logger.child({ module: "fanout" });
 
@@ -40,6 +41,8 @@ interface FanoutEnv {
   R2:          import("@cloudflare/workers-types").R2Bucket;
   EMAIL_QUEUE: import("@cloudflare/workers-types").Queue<unknown>;
   FANOUT_QUEUE: import("@cloudflare/workers-types").Queue<unknown>;
+  ANALYTICS?:   import("@cloudflare/workers-types").AnalyticsEngineDataset;
+  ENVIRONMENT?:  string;
 }
 
 export async function handleFanoutBatch(
@@ -53,9 +56,11 @@ export async function handleFanoutBatch(
       try {
         await dispatchFanout(m.body, env);
         m.ack();
+        writeMetric(env, "fanout.processed", { label1: m.body.kind });
       } catch (err) {
         log.error("dispatch_failed", { kind: m.body.kind, err });
         m.retry();
+        writeMetric(env, "fanout.failed", { label1: m.body.kind });
       }
     }),
   );

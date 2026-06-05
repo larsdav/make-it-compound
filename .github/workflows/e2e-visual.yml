@@ -1,0 +1,180 @@
+# Visual regression tests (Playwright toHaveScreenshot).
+#
+# Runs on:
+#   • Every PR — diffs screenshots against committed baselines; fails if
+#     any page changed unexpectedly.
+#   • push to main — re-runs after merge to confirm the golden state is clean.
+#   • Daily schedule (01:00 UTC) — catches drift from third-party content
+#     changes (Sanity CMS edits, Stripe pricing copy, font CDN updates).
+#   • workflow_dispatch — manual trigger + optional snapshot update.
+#
+# Targets next dev (localhost:3000) for marketing pages.
+# Portal pages (dashboard, budget, settings) need CF_RUNTIME=true — those
+# tests skip themselves here and are covered in e2e-cf.yml (future).
+#
+# Snapshot update workflow:
+#   If a screenshot diff is intentional (design change, copy update):
+#   1. Run this workflow with update_snapshots=true via the Actions tab.
+#   2. Download the "visual-snapshots" artifact.
+#   3. Replace e2e/tests/__snapshots__/ in your branch and commit.
+#   OR locally: npm run e2e:update-snapshots, commit the new PNGs.
+#
+# Required secrets: none (runs against next dev, no CF or Supabase needed).
+# Required repository variables: none.
+#
+# Artifacts:
+#   visual-report   — Playwright HTML report (always uploaded on failure).
+#   visual-snapshots — Updated baseline PNGs (only when update_snapshots=true).
+
+name: E2E — Visual regression
+
+on:
+  pull_request:
+    branches: [main]
+    # Only run when something that could affect the visual output changed.
+    paths:
+      - "app/**"
+      - "components/**"
+      - "public/**"
+      - "app/globals.css"
+      - "tailwind.config.*"
+      - "e2e/tests/visual.spec.ts"
+      - ".github/workflows/e2e-visual.yml"
+
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "components/**"
+      - "public/**"
+      - "app/globals.css"
+      - "tailwind.config.*"
+
+  # Daily run at 01:00 UTC — catches third-party content drift.
+  schedule:
+    - cron: "0 1 * * *"
+
+  workflow_dispatch:
+    inputs:
+      update_snapshots:
+        description: "Regenerate baseline screenshots instead of diffing"
+        required: false
+        default: "false"
+        type: boolean
+
+concurrency:
+  group: visual-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  # Needed to post a PR comment with the diff summary.
+  pull-requests: write
+
+env:
+  # Placeholders — visual tests only hit next dev, not a real Supabase project.
+  SUPABASE_SERVICE_ROLE_KEY:      "ci_placeholder_service_role_key_xxxxxxxx"
+  DATA_ENCRYPTION_KEY:            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  RESEND_API_KEY:                 "re_ci_placeholder_xxxxxxxxxxxx"
+  NEXT_PUBLIC_SANITY_PROJECT_ID:  "gyw86hod"
+  NEXT_PUBLIC_SANITY_DATASET:     "production"
+  NEXT_PUBLIC_SANITY_API_VERSION: "2026-05-12"
+  NEXT_PUBLIC_CALENDLY_URL:       "https://calendly.com/makeitcompound"
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY: "0x4AAAAAADP_eYkQBV_NnLWY"
+  NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${{ secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY }}
+  NEXT_TELEMETRY_DISABLED:        "1"
+  NODE_OPTIONS:                   "--max-old-space-size=6144"
+
+jobs:
+  visual:
+    name: Visual regression (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache node_modules
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      # Install only chromium — visual tests only run on Desktop Chrome.
+      - name: Install Playwright (chromium only)
+        run: npx playwright install --with-deps chromium
+
+      # Cache the Playwright browser binary so repeat runs don't re-download.
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      # Diff mode: fail on any unexpected pixel change.
+      - name: Run visual regression tests (diff)
+        if: ${{ github.event.inputs.update_snapshots != 'true' }}
+        run: npx playwright test --project=visual --reporter=html
+        env:
+          CI: "true"
+
+      # Update mode: regenerate baselines and upload them as an artifact.
+      - name: Regenerate baseline screenshots
+        if: ${{ github.event.inputs.update_snapshots == 'true' }}
+        run: npx playwright test --project=visual --update-snapshots --reporter=html
+        env:
+          CI: "true"
+
+      - name: Upload updated snapshots artifact
+        if: ${{ github.event.inputs.update_snapshots == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-snapshots
+          path: e2e/tests/__snapshots__/
+          retention-days: 7
+
+      # Always upload the HTML report so diffs are inspectable without a local repro.
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-report-${{ github.run_id }}
+          path: playwright-report/
+          retention-days: 14
+
+      # On PR failure, post a comment pointing to the report artifact so
+      # reviewers don't have to dig through the Actions log.
+      - name: Comment diff summary on PR
+        if: failure() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = [
+              '## ⚠️ Visual regression — screenshots changed',
+              '',
+              'One or more page screenshots differ from the committed baseline.',
+              '',
+              `**[View the Playwright diff report](${runUrl})** → download the \`visual-report-${context.runId}\` artifact and open \`index.html\`.`,
+              '',
+              '**If the change is intentional** (design update, copy change):',
+              '1. Run this workflow with **update_snapshots = true** via the Actions tab.',
+              '2. Download the `visual-snapshots` artifact.',
+              '3. Replace `e2e/tests/__snapshots__/` in your branch and commit.',
+              '',
+              '_Or locally: `npm run e2e:update-snapshots`, then commit the new PNGs._',
+            ].join('\n');
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body,
+            });

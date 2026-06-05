@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { logClientError } from "@/lib/log-client";
+import { fetchJson } from "@/lib/fetch-json";
 
 interface Invite {
   id: string;
@@ -39,12 +41,22 @@ function InviteRow({ inv }: { inv: Invite }) {
     setResending(true);
     setError("");
     setResult(null);
-    const res = await fetch("/api/admin/invite/resend", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: inv.id }),
-    });
-    const data = (await res.json().catch(() => ({}))) as { error?: string; inviteUrl?: string; expiresAt?: string; emailSent?: boolean };
+    let res: Awaited<ReturnType<typeof fetchJson<{ error?: string; inviteUrl?: string; expiresAt?: string; emailSent?: boolean }>>>;
+    try {
+      res = await fetchJson("/api/admin/invite/resend", {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body:    JSON.stringify({ id: inv.id }),
+      });
+    } catch (e) {
+      // fetch rejected / timed out — dropped connection or stalled server.
+      // Without this the "Resending…" button stays disabled forever.
+      logClientError("admin.invite_resend_failed", e, { module: "admin.invites.table" });
+      setResending(false);
+      setError("Couldn't reach the server. Check your connection and try again.");
+      return;
+    }
+    const data = res.data ?? {};
     setResending(false);
     if (!res.ok) { setError(data.error ?? "Failed to resend."); return; }
     setResult({ url: data.inviteUrl ?? "", expires: data.expiresAt ?? "", emailSent: data.emailSent ?? false });

@@ -3,7 +3,7 @@
  * Never leaks schema details, constraint names, or stack traces.
  */
 export function toUserMessage(error: unknown, fallback = "Something went wrong. Please try again."): string {
-  if (!(error instanceof Error) && typeof error !== "object") return fallback;
+  if (error === null || (!(error instanceof Error) && typeof error !== "object")) return fallback;
 
   const msg = (error instanceof Error ? error.message : String((error as { message?: unknown }).message ?? "")).toLowerCase();
 

@@ -15,6 +15,9 @@
 
 import type { CompoundEnv } from "@/lib/db/env";
 import { isFlowRole } from "@/lib/categories/flow-role";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "categories-cache" });
 
 const TTL_SECONDS = 60 * 60; // 1 hour
 
@@ -48,8 +51,13 @@ export async function getCategoriesForUser(
 ): Promise<CategoryLite[]> {
   const cached = await env.KV_CACHE.get(key(userId));
   if (cached) {
-    try { return JSON.parse(cached) as CategoryLite[]; } catch { /* recompute */ }
+    try {
+      const list = JSON.parse(cached) as CategoryLite[];
+      log.info("categories_cache_hit", { userId, count: list.length });
+      return list;
+    } catch { /* recompute */ }
   }
+  log.info("categories_cache_miss", { userId });
 
   const { results } = await env.DB_CORE
     .prepare(
@@ -82,6 +90,7 @@ export async function getCategoriesForUser(
     }));
 
   await env.KV_CACHE.put(key(userId), JSON.stringify(list), { expirationTtl: TTL_SECONDS });
+  log.info("categories_cache_put", { userId, count: list.length, ttl: TTL_SECONDS });
   return list;
 }
 
@@ -94,6 +103,7 @@ export async function invalidateCategoriesForUser(
   env:    CompoundEnv,
 ): Promise<void> {
   await env.KV_CACHE.delete(key(userId));
+  log.info("categories_cache_invalidated", { userId });
 }
 
 /**
@@ -109,7 +119,9 @@ export async function invalidateCategoriesForHousehold(
     .prepare("SELECT id FROM profiles WHERE household_id = ? LIMIT 20")
     .bind(householdId)
     .all<{ id: string }>();
-  await Promise.all((results ?? []).map((m) => env.KV_CACHE.delete(key(m.id))));
+  const ids = (results ?? []).map((m) => m.id);
+  await Promise.all(ids.map((id) => env.KV_CACHE.delete(key(id))));
+  log.info("categories_cache_invalidated_household", { householdId, memberCount: ids.length });
 }
 
 /**

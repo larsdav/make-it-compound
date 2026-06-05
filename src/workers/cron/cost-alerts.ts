@@ -25,6 +25,7 @@
 import type { D1Database, KVNamespace } from "@cloudflare/workers-types";
 import { sendAdminAlert } from "./alert-email";
 import { logger } from "@/lib/log";
+import { writeMetric } from "@/lib/analytics/metric";
 
 const log = logger.child({ module: "cron.cost-alerts" });
 
@@ -37,6 +38,8 @@ export interface CostAlertEnv {
   KV_CACHE:              KVNamespace;
   RESEND_API_KEY?:       string;
   ADMIN_ALERT_EMAIL?:    string;
+  ANALYTICS?:            import("@cloudflare/workers-types").AnalyticsEngineDataset;
+  ENVIRONMENT?:          string;
 }
 
 interface Alert {
@@ -76,6 +79,7 @@ async function checkPlaidItems(env: CostAlertEnv, alerts: Alert[]): Promise<void
     .prepare("SELECT COUNT(*) AS n FROM plaid_items WHERE status = 'active'")
     .first<{ n: number }>();
   const count = row?.n ?? 0;
+  writeMetric(env, "cost.plaid_items", { value: count });
   for (const t of PLAID_ITEM_TRIPWIRES) {
     if (count >= t) {
       alerts.push({
@@ -97,6 +101,7 @@ async function checkEmailUsage(env: CostAlertEnv, alerts: Alert[]): Promise<void
     .first<{ count: number }>();
   const count = row?.count ?? 0;
   const pct = count / RESEND_PLAN_LIMIT;
+  writeMetric(env, "cost.email_sends", { value: count, value2: Math.round(pct * 100) });
   if (pct >= RESEND_USAGE_THRESHOLD) {
     alerts.push({
       metric:    "email_usage_pct",
@@ -213,6 +218,7 @@ async function detectOrphanedPlaidItems(env: CostAlertEnv, alerts: Alert[]): Pro
     if ((result.meta?.changes ?? 0) > 0) inserted++;
   }
 
+  writeMetric(env, "cost.plaid_orphans", { value: candidates.length });
   if (inserted > 0) {
     alerts.push({
       metric:    "plaid_orphans_detected",
@@ -272,6 +278,12 @@ async function checkEnrichFailures(env: CostAlertEnv, alerts: Alert[]): Promise<
     )
     .first<{ ok_count: number; pending_count: number; failed_count: number; disabled_count: number; total: number }>();
   if (!row) return;
+
+  writeMetric(env, "cost.enrich_coverage", {
+    value:  row.ok_count       ?? 0,
+    value2: row.failed_count   ?? 0,
+    label1: "ok_vs_failed",
+  });
 
   // Stash coverage stats for the admin dashboard (cheap KV write, 24h TTL
   // since the next daily cron will refresh).
@@ -364,6 +376,11 @@ export async function checkCostThresholds(env: CostAlertEnv): Promise<void> {
       await sendAlertEmail(env, alert);
       await recordAlertFired(env, alert, month);
       log.info("alert_fired", { metric: alert.metric, threshold: alert.threshold, observed: alert.observed });
+      writeMetric(env, "cost.alert_fired", {
+        value:  alert.observed,
+        value2: alert.threshold,
+        label1: alert.metric,
+      });
     } catch (err) {
       log.error("alert_delivery_failed", { metric: alert.metric, err });
     }

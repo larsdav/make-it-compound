@@ -42,6 +42,7 @@ import { withSentry } from "@sentry/cloudflare";
 import { beforeSend } from "@/lib/sentry-config";
 import { jwtVerify, createRemoteJWKSet, type JWTVerifyGetKey } from "jose";
 import { logger } from "@/lib/log";
+import { writeMetric } from "@/lib/analytics/metric";
 
 const log = logger.child({ module: "queue-consumer" });
 
@@ -102,6 +103,11 @@ interface ConsumerEnv {
   // forwarding per-environment. Empty string disables Sentry entirely.
   NEXT_PUBLIC_SENTRY_DSN?: string;
   ENVIRONMENT?: "production" | "dev" | "preview";
+
+  // Analytics Engine — same binding as the main worker so consumer-fired
+  // metrics (sync outcomes, email throughput, cron runs) join the same
+  // dataset as main-worker product events.
+  ANALYTICS?: import("@cloudflare/workers-types").AnalyticsEngineDataset;
 
   // Service binding to the main worker — used by the reconciliation cron
   // to invoke /api/jobs/reconcile. Optional so a deploy without the binding
@@ -647,6 +653,7 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   }
   if (!recipient) {
     log.warn("email_no_recipient", { type: msg.type });
+    writeMetric(env, "email.no_recipient", { label1: msg.type });
     return;
   }
 
@@ -658,6 +665,7 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   // cron already emails the admin at 80%, so this is the hard backstop.
   if (await emailPlanLimitReached(env)) {
     log.warn("email_plan_limit_skip", { type: msg.type });
+    writeMetric(env, "email.plan_limit_skipped", { label1: msg.type });
     return;
   }
 
@@ -681,6 +689,7 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
   const { subject, html } = await renderEmail(msg, env, unsubToken);
   if (!subject || !html) {
     log.warn("email_no_body", { type: msg.type });
+    writeMetric(env, "email.no_body", { label1: msg.type });
     return;
   }
 
@@ -720,8 +729,11 @@ async function sendQueuedEmail(msg: EmailQueueMessage, env: ConsumerEnv): Promis
     clearTimeout(timeout);
   }
   if (!res.ok) {
+    writeMetric(env, "email.send_failed", { label1: msg.type, label2: String(res.status) });
     throw new Error(`Resend failed ${res.status}: ${await res.text()}`);
   }
+
+  writeMetric(env, "email.sent", { label1: msg.type });
 
   // Bump the monthly send counter so the admin cost dashboard sees the
   // traffic and the threshold alerter can warn before plan limits hit.

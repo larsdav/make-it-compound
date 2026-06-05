@@ -30,6 +30,7 @@ import {
 import type { SubscriptionStatus } from "@/lib/types/db";
 import { notify } from "@/lib/notifications";
 import { logger } from "@/lib/log";
+import { writeMetric } from "@/lib/analytics/metric";
 
 const log = logger.child({ module: "api.webhooks.stripe" });
 
@@ -195,6 +196,8 @@ async function handleSubscriptionUpsert(sub: Stripe.Subscription) {
     log.error("subscription_upsert_failed", { err });
     throw err;
   }
+  writeMetric(env, "stripe.subscription.upserted", { label1: plan, label2: status });
+
   // Fan out to household members — they ride on this (owner's) consumer sub.
   const { invalidateHouseholdGateCaches } = await import("@/lib/subscription");
   await invalidateHouseholdGateCaches(env, userId);
@@ -299,6 +302,7 @@ async function handleInvoicePaymentFailed(invoice: Stripe.Invoice) {
     .run();
 
   await invalidateCacheByStripeSubId(env, stripeSubId);
+  writeMetric(env, "stripe.payment.failed", {});
 
   if (subRow?.user_id) {
     const { data: userRes } = await admin.auth.admin.getUserById(subRow.user_id);
@@ -532,6 +536,8 @@ export async function POST(req: NextRequest) {
   }
 
   if (await alreadyProcessed(event.id)) {
+    const env = await getEnvAsync().catch(() => null);
+    if (env) writeMetric(env, "stripe.webhook.duplicate", { label1: event.type });
     return NextResponse.json({ received: true, duplicate: true });
   }
 
@@ -584,6 +590,12 @@ export async function POST(req: NextRequest) {
     }
 
     await recordProcessed(event, rawBody);
+
+    // Metric: one data point per processed event type.
+    {
+      const mEnv = await getEnvAsync().catch(() => null);
+      if (mEnv) writeMetric(mEnv, "stripe.webhook.processed", { label1: event.type });
+    }
 
     // Mirror to the Cloudflare Queue last — purely an observer. A queue
     // send failure here must not undo the state changes already applied

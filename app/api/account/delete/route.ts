@@ -23,7 +23,7 @@ import { validateBody } from "@/lib/validate";
 import { accountDeleteRequestSchema } from "@/schemas/api";
 import { scheduleDeletion } from "@/lib/lifecycle/deletion";
 import { requireRecentMfa } from "@/lib/mfa/step-up";
-import { unauthorized, serverError } from "@/lib/api-error";
+import { apiError, unauthorized, serverError } from "@/lib/api-error";
 
 export async function POST(req: NextRequest) {
   const user = await getApiUser();
@@ -41,10 +41,10 @@ export async function POST(req: NextRequest) {
       success: true,
       metadata: { for: "account_deletion" },
     });
-    return NextResponse.json(
-      { error: "Confirm with your authenticator app to continue.", code: "step_up_required", stepUpUrl: stepUp.redirectTo },
-      { status: 401 },
-    );
+    return apiError(401, "Confirm with your authenticator app to continue.", {
+      code:  "step_up_required",
+      extra: { stepUpUrl: stepUp.redirectTo },
+    });
   }
 
   // Type-to-confirm prevents accidental deletion.

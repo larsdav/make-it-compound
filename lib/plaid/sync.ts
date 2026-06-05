@@ -32,6 +32,7 @@ import { resolvePfc, INCOME_CATEGORY_NAMES } from "@/lib/categories/pfc-mapping"
 import { pairPlaidTaggedTransfers, runHeuristicPairingPass } from "@/lib/transfers/pairing";
 import { checkBudgetThresholds } from "@/lib/budget/threshold-alerts";
 import { logger } from "@/lib/log";
+import { writeMetric } from "@/lib/analytics/metric";
 
 const log = logger.child({ module: "plaid.sync" });
 import type { SyncStats } from "@/schemas/domain/queue";
@@ -432,6 +433,14 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   for (const [k, v] of pfcHits)  categorized.set(k, v);
   for (const [k, v] of ruleHits) categorized.set(k, v);
 
+  // Categorization breakdown metrics — one data point per source type per
+  // upsert call. Logged before the batch INSERT while all counts are final.
+  writeMetric(env, "plaid.categorize.system", { value: systemHits.size });
+  writeMetric(env, "plaid.categorize.rule",   { value: ruleHits.size });
+  writeMetric(env, "plaid.categorize.pfc",    { value: pfcHits.size });
+  writeMetric(env, "plaid.categorize.ai",     { value: aiCategorized.size });
+  writeMetric(env, "plaid.categorize.total",  { value: usable.length });
+
   // ── Re-link dedup ──────────────────────────────────────────────────────────
   // When a user removes a bank and re-links the SAME real-world bank, Plaid
   // assigns a new item_id AND fresh transaction_ids for the same historical
@@ -822,6 +831,12 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
       log.error("initial_sync_pairing_failed", { userId: item.user_id, plaidItemId, err }),
     );
 
+    writeMetric(await resolveEnv(envArg), "plaid.sync.completed", {
+      value:  stats.added,
+      value2: stats.modified,
+      label1: "initial",
+    });
+
     return stats;
   } catch (err) {
     // PRODUCT_NOT_READY is the expected response when /transactions/get is
@@ -847,6 +862,10 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
     }
     const info = classifyPlaidError(err);
     await recordItemError(plaidItemId, info, envArg);
+    writeMetric(await resolveEnv(envArg), "plaid.sync.failed", {
+      label1: "initial",
+      label2: (info as { category?: string }).category ?? "unknown",
+    });
     throw err;
   }
 }
@@ -941,10 +960,21 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
       );
     }
 
+    writeMetric(env, "plaid.sync.completed", {
+      value:  stats.added,
+      value2: stats.modified,
+      label1: "incremental",
+    });
+    writeMetric(env, "plaid.sync.removed", { value: stats.removed, label1: "incremental" });
+
     return stats;
   } catch (err) {
     const info = classifyPlaidError(err);
     await recordItemError(plaidItemId, info, envArg);
+    writeMetric(await resolveEnv(envArg), "plaid.sync.failed", {
+      label1: "incremental",
+      label2: (info as { category?: string }).category ?? "unknown",
+    });
     throw err;
   }
 }

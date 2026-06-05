@@ -1,0 +1,181 @@
+# Performance regression tests (Playwright CDP timing).
+#
+# Runs on:
+#   • Daily schedule (02:00 UTC) — the primary use case. A nightly run
+#     gives you a clean timeseries of TTFB/load/LCP and alerts when a
+#     new deploy causes a >5× regression overnight.
+#   • workflow_dispatch — manual trigger for on-demand measurement (e.g.
+#     after a suspicious deploy, or when profiling a specific change).
+#
+# NOT on pull_request — perf numbers on GitHub Actions runners are too
+# noisy for meaningful per-PR gates (±30% variance is normal).  Instead:
+#   • Use the daily run to track the trend over time.
+#   • Use local measurement (`npm run e2e:perf`) to profile specific changes.
+#
+# Target: next dev (localhost:3000) for marketing pages and API gates.
+# Portal pages skip themselves (requiresCfRuntime guard).
+#
+# Thresholds are in e2e/tests/performance.spec.ts — adjust there, not here.
+#
+# Required secrets: none (HEALTH_CHECK_SECRET is optional — health perf
+#   test skips itself when absent).
+# Optional secrets:
+#   HEALTH_CHECK_SECRET — enables the /api/health perf test.
+#
+# Artifacts:
+#   performance-report — Playwright HTML report with perf annotations.
+#
+# Trend visibility:
+#   The Playwright report includes a `perf` annotation on each test with
+#   raw timing JSON.  To build a timeseries, add a step that parses the
+#   JUnit XML output and posts to a metrics store (Datadog, Grafana, etc.).
+#   A simple approach: grep the JSON from the report and commit it to a
+#   `perf-history/` branch.
+
+name: E2E — Performance
+
+on:
+  # Nightly at 02:00 UTC — after the visual run at 01:00 finishes.
+  schedule:
+    - cron: "0 2 * * *"
+
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Target URL (default: localhost:3000 via next dev)"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: false   # never cancel a perf run mid-flight
+
+permissions:
+  contents: read
+  # Needed to open an issue when a threshold breach is detected on schedule.
+  issues: write
+
+env:
+  SUPABASE_SERVICE_ROLE_KEY:      "ci_placeholder_service_role_key_xxxxxxxx"
+  DATA_ENCRYPTION_KEY:            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  RESEND_API_KEY:                 "re_ci_placeholder_xxxxxxxxxxxx"
+  NEXT_PUBLIC_SANITY_PROJECT_ID:  "gyw86hod"
+  NEXT_PUBLIC_SANITY_DATASET:     "production"
+  NEXT_PUBLIC_SANITY_API_VERSION: "2026-05-12"
+  NEXT_PUBLIC_CALENDLY_URL:       "https://calendly.com/makeitcompound"
+  NEXT_PUBLIC_TURNSTILE_SITE_KEY: "0x4AAAAAADP_eYkQBV_NnLWY"
+  NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${{ secrets.NEXT_SERVER_ACTIONS_ENCRYPTION_KEY }}
+  NEXT_TELEMETRY_DISABLED:        "1"
+  NODE_OPTIONS:                   "--max-old-space-size=6144"
+
+jobs:
+  performance:
+    name: Performance regression (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Single worker — parallelism skews timing numbers.
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cache node_modules
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: npm ci --prefer-offline --no-audit --no-fund
+
+      - name: Install Playwright (chromium only)
+        run: npx playwright install --with-deps chromium
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Run performance tests
+        # --workers=1 ensures sequential execution — concurrent page loads
+        # on the same runner skew timing numbers.
+        run: npx playwright test --project=performance --workers=1 --reporter=html,junit
+        env:
+          CI: "true"
+          PLAYWRIGHT_BASE_URL: ${{ github.event.inputs.base_url || '' }}
+          HEALTH_CHECK_SECRET: ${{ secrets.HEALTH_CHECK_SECRET }}
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-report-${{ github.run_id }}
+          path: playwright-report/
+          retention-days: 30   # keep longer than visual — used for trend analysis
+
+      - name: Upload JUnit results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-junit-${{ github.run_id }}
+          path: results.xml
+          if-no-files-found: ignore
+          retention-days: 90   # long retention for trend queries
+
+      # On scheduled runs: open a GitHub Issue when thresholds are breached
+      # so the failure isn't silent (schedule failures don't notify by default
+      # unless you set up notification rules in GitHub settings).
+      - name: Open issue on threshold breach (scheduled run)
+        if: failure() && github.event_name == 'schedule'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const today  = new Date().toISOString().slice(0, 10);
+            const title  = `Performance regression detected — ${today}`;
+
+            // Check if an open issue with the same title already exists to
+            // avoid duplicate noise on consecutive failing nights.
+            const { data: existing } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo:  context.repo.repo,
+              state: "open",
+              labels: "performance",
+            });
+            const alreadyOpen = existing.some(i => i.title === title);
+            if (alreadyOpen) {
+              core.info("Issue already open — skipping duplicate.");
+              return;
+            }
+
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo:  context.repo.repo,
+              title,
+              labels: ["performance", "automated"],
+              body: [
+                `## Performance threshold breach — ${today}`,
+                "",
+                "One or more pages exceeded their TTFB / load / LCP budget in the nightly run.",
+                "",
+                `**[View the Playwright report](${runUrl})** — download the \`performance-report-${context.runId}\` artifact and open \`index.html\` for per-test timings.`,
+                "",
+                "### Common causes",
+                "- A new deploy added a synchronous blocking resource (script, font, image) to the critical path",
+                "- A third-party dependency (Sanity CDN, Stripe.js, CF Beacon) slowed down",
+                "- GitHub Actions runner load was unusually high — check timing variance across the last 3 nightly runs before acting",
+                "",
+                "### How to triage",
+                "1. Compare this run's timings against yesterday's artifact (`performance-junit-*`)",
+                "2. Check the CF Worker tail logs around the same UTC time",
+                "3. If it's a genuine regression, run `npm run e2e:perf` locally against the prod URL",
+                "",
+                "_This issue was opened automatically by the nightly performance workflow._",
+              ].join("\n"),
+            });

@@ -17,7 +17,7 @@ import { renderHtmlToPdf } from "@/lib/pdf/render";
 import type { CompoundEnv } from "@/lib/db/env";
 import { signUnsubToken } from "@/lib/unsub-token";
 import { scanAndEnqueue } from "./fanout-producer";
-import { recordCronRun } from "./heartbeat";
+import { recordCronRun, recordCronMetric } from "./heartbeat";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.monthly-report" });
@@ -36,6 +36,8 @@ interface MonthlyReportEnv {
   // unset the PDF step is skipped and the report still delivers as JSON+email.
   CLOUDFLARE_ACCOUNT_ID?: string;
   CLOUDFLARE_API_TOKEN?:  string;
+  ANALYTICS?:   import("@cloudflare/workers-types").AnalyticsEngineDataset;
+  ENVIRONMENT?:  string;
 }
 
 /** Producer page size for the eligible-user scan. */
@@ -226,5 +228,6 @@ export async function runMonthlyReportCron(env: MonthlyReportEnv): Promise<void>
   );
 
   await recordCronRun(env.KV_CACHE, "monthly_report", enqueued);
+  recordCronMetric(env, "monthly_report", enqueued);
   log.info("enqueued", { count: enqueued, monthKey });
 }

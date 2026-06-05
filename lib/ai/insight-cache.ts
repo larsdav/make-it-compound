@@ -16,6 +16,9 @@
 import type { CompoundEnv } from "@/lib/db/env";
 import { getHouseholdKey } from "@/lib/household";
 import type { InsightType } from "@/lib/ai/insights";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "ai.insight-cache" });
 
 export const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -73,8 +76,12 @@ export async function getCachedInsight(
       env.KV_CACHE.get(insightCacheKey(scope, week)),
       env.KV_CACHE.get(insightDismissedKey(userId, week)),
     ]);
-    if (!cachedRaw) return null;
+    if (!cachedRaw) {
+      log.info("insight_cache_miss", { userId, scope, week });
+      return null;
+    }
     const cached = JSON.parse(cachedRaw) as CachedInsight;
+    log.info("insight_cache_hit", { userId, scope, week, insightType: cached.insightType, dismissed: dismissedRaw === "1" });
     return { ...cached, dismissed: dismissedRaw === "1" };
   } catch {
     // Any failure (KV hiccup, malformed JSON) → fall back to the client fetch.

@@ -16,7 +16,7 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { scanAndEnqueue } from "./fanout-producer";
-import { recordCronRun } from "./heartbeat";
+import { recordCronRun, recordCronMetric } from "./heartbeat";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.nudge" });
@@ -28,6 +28,8 @@ interface NudgeEnv {
   AI:           Ai;
   KV_CACHE?:    KVNamespace;
   FANOUT_QUEUE?: Queue<unknown>;
+  ANALYTICS?:   import("@cloudflare/workers-types").AnalyticsEngineDataset;
+  ENVIRONMENT?:  string;
 }
 
 const MODEL = "@cf/meta/llama-3.2-3b-instruct";
@@ -265,5 +267,6 @@ export async function runNudgeCron(env: NudgeEnv): Promise<void> {
   );
 
   await recordCronRun(env.KV_CACHE, "nudge", enqueued);
+  recordCronMetric(env, "nudge", enqueued);
   log.info("enqueued", { count: enqueued });
 }

@@ -18,6 +18,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { enqueueSync, failJob } from "@/lib/queue/sync-queue";
 import { trackedSend } from "@/lib/email";
 import { logger } from "@/lib/log";
+import { writeMetric } from "@/lib/analytics/metric";
 
 const log = logger.child({ module: "queue.reconciliation" });
 
@@ -51,12 +52,22 @@ export async function runReconciliation(): Promise<ReconciliationResult> {
     checkPlaidWebhookSilence(),
   ]);
 
+  const durationMs = Date.now() - start;
+  const env = await getEnvAsync().catch(() => null);
+  if (env) {
+    writeMetric(env, "reconcile.stale_enqueued",   { value: staleItemsEnqueued });
+    writeMetric(env, "reconcile.stuck_jobs_reset",  { value: stuckJobsReset });
+    writeMetric(env, "reconcile.stuck_events",      { value: stuckEventsReenqueued });
+    writeMetric(env, "reconcile.duration_ms",       { value: durationMs });
+    if (webhookSilenceAlerted) writeMetric(env, "reconcile.webhook_silence", {});
+  }
+
   return {
     staleItemsEnqueued,
     stuckJobsReset,
     stuckEventsReenqueued,
     webhookSilenceAlerted,
-    durationMs: Date.now() - start,
+    durationMs,
   };
 }
 

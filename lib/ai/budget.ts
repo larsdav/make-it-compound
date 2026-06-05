@@ -24,6 +24,7 @@
  */
 
 import { logger } from "@/lib/log";
+import { writeMetric } from "@/lib/analytics/metric";
 
 const log = logger.child({ module: "ai.budget" });
 
@@ -67,7 +68,10 @@ export async function aiBudgetExhausted(env: unknown): Promise<boolean> {
   if (!kv) return false; // fail-open
   try {
     const current = parseInt((await kv.get(counterKey())) ?? "0", 10) || 0;
-    return current >= resolveCap();
+    const cap = resolveCap();
+    const exhausted = current >= cap;
+    log.info("ai_budget_check", { current, cap, exhausted });
+    return exhausted;
   } catch (err) {
     log.warn("budget_check_failed", { err });
     return false; // fail-open
@@ -85,6 +89,7 @@ export async function recordAiCalls(env: unknown, count = 1): Promise<void> {
     const key = counterKey();
     const next = (parseInt((await kv.get(key)) ?? "0", 10) || 0) + count;
     await kv.put(key, String(next), { expirationTtl: 25 * 60 * 60 });
+    log.info("ai_calls_recorded", { count, dailyTotal: next });
   } catch (err) {
     log.warn("budget_record_failed", { err });
   }
@@ -111,8 +116,10 @@ export async function withAiBudget<T>(
 ): Promise<T> {
   if (await aiBudgetExhausted(env)) {
     log.warn("budget_exhausted_fallback", { feature, cap: resolveCap() });
+    writeMetric(env as { ANALYTICS?: import("@cloudflare/workers-types").AnalyticsEngineDataset; ENVIRONMENT?: string }, "ai.budget_exhausted", { label1: feature });
     return fallback();
   }
   await recordAiCalls(env, calls);
+  writeMetric(env as { ANALYTICS?: import("@cloudflare/workers-types").AnalyticsEngineDataset; ENVIRONMENT?: string }, "ai.calls", { value: calls, label1: feature });
   return run();
 }

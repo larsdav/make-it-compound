@@ -33,6 +33,15 @@ loadEnv({ path: ".env.development", quiet: true }); // ENVIRONMENT=development (
  * Teardown behaviour:
  *   By default teardown only runs in CI to avoid re-creating test users on
  *   every local run.  Force teardown with PLAYWRIGHT_FORCE_TEARDOWN=1.
+ *
+ * Projects:
+ *   chromium        — full suite (default)
+ *   visual          — visual regression only (npx playwright test --project=visual)
+ *   performance     — perf timing only      (npx playwright test --project=performance)
+ *
+ * Snapshot update:
+ *   npm run e2e:update-snapshots
+ *   npx playwright test --project=visual --update-snapshots
  */
 
 const BASE_URL = process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000";
@@ -57,6 +66,26 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
 
+  // Visual regression snapshot configuration.
+  // Snapshots live alongside the spec in e2e/tests/__snapshots__/ and are
+  // committed to the repo.  The threshold is the maximum ratio of pixels
+  // allowed to differ — 0.01 = 1%.  We prefer maxDiffPixels per-test
+  // (set in each toHaveScreenshot() call) over a global ratio because
+  // different pages have different amounts of dynamic content.
+  expect: {
+    toHaveScreenshot: {
+      // Fail if > 0.1% of pixels differ beyond the per-test maxDiffPixels.
+      // This global ratio is the last line of defence; per-test budgets
+      // are set more precisely in visual.spec.ts.
+      maxDiffPixelRatio: 0.001,
+      // Scale factor normalises Retina displays so 1 CSS pixel = 1 snapshot
+      // pixel regardless of where the test runs.
+      scale: "css",
+      // Snapshots dir: e2e/tests/__snapshots__/
+      // (Playwright default: alongside the spec file)
+    },
+  },
+
   // Auto-start next dev when targeting localhost:3000. Reuse an already-running
   // server in dev so you can keep `npm run dev` open and iterate quickly.
   webServer: CF_RUNTIME
@@ -71,9 +100,53 @@ export default defineConfig({
       },
 
   projects: [
+    // ── Default project — full E2E suite ───────────────────────────────────
     {
       name: "chromium",
       use: { ...devices["Desktop Chrome"] },
+      // Exclude visual and perf specs from the default run so `npx playwright
+      // test` doesn't need baselines to exist and doesn't add perf noise.
+      testIgnore: ["**/visual.spec.ts", "**/performance.spec.ts"],
+    },
+
+    // ── Visual regression project ──────────────────────────────────────────
+    // Run with: npx playwright test --project=visual
+    // Update:   npx playwright test --project=visual --update-snapshots
+    //           (or: npm run e2e:update-snapshots)
+    //
+    // Uses a fixed viewport and disables animations globally so screenshots
+    // are deterministic.  Per-test masks handle dynamic content (amounts,
+    // timestamps) — see visual.spec.ts.
+    {
+      name: "visual",
+      use: {
+        ...devices["Desktop Chrome"],
+        // Deterministic font rendering across OS / CI.
+        launchOptions: {
+          args: [
+            "--font-render-hinting=none",
+            "--disable-lcd-text",
+            "--force-device-scale-factor=1",
+          ],
+        },
+      },
+      testMatch: ["**/visual.spec.ts"],
+    },
+
+    // ── Performance project ────────────────────────────────────────────────
+    // Run with: npx playwright test --project=performance
+    //           (or: npm run e2e:perf)
+    //
+    // Single worker, no retries — performance numbers are meaningful only
+    // when the browser is not competing with parallel tests.
+    {
+      name: "performance",
+      use: {
+        ...devices["Desktop Chrome"],
+        // Disable service workers so cached responses don't skew TTFB.
+        serviceWorkers: "block",
+      },
+      testMatch: ["**/performance.spec.ts"],
     },
   ],
 

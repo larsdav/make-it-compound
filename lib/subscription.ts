@@ -80,6 +80,9 @@ function gateCacheKey(userId: string): string {
 }
 
 import type { KVNamespace } from "@cloudflare/workers-types";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "subscription" });
 
 export async function getCachedGateRows(
   kv:     KVNamespace,
@@ -87,7 +90,11 @@ export async function getCachedGateRows(
 ): Promise<GateCacheShape | null> {
   try {
     const raw = await kv.get(gateCacheKey(userId));
-    if (!raw) return null;
+    if (!raw) {
+      log.info("gate_cache_miss", { userId });
+      return null;
+    }
+    log.info("gate_cache_hit", { userId });
     return JSON.parse(raw) as GateCacheShape;
   } catch {
     return null;
@@ -103,6 +110,7 @@ export async function setCachedGateRows(
     await kv.put(gateCacheKey(userId), JSON.stringify(rows), {
       expirationTtl: GATE_CACHE_TTL,
     });
+    log.info("gate_cache_put", { userId, ttl: GATE_CACHE_TTL });
   } catch {
     // Cache write failure is non-fatal — middleware just hits D1 next time.
   }
@@ -119,6 +127,7 @@ export async function invalidateGateCache(
 ): Promise<void> {
   try {
     await kv.delete(gateCacheKey(userId));
+    log.info("gate_cache_invalidated", { userId });
   } catch {
     // Non-fatal — stale entry will TTL out in <60s.
   }
@@ -165,7 +174,11 @@ export async function getCachedProfile(
 ): Promise<CachedProfile | null> {
   try {
     const raw = await kv.get(profileCacheKey(userId));
-    if (!raw) return null;
+    if (!raw) {
+      log.info("profile_cache_miss", { userId });
+      return null;
+    }
+    log.info("profile_cache_hit", { userId });
     return JSON.parse(raw) as CachedProfile;
   } catch {
     return null;
@@ -181,6 +194,7 @@ export async function setCachedProfile(
     await kv.put(profileCacheKey(userId), JSON.stringify(profile), {
       expirationTtl: PROFILE_CACHE_TTL,
     });
+    log.info("profile_cache_put", { userId, ttl: PROFILE_CACHE_TTL });
   } catch {
     // Non-fatal — middleware just reads D1 next time.
   }
@@ -197,6 +211,7 @@ export async function invalidateProfileCache(
 ): Promise<void> {
   try {
     await kv.delete(profileCacheKey(userId));
+    log.info("profile_cache_invalidated", { userId });
   } catch {
     // Non-fatal — stale entry TTLs out in <=30s.
   }

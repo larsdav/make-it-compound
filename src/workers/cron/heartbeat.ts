@@ -19,6 +19,7 @@
 import type { KVNamespace } from "@cloudflare/workers-types";
 import { sendAdminAlert, type AlertEmailEnv } from "./alert-email";
 import { logger } from "@/lib/log";
+import { writeMetric } from "@/lib/analytics/metric";
 
 const log = logger.child({ module: "cron.heartbeat" });
 
@@ -60,6 +61,14 @@ export async function recordCronRun(
   }
 }
 
+export function recordCronMetric(
+  env:   { ANALYTICS?: import("@cloudflare/workers-types").AnalyticsEngineDataset; ENVIRONMENT?: string },
+  cron:  string,
+  count: number,
+): void {
+  writeMetric(env, "cron.run", { value: count, label1: cron });
+}
+
 async function getHeartbeat(kv: KVNamespace, cron: string): Promise<Heartbeat | null> {
   try {
     return await kv.get<Heartbeat>(`${HEARTBEAT_PREFIX}${cron}`, "json");
@@ -70,6 +79,8 @@ async function getHeartbeat(kv: KVNamespace, cron: string): Promise<Heartbeat | 
 
 export interface HeartbeatEnv extends AlertEmailEnv {
   KV_CACHE: KVNamespace;
+  ANALYTICS?: import("@cloudflare/workers-types").AnalyticsEngineDataset;
+  ENVIRONMENT?: string;
 }
 
 /**
@@ -106,6 +117,7 @@ export async function checkCronHeartbeats(env: HeartbeatEnv): Promise<void> {
       );
       await env.KV_CACHE.put(dedupKey, "1", { expirationTtl: 2 * 86_400 });
       log.error("cron_stale", { cron, ageDays, lastRun: beat.at });
+      writeMetric(env, "cron.stale", { value: ageHours, label1: cron });
     } catch (err) {
       log.error("heartbeat_alert_failed", { cron, err });
     }

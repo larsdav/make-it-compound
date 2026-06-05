@@ -21,7 +21,7 @@ import { loadHouseholdPretax } from "@/lib/savings/pretax";
 import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { scanAndEnqueue } from "./fanout-producer";
-import { recordCronRun } from "./heartbeat";
+import { recordCronRun, recordCronMetric } from "./heartbeat";
 import { logger } from "@/lib/log";
 import type { Queue } from "@cloudflare/workers-types";
 
@@ -34,6 +34,8 @@ interface WeeklyScoreEnv {
   AI:           Ai;
   KV_CACHE:     KVNamespace;
   FANOUT_QUEUE: Queue<unknown>;
+  ANALYTICS?:   import("@cloudflare/workers-types").AnalyticsEngineDataset;
+  ENVIRONMENT?:  string;
 }
 
 /** Producer page size — ids per keyset-pagination scan. The expensive
@@ -238,5 +240,6 @@ export async function runWeeklyScoreCron(env: WeeklyScoreEnv): Promise<void> {
   );
 
   await recordCronRun(env.KV_CACHE, "weekly_score", enqueued);
+  recordCronMetric(env, "weekly_score", enqueued);
   log.info("enqueued", { users: enqueued, week: scoreDate });
 }
