@@ -67,6 +67,35 @@ Legal/trust pages: `/terms`, `/privacy`, `/cookies`, `/disclaimer`, `/dpa`,
 3. On a version bump, the user is re-prompted at `/app/legal/reaccept` (and coaches
    for the Coach Agreement) before continuing.
 
+## Legal document update procedure (MUST follow on every edit)
+
+Any substantive change to Terms, Privacy Policy, or Coach Agreement requires all
+four of these steps in the same commit — omitting any one breaks the acceptance
+record or leaves users on a stale acknowledged version:
+
+1. **Edit the page** — `app/(main)/terms/page.tsx` and/or `app/(main)/privacy/page.tsx`.
+2. **Bump the version** in `lib/legal/versions.ts` to today's date (`YYYY-MM-DD`).
+   - Typo / formatting / non-substantive clarification → **do NOT bump**.
+   - New obligation, scope change, new data use, liability change, fee change → **bump**.
+   - The Coach Agreement shares the Terms file; bump `COACH_AGREEMENT_VERSION` whenever
+     Section 13 of the Terms changes.
+3. **Update the content hash** in `lib/legal/content.ts`:
+   - Run `npm test -- --testPathPatterns=content-hash` — the failing assertion prints
+     the `Received:` value. Paste it as the new `TERMS_CONTENT_HASH` / `PRIVACY_CONTENT_HASH`.
+   - `COACH_AGREEMENT_CONTENT_HASH` is always aliased to `TERMS_CONTENT_HASH` (same file).
+4. **Update the `LAST_UPDATED` display string** at the top of the edited page(s)
+   (e.g. `const LAST_UPDATED = "June 5, 2026"`).
+5. **Re-run `npm test -- --testPathPatterns=content-hash`** to confirm all 4 assertions pass.
+
+**Why all four matter:**
+- The version triggers the re-accept prompt for existing users — skipping it means
+  users who already accepted never see the new terms.
+- The hash is the tamper-evident proof that the stored acceptance refers to the exact
+  document text. Mismatched hashes break the legal record.
+- `LAST_UPDATED` is what users and regulators read on the page itself.
+
+These files are the only source of truth — do not update version/date anywhere else.
+
 ## Edge cases & rationale
 
 - **Coach-first is intentional** (pivot 2026-05-25). Don't reorder to lead with
