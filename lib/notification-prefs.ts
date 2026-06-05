@@ -34,6 +34,10 @@ export interface NotificationPrefsRow {
   inappMonthlyReportEnabled:   boolean;
   newsletterEnabled:           boolean;
   productUpdatesEnabled:       boolean;
+  /** Master toggle for the budget-threshold bell + push (migration 0076). */
+  inappBudgetAlertsEnabled:    boolean;
+  /** Warning-tier %, 50–100. 100 = over-budget only, no early warning. */
+  budgetAlertThresholdPct:     number;
 }
 
 /** All channels enabled — used as the fallback for a missing row or a read error. */
@@ -51,6 +55,8 @@ export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefsRow = {
   inappMonthlyReportEnabled: true,
   newsletterEnabled:         true,
   productUpdatesEnabled:     true,
+  inappBudgetAlertsEnabled:  true,
+  budgetAlertThresholdPct:   90,
 };
 
 interface RawPrefsRow {
@@ -67,6 +73,8 @@ interface RawPrefsRow {
   inapp_monthly_report_enabled: number;
   newsletter_enabled:           number;
   product_updates_enabled:      number;
+  inapp_budget_alerts_enabled:  number;
+  budget_alert_threshold_pct:   number;
 }
 
 const SELECT_COLS =
@@ -75,7 +83,8 @@ const SELECT_COLS =
    inapp_plaid_enabled, inapp_anomaly_enabled,
    email_anomaly_enabled, email_reauth_enabled, email_bill_reminders_enabled,
    inapp_monthly_report_enabled,
-   newsletter_enabled, product_updates_enabled`;
+   newsletter_enabled, product_updates_enabled,
+   inapp_budget_alerts_enabled, budget_alert_threshold_pct`;
 
 function hydrate(r: RawPrefsRow): NotificationPrefsRow {
   return {
@@ -92,7 +101,19 @@ function hydrate(r: RawPrefsRow): NotificationPrefsRow {
     inappMonthlyReportEnabled: !!r.inapp_monthly_report_enabled,
     newsletterEnabled:         !!r.newsletter_enabled,
     productUpdatesEnabled:     !!r.product_updates_enabled,
+    inappBudgetAlertsEnabled:  !!r.inapp_budget_alerts_enabled,
+    // Clamp to the valid 50–100 window; fall back to the 90 default on a
+    // null/garbage value so the detector never divides by a nonsense threshold.
+    budgetAlertThresholdPct:   clampThresholdPct(r.budget_alert_threshold_pct),
   };
+}
+
+/** Clamp a raw threshold % into [50,100], defaulting to 90 when out of range. */
+export function clampThresholdPct(raw: number | null | undefined): number {
+  if (raw == null || !Number.isFinite(raw)) return 90;
+  if (raw < 50) return 50;
+  if (raw > 100) return 100;
+  return Math.round(raw);
 }
 
 /**
@@ -137,6 +158,11 @@ export function gateForNotificationType(
       return (p) => p.inappAnomalyEnabled;
     case "monthly_report":
       return (p) => p.inappMonthlyReportEnabled;
+    // Budget-threshold alerts share one master toggle. The warning-vs-over
+    // distinction and the configurable % live in the detector, not the gate.
+    case "budget_threshold_warning":
+    case "budget_threshold_over":
+      return (p) => p.inappBudgetAlertsEnabled;
     // Always-on — required to operate the account or a security signal the
     // user can't opt out of:
     case "unusual_activity":

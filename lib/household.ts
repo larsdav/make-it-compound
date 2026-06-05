@@ -152,6 +152,9 @@ export async function ensureHousehold(
       )
       .bind(existing.id, userId)
       .run();
+    // household_id is a cached profile column — bust the per-request profile
+    // cache so the middleware doesn't serve a stale (null) household_id.
+    await invalidateProfileCache(env.KV_CACHE, userId);
     return existing.id;
   }
 
@@ -171,6 +174,8 @@ export async function ensureHousehold(
       .bind(id, userId),
   ]);
   await invalidateHouseholdScopeCache([userId], env);
+  // household_id is a cached profile column (CLAUDE.md contract) — bust it too.
+  await invalidateProfileCache(env.KV_CACHE, userId);
   return id;
 }
 

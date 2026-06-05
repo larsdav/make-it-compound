@@ -42,3 +42,10 @@ export {
 export {
   dbUpsertNetWorthSnapshot,
 } from "./net-worth";
+
+export {
+  dbGetPaySchedule,
+  dbUpsertPaySchedule,
+  dbDeletePaySchedule,
+} from "./pay-schedules";
+export type { PayScheduleRow } from "./pay-schedules";

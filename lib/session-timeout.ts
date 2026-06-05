@@ -35,7 +35,8 @@ const COOKIE_NAME      = "mic-activity";
 // enough that a normal reading session doesn't expire, short enough
 // that a walked-away laptop locks out within a reasonable window. MFA
 // step-up still guards every destructive action, so a stolen session
-// can't drain the account even within the 120-min window.
+// can't destroy the account or exfiltrate data even within the 120-min
+// window.
 const IDLE_TIMEOUT_MS  = 120 * 60 * 1000;
 // Absolute session lifetime — total time from initial sign-in regardless
 // of activity. Closes the "tab refreshing itself every 119 min stays

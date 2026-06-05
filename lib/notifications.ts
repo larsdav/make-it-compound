@@ -142,27 +142,26 @@ export async function notify(input: NotifyInput): Promise<string | null> {
     );
 
     // Native push fan-out (FCM HTTP v1) — same fire-and-forget contract
-    // as the WebSocket path. No-ops when no device tokens are registered
-    // (web-only users), so this is safe to call for every notification.
-    void (async () => {
-      try {
-        await dispatchPushIfTokens(
-          input.userId,
-          {
-            title: input.title,
-            body:  input.body ?? "",
-            url:   input.actionUrl ?? undefined,
-            // Coalesce duplicates on-device by notification type so a
-            // user with a phone offline for an hour doesn't see five
-            // "Bill due" pushes when they reconnect.
-            collapseKey: input.type,
-          },
-          env,
-        );
-      } catch (err) {
-        log.error("push_failed", { userId: input.userId, err });
-      }
-    })();
+    // as the WebSocket path. MUST go through waitUntil for the exact reason
+    // the WebSocket push above does: on Workers a bare `void promise` is
+    // killed at response teardown, so a fire-and-forget IIFE silently dropped
+    // native push for any caller that returned before it resolved. No-ops when
+    // no device tokens are registered (web-only users).
+    waitUntil(
+      dispatchPushIfTokens(
+        input.userId,
+        {
+          title: input.title,
+          body:  input.body ?? "",
+          url:   input.actionUrl ?? undefined,
+          // Coalesce duplicates on-device by notification type so a
+          // user with a phone offline for an hour doesn't see five
+          // "Bill due" pushes when they reconnect.
+          collapseKey: input.type,
+        },
+        env,
+      ).catch((err) => log.error("push_failed", { userId: input.userId, err })),
+    );
     return id;
   } catch (err) {
     log.error("notify_threw", { userId: input.userId, type: input.type, err });

@@ -35,6 +35,8 @@ export default async function NotificationsSettingsPage() {
     inappMonthlyReportEnabled: p.inappMonthlyReportEnabled,
     newsletterEnabled:         p.newsletterEnabled,
     productUpdatesEnabled:     p.productUpdatesEnabled,
+    inappBudgetAlertsEnabled:  p.inappBudgetAlertsEnabled,
+    budgetAlertThresholdPct:   p.budgetAlertThresholdPct,
   };
 
   return (

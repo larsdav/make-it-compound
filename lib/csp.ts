@@ -41,8 +41,6 @@ export function buildCsp(nonce: string): string {
       "https://challenges.cloudflare.com",
       "https://static.cloudflare.com",
       "https://static.cloudflareinsights.com",
-      "https://www.googletagmanager.com",
-      "https://www.google-analytics.com",
       "https://assets.calendly.com",
     ],
     "style-src": ["'self'", "'unsafe-inline'"],   // Tailwind + Next critical CSS
@@ -52,7 +50,6 @@ export function buildCsp(nonce: string): string {
       "blob:",
       "https://cdn.sanity.io",
       "https://*.stripe.com",
-      "https://www.google-analytics.com",
       "https://assets.calendly.com",
       // Merchant logos — written to transactions.merchant_logo_url during
       // Plaid sync from Plaid Enrich's merchant_intelligence cache or the
@@ -88,7 +85,6 @@ export function buildCsp(nonce: string): string {
       consumerHttp,
       consumerWss,
       "https://cloudflareinsights.com",
-      "https://www.google-analytics.com",
       "https://calendly.com",
     ],
     "frame-src": [

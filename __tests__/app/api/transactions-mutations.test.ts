@@ -240,9 +240,12 @@ describe("POST /api/transactions/bulk", () => {
     }));
     expect(res.status).toBe(200);
     expect(calls[0]!.sql).toMatch(/UPDATE transactions SET category_id/);
-    expect(calls[0]!.sql).toMatch(/ai_confidence = CASE WHEN \? IS NOT NULL THEN 'high'/);
-    // bindings: (categoryId, categoryId, ...ids, user_id)
-    expect(calls[0]!.bindings).toEqual([CAT, CAT, TX, USER_A]);
+    expect(calls[0]!.sql).toMatch(/ai_confidence\s+= CASE WHEN \? IS NOT NULL THEN 'high'/);
+    // Mobile parity: must also stamp category_source='user' (via the shared
+    // dbBulkCategorize helper) so a later AI sync won't overwrite the choice.
+    expect(calls[0]!.sql).toMatch(/category_source\s+= CASE WHEN \? IS NOT NULL THEN 'user'/);
+    // bindings: (categoryId ×3 for the three CASE/SET refs, ...ids, scope)
+    expect(calls[0]!.bindings).toEqual([CAT, CAT, CAT, TX, USER_A]);
     expect(invalidateRecurringMock).toHaveBeenCalledWith(USER_A, env);
   });
 

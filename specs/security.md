@@ -30,6 +30,11 @@ past incident — weakening one re-opens that hole.
 - **Admin is gated by role AND email.** `role='admin'` alone is insufficient for
   `/admin/*` — email must also match `ADMIN_EMAIL`. Admin bypass does NOT cross the
   `session_notes` privacy boundary (see [coach-platform.md](coach-platform.md)).
+- **Destructive actions require recent MFA (step-up).** Account deletion, MFA
+  factor removal, recovery-code regeneration, session revocation, and data export
+  call `requireRecentMfa` and proceed only if a TOTP challenge was passed within
+  the step-up window. New destructive actions MUST add the gate. Full mechanism
+  (cookies, secrets, flow) in [auth-and-sessions.md](auth-and-sessions.md).
 - **All `/api/*` input is Zod-validated.** Responses strip excess fields; errors
   are generic (no stack traces, no internal field names). New routes return the
   `{ error, code?, issues? }` shape via `apiError()` (`lib/api-error.ts`);

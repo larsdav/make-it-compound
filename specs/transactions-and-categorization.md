@@ -74,6 +74,17 @@ be confused.
 - `POST /api/transactions` (income → negative cents); `PATCH /api/transactions/[id]`
   (category/note); `DELETE` (manual-only); `POST /api/transactions/bulk`
   (`op: categorize|delete`). All mirror Server Actions in `app/(app)/actions.ts`.
+- **Assigning a category stamps `category_source='user'` + `ai_confidence='high'`,
+  on EVERY path.** This holds for the Server Action, the single-transaction
+  `PATCH /api/transactions/[id]`, and the `POST /api/transactions/bulk` mirror —
+  all set both columns when a real (non-null) category is assigned (the bulk +
+  Server-Action paths via the shared `dbBulkCategorize` helper; the single PATCH
+  via an inline `CASE WHEN ? IS NOT NULL` matching it). Without the stamp a later
+  AI sync treats the row as un-confirmed and silently re-categorizes it — the
+  exact bug both REST mirrors had (PATCH set only `category_id`; bulk set only
+  `ai_confidence`). Clearing a category to null leaves both columns untouched.
+  Note the bulk mirror is **owner-scoped** (`user_id`); household-expanded bulk
+  select is web-only for now.
 
 ### Search
 - Text search via FTS5; **semantic** search via `bge-base-en-v1.5` + Vectorize

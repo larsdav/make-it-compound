@@ -12,6 +12,9 @@
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "plaid.error-classifier" });
 
 // Codes where retrying never helps — user must take action.
 const NON_RETRIABLE = new Set([
@@ -61,12 +64,14 @@ export async function classifyPlaidError(
   itemId: string,
 ): Promise<RetryDecision> {
   if (NON_RETRIABLE.has(error.error_code)) {
-    return {
+    const decision = {
       shouldRetry: false,
       retryAfterHours: 0,
       shouldNotifyUser: true,
       reason: `non_retriable:${error.error_code}`,
     };
+    log.warn("plaid_error_classified", { itemId, errorCode: error.error_code, ...decision });
+    return decision;
   }
 
   const env = await getEnvAsync();
@@ -84,41 +89,49 @@ export async function classifyPlaidError(
   if (RETRIABLE_WITH_BACKOFF.has(error.error_code)) {
     const attempts = recent.filter((e) => e.error_code === error.error_code).length;
     const backoffHours = Math.min(Math.pow(2, attempts), 48);
-    return {
+    const decision = {
       shouldRetry: true,
       retryAfterHours: backoffHours,
       shouldNotifyUser: false,
       reason: `retriable_with_backoff:${error.error_code}:attempt_${attempts}`,
     };
+    log.info("plaid_error_classified", { itemId, errorCode: error.error_code, attempts, ...decision });
+    return decision;
   }
 
   // Unknown code — conservative default. AI augmentation lives in a later phase.
   if (recent.length < 2) {
-    return {
+    const decision = {
       shouldRetry: true,
       retryAfterHours: 4,
       shouldNotifyUser: false,
       reason: "insufficient_history",
     };
+    log.info("plaid_error_classified", { itemId, errorCode: error.error_code, ...decision });
+    return decision;
   }
 
   // If we've seen unknown errors repeatedly within 24h, back off hard.
   const recentSame = recent.filter((e) => e.error_code === error.error_code).length;
   if (recentSame >= 3) {
-    return {
+    const decision = {
       shouldRetry: false,
       retryAfterHours: 0,
       shouldNotifyUser: true,
       reason: `unknown_error_repeated:${error.error_code}`,
     };
+    log.warn("plaid_error_classified", { itemId, errorCode: error.error_code, recentSame, ...decision });
+    return decision;
   }
 
-  return {
+  const decision = {
     shouldRetry: true,
     retryAfterHours: 12,
     shouldNotifyUser: false,
     reason: `unknown_error_conservative_retry:${error.error_code}`,
   };
+  log.info("plaid_error_classified", { itemId, errorCode: error.error_code, ...decision });
+  return decision;
 }
 
 /** Append an entry to plaid_item_errors. Best-effort; never throws. */
@@ -146,7 +159,7 @@ export async function recordPlaidError(input: {
         input.retryDecision,
       )
       .run();
-  } catch {
-    // Audit failures must never block sync.
+  } catch (err) {
+    log.warn("plaid_error_audit_write_failed", { itemId: input.itemId, err });
   }
 }

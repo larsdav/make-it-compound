@@ -30,6 +30,9 @@ import {
   type WorkflowStepConfig,
 } from "cloudflare:workers";
 import type { Fetcher } from "@cloudflare/workers-types";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "workflow.account-deletion" });
 
 export interface AccountDeletionParams {
   userId: string;
@@ -61,12 +64,14 @@ interface OkResult     { ok: true }
 export class AccountDeletionWorkflow extends WorkflowEntrypoint<AccountDeletionWorkflowEnv, AccountDeletionParams> {
   async run(event: WorkflowEvent<AccountDeletionParams>, step: WorkflowStep) {
     const { userId } = event.payload;
+    log.info("deletion_workflow_started", { userId });
 
     const lookup = await step.do<LookupResult>("lookup-user", STEP_CONFIG, async () =>
       callStep<LookupResult>(this.env, "lookup", { userId }),
     );
 
     if (!lookup.exists) {
+      log.warn("deletion_workflow_user_not_found", { userId });
       return { ok: true, reason: "user_not_found" as const, userId };
     }
     const email = lookup.email;
@@ -74,28 +79,34 @@ export class AccountDeletionWorkflow extends WorkflowEntrypoint<AccountDeletionW
     const revoke = await step.do<RevokeResult>("revoke-plaid", STEP_CONFIG, async () =>
       callStep<RevokeResult>(this.env, "revoke-plaid", { userId }),
     );
+    log.info("deletion_step_plaid_revoked", { userId, revoked: revoke.revoked, failed: revoke.failed });
 
     await step.do<OkResult>("delete-embeddings", STEP_CONFIG, async () => {
       await callStep(this.env, "delete-embeddings", { userId });
       return { ok: true as const };
     });
+    log.info("deletion_step_embeddings_deleted", { userId });
 
     await step.do<OkResult>("sign-out", STEP_CONFIG, async () =>
       callStep<OkResult>(this.env, "sign-out", { userId }),
     );
+    log.info("deletion_step_signed_out", { userId });
 
     await step.do<OkResult>("delete-d1", STEP_CONFIG, async () =>
       callStep<OkResult>(this.env, "delete-d1", { userId }),
     );
+    log.info("deletion_step_d1_wiped", { userId });
 
     const auth = await step.do<AuthResult>("delete-auth", STEP_CONFIG, async () =>
       callStep<AuthResult>(this.env, "delete-auth", { userId, email }),
     );
+    log.info("deletion_step_auth_deleted", { userId, idempotent: auth.idempotent });
 
     await step.do<OkResult>("send-email", STEP_CONFIG, async () =>
       callStep<OkResult>(this.env, "send-email", { userId, email }),
     );
 
+    log.info("deletion_workflow_completed", { userId, plaidItemsRevoked: revoke.revoked, plaidItemsFailed: revoke.failed });
     return {
       ok:                true,
       userId,

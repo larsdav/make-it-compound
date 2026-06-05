@@ -30,6 +30,8 @@ export interface NotificationPrefs {
   inappMonthlyReportEnabled: boolean;
   newsletterEnabled:         boolean;
   productUpdatesEnabled:     boolean;
+  inappBudgetAlertsEnabled:  boolean;
+  budgetAlertThresholdPct:   number;
 }
 
 interface Props {
@@ -65,6 +67,7 @@ const SECTIONS: Section[] = [
     title: "Alerts",
     blurb: "How you hear about things that need a look. In-app shows in the bell; email lands in your inbox.",
     toggles: [
+      { key: "inappBudgetAlertsEnabled",  label: "Budget alerts (in-app + push)", description: "A bell + push the moment a category crosses your chosen share of its budget. Threshold is set below." },
       { key: "emailAnomalyEnabled",       label: "Spending alerts (email)",      description: "Heads-up email when a category runs well above your 3-month average." },
       { key: "inappAnomalyEnabled",       label: "Spending alerts (in-app)",     description: "The same spending heads-up in the notification bell." },
       { key: "emailReauthEnabled",        label: "Bank reconnect (email)",       description: "Email when a bank connection expires and needs reconnecting." },
@@ -85,6 +88,14 @@ const NUDGE_OPTIONS: Array<{ value: NotificationPrefs["nudgeFrequency"]; label: 
   { value: "weekly",   label: "Weekly" },
   { value: "biweekly", label: "Every 2 weeks" },
   { value: "off",      label: "Off" },
+];
+
+// Warning-tier threshold for the budget alert. 100 = "only when I go over".
+const THRESHOLD_OPTIONS: Array<{ value: number; label: string }> = [
+  { value: 75,  label: "At 75% spent" },
+  { value: 80,  label: "At 80% spent" },
+  { value: 90,  label: "At 90% spent" },
+  { value: 100, label: "Only when over" },
 ];
 
 export default function NotificationPrefsPanel({ initial }: Props) {
@@ -120,6 +131,11 @@ export default function NotificationPrefsPanel({ initial }: Props) {
   function setNudgeFrequency(value: NotificationPrefs["nudgeFrequency"]) {
     const next = { ...prefs, nudgeFrequency: value };
     void persist(next, { nudgeFrequency: value });
+  }
+
+  function setBudgetThreshold(value: number) {
+    const next = { ...prefs, budgetAlertThresholdPct: value };
+    void persist(next, { budgetAlertThresholdPct: value });
   }
 
   return (
@@ -182,6 +198,37 @@ export default function NotificationPrefsPanel({ initial }: Props) {
           </div>
         </div>
       ))}
+
+      {/* Budget-alert threshold — only meaningful while the master budget-alert
+          toggle (in the Alerts section) is on. A select rather than a toggle
+          because the warning point is a continuum, with "Only when over" as the
+          quietest setting. */}
+      <div>
+        <h3 className="text-xs font-bold uppercase tracking-wide text-gray-400 dark:text-gray-500 mb-3">
+          Budget alert threshold
+        </h3>
+        <div className="flex items-start gap-3">
+          <span className="block flex-1">
+            <span className="block text-sm font-semibold text-brand-black dark:text-white">Warn me when a category reaches</span>
+            <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+              {prefs.inappBudgetAlertsEnabled
+                ? "We'll alert you once per category each month at this point, and again if it goes over."
+                : "Turn on “Budget alerts” above to use this."}
+            </span>
+          </span>
+          <select
+            value={prefs.budgetAlertThresholdPct}
+            onChange={(e) => setBudgetThreshold(Number(e.target.value))}
+            disabled={isPending || !prefs.inappBudgetAlertsEnabled}
+            aria-label="Budget alert threshold"
+            className="rounded-lg border border-stone-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm px-2 py-1.5 text-brand-black dark:text-white disabled:opacity-50 focus:ring-2 focus:ring-brand-green focus:outline-none"
+          >
+            {THRESHOLD_OPTIONS.map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+          </select>
+        </div>
+      </div>
 
       <p className="text-xs text-gray-500 dark:text-gray-400 pt-4 border-t border-stone-100 dark:border-gray-800">
         Magic-link sign-in emails, billing receipts, and security alerts always send, regardless of these settings — those are required to operate your account.

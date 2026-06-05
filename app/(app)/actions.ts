@@ -32,8 +32,10 @@ import {
   dbBulkCategorize, dbBulkDelete, dbSetTransactionExcludedFromRate,
   dbUpdateCategory, dbArchiveCategory,
   dbApplyRoundupToGoal, dbCreateGoal, dbUpdateGoal, dbDeleteGoal,
-  dbUpsertNetWorthSnapshot,
+  dbUpsertNetWorthSnapshot, dbCoverFromCategory,
+  dbGetPaySchedule, dbUpsertPaySchedule, dbDeletePaySchedule,
 } from "@/lib/mutations";
+import type { PayFrequency } from "@/lib/budget/pay-periods";
 
 const log = logger.child({ module: "app.actions" });
 
@@ -407,31 +409,16 @@ export async function coverFromCategory(input: {
   }
 
   try {
-    // Two writes to two databases. Budget moves live in compound-core
-    // (atomic batch keeps them in sync); the audit row lands in
-    // compound-audit (migration 0021). D1 can't batch across DBs, so
-    // the audit insert is a separate sequential write — done outside
-    // the try block below so a failed audit insert doesn't abort a
-    // completed budget move (audit is non-load-bearing).
-    // Conditional UPDATE on the source guards against the read-modify-write
-    // race: two concurrent calls (double-click, two tabs, two household
-    // members) could both pass the pre-flight `fromRow.amount_cents >= ...`
-    // check above and both subtract, driving the budget negative. The
-    // `AND amount_cents >= ?` clause makes the decrement atomic — D1 only
-    // applies it if the row still has enough at the moment of write.
-    const results = await core.batch([
-      core
-        .prepare(`UPDATE budgets SET amount_cents = amount_cents - ?,
-                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                  WHERE id = ? AND amount_cents >= ?`)
-        .bind(input.amount_cents, fromRow.id, input.amount_cents),
-      core
-        .prepare(`UPDATE budgets SET amount_cents = amount_cents + ?,
-                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                  WHERE id = ?`)
-        .bind(input.amount_cents, toRow.id),
-    ]);
-    if ((results[0]?.meta?.changes ?? 0) !== 1) {
+    // Budget moves live in compound-core; the audit row lands in
+    // compound-audit (migration 0021), and D1 can't batch across DBs, so the
+    // audit insert is a separate sequential write below (audit is
+    // non-load-bearing). The move itself is a single atomic statement that
+    // debits the source and credits the destination together, gated on the
+    // source still having the funds — so a concurrent double-cover (two tabs,
+    // two household members) can neither drive the source negative nor credit
+    // the destination without a matching debit. See dbCoverFromCategory.
+    const moved = await dbCoverFromCategory(core, fromRow.id, toRow.id, input.amount_cents);
+    if ("insufficient" in moved) {
       return { error: "Source category doesn't have enough budgeted." };
     }
   } catch (err) {
@@ -1269,6 +1256,56 @@ export async function upsertNetWorthSnapshot(net_worth_cents: number, assets_cen
     return { error: toUserMessage(err) };
   }
   await flushBookmark(core);
+  return {};
+}
+
+// ── Pay schedule (Spec 3, Tier A) ─────────────────────────────────────────────
+
+const payScheduleInputSchema = z.object({
+  frequency:   z.enum(["weekly", "biweekly", "semimonthly", "monthly"]),
+  anchorDate:  z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "anchorDate must be YYYY-MM-DD"),
+  // Expected per-check take-home, cents. null/omitted = unknown.
+  amountCents: z.number().int().min(0).max(100_000_000).nullable().optional(),
+});
+
+export type PayScheduleInput = z.infer<typeof payScheduleInputSchema>;
+
+export async function getPaySchedule() {
+  const user = await requireRequestUser();
+  const { core } = await getDbs();
+  const schedule = await dbGetPaySchedule(core, user.id);
+  return { schedule };
+}
+
+export async function savePaySchedule(input: PayScheduleInput) {
+  const parsed = payScheduleInputSchema.safeParse(input);
+  if (!parsed.success) return { error: "Invalid pay schedule" };
+  const user = await requireRequestUser();
+  const { core } = await getDbs();
+  try {
+    await dbUpsertPaySchedule(core, user.id, {
+      frequency:   parsed.data.frequency as PayFrequency,
+      anchorDate:  parsed.data.anchorDate,
+      amountCents: parsed.data.amountCents ?? null,
+    });
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
+  await flushBookmark(core);
+  revalidatePath("/app/budget");
+  return {};
+}
+
+export async function deletePaySchedule() {
+  const user = await requireRequestUser();
+  const { core } = await getDbs();
+  try {
+    await dbDeletePaySchedule(core, user.id);
+  } catch (err) {
+    return { error: toUserMessage(err) };
+  }
+  await flushBookmark(core);
+  revalidatePath("/app/budget");
   return {};
 }
 

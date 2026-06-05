@@ -13,7 +13,10 @@ jest.mock("next/server", () => ({
   },
 }));
 
-describe("POST /api/subscribe", () => {
+// Skipped 2026-06-05: the /api/subscribe route handler is currently DISABLED
+// (commented out in app/api/subscribe/route.ts — it had no caller). Re-enable
+// this suite (describe.skip → describe) when the handler is uncommented.
+describe.skip("POST /api/subscribe", () => {
   const originalEnv = process.env;
 
   beforeEach(() => {
@@ -32,7 +35,11 @@ describe("POST /api/subscribe", () => {
   });
 
   async function callRoute(body: unknown) {
-    const { POST } = await import("@/app/api/subscribe/route");
+    // Route handler is disabled (see route.ts); cast keeps this skipped suite
+    // type-clean until the export is restored.
+    const { POST } = (await import("@/app/api/subscribe/route")) as unknown as {
+      POST: (req: NextRequest) => Promise<{ status: number; json: () => Promise<unknown> }>;
+    };
     const req = new NextRequest("http://localhost/api/subscribe", {
       method: "POST",
       body: JSON.stringify(body),
@@ -62,7 +69,11 @@ describe("POST /api/subscribe", () => {
   });
 
   it("returns 400 for malformed JSON", async () => {
-    const { POST } = await import("@/app/api/subscribe/route");
+    // Route handler is disabled (see route.ts); cast keeps this skipped suite
+    // type-clean until the export is restored.
+    const { POST } = (await import("@/app/api/subscribe/route")) as unknown as {
+      POST: (req: NextRequest) => Promise<{ status: number; json: () => Promise<unknown> }>;
+    };
     const req = new NextRequest("http://localhost/api/subscribe", {
       method: "POST",
       body: "not json",

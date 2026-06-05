@@ -128,6 +128,10 @@ export async function dbBulkCategorize(
   whereClause: string,
   scopeBinds: unknown[],
 ): Promise<void> {
+  // An empty id list would render `id IN ()` — a SQLite syntax error. Callers
+  // currently guard via zod `.min(1)`, but harden here so the helper is safe
+  // to call directly with any list.
+  if (ids.length === 0) return;
   const placeholders = ids.map(() => "?").join(",");
   await db
     .prepare(
@@ -149,6 +153,8 @@ export async function dbBulkDelete(
   userId: string,
   ids: string[],
 ): Promise<void> {
+  // Empty list → `id IN ()` is a SQLite syntax error. Guard for direct callers.
+  if (ids.length === 0) return;
   const placeholders = ids.map(() => "?").join(",");
   await db
     .prepare(

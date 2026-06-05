@@ -152,7 +152,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // event only. Skipping when `inserted=false` keeps the counter accurate
   // through Svix retries.
   if (inserted && event.type === "email.sent") {
-    const month = new Date().toISOString().slice(0, 7);
+    // Bucket by the SEND time (event.created_at), not processing time. Svix
+    // retries/delivery can lag minutes-to-hours, so a `new Date()` month would
+    // miscount sends made just before a month boundary — and diverge from the
+    // inline trackEmailSend() path, which keys off the send month.
+    const created = event.created_at ? new Date(event.created_at) : null;
+    const month = (created && !Number.isNaN(created.getTime()) ? created : new Date())
+      .toISOString().slice(0, 7);
     try {
       await env.DB_AUDIT
         .prepare(
@@ -183,14 +189,17 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       const { data: { users } } = await admin.auth.admin.listUsers({ perPage: 1000 });
       const adminUser = users.find((u) => u.email?.toLowerCase() === adminEmail);
       if (adminUser) {
-        void notify({
+        // Await — a bare `void notify(...)` here is killed at response
+        // teardown on Workers (notify() does its own DB write + push), so
+        // the admin deliverability alert was being dropped after the 200.
+        await notify({
           userId:    adminUser.id,
           type:      "system",
           title:     `Email ${event.type === "email.bounced" ? "bounced" : "complaint"} — ${recipient ?? "?"}`,
           body:      event.data?.subject ?? "Open the admin email log for full details.",
           actionUrl: "/admin/audit",
           metadata:  { resend_event: event.type, recipient },
-        });
+        }).catch((err) => log.error("admin_alert_notify_failed", { err }));
       }
     }
   }

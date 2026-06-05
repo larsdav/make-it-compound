@@ -64,6 +64,8 @@ export type NotificationType =
   | "spending_anomaly"
   | "monthly_report"
   | "recurring_detected"
+  | "budget_threshold_warning"
+  | "budget_threshold_over"
   | "system";
 
 export interface Notification {

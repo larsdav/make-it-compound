@@ -18,6 +18,9 @@ import type {
   D1Database,
   Queue,
 } from "@cloudflare/workers-types";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "cron.stale-items" });
 
 interface StaleItemEnv {
   DB_CORE: D1Database;
@@ -54,6 +57,9 @@ export async function runStaleItemDetector(env: StaleItemEnv): Promise<void> {
   // pi.item_id (unique per row — a user with N items yields N rows, so a
   // user_id cursor could skip the 2nd+ item at a page boundary).
   let cursor = "";
+  let page = 0;
+  const totals = { reengage: 0, warn: 0, surface: 0 };
+
   for (;;) {
     const { results } = await env.DB_CORE
       .prepare(
@@ -70,18 +76,28 @@ export async function runStaleItemDetector(env: StaleItemEnv): Promise<void> {
       .bind(reengageCutoff, cursor, PAGE)
       .all<Candidate>();
 
-    if (!results || results.length === 0) return;
+    if (!results || results.length === 0) break;
 
+    const pageCounts = { reengage: 0, warn: 0, surface: 0 };
     for (const row of results) {
       const days = daysSince(row.last_active_at);
       const decision = classify(days);
       await executeDecision(env, row, decision);
       await writeAudit(env, row.user_id, { decision, days, itemId: row.plaid_item_id });
+      pageCounts[decision]++;
     }
 
-    if (results.length < PAGE) return;
+    totals.reengage += pageCounts.reengage;
+    totals.warn     += pageCounts.warn;
+    totals.surface  += pageCounts.surface;
+    log.info("stale_items_page_processed", { page, items: results.length, ...pageCounts });
+    page++;
+
+    if (results.length < PAGE) break;
     cursor = results[results.length - 1]!.plaid_item_id;
   }
+
+  log.info("stale_items_run_complete", { pages: page, ...totals });
 }
 
 type Decision = "reengage" | "warn" | "surface";

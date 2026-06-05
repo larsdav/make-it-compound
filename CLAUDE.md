@@ -191,6 +191,15 @@ spec; these are the short enforce-in-review versions kept in always-on context.
   toward saving/investing MUST be `kind='transfer'` AND may carry a `flow_role` —
   setting `flow_role` without `kind='transfer'` makes savings-rate double-count it
   as spending (the migration-0060 bug). (Detail: [specs/transactions-and-categorization.md](specs/transactions-and-categorization.md).)
+- **Budget-threshold alerts must match the budget page's envelope math.** The
+  proactive alert detector ([lib/budget/threshold-alerts.ts](lib/budget/threshold-alerts.ts),
+  called from `incrementalSync`) MUST compute the envelope as `amount_cents +
+  rollover_cents` with the same transfer-exclusion + refund-netting as
+  [app/(app)/app/budget/page.tsx](app/(app)/app/budget/page.tsx), or the push
+  contradicts the on-screen row. Gating + the configurable warning % live in
+  `notification_preferences` (`inapp_budget_alerts_enabled`,
+  `budget_alert_threshold_pct`); dedup is `budget-<tier>-<categoryId>-<YYYY-MM>`.
+  (Detail: [specs/budgets-goals-debts.md](specs/budgets-goals-debts.md).)
 - **Web ↔ Mobile parity.** See the top-of-file rule — every web change is mirrored
   to the mobile REST surface + app, or explicitly deferred with a note.
 - **Docs & specs never lag code.** See Development Guidelines below.
@@ -240,6 +249,8 @@ JOBS_TRIGGER_SECRET=                # Bearer token for /api/jobs/reconcile + /ap
 MAINTENANCE_BYPASS_TOKEN=           # Token to bypass maintenance mode via ?mic-bypass=<token>. Sets a 24h HttpOnly cookie. `openssl rand -hex 32`.
 ADMIN_EMAIL=                        # Email of the single platform admin. /admin/* is gated by this AND role='admin'.
 TURNSTILE_SECRET_KEY=               # Cloudflare Turnstile secret. Verification fails CLOSED if missing/misnamed (incl. deployed dev). Required in prod by schemas/env.ts.
+SESSION_TIMEOUT_SECRET=             # HMAC key for the `mic-activity` idle/absolute session-timeout cookie (lib/session-timeout.ts). If UNSET the timeout check is BYPASSED — must be set in prod. `openssl rand -hex 32`.
+STEP_UP_SECRET=                     # HMAC key for the `mic-mfa-step` step-up cookie (lib/mfa/step-up.ts) gating destructive actions (account delete, MFA/recovery changes, session revoke, data export). Falls back to SESSION_TIMEOUT_SECRET; if BOTH unset the step-up gate is a no-op — set in prod. `openssl rand -hex 32`. (Behavior: specs/auth-and-sessions.md.)
 
 # Resend
 RESEND_API_KEY=                     # Resend API key. Must be set on BOTH workers — the main worker sends transactional emails inline (welcome, billing, Plaid), the consumer worker sends from the email queue.

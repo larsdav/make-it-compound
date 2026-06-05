@@ -161,6 +161,10 @@ const RATE_LIMIT_RULES = [
       `starts_with(http.request.uri.path, "/api/auth/")`,
       `http.request.uri.path eq "/api/coach/connect"`,
       `http.request.uri.path eq "/coaches/apply"`,
+      // `/api/subscribe` was here, but that endpoint is currently DISABLED
+      // (commented out in app/api/subscribe/route.ts — it had no caller).
+      // Re-add this line if/when the newsletter capture form is wired up:
+      //   `http.request.uri.path eq "/api/subscribe"`,
     ].join(" or "),
     ratelimit: {
       characteristics:      ["ip.src"],

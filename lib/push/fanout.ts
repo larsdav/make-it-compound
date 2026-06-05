@@ -16,6 +16,9 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { sendWebPush, type VapidKeys } from "@/lib/push/web-push";
 import { listPushSubscriptions, recordPushResult } from "@/lib/push/subscriptions";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "push.fanout" });
 
 /** The shape the service worker's `push` handler expects (public/sw.js). */
 export interface PushPayload {
@@ -62,5 +65,9 @@ export async function fanoutWebPush(
       else result.failed++;
     }),
   );
+  if (result.gone > 0) {
+    log.warn("push_fanout_expired_subscriptions", { userId, gone: result.gone, sent: result.sent });
+  }
+  log.info("push_fanout_complete", { userId, ...result });
   return result;
 }

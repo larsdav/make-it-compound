@@ -159,7 +159,7 @@ export default async function DashboardBelowFold({
       const cat = b.categories;
       const spent = catSpend[b.category_id]?.total ?? 0;
       const pct = spent / b.amount_cents;
-      return { name: cat?.name ?? "Category", icon: cat?.icon ?? "📊", spent, limit: b.amount_cents, pct };
+      return { categoryId: b.category_id, name: cat?.name ?? "Category", icon: cat?.icon ?? "📊", spent, limit: b.amount_cents, pct };
     })
     .filter((c) => c.pct >= 0.8)
     .sort((a, b) => b.pct - a.pct)

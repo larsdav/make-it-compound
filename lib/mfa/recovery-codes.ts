@@ -16,6 +16,9 @@
  */
 
 import type { D1Database } from "@cloudflare/workers-types";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "mfa.recovery-codes" });
 
 // 32-char alphabet, no I/L/O/0/1 — minimizes transcription errors.
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -139,6 +142,7 @@ export async function issueRecoveryCodes(
   }
   await db.batch(stmts);
 
+  log.info("recovery_codes_issued", { userId, count: RECOVERY_CODES_PER_USER, replaceExisting });
   return plaintexts;
 }
 
@@ -178,9 +182,16 @@ export async function consumeRecoveryCode(
         .bind(row.id)
         .run();
       const changes = (update.meta as { changes?: number } | undefined)?.changes ?? 0;
-      return changes > 0;
+      if (changes > 0) {
+        log.info("recovery_code_consumed", { userId });
+        return true;
+      }
+      // Race: another request already consumed this code.
+      log.warn("recovery_code_replay", { userId });
+      return false;
     }
   }
+  log.warn("recovery_code_invalid", { userId });
   return false;
 }
 

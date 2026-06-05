@@ -190,11 +190,24 @@ export async function signOutUserSessions(userId: string): Promise<void> {
  */
 export async function deleteUserD1Rows(userId: string): Promise<void> {
   const env = await getEnvAsync();
+  // compound-core: a single DELETE FROM profiles cascades to every owned core
+  // table (FK ON DELETE CASCADE, enforced by D1). compound-ledger and
+  // compound-sessions are SEPARATE databases — no cross-DB cascade reaches
+  // them — so every user-referencing table there must be wiped explicitly.
+  // The user may be EITHER the coach or the client on the sessions tables, so
+  // each predicate matches both roles. Keep this list in sync with
+  // src/db/schema/sessions.sql: every table keyed on a user id belongs here,
+  // or its rows (incl. coach↔client message content + financial proposals)
+  // leak past account deletion.
   const ops: Array<{ label: string; run: () => Promise<unknown> }> = [
     { label: "core.profiles",            run: () => env.DB_CORE.prepare("DELETE FROM profiles WHERE id = ?").bind(userId).run() },
     { label: "ledger.transactions",      run: () => ledgerForUser(userId, env).prepare("DELETE FROM transactions WHERE user_id = ?").bind(userId).run() },
     { label: "sessions.session_notes",   run: () => env.DB_SESSIONS.prepare("DELETE FROM session_notes WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run() },
     { label: "sessions.client_invitations", run: () => env.DB_SESSIONS.prepare("DELETE FROM client_invitations WHERE coach_id = ? OR accepted_by_user_id = ?").bind(userId, userId).run() },
+    { label: "sessions.coach_action_items",     run: () => env.DB_SESSIONS.prepare("DELETE FROM coach_action_items WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run() },
+    { label: "sessions.coach_messages",         run: () => env.DB_SESSIONS.prepare("DELETE FROM coach_messages WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run() },
+    { label: "sessions.coach_goal_proposals",   run: () => env.DB_SESSIONS.prepare("DELETE FROM coach_goal_proposals WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run() },
+    { label: "sessions.coach_meeting_cadences", run: () => env.DB_SESSIONS.prepare("DELETE FROM coach_meeting_cadences WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run() },
   ];
 
   const results = await Promise.allSettled(ops.map((o) => o.run()));

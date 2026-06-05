@@ -280,13 +280,13 @@ async function runBatch(
       });
     }
   } catch (err) {
+    // Do NOT log merchant names or the raw model response — both echo real
+    // merchant strings (financial PII) into Worker logs. Size + the parse
+    // error name is enough to triage a malformed-JSON batch.
     log.error("batch_failed", {
       size: batch.length,
-      sample: batch[0]?.merchant_name,
+      rawLength: typeof rawResponse === "string" ? rawResponse.length : undefined,
       err,
-      raw: typeof rawResponse === "string"
-        ? rawResponse.slice(0, 200)
-        : JSON.stringify(rawResponse).slice(0, 200),
     });
   }
 

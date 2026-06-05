@@ -730,6 +730,10 @@ CREATE TABLE IF NOT EXISTS notification_preferences (
   inapp_monthly_report_enabled INTEGER NOT NULL DEFAULT 1,  -- bell: monthly report ready
   newsletter_enabled INTEGER NOT NULL DEFAULT 1,            -- mirrors ConvertKit newsletter tag
   product_updates_enabled INTEGER NOT NULL DEFAULT 1,       -- mirrors ConvertKit product-update tag
+  -- Added by migration 0076 (opt-out model: 1 = subscribed).
+  inapp_budget_alerts_enabled INTEGER NOT NULL DEFAULT 1,   -- bell/push: category crossed its budget threshold
+  budget_alert_threshold_pct INTEGER NOT NULL DEFAULT 90    -- warning tier %, 50–100 (100 = over-budget only)
+    CHECK (budget_alert_threshold_pct BETWEEN 50 AND 100),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -765,6 +769,21 @@ CREATE TABLE IF NOT EXISTS weekly_wins (
 );
 CREATE INDEX IF NOT EXISTS idx_weekly_wins_user_week
   ON weekly_wins(user_id, week_start DESC);
+
+-- ── pay_schedules ─────────────────────────────────────────────────────────
+-- Per-user paycheck cadence (migration 0078) powering the budget page's
+-- "this paycheck" overlay. Personal, not household-shared — two earners have
+-- different cadences. An overlay only: the monthly budgets model is unchanged.
+CREATE TABLE IF NOT EXISTS pay_schedules (
+  id           TEXT PRIMARY KEY,
+  user_id      TEXT NOT NULL UNIQUE REFERENCES profiles(id) ON DELETE CASCADE,
+  frequency    TEXT NOT NULL
+                 CHECK (frequency IN ('weekly','biweekly','semimonthly','monthly')),
+  anchor_date  TEXT NOT NULL,
+  amount_cents INTEGER,
+  created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
 
 -- ── goals: extend with visual + family-share fields ───────────────────────
 -- These columns are applied via src/db/migrations/0017_goals_visual_family_coach_extras.sql.

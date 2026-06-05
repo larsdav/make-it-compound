@@ -239,6 +239,21 @@ export const householdResponseSchema = z.object({
   pendingInvites: z.array(z.object({ email: z.string(), sentAt: z.string() })),
 });
 
+// ── Pay schedule (Spec 3, Tier A) ─────────────────────────────────────────────
+
+export const payFrequencySchema = z.enum(["weekly", "biweekly", "semimonthly", "monthly"]);
+
+export const payScheduleSchema = z.object({
+  frequency:   payFrequencySchema,
+  anchorDate:  z.string(),            // YYYY-MM-DD
+  amountCents: z.number().nullable(), // expected per-check take-home, or null
+});
+
+// GET returns `{ schedule: null }` when the user hasn't set one.
+export const payScheduleResponseSchema = z.object({
+  schedule: payScheduleSchema.nullable(),
+});
+
 // ── Inferred types (what the mobile client imports via `import type`) ──────────
 
 export type AccountResponse        = z.infer<typeof accountSchema>;
@@ -266,3 +281,6 @@ export type NotificationResponse   = z.infer<typeof notificationSchema>;
 export type NotificationsResponse  = z.infer<typeof notificationsResponseSchema>;
 export type HouseholdMemberResponse = z.infer<typeof householdMemberSchema>;
 export type HouseholdResponse      = z.infer<typeof householdResponseSchema>;
+export type PayFrequency           = z.infer<typeof payFrequencySchema>;
+export type PayScheduleResponse    = z.infer<typeof payScheduleSchema>;
+export type PayScheduleGetResponse = z.infer<typeof payScheduleResponseSchema>;

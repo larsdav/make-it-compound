@@ -14,6 +14,11 @@ import BudgetEditor from "./BudgetEditor";
 import ReadyToAssign from "@/components/app/ReadyToAssign";
 import CategoryTargetsPanel, { type TargetItem } from "./CategoryTargetsPanel";
 import { loadCategoryTargets, computeTargetProgress } from "@/lib/category-targets";
+import { getRecurringForUser } from "@/lib/recurring";
+import { getPlannedEvents } from "@/lib/forecast";
+import { computeUpcomingReserved } from "@/lib/budget/upcoming-reserved";
+import { dbGetPaySchedule, type PayScheduleRow } from "@/lib/mutations";
+import PayPeriodCard from "./PayPeriodCard";
 import HelpHint from "@/components/ui/HelpHint";
 import ProactiveHint from "@/components/app/ProactiveHint";
 import { getDismissedHints, HINT_KEYS } from "@/lib/hints";
@@ -26,9 +31,9 @@ export const metadata: Metadata = {
 export default async function BudgetPage({
   searchParams,
 }: {
-  searchParams: Promise<{ month?: string }>;
+  searchParams: Promise<{ month?: string; cover?: string }>;
 }) {
-  const { month } = await searchParams;
+  const { month, cover } = await searchParams;
   const now = new Date();
   const activeMonth = month ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const [year, mon] = activeMonth.split("-").map(Number) as [number, number];
@@ -279,6 +284,29 @@ export default async function BudgetPage({
     ? Math.max(totalIncome, totalIncomeBudgeted)
     : totalIncome;
 
+  // Upcoming committed money still due this month (Spec 4) — recurring bills
+  // not yet charged + planned expense events dated from today to month-end.
+  // Surfaced as an informational line under Ready-to-Assign (never reduces the
+  // give-every-dollar figure — see lib/budget/upcoming-reserved). Live month
+  // only; historical months have no "upcoming".
+  let upcomingReserved = { totalCents: 0, billsCents: 0, plannedCents: 0, labels: [] as string[] };
+  let paySchedule: PayScheduleRow | null = null;
+  const todayIso = realNow.toISOString().slice(0, 10);
+  if (viewingCurrentMonth) {
+    const [bills, planned, sched] = await Promise.all([
+      getRecurringForUser(user.id, env),
+      getPlannedEvents(user.id, env, scope, monthEnd),
+      dbGetPaySchedule(env.DB_CORE, user.id),
+    ]);
+    paySchedule = sched;
+    upcomingReserved = computeUpcomingReserved({
+      bills: bills.map((b) => ({ typicalCents: b.typicalCents, merchant: b.merchant })),
+      plannedEvents: planned.map((p) => ({ kind: p.kind, amountCents: p.amountCents, occursOn: p.occursOn })),
+      fromIso: todayIso,
+      toIso: monthEnd,
+    });
+  }
+
   const months = Array.from({ length: 6 }, (_, i) => {
     const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
     const value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -366,10 +394,21 @@ export default async function BudgetPage({
           spent-vs-budgeted recap (Budgeted/Spent/Remaining) lives as one
           progress bar inside BudgetEditor so the numbers can't disagree.
           Only renders once there's income or a budget for the month. */}
+      {/* Pay-period overlay (Spec 3, Tier A) — live month only. */}
+      {viewingCurrentMonth && (
+        <PayPeriodCard
+          initialSchedule={paySchedule}
+          monthlyExpectedCents={budgetableIncome}
+          todayIso={todayIso}
+        />
+      )}
+
       <ReadyToAssign
         incomeCents={budgetableIncome}
         receivedCents={totalIncome}
         budgetedCents={totalBudgeted}
+        upcomingCents={upcomingReserved.totalCents}
+        upcomingLabels={upcomingReserved.labels}
       />
 
       <BudgetEditor
@@ -383,6 +422,7 @@ export default async function BudgetPage({
         totalSpent={totalSpent}
         month={activeMonth}
         monthStart={monthStart}
+        coverCategoryId={cover}
       />
 
       {/* Sinking funds — per-category savings targets with a suggested monthly

@@ -24,13 +24,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/auth/admin";
 import { verifyCfAccessJwt } from "@/lib/auth/cf-access";
-
-const SAFE_NEXT = /^\/[A-Za-z0-9/_\-?&=%]*$/;
+import { safeNextPath } from "@/lib/auth/safe-next";
 
 export async function GET(req: NextRequest) {
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? new URL(req.url).origin;
-  const rawNext = req.nextUrl.searchParams.get("next") ?? "/app";
-  const next    = SAFE_NEXT.test(rawNext) ? rawNext : "/app";
+  // Shared hardened validator — rejects the `//host` / `/\host` forms the old
+  // local regex let through (not exploitable here, but defense-in-depth + one
+  // source of truth for every auth redirect).
+  const next = safeNextPath(req.nextUrl.searchParams.get("next"));
 
   const jwt = req.headers.get("cf-access-jwt-assertion");
   const claims = await verifyCfAccessJwt(jwt);

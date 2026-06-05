@@ -4,10 +4,13 @@
  *
  * Why:
  *   Supabase's AAL2 is binary and persists for the lifetime of the
- *   session. For sensitive actions (account delete, recovery-code
- *   regen, MFA factor remove, large transfers) we want a tighter
+ *   session. For destructive / high-impact actions we want a tighter
  *   "verified recently" gate so a session that wandered off with a
- *   logged-in laptop can't drain the account.
+ *   logged-in laptop can't be used to destroy the account or exfiltrate
+ *   data. Currently gated: account deletion, MFA factor removal,
+ *   recovery-code regeneration, session revocation, and data export.
+ *   (The app is read-only Plaid aggregation — there is no money-movement
+ *   action to gate.)
  *
  * How:
  *   - When the user passes a TOTP challenge at /auth/mfa, the route sets
@@ -24,6 +27,9 @@
 
 import { cookies } from "next/headers";
 import { timingSafeEqualStr } from "@/lib/crypto";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "mfa.step-up" });
 
 const COOKIE_NAME    = "mic-mfa-step";
 const COOKIE_MAX_AGE = 60 * 60 * 24;          // 24h — gate at use time
@@ -94,7 +100,10 @@ export async function requireRecentMfa(
   args: { returnTo: string; maxAgeMs?: number },
 ): Promise<RequireRecentMfaResult> {
   const secret = getSecret();
-  if (!secret) return { ok: true };
+  if (!secret) {
+    log.warn("step_up_bypassed", { reason: "secret_not_configured", returnTo: args.returnTo });
+    return { ok: true };
+  }
 
   const maxAge = args.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
   const cookieStore = await cookies();
@@ -104,29 +113,35 @@ export async function requireRecentMfa(
     `/auth/mfa?reason=stepup&next=${encodeURIComponent(args.returnTo)}`;
 
   if (!raw) {
+    log.info("step_up_required", { reason: "missing", returnTo: args.returnTo });
     return { ok: false, reason: "missing", redirectTo: stepUpUrl };
   }
 
   const dot = raw.lastIndexOf(".");
   if (dot < 1) {
+    log.warn("step_up_denied", { reason: "malformed", returnTo: args.returnTo });
     return { ok: false, reason: "malformed", redirectTo: stepUpUrl };
   }
   const tsPart = raw.slice(0, dot);
   const sigPart = raw.slice(dot + 1);
   const ts = parseInt(tsPart, 10);
   if (!Number.isFinite(ts)) {
+    log.warn("step_up_denied", { reason: "malformed_ts", returnTo: args.returnTo });
     return { ok: false, reason: "malformed", redirectTo: stepUpUrl };
   }
 
   const expected = await hmac(secret, tsPart);
   if (!timingSafeEqualStr(expected, sigPart)) {
+    log.warn("step_up_denied", { reason: "bad_signature", returnTo: args.returnTo });
     return { ok: false, reason: "bad_signature", redirectTo: stepUpUrl };
   }
 
   if (Date.now() - ts > maxAge) {
+    log.info("step_up_required", { reason: "expired", returnTo: args.returnTo });
     return { ok: false, reason: "expired", redirectTo: stepUpUrl };
   }
 
+  log.info("step_up_passed", { returnTo: args.returnTo });
   return { ok: true };
 }
 

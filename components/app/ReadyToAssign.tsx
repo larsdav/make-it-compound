@@ -18,10 +18,19 @@ function fmt(cents: number) {
   );
 }
 
+function fmtList(labels: string[]): string {
+  if (labels.length === 0) return "";
+  if (labels.length === 1) return labels[0]!;
+  if (labels.length === 2) return `${labels[0]}, ${labels[1]}`;
+  return `${labels[0]}, ${labels[1]}, and more`;
+}
+
 export default function ReadyToAssign({
   incomeCents,
   receivedCents,
   budgetedCents,
+  upcomingCents = 0,
+  upcomingLabels = [],
 }: {
   /** Budgetable income — expected for the month (recurring + planned), or
    *  actual landed income for historical months. The "give every dollar a
@@ -32,6 +41,13 @@ export default function ReadyToAssign({
    *  user knows part of what they're assigning hasn't arrived yet. */
   receivedCents?: number;
   budgetedCents: number;
+  /** Recurring bills + planned expenses still due later this month (cents).
+   *  Surfaced as an INFORMATIONAL heads-up only — it never reduces
+   *  `leftToAssign`, because those bills are usually also budgeted categories
+   *  and subtracting them would double-count the same dollars. */
+  upcomingCents?: number;
+  /** A few merchant labels for the upcoming-bills hint. */
+  upcomingLabels?: string[];
 }) {
   // Show the banner whenever there's budgetable income (now including expected
   // income, so day-1 allocation works) OR an existing budget. The old
@@ -81,6 +97,13 @@ export default function ReadyToAssign({
             <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
               Expecting {fmt(incomeCents)} this month · {fmt(receivedCents!)} received
               so far
+            </p>
+          )}
+          {upcomingCents > 0 && (
+            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+              📅 {fmt(upcomingCents)} in bills still due this month
+              {upcomingLabels.length > 0 && ` (${fmtList(upcomingLabels)})`} — keep some
+              unassigned to cover them.
             </p>
           )}
         </div>

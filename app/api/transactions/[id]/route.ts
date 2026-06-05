@@ -116,7 +116,18 @@ export async function PATCH(
   // which columns the client wants to change.
   const sets: string[] = [];
   const args: unknown[] = [];
-  if (categoryId !== undefined) { sets.push("category_id = ?"); args.push(categoryId); }
+  if (categoryId !== undefined) {
+    // Match the web Server Action (and dbUpdateTransactionCategory): assigning
+    // a real category is an explicit user choice — bump confidence to 'high'
+    // and stamp category_source='user' so a later AI sync won't overwrite it.
+    // Clearing to null leaves both columns untouched (the CASE false branch).
+    sets.push("category_id = ?");
+    args.push(categoryId);
+    sets.push("ai_confidence = CASE WHEN ? IS NOT NULL THEN 'high' ELSE ai_confidence END");
+    args.push(categoryId);
+    sets.push("category_source = CASE WHEN ? IS NOT NULL THEN 'user' ELSE category_source END");
+    args.push(categoryId);
+  }
   if (notes !== undefined)      { sets.push("notes = ?");       args.push(notes); }
   if (excludedFromRate !== undefined) { sets.push("excluded_from_rate = ?"); args.push(excludedFromRate ? 1 : 0); }
   sets.push("updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')");

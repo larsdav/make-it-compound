@@ -11,7 +11,7 @@ import { auditAction } from "@/lib/audit";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "mfa-recovery.actions" });
-import { rateLimit } from "@/lib/rate-limit";
+import { rateLimitKv } from "@/lib/rate-limit";
 import { AUTH_RATE_LIMIT_WINDOW_MS } from "@/lib/constants";
 
 /**
@@ -47,19 +47,21 @@ export async function redeemRecoveryCodeAction(
   // Rate-limit redemption attempts per user to make brute force infeasible
   // even with a stolen session cookie. 8 unused codes × 32^10 keyspace
   // means 10/window is generous and won't trip on a legitimate user
-  // mistyping once.
+  // mistyping once. KV-backed (not the per-isolate in-memory limiter) so the
+  // cap actually holds across Cloudflare isolates/colos — a brute-force
+  // attacker can't reset their budget just by landing on a fresh isolate.
   const headerStore = await headers();
   const ip =
     headerStore.get("cf-connecting-ip") ??
     headerStore.get("x-forwarded-for")?.split(",")[0]?.trim() ??
     "unknown";
-  const perUser = rateLimit(`mfa_recovery:user:${user.id}`, 10, AUTH_RATE_LIMIT_WINDOW_MS);
-  const perIp   = rateLimit(`mfa_recovery:ip:${ip}`,        20, AUTH_RATE_LIMIT_WINDOW_MS);
+  const env = await getEnvAsync();
+  const perUser = await rateLimitKv(env.KV_CACHE, `mfa_recovery:user:${user.id}`, 10, AUTH_RATE_LIMIT_WINDOW_MS);
+  const perIp   = await rateLimitKv(env.KV_CACHE, `mfa_recovery:ip:${ip}`,        20, AUTH_RATE_LIMIT_WINDOW_MS);
   if (!perUser.allowed || !perIp.allowed) {
     return { ok: false, error: "Too many attempts. Please wait a few minutes." };
   }
 
-  const env = await getEnvAsync();
   const consumed = await consumeRecoveryCode(env.DB_CORE, user.id, parsed.data.code);
 
   if (!consumed) {

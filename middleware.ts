@@ -229,8 +229,14 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  // Rate limit authentication endpoints — 10 requests per IP per 15 minutes.
-  // Covers: magic-link callback, MFA verify, MFA enroll, sign-out.
+  // Best-effort per-isolate throttle on auth endpoints (magic-link callback,
+  // MFA verify, MFA enroll, sign-out). This is defense-in-depth ONLY — it
+  // resets per cold isolate and is independent per colo, so it does NOT hold a
+  // true 10/IP ceiling. The authoritative cross-IP limit on these paths is the
+  // Cloudflare rate-limit rule (covers /auth/ + /api/auth/, 10/IP/5min) applied
+  // at the edge before the request reaches this Worker (scripts/deploy-cf-security.mjs).
+  // The credential-bearing actions (signin/signup/OTP) additionally use the
+  // KV-backed limiter in their server actions.
   const isAuthEndpoint = AUTH_PATHS.some(p => pathname.startsWith(p));
   if (isAuthEndpoint) {
     const ip =
@@ -433,6 +439,7 @@ export async function middleware(request: NextRequest) {
       process.env.SESSION_TIMEOUT_SECRET,
     );
     if (!activityResult.valid && (activityResult.reason === "expired" || activityResult.reason === "max_session")) {
+      log.info("session_timeout", { reason: activityResult.reason, userId: user?.id, pathname });
       const redirectUrl = request.nextUrl.clone();
       redirectUrl.pathname = "/login";
       redirectUrl.searchParams.set("next", pathname);
@@ -441,6 +448,9 @@ export async function middleware(request: NextRequest) {
       // Clear the stale cookie so the next request gets a fresh one post-login
       res.cookies.delete(ACTIVITY_COOKIE_NAME);
       return res;
+    }
+    if (!activityResult.valid && activityResult.reason === "bad_signature") {
+      log.warn("session_cookie_tampered", { userId: user?.id, pathname });
     }
     // On valid (or first request) — set/refresh the cookie on the outgoing
     // response. Skipped silently when activityResult.newCookie is undefined

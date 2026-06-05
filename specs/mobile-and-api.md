@@ -68,6 +68,7 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 | `deleteBudget` | `DELETE /api/budget/[id]` |
 | `applyRoundupToGoal` | `POST /api/goals/[goalId]/roundup` (clamps to target) |
 | `upsertNetWorthSnapshot` | `POST /api/net-worth/snapshot` (month computed server-side) |
+| `getPaySchedule` / `savePaySchedule` / `deletePaySchedule` | `GET` / `PUT` / `DELETE /api/pay-schedule` (shape `payScheduleResponseSchema`) |
 
 ## API conventions (all `/api/*`)
 

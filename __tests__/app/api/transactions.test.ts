@@ -111,6 +111,31 @@ describe("PATCH /api/transactions/[id]", () => {
     expect(lastBind).toContain(USER_A);
   });
 
+  it("stamps category_source='user' + ai_confidence='high' when assigning a category (web parity)", async () => {
+    const CAT = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    env.DB_LEDGER._stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
+    const { PATCH } = await import("@/app/api/transactions/[id]/route");
+    await PATCH(
+      new NextRequest("http://localhost/api/transactions/" + TXN_B, {
+        method: "PATCH",
+        body: JSON.stringify({ categoryId: CAT }),
+        headers: { "Content-Type": "application/json" },
+      }),
+      { params: Promise.resolve({ id: TXN_B }) },
+    );
+    const updateSql = env.DB_LEDGER.prepare.mock.calls
+      .map((c) => c[0] as string)
+      .find((s) => /UPDATE transactions SET/.test(s)) ?? "";
+    // Must mirror the Server Action so a later AI sync can't overwrite the choice.
+    expect(updateSql).toMatch(/ai_confidence = CASE WHEN \? IS NOT NULL THEN 'high'/);
+    expect(updateSql).toMatch(/category_source = CASE WHEN \? IS NOT NULL THEN 'user'/);
+    // categoryId is bound three times (category_id + the two CASE guards) on
+    // the UPDATE call (a separate SELECT-back binds only id + user_id).
+    const updateBind = env.DB_LEDGER._stmt.bind.mock.calls
+      .find((c: unknown[]) => c.filter((b: unknown) => b === CAT).length === 3);
+    expect(updateBind).toBeDefined();
+  });
+
   it("400 for empty body", async () => {
     const { PATCH } = await import("@/app/api/transactions/[id]/route");
     const res = await PATCH(

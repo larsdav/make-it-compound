@@ -30,6 +30,7 @@ import { loadRulesForScope, matchRule, type CategoryRule } from "@/lib/categorie
 import { applyTransactionLinks, type PostedTxnForLink } from "@/lib/transaction-links";
 import { resolvePfc, INCOME_CATEGORY_NAMES } from "@/lib/categories/pfc-mapping";
 import { pairPlaidTaggedTransfers, runHeuristicPairingPass } from "@/lib/transfers/pairing";
+import { checkBudgetThresholds } from "@/lib/budget/threshold-alerts";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "plaid.sync" });
@@ -460,10 +461,18 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
     existingKeys.add(`${r.date}|${r.amount_cents}|${r.merchant_lower}|${r.plaid_transaction_id}`);
   }
   // Tuple → existing row, for pending→posted promotion (see below).
+  // When two existing rows collide on the same (date|amount|merchant) tuple
+  // (e.g. an identical recurring charge that exists both pending AND posted),
+  // PREFER the pending row. A naive last-write-wins could keep the posted row,
+  // masking the pending→posted promotion below so the genuine pending row
+  // stays stuck displaying "Pending" forever.
   type ExistingRow = { id: string; plaid_transaction_id: string | null; pending: number };
   const existingByTuple = new Map<string, ExistingRow>();
   for (const r of existingRes.results ?? []) {
-    existingByTuple.set(`${r.date}|${r.amount_cents}|${r.merchant_lower}`, {
+    const tupleKey = `${r.date}|${r.amount_cents}|${r.merchant_lower}`;
+    const prev = existingByTuple.get(tupleKey);
+    if (prev && prev.pending === 1 && r.pending !== 1) continue; // keep the pending row
+    existingByTuple.set(tupleKey, {
       id: r.id, plaid_transaction_id: r.plaid_transaction_id, pending: r.pending,
     });
   }
@@ -919,6 +928,18 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
     void runPairingForUser(item.user_id, envArg).catch((err) =>
       log.error("incremental_sync_pairing_failed", { userId: item.user_id, plaidItemId, err }),
     );
+
+    // Proactive budget-threshold alerts (Spec 1) — only when this sync landed
+    // new/changed spend, so a pure balance refresh never re-scans. Self-
+    // deduping per (tier, category, month) and fail-soft, so it can run fire-
+    // and-forget without affecting the sync result. Skipped on initialSync
+    // (the 24-month backfill) to avoid a connect-time alert storm, mirroring
+    // the recurring_detected baseline suppression.
+    if (stats.added + stats.modified > 0) {
+      void checkBudgetThresholds(item.user_id, env).catch((err) =>
+        log.error("incremental_budget_alerts_failed", { userId: item.user_id, plaidItemId, err }),
+      );
+    }
 
     return stats;
   } catch (err) {

@@ -23,6 +23,13 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   fire-and-forget push dispatch after the in-app row insert + WebSocket fanout.
   It no-ops for users with no `device_tokens` — safe to call for web-only users.
   There is NO feature flag gating push (the old flag system was removed).
+- **Out-of-band sends MUST use `waitUntil`, never a bare `void`.** On Workers a
+  bare `void promise` (or a fire-and-forget `void (async () => …)()` IIFE) is
+  killed at response teardown, silently dropping the work. Both the WebSocket
+  fanout AND the native-push dispatch inside `notify()` are wrapped in
+  `waitUntil`; any caller that triggers `notify()` and returns immediately
+  afterward (e.g. webhook handlers like `/api/webhooks/resend`) must `await` it
+  or wrap it in `waitUntil` so the DB insert + push actually run.
 - **Realtime scope is intentionally narrow.** Enabled tables (migration 0022):
   `transactions`, `accounts`, `plaid_items`, `transactions_sync_queue`,
   `subscriptions`, `coach_access_log`. Explicitly NOT enabled: `audit_log`,
@@ -34,13 +41,30 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   `UNREGISTERED` / `INVALID_ARGUMENT` so the next notification doesn't retry them.
 - **Push is coalesced by type.** `collapseKey = notification type` so an
   hour-offline phone doesn't buzz five times on reconnect.
+- **Budget-threshold alerts fire from Plaid sync, once per (tier, category,
+  month).** After an `incrementalSync` lands new/changed spend, the consumer
+  re-evaluates the live-month budgets and `notify()`s any category that crossed
+  the user's configured warning % (`budget_threshold_warning`) or 100%
+  (`budget_threshold_over`). Both types share the `inapp_budget_alerts_enabled`
+  master toggle; the warning % (`budget_alert_threshold_pct`, 50–100, 100 = over
+  only) lives in prefs and is read by the detector, NOT the gate. Idempotency is
+  the deterministic `dedupeId` `budget-<tier>-<categoryId>-<YYYY-MM>`. The
+  envelope + spend math MUST match the budget page (`amount_cents +
+  rollover_cents`, transfer-excluded, refunds netted, floored at 0) so the alert
+  never disagrees with the row. `initialSync` (24-month backfill) is skipped to
+  avoid a connect-time storm, mirroring `recurring_detected` baseline
+  suppression. The `over` alert's `actionUrl` deep-links to
+  `/app/budget?cover=<categoryId>`, which auto-opens the cover modal.
+  (Detail: [budgets-goals-debts.md](budgets-goals-debts.md); engine
+  `lib/budget/threshold-alerts.ts`.)
 
 ## Data model
 
 - Notifications (compound-notifs DB; split out by migration 0020) — per-user
   in-app rows; spending anomaly (0052), monthly report (0055), recurring detected
-  (0064) types.
-- Notification prefs — channels (0054), in-app monthly report (0056).
+  (0064), budget threshold warning/over (0077) types.
+- Notification prefs — channels (0054), in-app monthly report (0056), budget
+  alerts toggle + threshold % (0076).
 - `device_tokens` (0018) — FCM/APNs tokens for native push.
 - `push_subscriptions` (0058) — Web Push (VAPID) subscriptions.
 - `email_events` (compound-audit) — delivery tracking; bounces/complaints kept 1yr,

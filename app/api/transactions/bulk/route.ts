@@ -31,6 +31,7 @@ import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
+import { dbBulkCategorize, dbBulkDelete } from "@/lib/mutations";
 
 const log = logger.child({ module: "api.transactions.bulk" });
 
@@ -61,18 +62,14 @@ export async function POST(req: NextRequest) {
 
   const env    = await getEnvAsync();
   const ledger = openWriteSession(ledgerForUser(user.id, env));
-  const placeholders = data.ids.map(() => "?").join(",");
 
   try {
     if (data.op === "categorize") {
-      await ledger
-        .prepare(
-          `UPDATE transactions SET category_id = ?,
-             ai_confidence = CASE WHEN ? IS NOT NULL THEN 'high' ELSE ai_confidence END
-           WHERE id IN (${placeholders}) AND user_id = ?`,
-        )
-        .bind(data.categoryId, data.categoryId, ...data.ids, user.id)
-        .run();
+      // Same shared helper as the `bulkUpdateTransactionCategory` Server Action
+      // — it stamps category_source='user' (so a later AI sync won't silently
+      // overwrite an explicit user choice) and bumps ai_confidence to 'high'.
+      // Owner-scoped here (user_id) — household-expanded bulk is web-only for now.
+      await dbBulkCategorize(ledger, user.id, data.ids, data.categoryId, "user_id = ?", [user.id]);
       void auditAction({
         userId:       user.id,
         action:       "transaction.bulk_update",
@@ -82,13 +79,7 @@ export async function POST(req: NextRequest) {
       });
       await invalidateRecurringCaches(user.id, env);
     } else {
-      await ledger
-        .prepare(
-          `DELETE FROM transactions
-           WHERE id IN (${placeholders}) AND user_id = ? AND is_manual = 1`,
-        )
-        .bind(...data.ids, user.id)
-        .run();
+      await dbBulkDelete(ledger, user.id, data.ids);
       void auditAction({
         userId:       user.id,
         action:       "transaction.delete",

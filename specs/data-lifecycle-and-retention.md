@@ -14,6 +14,20 @@ deletion fully erases a user; bank disconnection erases that bank's data.
   transactions/accounts/financial data, (4) delete all audit logs for the user,
   (5) delete the user record, (6) confirm no orphaned records remain. Driven by
   the account-deletion workflow.
+- **The cascade only reaches compound-core; every other DB must be wiped
+  explicitly.** `deleteUserD1Rows` deletes the core `profiles` row (FK
+  `ON DELETE CASCADE` erases all owned core tables — accounts, categories,
+  transaction_splits, budgets, goals, debts, notifications, device_tokens,
+  coach_connections on BOTH coach_id+customer_id, …), then issues explicit
+  DELETEs against the SEPARATE compound-ledger and compound-sessions databases,
+  where no cross-DB cascade applies. **Every user-keyed compound-sessions table
+  MUST be in that list** (`session_notes`, `client_invitations`,
+  `coach_action_items`, `coach_messages`, `coach_goal_proposals`,
+  `coach_meeting_cadences`) — each matched on `coach_id OR client_id` so the row
+  goes whether the deleted user was the coach or the client. Adding a new
+  user-keyed table to `src/db/schema/sessions.sql` (or any non-core DB) without
+  adding its DELETE here silently leaks that data past account deletion; the
+  regression test in `__tests__/lib/lifecycle/deletion.test.ts` pins the list.
 - **Bank disconnection erases that bank's data.** Revoke the Plaid token, delete
   associated transactions + account records, audit-log it.
 - **Transactions hot window is 24 months in D1; older rows live in R2** as NDJSON

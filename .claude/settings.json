@@ -146,7 +146,8 @@
       "mcp__plugin_sentry_sentry__find_projects",
       "mcp__plugin_legalzoom_legalzoom__check_attorney_consultation_entitlements",
       "mcp__plugin_legalzoom_legalzoom__add_bap_to_cart",
-      "Read(//c/Users/micro/AppData/Roaming/xdg.config/.wrangler/logs/**)"
+      "Read(//c/Users/micro/AppData/Roaming/xdg.config/.wrangler/logs/**)",
+      "WebSearch"
     ],
     "additionalDirectories": [
       "c:\\make-it-compound\\app\\(admin)\\admin\\clients\\[id]",

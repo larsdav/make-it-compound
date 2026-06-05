@@ -44,6 +44,7 @@ import {
   scheduleDeletion,
   cancelDeletion,
   hardDeleteUser,
+  deleteUserD1Rows,
   findDueDeletions,
 } from "@/lib/lifecycle/deletion";
 import { sendDeletionScheduledEmail, sendDeletionCompletedEmail } from "@/lib/email";
@@ -55,6 +56,7 @@ let dueDeletionIds: { id: string }[] = [];
 
 type Call = { sql: string; bindings: unknown[] };
 let coreCalls: Call[] = [];
+let sessionsCalls: Call[] = [];
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -64,6 +66,7 @@ beforeEach(() => {
   ledgerTxIds = [];
   dueDeletionIds = [];
   coreCalls = [];
+  sessionsCalls = [];
   mockRevoke.mockResolvedValue({ attempted: 0, revoked: 0, failed: 0 });
 
   // DB_CORE wiring
@@ -97,6 +100,21 @@ beforeEach(() => {
     env.DB_LEDGER.prepare.mockReturnValue(stmt);
     stmt.bind.mockReturnValue(stmt);
     stmt.all.mockImplementation(async () => ({ results: ledgerTxIds, meta: {}, success: true }));
+  }
+  // DB_SESSIONS wiring — capture the cross-DB coach-table wipes.
+  {
+    const stmt = env.DB_SESSIONS._stmt;
+    let lastCall: Call = { sql: "", bindings: [] };
+    env.DB_SESSIONS.prepare.mockImplementation((sql: string) => {
+      lastCall = { sql, bindings: [] };
+      return stmt;
+    });
+    stmt.bind.mockImplementation((...args: unknown[]) => {
+      lastCall.bindings = args;
+      sessionsCalls.push(lastCall);
+      return stmt;
+    });
+    stmt.run.mockResolvedValue({ success: true, meta: { changes: 1 } });
   }
 });
 
@@ -197,6 +215,44 @@ describe("hardDeleteUser", () => {
     authUser = { id: "user-1", email: "a@b.co" };
     deleteUserError = { message: "DB connection refused" };
     await expect(hardDeleteUser("user-1")).rejects.toThrow(/connection refused/);
+  });
+});
+
+describe("deleteUserD1Rows cross-DB coverage", () => {
+  // Regression: compound-sessions is a SEPARATE database — the core
+  // `DELETE FROM profiles` cascade cannot reach it — so EVERY user-keyed
+  // sessions table must be wiped explicitly. Missing tables (coach_messages,
+  // coach_goal_proposals, …) would leak coach↔client content past account
+  // deletion. Keep this list in lockstep with src/db/schema/sessions.sql.
+  const EXPECTED_SESSIONS_TABLES = [
+    "session_notes",
+    "client_invitations",
+    "coach_action_items",
+    "coach_messages",
+    "coach_goal_proposals",
+    "coach_meeting_cadences",
+  ];
+
+  it("wipes every user-keyed compound-sessions table for both coach and client roles", async () => {
+    await deleteUserD1Rows("user-1");
+
+    for (const table of EXPECTED_SESSIONS_TABLES) {
+      const call = sessionsCalls.find((c) => new RegExp(`DELETE FROM ${table}\\b`).test(c.sql));
+      expect(call).toBeDefined();
+      // Each predicate must bind the user id twice (coach_id OR client_id /
+      // accepted_by_user_id) so rows are removed regardless of the user's role.
+      expect(call!.bindings).toEqual(["user-1", "user-1"]);
+    }
+  });
+
+  it("deletes the core profile row (cascade source) and the ledger transactions", async () => {
+    await deleteUserD1Rows("user-1");
+    expect(coreCalls.find((c) => /DELETE FROM profiles WHERE id = \?/.test(c.sql))).toBeDefined();
+  });
+
+  it("throws if any per-DB wipe fails so the workflow retries instead of orphaning rows", async () => {
+    env.DB_SESSIONS._stmt.run.mockRejectedValueOnce(new Error("d1 unavailable"));
+    await expect(deleteUserD1Rows("user-1")).rejects.toThrow(/deleteUserD1Rows failed/);
   });
 });
 

@@ -80,6 +80,12 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
+    // Distinct from `cancelled` (effect teardown): set while the app is
+    // backgrounded so the socket's onclose does NOT schedule a reconnect.
+    // Without this, closing the socket on background triggered the backoff
+    // loop, which kept waking the radio while suspended and left a stale
+    // socket that defeated the foreground `!wsRef.current` re-open guard.
+    let backgrounded = false;
 
     function clearHeartbeat() {
       if (heartbeatRef.current) { clearInterval(heartbeatRef.current); heartbeatRef.current = null; }
@@ -129,7 +135,10 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
         ws.onclose = () => {
           clearHeartbeat();
           wsRef.current = null;
-          if (cancelled) return;
+          // Don't reconnect during teardown OR while backgrounded — a
+          // backgrounded reconnect loop drains battery and races the
+          // foreground re-open.
+          if (cancelled || backgrounded) return;
           // Exponential backoff, capped.
           attemptRef.current += 1;
           const delay = Math.min(30_000, 2_000 * 2 ** (attemptRef.current - 1));
@@ -157,14 +166,21 @@ export function RealtimeProvider({ children }: { children: React.ReactNode }) {
     void connect();
 
     const onAppState = (next: AppStateStatus) => {
-      if (next === "active" && !wsRef.current) {
+      if (next === "active") {
         // Re-open immediately when the user comes back.
-        cancelled = false;
-        attemptRef.current = 0;
-        void connect();
+        backgrounded = false;
+        if (!wsRef.current) {
+          attemptRef.current = 0;
+          void connect();
+        }
       } else if (next === "background") {
-        // Close so iOS doesn't kill us mid-suspend; reopen on resume.
-        if (wsRef.current) { try { wsRef.current.close(); } catch { /* no-op */ } }
+        // Close so iOS doesn't kill us mid-suspend; reopen on resume. Mark
+        // backgrounded FIRST so the resulting onclose doesn't reconnect, and
+        // cancel any pending backoff timer so the radio stays quiet.
+        backgrounded = true;
+        if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
+        clearHeartbeat();
+        if (wsRef.current) { try { wsRef.current.close(); } catch { /* no-op */ } wsRef.current = null; }
       }
     };
     const sub = AppState.addEventListener("change", onAppState);

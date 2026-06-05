@@ -3,12 +3,12 @@
  *
  *   1. 401/400 gates (auth, bad JSON, invalid uuids, same category)
  *   2. 400 missing_from / missing_to when budget row absent
- *   3. 400 insufficient when source balance < amount
- *   4. Happy path runs a 3-statement D1 batch:
- *      (a) UPDATE from -= amount
- *      (b) UPDATE to   += amount
- *      (c) INSERT budget_reallocations row
- *   5. Household scoping: scope WHERE binds household_id when present
+ *   3. 400 insufficient when source balance < amount (pre-check)
+ *   4. 400 insufficient when the guarded atomic move is a no-op at write time
+ *      (concurrent race) — and NO budget_reallocations row is written
+ *   5. Happy path: one atomic debit+credit UPDATE (changes === 2) + an
+ *      INSERT budget_reallocations row
+ *   6. Household scoping: scope WHERE binds household_id when present
  */
 
 import { NextRequest } from "next/server";
@@ -67,7 +67,9 @@ beforeEach(() => {
   stmt.first
     .mockResolvedValueOnce({ id: "from-row", amount_cents: 50000 })
     .mockResolvedValueOnce({ id: "to-row",   amount_cents: 10000 });
-  env.DB_CORE.batch.mockResolvedValue([{}, {}, {}]);
+  // Default: the atomic debit+credit UPDATE touches both rows (2 changes) and
+  // the reallocation INSERT touches one. The helper keys success off `=== 2`.
+  stmt.run.mockResolvedValue({ success: true, meta: { changes: 2 } });
 });
 
 function makeReq(body: unknown): NextRequest {
@@ -123,7 +125,7 @@ describe("POST /api/budget/cover", () => {
     expect((await res.json() as Record<string, unknown>).code).toBe("missing_to");
   });
 
-  it("400 insufficient when source balance < amount", async () => {
+  it("400 insufficient when source balance < amount (pre-check, no writes)", async () => {
     env.DB_CORE._stmt.first
       .mockReset()
       .mockResolvedValueOnce({ id: "from-row", amount_cents: 100 })  // only $1
@@ -132,16 +134,37 @@ describe("POST /api/budget/cover", () => {
     const res = await POST(makeReq({ ...validBody, amountCents: 50000 }));
     expect(res.status).toBe(400);
     expect((await res.json() as Record<string, unknown>).code).toBe("insufficient");
-    expect(env.DB_CORE.batch).not.toHaveBeenCalled();
+    // Pre-check short-circuits before any write — only the two lookups ran.
+    expect(calls.some((c) => /UPDATE budgets/.test(c.sql))).toBe(false);
+    expect(calls.some((c) => /INSERT INTO budget_reallocations/.test(c.sql))).toBe(false);
   });
 
-  it("runs the 3-statement batch + audits + returns the new realloc id", async () => {
+  // Regression: the source has enough at pre-check time, but a concurrent
+  // cover drains it before our guarded write lands, so the atomic UPDATE
+  // matches 0 rows (changes !== 2). The route MUST report insufficient AND
+  // must NOT write a budget_reallocations row — earlier code (a two-statement
+  // batch with an unconditional credit) created money here by crediting the
+  // destination while the guarded debit was a no-op.
+  it("400 insufficient when the atomic move is a no-op at write time (race)", async () => {
+    env.DB_CORE._stmt.run.mockReset().mockResolvedValue({ success: true, meta: { changes: 0 } });
+    const { POST } = await import("@/app/api/budget/cover/route");
+    const res = await POST(makeReq(validBody));  // pre-check passes (50000 >= 20000)
+    expect(res.status).toBe(400);
+    expect((await res.json() as Record<string, unknown>).code).toBe("insufficient");
+    // The reallocation row must NOT be written when the move did not happen.
+    expect(calls.some((c) => /INSERT INTO budget_reallocations/.test(c.sql))).toBe(false);
+    expect(auditMock).not.toHaveBeenCalled();
+  });
+
+  it("runs the atomic move + INSERT + audits + returns the new realloc id", async () => {
     const { POST } = await import("@/app/api/budget/cover/route");
     const res = await POST(makeReq(validBody));
     expect(res.status).toBe(200);
     const json = await res.json() as Record<string, unknown>;
     expect(typeof json.id).toBe("string");
-    expect(env.DB_CORE.batch).toHaveBeenCalledTimes(1);
+    // One atomic debit+credit UPDATE, then the reallocation INSERT.
+    expect(calls.some((c) => /UPDATE budgets[\s\S]*CASE/.test(c.sql))).toBe(true);
+    expect(calls.some((c) => /INSERT INTO budget_reallocations/.test(c.sql))).toBe(true);
     expect(auditMock).toHaveBeenCalledWith(expect.objectContaining({
       action: "budget.cover", success: true,
     }));

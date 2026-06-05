@@ -33,6 +33,7 @@ import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, apiError, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
+import { dbCoverFromCategory } from "@/lib/mutations";
 
 const log = logger.child({ module: "api.budget.cover" });
 
@@ -87,29 +88,26 @@ export async function POST(req: NextRequest) {
 
   const reallocId = crypto.randomUUID();
   try {
-    await core.batch([
-      core
-        .prepare(`UPDATE budgets SET amount_cents = amount_cents - ?,
-                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                  WHERE id = ?`)
-        .bind(input.amountCents, fromRow.id),
-      core
-        .prepare(`UPDATE budgets SET amount_cents = amount_cents + ?,
-                    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                  WHERE id = ?`)
-        .bind(input.amountCents, toRow.id),
-      core
-        .prepare(
-          `INSERT INTO budget_reallocations
-             (id, user_id, household_id, month, from_category_id, to_category_id, amount_cents, note)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        )
-        .bind(
-          reallocId, user.id, householdId, input.month,
-          input.fromCategoryId, input.toCategoryId, input.amountCents,
-          input.note ?? null,
-        ),
-    ]);
+    // Single atomic debit+credit via the shared helper — same correctness
+    // guarantee as the `coverFromCategory` Server Action (no money created on
+    // the concurrent insufficient-funds race). The `amount_cents` pre-check
+    // above is a friendly fast-path; this is the authoritative guard.
+    const moved = await dbCoverFromCategory(core, fromRow.id, toRow.id, input.amountCents);
+    if ("insufficient" in moved) {
+      return apiError(400, "Source category doesn't have enough budgeted.", { code: "insufficient" });
+    }
+    await core
+      .prepare(
+        `INSERT INTO budget_reallocations
+           (id, user_id, household_id, month, from_category_id, to_category_id, amount_cents, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(
+        reallocId, user.id, householdId, input.month,
+        input.fromCategoryId, input.toCategoryId, input.amountCents,
+        input.note ?? null,
+      )
+      .run();
   } catch (err) {
     log.error("batch_failed", { err });
     return serverError();

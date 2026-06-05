@@ -114,3 +114,18 @@ OTA JS-only updates: `npx eas update --branch production`.
 - PDF export (server-side route TBD; client uses email-export for now)
 - Offline read cache (React Query persists in memory only)
 - In-app screenshot / share for budget snapshots
+- **Pay-period overlay** (Spec 3, Tier A) — the `/api/pay-schedule` GET/PUT/DELETE
+  contract + `payScheduleResponseSchema` are live; the pure `lib/budget/pay-periods`
+  engine is portable. **Deferred:** the mobile budget-screen "this paycheck" card +
+  cadence editor.
+- **Ready-to-Assign "still due this month" line** (recurring bills + planned
+  expenses) — web-only display change on the budget screen; mirror the
+  informational line on the mobile budget screen (data is already available via
+  the same recurring/planned endpoints).
+- **Budget-threshold alerts — native push already works** (server-side `notify()`
+  fans out FCM via the existing token path, so the alert reaches the device with
+  no app change). **Deferred:** two settings-screen controls
+  (`inappBudgetAlertsEnabled` toggle + `budgetAlertThresholdPct` select — already
+  live on the `/api/notifications/preferences` PATCH contract) and routing the
+  `/app/budget?cover=<id>` deep-link to the mobile budget screen with the cover
+  sheet pre-opened.

@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import Link from "next/link";
 
 interface AlertItem {
+  categoryId: string;
   name: string;
   icon: string;
   spent: number;
@@ -58,17 +59,29 @@ export default function BudgetAlertsCard({
       </div>
       <div className="space-y-2">
         {alerts.map((c) => (
-          <div key={c.name} className="flex items-center justify-between gap-4">
+          <div key={c.categoryId} className="flex items-center justify-between gap-4">
             <span className="text-sm text-amber-800 dark:text-amber-300">
               {c.icon} {c.name}
             </span>
-            <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
-              c.pct > 1
-                ? "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-400"
-                : "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400"
-            }`}>
-              {c.pct > 1 ? "Over" : `${Math.round(c.pct * 100)}%`} · {fmt(c.spent)} / {fmt(c.limit)}
-            </span>
+            <div className="flex items-center gap-2">
+              {/* Overspent rows get a one-tap path into the cover flow on the
+                  budget page (deep-link opens the modal pre-targeted). */}
+              {c.pct > 1 && (
+                <Link
+                  href={`/app/budget?cover=${c.categoryId}`}
+                  className="text-xs font-semibold text-amber-700 dark:text-amber-400 hover:underline"
+                >
+                  Cover →
+                </Link>
+              )}
+              <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
+                c.pct > 1
+                  ? "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-400"
+                  : "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400"
+              }`}>
+                {c.pct > 1 ? "Over" : `${Math.round(c.pct * 100)}%`} · {fmt(c.spent)} / {fmt(c.limit)}
+              </span>
+            </div>
           </div>
         ))}
       </div>

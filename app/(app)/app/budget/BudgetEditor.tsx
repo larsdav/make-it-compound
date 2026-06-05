@@ -44,15 +44,31 @@ interface Props {
   totalSpent: number;
   month: string; // "2025-05"
   monthStart: string; // "2025-05-01"
+  /** Deep-link target: when an overspend alert links to `?cover=<categoryId>`,
+   *  the cover modal opens automatically for that row on mount. */
+  coverCategoryId?: string;
 }
 
-export default function BudgetEditor({ budgets, incomeBudgets, allCategories, spendByCat, prevSpendByCat, incomeByCat, totalBudgeted, totalSpent, month, monthStart }: Props) {
+export default function BudgetEditor({ budgets, incomeBudgets, allCategories, spendByCat, prevSpendByCat, incomeByCat, totalBudgeted, totalSpent, month, monthStart, coverCategoryId }: Props) {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   // Cover-from-category modal state — open when the user taps "Cover" on
   // an overspent row. Holds the destination row + suggested shortage.
-  const [coverTarget, setCoverTarget] = useState<{ row: BudgetRow; shortCents: number; spentCents: number } | null>(null);
+  // Deep-link open: an overspend alert routes to `/app/budget?cover=<categoryId>`.
+  // Derived as the initial modal state (lazy initializer, runs once on mount) so
+  // the cover modal is already open when the user lands from the alert. No-op when
+  // the param is absent, the row is missing, or it isn't actually over (the alert
+  // may have raced a refund).
+  const [coverTarget, setCoverTarget] = useState<{ row: BudgetRow; shortCents: number; spentCents: number } | null>(() => {
+    if (!coverCategoryId) return null;
+    const row = budgets.find((b) => b.category_id === coverCategoryId && !b.categories?.is_income);
+    if (!row) return null;
+    const spent = spendByCat[coverCategoryId] ?? 0;
+    const shortCents = spent - (row.amount_cents + (row.rollover_cents ?? 0));
+    if (shortCents <= 0) return null;
+    return { row, shortCents, spentCents: spent };
+  });
 
   const budgetedCatIds = new Set(budgets.map(b => b.category_id));
   const incomeBudgetedCatIds = new Set(incomeBudgets.map(b => b.category_id));

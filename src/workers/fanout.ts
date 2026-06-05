@@ -13,6 +13,7 @@
 
 import type { MessageBatch } from "@cloudflare/workers-types";
 import type { FanoutQueueMessage } from "@/schemas/domain/fanout-queue";
+import type { RecurringBill } from "@/lib/recurring";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "fanout" });
@@ -109,6 +110,73 @@ async function dispatchFanout(msg: FanoutQueueMessage, env: FanoutEnv): Promise<
 
 const BILL_NOTIFY_LOOKAHEAD = 3;
 
+const MS_PER_DAY = 86_400_000;
+
+/** Whole UTC days from `aIso` to `bIso` (both YYYY-MM-DD). */
+function daysBetweenIso(aIso: string, bIso: string): number {
+  const a = Date.parse(`${aIso}T00:00:00Z`);
+  const b = Date.parse(`${bIso}T00:00:00Z`);
+  return Math.round((b - a) / MS_PER_DAY);
+}
+
+/** Number of days in a UTC month (monthIdx is 0-based). */
+function daysInMonthUtc(year: number, monthIdx: number): number {
+  return new Date(Date.UTC(year, monthIdx + 1, 0)).getUTCDate();
+}
+
+/**
+ * Project a bill's next expected charge date (YYYY-MM-DD) on or after `todayIso`,
+ * or null if it's stale / unprojectable. Handles BOTH cadences:
+ *   • sub-monthly (frequencyDays = 7/14): step from `lastDate` by the cadence.
+ *   • monthly+ (frequencyMonths ≥ 1): charge on `typicalDay`, aligned to
+ *     `anchorMonth` so quarterly/annual bills land on the correct months.
+ *
+ * Replaces the old `typicalDay >= today && typicalDay <= today+3 &&
+ * frequencyMonths === 1` filter, which (a) never wrapped past month-end so a
+ * bill due on the 1st–2nd was skipped when run on the 30th/31st, and (b) gave
+ * weekly/biweekly/quarterly/annual bills no reminder at all.
+ */
+export function nextBillOccurrence(bill: RecurringBill, todayIso: string): string | null {
+  if (bill.stale) return null;
+  const todayMs = Date.parse(`${todayIso}T00:00:00Z`);
+  if (Number.isNaN(todayMs)) return null;
+
+  // Sub-monthly: advance from the last observed charge by the day cadence.
+  if (bill.frequencyDays && bill.frequencyDays > 0) {
+    const lastMs = Date.parse(`${bill.lastDate}T00:00:00Z`);
+    if (Number.isNaN(lastMs)) return null;
+    const stepMs = bill.frequencyDays * MS_PER_DAY;
+    let next = lastMs;
+    if (next < todayMs) {
+      const missed = Math.ceil((todayMs - next) / stepMs);
+      next += missed * stepMs;
+    }
+    return new Date(next).toISOString().slice(0, 10);
+  }
+
+  // Monthly+ : `typicalDay` every `months` months, aligned to the anchor month.
+  const months = bill.frequencyMonths > 0 ? bill.frequencyMonths : 1;
+  const [ay, am] = bill.anchorMonth.split("-").map(Number);
+  if (!ay || !am) return null;
+  const anchorIdx  = ay * 12 + (am - 1);
+  const [ty, tm]   = todayIso.split("-").map(Number);
+  if (!ty || !tm) return null;
+  const todayDay   = Number(todayIso.slice(8, 10));
+  const currentIdx = ty * 12 + (tm - 1);
+  // One full cadence ahead covers every case (current month + `months` ahead).
+  for (let i = 0; i <= months; i++) {
+    const idx = currentIdx + i;
+    if ((((idx - anchorIdx) % months) + months) % months !== 0) continue; // off-cadence month
+    const year     = Math.floor(idx / 12);
+    const monthIdx = idx % 12;
+    const day      = Math.min(bill.typicalDay, daysInMonthUtc(year, monthIdx));
+    // Current month only counts if the day hasn't already passed.
+    if (i === 0 && day < todayDay) continue;
+    return `${year}-${String(monthIdx + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+  return null;
+}
+
 async function runBillReminders(userId: string, runDate: string, env: FanoutEnv): Promise<void> {
   // Respect the user's bill-reminder opt-out. These rows are written directly
   // to DB_NOTIFS (not via notify(), whose `system`-type gate is always-on),
@@ -139,25 +207,33 @@ async function runBillReminders(userId: string, runDate: string, env: FanoutEnv)
     env as unknown as Parameters<typeof getRecurringForUser>[1],
   ).catch(() => undefined);
 
-  const now    = new Date(runDate);
-  const today  = now.getUTCDate();
-  const month  = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
-  const cutoff = today + BILL_NOTIFY_LOOKAHEAD;
+  const todayIso = new Date(runDate).toISOString().slice(0, 10);
 
-  const due = bills.filter((b) =>
-    !b.seenThisMonth
-    && b.typicalDay >= today
-    && b.typicalDay <= cutoff
-    && b.frequencyMonths === 1,
-  );
+  // Project each bill's next charge and keep the ones landing within the
+  // lookahead window — correctly handling month-end wraparound and every
+  // cadence (see nextBillOccurrence).
+  const due = bills
+    .map((bill) => ({ bill, dueIso: nextBillOccurrence(bill, todayIso) }))
+    .filter((x): x is { bill: RecurringBill; dueIso: string } => {
+      if (!x.dueIso) return false;
+      const days = daysBetweenIso(todayIso, x.dueIso);
+      if (days < 0 || days > BILL_NOTIFY_LOOKAHEAD) return false;
+      // Already charged this month → skip a same-month reminder.
+      if (x.bill.seenThisMonth && x.dueIso.slice(0, 7) === todayIso.slice(0, 7)) return false;
+      return true;
+    });
   if (due.length === 0) return;
 
-  for (const bill of due) {
-    const idSeed = `${userId}|${month}|${bill.merchant}`;
+  for (const { bill, dueIso } of due) {
+    const dueMonth = dueIso.slice(0, 7);
+    const dueDay   = Number(dueIso.slice(8, 10));
+    // Dedupe on the DUE month (not the run month) so a reminder fired late on
+    // May 31 for a June 2 charge collapses with the one that would fire June 1.
+    const idSeed = `${userId}|${dueMonth}|${bill.merchant}`;
     const idHash = await hashId(idSeed);
     const id     = `bill_due_${idHash}`;
     const title  = `Bill coming up: ${bill.merchant}`;
-    const body   = `${bill.merchant} (≈ $${(bill.typicalCents / 100).toFixed(2)}) typically charges around day ${bill.typicalDay}.`;
+    const body   = `${bill.merchant} (≈ $${(bill.typicalCents / 100).toFixed(2)}) is expected around day ${dueDay}.`;
     const ins = await env.DB_NOTIFS
       .prepare(
         `INSERT OR IGNORE INTO notifications
@@ -168,7 +244,7 @@ async function runBillReminders(userId: string, runDate: string, env: FanoutEnv)
         id, userId,
         title,
         body,
-        JSON.stringify({ subtype: "bill_due", merchant: bill.merchant, month, typical_day: bill.typicalDay }),
+        JSON.stringify({ subtype: "bill_due", merchant: bill.merchant, month: dueMonth, due_date: dueIso, typical_day: bill.typicalDay }),
       )
       .run();
 

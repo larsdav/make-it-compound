@@ -1,0 +1,180 @@
+/**
+ * Proactive budget-threshold alerts (Spec 1).
+ *
+ * After a Plaid sync lands new spending, we re-evaluate the live month's budget
+ * envelopes and drop a bell + push alert for any category that has crossed the
+ * user's configured warning share (or gone over). The whole delivery path is
+ * the existing notify() pipeline (in-app bell + NotificationHub WebSocket + FCM
+ * native push), so this module only has to decide WHICH categories crossed and
+ * fire one idempotent notify() per (tier, category, month).
+ *
+ * Two tiers, both gated by the single `inapp_budget_alerts_enabled` master
+ * toggle (see lib/notification-prefs):
+ *   • warning — spend crossed `budget_alert_threshold_pct` (50–99) of envelope.
+ *   • over    — spend crossed 100% of envelope.
+ * A threshold of 100 means "over-budget only" — the warning tier never fires.
+ *
+ * Idempotency: notify()'s deterministic-id mode keys each alert by
+ * `budget-<tier>-<categoryId>-<YYYY-MM>`, so a category fires at most once per
+ * tier per month no matter how many syncs land after it crosses. Crossing the
+ * warning line and later going over are two separate one-shots.
+ *
+ * Envelope semantics MUST match the budget page (amount_cents + rollover_cents,
+ * transfer-excluded, refunds netted, floored at 0) so the alert can never
+ * disagree with what the row shows. The persisted `rollover_cents` snapshot may
+ * still be 0 until the user first opens the new month (the page backfills it),
+ * which makes alerts marginally more eager that month — an acceptable, documented
+ * trade vs. recomputing the carry here.
+ */
+
+import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
+import { getCategoriesForScope } from "@/lib/categories-cache";
+import {
+  getHouseholdReadScope,
+  householdScopeSql,
+  getHouseholdKey,
+  sharedResourceWhere,
+} from "@/lib/household";
+import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
+import { getNotificationPrefs } from "@/lib/notification-prefs";
+import { notify } from "@/lib/notifications";
+import { fmtCents } from "@/lib/format";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "budget.threshold-alerts" });
+
+export type BudgetAlertTier = "warning" | "over";
+
+/**
+ * Pure tier decision. Returns the alert tier a category has reached, or null
+ * when it's still under the warning line (or has no real envelope).
+ *
+ *   • `over`    when spend ≥ 100% of envelope.
+ *   • `warning` when spend ≥ thresholdPct% of envelope AND thresholdPct < 100.
+ *   • `null`    otherwise, or when the envelope is non-positive.
+ */
+export function budgetAlertTier(
+  spentCents: number,
+  envelopeCents: number,
+  thresholdPct: number,
+): BudgetAlertTier | null {
+  if (envelopeCents <= 0) return null;
+  const ratio = spentCents / envelopeCents;
+  if (ratio >= 1) return "over";
+  if (thresholdPct < 100 && ratio >= thresholdPct / 100) return "warning";
+  return null;
+}
+
+/** Deterministic notify() id — one alert per (tier, category, month). */
+export function budgetAlertDedupeId(
+  tier: BudgetAlertTier,
+  categoryId: string,
+  month: string, // "YYYY-MM"
+): string {
+  return `budget-${tier}-${categoryId}-${month}`;
+}
+
+interface BudgetRow {
+  category_id: string;
+  amount_cents: number;
+  rollover_cents: number;
+}
+interface SpendRow {
+  category_id: string | null;
+  amount_cents: number;
+}
+
+/**
+ * Evaluate the syncing user's live-month budgets and fire any newly-crossed
+ * threshold alerts. Safe to call after every sync that landed new spend — the
+ * notify() dedup makes repeat calls within a month no-ops. Fail-soft: any error
+ * is logged and swallowed so an alert miss never breaks the sync.
+ */
+export async function checkBudgetThresholds(userId: string, env: CompoundEnv): Promise<void> {
+  try {
+    const prefs = await getNotificationPrefs(env.DB_CORE, userId);
+    if (!prefs.inappBudgetAlertsEnabled) return;
+    const thresholdPct = prefs.budgetAlertThresholdPct;
+
+    const now = new Date();
+    const month = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+    const monthStart = `${month}-01`;
+    const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0))
+      .toISOString()
+      .slice(0, 10);
+
+    const scope = await getHouseholdReadScope(userId, env);
+    const { householdId } = await getHouseholdKey(userId, env);
+    const budgetScope = sharedResourceWhere(householdId, userId);
+    const tSc = householdScopeSql(scope, "user_id");
+    const transferIds = await getTransferCategoryIds(userId, env);
+    const xSc = transferExclusionClause(transferIds);
+
+    const [budgetsRes, spendRes, categories] = await Promise.all([
+      env.DB_CORE
+        .prepare(
+          `SELECT category_id, amount_cents, rollover_cents
+           FROM budgets WHERE ${budgetScope.sql} AND month = ?`,
+        )
+        .bind(...budgetScope.binds, monthStart)
+        .all<BudgetRow>(),
+      ledgerForUser(userId, env)
+        .prepare(
+          `SELECT category_id, amount_cents FROM transactions
+           WHERE ${tSc.whereClause} AND date >= ? AND date <= ?${xSc.sql}`,
+        )
+        .bind(...tSc.binds, monthStart, monthEnd, ...xSc.binds)
+        .all<SpendRow>(),
+      getCategoriesForScope(scope.userIds, env),
+    ]);
+
+    const budgets = budgetsRes.results ?? [];
+    if (budgets.length === 0) return;
+
+    const catById = new Map(categories.map((c) => [c.id, c]));
+
+    // Net spend per category — refunds (negative rows in an expense category)
+    // reduce the total; floor at 0. Income categories never count as spend.
+    const spendByCat: Record<string, number> = {};
+    for (const row of spendRes.results ?? []) {
+      if (!row.category_id) continue;
+      if (catById.get(row.category_id)?.is_income) continue;
+      spendByCat[row.category_id] = (spendByCat[row.category_id] ?? 0) + row.amount_cents;
+    }
+
+    for (const b of budgets) {
+      const cat = catById.get(b.category_id);
+      if (!cat || cat.is_income) continue;
+      const envelope = b.amount_cents + (b.rollover_cents ?? 0);
+      const spent = Math.max(spendByCat[b.category_id] ?? 0, 0);
+      const tier = budgetAlertTier(spent, envelope, thresholdPct);
+      if (!tier) continue;
+
+      const icon = cat.icon ?? "📊";
+      const name = cat.name;
+      const pct = Math.round((spent / envelope) * 100);
+      const overBy = spent - envelope;
+
+      await notify({
+        userId,
+        type: tier === "over" ? "budget_threshold_over" : "budget_threshold_warning",
+        dedupeId: budgetAlertDedupeId(tier, b.category_id, month),
+        title:
+          tier === "over"
+            ? `${icon} ${name} is over budget`
+            : `${icon} ${name} is at ${pct}% of budget`,
+        body:
+          tier === "over"
+            ? `You've spent ${fmtCents(spent)} of your ${fmtCents(envelope)} ${name} budget — ${fmtCents(overBy)} over. Tap to cover it from another category.`
+            : `You've spent ${fmtCents(spent)} of your ${fmtCents(envelope)} ${name} budget this month.`,
+        // The over-budget alert deep-links straight into the cover flow
+        // (Spec 2); the warning tier just opens the budget.
+        actionUrl: tier === "over" ? `/app/budget?cover=${b.category_id}` : "/app/budget",
+        metadata: { categoryId: b.category_id, spentCents: spent, limitCents: envelope, pct },
+      });
+    }
+  } catch (err) {
+    log.error("threshold_check_failed", { userId, err });
+  }
+}

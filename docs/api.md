@@ -129,7 +129,7 @@ All `/api/*` errors share this body:
 |---|---|---|
 | POST   | `/api/stripe/checkout` | Start a Checkout session for monthly/annual |
 | POST   | `/api/stripe/portal` | Open the Stripe Customer Portal |
-| POST   | `/api/subscribe` | Activate a subscription (post-Checkout legacy path) |
+| ~~POST~~ | ~~`/api/subscribe`~~ | **DISABLED (2026-06-05)** — newsletter capture endpoint with no caller; handler commented out in `app/api/subscribe/route.ts`. (The old "activate a subscription" description was stale/incorrect.) |
 | POST   | `/api/account/delete` | Schedule account deletion (7-day grace) |
 | POST   | `/api/account/cancel-deletion` | Cancel during grace |
 

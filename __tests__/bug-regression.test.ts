@@ -34,16 +34,34 @@ describe("#1 middleware never public-caches a nonce'd HTML response", () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────
-// #2 — coverFromCategory must use a conditional UPDATE on the source
-//      budget so a concurrent double-spend cannot drive the row negative.
+// #2 — Budget "cover" must move both rows in ONE atomic guarded statement.
+//      The earlier two-statement `batch([decrement, increment])` created
+//      money on the insufficient-funds race: D1 only rolls a batch back on a
+//      statement *error*, and a guarded UPDATE matching zero rows is not an
+//      error — so the unconditional credit committed while the guarded debit
+//      was a no-op. The fix is a single `UPDATE … CASE … WHERE … AND (SELECT
+//      amount_cents …) >= ?` in dbCoverFromCategory, success keyed off
+//      `changes === 2`, used by BOTH the Server Action and the API mirror.
 // ─────────────────────────────────────────────────────────────────────
-describe("#2 coverFromCategory has atomic balance guard", () => {
-  it("source budget UPDATE includes `AND amount_cents >= ?`", () => {
-    const src = readSource("app/(app)/actions.ts");
-    // The guarded UPDATE must be present.
-    expect(src).toMatch(/UPDATE budgets[\s\S]*?WHERE id = \? AND amount_cents >= \?/);
-    // And the changes-check must follow it.
-    expect(src).toMatch(/results\[0\]\?\.meta\?\.changes/);
+describe("#2 budget cover is a single atomic guarded move", () => {
+  it("dbCoverFromCategory uses CASE + subquery guard and requires 2 changes", () => {
+    const src = readSource("lib/mutations/budgets.ts");
+    // Single-statement CASE debit/credit.
+    expect(src).toMatch(/SET amount_cents = CASE/);
+    // Gated on the source still having the funds at write time.
+    expect(src).toMatch(/AND \(SELECT amount_cents FROM budgets WHERE id = \?\) >= \?/);
+    // Both rows must change for the move to count.
+    expect(src).toMatch(/changes\s*\?\?\s*0\)\s*!==\s*2/);
+    // The old unconditional second UPDATE must be gone.
+    expect(src).not.toMatch(/amount_cents = amount_cents \+ \?/);
+  });
+
+  it("Server Action and API mirror both delegate to dbCoverFromCategory", () => {
+    expect(readSource("app/(app)/actions.ts")).toMatch(/dbCoverFromCategory\(/);
+    expect(readSource("app/api/budget/cover/route.ts")).toMatch(/dbCoverFromCategory\(/);
+    // Neither should still carry the old two-statement batch with an
+    // unconditional credit.
+    expect(readSource("app/api/budget/cover/route.ts")).not.toMatch(/amount_cents = amount_cents \+ \?/);
   });
 });
 

@@ -21,7 +21,21 @@ second factor. A short-lived KV profile cache backs the per-request gate.
 - **Sessions: 120-minute sliding idle window, 12-hour hard absolute cap.**
   Enforced by middleware via the HMAC-signed `mic-activity` cookie, formatted
   `<issued>.<last_active>.<sig>`. Both bounds are enforced; the absolute cap is
-  not extended by activity.
+  not extended by activity. Cookie HMAC is keyed off `SESSION_TIMEOUT_SECRET`; if
+  that secret is unset the check is **bypassed** (dev/test hatch), so prod MUST
+  set it.
+- **Step-up MFA gates destructive actions** (SOC2 CC6.x defense-in-depth on top
+  of Supabase's session-long AAL2). Sensitive server actions / routes call
+  `requireRecentMfa({ returnTo, maxAgeMs })` and proceed only if the user passed
+  a TOTP challenge within `maxAgeMs` (default 5 min), proven by the HMAC-signed
+  `mic-mfa-step` cookie (`<unix_ms>.<sig>`, keyed off `STEP_UP_SECRET`, falling
+  back to `SESSION_TIMEOUT_SECRET`). The cookie is stamped by `stampStepUp()`
+  after every successful TOTP verify / enroll / recovery-code consumption.
+  **Currently enforced on:** account deletion, MFA factor removal, recovery-code
+  regeneration, session revocation, and data export. Adding a new destructive
+  action means adding a `requireRecentMfa` gate — do not regress this set. Like
+  the timeout secret, an unset `STEP_UP_SECRET`/`SESSION_TIMEOUT_SECRET` makes
+  the gate **no-op** (dev/test), so prod MUST set one.
 - **Logout is server-side.** Logout invalidates the session server-side, not just
   the client cookie, and broadcasts on `BroadcastChannel('mic-auth')` so other
   open tabs unmount sensitive UI immediately.
@@ -74,6 +88,13 @@ second factor. A short-lived KV profile cache backs the per-request gate.
 ### MFA (TOTP)
 - Enroll at `/auth/mfa/enroll`; recovery codes at `/auth/mfa/recovery`; challenge
   at `/auth/mfa`. SMS MFA is explicitly out of scope — TOTP only.
+- **Step-up flow.** Passing a TOTP challenge (or consuming a recovery code) calls
+  `stampStepUp()`, setting the `mic-mfa-step` cookie. A destructive action calls
+  `requireRecentMfa`; on a miss it returns `redirectTo` =
+  `/auth/mfa?reason=stepup&next=<path>` and the caller redirects there. After the
+  user re-verifies, the cookie is re-stamped and the original action proceeds.
+  Server actions throw `redirect(...)`; route handlers return
+  `NextResponse.redirect()`.
 
 ## Edge cases & rationale
 
@@ -102,6 +123,9 @@ second factor. A short-lived KV profile cache backs the per-request gate.
   cookie; bearer verified via lazily-imported `jwt-fast` / JWKS)
 - `lib/subscription.ts` — KV profile cache + `invalidateProfileCache`
 - `lib/mfa/` — TOTP enroll/challenge/recovery
+- `lib/mfa/step-up.ts` — `requireRecentMfa` / `stampStepUp`, the `mic-mfa-step`
+  cookie (step-up gate). Callers: `app/api/account/delete/route.ts`,
+  `app/(app)/app/settings/{mfa,recovery-codes,sessions,data-export}-actions.ts`
 - `app/(auth)/*` — login, signup, callback, MFA, accept-invite pages
 - `lib/middleware/` — Turnstile verification helpers
 

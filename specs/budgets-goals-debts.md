@@ -19,6 +19,18 @@ score, and coach views.
 - **Cover operation has stable error codes.** `POST /api/budget/cover` /
   `coverFromCategory` returns the exact codes `same_category`, `missing_from`,
   `missing_to`, `insufficient`. Mobile + web depend on these — do not rename.
+- **Cover moves both rows in ONE atomic guarded statement.** The debit and
+  credit MUST be a single `UPDATE budgets SET amount_cents = CASE … END WHERE
+  id IN (from,to) AND (SELECT amount_cents FROM budgets WHERE id = from) >= amt`
+  in `dbCoverFromCategory` (lib/mutations/budgets.ts), with success keyed off
+  `changes === 2`. Both the Server Action and the API mirror MUST call this
+  helper. MUST NOT split it into a two-statement `db.batch([decrement,
+  increment])`: D1 rolls a batch back only on a statement *error*, and a guarded
+  UPDATE matching zero rows is not an error — so an unconditional credit would
+  commit while the guarded debit was a no-op, crediting the destination with
+  money never pulled from the source (concurrent insufficient-funds race). The
+  `amount_cents` pre-check is only a friendly fast path; the subquery guard is
+  authoritative.
 - **Goal roundup/contribution clamps to target.** `applyRoundupToGoal` /
   `POST /api/goals/[goalId]/roundup` clamps to the goal target and returns
   `{ completed, newTotal }`. Contributions cannot overshoot the target.
@@ -37,6 +49,49 @@ score, and coach views.
   (`excluded_from_rate = 0`), same filter as the rate — a one-off emergency must
   not define 25× recurring spend. Pinned by
   `__tests__/lib/freedom-contribution.test.ts`.
+- **Proactive budget-threshold alerts fire on sync, not on page open.** After an
+  `incrementalSync` lands new/changed spend, `checkBudgetThresholds`
+  ([lib/budget/threshold-alerts.ts](../lib/budget/threshold-alerts.ts)) re-evaluates
+  the live-month envelopes and `notify()`s any category that crossed the user's
+  configured warning % or 100%. The tier decision (`budgetAlertTier`) and dedup id
+  (`budgetAlertDedupeId`, `budget-<tier>-<categoryId>-<YYYY-MM>`) are pure + pinned
+  by `__tests__/lib/budget/threshold-alerts.test.ts`. The envelope MUST be
+  `amount_cents + rollover_cents` with the same transfer-exclusion + refund-netting
+  as the budget page, or the alert contradicts the row. Gating + the configurable
+  threshold live in `notification_preferences`
+  (`inapp_budget_alerts_enabled`, `budget_alert_threshold_pct`). Delivery detail:
+  [notifications-and-realtime.md](notifications-and-realtime.md).
+- **Pay-period overlay is additive — it never re-keys budgets.** A user's
+  `pay_schedules` row (per-user, `frequency` + `anchor_date` + optional
+  `amount_cents`) drives the budget page's "this paycheck" card via the pure
+  [lib/budget/pay-periods.ts](../lib/budget/pay-periods.ts) engine
+  (`currentPayPeriod` / `nextPayDateIso` / `expectedPeriodIncomeCents` /
+  `daysLeftInPeriod`, pinned by `__tests__/lib/budget/pay-periods.test.ts`). The
+  monthly `budgets` model and every month-keyed aggregate are UNCHANGED — this is
+  Tier A (overlay). Re-keying `budgets.month` to a generic period (Tier B) is
+  deliberately deferred. CRUD goes through the shared
+  [lib/mutations/pay-schedules.ts](../lib/mutations/pay-schedules.ts) helpers,
+  called by BOTH the `getPaySchedule`/`savePaySchedule`/`deletePaySchedule` Server
+  Actions and the `/api/pay-schedule` REST mirror (shape
+  `payScheduleResponseSchema`).
+- **Ready-to-Assign surfaces upcoming bills, but never subtracts them.** The
+  budget page shows recurring bills + planned expense events still due this month
+  ("📅 $X in bills still due") as an INFORMATIONAL line under Ready-to-Assign
+  ([lib/budget/upcoming-reserved.ts](../lib/budget/upcoming-reserved.ts),
+  `computeUpcomingReserved`). It MUST NOT reduce the give-every-dollar
+  `leftToAssign` figure — recurring bills are usually also budgeted categories, so
+  subtracting them would double-count the same dollars. Sources are pre-deduped
+  against landed spend by their producers: `getRecurringForUser` returns only
+  merchants not yet charged this month; planned events are counted only for
+  `kind='expense'` dated today→month-end (so an earlier-in-month planned event
+  that already posted isn't reserved on top of its real row). Live month only.
+  Pinned by `__tests__/lib/budget/upcoming-reserved.test.ts`.
+- **Overspend "Cover" is reachable from outside the budget page.** Over-budget
+  alerts and the dashboard `BudgetAlertsCard` link to
+  `/app/budget?cover=<categoryId>`; `BudgetEditor` reads that param and auto-opens
+  the (already-existing) `CoverFromCategoryModal` pre-targeted, but only when the
+  category is genuinely overspent (guards a refund race). The cover mutation itself
+  is unchanged — still the atomic `dbCoverFromCategory` with stable error codes.
 - **All writes go through shared mutation helpers** in `lib/mutations/` and wrap
   the D1 Sessions API (`openWriteSession` + `flushBookmark`) for read-your-writes
   on replicas. See [database-and-migrations.md](database-and-migrations.md). Cache
@@ -53,6 +108,9 @@ score, and coach views.
   (`/api/debts/[id]/pay`).
 - `planned_cashflow_events` (0035) — planned (non-recurring) income/expense feeding
   expected-income budgeting + forecast.
+- `pay_schedules` (0078) — per-user paycheck cadence (frequency, anchor date,
+  optional per-check amount) for the budget page's pay-period overlay. Personal,
+  not household-shared.
 - `recurring_*` — recurring detection + overrides (0011/0012/0018/0034) feeding
   expected income and the bills page.
 - Net worth — monthly snapshots; `account_holdings` (0023) + `fund_metrics`
@@ -108,6 +166,14 @@ score, and coach views.
 - `lib/freedom.ts` (pure engine) + `lib/freedom-inputs.ts` (`getFreedomSnapshot`);
   `components/app/FreedomHeroCard.tsx`
 - `lib/mutations/{budgets,goals,net-worth}.ts` — shared SQL
+- `lib/budget/threshold-alerts.ts` — proactive budget-alert tier engine +
+  `checkBudgetThresholds` (called from `lib/plaid/sync.ts` incrementalSync)
+- `lib/budget/upcoming-reserved.ts` — `computeUpcomingReserved` (Ready-to-Assign
+  "still due this month" line); `components/app/ReadyToAssign.tsx` renders it
+- `lib/budget/pay-periods.ts` (pure engine) + `lib/mutations/pay-schedules.ts`
+  (shared SQL) + `app/(app)/app/budget/PayPeriodCard.tsx` (overlay UI);
+  `getPaySchedule`/`savePaySchedule`/`deletePaySchedule` in `app/(app)/actions.ts`
+  mirrored by `app/api/pay-schedule/route.ts`
 - `app/(app)/app/{budget,goals,bills,forecast,retirement,interest,reports,
   analytics}` — pages
 - `app/(app)/actions.ts` — Server Actions; mirrored by `app/api/{budget,goals,

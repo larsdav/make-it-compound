@@ -85,6 +85,7 @@ export default function BrandLogoUpload({ isPro, currentKey }: Props) {
               width={160}
               height={48}
               unoptimized
+              priority
               className="max-h-10 w-auto object-contain"
             />
           ) : (

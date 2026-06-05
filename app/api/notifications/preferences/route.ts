@@ -38,6 +38,8 @@ interface PrefsRow {
   inapp_monthly_report_enabled: number;
   newsletter_enabled:           number;
   product_updates_enabled:      number;
+  inapp_budget_alerts_enabled:  number;
+  budget_alert_threshold_pct:   number;
 }
 
 const DEFAULTS: PrefsRow = {
@@ -54,6 +56,8 @@ const DEFAULTS: PrefsRow = {
   inapp_monthly_report_enabled: 1,
   newsletter_enabled:           1,
   product_updates_enabled:      1,
+  inapp_budget_alerts_enabled:  1,
+  budget_alert_threshold_pct:   90,
 };
 
 const SELECT_COLS =
@@ -62,7 +66,8 @@ const SELECT_COLS =
    inapp_plaid_enabled, inapp_anomaly_enabled,
    email_anomaly_enabled, email_reauth_enabled, email_bill_reminders_enabled,
    inapp_monthly_report_enabled,
-   newsletter_enabled, product_updates_enabled`;
+   newsletter_enabled, product_updates_enabled,
+   inapp_budget_alerts_enabled, budget_alert_threshold_pct`;
 
 function shape(row: PrefsRow) {
   return {
@@ -79,6 +84,8 @@ function shape(row: PrefsRow) {
     inappMonthlyReportEnabled: !!row.inapp_monthly_report_enabled,
     newsletterEnabled:         !!row.newsletter_enabled,
     productUpdatesEnabled:     !!row.product_updates_enabled,
+    inappBudgetAlertsEnabled:  !!row.inapp_budget_alerts_enabled,
+    budgetAlertThresholdPct:   row.budget_alert_threshold_pct ?? 90,
   };
 }
 
@@ -109,6 +116,8 @@ const PatchSchema = z.object({
   inappMonthlyReportEnabled: z.boolean().optional(),
   newsletterEnabled:         z.boolean().optional(),
   productUpdatesEnabled:     z.boolean().optional(),
+  inappBudgetAlertsEnabled:  z.boolean().optional(),
+  budgetAlertThresholdPct:   z.number().int().min(50).max(100).optional(),
 }).strict();
 
 // camelCase API field → DB column. Booleans serialize to 0/1; nudgeFrequency
@@ -127,6 +136,8 @@ const COLUMN_MAP: Record<string, string> = {
   inappMonthlyReportEnabled: "inapp_monthly_report_enabled",
   newsletterEnabled:         "newsletter_enabled",
   productUpdatesEnabled:     "product_updates_enabled",
+  inappBudgetAlertsEnabled:  "inapp_budget_alerts_enabled",
+  budgetAlertThresholdPct:   "budget_alert_threshold_pct",
 };
 
 export async function PATCH(req: NextRequest) {

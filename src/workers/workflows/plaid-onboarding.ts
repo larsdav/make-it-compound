@@ -33,6 +33,9 @@ import {
 import type { D1Database } from "@cloudflare/workers-types";
 import type { CompoundEnv } from "@/lib/db/env";
 import type { SyncPosition, SyncPageOutcome } from "@/lib/plaid/sync";
+import { logger } from "@/lib/log";
+
+const log = logger.child({ module: "workflow.plaid-onboarding" });
 
 export interface PlaidOnboardingParams {
   itemId: string;
@@ -66,6 +69,7 @@ export class PlaidOnboardingWorkflow extends WorkflowEntrypoint<PlaidOnboardingW
   async run(event: WorkflowEvent<PlaidOnboardingParams>, step: WorkflowStep) {
     const { itemId, userId } = event.payload;
     const env = this.env as unknown as CompoundEnv;
+    log.info("onboarding_workflow_started", { itemId, userId });
 
     const start = await step.do<SyncPosition>("position", SHORT_STEP, async () => {
       const { startSyncPosition } = await import("@/lib/plaid/sync");
@@ -91,7 +95,10 @@ export class PlaidOnboardingWorkflow extends WorkflowEntrypoint<PlaidOnboardingW
       removed += outcome.removed;
       pos = outcome.position;
       notReady = outcome.notReady;
-      if (outcome.done) break;
+      if (outcome.done) {
+        log.info("onboarding_sync_pages_done", { itemId, userId, pages: i + 1, added, modified, removed });
+        break;
+      }
     }
 
     await step.do<{ ok: true }>("finalize", SHORT_STEP, async () => {
@@ -99,6 +106,10 @@ export class PlaidOnboardingWorkflow extends WorkflowEntrypoint<PlaidOnboardingW
       await finalizeSync(itemId, notReady, env);
       return { ok: true as const };
     });
+
+    if (notReady) {
+      log.info("onboarding_workflow_not_ready", { itemId, userId });
+    }
 
     // Skip pairing + audit when the item wasn't ready — there's nothing synced
     // yet; a webhook will re-run the whole onboarding.
@@ -133,6 +144,7 @@ export class PlaidOnboardingWorkflow extends WorkflowEntrypoint<PlaidOnboardingW
       });
     }
 
+    log.info("onboarding_workflow_completed", { itemId, userId, added, modified, removed, notReady });
     return { ok: true as const, itemId, userId, added, modified, removed, notReady };
   }
 }
