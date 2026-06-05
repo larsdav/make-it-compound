@@ -42,10 +42,20 @@ describe("encrypt / decrypt round-trip", () => {
     });
   }
 
-  it("domain keys are distinct — cross-domain decrypt returns garbage, not plaintext", () => {
+  it("domain keys are distinct — cross-domain decrypt throws for sensitive domains", () => {
     const ciphertext = encrypt(PLAINTEXT, "coaching_notes");
-    // Decrypting with a different domain key should not return the original plaintext
-    const result = decrypt(ciphertext, "plaid_access_token");
+    // Decrypting with the wrong domain key fails auth-tag verification.
+    // For sensitive domains (plaid_access_token) we throw immediately rather
+    // than returning corrupted ciphertext, so the failure surfaces at the
+    // call site rather than as a cryptic downstream error.
+    expect(() => decrypt(ciphertext, "plaid_access_token")).toThrow("decrypt_failed");
+  });
+
+  it("domain keys are distinct — cross-domain decrypt returns stored value for non-sensitive domains", () => {
+    const ciphertext = encrypt(PLAINTEXT, "plaid_access_token");
+    // coaching_notes is not in SENSITIVE_DOMAINS, so it returns the raw ciphertext
+    // rather than throwing, allowing graceful degradation for notes.
+    const result = decrypt(ciphertext, "coaching_notes");
     expect(result).not.toBe(PLAINTEXT);
   });
 });

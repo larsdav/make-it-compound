@@ -51,16 +51,16 @@ const SNAPSHOT_TTL_SECS = 32 * 86_400;
  */
 export function plaidCostPerAccount(): number {
   const raw = process.env.PLAID_COST_PER_ACCOUNT ?? process.env.PLAID_COST_PER_ITEM;
-  if (!raw) return DEFAULT_PLAID_COST_PER_ACCOUNT_USD;
-  const v = parseFloat(raw);
+  if (raw === undefined || raw === "") return DEFAULT_PLAID_COST_PER_ACCOUNT_USD;
+  const v = Number(raw);
   return Number.isFinite(v) && v >= 0 ? v : DEFAULT_PLAID_COST_PER_ACCOUNT_USD;
 }
 
 /** Same env override pattern for the refresh-balance per-call rate. */
 export function plaidCostRefreshPerCall(): number {
   const raw = process.env.PLAID_COST_REFRESH_PER_CALL;
-  if (!raw) return DEFAULT_PLAID_COST_REFRESH_PER_CALL_USD;
-  const v = parseFloat(raw);
+  if (raw === undefined || raw === "") return DEFAULT_PLAID_COST_REFRESH_PER_CALL_USD;
+  const v = Number(raw);
   return Number.isFinite(v) && v >= 0 ? v : DEFAULT_PLAID_COST_REFRESH_PER_CALL_USD;
 }
 

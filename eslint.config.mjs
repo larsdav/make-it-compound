@@ -19,6 +19,13 @@ const eslintConfig = defineConfig([
         varsIgnorePattern:        "^_",
         caughtErrorsIgnorePattern: "^_",
       }],
+      // Eval-family: prevent dynamic code execution. Next.js defaults block
+      // most eval usage at the bundler level, but explicit rules catch edge
+      // cases in lib/ code before they reach the bundler.
+      "no-eval":          "error",
+      "no-implied-eval":  "error",
+      "no-new-func":      "error",
+      "no-with":          "error",
       // Project rule (CLAUDE.md → Logging): no raw console.* in app code.
       // All logging goes through `logger` in lib/log.ts so we can swap in
       // Sentry/OTel later without touching call sites. lib/log.ts itself is

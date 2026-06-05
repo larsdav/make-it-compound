@@ -51,7 +51,7 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 
 ## Server Action ↔ REST mirror map
 
-| Server Action (`app/(app)/actions.ts`) | REST mirror |
+| Server Action (`app/(app)/_actions/*`, re-exported via the `app/(app)/actions.ts` barrel) | REST mirror |
 |---|---|
 | `createAccount` | `POST /api/accounts` |
 | `renameAccount` / `updateAccount` | `PATCH /api/accounts/[id]` (name-only vs full body) |

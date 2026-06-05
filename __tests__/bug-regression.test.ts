@@ -57,7 +57,9 @@ describe("#2 budget cover is a single atomic guarded move", () => {
   });
 
   it("Server Action and API mirror both delegate to dbCoverFromCategory", () => {
-    expect(readSource("app/(app)/actions.ts")).toMatch(/dbCoverFromCategory\(/);
+    // coverFromCategory lives in the budget domain module since actions.ts was
+    // split into ./_actions/* (actions.ts is now just a re-export barrel).
+    expect(readSource("app/(app)/_actions/budget.ts")).toMatch(/dbCoverFromCategory\(/);
     expect(readSource("app/api/budget/cover/route.ts")).toMatch(/dbCoverFromCategory\(/);
     // Neither should still carry the old two-statement batch with an
     // unconditional credit.

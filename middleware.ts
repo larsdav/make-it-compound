@@ -685,7 +685,9 @@ export async function middleware(request: NextRequest) {
       // is null") so the onboarding/coach/admin gates below fail open rather
       // than bouncing an established user into onboarding / 404ing a coach.
       profileLookupFailed = true;
-      log.error("profile_sub_lookup_failed", { err });
+      // log.error routes to Sentry via forwardToSentry — a spike here
+      // indicates a D1 binding issue or transient infrastructure problem.
+      log.error("profile_sub_lookup_failed", { err, userId: user.id });
     }
 
     // ── Scheduled-deletion gate ─────────────────────────────────────────────

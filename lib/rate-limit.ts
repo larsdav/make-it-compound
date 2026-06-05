@@ -59,11 +59,23 @@ export function rateLimit(key: string, limit: number, windowMs: number): RateLim
  * is exploitable (magic-link issuance, coach connect-code lookups,
  * coach-application submits, anything that gates spam or brute-force).
  *
- * KV has eventual consistency (~60s cross-region), which is fine for
- * limit enforcement: a small over-count window is acceptable when the
- * alternative is a free pass per colo. Read-modify-write is non-atomic;
- * concurrent bumps in the same window may undercount slightly but never
- * overcount.
+ * Consistency guarantees (read before changing limits):
+ *
+ *   • KV eventual consistency (~60s cross-region propagation): a write in
+ *     region A may not be visible in region B for up to ~60s. Two requests
+ *     routed to different colos can each see an older count and both be
+ *     allowed. This is acceptable: a small over-count window is better than
+ *     a per-colo free pass.
+ *
+ *   • Non-atomic read-modify-write: two concurrent requests to the SAME colo
+ *     can both read count=N and both write count=N+1, undercounting by one.
+ *     At coaching-app scale and the limits in use (5–10 per window) this is
+ *     acceptable. The Cloudflare WAF rate rule (scripts/deploy-cf-security.mjs)
+ *     is the hard, atomic ceiling — this KV limiter is defense-in-depth only.
+ *
+ *   Summary: guaranteed to prevent persistent abuse; not guaranteed to enforce
+ *   the exact limit to the request under concurrent burst. Do not use this
+ *   as the sole control for payment-critical or account-takeover-critical paths.
  *
  * Key prefix is fixed to avoid collisions with other KV consumers.
  */

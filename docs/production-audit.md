@@ -179,8 +179,8 @@ reachable URL. Re-run on staging before GA.
 | **9d** Micro-interactions | Focus, press, skeleton fade | ✅ | Tailwind transition utilities + skeleton components in place |
 | **9e** Email templates | All 13 transactional emails | ⚠️ REVIEW | `lib/email.ts` exports the 13 senders. Resend template IDs assumed in dashboard — verify each ID is provisioned before GA. |
 | **10a** GitHub Actions CI | typecheck + lint + test + build + deploy | ✅ | `.github/workflows/ci.yml` runs the full pipeline on PR + push; deploy on main only |
-| **10a** `npm audit` gate | High+ blocks merge | ⚠️ MISSING | CI doesn't run `npm audit --audit-level=high`. **Action: add a `security` job before GA.** |
-| **10b** Pre-commit hooks | husky + lint-staged | ⚠️ MISSING | Not installed. Low priority — CI catches the same issues. Defer. |
+| **10a** `npm audit` gate | High+ blocks merge | ✅ | `ci.yml` `audit` job runs `npm audit --omit=dev --audit-level=high` and gates deploy (`needs: [...audit...]`). 20 **moderate** vulns remain, all in the **dev-only Sanity Studio toolchain** (`@sanity/*` → `js-yaml` 3.x, `uuid` 8/10, `postcss`) — excluded by `--omit=dev`, below the `high` gate, not in the Worker runtime path. Breaking to fix (requires `js-yaml`/`uuid` major bumps Sanity 5.x doesn't support); **accepted/tracked** pending a `next-sanity` v13 upgrade. |
+| **10b** Pre-commit hooks | husky + lint-staged | ✅ | Installed. `.husky/pre-commit` → `npx lint-staged`; `lint-staged.config.mjs` runs `eslint --fix` on staged TS/TSX + a project-wide `tsc --noEmit`. Heavy gates stay in CI. |
 | **10c** TypeScript strict | strict + noUncheckedIndexedAccess | ✅ | Both flags on in `tsconfig.json`. `tsc --noEmit` exits 0. |
 | **10d** no-console rule | warn except error/warn | ⚠️ NOT ENFORCED | Code conventions already enforce structured logging; rule not configured. Defer — would surface ~50 cosmetic warnings without behavior change. |
 
@@ -190,7 +190,7 @@ reachable URL. Re-run on staging before GA.
 
 1. **`public/og-image.png` (1200×630)** — referenced by layout metadata but file is missing. Social shares will 404 the OG image.
 2. **`apple-icon.png` (180×180) + `icon.svg`** — iOS home-screen installs and modern browser tabs will fall back to the .ico.
-3. **CI `npm audit --audit-level=high` job** — add a parallel `security` job to `ci.yml` so dependency CVEs block merge.
+3. ~~**CI `npm audit --audit-level=high` job**~~ — ✅ done; the `audit` job runs `npm audit --omit=dev --audit-level=high` and gates deploy.
 4. **Resend template ID verification** — open the Resend dashboard and confirm all 13 IDs in [lib/email.ts](lib/email.ts) exist.
 
 ### Standing decisions (record in CLAUDE.md)

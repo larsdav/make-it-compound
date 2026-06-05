@@ -40,6 +40,12 @@ const PREFIX_RE = /^enc:v(\d+):/;
 
 type Domain = "coaching_notes" | "plaid_access_token" | "plaid_cursor" | "account_mask";
 
+// Domains where a decrypt failure means a stored secret is unrecoverable.
+// For these, we throw rather than silently returning corrupted ciphertext,
+// so the failure surfaces immediately at the call site rather than as a
+// cryptic downstream error (e.g. Plaid INVALID_ACCESS_TOKEN).
+const SENSITIVE_DOMAINS = new Set<Domain>(["plaid_access_token", "plaid_cursor", "account_mask"]);
+
 function currentVersion(): number {
   const raw = process.env.ENCRYPTION_KEY_VERSION;
   if (!raw) return 1;
@@ -131,16 +137,20 @@ export function decrypt(stored: string, domain: Domain): string {
   } catch (err) {
     // The value carried a valid `enc:v<N>:` prefix and we had a key for that
     // version, yet decryption failed (wrong key, corrupt/tampered ciphertext,
-    // or auth-tag mismatch). This is NOT a benign plaintext passthrough — it
-    // means a stored secret can't be recovered. Previously this was fully
-    // silent, so a corrupt Plaid token surfaced only as a confusing
-    // downstream Plaid error. Log it (without ever logging the ciphertext or
-    // key material) while still degrading gracefully for the caller.
+    // or auth-tag mismatch). Always log so monitoring can detect key drift or
+    // data corruption.
     logger.warn("decrypt_failed", {
       domain,
       version,
       reason: err instanceof Error ? err.name : "unknown",
     });
+    // For sensitive domains (Plaid tokens, account masks) a silent fallback is
+    // worse than an immediate failure — returning corrupted ciphertext causes a
+    // cryptic downstream error (Plaid INVALID_ACCESS_TOKEN) far from the root
+    // cause. Throw so callers fail fast and the error reaches Sentry.
+    if (SENSITIVE_DOMAINS.has(domain)) {
+      throw new Error(`decrypt_failed: ${domain} v${version} — key mismatch or data corruption`);
+    }
     return stored;
   }
 }

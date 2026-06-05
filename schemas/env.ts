@@ -53,10 +53,10 @@ const optionalSchema = z.object({
   // (2026 Plaid pricing model). Drives the admin cost dashboard. Default
   // $0.30 in code. `PLAID_COST_PER_ACCOUNT` is preferred; the legacy
   // `PLAID_COST_PER_ITEM` is still read as a fallback (see lib/admin/metrics.ts).
-  PLAID_COST_PER_ACCOUNT: z.string().regex(/^\d+(\.\d{1,4})?$/, "Must be a non-negative number.").optional(),
-  PLAID_COST_PER_ITEM:    z.string().regex(/^\d+(\.\d{1,4})?$/, "Must be a non-negative number.").optional(),
+  PLAID_COST_PER_ACCOUNT: z.coerce.number().nonnegative("Must be a non-negative number.").optional(),
+  PLAID_COST_PER_ITEM:    z.coerce.number().nonnegative("Must be a non-negative number.").optional(),
   // USD per /api/plaid/refresh-balance call. Default $0.12 in code.
-  PLAID_COST_REFRESH_PER_CALL: z.string().regex(/^\d+(\.\d{1,4})?$/, "Must be a non-negative number.").optional(),
+  PLAID_COST_REFRESH_PER_CALL: z.coerce.number().nonnegative("Must be a non-negative number.").optional(),
 
   // Resilience tuning — all default in code if absent
   PLAID_RETRY_MAX:                 positiveIntString.optional(),
@@ -159,7 +159,11 @@ const optionalSchema = z.object({
   // an empty value is cleanly "disabled"; a real key still must be non-empty.
   // Production is still enforced by the superRefine below (fail-closed).
   TURNSTILE_SECRET_KEY:            z.preprocess(
-    (v) => (v === "" || v === null ? undefined : v),
+    (v) => {
+      if (typeof v !== "string") return undefined;
+      const t = v.trim();
+      return t === "" ? undefined : t;
+    },
     z.string().min(1, "TURNSTILE_SECRET_KEY must not be empty.").optional(),
   ),
   // Public widget key. Dev intentionally sets this to "" (empty) as a wrangler
@@ -170,7 +174,11 @@ const optionalSchema = z.object({
   // (the 2026-06-03 dev 500). Normalize null/"" → undefined so an absent key
   // is cleanly "disabled" while a real key still must be a non-empty string.
   NEXT_PUBLIC_TURNSTILE_SITE_KEY:  z.preprocess(
-    (v) => (v === "" || v === null ? undefined : v),
+    (v) => {
+      if (typeof v !== "string") return undefined;
+      const t = v.trim();
+      return t === "" ? undefined : t;
+    },
     z.string().min(1).optional(),
   ),
 

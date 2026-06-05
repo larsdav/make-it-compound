@@ -23,6 +23,7 @@
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
+import { logger } from "@/lib/log";
 import { type NextRequest } from "next/server";
 import type { Json } from "@/lib/types/db";
 
@@ -329,8 +330,10 @@ export async function writeAuditWithContext(
 ): Promise<void> {
   try {
     await insertAuditRow(entry, ip, userAgent);
-  } catch {
-    // Never let an audit failure break the primary operation.
+  } catch (err) {
+    // Never let an audit failure break the primary operation, but surface to
+    // Sentry so a DB outage or hash-chain bug doesn't go undetected.
+    logger.error("audit_write_failed", { err, action: entry.action });
   }
 }
 
@@ -393,8 +396,10 @@ export async function writeAuditLog(
   try {
     const { ip, userAgent } = extractRequestContext(req);
     await insertAuditRow(entry, ip, userAgent);
-  } catch {
-    // Never let audit failure break primary operation.
+  } catch (err) {
+    // Never let audit failure break the primary operation, but surface to
+    // Sentry so a DB outage or hash-chain bug doesn't go undetected.
+    logger.error("audit_write_failed", { err, action: entry.action });
   }
 }
 

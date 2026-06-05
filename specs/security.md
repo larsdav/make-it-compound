@@ -35,10 +35,20 @@ past incident — weakening one re-opens that hole.
   call `requireRecentMfa` and proceed only if a TOTP challenge was passed within
   the step-up window. New destructive actions MUST add the gate. Full mechanism
   (cookies, secrets, flow) in [auth-and-sessions.md](auth-and-sessions.md).
-- **All `/api/*` input is Zod-validated.** Responses strip excess fields; errors
-  are generic (no stack traces, no internal field names). New routes return the
-  `{ error, code?, issues? }` shape via `apiError()` (`lib/api-error.ts`);
-  legacy-route migration is incremental.
+- **All `/api/*` input is Zod-validated.** The canonical idiom is the
+  `validateBody` / `validateQuery` helpers in [lib/validate.ts](../lib/validate.ts)
+  (which wrap `schema.safeParse` and return the `apiError()` response on failure) —
+  **not** a raw `.parse()` call, so a grep for `.parse(` will under-count coverage.
+  Three legitimate non-Zod exceptions exist and are intentional, not gaps:
+  (1) **file-upload routes** (`profile/avatar`, `coach/avatar`, `coach/brand-logo`)
+  validate `content-type` + presence + byte-size + a MIME allowlist instead of a
+  body schema; (2) **signature-verified webhooks** (`webhooks/stripe`) validate via
+  `constructEvent`, not a body schema; (3) the `vitals` beacon and
+  `onboarding/complete` use narrow inline checks (metric allowlist / single
+  `acceptedTerms === true` flag). Any OTHER new route that reads a JSON body MUST
+  use `validateBody`. Responses strip excess fields; errors are generic (no stack
+  traces, no internal field names). New routes return the `{ error, code?, issues? }`
+  shape via `apiError()` (`lib/api-error.ts`); legacy-route migration is incremental.
 - **CORS locked** to production domain + localhost. HTTP always redirects to HTTPS.
 - **Plaid webhooks validate the `Plaid-Verification` signature** on every request;
   Stripe + Resend webhooks verify their signatures (`STRIPE_WEBHOOK_SECRET`,

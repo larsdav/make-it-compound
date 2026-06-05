@@ -174,12 +174,13 @@ score, and coach views.
   "still due this month" line); `components/app/ReadyToAssign.tsx` renders it
 - `lib/budget/pay-periods.ts` (pure engine) + `lib/mutations/pay-schedules.ts`
   (shared SQL) + `app/(app)/app/budget/PayPeriodCard.tsx` (overlay UI);
-  `getPaySchedule`/`savePaySchedule`/`deletePaySchedule` in `app/(app)/actions.ts`
+  `getPaySchedule`/`savePaySchedule`/`deletePaySchedule` in `app/(app)/_actions/profile.ts`
   mirrored by `app/api/pay-schedule/route.ts`
 - `app/(app)/app/{budget,goals,bills,forecast,retirement,interest,reports,
   analytics}` — pages
-- `app/(app)/actions.ts` — Server Actions; mirrored by `app/api/{budget,goals,
-  debts,net-worth}/*`
+- `app/(app)/_actions/{budget,goals,debts,accounts}.ts` — Server Actions (split by
+  domain from the former `actions.ts`; re-exported via the `app/(app)/actions.ts`
+  barrel); mirrored by `app/api/{budget,goals,debts,net-worth}/*`
 
 ## Tests
 

@@ -39,7 +39,8 @@
     "seed:demo": "tsx scripts/seed-demo.ts",
     "e2e:visual": "playwright test --project=visual",
     "e2e:update-snapshots": "playwright test --project=visual --update-snapshots",
-    "e2e:perf": "playwright test --project=performance --workers=1"
+    "e2e:perf": "playwright test --project=performance --workers=1",
+    "prepare": "husky"
   },
   "dependencies": {
     "@marsidev/react-turnstile": "^1.5.2",
@@ -91,10 +92,12 @@
     "cross-env": "^7.0.3",
     "eslint": "^9",
     "eslint-config-next": "16.2.6",
+    "husky": "^9.1.7",
     "jest": "^30.4.2",
     "jest-axe": "^10.0.0",
     "jest-environment-jsdom": "^30.4.1",
     "jest-fetch-mock": "^3.0.3",
+    "lint-staged": "^17.0.7",
     "tailwindcss": "^4",
     "ts-node": "^10.9.2",
     "typescript": "^5",

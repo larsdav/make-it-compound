@@ -212,8 +212,10 @@ jobs:
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
       # global-setup.ts creates test users in Supabase and writes
-      # storageState cookie files to e2e/.auth/. Running `--list` triggers
-      # the global setup without executing any tests.
+      # storageState cookie files + e2e/.auth/test-users.json.
+      # Called directly via tsx — `--list` does NOT run global setup in
+      # Playwright (it only enumerates tests), so we invoke the script
+      # directly instead.
       - name: Create Supabase test users + auth fixtures
         env:
           PLAYWRIGHT_BASE_URL:          https://dev.makeitcompound.com
@@ -222,7 +224,7 @@ jobs:
           PLAYWRIGHT_SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY_E2E }}
           PLAYWRIGHT_FORCE_SETUP: "1"
           CI: "true"
-        run: npx playwright test --list --project=chromium
+        run: npx tsx e2e/global-setup.ts
 
       # Seed the D1 profile + subscription rows for the three test users so
       # the middleware can look up their role and subscription status.

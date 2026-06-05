@@ -182,3 +182,14 @@ async function globalSetup() {
 }
 
 export default globalSetup;
+
+// Self-invoke when run directly (`npx tsx e2e/global-setup.ts`).
+// Playwright imports the exported default and calls it itself; this path
+// handles the CI step that calls the file directly without the test runner.
+const scriptPath = process.argv[1] ?? "";
+if (scriptPath.endsWith("global-setup.ts") || scriptPath.endsWith("global-setup.js")) {
+  globalSetup().catch((e: unknown) => {
+    console.error(e);
+    process.exit(1);
+  });
+}

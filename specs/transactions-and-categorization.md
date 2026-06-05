@@ -73,7 +73,8 @@ be confused.
 ### Manual transactions
 - `POST /api/transactions` (income → negative cents); `PATCH /api/transactions/[id]`
   (category/note); `DELETE` (manual-only); `POST /api/transactions/bulk`
-  (`op: categorize|delete`). All mirror Server Actions in `app/(app)/actions.ts`.
+  (`op: categorize|delete`). All mirror Server Actions in `app/(app)/_actions/transactions.ts`
+  (re-exported via the `app/(app)/actions.ts` barrel).
 - **Assigning a category stamps `category_source='user'` + `ai_confidence='high'`,
   on EVERY path.** This holds for the Server Action, the single-transaction
   `PATCH /api/transactions/[id]`, and the `POST /api/transactions/bulk` mirror —
@@ -107,7 +108,8 @@ be confused.
 ## Implemented by
 
 - `app/(main)/c/[slug]` is unrelated; transactions UI is under
-  `app/(app)/app/transactions` + `app/(app)/actions.ts`
+  `app/(app)/app/transactions` + `app/(app)/_actions/{transactions,categories}.ts`
+  (Server Actions, re-exported via the `app/(app)/actions.ts` barrel)
 - `lib/mutations/transactions.ts`, `lib/mutations/categories.ts` — shared SQL
 - `lib/categories/system.ts` — `transferExclusionClause`, transfer category ids;
   `lib/categories/flow-role.ts` — `kind`/`flow_role` mapping
