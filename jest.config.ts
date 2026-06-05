@@ -6,6 +6,11 @@ const createJestConfig = nextJest({ dir: "./" });
 const config: Config = {
   coverageProvider: "v8",
   testEnvironment: "jest-environment-jsdom",
+  testEnvironmentOptions: {
+    // Sets window.location.origin to "http://localhost" so components that
+    // read it (e.g. SignInForm builds a redirectTo URL) don't get "null".
+    url: "http://localhost",
+  },
   setupFilesAfterEnv: ["<rootDir>/jest.setup.ts"],
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/$1",
