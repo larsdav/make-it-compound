@@ -29,11 +29,28 @@ jest.mock("@marsidev/react-turnstile", () => ({
   Turnstile: () => null,
 }));
 
-// No NEXT_PUBLIC_TURNSTILE_SITE_KEY in the test env → the form seeds the
-// captcha token to "dev" and renders no widget, so submit is enabled.
+// The form only seeds the captcha token to "dev" (enabling submit without a
+// real Turnstile challenge) when NO site key is set. `nextJest` loads
+// `.env.local` into process.env for tests, and that file DOES define
+// NEXT_PUBLIC_TURNSTILE_SITE_KEY — which would render the (mocked-to-null)
+// widget, leave captchaToken null, and keep submit permanently disabled. So
+// force the key unset for this suite and restore it afterward, making the
+// "no site key → submit enabled" precondition explicit instead of ambient.
+const ORIGINAL_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 
 describe("SignInForm — network resilience", () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    delete process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+  });
+
+  afterAll(() => {
+    if (ORIGINAL_SITE_KEY === undefined) {
+      delete process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+    } else {
+      process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = ORIGINAL_SITE_KEY;
+    }
+  });
 
   async function submitEmail() {
     const user = userEvent.setup();
