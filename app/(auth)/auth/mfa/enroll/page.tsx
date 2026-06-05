@@ -57,7 +57,7 @@ export default async function MfaEnrollPage({
           </svg>
         </div>
         <h1 className="text-2xl font-bold text-brand-black text-center mb-2">Secure Your Account</h1>
-        <p className="text-sm text-slate-600 text-center leading-relaxed mb-8">
+        <p className="text-sm text-gray-600 text-center leading-relaxed mb-8">
           Your portal contains sensitive financial data. Set up an authenticator app to add a second layer of protection.
         </p>
 

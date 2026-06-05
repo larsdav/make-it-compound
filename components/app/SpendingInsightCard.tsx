@@ -94,7 +94,7 @@ export function SpendingInsightCard({ initialData }: { initialData?: Insight }) 
   if (error || !data) {
     return (
       <div className="rounded-2xl border border-dashed border-stone-300 dark:border-gray-700 bg-transparent p-5 sm:p-6 h-full min-h-[200px] flex items-center justify-center text-center">
-        <p className="text-xs text-slate-500 dark:text-slate-400">Your first insight lands once your transactions sync.</p>
+        <p className="text-xs text-gray-500 dark:text-gray-400">Your first insight lands once your transactions sync.</p>
       </div>
     );
   }
@@ -107,7 +107,7 @@ export function SpendingInsightCard({ initialData }: { initialData?: Insight }) 
     const nextFridayLabel = nextFriday.toLocaleDateString("en-US", { month: "short", day: "numeric" });
     return (
       <div className="rounded-2xl border border-dashed border-stone-300 dark:border-gray-700 bg-transparent p-5 sm:p-6 h-full min-h-[200px] flex items-center justify-center text-center">
-        <p className="text-xs text-slate-500 dark:text-slate-400">See your next insight Friday, {nextFridayLabel}.</p>
+        <p className="text-xs text-gray-500 dark:text-gray-400">See your next insight Friday, {nextFridayLabel}.</p>
       </div>
     );
   }
@@ -116,7 +116,7 @@ export function SpendingInsightCard({ initialData }: { initialData?: Insight }) 
     <>
       <article
         aria-labelledby="insight-heading"
-        className={`relative rounded-2xl border p-5 sm:p-6 h-full overflow-hidden ${ACCENT[data.insightType]} dark:bg-gray-900 dark:border-gray-700 dark:text-slate-200`}
+        className={`relative rounded-2xl border p-5 sm:p-6 h-full overflow-hidden ${ACCENT[data.insightType]} dark:bg-gray-900 dark:border-gray-700 dark:text-gray-200`}
       >
         <button
           type="button"
@@ -195,7 +195,7 @@ function InsightModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`relative max-w-md w-full p-6 rounded-2xl shadow-xl ${ACCENT[insightType]} dark:bg-gray-900 dark:border dark:border-gray-700 dark:text-slate-200`}
+        className={`relative max-w-md w-full p-6 rounded-2xl shadow-xl ${ACCENT[insightType]} dark:bg-gray-900 dark:border dark:border-gray-700 dark:text-gray-200`}
       >
         <button
           type="button"

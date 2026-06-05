@@ -32,7 +32,7 @@ export default function Header() {
               <span className="text-xl font-bold text-brand-black tracking-tight">
                 Make It <span className="text-brand-green">Compound</span>
               </span>
-              <span className="hidden sm:block text-[10px] font-semibold text-slate-500 uppercase tracking-[0.18em] mt-1 group-hover:text-brand-green transition-colors">
+              <span className="hidden sm:block text-[10px] font-semibold text-gray-500 uppercase tracking-[0.18em] mt-1 group-hover:text-brand-green transition-colors">
                 Budgeting App
               </span>
             </Link>
@@ -44,7 +44,7 @@ export default function Header() {
                   key={href}
                   href={href}
                   className={`text-sm font-medium transition-colors hover:text-brand-green ${
-                    pathname === href ? "text-brand-green" : "text-slate-700"
+                    pathname === href ? "text-brand-green" : "text-gray-700"
                   }`}
                 >
                   {label}
@@ -66,7 +66,7 @@ export default function Header() {
               </div>
               <button
                 onClick={() => setMobileOpen(!mobileOpen)}
-                className="lg:hidden p-2.5 rounded-md text-slate-500 hover:text-brand-black"
+                className="lg:hidden p-2.5 rounded-md text-gray-500 hover:text-brand-black"
                 aria-label="Toggle navigation"
                 aria-expanded={mobileOpen}
                 aria-controls="mobile-menu"
@@ -96,7 +96,7 @@ export default function Header() {
                 className={`block px-3 py-3 rounded-xl text-sm font-medium transition-colors hover:bg-brand-green-light hover:text-brand-green ${
                   pathname === href
                     ? "bg-brand-green-light text-brand-green"
-                    : "text-slate-700"
+                    : "text-gray-700"
                 }`}
               >
                 {label}

@@ -518,7 +518,7 @@ export default async function TransactionsPage({
           <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-10 text-center mt-4">
             <div className="w-12 h-12 rounded-2xl bg-stone-100 dark:bg-gray-800 flex items-center justify-center mx-auto mb-3 text-2xl">📋</div>
             <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No transactions yet</p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 max-w-xs mx-auto">
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4 max-w-xs mx-auto">
               {q || account ? "No results match your filters — try adjusting the month or search." : "Add your first transaction or change the month above."}
             </p>
             {!q && !account && (
@@ -562,7 +562,7 @@ export default async function TransactionsPage({
             const nextCursor = Buffer.from(JSON.stringify({ d: last.date, i: last.id }), "utf8").toString("base64url");
             return (
               <div className="flex flex-col items-center gap-2 mt-6">
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-gray-500 dark:text-gray-400">
                   Showing {txns.length} transaction{txns.length === 1 ? "" : "s"}
                   {cursor ? " on this page" : ""}
                 </p>
@@ -570,7 +570,7 @@ export default async function TransactionsPage({
                 {cursor && (
                   <Link
                     href={`/app/transactions?${new URLSearchParams(baseParams).toString()}`}
-                    className="flex items-center gap-1.5 px-4 py-2 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:border-brand-green hover:text-brand-green transition-colors"
+                    className="flex items-center gap-1.5 px-4 py-2 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-gray-600 dark:text-gray-300 hover:border-brand-green hover:text-brand-green transition-colors"
                   >
                     ← Start
                   </Link>
@@ -578,7 +578,7 @@ export default async function TransactionsPage({
                 {txns.length === PAGE_SIZE && (
                   <Link
                     href={`/app/transactions?${new URLSearchParams({ ...baseParams, cursor: nextCursor }).toString()}`}
-                    className="flex items-center gap-1.5 px-4 py-2 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-300 hover:border-brand-green hover:text-brand-green transition-colors"
+                    className="flex items-center gap-1.5 px-4 py-2 bg-white dark:bg-gray-900 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-gray-600 dark:text-gray-300 hover:border-brand-green hover:text-brand-green transition-colors"
                   >
                     Next →
                   </Link>

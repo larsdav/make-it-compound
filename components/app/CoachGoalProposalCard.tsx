@@ -64,7 +64,7 @@ export default function CoachGoalProposalCard({ initialProposals, coachName }: P
           {proposals.length}
         </span>
       </h2>
-      <p className="text-[10px] text-slate-400 dark:text-slate-500 mb-3">
+      <p className="text-[10px] text-gray-400 dark:text-gray-500 mb-3">
         Coaching guidance only — not regulated financial advice. Review with a licensed professional before making major financial decisions.
       </p>
       <ul className="space-y-3">
@@ -74,12 +74,12 @@ export default function CoachGoalProposalCard({ initialProposals, coachName }: P
               {p.emoji && <span aria-hidden="true" className="mr-1.5">{p.emoji}</span>}
               {p.title}
             </p>
-            <p className="text-sm text-slate-500 mt-1">
+            <p className="text-sm text-gray-500 mt-1">
               Target: <span className="font-semibold text-brand-black dark:text-white tabular-nums">{fmt(p.targetCents)}</span>
               {p.targetDate && <> by {new Date(p.targetDate + "T00:00:00Z").toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" })}</>}
             </p>
             {p.rationale && (
-              <p className="text-sm text-slate-600 dark:text-slate-400 mt-2 italic leading-relaxed">
+              <p className="text-sm text-gray-600 dark:text-gray-400 mt-2 italic leading-relaxed">
                 &ldquo;{p.rationale}&rdquo;
               </p>
             )}
@@ -97,7 +97,7 @@ export default function CoachGoalProposalCard({ initialProposals, coachName }: P
                 type="button"
                 onClick={() => decline(p)}
                 disabled={pending}
-                className="min-h-[40px] px-4 py-2 rounded-lg border border-stone-200 dark:border-gray-700 text-sm font-semibold text-slate-500 hover:text-rose-600 hover:border-rose-200 disabled:opacity-50"
+                className="min-h-[40px] px-4 py-2 rounded-lg border border-stone-200 dark:border-gray-700 text-sm font-semibold text-gray-500 hover:text-rose-600 hover:border-rose-200 disabled:opacity-50"
               >
                 Decline
               </button>

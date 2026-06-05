@@ -53,7 +53,7 @@ export default function RefreshBalanceButton({ itemId }: { itemId: string }) {
       type="button"
       onClick={refresh}
       disabled={busy}
-      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 border border-stone-200 dark:border-gray-700 hover:border-brand-green hover:text-brand-green transition-colors disabled:opacity-50"
+      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-gray-600 dark:text-gray-300 border border-stone-200 dark:border-gray-700 hover:border-brand-green hover:text-brand-green transition-colors disabled:opacity-50"
       aria-label="Refresh balance from bank"
     >
       <svg

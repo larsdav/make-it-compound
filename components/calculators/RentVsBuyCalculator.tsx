@@ -190,21 +190,21 @@ export default function RentVsBuyCalculator() {
           <div className="bg-brand-green/5 border border-brand-green/20 rounded-2xl p-5">
             <p className="text-xs font-bold text-brand-green uppercase tracking-wider mb-1">After {horizonYears} years</p>
             <p className="text-2xl font-bold text-brand-black">{verdict}</p>
-            <p className="text-xs text-slate-500 mt-1">by {fmt(diff)} in net worth</p>
+            <p className="text-xs text-gray-500 mt-1">by {fmt(diff)} in net worth</p>
           </div>
           <div className="bg-stone-50 rounded-2xl p-5">
-            <p className="text-xs text-slate-500 uppercase tracking-wider mb-1">Break-even point</p>
+            <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Break-even point</p>
             <p className="text-2xl font-bold text-brand-black">
               {breakeven ? `Year ${breakeven}` : "Never"}
             </p>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="text-xs text-gray-500 mt-1">
               {breakeven ? "When buying overtakes renting" : "Renting stays ahead the whole horizon"}
             </p>
           </div>
           <div className="bg-stone-50 rounded-2xl p-5">
-            <p className="text-xs text-slate-500 uppercase tracking-wider mb-1">Home equity (after sale costs)</p>
+            <p className="text-xs text-gray-500 uppercase tracking-wider mb-1">Home equity (after sale costs)</p>
             <p className="text-2xl font-bold text-brand-black">{final ? fmt(final.homeEquity) : "—"}</p>
-            <p className="text-xs text-slate-500 mt-1">Renter portfolio: {final ? fmt(final.rentInvest) : "—"}</p>
+            <p className="text-xs text-gray-500 mt-1">Renter portfolio: {final ? fmt(final.rentInvest) : "—"}</p>
           </div>
         </div>
       </div>
@@ -213,7 +213,7 @@ export default function RentVsBuyCalculator() {
       <div className="border-t border-stone-100 pt-6">
         <h3 className="text-sm font-bold text-brand-black mb-3">Net cost over time</h3>
         <SimpleLineChart data={results} />
-        <p className="text-xs text-slate-400 mt-3 leading-relaxed">
+        <p className="text-xs text-gray-400 mt-3 leading-relaxed">
           Net cost = total cash spent minus assets built (home equity for buying, invested portfolio for renting).
           Lower line wins.
         </p>
@@ -221,10 +221,10 @@ export default function RentVsBuyCalculator() {
 
       {/* Assumptions footer */}
       <details className="border-t border-stone-100 pt-4">
-        <summary className="text-xs font-semibold text-slate-500 cursor-pointer hover:text-brand-black">
+        <summary className="text-xs font-semibold text-gray-500 cursor-pointer hover:text-brand-black">
           What this calculator assumes (and doesn&apos;t)
         </summary>
-        <ul className="text-xs text-slate-500 space-y-1 mt-3 list-disc list-inside leading-relaxed">
+        <ul className="text-xs text-gray-500 space-y-1 mt-3 list-disc list-inside leading-relaxed">
           <li>The renter invests the down payment + closing costs from day one, and any monthly cashflow gap when renting is cheaper than owning.</li>
           <li>Home appreciation and investment returns compound annually at the rates you set — real markets are bumpier.</li>
           <li>Tax effects (mortgage interest deduction, capital gains exclusion) are NOT modeled. The standard deduction usually swallows the mortgage benefit anyway.</li>
@@ -239,7 +239,7 @@ export default function RentVsBuyCalculator() {
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="space-y-3">
-      <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">{title}</p>
+      <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">{title}</p>
       {children}
     </div>
   );
@@ -257,9 +257,9 @@ function NumberField({
 }) {
   return (
     <label className="block">
-      <span className="block text-xs text-slate-500 mb-1">{label}</span>
+      <span className="block text-xs text-gray-500 mb-1">{label}</span>
       <div className="relative">
-        {prefix && <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-400">{prefix}</span>}
+        {prefix && <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">{prefix}</span>}
         <input
           type="number"
           inputMode="decimal"
@@ -268,7 +268,7 @@ function NumberField({
           onChange={(e) => onChange(Number(e.target.value))}
           className={`w-full ${prefix ? "pl-7" : "pl-3"} ${suffix ? "pr-9" : "pr-3"} py-2 border border-stone-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-brand-green`}
         />
-        {suffix && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-400">{suffix}</span>}
+        {suffix && <span className="absolute right-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">{suffix}</span>}
       </div>
     </label>
   );

@@ -234,7 +234,7 @@ export default async function CoachDashboardPage() {
 
       {enrichedRows.length === 0 ? (
         <div className="bg-white dark:bg-gray-900 rounded-2xl p-10 text-center">
-          <p className="text-slate-500 dark:text-slate-400">
+          <p className="text-gray-500 dark:text-gray-400">
             No clients connected yet.{" "}
             <Link href="/coach/invite" className="text-brand-green underline">Invite your first client</Link>{" "}
             or share your code{" "}
@@ -252,9 +252,9 @@ function Stat({ label, value, sub, tone }: { label: string; value: string; sub?:
   const v = tone === "warn" ? "text-amber-600" : "text-brand-black dark:text-white";
   return (
     <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
-      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">{label}</p>
+      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">{label}</p>
       <p className={`text-2xl font-bold ${v}`}>{value}</p>
-      {sub && <p className="text-xs text-slate-400 mt-1">{sub}</p>}
+      {sub && <p className="text-xs text-gray-400 mt-1">{sub}</p>}
     </div>
   );
 }

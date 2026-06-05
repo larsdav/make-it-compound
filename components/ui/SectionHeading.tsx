@@ -1,3 +1,9 @@
+/**
+ * Marketing-site section heading (centered eyebrow + h2 + optional subtitle).
+ * This is the light-only marketing counterpart to the portal's
+ * `components/app/PageHeader` (gold eyebrow, h1) — they use different scales and
+ * eyebrow colours on purpose; keep them separate.
+ */
 interface SectionHeadingProps {
   title: string;
   subtitle?: string;
@@ -31,7 +37,7 @@ export default function SectionHeading({
         />
       )}
       {subtitle && (
-        <p className="mt-4 text-lg text-slate-600 leading-relaxed">{subtitle}</p>
+        <p className="mt-4 text-lg text-gray-600 leading-relaxed">{subtitle}</p>
       )}
     </div>
   );

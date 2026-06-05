@@ -56,13 +56,13 @@ export default function BrandingCard({ isPro, initialColor, initialTagline, init
       <header className="flex items-baseline justify-between mb-1">
         <h2 className="text-sm font-bold text-brand-black dark:text-white">White-label branding</h2>
         <span className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full ${
-          isPro ? "bg-emerald-100 text-emerald-700" : "bg-stone-100 text-slate-500"
+          isPro ? "bg-emerald-100 text-emerald-700" : "bg-stone-100 text-gray-500"
         }`}>
           {isPro ? "Pro" : "Pro plan only"}
         </span>
       </header>
       <p
-        className="text-xs text-slate-500 mb-4 leading-relaxed"
+        className="text-xs text-gray-500 mb-4 leading-relaxed"
         title="Renders in your connected clients' in-app portal: your logo in the sidebar header, your name/tagline beneath it, and your color on accents and buttons."
       >
         Your logo, name, and color render inside the Compound app for your connected clients —
@@ -71,7 +71,7 @@ export default function BrandingCard({ isPro, initialColor, initialTagline, init
 
       {!isPro && (
         <div className="bg-stone-50 dark:bg-gray-800 border border-stone-200 dark:border-gray-700 rounded-xl p-4 mb-4">
-          <p className="text-sm text-slate-600 dark:text-slate-300 mb-2">
+          <p className="text-sm text-gray-600 dark:text-gray-300 mb-2">
             Upgrade to <strong className="text-brand-green">Pro ($199/mo)</strong> to enable white-label.
           </p>
           <Link href="/coach/settings?tab=billing" className="text-xs font-semibold text-brand-green underline">
@@ -89,7 +89,7 @@ export default function BrandingCard({ isPro, initialColor, initialTagline, init
 
       <form onSubmit={submit} className={`space-y-4 ${!isPro ? "opacity-60 pointer-events-none" : ""}`}>
         <label className="block">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Brand color (hex)</span>
+          <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Brand color (hex)</span>
           <div className="mt-1 flex items-center gap-2">
             <input
               type="color"
@@ -116,7 +116,7 @@ export default function BrandingCard({ isPro, initialColor, initialTagline, init
         </label>
 
         <label className="block">
-          <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Tagline (≤80 chars)</span>
+          <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Tagline (≤80 chars)</span>
           <input
             type="text"
             value={tagline}

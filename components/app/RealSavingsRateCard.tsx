@@ -136,7 +136,7 @@ export default function RealSavingsRateCard({
         className="rounded-2xl border border-stone-200/70 dark:border-gray-800 bg-white dark:bg-gray-900 p-6 shadow-sm dark:shadow-none"
       >
         <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">Your real savings rate</p>
-        <p className="text-sm text-slate-600 dark:text-slate-300">
+        <p className="text-sm text-gray-600 dark:text-gray-300">
           You&apos;re saving{" "}
           <span className="font-bold text-brand-black dark:text-white">{netRatePct ?? "—"}%</span>{" "}
           of your take-home — but that misses the money you save{" "}

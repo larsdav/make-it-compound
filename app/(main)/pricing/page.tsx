@@ -74,7 +74,7 @@ export default function PricingPage() {
         <h1 className="text-4xl lg:text-5xl font-bold text-brand-black mb-4 max-w-2xl mx-auto leading-tight">
           Pricing built around your client load.
         </h1>
-        <p className="text-lg text-slate-600 max-w-xl mx-auto">
+        <p className="text-lg text-gray-600 max-w-xl mx-auto">
           30-day free trial, no credit card required. Cancel any time. Your subscription covers your own Compound app too.
         </p>
         <p className="mt-5 text-sm">
@@ -100,12 +100,12 @@ export default function PricingPage() {
                 </span>
               )}
               <h2 className="text-xl font-bold text-brand-black mb-1">{tier.name}</h2>
-              <p className="text-sm text-slate-500 mb-6">{tier.cap}</p>
+              <p className="text-sm text-gray-500 mb-6">{tier.cap}</p>
               <p className="mb-1">
                 <span className="text-5xl font-bold text-brand-black">${tier.priceUsd}</span>
-                <span className="text-slate-500 text-sm ml-1">/ month</span>
+                <span className="text-gray-500 text-sm ml-1">/ month</span>
               </p>
-              <p className="text-xs text-slate-500 mb-6">{tier.description}</p>
+              <p className="text-xs text-gray-500 mb-6">{tier.description}</p>
               <Link
                 href="/coaches/apply"
                 className={`block w-full py-3 text-center rounded-xl font-semibold text-sm transition-colors mt-auto ${
@@ -124,7 +124,7 @@ export default function PricingPage() {
           <h3 className="text-sm font-bold text-brand-black uppercase tracking-wider mb-4">Every coach plan includes</h3>
           <ul className="space-y-2.5">
             {COACH_FEATURES.map((f) => (
-              <li key={f} className="flex items-start gap-3 text-sm text-slate-700">
+              <li key={f} className="flex items-start gap-3 text-sm text-gray-700">
                 <span className="text-brand-green mt-0.5" aria-hidden="true">✓</span>
                 {f}
               </li>
@@ -142,7 +142,7 @@ export default function PricingPage() {
               <h2 className="text-2xl lg:text-3xl font-bold text-brand-black mb-4">
                 Just want the app for yourself?
               </h2>
-              <p className="text-slate-600 leading-relaxed mb-6">
+              <p className="text-gray-600 leading-relaxed mb-6">
                 Compound is a serious budgeting app on its own. Start a {TRIAL_DAYS}-day
                 free trial — no credit card, no coach required. Connect a coach
                 later if you want one.
@@ -150,10 +150,10 @@ export default function PricingPage() {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
                 <div className="bg-white rounded-2xl p-5">
-                  <p className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">Monthly</p>
+                  <p className="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Monthly</p>
                   <p className="mb-3">
                     <span className="text-3xl font-bold text-brand-black">${MONTHLY_USD}</span>
-                    <span className="text-slate-500 text-sm ml-1">/mo</span>
+                    <span className="text-gray-500 text-sm ml-1">/mo</span>
                   </p>
                   <Link
                     href="/signup?plan=monthly"
@@ -166,7 +166,7 @@ export default function PricingPage() {
                   <p className="text-xs font-bold text-brand-green uppercase tracking-wider mb-2">Annual · save {SAVINGS_PCT}%</p>
                   <p className="mb-3">
                     <span className="text-3xl font-bold text-brand-black">${ANNUAL_USD}</span>
-                    <span className="text-slate-500 text-sm ml-1">/yr</span>
+                    <span className="text-gray-500 text-sm ml-1">/yr</span>
                   </p>
                   <Link
                     href="/signup?plan=annual"
@@ -177,14 +177,14 @@ export default function PricingPage() {
                 </div>
               </div>
 
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-gray-500">
                 {TRIAL_DAYS} days free · no card required · cancel anytime
               </p>
             </div>
 
             <div className="lg:w-72 shrink-0 bg-white rounded-2xl p-6">
               <p className="text-xs font-bold text-brand-black uppercase tracking-wider mb-3">Both individual plans include</p>
-              <ul className="space-y-2 text-sm text-slate-700">
+              <ul className="space-y-2 text-sm text-gray-700">
                 {CLIENT_FEATURES.map((f) => (
                   <li key={f} className="flex items-start gap-2">
                     <span className="text-brand-green mt-0.5" aria-hidden="true">✓</span>
@@ -206,9 +206,9 @@ export default function PricingPage() {
               <details key={item.q} className="bg-white rounded-xl p-5 shadow-sm group">
                 <summary className="font-semibold text-brand-black cursor-pointer list-none flex justify-between items-center">
                   {item.q}
-                  <span className="text-slate-400 group-open:rotate-180 transition-transform" aria-hidden="true">▾</span>
+                  <span className="text-gray-400 group-open:rotate-180 transition-transform" aria-hidden="true">▾</span>
                 </summary>
-                <p className="text-sm text-slate-600 mt-3 leading-relaxed">{item.a}</p>
+                <p className="text-sm text-gray-600 mt-3 leading-relaxed">{item.a}</p>
               </details>
             ))}
           </div>

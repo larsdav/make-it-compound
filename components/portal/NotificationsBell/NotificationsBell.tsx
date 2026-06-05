@@ -152,7 +152,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
         aria-label={`Notifications${unread > 0 ? ` (${unread} unread)` : ""}`}
         aria-haspopup="dialog"
         aria-expanded={open}
-        className="relative p-2 rounded-full hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors text-slate-600 dark:text-slate-300"
+        className="relative p-2 rounded-full hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors text-gray-600 dark:text-gray-300"
       >
         <BellIcon />
         {unread > 0 && (
@@ -196,7 +196,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
                 <button
                   type="button"
                   onClick={handleClearAll}
-                  className="text-xs font-semibold text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 hover:underline"
+                  className="text-xs font-semibold text-gray-500 hover:text-rose-600 dark:hover:text-rose-400 hover:underline"
                 >
                   Clear all
                 </button>
@@ -205,7 +205,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
                 type="button"
                 aria-label="Close notifications"
                 onClick={() => setOpen(false)}
-                className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-xl leading-none p-1 -mr-1"
+                className="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 text-xl leading-none p-1 -mr-1"
               >
                 ×
               </button>
@@ -214,7 +214,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
 
           <div className="max-h-[480px] overflow-y-auto">
             {items.length === 0 ? (
-              <p className="px-4 py-8 text-center text-sm text-slate-500">You&apos;re all caught up.</p>
+              <p className="px-4 py-8 text-center text-sm text-gray-500">You&apos;re all caught up.</p>
             ) : (
               <ul>
                 {items.map((n) => (
@@ -231,21 +231,21 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
                             className="block text-left w-full hover:underline"
                           >
                             <p className="text-sm font-semibold text-brand-black dark:text-white">{n.title}</p>
-                            {n.body && <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">{n.body}</p>}
+                            {n.body && <p className="text-xs text-gray-600 dark:text-gray-400 mt-0.5">{n.body}</p>}
                           </button>
                         ) : (
                           <>
                             <p className="text-sm font-semibold text-brand-black dark:text-white">{n.title}</p>
-                            {n.body && <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">{n.body}</p>}
+                            {n.body && <p className="text-xs text-gray-600 dark:text-gray-400 mt-0.5">{n.body}</p>}
                           </>
                         )}
-                        <p className="text-[10px] text-slate-400 mt-1">{formatRelative(n.created_at)}</p>
+                        <p className="text-[10px] text-gray-400 mt-1">{formatRelative(n.created_at)}</p>
                       </div>
                       <button
                         type="button"
                         onClick={() => handleDismiss(n.id)}
                         aria-label={`Dismiss notification: ${n.title}`}
-                        className="text-slate-300 hover:text-slate-600 dark:text-slate-600 dark:hover:text-slate-300 text-lg leading-none"
+                        className="text-gray-300 hover:text-gray-600 dark:text-gray-600 dark:hover:text-gray-300 text-lg leading-none"
                       >
                         ×
                       </button>
@@ -257,7 +257,7 @@ export default function NotificationsBell({ initialNotifications, initialUnread 
           </div>
 
           <footer className="px-4 py-2 border-t border-stone-100 dark:border-gray-800 text-center">
-            <Link href="/app/settings" className="text-xs text-slate-500 hover:underline">
+            <Link href="/app/settings" className="text-xs text-gray-500 hover:underline">
               Notification settings
             </Link>
           </footer>

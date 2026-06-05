@@ -68,14 +68,14 @@ export default function TaxInputsForm(initial: Props) {
       >
         <div className="min-w-0 pr-3">
           <h2 className="text-sm font-bold text-brand-black dark:text-white">Your {initial.taxYear} Numbers</h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-gray-400 mt-0.5">
             {filledCount === 0
               ? "Filing status, AGI, 1098 mortgage interest, 1098-E student loan, quarterly estimates…"
               : `${filledCount} of 7 entered`}
           </p>
         </div>
         <svg
-          className={`w-4 h-4 text-slate-400 transition-transform shrink-0 ${open ? "rotate-180" : ""}`}
+          className={`w-4 h-4 text-gray-400 transition-transform shrink-0 ${open ? "rotate-180" : ""}`}
           fill="none" stroke="currentColor" viewBox="0 0 24 24"
         >
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
@@ -150,7 +150,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   return (
     <label className="block">
       <span className="text-xs font-semibold text-brand-black dark:text-white">{label}</span>
-      {hint && <span className="block text-[11px] text-slate-400 mb-1.5">{hint}</span>}
+      {hint && <span className="block text-[11px] text-gray-400 mb-1.5">{hint}</span>}
       {children}
     </label>
   );
@@ -165,7 +165,7 @@ function DollarField({ label, hint, value, onChange }: {
   return (
     <Field label={label} hint={hint}>
       <div className="relative">
-        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-400">$</span>
+        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400">$</span>
         <input
           type="text"
           inputMode="decimal"

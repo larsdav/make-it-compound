@@ -136,7 +136,7 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
           ref={triggerRef}
           onClick={() => setOpen(true)}
           aria-haspopup="dialog"
-          className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 hover:text-brand-green transition-colors rounded-lg"
+          className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-gray-600 dark:text-gray-300 hover:bg-stone-50 dark:hover:bg-gray-800 hover:text-brand-green transition-colors rounded-lg"
         >
           <svg className="w-4 h-4 shrink-0" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
@@ -150,7 +150,7 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
         ref={triggerRef}
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
-        className="flex items-center gap-1.5 px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:border-brand-green hover:text-brand-green bg-white dark:bg-gray-800 transition-colors"
+        className="flex items-center gap-1.5 px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-xs font-semibold text-gray-600 dark:text-gray-300 hover:border-brand-green hover:text-brand-green bg-white dark:bg-gray-800 transition-colors"
       >
         <svg className="w-3.5 h-3.5" aria-hidden="true" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
@@ -173,7 +173,7 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
           <h2 id="csv-dialog-title" className="text-base font-bold text-brand-black dark:text-white">
             {step === "upload" ? "Import transactions from CSV" : `Review ${rows.length} transactions`}
           </h2>
-          <button onClick={() => { setOpen(false); setStep("upload"); triggerRef.current?.focus(); }} aria-label="Close import dialog" className="p-2 rounded-lg text-slate-400 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center">
+          <button onClick={() => { setOpen(false); setStep("upload"); triggerRef.current?.focus(); }} aria-label="Close import dialog" className="p-2 rounded-lg text-gray-400 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center">
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
@@ -182,7 +182,7 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
           {step === "upload" ? (
             <>
               <div>
-                <label htmlFor="csv-account" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">Account <span className="text-rose-500">*</span></label>
+                <label htmlFor="csv-account" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-2">Account <span className="text-rose-500">*</span></label>
                 <select id="csv-account" value={selectedAccountId} onChange={e => setSelectedAccountId(e.target.value)}
                   className="w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green mb-4">
                   <option value="">Select account…</option>
@@ -194,22 +194,22 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
                 </select>
               </div>
               <div>
-                <label htmlFor="csv-file" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2">CSV file</label>
+                <label htmlFor="csv-file" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-2">CSV file</label>
                 <input id="csv-file" ref={fileRef} type="file" accept=".csv" onChange={handleFile}
-                  className="block w-full text-sm text-slate-600 dark:text-slate-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-stone-200 dark:file:border-gray-600 file:text-xs file:font-semibold file:bg-stone-50 dark:file:bg-gray-800 file:text-brand-black dark:file:text-white hover:file:border-brand-green cursor-pointer" />
-                <p className="text-xs text-slate-400 mt-1">Accepts standard bank export CSV files. Negative amounts = income.</p>
+                  className="block w-full text-sm text-gray-600 dark:text-gray-300 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-stone-200 dark:file:border-gray-600 file:text-xs file:font-semibold file:bg-stone-50 dark:file:bg-gray-800 file:text-brand-black dark:file:text-white hover:file:border-brand-green cursor-pointer" />
+                <p className="text-xs text-gray-400 mt-1">Accepts standard bank export CSV files. Negative amounts = income.</p>
               </div>
 
               {headers.length > 0 && (
                 <div className="space-y-3">
-                  <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-widest">Map columns ({rawRows.length} rows detected)</p>
+                  <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Map columns ({rawRows.length} rows detected)</p>
                   {[
                     { label: "Date column", id: "csv-date-col", value: dateCol, set: setDateCol },
                     { label: "Description/Merchant column", id: "csv-name-col", value: nameCol, set: setNameCol },
                     { label: "Amount column", id: "csv-amount-col", value: amountCol, set: setAmountCol },
                   ].map(({ label, id, value, set }) => (
                     <div key={label} className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-3">
-                      <label htmlFor={id} className="text-sm text-slate-600 dark:text-slate-300 sm:w-52 sm:shrink-0">{label}</label>
+                      <label htmlFor={id} className="text-sm text-gray-600 dark:text-gray-300 sm:w-52 sm:shrink-0">{label}</label>
                       <select id={id} value={value} onChange={e => set(e.target.value)}
                         className="w-full sm:flex-1 px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green">
                         <option value="">Select…</option>
@@ -222,13 +222,13 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
             </>
           ) : (
             <div className="space-y-3">
-              <p className="text-xs text-slate-500 dark:text-slate-400">Optionally assign categories. Rules will auto-apply on import.</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400">Optionally assign categories. Rules will auto-apply on import.</p>
               <div className="divide-y divide-stone-100 dark:divide-gray-800 rounded-xl border border-stone-100 dark:border-gray-800 overflow-hidden max-h-80 overflow-y-auto">
                 {rows.map((row, i) => (
                   <div key={i} className="flex items-center gap-3 px-4 py-2.5">
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-brand-black dark:text-white truncate">{row.name}</p>
-                      <p className="text-xs text-slate-400">{row.date}</p>
+                      <p className="text-xs text-gray-400">{row.date}</p>
                     </div>
                     <p className={`text-sm font-semibold shrink-0 ${row.is_income ? "text-brand-green" : "text-brand-black dark:text-white"}`}>
                       {row.is_income ? "+" : ""}${row.amount}
@@ -236,7 +236,7 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
                     <select
                       value={row.category_id}
                       onChange={e => { const v = e.target.value; setRows(prev => prev.map((r, j) => j === i ? { ...r, category_id: v } : r)); if (v) recordRecentCategory(v); }}
-                      className="text-xs px-2 py-1 border border-stone-200 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-1 focus:ring-brand-green"
+                      className="text-xs px-2 py-1 border border-stone-200 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 focus:outline-none focus:ring-1 focus:ring-brand-green"
                     >
                       <option value="">Auto</option>
                       <CategoryOptions categories={categories.filter(() => !row.is_income)} />
@@ -250,7 +250,7 @@ export default function CsvImport({ categories, accounts, compact }: { categorie
 
         <div className="flex items-center justify-between px-6 py-4 border-t border-stone-100 dark:border-gray-800 shrink-0">
           <button onClick={() => step === "review" ? setStep("upload") : (setOpen(false), triggerRef.current?.focus())}
-            className="px-4 py-2 text-sm text-slate-500 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors">
+            className="px-4 py-2 text-sm text-gray-500 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors">
             {step === "review" ? "← Back" : "Cancel"}
           </button>
           {step === "upload" ? (

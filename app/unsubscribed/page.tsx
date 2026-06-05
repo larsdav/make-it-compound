@@ -26,7 +26,7 @@ export default async function UnsubscribedPage({
       <div className="bg-white rounded-2xl shadow-sm p-8 max-w-md w-full text-center">
         <div className="text-4xl mb-3" aria-hidden="true">✉️</div>
         <h1 className="text-xl font-bold text-brand-black mb-2">You&apos;re unsubscribed</h1>
-        <p className="text-sm text-slate-600 mb-6">
+        <p className="text-sm text-gray-600 mb-6">
           You won&apos;t receive {label} from Compound anymore. You can re-enable
           them anytime in your account settings.
         </p>

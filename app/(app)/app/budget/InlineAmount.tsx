@@ -57,7 +57,7 @@ export default function InlineAmount({ valueCents, ariaLabel, onSave }: Props) {
   if (editing) {
     return (
       <div className="relative w-28">
-        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs" aria-hidden="true">$</span>
+        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs" aria-hidden="true">$</span>
         <input
           ref={inputRef}
           type="number" min="0" max="999999999" step="1"
@@ -80,7 +80,7 @@ export default function InlineAmount({ valueCents, ariaLabel, onSave }: Props) {
       type="button"
       onClick={begin}
       aria-label={`${ariaLabel}: ${fmtCents(shown)}. Tap to edit.`}
-      className={`text-sm text-slate-500 dark:text-slate-400 hover:text-brand-green dark:hover:text-brand-green rounded px-1 -mx-1 underline decoration-dotted decoration-slate-300 dark:decoration-slate-600 underline-offset-4 hover:decoration-brand-green transition-colors ${saving ? "opacity-50" : ""}`}
+      className={`text-sm text-gray-500 dark:text-gray-400 hover:text-brand-green dark:hover:text-brand-green rounded px-1 -mx-1 underline decoration-dotted decoration-gray-300 dark:decoration-gray-600 underline-offset-4 hover:decoration-brand-green transition-colors ${saving ? "opacity-50" : ""}`}
     >
       {fmtCents(shown)}
     </button>

@@ -36,20 +36,20 @@ export default async function LoginPage({
     <div className="w-full max-w-md">
       <div className="bg-white rounded-3xl shadow-sm p-8 lg:p-10">
         <h1 className="text-2xl font-bold text-brand-black mb-2">Welcome Back</h1>
-        <p className="text-sm text-slate-600 leading-relaxed mb-8">
+        <p className="text-sm text-gray-600 leading-relaxed mb-8">
           Enter your email and we&apos;ll send you a sign-in link.
         </p>
 
         <SignInForm nextPath={next} initialError={initialError} />
 
-        <p className="text-xs text-slate-400 mt-8 text-center leading-relaxed">
+        <p className="text-xs text-gray-400 mt-8 text-center leading-relaxed">
           New here?{" "}
           <Link href="/signup" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
             Create an account
           </Link>
         </p>
 
-        <p className="text-xs text-slate-400 mt-4 text-center leading-relaxed">
+        <p className="text-xs text-gray-400 mt-4 text-center leading-relaxed">
           By signing in you agree to our{" "}
           <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors">Terms</a>{" "}
           and{" "}

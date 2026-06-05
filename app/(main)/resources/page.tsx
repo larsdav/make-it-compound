@@ -213,10 +213,10 @@ function ResourceCard({ r, showCoachUse }: { r: Resource; showCoachUse: boolean 
       </div>
       <div className="flex items-center justify-between mb-3 gap-2">
         <Badge variant={r.tagVariant}>{r.tag}</Badge>
-        <span className="text-xs text-slate-400 dark:text-slate-500">{r.format}</span>
+        <span className="text-xs text-gray-400 dark:text-gray-500">{r.format}</span>
       </div>
       <h3 className="font-bold text-brand-black dark:text-white mb-2 leading-snug text-sm">{r.title}</h3>
-      <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed flex-1 mb-3">{r.desc}</p>
+      <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed flex-1 mb-3">{r.desc}</p>
 
       {showCoachUse && r.coachUse && (
         <p className="text-xs italic text-brand-green/90 border-l-2 border-brand-green/30 pl-3 mb-4 leading-relaxed">

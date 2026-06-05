@@ -47,14 +47,14 @@ export default function TaxCategoryEditor({ categories, taxLineLabels }: Props) 
       >
         <div>
           <h2 className="text-sm font-bold text-brand-black dark:text-white">Tag Categories as Deductible</h2>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <p className="text-xs text-gray-400 mt-0.5">
             {tagged.length > 0
               ? `${tagged.length} categor${tagged.length === 1 ? "y" : "ies"} tagged`
               : "No categories tagged yet"}
           </p>
         </div>
         <svg
-          className={`w-4 h-4 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`}
+          className={`w-4 h-4 text-gray-400 transition-transform ${open ? "rotate-180" : ""}`}
           fill="none" stroke="currentColor" viewBox="0 0 24 24"
         >
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
@@ -65,7 +65,7 @@ export default function TaxCategoryEditor({ categories, taxLineLabels }: Props) 
         <div className="border-t border-stone-100 dark:border-gray-800">
           {tagged.length > 0 && (
             <>
-              <p className="px-5 pt-4 pb-2 text-xs font-bold text-slate-400 uppercase tracking-wider">Tagged</p>
+              <p className="px-5 pt-4 pb-2 text-xs font-bold text-gray-400 uppercase tracking-wider">Tagged</p>
               <div className="divide-y divide-stone-50 dark:divide-gray-800">
                 {tagged.map((c) => (
                   <CategoryRow
@@ -80,7 +80,7 @@ export default function TaxCategoryEditor({ categories, taxLineLabels }: Props) 
           )}
           {untagged.length > 0 && (
             <>
-              <p className="px-5 pt-4 pb-2 text-xs font-bold text-slate-400 uppercase tracking-wider border-t border-stone-100 dark:border-gray-800">
+              <p className="px-5 pt-4 pb-2 text-xs font-bold text-gray-400 uppercase tracking-wider border-t border-stone-100 dark:border-gray-800">
                 Not tagged
               </p>
               <div className="divide-y divide-stone-50 dark:divide-gray-800">

@@ -26,11 +26,11 @@ function formatDate(iso: string): string {
 function InviteStatusBadge({ status }: { status: string }) {
   const config: Record<string, { label: string; cls: string }> = {
     redeemed: { label: "Accepted",  cls: "bg-emerald-100 text-emerald-700" },
-    expired:  { label: "Expired",   cls: "bg-stone-100 text-slate-500" },
-    cancelled:{ label: "Cancelled", cls: "bg-stone-100 text-slate-500" },
+    expired:  { label: "Expired",   cls: "bg-stone-100 text-gray-500" },
+    cancelled:{ label: "Cancelled", cls: "bg-stone-100 text-gray-500" },
     bounced:  { label: "Bounced",   cls: "bg-rose-100 text-rose-700" },
   };
-  const { label, cls } = config[status] ?? { label: status, cls: "bg-stone-100 text-slate-500" };
+  const { label, cls } = config[status] ?? { label: status, cls: "bg-stone-100 text-gray-500" };
   return (
     <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${cls}`}>
       {label}
@@ -111,7 +111,7 @@ export default async function CoachInvitePage() {
 
       <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6 mb-10">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-1">Invite your whole book at once</h2>
-        <p className="text-xs text-slate-500 mb-4 leading-relaxed">
+        <p className="text-xs text-gray-500 mb-4 leading-relaxed">
           Migrating existing clients? Paste a list of emails or upload a CSV export from your old tool —
           we&apos;ll send each one an invitation. Up to {/* cap surfaced inside the form */}50 per batch.
         </p>
@@ -121,12 +121,12 @@ export default async function CoachInvitePage() {
       <section className="mb-10">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Pending Invitations</h2>
         {pending.length === 0 ? (
-          <p className="text-sm text-slate-500 italic">No pending invitations.</p>
+          <p className="text-sm text-gray-500 italic">No pending invitations.</p>
         ) : (
           <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
             <table className="w-full min-w-[480px] text-sm">
-              <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase text-slate-500">
+              <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase text-gray-500">
                 <tr>
                   <th className="text-left px-6 py-3">Email</th>
                   <th className="text-left px-6 py-3">Sent</th>
@@ -138,8 +138,8 @@ export default async function CoachInvitePage() {
                 {pending.map((i) => (
                   <tr key={i.id} className="border-t border-stone-100 dark:border-gray-800">
                     <td className="px-6 py-4 text-brand-black dark:text-white">{i.invited_email}</td>
-                    <td className="px-6 py-4 text-slate-500">{formatDate(i.created_at)}</td>
-                    <td className="px-6 py-4 text-slate-500">{formatDate(i.expires_at)}</td>
+                    <td className="px-6 py-4 text-gray-500">{formatDate(i.created_at)}</td>
+                    <td className="px-6 py-4 text-gray-500">{formatDate(i.expires_at)}</td>
                     <td className="px-6 py-4 text-right">
                       <ResendButton invitationId={i.id} />
                     </td>
@@ -158,7 +158,7 @@ export default async function CoachInvitePage() {
           <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
             <table className="w-full min-w-[400px] text-sm">
-              <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase text-slate-500">
+              <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase text-gray-500">
                 <tr>
                   <th className="text-left px-6 py-3">Email</th>
                   <th className="text-left px-6 py-3">Status</th>
@@ -170,7 +170,7 @@ export default async function CoachInvitePage() {
                   <tr key={i.id} className="border-t border-stone-100 dark:border-gray-800">
                     <td className="px-6 py-4 text-brand-black dark:text-white">{i.invited_email}</td>
                     <td className="px-6 py-4"><InviteStatusBadge status={i.status} /></td>
-                    <td className="px-6 py-4 text-slate-500">{formatDate(i.created_at)}</td>
+                    <td className="px-6 py-4 text-gray-500">{formatDate(i.created_at)}</td>
                   </tr>
                 ))}
               </tbody>

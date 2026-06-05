@@ -31,7 +31,7 @@ export function FindACoachNudge({ initialDismissed, hasConnectedCoach }: Props) 
       <button
         onClick={dismiss}
         aria-label="Dismiss coach suggestion"
-        className="absolute top-1 right-1 w-11 h-11 grid place-items-center text-base text-slate-400 hover:text-slate-600 focus:outline-none focus:text-slate-600 focus:ring-2 focus:ring-brand-green rounded-lg transition-colors"
+        className="absolute top-1 right-1 w-11 h-11 grid place-items-center text-base text-gray-400 hover:text-gray-600 focus:outline-none focus:text-gray-600 focus:ring-2 focus:ring-brand-green rounded-lg transition-colors"
       >
         ✕
       </button>
@@ -41,7 +41,7 @@ export function FindACoachNudge({ initialDismissed, hasConnectedCoach }: Props) 
           <h3 className="text-sm font-bold text-brand-black dark:text-white mb-1">
             Want a real person in your corner?
           </h3>
-          <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed mb-3">
+          <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed mb-3">
             Connect with a Make It Compound coach — they can see your budget,
             help you set goals, and meet with you monthly.
           </p>

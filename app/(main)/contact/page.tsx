@@ -88,7 +88,7 @@ function SocialLinks() {
 
   if (links.length === 0) {
     return (
-      <p className="text-sm text-slate-400">Social links coming soon.</p>
+      <p className="text-sm text-gray-400">Social links coming soon.</p>
     );
   }
 
@@ -186,7 +186,7 @@ export default function Contact() {
                 </div>
                 <div className="flex-1">
                   <h3 className="font-bold text-brand-black text-lg mb-2">{label}</h3>
-                  <p className="text-slate-600 text-sm leading-relaxed">{description}</p>
+                  <p className="text-gray-600 text-sm leading-relaxed">{description}</p>
                 </div>
                 {action}
               </div>
@@ -205,7 +205,7 @@ export default function Contact() {
             <h2 className="text-3xl lg:text-4xl font-bold text-brand-black leading-tight mb-4">
               Questions we get all the time
             </h2>
-            <p className="text-slate-600 leading-relaxed">
+            <p className="text-gray-600 leading-relaxed">
               Don&apos;t see yours? Email us and we&apos;ll add it.
             </p>
           </div>

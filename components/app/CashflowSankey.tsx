@@ -203,7 +203,7 @@ export default function CashflowSankey({
                   y1={nodeMid}
                   x2={LEFT_X - 6}
                   y2={ly}
-                  className="stroke-slate-300 dark:stroke-slate-600"
+                  className="stroke-gray-300 dark:stroke-gray-600"
                   strokeWidth={1}
                 />
               )}
@@ -217,7 +217,7 @@ export default function CashflowSankey({
                 <tspan className="fill-brand-black dark:fill-white" fontWeight={600}>
                   {n.label}
                 </tspan>
-                <tspan className="fill-slate-500 dark:fill-slate-400" fontSize={11} dx={6}>
+                <tspan className="fill-gray-500 dark:fill-gray-400" fontSize={11} dx={6}>
                   {fmt(n.cents)}
                 </tspan>
               </text>
@@ -238,7 +238,7 @@ export default function CashflowSankey({
                   y1={nodeMid}
                   x2={RIGHT_X + NODE_W + 6}
                   y2={ly}
-                  className="stroke-slate-300 dark:stroke-slate-600"
+                  className="stroke-gray-300 dark:stroke-gray-600"
                   strokeWidth={1}
                 />
               )}
@@ -252,7 +252,7 @@ export default function CashflowSankey({
                 <tspan className="fill-brand-black dark:fill-white" fontWeight={600}>
                   {n.label}
                 </tspan>
-                <tspan className="fill-slate-500 dark:fill-slate-400" fontSize={11} dx={6}>
+                <tspan className="fill-gray-500 dark:fill-gray-400" fontSize={11} dx={6}>
                   {fmt(n.cents)}
                 </tspan>
               </text>

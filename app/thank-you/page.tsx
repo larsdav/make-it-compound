@@ -151,7 +151,7 @@ export default async function ThankYou() {
                   {number}
                 </span>
                 <h3 className="font-bold text-brand-black text-base mb-2">{title}</h3>
-                <p className="text-slate-600 text-sm leading-relaxed">{desc}</p>
+                <p className="text-gray-600 text-sm leading-relaxed">{desc}</p>
               </div>
             ))}
           </div>
@@ -183,7 +183,7 @@ export default async function ThankYou() {
                     {title}
                   </h3>
                   {excerpt && (
-                    <p className="text-xs text-slate-500 leading-relaxed line-clamp-2">
+                    <p className="text-xs text-gray-500 leading-relaxed line-clamp-2">
                       {excerpt}
                     </p>
                   )}
@@ -195,7 +195,7 @@ export default async function ThankYou() {
             </div>
           ) : (
             <div className="text-center max-w-md mx-auto">
-              <p className="text-slate-600 mb-6">
+              <p className="text-gray-600 mb-6">
                 More articles coming soon. In the meantime, head back to the home page or grab another free resource.
               </p>
               <Link
@@ -243,7 +243,7 @@ export default async function ThankYou() {
 
       {/* ── Footer ── */}
       <footer className="bg-white border-t border-stone-100 py-6 px-4 text-center">
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-4 text-xs text-slate-400">
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-4 text-xs text-gray-400">
           <Link href="/" className="hover:text-brand-green transition-colors">
             © {new Date().getFullYear()} Make It Compound
           </Link>

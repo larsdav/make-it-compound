@@ -62,9 +62,9 @@ export function Inline1098Form(p: Inline1098FormProps) {
         <div className="bg-white dark:bg-gray-900 rounded-xl p-3 mt-2 space-y-2 border border-stone-200 dark:border-gray-800">
           {p.mortgageEstCents > 0 && (
             <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 text-xs">
-              <span className="sm:w-32 text-slate-600 dark:text-slate-400">1098 Box 1 (mortgage)</span>
+              <span className="sm:w-32 text-gray-600 dark:text-gray-400">1098 Box 1 (mortgage)</span>
               <div className="flex items-center gap-1 flex-1 min-w-0">
-                <span className="text-slate-400">$</span>
+                <span className="text-gray-400">$</span>
                 <input
                   type="text" inputMode="decimal" value={mort} maxLength={12}
                   aria-label="1098 Box 1 mortgage interest"
@@ -77,9 +77,9 @@ export function Inline1098Form(p: Inline1098FormProps) {
           )}
           {p.studentEstCents > 0 && (
             <label className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 text-xs">
-              <span className="sm:w-32 text-slate-600 dark:text-slate-400">1098-E (student)</span>
+              <span className="sm:w-32 text-gray-600 dark:text-gray-400">1098-E (student)</span>
               <div className="flex items-center gap-1 flex-1 min-w-0">
-                <span className="text-slate-400">$</span>
+                <span className="text-gray-400">$</span>
                 <input
                   type="text" inputMode="decimal" value={stud} maxLength={12}
                   aria-label="1098-E student loan interest"
@@ -97,7 +97,7 @@ export function Inline1098Form(p: Inline1098FormProps) {
             >{pending ? "Saving…" : "Save"}</button>
             <button
               onClick={() => setOpen(false)}
-              className="text-xs font-semibold text-slate-500 px-3 py-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800"
+              className="text-xs font-semibold text-gray-500 px-3 py-1.5 rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800"
             >Cancel</button>
           </div>
         </div>
@@ -180,14 +180,14 @@ export function ManualAprForm(p: ManualAprFormProps) {
         onChange={(e) => setApr(e.target.value)} placeholder="0.00"
         className="w-16 px-1.5 py-0.5 text-[11px] rounded border border-stone-300 dark:border-gray-700 bg-white dark:bg-gray-950"
       />
-      <span className="text-[10px] text-slate-400">%</span>
+      <span className="text-[10px] text-gray-400">%</span>
       <button
         onClick={save} disabled={pending}
         className="text-[10px] font-bold text-brand-green hover:underline disabled:opacity-60"
       >{pending ? "…" : "Save"}</button>
       <button
         onClick={() => setOpen(false)}
-        className="text-[10px] text-slate-400 hover:underline"
+        className="text-[10px] text-gray-400 hover:underline"
       >×</button>
     </div>
   );

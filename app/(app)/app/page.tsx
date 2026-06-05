@@ -272,7 +272,7 @@ export default async function AppDashboard() {
           </svg>
         </div>
         <h1 className="text-2xl font-bold text-brand-black dark:text-white mb-2">Welcome to Compound</h1>
-        <p className="text-slate-500 dark:text-slate-400 text-sm mb-8 max-w-md mx-auto leading-relaxed">
+        <p className="text-gray-500 dark:text-gray-400 text-sm mb-8 max-w-md mx-auto leading-relaxed">
           Connect a bank account to start. Compound pulls your last 90 days of transactions
           automatically and builds your dashboard around what it finds — net worth, spending,
           budgets, and goals.
@@ -425,7 +425,7 @@ function DashboardStatStrip({
     <div className="bg-brand-green-light dark:bg-gray-900 rounded-2xl border border-brand-green/15 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-brand-green/10 dark:divide-gray-800">
       {/* Net Worth — headline */}
       <div className="px-5 py-4 sm:py-5">
-        <p className="text-[11px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-1">Net Worth</p>
+        <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400 mb-1">Net Worth</p>
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
           <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-white tabular-nums break-words">{fmt(netWorth)}</p>
           {netWorthMoMDelta !== null && netWorthMoMDelta !== 0 && (
@@ -437,12 +437,12 @@ function DashboardStatStrip({
             >
               {netWorthMoMDelta > 0 ? "▲" : "▼"} {fmtDelta(netWorthMoMDelta)}
               {netWorthMoMPct !== null && Number.isFinite(netWorthMoMPct) && (
-                <span className="text-slate-500 dark:text-slate-400">({fmtPct(netWorthMoMPct)})</span>
+                <span className="text-gray-500 dark:text-gray-400">({fmtPct(netWorthMoMPct)})</span>
               )}
             </span>
           )}
         </div>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 tabular-nums">
           Assets {fmt(totalAssets)} · Debt {fmt(totalDebt)}
         </p>
       </div>
@@ -466,7 +466,7 @@ function DashboardStatStrip({
             }`}>
               {fmt(Math.abs(safeToSpend))}
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 tabular-nums">
               {safeToSpend >= 0
                 ? <>≈ {fmt(Math.max(0, safePerDay))}/day · {daysLeft} day{daysLeft === 1 ? "" : "s"} left</>
                 : <>Committed more than {monthLabel}&apos;s income</>}
@@ -474,18 +474,18 @@ function DashboardStatStrip({
           </>
         ) : (
           <>
-            <p className="text-[11px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-1">Safe to Spend</p>
-            <p className="text-2xl sm:text-3xl font-bold text-slate-300 dark:text-slate-600 tabular-nums">—</p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">No income detected this month yet</p>
+            <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400 mb-1">Safe to Spend</p>
+            <p className="text-2xl sm:text-3xl font-bold text-gray-300 dark:text-gray-600 tabular-nums">—</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">No income detected this month yet</p>
           </>
         )}
       </div>
 
       {/* This month's spending */}
       <div className="px-5 py-4 sm:py-5">
-        <p className="text-[11px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400 mb-1">{monthLabel} Spending</p>
+        <p className="text-[11px] font-bold uppercase tracking-widest text-gray-500 dark:text-gray-400 mb-1">{monthLabel} Spending</p>
         <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-white tabular-nums">{fmt(totalSpent)}</p>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+        <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 tabular-nums">
           {totalBudgeted > 0
             ? <>of {fmt(totalBudgeted)} · <span className={budgetOver ? "text-rose-600 dark:text-rose-400 font-semibold" : "text-brand-green font-semibold"}>{budgetOver ? `${fmt(totalSpent - totalBudgeted)} over` : `${fmt(totalBudgeted - totalSpent)} left`}</span></>
             : "No budget set"}

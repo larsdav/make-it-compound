@@ -45,14 +45,14 @@ export default async function CoachOnboardingPage() {
         {trialExpired ? (
           <>
             <h1 className="text-3xl lg:text-5xl font-bold text-brand-black dark:text-white">Your free trial has ended.</h1>
-            <p className="mt-4 text-base text-slate-600 leading-relaxed max-w-xl mx-auto">
+            <p className="mt-4 text-base text-gray-600 leading-relaxed max-w-xl mx-auto">
               Choose a plan to get back into your dashboard and keep working with your clients.
             </p>
           </>
         ) : (
           <>
             <h1 className="text-3xl lg:text-5xl font-bold text-brand-black dark:text-white">Choose a plan to get started.</h1>
-            <p className="mt-4 text-base text-slate-600 leading-relaxed max-w-xl mx-auto">
+            <p className="mt-4 text-base text-gray-600 leading-relaxed max-w-xl mx-auto">
               Pick a plan to unlock your dashboard, invite your clients, and start every session with their real numbers in front of you.
             </p>
             <p className="mt-3 text-sm font-semibold text-brand-green">
@@ -76,12 +76,12 @@ export default async function CoachOnboardingPage() {
               </span>
             )}
             <h3 className="text-lg font-bold text-brand-black dark:text-white mb-1">{tier.name}</h3>
-            <p className="text-xs text-slate-500 mb-3">{tier.cap}</p>
+            <p className="text-xs text-gray-500 mb-3">{tier.cap}</p>
             <p className="mb-2">
               <span className="text-3xl font-bold text-brand-black dark:text-white">${tier.priceUsd}</span>
-              <span className="text-slate-500 text-sm ml-1">/ mo</span>
+              <span className="text-gray-500 text-sm ml-1">/ mo</span>
             </p>
-            <p className="text-xs text-slate-500 leading-relaxed">{tier.description}</p>
+            <p className="text-xs text-gray-500 leading-relaxed">{tier.description}</p>
           </div>
         ))}
       </section>
@@ -92,7 +92,7 @@ export default async function CoachOnboardingPage() {
         </p>
         <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {included.map((f) => (
-            <li key={f} className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
+            <li key={f} className="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
               <span className="text-brand-green mt-0.5" aria-hidden="true">✓</span>
               {f}
             </li>

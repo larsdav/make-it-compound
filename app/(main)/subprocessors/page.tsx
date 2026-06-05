@@ -87,7 +87,7 @@ export default function Subprocessors() {
             ← Make It Compound
           </Link>
           <h1 className="text-3xl font-bold text-brand-black">Sub-processors</h1>
-          <p className="text-slate-500 text-sm mt-2">Last updated: {LAST_UPDATED}</p>
+          <p className="text-gray-500 text-sm mt-2">Last updated: {LAST_UPDATED}</p>
         </div>
       </div>
 
@@ -139,9 +139,9 @@ export default function Subprocessors() {
                         {name}
                       </a>
                     </td>
-                    <td className="px-4 py-3 text-slate-600 min-w-[220px]">{purpose}</td>
-                    <td className="px-4 py-3 text-slate-600 min-w-[220px]">{data}</td>
-                    <td className="px-4 py-3 text-slate-500 whitespace-nowrap">{location}</td>
+                    <td className="px-4 py-3 text-gray-600 min-w-[220px]">{purpose}</td>
+                    <td className="px-4 py-3 text-gray-600 min-w-[220px]">{data}</td>
+                    <td className="px-4 py-3 text-gray-500 whitespace-nowrap">{location}</td>
                   </tr>
                 ))}
               </tbody>
@@ -170,7 +170,7 @@ export default function Subprocessors() {
         </div>
 
         {/* Bottom nav */}
-        <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm text-slate-500">
+        <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm text-gray-500">
           <Link href="/" className="hover:text-brand-green transition-colors">
             ← Back to Make It Compound
           </Link>

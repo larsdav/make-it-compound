@@ -117,7 +117,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-7 text-center">
           <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">📊</div>
           <p className="text-base font-semibold text-brand-black dark:text-white mb-1">No budget for {new Date(monthStart + "T12:00:00").toLocaleDateString("en-US", { month: "long" })} yet</p>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 max-w-md mx-auto leading-relaxed">
+          <p className="text-sm text-gray-500 dark:text-gray-400 mb-5 max-w-md mx-auto leading-relaxed">
             Give every dollar a job. Pick a few categories you care about — rent, groceries,
             one fun category — and set a monthly limit. Compound tracks spending against each
             limit automatically.
@@ -132,7 +132,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
           >
             <span className="text-lg leading-none" aria-hidden="true">+</span> Build your first budget
           </button>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-3">
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-3">
             …or use <span className="font-medium">Copy last month</span> below if you already had one.
           </p>
         </div>
@@ -146,7 +146,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
           <div className="flex items-center justify-between px-6 py-3.5 bg-emerald-50 dark:bg-emerald-950/30 border-b border-emerald-100 dark:border-emerald-900/40">
             <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-widest">Income</p>
-            <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+            <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
               <span className="font-semibold text-brand-green">
                 {fmt(Object.values(incomeByCat).reduce((s, v) => s + v, 0))}
               </span>
@@ -167,7 +167,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-semibold text-brand-green">{fmt(received)}</span>
-                      <span className="text-slate-300 dark:text-slate-600 text-sm">/</span>
+                      <span className="text-gray-300 dark:text-gray-600 text-sm">/</span>
                       <InlineAmount
                         valueCents={b.amount_cents}
                         ariaLabel={`Expected income for ${cat.name}`}
@@ -205,7 +205,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
 
       {/* 2. Overall remaining bar */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-4">
-        <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mb-2">
+        <div className="flex justify-between text-xs text-gray-500 dark:text-gray-400 mb-2">
           <span>{fmt(totalSpent)} of {fmt(totalBudgeted)} spent</span>
           <span className={remaining < 0 ? "text-rose-600 font-semibold" : ""}>
             {remaining < 0 ? `${fmt(Math.abs(remaining))} over budget` : `${fmt(remaining)} remaining`}
@@ -230,7 +230,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
       {/* 3. Add category to budget */}
       {unbudgetedCats.length > 0 && (
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none px-6 py-4">
-          <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest mb-3" id="add-cat-label">Add category to budget</p>
+          <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-3" id="add-cat-label">Add category to budget</p>
           <AddBudgetRow
             categories={unbudgetedCats}
             idPrefix="add-cat-row"
@@ -259,7 +259,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
               else { toast.success("Last month's budget copied"); router.refresh(); }
             }}
             disabled={saving}
-            className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-slate-500 dark:text-slate-400 border border-stone-200 dark:border-gray-700 rounded-xl hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
+            className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-gray-500 dark:text-gray-400 border border-stone-200 dark:border-gray-700 rounded-xl hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
           >
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
@@ -276,8 +276,8 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
         return (
           <div key={group.label} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
             <div className="flex items-center justify-between px-6 py-3.5 bg-stone-50 dark:bg-gray-800 border-b border-stone-100 dark:border-gray-700">
-              <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">{group.label}</p>
-              <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">{group.label}</p>
+              <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
                 <span className="font-semibold text-brand-black dark:text-white">{fmt(groupSpent)}</span>
                 <span>of {fmt(groupBudgeted)}</span>
               </div>
@@ -322,7 +322,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                       </div>
                       <div className="flex items-center gap-2">
                         <span className={`text-sm font-semibold ${over ? "text-rose-600" : "text-brand-black dark:text-white"}`}>{fmt(spent)}</span>
-                        <span className="text-slate-300 dark:text-slate-600 text-sm">/</span>
+                        <span className="text-gray-300 dark:text-gray-600 text-sm">/</span>
                         <InlineAmount
                           valueCents={b.amount_cents}
                           ariaLabel={`Budget for ${cat.name}`}
@@ -341,7 +341,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                     </div>
                     <div className="flex items-center justify-between mt-1.5">
                       <div className="flex items-center gap-2">
-                        <p className={`text-xs ${over ? "text-rose-500 font-medium" : "text-slate-500 dark:text-slate-400"}`}>
+                        <p className={`text-xs ${over ? "text-rose-500 font-medium" : "text-gray-500 dark:text-gray-400"}`}>
                           {over ? `${fmt(Math.abs(left))} over` : `${fmt(left)} left`}
                         </p>
                         {over && (
@@ -356,7 +356,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                             <button
                               type="button"
                               onClick={() => toggleDrill(b.category_id)}
-                              className="text-xs text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white underline-offset-2 hover:underline transition-colors"
+                              className="text-xs text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white underline-offset-2 hover:underline transition-colors"
                             >
                               {openDrill === b.category_id ? "Hide" : "See why"}
                             </button>
@@ -364,7 +364,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                         )}
                       </div>
                       {delta !== null && (
-                        <p className={`text-xs ${delta === 0 ? "text-slate-500 dark:text-slate-400" : delta > 0 ? "text-rose-400" : "text-emerald-500"}`}>
+                        <p className={`text-xs ${delta === 0 ? "text-gray-500 dark:text-gray-400" : delta > 0 ? "text-rose-400" : "text-emerald-500"}`}>
                           {delta === 0
                             ? "same as last month"
                             : `${delta > 0 ? "+" : ""}${fmt(Math.abs(delta))} vs last month`}
@@ -376,9 +376,9 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                     {openDrill === b.category_id && (
                       <div className="mt-3 pt-3 border-t border-stone-100 dark:border-gray-700">
                         {drillLoading[b.category_id] ? (
-                          <p className="text-xs text-slate-500 dark:text-slate-400 py-1">Loading transactions…</p>
+                          <p className="text-xs text-gray-500 dark:text-gray-400 py-1">Loading transactions…</p>
                         ) : (drillData[b.category_id] ?? []).length === 0 ? (
-                          <p className="text-xs text-slate-500 dark:text-slate-400 py-1">No transactions found.</p>
+                          <p className="text-xs text-gray-500 dark:text-gray-400 py-1">No transactions found.</p>
                         ) : (
                           <div className="space-y-0.5">
                             {(drillData[b.category_id] ?? []).map(t => (
@@ -387,7 +387,7 @@ export default function BudgetEditor({ budgets, incomeBudgets, allCategories, sp
                                   <p className="text-xs font-medium text-brand-black dark:text-white truncate">
                                     {t.merchant_name ?? t.name}
                                   </p>
-                                  <p className="text-[10px] text-slate-500 dark:text-slate-400">{t.date}</p>
+                                  <p className="text-[10px] text-gray-500 dark:text-gray-400">{t.date}</p>
                                 </div>
                                 <p className="text-xs font-semibold text-rose-500 shrink-0 tabular-nums">{fmt(t.amount_cents)}</p>
                               </div>

@@ -39,14 +39,14 @@ export default function GettingStartedChecklist({ items, dismissed }: Props) {
           <h2 id="gs-heading" className="font-semibold text-brand-black dark:text-white">
             Get the most out of Compound
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
             {completeCount} of {items.length} done · {pct}%
           </p>
         </div>
         <form action={dismissGettingStarted}>
           <button
             type="submit"
-            className="text-xs text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white underline"
+            className="text-xs text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white underline"
             aria-label="Hide getting started checklist"
           >
             Hide
@@ -88,20 +88,20 @@ export default function GettingStartedChecklist({ items, dismissed }: Props) {
                 <span
                   className={`block text-sm font-medium ${
                     item.done
-                      ? "line-through text-slate-500 dark:text-slate-400"
+                      ? "line-through text-gray-500 dark:text-gray-400"
                       : "text-brand-black dark:text-white"
                   }`}
                 >
                   {item.label}
                 </span>
                 {item.hint && !item.done && (
-                  <span className="block text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-snug">
+                  <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5 leading-snug">
                     {item.hint}
                   </span>
                 )}
               </span>
               {!item.done && (
-                <span aria-hidden="true" className="text-slate-500 dark:text-slate-400 text-sm shrink-0 mt-0.5">
+                <span aria-hidden="true" className="text-gray-500 dark:text-gray-400 text-sm shrink-0 mt-0.5">
                   →
                 </span>
               )}

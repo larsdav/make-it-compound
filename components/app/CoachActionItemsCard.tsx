@@ -94,17 +94,17 @@ export default function CoachActionItemsCard({ initialItems, coachName }: Props)
                 {isDone && <span aria-hidden="true">✓</span>}
               </button>
               <div className="flex-1 min-w-0">
-                <p className={`text-sm ${isDone ? "line-through text-slate-400" : "text-brand-black dark:text-white"}`}>
+                <p className={`text-sm ${isDone ? "line-through text-gray-400" : "text-brand-black dark:text-white"}`}>
                   {item.title}
                 </p>
                 {item.detail && !isDone && (
-                  <p className="text-xs text-slate-500 mt-0.5">{item.detail}</p>
+                  <p className="text-xs text-gray-500 mt-0.5">{item.detail}</p>
                 )}
                 {!isDone && due.label && (
                   <p className={`text-xs mt-1 ${
                     due.tone === "overdue" ? "text-rose-600 font-semibold"
                     : due.tone === "soon"  ? "text-amber-600 font-semibold"
-                    : "text-slate-400"
+                    : "text-gray-400"
                   }`}>
                     {due.label}
                   </p>

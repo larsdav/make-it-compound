@@ -40,7 +40,7 @@ export default function CoachDirectory({
         <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
           We&apos;re onboarding coaches now
         </h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+        <p className="text-sm text-gray-500 dark:text-gray-400 max-w-sm mx-auto">
           The directory will fill up soon. Check back, or reach out and we&apos;ll
           match you with a coach when one is available.
         </p>
@@ -63,7 +63,7 @@ export default function CoachDirectory({
             className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
               selected === null
                 ? "bg-brand-green text-white border-brand-green"
-                : "border-stone-200 dark:border-gray-700 text-slate-500 dark:text-slate-400 hover:border-brand-green hover:text-brand-green"
+                : "border-stone-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-brand-green hover:text-brand-green"
             }`}
           >
             All
@@ -75,7 +75,7 @@ export default function CoachDirectory({
               className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
                 selected === s
                   ? "bg-brand-green text-white border-brand-green"
-                  : "border-stone-200 dark:border-gray-700 text-slate-500 dark:text-slate-400 hover:border-brand-green hover:text-brand-green"
+                  : "border-stone-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-brand-green hover:text-brand-green"
               }`}
             >
               {s}
@@ -107,14 +107,14 @@ export default function CoachDirectory({
                   {c.firstName} {c.lastInitial}.
                 </p>
                 {c.specialties.length > 0 && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                     {c.specialties.slice(0, 3).join(" · ")}
                   </p>
                 )}
               </div>
             </div>
             {c.bio && (
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-4">
+              <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed mb-4">
                 {c.bio}
               </p>
             )}
@@ -130,7 +130,7 @@ export default function CoachDirectory({
             ) : (
               <Link
                 href="/contact"
-                className="inline-block w-full text-center px-4 py-2 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
+                className="inline-block w-full text-center px-4 py-2 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-semibold text-gray-600 dark:text-gray-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
               >
                 Get in touch
               </Link>

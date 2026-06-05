@@ -77,7 +77,7 @@ export default function AddBudgetRow({
         </div>
         <div className="flex gap-2">
           <div className="flex-1 sm:w-32 relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
             <label htmlFor={amountId} className="sr-only">{amountLabel}</label>
             <input id={amountId} type="number" min="0" max="999999999" step="1" placeholder="0" value={amount}
               onChange={e => { setAmount(e.target.value); setError(null); }}

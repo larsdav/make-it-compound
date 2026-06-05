@@ -65,7 +65,7 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
   return (
     <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6">
       <h2 className="text-lg font-bold text-brand-black dark:text-white mb-1">Household Members</h2>
-      <p className="text-sm text-slate-500 dark:text-slate-400 mb-5">
+      <p className="text-sm text-gray-500 dark:text-gray-400 mb-5">
         Invite your partner or spouse so you both see the same budgets, goals, and account balances.
         Members can view and edit their own data; the combined household view is accessible to all members.
       </p>
@@ -84,9 +84,9 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-brand-black dark:text-white truncate">
                   {m.fullName ?? "Unnamed member"}
-                  {m.id === currentUserId && <span className="text-xs text-slate-400 ml-2">(you)</span>}
+                  {m.id === currentUserId && <span className="text-xs text-gray-400 ml-2">(you)</span>}
                 </p>
-                <p className="text-xs text-slate-400 capitalize">{m.role}</p>
+                <p className="text-xs text-gray-400 capitalize">{m.role}</p>
               </div>
               {isOwner && m.id !== currentUserId && (
                 <button
@@ -105,7 +105,7 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
       {/* Invite form — owner only, up to 5 members total */}
       {isOwner && memberList.length < 5 ? (
         <div className={others.length > 0 ? "border-t border-stone-100 dark:border-gray-800 pt-5" : ""}>
-          <label htmlFor="household-invite-email" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2">
+          <label htmlFor="household-invite-email" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
             Invite partner by email
           </label>
           <div className="flex gap-2">
@@ -117,7 +117,7 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
               onKeyDown={(e) => { if (e.key === "Enter") sendInvite(); }}
               placeholder="partner@example.com"
               maxLength={254}
-              className="flex-1 px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green placeholder:text-slate-400"
+              className="flex-1 px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green placeholder:text-gray-400"
             />
             <button
               onClick={sendInvite}
@@ -127,14 +127,14 @@ export function HouseholdMembersPanel({ currentUserId, isOwner, members }: Props
               {sending ? "Sending…" : "Invite"}
             </button>
           </div>
-          <p className="text-xs text-slate-400 mt-2">
+          <p className="text-xs text-gray-400 mt-2">
             They&apos;ll get an email with a link to create their account and join your household.
           </p>
         </div>
       ) : !isOwner ? (
-        <p className="text-sm text-slate-400 italic">Only the household owner can invite new members.</p>
+        <p className="text-sm text-gray-400 italic">Only the household owner can invite new members.</p>
       ) : (
-        <p className="text-xs text-slate-400">Household is full (max 5 members).</p>
+        <p className="text-xs text-gray-400">Household is full (max 5 members).</p>
       )}
     </section>
   );

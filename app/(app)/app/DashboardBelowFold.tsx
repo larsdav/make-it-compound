@@ -372,7 +372,7 @@ export default async function DashboardBelowFold({
                       <div className="flex items-center justify-between mb-1">
                         <div className="flex items-center gap-2">
                           <span className="text-base w-6 text-center">{cat.icon}</span>
-                          <span className="text-sm text-slate-700 dark:text-slate-300">{cat.name}</span>
+                          <span className="text-sm text-gray-700 dark:text-gray-300">{cat.name}</span>
                         </div>
                         <span className="text-sm font-semibold text-brand-black dark:text-white">{fmt(cat.total)}</span>
                       </div>
@@ -385,8 +385,8 @@ export default async function DashboardBelowFold({
               </div>
               {totalBudgeted > 0 && daysElapsed < daysInMonth && (
                 <div className="mt-4 pt-3 border-t border-stone-100 dark:border-gray-800 flex items-center justify-between text-xs">
-                  <span className="text-slate-500 dark:text-slate-400">Projected month-end</span>
-                  <span className={`font-semibold ${projectedMonthEnd > totalBudgeted ? "text-rose-600" : "text-slate-600 dark:text-slate-300"}`}>
+                  <span className="text-gray-500 dark:text-gray-400">Projected month-end</span>
+                  <span className={`font-semibold ${projectedMonthEnd > totalBudgeted ? "text-rose-600" : "text-gray-600 dark:text-gray-300"}`}>
                     {fmt(projectedMonthEnd)}
                     {projectedMonthEnd > totalBudgeted && <span className="text-rose-500 ml-1">(over budget)</span>}
                   </span>
@@ -433,7 +433,7 @@ export default async function DashboardBelowFold({
                       <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-2">
                         <div className="h-2 rounded-full bg-brand-green" style={{ width: `${p}%` }} />
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{fmt(currentCents)} of {fmt(g.target_amount_cents)}</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">{fmt(currentCents)} of {fmt(g.target_amount_cents)}</p>
                     </div>
                   );
                 })}
@@ -451,7 +451,7 @@ export default async function DashboardBelowFold({
           <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-gray-800">
             <div>
               <p className="font-semibold text-brand-black dark:text-white">Due this month</p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Recurring bills not yet seen in {monthLabel}</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Recurring bills not yet seen in {monthLabel}</p>
             </div>
             <Link href="/app/transactions" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
               Transactions →
@@ -468,7 +468,7 @@ export default async function DashboardBelowFold({
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-brand-black dark:text-white truncate">{item.merchant}</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Recurring · typically {fmt(item.typicalCents)}</p>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">Recurring · typically {fmt(item.typicalCents)}</p>
                 </div>
                 <span className="text-xs font-medium text-amber-600 bg-amber-50 px-2 py-0.5 rounded-full shrink-0">Pending</span>
               </div>
@@ -507,7 +507,7 @@ export default async function DashboardBelowFold({
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium text-brand-black dark:text-white truncate">{t.merchant_name_normalized || t.merchant_name || t.name}</p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">{cat?.name ?? "Uncategorized"} · {fmtDate(t.date)}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">{cat?.name ?? "Uncategorized"} · {fmtDate(t.date)}</p>
                   </div>
                   <p className={`text-sm font-semibold shrink-0 ${t.amount_cents < 0 ? "text-brand-green" : "text-brand-black dark:text-white"}`}>
                     {t.amount_cents < 0 ? "+" : ""}{fmt(Math.abs(t.amount_cents))}
@@ -610,19 +610,19 @@ function MonthAtGlanceCard({
       <p className="font-semibold text-brand-black dark:text-white mb-4">{monthLabel} at a glance</p>
       <div className="grid grid-cols-2 gap-4 text-sm">
         <div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Spent</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">Spent</p>
           <p className="text-lg font-bold text-brand-black dark:text-white">{fmt(totalSpent)}</p>
         </div>
         <div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Net so far</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">Net so far</p>
           <p className={`text-lg font-bold ${net >= 0 ? "text-brand-green" : "text-rose-600"}`}>{fmt(net)}</p>
         </div>
         <div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Projected month-end</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">Projected month-end</p>
           <p className="text-lg font-bold text-brand-black dark:text-white">{fmt(projectedMonthEnd)}</p>
         </div>
         <div>
-          <p className="text-xs text-slate-500 dark:text-slate-400">Days left</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">Days left</p>
           <p className="text-lg font-bold text-brand-black dark:text-white">{daysLeft}</p>
         </div>
       </div>

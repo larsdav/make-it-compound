@@ -107,7 +107,7 @@ export default function CoverFromCategoryModal({
             <h2 id="cover-modal-title" className="text-lg font-bold text-brand-black dark:text-white">
               Cover {toRow.categories?.icon} {toRow.categories?.name ?? "Category"}
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
               Shifts budget dollars from one category to another. It doesn&apos;t
               move real money — your account balances and spent totals stay
               the same.
@@ -116,7 +116,7 @@ export default function CoverFromCategoryModal({
           <button
             onClick={onClose}
             aria-label="Close"
-            className="p-1 text-slate-400 hover:text-brand-black dark:hover:text-white"
+            className="p-1 text-gray-400 hover:text-brand-black dark:hover:text-white"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -125,14 +125,14 @@ export default function CoverFromCategoryModal({
         </div>
 
         {fromCandidates.length === 0 ? (
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-gray-500 dark:text-gray-400">
             No other budgeted categories this month to move money from. Try
             adding more categories to your budget first.
           </p>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label htmlFor="cover-from-cat" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+              <label htmlFor="cover-from-cat" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">
                 Take from
               </label>
               <select
@@ -150,11 +150,11 @@ export default function CoverFromCategoryModal({
             </div>
 
             <div>
-              <label htmlFor="cover-amount" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+              <label htmlFor="cover-amount" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">
                 Amount
               </label>
               <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">$</span>
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">$</span>
                 <input
                   id="cover-amount"
                   type="number" min="0.01" step="0.01"
@@ -169,7 +169,7 @@ export default function CoverFromCategoryModal({
             </div>
 
             <div>
-              <label htmlFor="cover-note" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+              <label htmlFor="cover-note" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">
                 Note (optional)
               </label>
               <input

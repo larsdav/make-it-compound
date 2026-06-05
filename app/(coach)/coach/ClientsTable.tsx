@@ -127,7 +127,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
               className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
                 filter === f.id
                   ? "bg-brand-green text-white border-brand-green"
-                  : "bg-white dark:bg-gray-900 border-stone-200 dark:border-gray-700 text-slate-500 dark:text-slate-400 hover:border-brand-green hover:text-brand-green"
+                  : "bg-white dark:bg-gray-900 border-stone-200 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:border-brand-green hover:text-brand-green"
               }`}
             >
               {f.label} <span className="opacity-70">({f.count})</span>
@@ -144,13 +144,13 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
             placeholder="Search by name…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="w-full sm:w-64 rounded-xl border border-stone-200 dark:border-gray-700 px-3 py-1.5 text-sm bg-white dark:bg-gray-900 text-brand-black dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-brand-green"
+            className="w-full sm:w-64 rounded-xl border border-stone-200 dark:border-gray-700 px-3 py-1.5 text-sm bg-white dark:bg-gray-900 text-brand-black dark:text-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-brand-green"
           />
         </div>
       </div>
 
       {visible.length === 0 ? (
-        <div className="bg-white dark:bg-gray-900 rounded-2xl p-10 text-center text-sm text-slate-500" role="status">
+        <div className="bg-white dark:bg-gray-900 rounded-2xl p-10 text-center text-sm text-gray-500" role="status">
           No clients match this filter.
         </div>
       ) : (
@@ -167,9 +167,9 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-brand-black dark:text-white truncate">
-                        {c.fullName ?? <span className="text-slate-400 font-normal">(no name set)</span>}
+                        {c.fullName ?? <span className="text-gray-400 font-normal">(no name set)</span>}
                       </p>
-                      <p className="text-xs text-slate-500 mt-0.5">
+                      <p className="text-xs text-gray-500 mt-0.5">
                         Last active {c.lastActiveAt ? fmtDate(c.lastActiveAt) : "never"}
                         {c.nextSessionAt && (
                           <span className={`ml-2 font-semibold ${new Date(c.nextSessionAt) <= new Date() ? "text-rose-600" : "text-brand-green"}`}>
@@ -208,7 +208,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
           {/* Desktop: full table */}
           <div className="hidden md:block bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
             <table className="w-full min-w-[720px]" aria-label="Connected clients">
-            <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-slate-500">
+            <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-gray-500">
               <tr>
                 <th className="text-left px-6 py-3">Client</th>
                 <th className="text-left px-6 py-3">Last active</th>
@@ -226,10 +226,10 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                 return (
                   <tr key={c.customerId} className="border-t border-stone-100 dark:border-gray-800">
                     <td className="px-6 py-4 text-sm text-brand-black dark:text-white">
-                      {c.fullName ?? <span className="text-slate-400">(no name set)</span>}
+                      {c.fullName ?? <span className="text-gray-400">(no name set)</span>}
                     </td>
-                    <td className="px-6 py-4 text-sm text-slate-500">
-                      {c.lastActiveAt ? fmtDate(c.lastActiveAt) : <span className="text-slate-400">never</span>}
+                    <td className="px-6 py-4 text-sm text-gray-500">
+                      {c.lastActiveAt ? fmtDate(c.lastActiveAt) : <span className="text-gray-400">never</span>}
                     </td>
                     <td className="px-6 py-4 text-sm">
                       {c.nextSessionAt ? (
@@ -237,7 +237,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
                           {fmtSessionDate(c.nextSessionAt)}
                         </span>
                       ) : (
-                        <span className="text-slate-400">—</span>
+                        <span className="text-gray-400">—</span>
                       )}
                     </td>
                     <td className="px-6 py-4 text-sm"><BudgetBadge health={c.budgetHealth} budgetedCents={c.budgetedCents} spentCents={c.spentCents} /></td>
@@ -282,7 +282,7 @@ function BudgetBadge({ health, budgetedCents, spentCents }: {
     on_track:        "bg-emerald-100 text-emerald-700",
     over_budget:     "bg-rose-100 text-rose-700",
     needs_attention: "bg-amber-100 text-amber-700",
-    no_data:         "bg-stone-100 text-slate-500",
+    no_data:         "bg-stone-100 text-gray-500",
   } as const;
   const label = {
     on_track:        "on track",
@@ -307,7 +307,7 @@ function PlaidBadge({ status }: { status: ClientRow["plaidStatus"] }) {
   const styles = {
     healthy:        "bg-emerald-100 text-emerald-700",
     needs_reauth:   "bg-rose-100 text-rose-700",
-    no_connection:  "bg-stone-100 text-slate-500",
+    no_connection:  "bg-stone-100 text-gray-500",
   } as const;
   const label = {
     healthy:        "synced",

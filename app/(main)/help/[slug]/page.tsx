@@ -68,10 +68,10 @@ export default async function HelpArticlePage({ params }: PageProps) {
                 <li key={s.slug}>
                   <Link
                     href={`/help/${s.slug}`}
-                    className="block py-2 text-sm text-slate-700 hover:text-brand-green transition-colors"
+                    className="block py-2 text-sm text-gray-700 hover:text-brand-green transition-colors"
                   >
                     {s.title}
-                    <span className="text-slate-400 ml-2 text-xs">{s.summary}</span>
+                    <span className="text-gray-400 ml-2 text-xs">{s.summary}</span>
                   </Link>
                 </li>
               ))}
@@ -89,7 +89,7 @@ export default async function HelpArticlePage({ params }: PageProps) {
           </Link>
         </div>
 
-        <div className="mt-8 flex items-center justify-between text-sm text-slate-500">
+        <div className="mt-8 flex items-center justify-between text-sm text-gray-500">
           <Link href="/help" className="hover:text-brand-green transition-colors">
             ← All help articles
           </Link>

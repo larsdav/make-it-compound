@@ -75,8 +75,8 @@ export default function BillingActions({ hasActiveSub, currentPlan }: Props) {
               }`}
             >
               <h3 className="font-bold text-lg">{p.name}</h3>
-              <p className="text-2xl font-bold mt-1">${p.price}<span className="text-sm font-normal text-slate-500">/mo</span></p>
-              <p className="text-sm text-slate-600 mb-4">{p.cap}</p>
+              <p className="text-2xl font-bold mt-1">${p.price}<span className="text-sm font-normal text-gray-500">/mo</span></p>
+              <p className="text-sm text-gray-600 mb-4">{p.cap}</p>
               <button
                 onClick={() => openCheckout(p.id)}
                 disabled={busy === p.id || isCurrent}

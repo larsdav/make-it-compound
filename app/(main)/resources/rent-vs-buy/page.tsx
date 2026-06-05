@@ -31,8 +31,8 @@ export default function RentVsBuyPage() {
       <section className="bg-brand-cream py-16 lg:py-24">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           <RentVsBuyCalculator />
-          <p className="mt-8 text-xs text-slate-500 leading-relaxed">
-            <strong className="text-slate-600">Disclaimer:</strong> This calculator is provided for
+          <p className="mt-8 text-xs text-gray-500 leading-relaxed">
+            <strong className="text-gray-600">Disclaimer:</strong> This calculator is provided for
             educational and informational purposes only and produces estimates based on the figures and
             assumptions you enter, including future home appreciation and investment returns that are
             not guaranteed. Actual results depend on market conditions, taxes, and terms specific to
@@ -52,19 +52,19 @@ export default function RentVsBuyPage() {
           <h2 className="text-2xl lg:text-3xl font-bold text-brand-black mb-6">
             Why the answer matters more than the headline
           </h2>
-          <p className="text-slate-600 leading-relaxed mb-4">
+          <p className="text-gray-600 leading-relaxed mb-4">
             &ldquo;Buying always wins over renting&rdquo; is a half-truth that has cost middle-income
             families a lot of money. The honest math depends on five inputs most calculators
             quietly omit:
           </p>
-          <ul className="list-disc list-inside space-y-2 text-slate-600 leading-relaxed mb-6">
+          <ul className="list-disc list-inside space-y-2 text-gray-600 leading-relaxed mb-6">
             <li><strong>Maintenance & repairs.</strong> Roofs, water heaters, HVAC. Plan for 1% of home value per year.</li>
             <li><strong>Closing costs.</strong> 3% in, 6% out. That&apos;s a 9% round-trip toll.</li>
             <li><strong>Opportunity cost of the down payment.</strong> $45K parked in equity isn&apos;t earning 7% in an index fund.</li>
             <li><strong>Property tax & insurance.</strong> Half of every monthly payment in some states.</li>
             <li><strong>Time horizon.</strong> If you sell before year 5–7, transaction costs usually swamp appreciation.</li>
           </ul>
-          <p className="text-slate-600 leading-relaxed">
+          <p className="text-gray-600 leading-relaxed">
             Run your real numbers above. Then compare the &ldquo;net cost&rdquo; lines —
             whichever ends lower is the option that built more wealth for the same monthly spend.
           </p>

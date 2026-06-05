@@ -124,13 +124,13 @@ export default function CoachDemoPage() {
               <div className="min-w-0">
                 <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Read-only client view</p>
                 <h1 className="text-3xl font-bold text-brand-black">{CLIENT.name}</h1>
-                <p className="text-sm text-slate-500 mt-1">Client since {CLIENT.since}</p>
+                <p className="text-sm text-gray-500 mt-1">Client since {CLIENT.since}</p>
               </div>
               <button
                 type="button"
                 disabled
                 title="Available in the live product"
-                className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-stone-200 bg-white text-sm font-semibold text-slate-400 cursor-not-allowed"
+                className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-stone-200 bg-white text-sm font-semibold text-gray-400 cursor-not-allowed"
               >
                 Download snapshot PDF
               </button>
@@ -165,11 +165,11 @@ export default function CoachDemoPage() {
                         <div className="w-1/3 bg-emerald-500 rounded-t" style={{ height: `${Math.max(2, Math.round((t.incomeCents / TREND_MAX) * 100))}%` }} title={`Income ${fmt(t.incomeCents)}`} />
                         <div className="w-1/3 bg-rose-400 rounded-t" style={{ height: `${Math.max(2, Math.round((t.expenseCents / TREND_MAX) * 100))}%` }} title={`Spent ${fmt(t.expenseCents)}`} />
                       </div>
-                      <span className="text-[10px] text-slate-400">{t.label}</span>
+                      <span className="text-[10px] text-gray-400">{t.label}</span>
                     </div>
                   ))}
                 </div>
-                <div className="flex gap-4 mt-4 text-xs text-slate-500">
+                <div className="flex gap-4 mt-4 text-xs text-gray-500">
                   <span className="flex items-center"><span className="inline-block w-2.5 h-2.5 rounded-sm bg-emerald-500 mr-1.5" aria-hidden="true" />Income</span>
                   <span className="flex items-center"><span className="inline-block w-2.5 h-2.5 rounded-sm bg-rose-400 mr-1.5" aria-hidden="true" />Spent</span>
                 </div>
@@ -188,7 +188,7 @@ export default function CoachDemoPage() {
                       <li key={b.category}>
                         <div className="flex items-baseline justify-between text-sm mb-1.5 gap-3">
                           <span className="font-medium text-brand-black truncate">{b.category}</span>
-                          <span className={`tabular-nums shrink-0 ${over ? "text-rose-600 font-semibold" : "text-slate-500"}`}>
+                          <span className={`tabular-nums shrink-0 ${over ? "text-rose-600 font-semibold" : "text-gray-500"}`}>
                             {fmt(b.spentCents)} / {fmt(b.budgetedCents)}
                             {over && <span className="ml-2 text-xs">over</span>}
                           </span>
@@ -219,14 +219,14 @@ export default function CoachDemoPage() {
                           </p>
                           <span className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full ${badge}`}>{g.status}</span>
                         </div>
-                        <div className="flex items-baseline justify-between text-xs text-slate-500 mb-1.5">
+                        <div className="flex items-baseline justify-between text-xs text-gray-500 mb-1.5">
                           <span className="tabular-nums">{fmt(g.currentCents)} / {fmt(g.targetCents)}</span>
                           <span className="tabular-nums">{g.pct}%</span>
                         </div>
                         <div className="h-2 bg-stone-100 rounded-full overflow-hidden">
                           <div className={`h-full ${tone}`} style={{ width: `${g.pct}%` }} aria-hidden="true" />
                         </div>
-                        <p className="text-xs text-slate-400 mt-2">
+                        <p className="text-xs text-gray-400 mt-2">
                           {g.months} month{g.months === 1 ? "" : "s"} left · needs {fmt(g.monthlyNeeded)}/mo to finish
                         </p>
                       </li>
@@ -241,14 +241,14 @@ export default function CoachDemoPage() {
               <h2 className="text-sm font-bold text-brand-black mb-3">Accounts</h2>
               <div className="bg-white rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
                 <table className="w-full min-w-[480px] text-sm">
-                  <thead className="bg-stone-50 text-xs text-slate-500 uppercase tracking-wider">
+                  <thead className="bg-stone-50 text-xs text-gray-500 uppercase tracking-wider">
                     <tr><th className="text-left px-6 py-3">Name</th><th className="text-left px-6 py-3">Type</th><th className="text-right px-6 py-3">Balance</th></tr>
                   </thead>
                   <tbody>
                     {ACCOUNTS.map((a) => (
                       <tr key={a.name} className="border-t border-stone-100">
                         <td className="px-6 py-3 text-brand-black">{a.name}</td>
-                        <td className="px-6 py-3 text-slate-500">{a.subtype}</td>
+                        <td className="px-6 py-3 text-gray-500">{a.subtype}</td>
                         <td className="px-6 py-3 text-right font-medium tabular-nums">{fmt(a.balanceCents)}</td>
                       </tr>
                     ))}
@@ -263,14 +263,14 @@ export default function CoachDemoPage() {
                 <h2 className="text-sm font-bold text-brand-black">Recent transactions</h2>
                 <div className="flex flex-wrap gap-2 sm:ml-auto">
                   <input type="search" disabled placeholder="Search merchant or category…" aria-label="Search transactions"
-                    className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs bg-white text-slate-400 min-w-[180px]" />
-                  <span className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs bg-white text-slate-500">All months ▾</span>
-                  <span className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs bg-white text-slate-500">All categories ▾</span>
+                    className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs bg-white text-gray-400 min-w-[180px]" />
+                  <span className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs bg-white text-gray-500">All months ▾</span>
+                  <span className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs bg-white text-gray-500">All categories ▾</span>
                 </div>
               </div>
               <div className="bg-white rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
                 <table className="w-full min-w-[480px] text-sm">
-                  <thead className="bg-stone-50 text-xs text-slate-500 uppercase tracking-wider">
+                  <thead className="bg-stone-50 text-xs text-gray-500 uppercase tracking-wider">
                     <tr>
                       <th className="text-left px-6 py-3">Date</th>
                       <th className="text-left px-6 py-3">Merchant</th>
@@ -281,9 +281,9 @@ export default function CoachDemoPage() {
                   <tbody>
                     {TRANSACTIONS.map((t, i) => (
                       <tr key={i} className="border-t border-stone-100">
-                        <td className="px-6 py-3 text-slate-500">{t.date}</td>
+                        <td className="px-6 py-3 text-gray-500">{t.date}</td>
                         <td className="px-6 py-3 text-brand-black">{t.name}</td>
-                        <td className="px-6 py-3 text-slate-500">{t.category}</td>
+                        <td className="px-6 py-3 text-gray-500">{t.category}</td>
                         <td className="px-6 py-3 text-right font-medium tabular-nums">{fmt(t.amountCents)}</td>
                       </tr>
                     ))}
@@ -313,7 +313,7 @@ export default function CoachDemoPage() {
                   <p className="text-sm font-semibold text-brand-black truncate">🛡️ Build 3-month buffer</p>
                   <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">proposed</span>
                 </div>
-                <p className="text-xs text-slate-500 mt-1">$1,800/mo · awaiting client</p>
+                <p className="text-xs text-gray-500 mt-1">$1,800/mo · awaiting client</p>
               </li>
             </ul>
           </Panel>
@@ -322,11 +322,11 @@ export default function CoachDemoPage() {
           <Panel title="Meeting cadence" helper="We email you the pre-session brief 24h before the next session.">
             <div className="space-y-2 text-sm">
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">Cadence</span>
+                <span className="text-gray-500">Cadence</span>
                 <span className="font-semibold text-brand-black">Every other week</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="text-slate-500">Next session</span>
+                <span className="text-gray-500">Next session</span>
                 <span className="font-semibold text-brand-black">Jun 20, 10:00 AM</span>
               </div>
             </div>
@@ -338,7 +338,7 @@ export default function CoachDemoPage() {
               <div className="flex justify-start">
                 <div className="bg-stone-100 rounded-2xl rounded-bl-sm px-3 py-2 text-sm text-brand-black max-w-[85%]">
                   Got the raise — where should the extra go?
-                  <span className="block text-[10px] text-slate-400 mt-1">Jordan · 9:42 AM</span>
+                  <span className="block text-[10px] text-gray-400 mt-1">Jordan · 9:42 AM</span>
                 </div>
               </div>
               <div className="flex justify-end">
@@ -348,7 +348,7 @@ export default function CoachDemoPage() {
                 </div>
               </div>
               <div className="pt-1">
-                <span className="block w-full rounded-lg border border-stone-200 px-3 py-2 text-sm text-slate-400 bg-white">Write a message…</span>
+                <span className="block w-full rounded-lg border border-stone-200 px-3 py-2 text-sm text-gray-400 bg-white">Write a message…</span>
               </div>
             </div>
           </Panel>
@@ -357,8 +357,8 @@ export default function CoachDemoPage() {
           <Panel title="Session notes" action="Add / edit" helper="Coach-private · encrypted">
             <ul className="space-y-3">
               <li className="text-sm">
-                <p className="text-xs font-semibold text-slate-500 mb-1">Jun 6, 2026</p>
-                <p className="text-slate-700 line-clamp-3 whitespace-pre-wrap">
+                <p className="text-xs font-semibold text-gray-500 mb-1">Jun 6, 2026</p>
+                <p className="text-gray-700 line-clamp-3 whitespace-pre-wrap">
                   Jordan got a raise in May — great moment to lock in the higher savings rate before lifestyle creep. Motivated by the Disney trip; tie the buffer goal to that.
                 </p>
               </li>
@@ -368,7 +368,7 @@ export default function CoachDemoPage() {
           <div className="flex items-center justify-between gap-3 text-xs">
             <span className="text-brand-green underline">Open full notes →</span>
             <button type="button" disabled title="Available in the live product"
-              className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-slate-400 font-semibold cursor-not-allowed">
+              className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-gray-400 font-semibold cursor-not-allowed">
               Export compliance PDF
             </button>
           </div>
@@ -402,9 +402,9 @@ export default function CoachDemoPage() {
 function Stat({ label, value, sub, valueClass }: { label: string; value: string; sub?: string; valueClass?: string }) {
   return (
     <div className="bg-white rounded-2xl p-5 shadow-sm">
-      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">{label}</p>
+      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">{label}</p>
       <p className={`text-2xl font-bold tabular-nums ${valueClass ?? "text-brand-black"}`}>{value}</p>
-      {sub && <p className="text-xs text-slate-400 mt-1 tabular-nums">{sub}</p>}
+      {sub && <p className="text-xs text-gray-400 mt-1 tabular-nums">{sub}</p>}
     </div>
   );
 }
@@ -430,7 +430,7 @@ function Panel({
         </h2>
         {action && <span className="text-xs font-semibold text-brand-green">{action}</span>}
       </header>
-      {helper && <p className="text-xs text-slate-500 mb-4">{helper}</p>}
+      {helper && <p className="text-xs text-gray-500 mb-4">{helper}</p>}
       {!helper && <div className="mb-2" />}
       {children}
     </section>
@@ -444,9 +444,9 @@ function ActionItem({ label, done, due, dueTone }: { label: string; done?: boole
         {done && <span aria-hidden="true" className="text-xs leading-none">✓</span>}
       </span>
       <div className="flex-1 min-w-0">
-        <p className={`text-sm ${done ? "line-through text-slate-400" : "text-brand-black"}`}>{label}</p>
+        <p className={`text-sm ${done ? "line-through text-gray-400" : "text-brand-black"}`}>{label}</p>
         {!done && due && (
-          <p className={`text-xs mt-1 ${dueTone === "soon" ? "text-amber-600 font-semibold" : "text-slate-400"}`}>{due}</p>
+          <p className={`text-xs mt-1 ${dueTone === "soon" ? "text-amber-600 font-semibold" : "text-gray-400"}`}>{due}</p>
         )}
       </div>
     </li>
@@ -462,7 +462,7 @@ function SessionBrief() {
           <h2 className="text-sm font-bold text-brand-black flex items-center gap-2">
             <span aria-hidden="true">📋</span> Pre-session brief
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">AI-generated from your session notes — review full notes before each session</p>
+          <p className="text-xs text-gray-500 mt-0.5">AI-generated from your session notes — review full notes before each session</p>
         </div>
         <span className="text-xs font-semibold text-brand-green px-2">Refresh</span>
       </header>
@@ -474,23 +474,23 @@ function SessionBrief() {
           </p>
           <div className="grid grid-cols-2 gap-3">
             <div className="bg-stone-50 rounded-lg p-3">
-              <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Last session</p>
+              <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Last session</p>
               <p className="text-base font-bold text-brand-black tabular-nums">8d ago</p>
             </div>
             <div className="bg-stone-50 rounded-lg p-3">
-              <p className="text-[10px] font-semibold text-slate-500 uppercase tracking-wider mb-1">Health score</p>
+              <p className="text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Health score</p>
               <p className="text-base font-bold text-brand-black tabular-nums">72</p>
-              <p className="text-[10px] text-slate-400 mt-0.5">-5 vs prior</p>
+              <p className="text-[10px] text-gray-400 mt-0.5">-5 vs prior</p>
             </div>
           </div>
           <div>
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Conversation starters</p>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Conversation starters</p>
             <ol className="space-y-1.5 list-decimal list-inside">
-              <li className="text-sm text-slate-700">Revisit the dining-out category — what changed this month?</li>
-              <li className="text-sm text-slate-700">Pause one streaming service to fund the Disney goal.</li>
+              <li className="text-sm text-gray-700">Revisit the dining-out category — what changed this month?</li>
+              <li className="text-sm text-gray-700">Pause one streaming service to fund the Disney goal.</li>
             </ol>
           </div>
-          <p className="text-[11px] text-slate-400 border-t border-stone-100 pt-3">
+          <p className="text-[11px] text-gray-400 border-t border-stone-100 pt-3">
             AI-generated summary — may omit important context. Review your full session notes before each session.
           </p>
         </div>

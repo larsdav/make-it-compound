@@ -34,7 +34,7 @@ export default async function AdminCoachesPage() {
       <header className="mb-10">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
         <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Coaches</h1>
-        <p className="text-sm text-slate-500 mt-2">{coaches.length} coach{coaches.length === 1 ? "" : "es"} on the platform</p>
+        <p className="text-sm text-gray-500 mt-2">{coaches.length} coach{coaches.length === 1 ? "" : "es"} on the platform</p>
       </header>
 
       <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
@@ -42,20 +42,20 @@ export default async function AdminCoachesPage() {
         <table className="w-full min-w-[800px]">
           <thead className="bg-stone-50 dark:bg-gray-800">
             <tr>
-              <th className="text-left text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3">Name</th>
-              <th className="text-left text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3">Email</th>
-              <th className="text-left text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3">Role</th>
-              <th className="text-left text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3">Coach code</th>
-              <th className="text-right text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3">Clients</th>
-              <th className="text-left text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3">Last active</th>
-              <th className="text-right text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3"></th>
+              <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Name</th>
+              <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Email</th>
+              <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Role</th>
+              <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Coach code</th>
+              <th className="text-right text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Clients</th>
+              <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Last active</th>
+              <th className="text-right text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3"></th>
             </tr>
           </thead>
           <tbody>
             {coaches.map((c) => (
               <tr key={c.id} className="border-t border-stone-100 dark:border-gray-800">
                 <td className="px-6 py-4 text-sm text-brand-black dark:text-white">{c.fullName ?? "(no name set)"}</td>
-                <td className="px-6 py-4 text-sm text-slate-500">{emailMap.get(c.id) ?? "—"}</td>
+                <td className="px-6 py-4 text-sm text-gray-500">{emailMap.get(c.id) ?? "—"}</td>
                 <td className="px-6 py-4">
                   <span className={`text-xs px-2 py-0.5 rounded-full ${
                     c.role === "admin" ? "bg-amber-50 text-amber-700" : "bg-stone-100 text-stone-700"
@@ -65,7 +65,7 @@ export default async function AdminCoachesPage() {
                 </td>
                 <td className="px-6 py-4 text-sm font-mono text-brand-green">{c.coachConnectionCode ?? ""}</td>
                 <td className="px-6 py-4 text-sm text-right font-semibold text-brand-black dark:text-white">{c.clientCount}</td>
-                <td className="px-6 py-4 text-sm text-slate-500">{formatDate(c.lastActiveAt)}</td>
+                <td className="px-6 py-4 text-sm text-gray-500">{formatDate(c.lastActiveAt)}</td>
                 <td className="px-6 py-4 text-right">
                   <Link
                     href={`/admin/coaches/${c.id}`}
@@ -77,7 +77,7 @@ export default async function AdminCoachesPage() {
               </tr>
             ))}
             {coaches.length === 0 && (
-              <tr><td colSpan={7} className="px-6 py-8 text-center text-sm text-slate-500">No coaches yet.</td></tr>
+              <tr><td colSpan={7} className="px-6 py-8 text-center text-sm text-gray-500">No coaches yet.</td></tr>
             )}
           </tbody>
         </table>

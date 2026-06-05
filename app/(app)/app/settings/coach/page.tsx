@@ -110,15 +110,15 @@ export default async function CoachSettingsPage() {
         <>
           {/* Current connection */}
           <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Connected coach</p>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Connected coach</p>
             <p className="text-lg font-bold text-brand-black dark:text-white">{coachName ?? "(no name set)"}</p>
-            <p className="text-xs text-slate-400 mt-1">
+            <p className="text-xs text-gray-400 mt-1">
               Connected on {new Date(connection.accepted_at ?? connection.created_at).toLocaleDateString("en-US", { timeZone: viewerTz })}
               {lastAccess && ` · last viewed your data on ${formatDateTime(lastAccess, viewerTz)}`}
             </p>
             <div className="mt-5">
               <DisconnectButton />
-              <p className="text-xs text-slate-400 mt-2">
+              <p className="text-xs text-gray-400 mt-2">
                 Your coach loses access immediately. Your data is kept — only the connection is severed.
               </p>
             </div>
@@ -133,13 +133,13 @@ export default async function CoachSettingsPage() {
                   <span className={item.visible ? "text-emerald-600" : "text-rose-500"} aria-hidden="true">
                     {item.visible ? "✓" : "✗"}
                   </span>
-                  <span className={item.visible ? "text-slate-600 dark:text-slate-300" : "text-slate-400 line-through"}>
+                  <span className={item.visible ? "text-gray-600 dark:text-gray-300" : "text-gray-400 line-through"}>
                     {item.label}
                   </span>
                 </li>
               ))}
             </ul>
-            <p className="text-xs text-slate-400 mt-3 leading-relaxed">
+            <p className="text-xs text-gray-400 mt-3 leading-relaxed">
               Your coach has <strong>read-only</strong> access — they cannot make any changes to your accounts, transactions, or budget.
             </p>
           </div>
@@ -148,13 +148,13 @@ export default async function CoachSettingsPage() {
           <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
             <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Recent Coach Activity</h2>
             {recentAccess.length === 0 ? (
-              <p className="text-sm text-slate-400">No activity yet.</p>
+              <p className="text-sm text-gray-400">No activity yet.</p>
             ) : (
               <ul className="space-y-1.5 text-sm">
                 {recentAccess.map((log) => (
-                  <li key={log.id} className="flex justify-between text-slate-600 dark:text-slate-400">
+                  <li key={log.id} className="flex justify-between text-gray-600 dark:text-gray-400">
                     <span>{log.action.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</span>
-                    <span className="text-xs text-slate-400">{formatDateTime(log.created_at, viewerTz)}</span>
+                    <span className="text-xs text-gray-400">{formatDateTime(log.created_at, viewerTz)}</span>
                   </li>
                 ))}
               </ul>
@@ -164,7 +164,7 @@ export default async function CoachSettingsPage() {
       ) : (
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
           <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">Connect with a Coach</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed mb-5">
+          <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed mb-5">
             Working with a financial coach? Enter their connection code below. They&apos;ll get
             read-only access to your budget and transactions, so coaching sessions focus on
             decisions rather than data entry. You can disconnect at any time.
@@ -172,14 +172,14 @@ export default async function CoachSettingsPage() {
           <CoachConnectForm />
 
           <div className="mt-5 pt-5 border-t border-stone-100 dark:border-gray-800">
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">What a coach can see</p>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">What a coach can see</p>
             <ul className="space-y-1 text-xs">
               {ACCESS_ITEMS.map((item) => (
                 <li key={item.label} className="flex items-center gap-2">
                   <span className={item.visible ? "text-emerald-600" : "text-rose-500"} aria-hidden="true">
                     {item.visible ? "✓" : "✗"}
                   </span>
-                  <span className={item.visible ? "text-slate-600 dark:text-slate-300" : "text-slate-400 line-through"}>
+                  <span className={item.visible ? "text-gray-600 dark:text-gray-300" : "text-gray-400 line-through"}>
                     {item.label}
                   </span>
                 </li>

@@ -66,7 +66,7 @@ export default async function OrphanedItemsPage() {
       <header className="mb-8">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
         <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Orphaned Plaid items</h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400 mt-2 max-w-2xl">
+        <p className="text-sm text-gray-600 dark:text-gray-400 mt-2 max-w-2xl">
           Plaid Items whose owning user has a cancelled subscription. We never auto-revoke —
           the user may resubscribe. Confirm revocation here to stop incurring the per-Item cost.
         </p>
@@ -75,7 +75,7 @@ export default async function OrphanedItemsPage() {
       <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
         <table className="w-full min-w-[560px] text-sm">
-          <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-slate-500">
+          <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-gray-500">
             <tr>
               <th className="text-left px-6 py-3">User</th>
               <th className="text-left px-6 py-3">Items</th>
@@ -93,8 +93,8 @@ export default async function OrphanedItemsPage() {
                   </Link>
                 </td>
                 <td className="px-6 py-4 text-brand-black dark:text-white font-semibold">{r.items}</td>
-                <td className="px-6 py-4 text-slate-500 text-xs">{formatDate(r.detected_at)}</td>
-                <td className="px-6 py-4 text-slate-500 text-xs">{r.subscription_status ?? "—"}</td>
+                <td className="px-6 py-4 text-gray-500 text-xs">{formatDate(r.detected_at)}</td>
+                <td className="px-6 py-4 text-gray-500 text-xs">{r.subscription_status ?? "—"}</td>
                 <td className="px-6 py-4 text-right">
                   <form action={revokeOrphan} className="inline">
                     <input type="hidden" name="userId" value={r.user_id} />
@@ -109,7 +109,7 @@ export default async function OrphanedItemsPage() {
                     <input type="hidden" name="userId" value={r.user_id} />
                     <button
                       type="submit"
-                      className="text-xs px-3 py-1.5 rounded-lg bg-stone-200 dark:bg-gray-800 text-slate-700 dark:text-slate-300 hover:bg-stone-300"
+                      className="text-xs px-3 py-1.5 rounded-lg bg-stone-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-stone-300"
                     >
                       Dismiss
                     </button>
@@ -119,7 +119,7 @@ export default async function OrphanedItemsPage() {
             ))}
             {groupedRows.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-6 py-10 text-center text-sm text-slate-500">
+                <td colSpan={5} className="px-6 py-10 text-center text-sm text-gray-500">
                   No orphaned items — every active Plaid Item belongs to an active or trialing user.
                 </td>
               </tr>

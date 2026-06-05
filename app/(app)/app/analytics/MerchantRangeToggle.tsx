@@ -44,7 +44,7 @@ export default function MerchantRangeToggle({ value }: { value: "month" | "90d" 
             className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
               active
                 ? "bg-white dark:bg-gray-900 text-brand-black dark:text-white shadow-sm"
-                : "text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white"
+                : "text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white"
             } disabled:opacity-60`}
           >
             {o.label}

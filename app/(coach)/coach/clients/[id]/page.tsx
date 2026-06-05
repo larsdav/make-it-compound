@@ -112,7 +112,7 @@ export default async function CoachClientPage({
         )}
 
         {access.isAdminBypass ? (
-          <div className="bg-white dark:bg-gray-900 rounded-2xl p-6 shadow-sm text-sm text-slate-500">
+          <div className="bg-white dark:bg-gray-900 rounded-2xl p-6 shadow-sm text-sm text-gray-500">
             Session notes hidden — admin bypass does not include the owning coach&apos;s private notes.
           </div>
         ) : (

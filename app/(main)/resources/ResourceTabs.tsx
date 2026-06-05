@@ -149,11 +149,11 @@ function TabButton({
       className={`flex-1 sm:flex-none text-left px-5 sm:px-7 py-4 border-b-2 transition-colors min-h-[60px] ${
         active
           ? "border-brand-green text-brand-black dark:text-white"
-          : "border-transparent text-slate-500 hover:text-brand-black dark:hover:text-white"
+          : "border-transparent text-gray-500 hover:text-brand-black dark:hover:text-white"
       }`}
     >
       <span className="block text-sm font-bold leading-tight">{label}</span>
-      <span className="block text-xs text-slate-500 mt-0.5 hidden sm:inline-block">{sublabel}</span>
+      <span className="block text-xs text-gray-500 mt-0.5 hidden sm:inline-block">{sublabel}</span>
     </button>
   );
 }

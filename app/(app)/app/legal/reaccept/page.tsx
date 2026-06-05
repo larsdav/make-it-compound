@@ -33,7 +33,7 @@ export default async function ReacceptPage() {
     <div className="min-h-screen bg-brand-cream flex items-center justify-center px-4 py-12">
       <div className="max-w-lg w-full bg-white rounded-2xl shadow-sm p-8 lg:p-10">
         <h1 className="text-2xl font-bold text-brand-black mb-2">We&apos;ve updated our terms</h1>
-        <p className="text-sm text-slate-600 leading-relaxed mb-6">
+        <p className="text-sm text-gray-600 leading-relaxed mb-6">
           We&apos;ve made changes to the following{" "}
           {stale.length === 1 ? "document" : "documents"}. Please review and
           accept the updated {stale.length === 1 ? "version" : "versions"} to

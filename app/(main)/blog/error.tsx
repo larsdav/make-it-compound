@@ -19,7 +19,7 @@ export default function BlogError({
         <h2 className="text-xl font-bold text-brand-black mb-2">
           Something went wrong
         </h2>
-        <p className="text-slate-600 text-sm mb-6 leading-relaxed">
+        <p className="text-gray-600 text-sm mb-6 leading-relaxed">
           We couldn&apos;t load the blog right now. Try refreshing or come back in a moment.
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">

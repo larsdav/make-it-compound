@@ -3,7 +3,7 @@ type BadgeVariant = "gold" | "green" | "default";
 const variantClasses: Record<BadgeVariant, string> = {
   gold: "bg-amber-100 text-amber-800",
   green: "bg-brand-green-light text-brand-green",
-  default: "bg-slate-100 text-slate-600",
+  default: "bg-gray-100 text-gray-600",
 };
 
 interface BadgeProps {

@@ -75,7 +75,7 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
     <div className="bg-stone-50 dark:bg-gray-800 rounded-xl p-4 border border-stone-200 dark:border-gray-700 space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label htmlFor={nameId} className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+          <label htmlFor={nameId} className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">
             Name <span className="text-rose-500" aria-hidden="true">*</span>
           </label>
           <input
@@ -92,7 +92,7 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
           />
         </div>
         <div>
-          <p className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5" id="cat-type-label">Type</p>
+          <p className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5" id="cat-type-label">Type</p>
           <div className="flex gap-2" role="group" aria-labelledby="cat-type-label">
             {([
               { k: "expense",  label: "Expense" },
@@ -106,14 +106,14 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
                 // we never leave a saving/investing tag on a non-transfer row.
                 onClick={() => setForm(f => ({ ...f, kind: k, flowRole: k === "transfer" ? f.flowRole : null }))}
                 aria-pressed={form.kind === k}
-                className={`flex-1 py-2 rounded-xl text-sm font-medium border transition-colors ${form.kind === k ? "bg-brand-green text-white border-brand-green" : "border-stone-200 dark:border-gray-600 text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-500"}`}
+                className={`flex-1 py-2 rounded-xl text-sm font-medium border transition-colors ${form.kind === k ? "bg-brand-green text-white border-brand-green" : "border-stone-200 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:border-stone-300 dark:hover:border-gray-500"}`}
               >
                 {label}
               </button>
             ))}
           </div>
           {(form.kind === "interest" || form.kind === "reward") && (
-            <p className="text-xs text-slate-400 mt-1.5">
+            <p className="text-xs text-gray-400 mt-1.5">
               System type ({kindLabel(form.kind, false)}) — pick a type above to change it.
             </p>
           )}
@@ -125,7 +125,7 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
           going for the wealth-building rollup. */}
       {form.kind === "transfer" && (
         <div>
-          <p className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5" id="cat-role-label">
+          <p className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5" id="cat-role-label">
             Counts toward (optional)
           </p>
           <div className="flex flex-wrap gap-2" role="group" aria-labelledby="cat-role-label">
@@ -137,21 +137,21 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
                   type="button"
                   onClick={() => setForm(f => ({ ...f, flowRole: value || null }))}
                   aria-pressed={active}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${active ? "bg-brand-green text-white border-brand-green" : "border-stone-200 dark:border-gray-600 text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-500"}`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${active ? "bg-brand-green text-white border-brand-green" : "border-stone-200 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:border-stone-300 dark:hover:border-gray-500"}`}
                 >
                   {label}
                 </button>
               );
             })}
           </div>
-          <p className="text-xs text-slate-400 mt-1.5">
+          <p className="text-xs text-gray-400 mt-1.5">
             Transfers (savings moves, card payments, brokerage contributions) are left out of spending and your savings rate.
           </p>
         </div>
       )}
 
       <div>
-        <p className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5" id="cat-icon-label">Icon</p>
+        <p className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5" id="cat-icon-label">Icon</p>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-labelledby="cat-icon-label">
           {PRESET_ICONS.map(icon => (
             <button
@@ -169,7 +169,7 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
       </div>
 
       <div>
-        <p className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5" id="cat-color-label">Color</p>
+        <p className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5" id="cat-color-label">Color</p>
         <div className="flex flex-wrap gap-2 items-center" role="radiogroup" aria-labelledby="cat-color-label">
           {PRESET_COLORS.map(color => (
             <button
@@ -178,7 +178,7 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
               onClick={() => setForm(f => ({ ...f, color }))}
               aria-pressed={form.color === color}
               aria-label={`Color ${color}`}
-              className={`w-7 h-7 rounded-full transition-transform ${form.color === color ? "ring-2 ring-offset-2 ring-slate-400 scale-110" : ""}`}
+              className={`w-7 h-7 rounded-full transition-transform ${form.color === color ? "ring-2 ring-offset-2 ring-gray-400 scale-110" : ""}`}
               style={{ backgroundColor: color }}
             />
           ))}
@@ -201,7 +201,7 @@ function CategoryForm({ form, setForm, error, saving, editId, onSave, onCancel }
         <button
           type="button"
           onClick={onCancel}
-          className="px-4 py-2 text-sm text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-white transition-colors"
+          className="px-4 py-2 text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-white transition-colors"
         >
           Cancel
         </button>
@@ -324,7 +324,7 @@ export default function CategoriesManager({ categories }: { categories: Category
         )}
 
         {active.length === 0 && !showForm ? (
-          <div className="px-6 py-8 text-center text-sm text-slate-500 dark:text-slate-400">
+          <div className="px-6 py-8 text-center text-sm text-gray-500 dark:text-gray-400">
             No categories yet. Add one above.
           </div>
         ) : (
@@ -345,7 +345,7 @@ export default function CategoriesManager({ categories }: { categories: Category
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-brand-black dark:text-white">{cat.name}</p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
                         {kindLabel(cat.kind, cat.is_income)}
                         {cat.flow_role && (
                           <> · {FLOW_ROLE_OPTIONS.find(o => o.value === cat.flow_role)?.label ?? cat.flow_role}</>
@@ -360,7 +360,7 @@ export default function CategoriesManager({ categories }: { categories: Category
                       <button
                         type="button"
                         onClick={() => startEdit(cat)}
-                        className="px-2.5 py-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
+                        className="px-2.5 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
                       >
                         Edit
                       </button>
@@ -368,7 +368,7 @@ export default function CategoriesManager({ categories }: { categories: Category
                         type="button"
                         onClick={() => handleArchive(cat.id, true)}
                         disabled={saving}
-                        className="px-2.5 py-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-50"
+                        className="px-2.5 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-50"
                       >
                         Archive
                       </button>
@@ -387,7 +387,7 @@ export default function CategoriesManager({ categories }: { categories: Category
           <button
             type="button"
             onClick={() => setShowArchived(v => !v)}
-            className="w-full px-6 py-4 flex items-center justify-between text-sm font-bold text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+            className="w-full px-6 py-4 flex items-center justify-between text-sm font-bold text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
           >
             <span>Archived ({archived.length})</span>
             <svg
@@ -414,7 +414,7 @@ export default function CategoriesManager({ categories }: { categories: Category
                     type="button"
                     onClick={() => handleArchive(cat.id, false)}
                     disabled={saving}
-                    className="px-2.5 py-1.5 text-xs text-slate-500 dark:text-slate-400 hover:text-brand-green rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
+                    className="px-2.5 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:text-brand-green rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-50"
                   >
                     Restore
                   </button>

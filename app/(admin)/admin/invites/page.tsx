@@ -42,7 +42,7 @@ export default async function AdminInvitesPage() {
         <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white leading-tight">
           Invites
         </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400 mt-2">
+        <p className="text-sm text-gray-600 dark:text-gray-400 mt-2">
           Issue an invite link to a new coaching client. The link works once and expires in 14 days.
         </p>
       </header>

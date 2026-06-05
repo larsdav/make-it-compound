@@ -55,7 +55,7 @@ export default function DataExportPanel({ email, recentExports }: Props) {
 
   return (
     <div>
-      <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed mb-4">
+      <p className="text-sm text-gray-500 dark:text-gray-400 leading-relaxed mb-4">
         Download a complete copy of your data — transactions, accounts, budgets,
         goals, debts, and profile information. We&apos;ll generate the file in the
         background and email it to <strong>{email}</strong> when ready (usually within a few minutes).
@@ -63,7 +63,7 @@ export default function DataExportPanel({ email, recentExports }: Props) {
 
       <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-end mb-4">
         <div className="flex-1 w-full sm:w-auto">
-          <label htmlFor="export-format" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
+          <label htmlFor="export-format" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5">
             Format
           </label>
           <select
@@ -103,7 +103,7 @@ export default function DataExportPanel({ email, recentExports }: Props) {
 
       {recentExports.length > 0 && (
         <div>
-          <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2">
+          <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
             Recent exports
           </p>
           <ul className="space-y-1.5">
@@ -111,7 +111,7 @@ export default function DataExportPanel({ email, recentExports }: Props) {
               const meta = STATUS_LABELS[e.status] ?? { label: e.status, class: "bg-stone-50 text-stone-700 border-stone-200" };
               return (
                 <li key={e.id} className="flex items-center justify-between text-xs gap-3">
-                  <span className="text-slate-600 dark:text-slate-400">
+                  <span className="text-gray-600 dark:text-gray-400">
                     {e.format.toUpperCase()} · requested {fmtDate(e.requested_at)}
                     {e.completed_at && ` · sent ${fmtDate(e.completed_at)}`}
                   </span>

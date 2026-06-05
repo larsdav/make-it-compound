@@ -46,7 +46,7 @@ export default function ReacceptForm({ docLabels }: { docLabels: string[] }) {
           onChange={(e) => { setAccepted(e.target.checked); setError(null); }}
           className="mt-0.5 w-4 h-4 rounded border-stone-300 text-brand-green focus:ring-brand-green shrink-0"
         />
-        <span className="text-sm text-slate-700 leading-relaxed">
+        <span className="text-sm text-gray-700 leading-relaxed">
           I have read and agree to {agreeText}.
         </span>
       </label>

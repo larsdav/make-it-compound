@@ -41,7 +41,7 @@ export default function ShareButtons({ url, title }: ShareButtonsProps) {
 
   return (
     <div className="flex items-center gap-3">
-      <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Share</span>
+      <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">Share</span>
       {links.map(({ label, href, icon }) => (
         <a
           key={label}
@@ -49,7 +49,7 @@ export default function ShareButtons({ url, title }: ShareButtonsProps) {
           target="_blank"
           rel="noopener noreferrer"
           aria-label={label}
-          className="w-8 h-8 rounded-lg bg-slate-100 text-slate-500 flex items-center justify-center hover:bg-brand-green hover:text-white transition-colors"
+          className="w-8 h-8 rounded-lg bg-gray-100 text-gray-500 flex items-center justify-center hover:bg-brand-green hover:text-white transition-colors"
         >
           {icon}
         </a>

@@ -74,7 +74,7 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Planning</p>
         <h1 className="text-2xl font-bold text-brand-black dark:text-white">Retirement projection</h1>
-        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+        <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
           We model what your investments could be worth using each fund&apos;s 10-year CAGR.
           The shaded range reflects historical volatility — actual returns will land somewhere inside that band roughly two-thirds of the time.
         </p>
@@ -88,7 +88,7 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
           <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-5">
             <div className="flex items-baseline justify-between mb-4">
               <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wide">Combined projection</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+              <p className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">
                 Current value <span className="font-semibold text-brand-black dark:text-white">{fmtCents(totalCurrentCents)}</span>
               </p>
             </div>
@@ -97,17 +97,17 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
               <div className="grid grid-cols-3 gap-2 sm:gap-3">
                 {aggregate.map((p) => (
                   <div key={p.years} className="bg-stone-50 dark:bg-gray-800/60 rounded-xl p-3 sm:p-4 text-center">
-                    <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 font-semibold uppercase tracking-wide">
+                    <p className="text-[10px] sm:text-xs text-gray-500 dark:text-gray-400 font-semibold uppercase tracking-wide">
                       {p.years} years
                     </p>
                     <p className="text-lg sm:text-2xl font-bold text-brand-green tabular-nums mt-1">
                       {fmtCents(p.expected)}
                     </p>
-                    <p className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
+                    <p className="text-[10px] sm:text-xs text-gray-500 dark:text-gray-400 tabular-nums mt-0.5">
                       {fmtCents(p.low)} – {fmtCents(p.high)}
                     </p>
                     {p.unprojectable > 0 && (
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400 italic mt-1">
+                      <p className="text-[10px] text-gray-500 dark:text-gray-400 italic mt-1">
                         {p.unprojectable} holding{p.unprojectable > 1 ? "s" : ""} not yet projected
                       </p>
                     )}
@@ -115,12 +115,12 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-slate-500 dark:text-slate-400">
+              <p className="text-sm text-gray-500 dark:text-gray-400">
                 Add a holding to one of your investment accounts below to see a projection.
               </p>
             )}
 
-            <p className="mt-4 text-[11px] text-slate-500 dark:text-slate-400">
+            <p className="mt-4 text-[11px] text-gray-500 dark:text-gray-400">
               Projection assumes no new contributions, no withdrawals, no rebalancing, and no tax drag.
               Past performance is not a guarantee of future returns. These projections
               are for planning purposes only and do not constitute investment advice.
@@ -144,7 +144,7 @@ function EmptyAccountsCard() {
   return (
     <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6 text-center">
       <p className="text-sm font-semibold text-brand-black dark:text-white">No investment accounts yet</p>
-      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
         Add a 401(k), IRA, brokerage, or HSA on the accounts page to start tracking holdings.
       </p>
       <Link
@@ -168,13 +168,13 @@ function AccountSection({ account }: { account: AccountWithHoldings }) {
       <div className="flex items-start justify-between gap-3 mb-3">
         <div className="min-w-0">
           <p className="text-sm font-bold text-brand-black dark:text-white truncate">{account.name}</p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+          <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
             {account.institutionName ?? "Manual"} · {subtypeLabel} · {fmtCents(account.currentBalanceCents)}
           </p>
         </div>
         {account.isPlaidConnected && (
           <span
-            className="shrink-0 text-[10px] font-semibold text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 rounded-full px-2 py-0.5"
+            className="shrink-0 text-[10px] font-semibold text-gray-500 dark:text-gray-400 bg-stone-100 dark:bg-gray-800 rounded-full px-2 py-0.5"
             title="Holdings sync automatically from your bank — manual changes will be overwritten on the next sync."
           >
             Auto-synced
@@ -184,7 +184,7 @@ function AccountSection({ account }: { account: AccountWithHoldings }) {
 
       {account.holdings.length === 0 && !showAdd && (
         <div className="rounded-xl border border-dashed border-stone-200 dark:border-gray-700 px-4 py-4 text-center">
-          <p className="text-xs text-slate-500 dark:text-slate-400">No holdings yet</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">No holdings yet</p>
         </div>
       )}
 
@@ -244,19 +244,19 @@ function HoldingCard({ holding, isPlaidManaged }: { holding: HoldingRow; isPlaid
           <p className="text-sm font-bold text-brand-black dark:text-white">
             {holding.symbol}
             {m?.name && (
-              <span className="ml-2 text-xs font-normal text-slate-500 dark:text-slate-400">
+              <span className="ml-2 text-xs font-normal text-gray-500 dark:text-gray-400">
                 {m.name}
               </span>
             )}
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs text-gray-500 dark:text-gray-400">
             {holding.shares.toLocaleString(undefined, { maximumFractionDigits: 4 })} shares
             {currentValueCents != null && (
               <> · <span className="font-semibold text-brand-black dark:text-white">{fmtCents(currentValueCents)}</span></>
             )}
           </p>
           {m && (
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
               10y CAGR {fmtPct(m.cagr10yBps)} · vol {fmtPct(m.stdev10yBps)}
               {m.fetchStatus !== "ok" && (
                 <span className="ml-2 italic">
@@ -332,7 +332,7 @@ function EditHoldingForm({ holding, onDone }: { holding: HoldingRow; onDone: () 
       className="mt-3 bg-white dark:bg-gray-900 rounded-xl p-3 border border-stone-200 dark:border-gray-700 grid grid-cols-2 gap-3"
     >
       <div>
-        <label htmlFor={`${formId}-shares`} className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">
+        <label htmlFor={`${formId}-shares`} className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">
           Shares
         </label>
         <input
@@ -345,8 +345,8 @@ function EditHoldingForm({ holding, onDone }: { holding: HoldingRow; onDone: () 
         />
       </div>
       <div>
-        <label htmlFor={`${formId}-cost`} className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">
-          Cost basis <span className="text-slate-400">(optional)</span>
+        <label htmlFor={`${formId}-cost`} className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">
+          Cost basis <span className="text-gray-400">(optional)</span>
         </label>
         <input
           id={`${formId}-cost`}
@@ -362,7 +362,7 @@ function EditHoldingForm({ holding, onDone }: { holding: HoldingRow; onDone: () 
         <button
           type="button"
           onClick={onDone}
-          className="px-3 py-1.5 text-xs font-medium text-slate-500 hover:text-brand-black dark:text-slate-400 dark:hover:text-white"
+          className="px-3 py-1.5 text-xs font-medium text-gray-500 hover:text-brand-black dark:text-gray-400 dark:hover:text-white"
         >
           Cancel
         </button>
@@ -447,7 +447,7 @@ function AddHoldingForm({
       className="bg-white dark:bg-gray-900 rounded-xl p-3 border border-stone-200 dark:border-gray-700 space-y-3"
     >
       <div>
-        <label htmlFor={`${formId}-sym`} className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">
+        <label htmlFor={`${formId}-sym`} className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">
           Fund / Stock symbol
         </label>
         <div className="relative">
@@ -470,21 +470,21 @@ function AddHoldingForm({
                     className="w-full text-left px-3 py-2 hover:bg-stone-50 dark:hover:bg-gray-700 text-sm"
                   >
                     <span className="font-semibold text-brand-black dark:text-white">{r.symbol}</span>
-                    {r.name && <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">{r.name}</span>}
+                    {r.name && <span className="ml-2 text-xs text-gray-500 dark:text-gray-400">{r.name}</span>}
                   </button>
                 </li>
               ))}
             </ul>
           )}
           {!selected && query && !searching && results.length === 0 && query.length >= 2 && (
-            <p className="text-[11px] text-slate-400 mt-1">No matches. You can still enter the symbol manually.</p>
+            <p className="text-[11px] text-gray-400 mt-1">No matches. You can still enter the symbol manually.</p>
           )}
         </div>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label htmlFor={`${formId}-shares`} className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">
+          <label htmlFor={`${formId}-shares`} className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">
             Shares
           </label>
           <input
@@ -498,8 +498,8 @@ function AddHoldingForm({
           />
         </div>
         <div>
-          <label htmlFor={`${formId}-cost`} className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">
-            Cost basis <span className="text-slate-400">(optional)</span>
+          <label htmlFor={`${formId}-cost`} className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1">
+            Cost basis <span className="text-gray-400">(optional)</span>
           </label>
           <input
             id={`${formId}-cost`}
@@ -517,7 +517,7 @@ function AddHoldingForm({
         <button
           type="button"
           onClick={onCancel}
-          className="px-3 py-1.5 text-xs font-medium text-slate-500 hover:text-brand-black dark:text-slate-400 dark:hover:text-white"
+          className="px-3 py-1.5 text-xs font-medium text-gray-500 hover:text-brand-black dark:text-gray-400 dark:hover:text-white"
         >
           Cancel
         </button>

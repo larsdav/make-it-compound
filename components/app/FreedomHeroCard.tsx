@@ -109,9 +109,9 @@ export default function FreedomHeroCard({
   // Nothing to project yet.
   if (!hasDebt && !hasFi) {
     return (
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 p-6">
+      <div className="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-6">
         <p className="text-sm font-semibold text-brand-black dark:text-white">Your freedom date</p>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
           Add a debt or set your income to see when you&apos;ll be debt-free — and on track to financial independence.
         </p>
       </div>

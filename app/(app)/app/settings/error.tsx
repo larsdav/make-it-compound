@@ -22,7 +22,7 @@ export default function SettingsError({
       <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
         Couldn&apos;t load settings
       </h2>
-      <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">
+      <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">
         There was a problem loading your settings. Please try again.
       </p>
       <button

@@ -89,7 +89,7 @@ export default async function BillingPage({
           <h2 className="text-sm font-bold text-brand-black dark:text-white mb-2">
             Included with your Make It Compound coaching plan
           </h2>
-          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-5">
+          <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed mb-5">
             Your Compound app access is bundled with your
             {bundling.planLabel ? ` ${bundling.planLabel} ` : " "}
             coaching subscription — there&apos;s nothing separate to pay for here.
@@ -107,7 +107,7 @@ export default async function BillingPage({
           <h3 className="text-sm font-semibold text-brand-black dark:text-white mb-1">
             Just need Compound on its own?
           </h3>
-          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
             If you ever cancel your coaching plan, you can keep using Compound on the
             individual plan.{" "}
             <Link href="/pricing" className="text-brand-green font-medium hover:underline">
@@ -162,13 +162,13 @@ export default async function BillingPage({
               Active
             </span>
           </div>
-          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-4">
+          <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed mb-4">
             Your Compound access is active — it&apos;s included with{" "}
             {ownerName ? `${ownerName}'s` : "your household's"} subscription, so
             there&apos;s nothing separate to pay here.
           </p>
           {subEndsAt && (
-            <p className="text-sm text-slate-500 dark:text-slate-400">
+            <p className="text-sm text-gray-500 dark:text-gray-400">
               Your individual subscription is scheduled to end on{" "}
               <strong className="text-brand-black dark:text-white">{subEndsAt}</strong> and
               won&apos;t renew — you won&apos;t be charged after that date.
@@ -185,7 +185,7 @@ export default async function BillingPage({
           <h3 className="text-sm font-semibold text-brand-black dark:text-white mb-1">
             Need to manage billing on your own?
           </h3>
-          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+          <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
             If you leave the household you can start your own individual plan.{" "}
             <Link href="/pricing" className="text-brand-green font-medium hover:underline">
               See pricing
@@ -294,11 +294,11 @@ export default async function BillingPage({
         {sub ? (
           <dl className="text-sm space-y-2">
             <div className="flex justify-between">
-              <dt className="text-slate-500 dark:text-slate-400">Plan</dt>
+              <dt className="text-gray-500 dark:text-gray-400">Plan</dt>
               <dd className="text-brand-black dark:text-white font-medium">{sub.plan.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</dd>
             </div>
             <div className="flex justify-between items-center">
-              <dt className="text-slate-500 dark:text-slate-400">Status</dt>
+              <dt className="text-gray-500 dark:text-gray-400">Status</dt>
               <dd>
                 <span className={`text-xs px-2 py-0.5 rounded-full border ${statusMeta ? TONE_CLS[statusMeta.tone] : "bg-stone-100 text-stone-700"}`}>
                   {statusMeta?.label ?? sub.status}
@@ -307,7 +307,7 @@ export default async function BillingPage({
             </div>
             {trialEndsAtFormatted && (
               <div className="flex justify-between">
-                <dt className="text-slate-500 dark:text-slate-400">
+                <dt className="text-gray-500 dark:text-gray-400">
                   {isTrialExpired ? "Trial ended" : "Trial ends"}
                 </dt>
                 <dd className={`font-medium ${isTrialExpired ? "text-rose-700 dark:text-rose-400" : "text-brand-black dark:text-white"}`}>
@@ -317,7 +317,7 @@ export default async function BillingPage({
             )}
             {sub.current_period_ends_at && (
               <div className="flex justify-between">
-                <dt className="text-slate-500 dark:text-slate-400">
+                <dt className="text-gray-500 dark:text-gray-400">
                   {isPendingCancellation ? "Cancels on" : "Renews"}
                 </dt>
                 <dd className={`font-medium ${isPendingCancellation ? "text-amber-700 dark:text-amber-400" : "text-brand-black dark:text-white"}`}>
@@ -329,7 +329,7 @@ export default async function BillingPage({
             )}
           </dl>
         ) : (
-          <p className="text-sm text-slate-500 dark:text-slate-400">No subscription on file.</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400">No subscription on file.</p>
         )}
       </div>
 
@@ -343,7 +343,7 @@ export default async function BillingPage({
                : isTrialExpired              ? "Your Free Trial Has Ended"
                :                              "Start Your Subscription"}
             </h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 leading-relaxed">
+            <p className="text-sm text-gray-500 dark:text-gray-400 mb-5 leading-relaxed">
               {sub?.status === "cancelled"
                 ? "Your data is still here — everything you set up before is waiting. Reactivate to regain access."
                 : isTrialExpired
@@ -355,7 +355,7 @@ export default async function BillingPage({
         ) : (
           <>
             <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Manage Billing</h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mb-5 leading-relaxed">
+            <p className="text-sm text-gray-500 dark:text-gray-400 mb-5 leading-relaxed">
               Open Stripe&apos;s billing portal to update your payment method, change plan, view invoices, or cancel.
             </p>
             <BillingPortalButton />

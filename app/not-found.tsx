@@ -28,7 +28,7 @@ export default function NotFound() {
           <h1 className="text-2xl lg:text-3xl font-bold text-brand-black leading-snug mb-4">
             Looks like this page hasn&apos;t compounded yet.
           </h1>
-          <p className="text-slate-600 leading-relaxed mb-10">
+          <p className="text-gray-600 leading-relaxed mb-10">
             The page you&apos;re looking for doesn&apos;t exist or may have moved. But
             don&apos;t let that slow your financial journey — there&apos;s plenty to explore.
           </p>
@@ -43,7 +43,7 @@ export default function NotFound() {
               <Link
                 key={href}
                 href={href}
-                className="border-2 border-stone-200 text-slate-600 font-medium text-sm px-4 py-2 rounded-xl hover:border-brand-green hover:text-brand-green transition-colors"
+                className="border-2 border-stone-200 text-gray-600 font-medium text-sm px-4 py-2 rounded-xl hover:border-brand-green hover:text-brand-green transition-colors"
               >
                 {label}
               </Link>
@@ -63,7 +63,7 @@ export default function NotFound() {
 
       {/* Footer */}
       <footer className="bg-white border-t border-stone-100 py-6 px-4 text-center">
-        <p className="text-xs text-slate-400">
+        <p className="text-xs text-gray-400">
           © {new Date().getFullYear()} Make It Compound. All rights reserved.
         </p>
       </footer>

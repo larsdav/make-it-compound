@@ -224,7 +224,7 @@ export default async function BlogPost({
                         {cell}
                       </th>
                     ) : (
-                      <td key={cellIndex} className="px-4 py-3 text-slate-700 border-b border-stone-100">
+                      <td key={cellIndex} className="px-4 py-3 text-gray-700 border-b border-stone-100">
                         {cell}
                       </td>
                     )
@@ -348,7 +348,7 @@ export default async function BlogPost({
             {/* Article */}
             <article>
               {post.excerpt && (
-                <p className="text-xl text-slate-600 leading-relaxed mb-10 font-medium border-l-4 border-brand-gold pl-5">
+                <p className="text-xl text-gray-600 leading-relaxed mb-10 font-medium border-l-4 border-brand-gold pl-5">
                   {post.excerpt}
                 </p>
               )}
@@ -358,7 +358,7 @@ export default async function BlogPost({
                   <PortableText value={bodyArr} components={portableTextComponents} />
                 </div>
               ) : (
-                <p className="text-slate-400 italic">This post has no body content yet.</p>
+                <p className="text-gray-400 italic">This post has no body content yet.</p>
               )}
 
               {/* Related posts — mobile only (sidebar handles lg+) */}
@@ -375,7 +375,7 @@ export default async function BlogPost({
                             {r.title}
                           </h4>
                           {r.publishedAt && (
-                            <p className="text-xs text-slate-400">{formatDate(r.publishedAt)}</p>
+                            <p className="text-xs text-gray-400">{formatDate(r.publishedAt)}</p>
                           )}
                         </Link>
                       </li>
@@ -418,7 +418,7 @@ export default async function BlogPost({
                             {r.title}
                           </h4>
                           {r.publishedAt && (
-                            <p className="text-xs text-slate-400">
+                            <p className="text-xs text-gray-400">
                               {formatDate(r.publishedAt)}
                             </p>
                           )}
@@ -437,7 +437,7 @@ export default async function BlogPost({
                 <h3 className="text-base font-bold text-brand-black leading-snug mb-3">
                   Put what you just read into practice.
                 </h3>
-                <p className="text-sm text-slate-600 leading-relaxed mb-4">
+                <p className="text-sm text-gray-600 leading-relaxed mb-4">
                   Start a 7-day free trial of Compound — connect your bank, build a real budget, and watch your numbers come to life.
                 </p>
                 <Button href="/signup" variant="secondary" size="sm" className="w-full">

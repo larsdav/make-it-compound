@@ -76,7 +76,7 @@ export default function RecoveryCodesDisplay({
         <p className="text-xs font-bold text-brand-black uppercase tracking-widest mb-2">
           Recovery codes
         </p>
-        <p className="text-sm text-slate-600 leading-relaxed mb-4">
+        <p className="text-sm text-gray-600 leading-relaxed mb-4">
           Save these somewhere safe — a password manager, a printed sheet in a
           drawer, anywhere you can find later. If you lose your authenticator
           app, each code lets you sign in <strong>once</strong>. They will not
@@ -87,7 +87,7 @@ export default function RecoveryCodesDisplay({
           <ul className="grid grid-cols-2 gap-x-6 gap-y-2 font-mono text-base text-brand-black">
             {codes.map((code, i) => (
               <li key={i} className="select-all">
-                <span className="text-slate-400 text-sm mr-2 select-none">{String(i + 1).padStart(2, "0")}.</span>
+                <span className="text-gray-400 text-sm mr-2 select-none">{String(i + 1).padStart(2, "0")}.</span>
                 {code}
               </li>
             ))}
@@ -99,21 +99,21 @@ export default function RecoveryCodesDisplay({
         <button
           type="button"
           onClick={handleCopy}
-          className="flex-1 min-w-[120px] px-4 py-2.5 rounded-xl border border-stone-200 text-sm font-semibold text-slate-700 hover:bg-stone-50 transition-colors"
+          className="flex-1 min-w-[120px] px-4 py-2.5 rounded-xl border border-stone-200 text-sm font-semibold text-gray-700 hover:bg-stone-50 transition-colors"
         >
           {copied ? "Copied!" : "Copy to clipboard"}
         </button>
         <button
           type="button"
           onClick={handleDownload}
-          className="flex-1 min-w-[120px] px-4 py-2.5 rounded-xl border border-stone-200 text-sm font-semibold text-slate-700 hover:bg-stone-50 transition-colors"
+          className="flex-1 min-w-[120px] px-4 py-2.5 rounded-xl border border-stone-200 text-sm font-semibold text-gray-700 hover:bg-stone-50 transition-colors"
         >
           Download .txt
         </button>
         <button
           type="button"
           onClick={handlePrint}
-          className="flex-1 min-w-[120px] px-4 py-2.5 rounded-xl border border-stone-200 text-sm font-semibold text-slate-700 hover:bg-stone-50 transition-colors"
+          className="flex-1 min-w-[120px] px-4 py-2.5 rounded-xl border border-stone-200 text-sm font-semibold text-gray-700 hover:bg-stone-50 transition-colors"
         >
           Print
         </button>
@@ -126,7 +126,7 @@ export default function RecoveryCodesDisplay({
           onChange={(e) => setConfirmed(e.target.checked)}
           className="mt-1 w-4 h-4 accent-brand-green"
         />
-        <span className="text-sm text-slate-700 leading-relaxed">
+        <span className="text-sm text-gray-700 leading-relaxed">
           I&apos;ve saved my recovery codes somewhere safe. I understand they
           won&apos;t be shown again.
         </span>

@@ -80,7 +80,7 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
           <p className="text-sm font-semibold text-brand-black dark:text-white">
             Active sessions
           </p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
             Where you&apos;re currently signed in. Revoke anything you don&apos;t recognize.
           </p>
         </div>
@@ -96,7 +96,7 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
       </div>
 
       {sessions.length === 0 ? (
-        <p className="text-sm text-slate-500 italic">No active sessions found.</p>
+        <p className="text-sm text-gray-500 italic">No active sessions found.</p>
       ) : (
         <ul className="space-y-2">
           {sessions.map((s) => (
@@ -115,7 +115,7 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 truncate">
                   {s.ip ?? "Unknown IP"} · last active{" "}
                   <time dateTime={s.last_active_at}>
                     {mounted ? formatRelative(s.last_active_at) : formatAbsolute(s.last_active_at)}
@@ -153,7 +153,7 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
             <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
               Sign out everywhere else?
             </h2>
-            <p className="text-sm text-slate-500 mb-6">
+            <p className="text-sm text-gray-500 mb-6">
               Every other browser or device you&apos;ve signed in from will need
               to sign back in. Your current session stays active.
             </p>
@@ -161,7 +161,7 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
               <button
                 type="button"
                 onClick={() => setConfirmAll(false)}
-                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
+                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 text-sm font-semibold text-gray-600 dark:text-gray-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
               >
                 Cancel
               </button>

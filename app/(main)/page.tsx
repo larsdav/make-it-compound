@@ -174,7 +174,7 @@ function SocialProofBar() {
   return (
     <section className="bg-white border-b border-stone-100">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-        <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-slate-500">
+        <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-gray-500">
           {items.map((item, i) => (
             <span key={item} className="flex items-center gap-3">
               <span className="font-medium text-brand-black">{item}</span>
@@ -216,11 +216,11 @@ function ProblemSection() {
           {cards.map(({ title, body }) => (
             <Card key={title} className="p-7">
               <h3 className="text-lg font-bold text-brand-black mb-3">{title}</h3>
-              <p className="text-slate-600 leading-relaxed">{body}</p>
+              <p className="text-gray-600 leading-relaxed">{body}</p>
             </Card>
           ))}
         </div>
-        <p className="mt-10 text-lg text-slate-700 leading-relaxed max-w-3xl">
+        <p className="mt-10 text-lg text-gray-700 leading-relaxed max-w-3xl">
           Compound gives you a live, read-only view of every client&apos;s
           budget and transactions — so every conversation starts with facts,
           not guesses.
@@ -268,11 +268,11 @@ function HowItWorksSection() {
                 </span>
               </div>
               <h3 className="text-xl font-bold text-brand-black mb-2">{title}</h3>
-              <p className="text-slate-600 leading-relaxed">{body}</p>
+              <p className="text-gray-600 leading-relaxed">{body}</p>
             </div>
           ))}
         </div>
-        <p className="mt-12 max-w-3xl text-base text-slate-500 leading-relaxed border-l-4 border-brand-gold pl-5">
+        <p className="mt-12 max-w-3xl text-base text-gray-500 leading-relaxed border-l-4 border-brand-gold pl-5">
           Your subscription covers your own Compound app too — use the same
           tool your clients use, on your own money.
         </p>
@@ -340,7 +340,7 @@ function FeatureSplitSection() {
             </h3>
             <ul className="space-y-3 mt-2 flex-1">
               {clientFeatures.map((f) => (
-                <li key={f} className="flex items-start gap-3 text-slate-700">
+                <li key={f} className="flex items-start gap-3 text-gray-700">
                   <span className="text-brand-green mt-0.5" aria-hidden="true">✓</span>
                   {f}
                 </li>
@@ -388,7 +388,7 @@ function SecuritySection() {
                 </svg>
               </div>
               <h3 className="text-lg font-bold text-brand-black mb-2">{title}</h3>
-              <p className="text-slate-600 leading-relaxed">{body}</p>
+              <p className="text-gray-600 leading-relaxed">{body}</p>
             </div>
           ))}
         </div>
@@ -423,12 +423,12 @@ function PricingSection() {
                 </span>
               )}
               <h3 className="text-xl font-bold text-brand-black mb-1">{tier.name}</h3>
-              <p className="text-sm text-slate-500 mb-6">{tier.cap}</p>
+              <p className="text-sm text-gray-500 mb-6">{tier.cap}</p>
               <p className="mb-2">
                 <span className="text-5xl font-bold text-brand-black">${tier.priceUsd}</span>
-                <span className="text-slate-500 text-sm ml-1">/ month</span>
+                <span className="text-gray-500 text-sm ml-1">/ month</span>
               </p>
-              <p className="text-xs text-slate-500 mb-6">{tier.description}</p>
+              <p className="text-xs text-gray-500 mb-6">{tier.description}</p>
               <Button href="/coaches/apply" variant={tier.featured ? "primary" : "secondary"} size="md" className="w-full mt-auto">
                 Sign Up as a Coach
               </Button>
@@ -436,9 +436,9 @@ function PricingSection() {
           ))}
         </div>
 
-        <p className="mt-6 text-center text-xs text-slate-500">30-day free trial on every plan · no credit card required · cancel any time</p>
+        <p className="mt-6 text-center text-xs text-gray-500">30-day free trial on every plan · no credit card required · cancel any time</p>
 
-        <p className="mt-4 text-center text-sm text-slate-500 max-w-2xl mx-auto">
+        <p className="mt-4 text-center text-sm text-gray-500 max-w-2xl mx-auto">
           Your subscription covers your own Compound app — no separate
           consumer plan needed. Clients pay <strong>${PRICE_MONTHLY_USD}/mo</strong> (or
           <strong> ${PRICE_ANNUAL_USD}/yr</strong>) for the app, billed to their
@@ -463,7 +463,7 @@ function IndividualsSection() {
             <h2 className="text-2xl lg:text-3xl font-bold text-brand-black mb-3">
               Use Compound without a coach.
             </h2>
-            <p className="text-slate-600 leading-relaxed max-w-xl">
+            <p className="text-gray-600 leading-relaxed max-w-xl">
               Compound is a serious budgeting app on its own. Start a {TRIAL_DAYS}-day free
               trial — no credit card, no coach required. Add one any time from
               your settings.

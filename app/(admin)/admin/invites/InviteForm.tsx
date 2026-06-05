@@ -9,9 +9,9 @@ type Status = "idle" | "loading" | "success" | "error";
 type FieldErrors = { email: string | null; household_size: string | null };
 
 const inputCls =
-  "w-full px-4 py-2.5 rounded-xl border border-stone-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60";
+  "w-full px-4 py-2.5 rounded-xl border border-stone-200 dark:border-gray-600 bg-white dark:bg-gray-800 text-brand-black dark:text-white placeholder:text-gray-400 dark:placeholder:text-gray-500 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60";
 const inputErrCls =
-  "w-full px-4 py-2.5 rounded-xl border border-rose-400 bg-white dark:bg-gray-800 text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 text-sm focus:outline-none focus:ring-2 focus:ring-rose-400 focus:border-transparent disabled:opacity-60";
+  "w-full px-4 py-2.5 rounded-xl border border-rose-400 bg-white dark:bg-gray-800 text-brand-black dark:text-white placeholder:text-gray-400 dark:placeholder:text-gray-500 text-sm focus:outline-none focus:ring-2 focus:ring-rose-400 focus:border-transparent disabled:opacity-60";
 const errCls = "text-xs text-rose-600 mt-1";
 
 export default function InviteForm() {
@@ -68,7 +68,7 @@ export default function InviteForm() {
       {/* Name row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label htmlFor="invite-first-name" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+          <label htmlFor="invite-first-name" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5">
             First name
           </label>
           <input
@@ -83,7 +83,7 @@ export default function InviteForm() {
           />
         </div>
         <div>
-          <label htmlFor="invite-last-name" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+          <label htmlFor="invite-last-name" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5">
             Last name
           </label>
           <input
@@ -102,7 +102,7 @@ export default function InviteForm() {
       {/* Email + household row */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="sm:col-span-2">
-          <label htmlFor="invite-email" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+          <label htmlFor="invite-email" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5">
             Email <span className="text-rose-500" aria-hidden="true">*</span>
           </label>
           <input
@@ -121,7 +121,7 @@ export default function InviteForm() {
           {fieldErrors.email && <p id="invite-email-err" className={errCls} role="alert">{fieldErrors.email}</p>}
         </div>
         <div>
-          <label htmlFor="invite-household" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
+          <label htmlFor="invite-household" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1.5">
             Household size
           </label>
           <input

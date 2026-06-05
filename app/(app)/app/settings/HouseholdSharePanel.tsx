@@ -92,14 +92,14 @@ export function HouseholdSharePanel({ initialLinks, maxLinks }: Props) {
   return (
     <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6">
       <h2 className="text-lg font-bold text-brand-black dark:text-white mb-1">Share with Household</h2>
-      <p className="text-sm text-slate-500 dark:text-slate-400 mb-5">
+      <p className="text-sm text-gray-500 dark:text-gray-400 mb-5">
         Generate a read-only link your partner can open in any browser — no account needed.
         Shows the current month&apos;s budget summary only (no individual transactions).
       </p>
 
       <div className="space-y-3 mb-6">
         {links.length === 0 && (
-          <p className="text-sm text-slate-400 italic">No active share links.</p>
+          <p className="text-sm text-gray-400 italic">No active share links.</p>
         )}
         {links.map((l) => (
           <div key={l.id} className="border border-stone-200 dark:border-gray-700 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center gap-3">
@@ -107,11 +107,11 @@ export function HouseholdSharePanel({ initialLinks, maxLinks }: Props) {
               <p className="text-sm font-medium text-brand-black dark:text-white truncate">
                 {l.label ?? "Untitled link"}
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-gray-500 dark:text-gray-400">
                 Created {fmtDate(l.createdAt)} · Expires {fmtDate(l.expiresAt)}
                 {l.lastViewedAt ? ` · Last viewed ${fmtDate(l.lastViewedAt)}` : " · Never opened"}
               </p>
-              <p className="text-xs text-slate-400 font-mono truncate mt-1">{l.url}</p>
+              <p className="text-xs text-gray-400 font-mono truncate mt-1">{l.url}</p>
             </div>
             <div className="flex flex-wrap gap-2 shrink-0">
               <button
@@ -141,7 +141,7 @@ export function HouseholdSharePanel({ initialLinks, maxLinks }: Props) {
 
       {!atCap ? (
         <div className="border-t border-stone-100 dark:border-gray-800 pt-5">
-          <label htmlFor="share-label" className="block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2">
+          <label htmlFor="share-label" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
             Create new link
           </label>
           <div className="flex gap-2">
@@ -164,7 +164,7 @@ export function HouseholdSharePanel({ initialLinks, maxLinks }: Props) {
           </div>
         </div>
       ) : (
-        <p className="text-xs text-slate-500 dark:text-slate-400">
+        <p className="text-xs text-gray-500 dark:text-gray-400">
           You&apos;re at the {maxLinks}-link maximum. Revoke one to create another.
         </p>
       )}

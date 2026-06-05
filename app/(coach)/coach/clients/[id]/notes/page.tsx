@@ -68,7 +68,7 @@ export default async function SessionNotesPage({
 
       <section className="space-y-4">
         {notes.length === 0 ? (
-          <p className="text-sm text-slate-500 italic">No notes yet.</p>
+          <p className="text-sm text-gray-500 italic">No notes yet.</p>
         ) : notes.map((n) => (
           <article key={n.id} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5">
             <header className="flex items-baseline justify-between mb-2">

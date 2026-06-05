@@ -99,7 +99,7 @@ export default async function Blog() {
           {posts.length === 0 ? (
             <div className="text-center py-24 max-w-md mx-auto">
               <p className="text-2xl font-bold text-brand-black mb-3">New posts coming soon.</p>
-              <p className="text-slate-500 leading-relaxed">
+              <p className="text-gray-500 leading-relaxed">
                 Check back soon — we&apos;re working on fresh content for coaches and families.
               </p>
             </div>
@@ -141,7 +141,7 @@ export default async function Blog() {
                       {featured.title}
                     </h2>
                     {featured.excerpt && (
-                      <p className="text-slate-600 leading-relaxed mb-6 line-clamp-3">
+                      <p className="text-gray-600 leading-relaxed mb-6 line-clamp-3">
                         {featured.excerpt}
                       </p>
                     )}
@@ -156,7 +156,7 @@ export default async function Blog() {
                           </p>
                         )}
                         {featured.publishedAt && (
-                          <p className="text-xs text-slate-400">
+                          <p className="text-xs text-gray-400">
                             {formatDate(featured.publishedAt)}
                           </p>
                         )}
@@ -197,7 +197,7 @@ export default async function Blog() {
                             <CategoryTag title={categories[0].title} />
                           )}
                           {publishedAt && (
-                            <span className="text-xs text-slate-400">
+                            <span className="text-xs text-gray-400">
                               {formatDate(publishedAt)}
                             </span>
                           )}
@@ -206,14 +206,14 @@ export default async function Blog() {
                           {title}
                         </h3>
                         {excerpt && (
-                          <p className="text-sm text-slate-600 leading-relaxed line-clamp-3 flex-1 mb-4">
+                          <p className="text-sm text-gray-600 leading-relaxed line-clamp-3 flex-1 mb-4">
                             {excerpt}
                           </p>
                         )}
                         {author && (
                           <div className="flex items-center gap-2 mt-auto pt-4 border-t border-stone-100">
                             <Avatar name={author.name} size="sm" />
-                            <span className="text-xs font-medium text-slate-500">
+                            <span className="text-xs font-medium text-gray-500">
                               {author.name}
                             </span>
                           </div>

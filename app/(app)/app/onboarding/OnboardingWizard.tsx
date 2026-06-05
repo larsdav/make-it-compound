@@ -23,7 +23,7 @@ type FieldErrors = { full_name: string | null; household_size: string | null; mo
 
 const inputCls    = "w-full px-3 py-2.5 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-brand-green";
 const inputErrCls = "w-full px-3 py-2.5 border border-rose-400 rounded-xl text-sm text-brand-black dark:text-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-rose-400";
-const labelCls    = "block text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1.5";
+const labelCls    = "block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1.5";
 const errCls      = "text-xs text-rose-500 mt-1";
 
 export default function OnboardingWizard({ email, profile, hasAccounts, initialStep }: Props) {
@@ -113,7 +113,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
     <div className="w-full max-w-lg">
       {/* Progress */}
       <div className="mb-8" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100} aria-label={`Onboarding step ${step + 1} of ${STEPS.length}`}>
-        <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mb-2">
+        <div className="flex justify-between text-xs text-gray-500 dark:text-gray-400 mb-2">
           <span>Step {step + 1} of {STEPS.length}</span>
           <span>{STEPS[step]}</span>
         </div>
@@ -132,14 +132,14 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
             <div className="text-center">
               <div className="text-5xl mb-2" aria-hidden="true">👋</div>
               <h1 className="text-2xl font-bold text-brand-black dark:text-white">Welcome to Make It Compound!</h1>
-              <p className="text-slate-500 dark:text-slate-400 leading-relaxed mt-2">
+              <p className="text-gray-500 dark:text-gray-400 leading-relaxed mt-2">
                 Let&apos;s get your financial dashboard set up. It only takes a few minutes.
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Signed in as {email}</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">Signed in as {email}</p>
             </div>
 
             <div className="bg-stone-50 dark:bg-gray-800 rounded-xl p-4 border border-stone-200 dark:border-gray-700 space-y-3">
-              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Before we begin</p>
+              <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Before we begin</p>
               <label className="flex items-start gap-3 cursor-pointer">
                 <input
                   type="checkbox"
@@ -149,7 +149,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                   aria-describedby={tosError ? "ob-tos-error" : undefined}
                   aria-invalid={tosError}
                 />
-                <span className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                <span className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
                   I agree to the{" "}
                   <Link href="/terms" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
                     Terms &amp; Conditions
@@ -199,7 +199,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
           <div className="space-y-5">
             <div>
               <h2 className="text-xl font-bold text-brand-black dark:text-white mb-1">Tell Us About Yourself</h2>
-              <p className="text-sm text-slate-500 dark:text-slate-400">This helps personalize your financial picture.</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">This helps personalize your financial picture.</p>
             </div>
 
             <div>
@@ -241,7 +241,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
             <div>
               <label htmlFor="ob-income" className={labelCls}>Monthly take-home income</label>
               <div className="relative">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-400" aria-hidden="true">$</span>
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-400" aria-hidden="true">$</span>
                 <input
                   id="ob-income"
                   type="number"
@@ -256,7 +256,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                   className={`${fieldErrors.monthly_income ? inputErrCls : inputCls} pl-7`}
                 />
               </div>
-              <p id="ob-income-hint" className="text-xs text-slate-400 mt-1">After taxes, optional</p>
+              <p id="ob-income-hint" className="text-xs text-gray-400 mt-1">After taxes, optional</p>
               {fieldErrors.monthly_income && <p id="ob-income-err" className={errCls} role="alert">{fieldErrors.monthly_income}</p>}
             </div>
 
@@ -295,7 +295,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                       onChange={() => setEmergencyFund(val)}
                       className="w-4 h-4 text-brand-green border-stone-300 focus:ring-brand-green"
                     />
-                    <span className="text-sm text-slate-700 dark:text-slate-300 group-hover:text-brand-black dark:group-hover:text-white transition-colors">
+                    <span className="text-sm text-gray-700 dark:text-gray-300 group-hover:text-brand-black dark:group-hover:text-white transition-colors">
                       {label}
                     </span>
                   </label>
@@ -312,7 +312,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
             <div className="flex gap-3 pt-2">
               <button
                 onClick={() => goToStep(0)}
-                className="flex-1 py-2.5 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-600 transition-colors"
+                className="flex-1 py-2.5 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-gray-500 dark:text-gray-400 hover:border-stone-300 dark:hover:border-gray-600 transition-colors"
               >
                 Back
               </button>
@@ -333,7 +333,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
           <div className="space-y-5">
             <div>
               <h2 className="text-xl font-bold text-brand-black dark:text-white mb-1">Add Your Accounts</h2>
-              <p className="text-sm text-slate-500 dark:text-slate-400">Track your checking, savings, and credit cards in one place.</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400">Track your checking, savings, and credit cards in one place.</p>
             </div>
 
             {hasAccounts ? (
@@ -343,7 +343,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
               </div>
             ) : (
               <div className="space-y-3">
-                <div className="p-4 bg-stone-50 dark:bg-gray-800 rounded-xl border border-stone-200 dark:border-gray-700 text-sm text-slate-500 dark:text-slate-400">
+                <div className="p-4 bg-stone-50 dark:bg-gray-800 rounded-xl border border-stone-200 dark:border-gray-700 text-sm text-gray-500 dark:text-gray-400">
                   Add your checking, savings, credit cards, and loans to see your full financial picture. You can enter them manually now, or your coach may connect them via Plaid.
                 </div>
 
@@ -435,7 +435,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
                   />
                   <button
                     onClick={() => goToStep(3)}
-                    className="w-full py-2.5 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-600 transition-colors"
+                    className="w-full py-2.5 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-gray-500 dark:text-gray-400 hover:border-stone-300 dark:hover:border-gray-600 transition-colors"
                   >
                     Skip for now
                   </button>
@@ -450,7 +450,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
           <div className="text-center space-y-4">
             <div className="text-5xl mb-2" aria-hidden="true">🎉</div>
             <h2 className="text-2xl font-bold text-brand-black dark:text-white">You&apos;re all set!</h2>
-            <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
+            <p className="text-gray-500 dark:text-gray-400 leading-relaxed">
               Your financial dashboard is ready. A quick checklist there will walk you through
               connecting a bank, setting your first budget, and creating a savings goal.
             </p>

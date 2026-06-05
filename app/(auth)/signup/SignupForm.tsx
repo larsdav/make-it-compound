@@ -56,7 +56,7 @@ export default function SignupForm() {
           </svg>
         </div>
         <p className="font-semibold text-brand-black mb-1">Check your inbox</p>
-        <p className="text-sm text-slate-600 leading-relaxed">
+        <p className="text-sm text-gray-600 leading-relaxed">
           We sent you a sign-up link. Click it to finish setting up your free 7-day trial.
         </p>
       </div>
@@ -77,7 +77,7 @@ export default function SignupForm() {
           required
           disabled={status === "loading"}
           placeholder="you@example.com"
-          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
+          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
         />
       </div>
 
@@ -104,7 +104,7 @@ export default function SignupForm() {
         {status === "loading" ? "Sending link…" : "Start Free Trial →"}
       </button>
 
-      <p className="text-xs text-slate-500 text-center">
+      <p className="text-xs text-gray-500 text-center">
         7 days free · no credit card required
       </p>
     </form>

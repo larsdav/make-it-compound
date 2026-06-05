@@ -47,7 +47,7 @@ export default function SettingsNav({ hideBilling = false }: { hideBilling?: boo
                   className={`block px-3 py-2 rounded-xl text-sm font-medium transition-colors ${
                     active
                       ? "bg-brand-green/10 text-brand-green dark:bg-brand-green/15"
-                      : "text-slate-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-gray-800 hover:text-brand-black dark:hover:text-white"
+                      : "text-gray-600 dark:text-gray-300 hover:bg-stone-100 dark:hover:bg-gray-800 hover:text-brand-black dark:hover:text-white"
                   }`}
                   aria-current={active ? "page" : undefined}
                 >
@@ -74,7 +74,7 @@ export default function SettingsNav({ hideBilling = false }: { hideBilling?: boo
                   className={`block px-3 py-1.5 rounded-full text-sm font-medium transition-colors ${
                     active
                       ? "bg-brand-green text-white"
-                      : "text-slate-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-gray-800"
+                      : "text-gray-600 dark:text-gray-300 hover:bg-stone-100 dark:hover:bg-gray-800"
                   }`}
                   aria-current={active ? "page" : undefined}
                 >

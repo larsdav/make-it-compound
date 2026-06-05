@@ -50,7 +50,7 @@ export default function SyncButton() {
       >
         {busy || pending ? "Syncing…" : "Sync my streams"}
       </button>
-      {msg && <span className="text-xs text-slate-500 dark:text-slate-400">{msg}</span>}
+      {msg && <span className="text-xs text-gray-500 dark:text-gray-400">{msg}</span>}
     </div>
   );
 }

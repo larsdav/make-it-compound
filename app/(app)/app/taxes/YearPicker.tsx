@@ -15,7 +15,7 @@ export default function YearPicker({ current, years }: { current: number; years:
 
   return (
     <label className="inline-flex items-center gap-2 shrink-0">
-      <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Year</span>
+      <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Year</span>
       <select
         value={current}
         onChange={(e) => go(parseInt(e.target.value, 10))}

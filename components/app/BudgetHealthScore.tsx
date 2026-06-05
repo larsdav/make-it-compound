@@ -112,7 +112,7 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
               <div className="h-[72px] w-[72px] sm:h-20 sm:w-20 rounded-full bg-white dark:bg-gray-900 grid place-items-center">
                 <div>
                   <p className="text-2xl sm:text-3xl font-bold text-brand-black dark:text-white leading-none">{score}</p>
-                  <p className="text-[10px] text-slate-400 text-center uppercase tracking-wider mt-0.5">/ 100</p>
+                  <p className="text-[10px] text-gray-400 text-center uppercase tracking-wider mt-0.5">/ 100</p>
                 </div>
               </div>
             </div>
@@ -128,7 +128,7 @@ export function BudgetHealthScore({ initialData }: { initialData?: Payload }) {
               )}
             </div>
             {narrative && (
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed line-clamp-3 flex-1">{narrative}</p>
+              <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed line-clamp-3 flex-1">{narrative}</p>
             )}
             <button
               type="button"
@@ -200,7 +200,7 @@ function HealthScoreModal({ score, color, arcPct, delta, narrative, components, 
           type="button"
           onClick={onClose}
           aria-label="Close"
-          className="absolute top-3 right-3 w-11 h-11 grid place-items-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 focus:outline-none focus:ring-2 focus:ring-brand-green rounded-lg z-10"
+          className="absolute top-3 right-3 w-11 h-11 grid place-items-center text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 focus:outline-none focus:ring-2 focus:ring-brand-green rounded-lg z-10"
         >
           <span aria-hidden="true" className="text-xl">✕</span>
         </button>
@@ -224,14 +224,14 @@ function HealthScoreModal({ score, color, arcPct, delta, narrative, components, 
               <div className="h-24 w-24 rounded-full bg-white dark:bg-gray-900 grid place-items-center">
                 <div>
                   <p className="text-4xl font-bold text-brand-black dark:text-white leading-none text-center">{score}</p>
-                  <p className="text-[10px] text-slate-400 text-center uppercase tracking-wider mt-1">/ 100</p>
+                  <p className="text-[10px] text-gray-400 text-center uppercase tracking-wider mt-1">/ 100</p>
                 </div>
               </div>
             </div>
           </div>
 
           {narrative && (
-            <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-6">{narrative}</p>
+            <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed mb-6">{narrative}</p>
           )}
 
           {components && (
@@ -245,7 +245,7 @@ function HealthScoreModal({ score, color, arcPct, delta, narrative, components, 
                   { label: "Engagement",            value: components.engagement },
                 ].map((row) => (
                   <div key={row.label} className="flex items-center justify-between py-1.5 border-b border-stone-100 dark:border-gray-800 last:border-0 sm:border-0">
-                    <dt className="text-xs text-slate-500 dark:text-slate-400">{row.label}</dt>
+                    <dt className="text-xs text-gray-500 dark:text-gray-400">{row.label}</dt>
                     <dd className="text-sm font-semibold text-brand-black dark:text-white">{row.value} / 25</dd>
                   </div>
                 ))}
@@ -289,7 +289,7 @@ function EmptyStateWithCompute({ onComputed }: { onComputed: () => void }) {
   return (
     <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5 sm:p-6 h-full min-h-[200px] flex flex-col items-center justify-center text-center">
       <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wider mb-1">Budget health score</h2>
-      <p className="text-sm text-slate-500 dark:text-slate-400 mb-4 max-w-xs">
+      <p className="text-sm text-gray-500 dark:text-gray-400 mb-4 max-w-xs">
         Your weekly score lands every Monday morning. Want it now? Calculate the current week on demand.
       </p>
       <button

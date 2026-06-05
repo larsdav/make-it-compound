@@ -27,9 +27,9 @@ export default function Terms() {
             ← Make It Compound
           </Link>
           <h1 className="text-3xl font-bold text-brand-black">Terms &amp; Conditions</h1>
-          <p className="text-slate-500 text-sm mt-2">
+          <p className="text-gray-500 text-sm mt-2">
             Last updated: {LAST_UPDATED}{" "}
-            <span className="text-slate-400">· Terms version {TERMS_VERSION} · Coach Agreement version {COACH_AGREEMENT_VERSION}</span>
+            <span className="text-gray-400">· Terms version {TERMS_VERSION} · Coach Agreement version {COACH_AGREEMENT_VERSION}</span>
           </p>
         </div>
       </div>
@@ -493,7 +493,7 @@ export default function Terms() {
                 change.
               </li>
             </ul>
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-gray-600">
               <strong>California, New York, Oregon, North Carolina, and
               other jurisdictions with automatic-renewal laws:</strong>{" "}
               The disclosures in this Section 10b, together with the
@@ -1047,7 +1047,7 @@ export default function Terms() {
         </div>
 
         {/* Bottom nav */}
-        <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm text-slate-500">
+        <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm text-gray-500">
           <Link href="/" className="hover:text-brand-green transition-colors">
             ← Back to Make It Compound
           </Link>

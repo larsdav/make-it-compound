@@ -176,7 +176,7 @@ export default function MfaEnrollForm({ next }: { next: string }) {
         <p className="text-xs font-bold text-brand-black uppercase tracking-widest mb-3">
           Step 1 — Scan with your authenticator app
         </p>
-        <p className="text-sm text-slate-500 mb-4">
+        <p className="text-sm text-gray-500 mb-4">
           Open Google Authenticator, Authy, 1Password, or any TOTP app and scan the QR code below.
         </p>
 
@@ -202,9 +202,9 @@ export default function MfaEnrollForm({ next }: { next: string }) {
 
             {showSecret && secret && (
               <div className="w-full bg-stone-50 border border-stone-200 rounded-xl p-4">
-                <p className="text-xs text-slate-500 mb-1">Manual entry key:</p>
+                <p className="text-xs text-gray-500 mb-1">Manual entry key:</p>
                 <p className="font-mono text-sm text-brand-black break-all select-all">{secret}</p>
-                <p className="text-xs text-slate-400 mt-2">
+                <p className="text-xs text-gray-400 mt-2">
                   In your app, choose &ldquo;Enter setup key&rdquo; and paste this value. Set type to &ldquo;Time-based&rdquo;.
                 </p>
               </div>
@@ -229,7 +229,7 @@ export default function MfaEnrollForm({ next }: { next: string }) {
           onChange={e => setCode(e.target.value.replace(/\D/g, ""))}
           placeholder="000000"
           disabled={loading}
-          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-300 text-2xl tracking-[0.5em] text-center font-mono focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
+          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-gray-300 text-2xl tracking-[0.5em] text-center font-mono focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
         />
       </div>
 

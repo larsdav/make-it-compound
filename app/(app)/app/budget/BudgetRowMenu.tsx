@@ -84,7 +84,7 @@ export default function BudgetRowMenu({ categoryName, onDelete, rollover, onTogg
         aria-haspopup="true"
         aria-expanded={open}
         aria-label={`Actions for ${categoryName}`}
-        className="p-1.5 text-slate-300 dark:text-slate-600 hover:text-slate-500 dark:hover:text-slate-300 rounded-md transition-colors min-w-[32px] min-h-[32px] flex items-center justify-center"
+        className="p-1.5 text-gray-300 dark:text-gray-600 hover:text-gray-500 dark:hover:text-gray-300 rounded-md transition-colors min-w-[32px] min-h-[32px] flex items-center justify-center"
       >
         <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 6a2 2 0 110-4 2 2 0 010 4zm0 8a2 2 0 110-4 2 2 0 010 4zm0 8a2 2 0 110-4 2 2 0 010 4z" />
@@ -109,7 +109,7 @@ export default function BudgetRowMenu({ categoryName, onDelete, rollover, onTogg
               role="menuitem"
               type="button"
               onClick={() => { onToggleRollover(); close(); }}
-              className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
+              className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-gray-600 dark:text-gray-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
             >
               <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />

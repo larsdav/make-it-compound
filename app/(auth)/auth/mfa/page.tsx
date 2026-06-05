@@ -62,7 +62,7 @@ export default async function MfaPage({
         <h1 className="text-2xl font-bold text-brand-black text-center mb-2">
           {isStepUp ? "Confirm it's you" : "Two-factor authentication"}
         </h1>
-        <p className="text-sm text-slate-600 text-center leading-relaxed mb-8">
+        <p className="text-sm text-gray-600 text-center leading-relaxed mb-8">
           {isStepUp
             ? "This action requires you to confirm with your authenticator app. Enter the current 6-digit code to continue."
             : "Open your authenticator app and enter the 6-digit code for Make It Compound."}

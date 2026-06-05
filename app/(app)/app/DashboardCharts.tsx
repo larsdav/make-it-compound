@@ -64,7 +64,7 @@ export default function DashboardCharts({ netWorthHistory, cashFlow }: Props) {
                     <button
                       key={p}
                       onClick={() => setPeriod(p)}
-                      className={`px-2 py-1 transition-colors ${period === p ? "bg-brand-green text-white" : "text-slate-500 dark:text-slate-400 hover:bg-stone-50 dark:hover:bg-gray-800"}`}
+                      className={`px-2 py-1 transition-colors ${period === p ? "bg-brand-green text-white" : "text-gray-500 dark:text-gray-400 hover:bg-stone-50 dark:hover:bg-gray-800"}`}
                     >
                       {p}m
                     </button>
@@ -74,7 +74,7 @@ export default function DashboardCharts({ netWorthHistory, cashFlow }: Props) {
               {hasBreakdown && (
                 <button
                   onClick={() => setBreakdown(b => !b)}
-                  className="text-xs text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white transition-colors px-2 py-1 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800"
+                  className="text-xs text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white transition-colors px-2 py-1 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800"
                 >
                   {breakdown ? "Net worth" : "Breakdown"}
                 </button>

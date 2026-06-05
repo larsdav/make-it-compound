@@ -23,7 +23,7 @@ function Field(props: {
       <input
         name={name}
         {...rest}
-        className="w-full px-4 py-3 rounded-xl border border-stone-200 bg-white text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent"
+        className="w-full px-4 py-3 rounded-xl border border-stone-200 bg-white text-brand-black placeholder:text-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent"
       />
     </label>
   );
@@ -43,7 +43,7 @@ function Checkbox(props: {
         required={required}
         className="mt-0.5 w-4 h-4 rounded border-stone-300 text-brand-green focus:ring-brand-green shrink-0"
       />
-      <span className="text-sm text-slate-700 leading-relaxed">{label}</span>
+      <span className="text-sm text-gray-700 leading-relaxed">{label}</span>
     </label>
   );
 }
@@ -74,7 +74,7 @@ export default function ApplyForm() {
     return (
       <div className="bg-brand-green-light border border-brand-green/30 rounded-2xl p-8 text-center">
         <h2 className="text-2xl font-bold text-brand-black mb-3">You&apos;re in.</h2>
-        <p className="text-slate-700 leading-relaxed max-w-md mx-auto mb-5">
+        <p className="text-gray-700 leading-relaxed max-w-md mx-auto mb-5">
           Check your email — we sent your coach code and a link to pick a plan. You can sign in any time at{" "}
           <a href="/login" className="text-brand-green font-semibold underline">/login</a> with that email.
         </p>
@@ -160,7 +160,7 @@ export default function ApplyForm() {
       >
         {status === "submitting" ? "Creating account…" : "Create My Coach Account"}
       </button>
-      <p className="text-xs text-slate-500 text-center">
+      <p className="text-xs text-gray-500 text-center">
         Instant access. You&apos;ll get a magic-link sign-in to{" "}
         <a href="/coach/onboarding" className="underline">/coach/onboarding</a> within seconds.
       </p>

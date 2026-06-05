@@ -51,9 +51,9 @@ export default function RecoveryForm({ next }: { next: string }) {
           onChange={(e) => setCode(e.target.value)}
           placeholder="XXXXX-XXXXX"
           disabled={loading}
-          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-300 text-lg tracking-[0.2em] text-center font-mono uppercase focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
+          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-gray-300 text-lg tracking-[0.2em] text-center font-mono uppercase focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
         />
-        <p className="text-xs text-slate-500 mt-2 leading-relaxed">
+        <p className="text-xs text-gray-500 mt-2 leading-relaxed">
           Use one of the codes you saved when you set up two-factor
           authentication. Each code works only once.
         </p>
@@ -73,13 +73,13 @@ export default function RecoveryForm({ next }: { next: string }) {
         {loading ? "Verifying…" : "Use recovery code →"}
       </button>
 
-      <p className="text-xs text-slate-500 text-center leading-relaxed pt-2">
+      <p className="text-xs text-gray-500 text-center leading-relaxed pt-2">
         Using a recovery code removes your old authenticator app. You&apos;ll be
         prompted to set up a new one immediately after.
       </p>
 
       <p className="text-xs text-center pt-1">
-        <a href="/auth/mfa" className="text-slate-500 hover:text-brand-black transition-colors">
+        <a href="/auth/mfa" className="text-gray-500 hover:text-brand-black transition-colors">
           ← Back to authenticator app
         </a>
       </p>

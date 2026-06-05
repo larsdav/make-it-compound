@@ -32,7 +32,7 @@ export default function InviteForm() {
   return (
     <form onSubmit={handleSubmit} className="space-y-4 max-w-lg">
       <label className="block">
-        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Client email</span>
+        <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Client email</span>
         <input
           name="email"
           type="email"
@@ -45,7 +45,7 @@ export default function InviteForm() {
         />
       </label>
       <label className="block">
-        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Personal message (optional)</span>
+        <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Personal message (optional)</span>
         <textarea
           name="personalMessage"
           rows={4}

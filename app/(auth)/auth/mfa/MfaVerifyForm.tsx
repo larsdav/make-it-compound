@@ -85,7 +85,7 @@ export default function MfaVerifyForm({ next }: { next: string }) {
           onChange={e => setCode(e.target.value.replace(/\D/g, ""))}
           placeholder="000000"
           disabled={loading}
-          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-300 text-2xl tracking-[0.5em] text-center font-mono focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
+          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-gray-300 text-2xl tracking-[0.5em] text-center font-mono focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
         />
       </div>
 
@@ -113,7 +113,7 @@ export default function MfaVerifyForm({ next }: { next: string }) {
         )}
       </button>
 
-      <p className="text-xs text-center text-slate-500 pt-2">
+      <p className="text-xs text-center text-gray-500 pt-2">
         <a
           href={`/auth/mfa/recovery?next=${encodeURIComponent(next)}`}
           className="hover:text-brand-black transition-colors underline"

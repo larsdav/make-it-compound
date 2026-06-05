@@ -59,7 +59,7 @@ export default async function AdminSubscriptionsPage() {
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-8">
         {Object.entries(counts).map(([status, count]) => (
           <div key={status} className="bg-white dark:bg-gray-900 rounded-xl p-4 shadow-sm">
-            <p className="text-xs text-slate-500 uppercase tracking-wider">{status}</p>
+            <p className="text-xs text-gray-500 uppercase tracking-wider">{status}</p>
             <p className="text-2xl font-bold mt-1 text-brand-black dark:text-white">{count}</p>
           </div>
         ))}
@@ -68,7 +68,7 @@ export default async function AdminSubscriptionsPage() {
       <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
         <table className="w-full min-w-[640px] text-sm">
-          <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-slate-500">
+          <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-gray-500">
             <tr>
               <th className="text-left px-6 py-3">Email</th>
               <th className="text-left px-6 py-3">Plan</th>
@@ -81,14 +81,14 @@ export default async function AdminSubscriptionsPage() {
             {subs.map((s) => (
               <tr key={s.id} className="border-t border-stone-100 dark:border-gray-800">
                 <td className="px-6 py-3 text-brand-black dark:text-white">{emailMap.get(s.user_id) ?? s.user_id.slice(0, 8)}</td>
-                <td className="px-6 py-3 text-slate-500">{s.plan}</td>
+                <td className="px-6 py-3 text-gray-500">{s.plan}</td>
                 <td className="px-6 py-3">
                   <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_COLORS[s.status] ?? "bg-stone-100"}`}>{s.status}</span>
                 </td>
-                <td className="px-6 py-3 text-slate-500">
+                <td className="px-6 py-3 text-gray-500">
                   {s.trial_ends_at ? new Date(s.trial_ends_at).toLocaleDateString("en-US", { timeZone: "UTC" }) : "—"}
                 </td>
-                <td className="px-6 py-3 text-slate-500">
+                <td className="px-6 py-3 text-gray-500">
                   {s.current_period_ends_at ? new Date(s.current_period_ends_at).toLocaleDateString("en-US", { timeZone: "UTC" }) : "—"}
                 </td>
               </tr>

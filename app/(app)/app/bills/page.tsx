@@ -359,7 +359,7 @@ export default async function BillsPage() {
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-10 text-center">
           <div className="w-14 h-14 rounded-2xl bg-stone-100 dark:bg-gray-800 flex items-center justify-center mx-auto mb-4 text-2xl">📅</div>
           <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No recurring bills yet</p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-xs mx-auto">
+          <p className="text-xs text-gray-500 dark:text-gray-400 max-w-xs mx-auto">
             We auto-detect bills from 3+ months of transaction history. Once a few subscriptions or utilities show a pattern, they&apos;ll appear here.
           </p>
         </div>
@@ -426,10 +426,10 @@ export default async function BillsPage() {
                   <h2 className="text-lg font-bold text-brand-black dark:text-white">{monthLabel(ym)}</h2>
                   <div className="text-right">
                     <p className="text-sm font-semibold text-brand-black dark:text-white tabular-nums">
-                      {fmtCents(totalCents)}<span className="text-xs font-normal text-slate-500 dark:text-slate-400"> total</span>
+                      {fmtCents(totalCents)}<span className="text-xs font-normal text-gray-500 dark:text-gray-400"> total</span>
                     </p>
                     {paidCents > 0 && (
-                      <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">{fmtCents(remaining)} remaining</p>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{fmtCents(remaining)} remaining</p>
                     )}
                   </div>
                 </div>
@@ -438,7 +438,7 @@ export default async function BillsPage() {
                   {/* Weekday header */}
                   <div className="grid grid-cols-7 gap-1 mb-1">
                     {weekdayLabels.map((w, i) => (
-                      <div key={i} className="text-center text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider py-1">
+                      <div key={i} className="text-center text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider py-1">
                         {w}
                       </div>
                     ))}
@@ -476,7 +476,7 @@ export default async function BillsPage() {
                                 ? "text-brand-green"
                                 : isPast && dayBills.length > 0 && !allPaid
                                   ? "text-rose-500"
-                                  : "text-slate-500 dark:text-slate-400"
+                                  : "text-gray-500 dark:text-gray-400"
                             }`}>
                               {d}
                             </span>
@@ -497,10 +497,10 @@ export default async function BillsPage() {
                                   </span>
                                 ))}
                                 {dayBills.length > 3 && (
-                                  <span className="text-[9px] text-slate-500 dark:text-slate-400 font-semibold">+{dayBills.length - 3}</span>
+                                  <span className="text-[9px] text-gray-500 dark:text-gray-400 font-semibold">+{dayBills.length - 3}</span>
                                 )}
                               </div>
-                              <span className={`hidden sm:block text-[9px] font-semibold tabular-nums ${allPaid ? "text-slate-500 dark:text-slate-400 line-through" : "text-slate-600 dark:text-slate-300"}`}>
+                              <span className={`hidden sm:block text-[9px] font-semibold tabular-nums ${allPaid ? "text-gray-500 dark:text-gray-400 line-through" : "text-gray-600 dark:text-gray-300"}`}>
                                 {fmtCents(dayTotal)}
                               </span>
                             </div>
@@ -518,7 +518,7 @@ export default async function BillsPage() {
 
                   {/* Legend / breakdown — full list under the grid */}
                   <details className="mt-4 group">
-                    <summary className="cursor-pointer text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white inline-flex items-center gap-1">
+                    <summary className="cursor-pointer text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white inline-flex items-center gap-1">
                       <span>Show all {byMonth[0]!.entries.length} bill{byMonth[0]!.entries.length === 1 ? "" : "s"}</span>
                       <svg className="w-3 h-3 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
@@ -542,10 +542,10 @@ export default async function BillsPage() {
                             </div>
                             <span className="text-base shrink-0" aria-hidden="true">{e.icon}</span>
                             <div className="flex-1 min-w-0">
-                              <p className={`text-sm font-medium truncate ${e.paid ? "line-through text-slate-400" : "text-brand-black dark:text-white"}`}>
+                              <p className={`text-sm font-medium truncate ${e.paid ? "line-through text-gray-400" : "text-brand-black dark:text-white"}`}>
                                 {e.merchant}
                               </p>
-                              <p className="text-xs text-slate-500 dark:text-slate-400 truncate flex items-center gap-1.5">
+                              <p className="text-xs text-gray-500 dark:text-gray-400 truncate flex items-center gap-1.5">
                                 <span className="truncate">{e.category}</span>
                                 {e.amountOutOfBand && !e.paid && (
                                   <span
@@ -586,7 +586,7 @@ export default async function BillsPage() {
             <section key={ym}>
               <div className="flex items-baseline justify-between mb-2">
                 <h2 className="text-base font-bold text-brand-black dark:text-white">{monthLabel(ym)}</h2>
-                <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 tabular-nums">
                   {fmtCents(totalCents)} <span className="font-normal">total</span>
                 </p>
               </div>
@@ -596,12 +596,12 @@ export default async function BillsPage() {
                   return (
                     <div key={e.entryKey} className="flex items-center gap-3 px-4 py-2.5">
                       <div className="w-9 h-9 rounded-xl bg-stone-50 dark:bg-gray-800 flex items-center justify-center shrink-0">
-                        <span className="text-xs font-bold text-slate-500 dark:text-slate-400 tabular-nums">{e.day}</span>
+                        <span className="text-xs font-bold text-gray-500 dark:text-gray-400 tabular-nums">{e.day}</span>
                       </div>
                       <span className="text-base shrink-0" aria-hidden="true">{e.icon}</span>
                       <div className="flex-1 min-w-0">
                         <p className="text-sm font-medium text-brand-black dark:text-white truncate">{e.merchant}</p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate flex items-center gap-1.5">
+                        <p className="text-xs text-gray-500 dark:text-gray-400 truncate flex items-center gap-1.5">
                           <span className="truncate">{e.category}</span>
                           {e.amountOutOfBand && (
                             <span
@@ -630,7 +630,7 @@ export default async function BillsPage() {
             </section>
           ))}
 
-          <p className="text-xs text-slate-500 dark:text-slate-400 text-center">
+          <p className="text-xs text-gray-500 dark:text-gray-400 text-center">
             Dates are estimated from your transaction history. Actual charge dates may vary by 1–2 days.
           </p>
         </>

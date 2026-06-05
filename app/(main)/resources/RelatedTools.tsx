@@ -64,7 +64,7 @@ const HubCard = (
       <p className="font-bold text-brand-black text-sm group-hover:text-brand-green transition-colors">
         All Free Resources
       </p>
-      <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+      <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">
         Calculators, templates, guides, and checklists — all free.
       </p>
     </div>
@@ -77,7 +77,7 @@ export default function RelatedTools({ current }: { current: ToolSlug }) {
   return (
     <section className="bg-white py-16 lg:py-20">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-        <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-6">Related free tools</p>
+        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-6">Related free tools</p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {others.map((t) => (
             <Link
@@ -92,7 +92,7 @@ export default function RelatedTools({ current }: { current: ToolSlug }) {
                 <p className="font-bold text-brand-black text-sm group-hover:text-brand-green transition-colors">
                   {t.title}
                 </p>
-                <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">{t.blurb}</p>
+                <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">{t.blurb}</p>
               </div>
             </Link>
           ))}

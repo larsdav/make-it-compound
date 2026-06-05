@@ -32,7 +32,7 @@ function InviteRow({ inv }: { inv: Invite }) {
   const status = redeemed
     ? { label: "Redeemed", cls: "bg-brand-green-light text-brand-green" }
     : expired
-      ? { label: "Expired", cls: "bg-stone-100 text-slate-500" }
+      ? { label: "Expired", cls: "bg-stone-100 text-gray-500" }
       : { label: "Pending", cls: "bg-amber-50 text-amber-700" };
 
   async function handleResend() {
@@ -59,19 +59,19 @@ function InviteRow({ inv }: { inv: Invite }) {
             <p className="font-medium text-brand-black dark:text-white">
               {[inv.first_name, inv.last_name].filter(Boolean).join(" ")}
               {inv.household_size ? (
-                <span className="ml-1.5 text-xs text-slate-400">· {inv.household_size} person{inv.household_size !== 1 ? "s" : ""}</span>
+                <span className="ml-1.5 text-xs text-gray-400">· {inv.household_size} person{inv.household_size !== 1 ? "s" : ""}</span>
               ) : null}
             </p>
           )}
-          <p className="text-sm text-slate-500 dark:text-slate-400 truncate max-w-[200px]">{inv.email}</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400 truncate max-w-[200px]">{inv.email}</p>
         </td>
         <td className="px-6 py-4">
           <span className={`inline-block text-xs font-semibold px-2.5 py-1 rounded-full ${status.cls}`}>
             {status.label}
           </span>
         </td>
-        <td className="px-6 py-4 text-slate-500 dark:text-slate-400">{formatDate(inv.created_at)}</td>
-        <td className="px-6 py-4 text-slate-500 dark:text-slate-400">{formatDate(inv.expires_at)}</td>
+        <td className="px-6 py-4 text-gray-500 dark:text-gray-400">{formatDate(inv.created_at)}</td>
+        <td className="px-6 py-4 text-gray-500 dark:text-gray-400">{formatDate(inv.expires_at)}</td>
         <td className="px-6 py-4">
           {!redeemed && (
             <button
@@ -115,14 +115,14 @@ function InviteRow({ inv }: { inv: Invite }) {
 export default function InviteTable({ invites }: { invites: Invite[] }) {
   if (invites.length === 0) {
     return (
-      <div className="p-10 text-center text-sm text-slate-500">No invites yet.</div>
+      <div className="p-10 text-center text-sm text-gray-500">No invites yet.</div>
     );
   }
 
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm min-w-[540px]">
-        <thead className="bg-stone-50 dark:bg-gray-800 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+        <thead className="bg-stone-50 dark:bg-gray-800 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
           <tr>
             <th className="text-left px-6 py-3">Client</th>
             <th className="text-left px-6 py-3">Status</th>

@@ -59,7 +59,7 @@ export default function HelpHint({ children, learnMoreHref, label = "More info",
         aria-expanded={open}
         aria-controls={id}
         aria-label={label}
-        className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-stone-200 dark:bg-gray-700 text-slate-600 dark:text-slate-300 text-[10px] font-bold leading-none hover:bg-stone-300 dark:hover:bg-gray-600 transition-colors focus:outline-none focus:ring-2 focus:ring-brand-green focus:ring-offset-1 dark:focus:ring-offset-gray-900"
+        className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-stone-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300 text-[10px] font-bold leading-none hover:bg-stone-300 dark:hover:bg-gray-600 transition-colors focus:outline-none focus:ring-2 focus:ring-brand-green focus:ring-offset-1 dark:focus:ring-offset-gray-900"
       >
         ?
       </button>

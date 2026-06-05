@@ -75,7 +75,7 @@ export default function SignInForm({
           </svg>
         </div>
         <p className="font-semibold text-brand-black mb-1">Check your inbox</p>
-        <p className="text-sm text-slate-600 leading-relaxed">
+        <p className="text-sm text-gray-600 leading-relaxed">
           We sent you a sign-in link. Click it to finish signing in. The link
           expires in 1 hour.
         </p>
@@ -99,7 +99,7 @@ export default function SignInForm({
           autoComplete="email"
           required
           disabled={status === "loading"}
-          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-slate-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
+          className="w-full px-4 py-3 rounded-xl border border-stone-200 text-brand-black placeholder:text-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent disabled:opacity-60"
         />
       </div>
 

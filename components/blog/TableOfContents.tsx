@@ -46,7 +46,7 @@ export default function TableOfContents({ entries }: { entries: TocEntry[] }) {
                 className={`block text-sm leading-snug transition-colors ${
                   activeId === id
                     ? "text-brand-green font-semibold"
-                    : "text-slate-500 hover:text-brand-green"
+                    : "text-gray-500 hover:text-brand-green"
                 }`}
                 onClick={(e) => {
                   e.preventDefault();

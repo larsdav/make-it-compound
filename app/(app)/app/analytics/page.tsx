@@ -498,12 +498,12 @@ export default async function AnalyticsPage({
           <MerchantRangeToggle value={merchantRange} />
         </div>
         {topMerchants.length === 0 ? (
-          <p className="text-sm text-slate-500 dark:text-slate-400 py-6 text-center">
+          <p className="text-sm text-gray-500 dark:text-gray-400 py-6 text-center">
             No spending in {merchantRangeLabel.toLowerCase()} yet.
           </p>
         ) : (
           <>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
               {(new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" })).format(topMerchantsTotal / 100)} across top {topMerchants.length}
             </p>
             <ul className="space-y-1">
@@ -541,7 +541,7 @@ export default async function AnalyticsPage({
                           <div className="flex-1 h-1 rounded-full bg-stone-100 dark:bg-gray-800">
                             <div className="h-1 rounded-full bg-brand-green" style={{ width: `${Math.min(pct, 100)}%` }} />
                           </div>
-                          <span className="text-xs text-slate-500 dark:text-slate-400 tabular-nums w-16 text-right shrink-0">
+                          <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums w-16 text-right shrink-0">
                             {m.count} {m.count === 1 ? "txn" : "txns"}
                           </span>
                           {deltaPct !== null && deltaPct !== 0 && (

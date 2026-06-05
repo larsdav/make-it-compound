@@ -126,13 +126,13 @@ export default function NotificationPrefsPanel({ initial }: Props) {
     <div className="space-y-7">
       {/* Mid-month nudge — frequency select rather than a single toggle. */}
       <div>
-        <h3 className="text-xs font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500 mb-3">
+        <h3 className="text-xs font-bold uppercase tracking-wide text-gray-400 dark:text-gray-500 mb-3">
           Mid-month check-in
         </h3>
         <div className="flex items-start gap-3">
           <span className="block flex-1">
             <span className="block text-sm font-semibold text-brand-black dark:text-white">Budget nudge</span>
-            <span className="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">
               A warm, coach-toned check-in partway through the month.
             </span>
           </span>
@@ -152,11 +152,11 @@ export default function NotificationPrefsPanel({ initial }: Props) {
 
       {SECTIONS.map((section) => (
         <div key={section.title}>
-          <h3 className="text-xs font-bold uppercase tracking-wide text-slate-400 dark:text-slate-500 mb-1">
+          <h3 className="text-xs font-bold uppercase tracking-wide text-gray-400 dark:text-gray-500 mb-1">
             {section.title}
           </h3>
           {section.blurb && (
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">{section.blurb}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">{section.blurb}</p>
           )}
           <div className="space-y-3 mt-2">
             {section.toggles.map((t) => (
@@ -175,7 +175,7 @@ export default function NotificationPrefsPanel({ initial }: Props) {
                 />
                 <span className="block flex-1">
                   <span className="block text-sm font-semibold text-brand-black dark:text-white">{t.label}</span>
-                  <span className="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">{t.description}</span>
+                  <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">{t.description}</span>
                 </span>
               </label>
             ))}
@@ -183,7 +183,7 @@ export default function NotificationPrefsPanel({ initial }: Props) {
         </div>
       ))}
 
-      <p className="text-xs text-slate-500 dark:text-slate-400 pt-4 border-t border-stone-100 dark:border-gray-800">
+      <p className="text-xs text-gray-500 dark:text-gray-400 pt-4 border-t border-stone-100 dark:border-gray-800">
         Magic-link sign-in emails, billing receipts, and security alerts always send, regardless of these settings — those are required to operate your account.
       </p>
     </div>

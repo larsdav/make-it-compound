@@ -46,7 +46,7 @@ export default async function RecoveryPage({
         <h1 className="text-2xl font-bold text-brand-black text-center mb-2">
           Use a recovery code
         </h1>
-        <p className="text-sm text-slate-600 text-center leading-relaxed mb-8">
+        <p className="text-sm text-gray-600 text-center leading-relaxed mb-8">
           Can&apos;t access your authenticator app? Enter one of the recovery
           codes you saved when you turned on two-factor authentication.
         </p>

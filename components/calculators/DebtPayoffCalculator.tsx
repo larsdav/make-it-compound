@@ -169,12 +169,12 @@ function InputField({
 }) {
   return (
     <div>
-      <label className="md:hidden text-xs font-semibold text-slate-400 uppercase tracking-wide mb-1 block">
+      <label className="md:hidden text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1 block">
         {label}
       </label>
       <div className="relative">
         {prefix && (
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm pointer-events-none">
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">
             {prefix}
           </span>
         )}
@@ -187,10 +187,10 @@ function InputField({
           placeholder={placeholder}
           value={value}
           onChange={e => onChange(e.target.value)}
-          className={`w-full py-2.5 rounded-xl border border-slate-200 text-sm text-brand-black placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent ${prefix ? 'pl-6 pr-3' : suffix ? 'pl-3 pr-7' : 'px-3'}`}
+          className={`w-full py-2.5 rounded-xl border border-gray-200 text-sm text-brand-black placeholder:text-gray-300 focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent ${prefix ? 'pl-6 pr-3' : suffix ? 'pl-3 pr-7' : 'px-3'}`}
         />
         {suffix && (
-          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm pointer-events-none">
+          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">
             {suffix}
           </span>
         )}
@@ -202,7 +202,7 @@ function InputField({
 function StatRow({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
   return (
     <div>
-      <p className="text-xs text-slate-400 uppercase tracking-wide mb-0.5">{label}</p>
+      <p className="text-xs text-gray-400 uppercase tracking-wide mb-0.5">{label}</p>
       <p className={`text-sm font-semibold ${highlight ? 'text-brand-green' : 'text-brand-black'}`}>
         {value}
       </p>
@@ -277,16 +277,16 @@ export default function DebtPayoffCalculator() {
 
         <div className="hidden md:grid md:grid-cols-[1fr_138px_112px_138px_36px] gap-3 mb-2 px-1">
           {(['Debt Name', 'Balance'] as const).map(h => (
-            <span key={h} className="text-xs font-semibold text-slate-400 uppercase tracking-wide">{h}</span>
+            <span key={h} className="text-xs font-semibold text-gray-400 uppercase tracking-wide">{h}</span>
           ))}
           <Tooltip content="Annual Percentage Rate — your yearly interest rate. Higher APR means more interest accrues each month." side="top">
-            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wide inline-flex items-center gap-1 cursor-default">
-              APR (%) <InfoIcon className="text-slate-300" />
+            <span className="text-xs font-semibold text-gray-400 uppercase tracking-wide inline-flex items-center gap-1 cursor-default">
+              APR (%) <InfoIcon className="text-gray-300" />
             </span>
           </Tooltip>
           <Tooltip content="The minimum payment your lender requires each month. Paying only the minimum keeps you in debt the longest." side="top">
-            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wide inline-flex items-center gap-1 cursor-default">
-              Min. Payment <InfoIcon className="text-slate-300" />
+            <span className="text-xs font-semibold text-gray-400 uppercase tracking-wide inline-flex items-center gap-1 cursor-default">
+              Min. Payment <InfoIcon className="text-gray-300" />
             </span>
           </Tooltip>
           <span />
@@ -296,11 +296,11 @@ export default function DebtPayoffCalculator() {
           {debts.map((debt, idx) => (
             <div
               key={debt.id}
-              className="p-4 md:p-0 rounded-2xl bg-slate-50 md:bg-transparent border border-slate-100 md:border-0 md:grid md:grid-cols-[1fr_138px_112px_138px_36px] md:gap-3 md:items-center space-y-3 md:space-y-0"
+              className="p-4 md:p-0 rounded-2xl bg-gray-50 md:bg-transparent border border-gray-100 md:border-0 md:grid md:grid-cols-[1fr_138px_112px_138px_36px] md:gap-3 md:items-center space-y-3 md:space-y-0"
             >
               <div className="flex items-center gap-2 md:contents">
                 <div className="flex-1 md:contents">
-                  <label className="md:hidden text-xs font-semibold text-slate-400 uppercase tracking-wide mb-1 block">
+                  <label className="md:hidden text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1 block">
                     Debt Name
                   </label>
                   <input
@@ -308,13 +308,13 @@ export default function DebtPayoffCalculator() {
                     placeholder={`Debt ${idx + 1}`}
                     value={debt.name}
                     onChange={e => updateDebt(debt.id, 'name', e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm text-brand-black placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent bg-white"
+                    className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-sm text-brand-black placeholder:text-gray-300 focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent bg-white"
                   />
                 </div>
                 <button
                   onClick={() => removeDebt(debt.id)}
                   disabled={debts.length === 1}
-                  className="md:hidden shrink-0 w-8 h-8 flex items-center justify-center rounded-lg text-slate-300 hover:text-red-400 hover:bg-red-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                  className="md:hidden shrink-0 w-8 h-8 flex items-center justify-center rounded-lg text-gray-300 hover:text-red-400 hover:bg-red-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
                   aria-label="Remove debt"
                 >
                   <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -332,7 +332,7 @@ export default function DebtPayoffCalculator() {
               <button
                 onClick={() => removeDebt(debt.id)}
                 disabled={debts.length === 1}
-                className="hidden md:flex w-8 h-8 items-center justify-center rounded-lg text-slate-300 hover:text-red-400 hover:bg-red-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                className="hidden md:flex w-8 h-8 items-center justify-center rounded-lg text-gray-300 hover:text-red-400 hover:bg-red-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
                 aria-label="Remove debt"
               >
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -353,20 +353,20 @@ export default function DebtPayoffCalculator() {
           Add another debt
         </button>
 
-        <div className="mt-8 pt-6 border-t border-slate-100">
+        <div className="mt-8 pt-6 border-t border-gray-100">
           <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6">
             <div className="flex-1">
               <Tooltip content="Any amount you can pay beyond all your minimums. Even $50–$100 extra per month can shave years off your payoff and save thousands in interest." side="top">
                 <p className="text-sm font-semibold text-brand-black mb-0.5 inline-flex items-center gap-1.5 cursor-default">
-                  Extra monthly payment <InfoIcon className="text-slate-400" />
+                  Extra monthly payment <InfoIcon className="text-gray-400" />
                 </p>
               </Tooltip>
-              <p className="text-xs text-slate-500 leading-relaxed">
+              <p className="text-xs text-gray-500 leading-relaxed">
                 Any amount above your minimums you can throw at debt each month. Snowball and avalanche use this.
               </p>
             </div>
             <div className="relative w-full sm:w-36 shrink-0">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm pointer-events-none">$</span>
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">$</span>
               <input
                 type="number"
                 inputMode="decimal"
@@ -374,7 +374,7 @@ export default function DebtPayoffCalculator() {
                 placeholder="0"
                 value={extra}
                 onChange={e => setExtra(e.target.value)}
-                className="w-full pl-6 pr-3 py-2.5 rounded-xl border border-slate-200 text-sm text-brand-black focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent"
+                className="w-full pl-6 pr-3 py-2.5 rounded-xl border border-gray-200 text-sm text-brand-black focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent"
               />
             </div>
           </div>
@@ -386,7 +386,7 @@ export default function DebtPayoffCalculator() {
         <div className="bg-white rounded-2xl shadow-sm p-6 lg:p-8">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-2">
             <h2 className="text-lg font-bold text-brand-black">Your Results</h2>
-            <span className="text-sm text-slate-500">
+            <span className="text-sm text-gray-500">
               Total budget:{' '}
               <span className="font-semibold text-brand-black">{formatCurrency(totalBudget)}/mo</span>
             </span>
@@ -394,7 +394,7 @@ export default function DebtPayoffCalculator() {
 
           {/* Summary insight */}
           {avalancheVsSnowball > 0 && snowballFirstWinAdvantage !== null && (
-            <div className="bg-brand-cream rounded-xl px-4 py-3 mb-6 text-sm text-slate-600 leading-relaxed">
+            <div className="bg-brand-cream rounded-xl px-4 py-3 mb-6 text-sm text-gray-600 leading-relaxed">
               Avalanche saves you{' '}
               <span className="font-semibold text-brand-black">{formatCurrency(avalancheVsSnowball)} more</span>{' '}
               than Snowball. Snowball gets you your first debt eliminated{' '}
@@ -405,7 +405,7 @@ export default function DebtPayoffCalculator() {
             </div>
           )}
           {avalancheVsSnowball > 0 && snowballFirstWinAdvantage === null && (
-            <div className="bg-brand-cream rounded-xl px-4 py-3 mb-6 text-sm text-slate-600 leading-relaxed">
+            <div className="bg-brand-cream rounded-xl px-4 py-3 mb-6 text-sm text-gray-600 leading-relaxed">
               Both strategies beat minimums-only. Avalanche saves the most interest;
               Snowball builds momentum by clearing debts faster.
             </div>
@@ -414,18 +414,18 @@ export default function DebtPayoffCalculator() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
 
             {/* ── Minimum card ── */}
-            <div className="rounded-2xl p-6 border-2 border-slate-100 bg-slate-50 flex flex-col">
-              <span className="self-start text-xs font-bold text-slate-400 uppercase tracking-wider bg-slate-200 px-2.5 py-1 rounded-full mb-4">
+            <div className="rounded-2xl p-6 border-2 border-gray-100 bg-gray-50 flex flex-col">
+              <span className="self-start text-xs font-bold text-gray-400 uppercase tracking-wider bg-gray-200 px-2.5 py-1 rounded-full mb-4">
                 Baseline
               </span>
               <p className="text-sm font-bold text-brand-black mb-0.5">Minimum Payments</p>
-              <p className="text-xs text-slate-500 mb-5 leading-relaxed">
+              <p className="text-xs text-gray-500 mb-5 leading-relaxed">
                 Pay only the required minimum each month. No extra.
               </p>
 
               <div className="space-y-3 flex-1">
                 <div>
-                  <p className="text-xs text-slate-400 uppercase tracking-wide mb-1">Time to Payoff</p>
+                  <p className="text-xs text-gray-400 uppercase tracking-wide mb-1">Time to Payoff</p>
                   <p className={`text-3xl font-bold leading-none ${results.minimum.months === null ? 'text-red-400 text-xl' : 'text-brand-black'}`}>
                     {formatDuration(results.minimum.months)}
                   </p>
@@ -437,11 +437,11 @@ export default function DebtPayoffCalculator() {
               </div>
 
               {/* Progress bar */}
-              <div className="mt-5 pt-4 border-t border-slate-200">
-                <div className="h-1.5 bg-slate-200 rounded-full overflow-hidden">
-                  <div className="h-full bg-slate-400 rounded-full w-full" />
+              <div className="mt-5 pt-4 border-t border-gray-200">
+                <div className="h-1.5 bg-gray-200 rounded-full overflow-hidden">
+                  <div className="h-full bg-gray-400 rounded-full w-full" />
                 </div>
-                <p className="text-xs text-slate-400 mt-1.5">Payoff timeline</p>
+                <p className="text-xs text-gray-400 mt-1.5">Payoff timeline</p>
               </div>
             </div>
 
@@ -452,16 +452,16 @@ export default function DebtPayoffCalculator() {
               </span>
               <Tooltip content="Pay off your smallest balance first, regardless of interest rate. Each debt you eliminate frees up cash and motivation to tackle the next one." side="top">
                 <p className="text-sm font-bold text-brand-black mb-0.5 inline-flex items-center gap-1.5 cursor-default">
-                  Debt Snowball <InfoIcon className="text-slate-400" />
+                  Debt Snowball <InfoIcon className="text-gray-400" />
                 </p>
               </Tooltip>
-              <p className="text-xs text-slate-500 mb-5 leading-relaxed">
+              <p className="text-xs text-gray-500 mb-5 leading-relaxed">
                 Smallest balance first — early wins build the habit that keeps you going.
               </p>
 
               <div className="space-y-3 flex-1">
                 <div>
-                  <p className="text-xs text-slate-400 uppercase tracking-wide mb-1">Time to Payoff</p>
+                  <p className="text-xs text-gray-400 uppercase tracking-wide mb-1">Time to Payoff</p>
                   <div className="flex items-end gap-2">
                     <p className={`text-3xl font-bold leading-none ${results.snowball.months === null ? 'text-red-400 text-xl' : 'text-brand-black'}`}>
                       {formatDuration(results.snowball.months)}
@@ -517,16 +517,16 @@ export default function DebtPayoffCalculator() {
               </span>
               <Tooltip content="Pay off your highest interest rate first, regardless of balance size. This minimizes total interest paid — the mathematically optimal approach." side="top">
                 <p className="text-sm font-bold text-brand-black mb-0.5 inline-flex items-center gap-1.5 cursor-default">
-                  Debt Avalanche <InfoIcon className="text-slate-400" />
+                  Debt Avalanche <InfoIcon className="text-gray-400" />
                 </p>
               </Tooltip>
-              <p className="text-xs text-slate-500 mb-5 leading-relaxed">
+              <p className="text-xs text-gray-500 mb-5 leading-relaxed">
                 Highest interest rate first — mathematically minimizes what you pay.
               </p>
 
               <div className="space-y-3 flex-1">
                 <div>
-                  <p className="text-xs text-slate-400 uppercase tracking-wide mb-1">Time to Payoff</p>
+                  <p className="text-xs text-gray-400 uppercase tracking-wide mb-1">Time to Payoff</p>
                   <div className="flex items-end gap-2">
                     <p className={`text-3xl font-bold leading-none ${results.avalanche.months === null ? 'text-red-400 text-xl' : 'text-brand-green'}`}>
                       {formatDuration(results.avalanche.months)}
@@ -553,7 +553,7 @@ export default function DebtPayoffCalculator() {
                   <p className="text-xs font-bold text-brand-green mb-0.5">
                     Saves {formatCurrency(avalancheVsSnowball)} more than Snowball
                   </p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-gray-500">
                     Same budget, less interest — the math wins
                   </p>
                 </div>
@@ -573,7 +573,7 @@ export default function DebtPayoffCalculator() {
 
           </div>
 
-          <p className="mt-6 text-xs text-slate-400 leading-relaxed">
+          <p className="mt-6 text-xs text-gray-400 leading-relaxed">
             Results are estimates for educational purposes. Actual payoff times may vary based on your loan terms, fees, and payment timing.
           </p>
         </div>
@@ -584,7 +584,7 @@ export default function DebtPayoffCalculator() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
             </svg>
           </div>
-          <p className="text-slate-500 text-sm">Enter your debt details above to see your payoff plan.</p>
+          <p className="text-gray-500 text-sm">Enter your debt details above to see your payoff plan.</p>
         </div>
       )}
     </div>

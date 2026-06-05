@@ -58,7 +58,7 @@ export default function About() {
       {/* ── Why ── */}
       <section className="py-20 lg:py-28 bg-white">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="space-y-5 text-slate-600 leading-relaxed text-lg">
+          <div className="space-y-5 text-gray-600 leading-relaxed text-lg">
             <p className="text-brand-green font-semibold text-sm uppercase tracking-wider">
               Why Compound exists
             </p>
@@ -109,7 +109,7 @@ export default function About() {
                 className="bg-white rounded-2xl shadow-sm p-7 border-t-4 border-brand-gold/40"
               >
                 <h3 className="font-bold text-brand-black mb-3 text-lg">{title}</h3>
-                <p className="text-slate-600 leading-relaxed text-sm">{desc}</p>
+                <p className="text-gray-600 leading-relaxed text-sm">{desc}</p>
               </div>
             ))}
           </div>
@@ -133,7 +133,7 @@ export default function About() {
                 className="bg-brand-green-light rounded-2xl p-7"
               >
                 <h3 className="font-bold text-brand-black mb-3 text-lg">{title}</h3>
-                <p className="text-slate-600 leading-relaxed text-sm">{desc}</p>
+                <p className="text-gray-600 leading-relaxed text-sm">{desc}</p>
               </div>
             ))}
           </div>

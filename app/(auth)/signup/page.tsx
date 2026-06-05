@@ -82,7 +82,7 @@ export default async function SignupPage({
         <h1 className="text-2xl font-bold text-brand-black mb-2">
           {invitePreview && !invitePreview.invalid ? "Accept your invitation" : "Start your free trial"}
         </h1>
-        <p className="text-sm text-slate-600 leading-relaxed mb-6">
+        <p className="text-sm text-gray-600 leading-relaxed mb-6">
           {invitePreview && !invitePreview.invalid
             ? <>{invitePreview.coachName} invited you to Compound. Set up your free account to connect.</>
             : <>Track your money in one place. 7 days free, then ${PRICE_MONTHLY_USD}/month or ${PRICE_ANNUAL_USD}/year.</>
@@ -96,21 +96,21 @@ export default async function SignupPage({
         )}
 
         {invitePreview && !invitePreview.invalid && invitePreview.personalMessage && (
-          <blockquote className="mb-4 px-4 py-3 border-l-4 border-brand-gold bg-brand-cream rounded-r-xl text-sm text-slate-700 italic">
+          <blockquote className="mb-4 px-4 py-3 border-l-4 border-brand-gold bg-brand-cream rounded-r-xl text-sm text-gray-700 italic">
             “{invitePreview.personalMessage}”
           </blockquote>
         )}
 
         <SignupForm />
 
-        <p className="text-xs text-slate-400 mt-8 text-center leading-relaxed">
+        <p className="text-xs text-gray-400 mt-8 text-center leading-relaxed">
           Already have an account?{" "}
           <Link href="/login" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
             Log in
           </Link>
         </p>
 
-        <p className="text-xs text-slate-400 mt-4 text-center leading-relaxed">
+        <p className="text-xs text-gray-400 mt-4 text-center leading-relaxed">
           By creating an account you agree to our{" "}
           <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors">Terms</a>{" "}
           and{" "}

@@ -41,7 +41,7 @@ export default async function AccountSettingsPage() {
       <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-5">Profile</h2>
         <div className="mb-5 pb-5 border-b border-stone-100 dark:border-gray-800">
-          <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-2">Picture</p>
+          <p className="text-xs font-semibold text-gray-600 dark:text-gray-400 uppercase tracking-wider mb-2">Picture</p>
           <AvatarUpload
             currentAvatarKey={profile?.avatar_r2_key ?? null}
             email={user.email ?? ""}
@@ -49,7 +49,7 @@ export default async function AccountSettingsPage() {
           />
         </div>
         <div className="mb-5 pb-5 border-b border-stone-100 dark:border-gray-800">
-          <p className="text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1">Email</p>
+          <p className="text-xs font-semibold text-gray-600 dark:text-gray-400 uppercase tracking-wider mb-1">Email</p>
           <p className="text-sm text-brand-black dark:text-white">{user.email}</p>
         </div>
         <SettingsForm
@@ -68,7 +68,7 @@ export default async function AccountSettingsPage() {
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6 flex items-center justify-between gap-4">
           <div>
             <p className="text-sm font-semibold text-brand-black dark:text-white">Are you a financial coach?</p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
               Get a read-only dashboard for every client and manage your whole practice in one place.
             </p>
           </div>

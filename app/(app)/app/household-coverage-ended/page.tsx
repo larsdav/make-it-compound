@@ -43,15 +43,15 @@ export default async function HouseholdCoverageEndedPage() {
   return (
     <div className="mx-auto max-w-xl px-4 py-16">
       <div className="rounded-2xl border border-amber-200 bg-amber-50 p-8 text-center">
-        <h1 className="text-2xl font-bold text-slate-900">
+        <h1 className="text-2xl font-bold text-gray-900">
           Your household&rsquo;s Compound plan has ended
         </h1>
-        <p className="mt-4 text-slate-700">
+        <p className="mt-4 text-gray-700">
           {ownerName
             ? `The subscription managed by ${ownerName} is no longer active, so shared access to Compound has paused.`
             : "The subscription that covered your household is no longer active, so shared access to Compound has paused."}
         </p>
-        <p className="mt-2 text-slate-700">
+        <p className="mt-2 text-gray-700">
           Ask your household owner to update billing to restore everyone&rsquo;s
           access &mdash; or start your own subscription below to keep going on
           your own.
@@ -66,7 +66,7 @@ export default async function HouseholdCoverageEndedPage() {
           </Link>
           <Link
             href="/app/settings/household"
-            className="text-sm font-medium text-slate-600 underline-offset-2 hover:underline"
+            className="text-sm font-medium text-gray-600 underline-offset-2 hover:underline"
           >
             View household settings
           </Link>

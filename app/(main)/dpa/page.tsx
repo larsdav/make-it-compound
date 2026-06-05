@@ -22,7 +22,7 @@ export default function DpaPage() {
             ← Security &amp; Trust
           </Link>
           <h1 className="text-3xl font-bold text-brand-black">Data Processing Agreement</h1>
-          <p className="text-slate-500 text-sm mt-2">Last updated: {LAST_UPDATED}</p>
+          <p className="text-gray-500 text-sm mt-2">Last updated: {LAST_UPDATED}</p>
         </div>
       </div>
 
@@ -147,7 +147,7 @@ export default function DpaPage() {
           </div>
         </div>
 
-        <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm text-slate-500">
+        <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm text-gray-500">
           <Link href="/security" className="hover:text-brand-green transition-colors">← Security &amp; Trust</Link>
           <div className="flex gap-5">
             <Link href="/privacy" className="hover:text-brand-green transition-colors">Privacy Policy</Link>

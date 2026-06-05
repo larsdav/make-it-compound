@@ -14,7 +14,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       <main id="main-content" className="flex-1 flex items-center justify-center px-4 py-12">
         {children}
       </main>
-      <footer className="bg-white border-t border-stone-100 py-6 px-4 text-center text-xs text-slate-400" suppressHydrationWarning>
+      <footer className="bg-white border-t border-stone-100 py-6 px-4 text-center text-xs text-gray-400" suppressHydrationWarning>
         © {new Date().getFullYear()} Make It Compound
       </footer>
     </div>

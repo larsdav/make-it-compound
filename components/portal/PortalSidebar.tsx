@@ -193,8 +193,8 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                 const active = navContext === ctx;
                 const isStaff = ctx !== "client";
                 const cls = isStaff
-                  ? active ? "bg-amber-100 dark:bg-gray-700 text-brand-gold" : "text-slate-500 dark:text-slate-400 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
-                  : active ? "bg-stone-200 dark:bg-gray-700 text-brand-black dark:text-white" : "text-slate-500 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-gray-800";
+                  ? active ? "bg-amber-100 dark:bg-gray-700 text-brand-gold" : "text-gray-500 dark:text-gray-400 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
+                  : active ? "bg-stone-200 dark:bg-gray-700 text-brand-black dark:text-white" : "text-gray-500 dark:text-gray-400 hover:bg-stone-100 dark:hover:bg-gray-800";
                 return (
                   <div key={ctx} className="relative group/tip w-full">
                     <Link
@@ -220,7 +220,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                   ? isStaff
                     ? "bg-white dark:bg-gray-700 text-brand-gold shadow-sm"
                     : "bg-white dark:bg-gray-700 text-brand-black dark:text-white shadow-sm"
-                  : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300";
+                  : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300";
                 return (
                   <Link
                     key={ctx}
@@ -256,7 +256,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
                   type="button"
                   onClick={() => toggleSection(section)}
                   aria-expanded={sectionOpen}
-                  className="w-full flex items-center justify-between px-3 pb-1.5 pt-0.5 text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest hover:text-slate-500 dark:hover:text-slate-400 transition-colors group/sec"
+                  className="w-full flex items-center justify-between px-3 pb-1.5 pt-0.5 text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest hover:text-gray-500 dark:hover:text-gray-400 transition-colors group/sec"
                 >
                   {label}
                   <svg
@@ -275,8 +275,8 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
 
                   if (collapsed) {
                     const iconColorClass = isStaff
-                      ? active ? "bg-brand-gold/10 text-brand-gold" : "text-slate-500 dark:text-slate-400 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
-                      : active ? "bg-brand-green text-white" : "text-slate-500 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-gray-800 hover:text-brand-green";
+                      ? active ? "bg-brand-gold/10 text-brand-gold" : "text-gray-500 dark:text-gray-400 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
+                      : active ? "bg-brand-green text-white" : "text-gray-500 dark:text-gray-400 hover:bg-stone-100 dark:hover:bg-gray-800 hover:text-brand-green";
                     return (
                       <div key={href} className="relative group/tip">
                         <Link
@@ -295,11 +295,11 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
 
                   const baseClass = "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors group";
                   const stateClass = isStaff
-                    ? active ? "bg-brand-gold/10 text-brand-gold" : "text-slate-600 dark:text-slate-300 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
-                    : active ? "bg-brand-green text-white" : "text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 hover:text-brand-black dark:hover:text-white";
+                    ? active ? "bg-brand-gold/10 text-brand-gold" : "text-gray-600 dark:text-gray-300 hover:bg-amber-50 dark:hover:bg-gray-800 hover:text-brand-gold"
+                    : active ? "bg-brand-green text-white" : "text-gray-600 dark:text-gray-300 hover:bg-stone-50 dark:hover:bg-gray-800 hover:text-brand-black dark:hover:text-white";
                   const iconClass = isStaff
                     ? "text-brand-gold"
-                    : active ? "text-white" : "text-slate-500 dark:text-slate-400 group-hover:text-brand-green transition-colors";
+                    : active ? "text-white" : "text-gray-500 dark:text-gray-400 group-hover:text-brand-green transition-colors";
                   return (
                     <Link
                       key={href}
@@ -333,7 +333,7 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
               type="button"
               onClick={onSignOut}
               aria-label="Sign out"
-              className="flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 dark:text-slate-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
+              className="flex items-center justify-center w-8 h-8 rounded-lg text-gray-500 dark:text-gray-400 hover:text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
             >
               <SignOutIcon />
             </button>
@@ -345,20 +345,20 @@ function NavLinks({ pathname, isAdmin, isCoach, userEmail, userFullName, avatarK
         <div className="border-t border-stone-100 dark:border-gray-800 px-4 py-4">
           <div className="flex items-center gap-3 mb-3">
             <UserAvatar avatarKey={avatarKey} email={userEmail} name={userFullName} size={32} />
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate min-w-0">{userEmail}</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 truncate min-w-0">{userEmail}</p>
           </div>
           <div className="flex items-center justify-between">
             <button
               type="button"
               onClick={onSignOut}
-              className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 hover:text-rose-500 transition-colors"
+              className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 hover:text-rose-500 transition-colors"
             >
               <SignOutIcon />
               Sign out
             </button>
             <ThemeToggle />
           </div>
-          <p className="mt-3 text-[10px] leading-snug text-slate-400 dark:text-slate-500">
+          <p className="mt-3 text-[10px] leading-snug text-gray-400 dark:text-gray-500">
             Compound is a budgeting tool, not financial advice.{" "}
             <Link
               href="/disclaimer"
@@ -469,7 +469,7 @@ export default function PortalSidebar({
               key={href}
               href={href}
               className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium transition-colors ${
-                active ? "text-brand-green" : "text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+                active ? "text-brand-green" : "text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
               }`}
               aria-current={active ? "page" : undefined}
             >
@@ -484,7 +484,7 @@ export default function PortalSidebar({
           onClick={() => setMobileOpen(true)}
           aria-haspopup="dialog"
           aria-expanded={mobileOpen}
-          className="flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+          className="flex-1 flex flex-col items-center justify-center gap-0.5 text-xs font-medium text-gray-500 dark:text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
         >
           <span aria-hidden="true"><HamburgerIcon /></span>
           More
@@ -532,7 +532,7 @@ export default function PortalSidebar({
                   Make It <span className="text-brand-green">Compound</span>
                 </span>
               )}
-              <span className="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">{portalSubtitle}</span>
+              <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">{portalSubtitle}</span>
             </Link>
           )}
           {/* Collapse toggle */}
@@ -540,7 +540,7 @@ export default function PortalSidebar({
             type="button"
             onClick={toggleCollapsed}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className={`shrink-0 flex items-center justify-center w-6 h-6 rounded-md text-slate-500 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-gray-800 hover:text-slate-600 dark:hover:text-slate-300 transition-colors ${collapsed ? "mt-1" : ""}`}
+            className={`shrink-0 flex items-center justify-center w-6 h-6 rounded-md text-gray-500 dark:text-gray-400 hover:bg-stone-100 dark:hover:bg-gray-800 hover:text-gray-600 dark:hover:text-gray-300 transition-colors ${collapsed ? "mt-1" : ""}`}
           >
             {collapsed ? <ChevronRightIcon /> : <ChevronLeftIcon />}
           </button>
@@ -563,7 +563,7 @@ export default function PortalSidebar({
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
-          className="p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
+          className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
           aria-label="Open menu"
         >
           <HamburgerIcon />
@@ -625,12 +625,12 @@ export default function PortalSidebar({
                 Make It <span className="text-brand-green">Compound</span>
               </span>
             )}
-            <span className="block text-xs text-slate-500 dark:text-slate-400 mt-0.5">{portalSubtitle}</span>
+            <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">{portalSubtitle}</span>
           </Link>
           <button
             type="button"
             onClick={() => setMobileOpen(false)}
-            className="p-2 rounded-lg text-slate-500 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
+            className="p-2 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
             aria-label="Close menu"
           >
             <XIcon />

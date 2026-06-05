@@ -150,7 +150,7 @@ export default async function AdminCoachDetailPage({
         <h1 className="text-3xl font-bold text-brand-black dark:text-white">
           {coachProfile?.display_name ?? profile.full_name ?? "(no name set)"}
         </h1>
-        <p className="text-sm text-slate-500 mt-1">
+        <p className="text-sm text-gray-500 mt-1">
           {email} · {profile.role}
           {profile.coach_connection_code && (
             <> · code <code className="px-1.5 py-0.5 bg-stone-100 dark:bg-gray-800 rounded font-mono text-brand-green">{profile.coach_connection_code}</code></>
@@ -168,7 +168,7 @@ export default async function AdminCoachDetailPage({
             {coachProfile.is_accepting_clients ? (
               <span className="text-xs text-emerald-700">accepting new clients</span>
             ) : (
-              <span className="text-xs text-slate-500">not accepting</span>
+              <span className="text-xs text-gray-500">not accepting</span>
             )}
           </div>
         )}
@@ -184,9 +184,9 @@ export default async function AdminCoachDetailPage({
       {coachProfile && (coachProfile.bio || coachProfile.specialties.length > 0 || coachProfile.website) && (
         <section className="mb-8 bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
           <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Public Profile</h2>
-          {coachProfile.bio && <p className="text-sm text-slate-600 dark:text-slate-300 mb-3 whitespace-pre-wrap">{coachProfile.bio}</p>}
+          {coachProfile.bio && <p className="text-sm text-gray-600 dark:text-gray-300 mb-3 whitespace-pre-wrap">{coachProfile.bio}</p>}
           {coachProfile.website && (
-            <p className="text-xs mb-2"><strong className="text-slate-600">Website:</strong>{" "}
+            <p className="text-xs mb-2"><strong className="text-gray-600">Website:</strong>{" "}
               <a href={coachProfile.website} target="_blank" rel="noopener" className="text-brand-green hover:underline">{coachProfile.website}</a>
             </p>
           )}
@@ -217,11 +217,11 @@ export default async function AdminCoachDetailPage({
       <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Connected Clients</h2>
       <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
         {customers.length === 0 ? (
-          <p className="px-6 py-8 text-sm text-slate-500 text-center">No active clients.</p>
+          <p className="px-6 py-8 text-sm text-gray-500 text-center">No active clients.</p>
         ) : (
           <div className="overflow-x-auto">
           <table className="w-full min-w-[480px] text-sm">
-            <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-slate-500">
+            <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-gray-500">
               <tr>
                 <th className="text-left px-6 py-3">Client</th>
                 <th className="text-left px-6 py-3">Connected</th>
@@ -232,7 +232,7 @@ export default async function AdminCoachDetailPage({
               {customers.map((c) => (
                 <tr key={c.connectionId} className="border-t border-stone-100 dark:border-gray-800">
                   <td className="px-6 py-3 text-brand-black dark:text-white">{c.fullName ?? "(no name set)"}</td>
-                  <td className="px-6 py-3 text-slate-500">{formatDate(c.connectedAt)}</td>
+                  <td className="px-6 py-3 text-gray-500">{formatDate(c.connectedAt)}</td>
                   <td className="px-6 py-3 text-right">
                     <Link
                       href={`/admin/clients/${c.customerId}`}
@@ -255,9 +255,9 @@ export default async function AdminCoachDetailPage({
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
-      <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">{label}</p>
+      <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">{label}</p>
       <p className="text-xl font-bold text-brand-black dark:text-white">{value}</p>
-      {sub && <p className="text-xs text-slate-400 mt-1">{sub}</p>}
+      {sub && <p className="text-xs text-gray-400 mt-1">{sub}</p>}
     </div>
   );
 }
@@ -265,7 +265,7 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
 function KV({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-xs uppercase tracking-wider font-semibold text-slate-500">{label}</dt>
+      <dt className="text-xs uppercase tracking-wider font-semibold text-gray-500">{label}</dt>
       <dd className="text-sm text-brand-black dark:text-white mt-0.5">{value}</dd>
     </div>
   );

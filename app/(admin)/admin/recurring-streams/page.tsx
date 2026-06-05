@@ -37,7 +37,7 @@ function statusBadge(status: string): { label: string; cls: string } {
     case "EARLY_DETECTION":
       return { label: "Early", cls: "text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/40" };
     case "TOMBSTONED":
-      return { label: "Ended", cls: "text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800" };
+      return { label: "Ended", cls: "text-gray-500 dark:text-gray-400 bg-stone-100 dark:bg-gray-800" };
     default:
       return { label: status || "Unknown", cls: "text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/30" };
   }
@@ -109,7 +109,7 @@ export default async function RecurringStreamsPage() {
       <header className="mb-8">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
         <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Recurring streams</h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400 mt-2 max-w-3xl">
+        <p className="text-sm text-gray-600 dark:text-gray-400 mt-2 max-w-3xl">
           Plaid-detected recurring streams across all users (most recently updated first, capped at 500).
           Read-only debug view for the Recurring Transactions rollout — compares Plaid&apos;s detection
           against our heuristic. {counts.total} shown · {counts.mature} mature · {counts.early} early ·
@@ -117,14 +117,14 @@ export default async function RecurringStreamsPage() {
         </p>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <div className="rounded-xl bg-stone-50 dark:bg-gray-800 px-4 py-3">
-            <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Plaid coverage (sample)</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Plaid coverage (sample)</p>
             <p className="text-2xl font-bold text-brand-black dark:text-white">
               {coveragePct === null ? "—" : `${coveragePct}%`}
             </p>
-            <p className="text-[11px] text-slate-500">
+            <p className="text-[11px] text-gray-500">
               {sampleBacked}/{sampleBills} bills Plaid-backed · {sampledUsers.length} user{sampledUsers.length === 1 ? "" : "s"} sampled
             </p>
-            <p className="text-[10px] text-slate-400 mt-1 max-w-xs">
+            <p className="text-[10px] text-gray-400 mt-1 max-w-xs">
               Share of recurring bills with a matching Plaid stream. When this is reliably high,
               the heuristic can defer to Plaid for stream-backed accounts.
             </p>
@@ -136,7 +136,7 @@ export default async function RecurringStreamsPage() {
       <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[920px] text-sm">
-            <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-slate-500">
+            <thead className="bg-stone-50 dark:bg-gray-800 text-xs uppercase tracking-wider text-gray-500">
               <tr>
                 <th className="text-left px-4 py-3">User</th>
                 <th className="text-left px-4 py-3">Type</th>
@@ -159,7 +159,7 @@ export default async function RecurringStreamsPage() {
                         {s.user_id.slice(0, 8)}…
                       </Link>
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-500">{s.stream_type}</td>
+                    <td className="px-4 py-3 text-xs text-gray-500">{s.stream_type}</td>
                     <td className="px-4 py-3 text-brand-black dark:text-white font-medium">
                       {(s.merchant_name && s.merchant_name.trim()) || s.description}
                     </td>
@@ -168,24 +168,24 @@ export default async function RecurringStreamsPage() {
                         {badge.label}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-500">{s.frequency}</td>
+                    <td className="px-4 py-3 text-xs text-gray-500">{s.frequency}</td>
                     <td className="px-4 py-3 text-right text-brand-black dark:text-white">
                       {fmtCents(s.last_amount_cents)}
-                      <span className="text-slate-400 text-xs"> / {fmtCents(s.average_amount_cents)}</span>
+                      <span className="text-gray-400 text-xs"> / {fmtCents(s.average_amount_cents)}</span>
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-500" title={s.pfc_detailed ?? ""}>
+                    <td className="px-4 py-3 text-xs text-gray-500" title={s.pfc_detailed ?? ""}>
                       {s.pfc_primary ?? "—"}
                     </td>
-                    <td className="px-4 py-3 text-xs font-mono text-slate-400">
+                    <td className="px-4 py-3 text-xs font-mono text-gray-400">
                       {s.merchant_entity_id ? `${s.merchant_entity_id.slice(0, 8)}…` : "—"}
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-500">{s.last_date ?? "—"}</td>
+                    <td className="px-4 py-3 text-xs text-gray-500">{s.last_date ?? "—"}</td>
                   </tr>
                 );
               })}
               {streams.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="px-6 py-10 text-center text-sm text-slate-500">
+                  <td colSpan={9} className="px-6 py-10 text-center text-sm text-gray-500">
                     No recurring streams yet. They populate from the RECURRING_TRANSACTIONS webhook,
                     at initial link, or via POST /api/plaid/recurring/sync.
                   </td>

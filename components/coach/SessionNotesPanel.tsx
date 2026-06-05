@@ -27,16 +27,16 @@ export default function SessionNotesPanel({ clientId, initialNotes }: Props) {
           Add / edit
         </Link>
       </header>
-      <p className="text-xs text-slate-500 mb-4">Coach-private · encrypted</p>
+      <p className="text-xs text-gray-500 mb-4">Coach-private · encrypted</p>
 
       {initialNotes.length === 0 ? (
-        <p className="text-sm text-slate-500 italic">No notes yet.</p>
+        <p className="text-sm text-gray-500 italic">No notes yet.</p>
       ) : (
         <ul className="space-y-3">
           {initialNotes.slice(0, 5).map((n) => (
             <li key={n.id} className="text-sm">
-              <p className="text-xs font-semibold text-slate-500 mb-1">{formatDate(n.session_date)}</p>
-              <p className="text-slate-700 dark:text-slate-300 line-clamp-3 whitespace-pre-wrap">{n.note}</p>
+              <p className="text-xs font-semibold text-gray-500 mb-1">{formatDate(n.session_date)}</p>
+              <p className="text-gray-700 dark:text-gray-300 line-clamp-3 whitespace-pre-wrap">{n.note}</p>
             </li>
           ))}
         </ul>

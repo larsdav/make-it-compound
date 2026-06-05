@@ -25,7 +25,7 @@ export default function ForCoachesPage() {
             Your clients&apos; real numbers.<br />
             <span className="text-brand-green">Right in your corner.</span>
           </h1>
-          <p className="mt-6 text-lg lg:text-xl text-slate-700 max-w-2xl mx-auto leading-relaxed">
+          <p className="mt-6 text-lg lg:text-xl text-gray-700 max-w-2xl mx-auto leading-relaxed">
             Compound for Coaches gives you a read-only view of every client&apos;s budget and transactions, updated throughout the day — so every
             session starts with facts, not guesses.
           </p>
@@ -43,7 +43,7 @@ export default function ForCoachesPage() {
               See Pricing
             </Link>
           </div>
-          <p className="mt-4 text-xs text-slate-500">30-day free trial · no credit card required · cancel any time</p>
+          <p className="mt-4 text-xs text-gray-500">30-day free trial · no credit card required · cancel any time</p>
           <p className="mt-6 text-sm">
             <Link href="/coaches/demo" className="text-brand-green font-semibold underline underline-offset-4 hover:text-brand-green/80">
               Or take a 2-minute tour of a sample client dashboard — no signup →
@@ -63,7 +63,7 @@ export default function ForCoachesPage() {
               "You give great advice but have no way to see if it's being followed.",
               "Spreadsheets get shared once then go stale.",
             ].map((problem) => (
-              <li key={problem} className="bg-stone-50 rounded-2xl p-6 text-slate-700 leading-relaxed">
+              <li key={problem} className="bg-stone-50 rounded-2xl p-6 text-gray-700 leading-relaxed">
                 {problem}
               </li>
             ))}
@@ -87,7 +87,7 @@ export default function ForCoachesPage() {
                   {step.n}
                 </div>
                 <h3 className="font-bold text-lg mb-2">{step.title}</h3>
-                <p className="text-sm text-slate-600 leading-relaxed">{step.body}</p>
+                <p className="text-sm text-gray-600 leading-relaxed">{step.body}</p>
               </li>
             ))}
           </ol>
@@ -115,7 +115,7 @@ export default function ForCoachesPage() {
             ].map((f) => (
               <div key={f.title} className="bg-stone-50 rounded-2xl p-6">
                 <h3 className="font-bold text-lg mb-2 text-brand-green">{f.title}</h3>
-                <p className="text-sm text-slate-600 leading-relaxed">{f.body}</p>
+                <p className="text-sm text-gray-600 leading-relaxed">{f.body}</p>
               </div>
             ))}
           </div>
@@ -141,7 +141,7 @@ export default function ForCoachesPage() {
       <section id="pricing" className="bg-white">
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
           <h2 className="text-3xl lg:text-4xl font-bold text-center mb-2">Coach Plans</h2>
-          <p className="text-sm text-slate-500 text-center mb-12">30-day free trial on every plan · cancel any time · all plans include unlimited sessions and notes</p>
+          <p className="text-sm text-gray-500 text-center mb-12">30-day free trial on every plan · cancel any time · all plans include unlimited sessions and notes</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {COACH_TIERS.map((tier) => (
               <div
@@ -152,13 +152,13 @@ export default function ForCoachesPage() {
                   <p className="text-xs font-bold text-brand-green uppercase tracking-widest mb-2">Most popular</p>
                 )}
                 <h3 className="text-xl font-bold mb-2">{tier.name}</h3>
-                <p className="text-3xl font-bold text-brand-black mb-1">${tier.priceUsd}<span className="text-base font-normal text-slate-500">/mo</span></p>
-                <p className="text-sm text-slate-600 mb-6">{tier.cap}</p>
-                <p className="text-xs text-slate-500 leading-relaxed">{tier.description}</p>
+                <p className="text-3xl font-bold text-brand-black mb-1">${tier.priceUsd}<span className="text-base font-normal text-gray-500">/mo</span></p>
+                <p className="text-sm text-gray-600 mb-6">{tier.cap}</p>
+                <p className="text-xs text-gray-500 leading-relaxed">{tier.description}</p>
               </div>
             ))}
           </div>
-          <p className="text-xs text-slate-500 text-center mt-10 max-w-xl mx-auto">
+          <p className="text-xs text-gray-500 text-center mt-10 max-w-xl mx-auto">
             Your coach plan includes your own Compound app. Your clients use Compound&apos;s consumer plan at $12/month, billed to their own account.
           </p>
         </div>
@@ -188,7 +188,7 @@ export default function ForCoachesPage() {
                   {item.q}
                   <span className="text-brand-green text-xl group-open:rotate-45 transition-transform">+</span>
                 </summary>
-                <p className="mt-4 text-sm text-slate-600 leading-relaxed">{item.a}</p>
+                <p className="mt-4 text-sm text-gray-600 leading-relaxed">{item.a}</p>
               </details>
             ))}
           </div>
@@ -205,7 +205,7 @@ export default function ForCoachesPage() {
           >
             Start Your Free Trial
           </Link>
-          <p className="mt-4 text-xs text-slate-500">30 days free · no credit card required</p>
+          <p className="mt-4 text-xs text-gray-500">30 days free · no credit card required</p>
         </div>
       </section>
     </main>

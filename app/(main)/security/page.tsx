@@ -79,7 +79,7 @@ export default function SecurityPage() {
           {PILLARS.map((p) => (
             <div key={p.title} className="bg-white rounded-2xl p-6 shadow-sm">
               <h2 className="text-lg font-bold text-brand-black mb-2">{p.title}</h2>
-              <p className="text-sm text-slate-600 leading-relaxed">{p.body}</p>
+              <p className="text-sm text-gray-600 leading-relaxed">{p.body}</p>
             </div>
           ))}
         </div>
@@ -87,7 +87,7 @@ export default function SecurityPage() {
         {/* Infrastructure */}
         <section className="mt-12 bg-white rounded-2xl p-8 shadow-sm">
           <h2 className="text-xl font-bold text-brand-black mb-2">Built on certified infrastructure</h2>
-          <p className="text-sm text-slate-600 leading-relaxed mb-6">
+          <p className="text-sm text-gray-600 leading-relaxed mb-6">
             We don&apos;t run our own data centres. Compound is built on a small set of providers whose security
             programs are independently audited. Their current certifications are summarised below; the full,
             up-to-date list of every provider that touches data is on our{" "}
@@ -106,14 +106,14 @@ export default function SecurityPage() {
                 {PROVIDERS.map((p) => (
                   <tr key={p.name} className="bg-white align-top">
                     <td className="px-4 py-3 font-medium text-brand-black whitespace-nowrap">{p.name}</td>
-                    <td className="px-4 py-3 text-slate-600 min-w-[200px]">{p.role}</td>
-                    <td className="px-4 py-3 text-slate-500 min-w-[180px]">{p.certs}</td>
+                    <td className="px-4 py-3 text-gray-600 min-w-[200px]">{p.role}</td>
+                    <td className="px-4 py-3 text-gray-500 min-w-[180px]">{p.certs}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <p className="text-xs text-slate-400 mt-4">
+          <p className="text-xs text-gray-400 mt-4">
             Certification names refer to each provider&apos;s own audited programs. Make It Compound inherits
             these controls but does not itself claim them unless stated.
           </p>
@@ -122,7 +122,7 @@ export default function SecurityPage() {
         {/* Retention & deletion */}
         <section className="mt-8 bg-white rounded-2xl p-8 shadow-sm">
           <h2 className="text-xl font-bold text-brand-black mb-3">Data retention &amp; deletion</h2>
-          <ul className="space-y-2.5 text-sm text-slate-600 leading-relaxed list-disc pl-5">
+          <ul className="space-y-2.5 text-sm text-gray-600 leading-relaxed list-disc pl-5">
             <li>Clients own their data. They can export it any time and delete their account self-serve, which permanently erases their records after a short grace period.</li>
             <li>When a bank is disconnected or a subscription is cancelled, the associated Plaid access tokens are revoked.</li>
             <li>Audit logs are retained for 90 days; financial transaction history is kept on a defined hot-window and archival schedule. See the <Link href="/privacy" className="text-brand-green hover:underline">Privacy Policy</Link> for specifics.</li>
@@ -133,7 +133,7 @@ export default function SecurityPage() {
         {/* For business customers */}
         <section className="mt-8 bg-brand-green-light rounded-2xl p-8">
           <h2 className="text-xl font-bold text-brand-black mb-3">For coaches &amp; business customers</h2>
-          <p className="text-sm text-slate-700 leading-relaxed mb-4">
+          <p className="text-sm text-gray-700 leading-relaxed mb-4">
             When you connect clients to your dashboard, you act as the controller of their personal data and
             Make It Compound acts as your processor. We offer a Data Processing Agreement that sets out each
             party&apos;s obligations, our security measures, sub-processor list, and breach-notification commitments.
@@ -151,7 +151,7 @@ export default function SecurityPage() {
         {/* Responsible disclosure */}
         <section className="mt-8 bg-white rounded-2xl p-8 shadow-sm">
           <h2 className="text-xl font-bold text-brand-black mb-3">Responsible disclosure</h2>
-          <p className="text-sm text-slate-600 leading-relaxed">
+          <p className="text-sm text-gray-600 leading-relaxed">
             Found a vulnerability? We want to hear about it. Email{" "}
             <a href={`mailto:${SECURITY_EMAIL}`} className="text-brand-green hover:underline">{SECURITY_EMAIL}</a>{" "}
             with details and steps to reproduce. We&apos;ll acknowledge your report, keep you updated, and won&apos;t
@@ -159,7 +159,7 @@ export default function SecurityPage() {
           </p>
         </section>
 
-        <p className="text-xs text-slate-400 mt-10 text-center">Last updated: {LAST_UPDATED}</p>
+        <p className="text-xs text-gray-400 mt-10 text-center">Last updated: {LAST_UPDATED}</p>
       </div>
     </div>
   );

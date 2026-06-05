@@ -32,9 +32,9 @@ const NO_ERRORS: FieldErrors = {
   pretax_401k: null, pretax_match: null, pretax_hsa: null, gross_income: null,
 };
 
-const inputCls = "w-full px-4 py-2.5 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-gray-800";
-const inputErrCls = "w-full px-4 py-2.5 border border-rose-400 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-rose-400 bg-white dark:bg-gray-800";
-const labelCls = "block text-xs font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider mb-1.5";
+const inputCls = "w-full px-4 py-2.5 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-gray-800";
+const inputErrCls = "w-full px-4 py-2.5 border border-rose-400 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-rose-400 bg-white dark:bg-gray-800";
+const labelCls = "block text-xs font-semibold text-gray-600 dark:text-gray-400 uppercase tracking-wider mb-1.5";
 const errCls = "text-xs text-rose-600 mt-1";
 
 function centsToStr(c: number | null): string {
@@ -173,7 +173,7 @@ export default function SettingsForm({
         <legend className="px-2 text-xs font-bold uppercase tracking-widest text-brand-gold">
           Complete your paycheck
         </legend>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
           Grab your latest paystub — these pre-tax amounts never hit your bank account, so we
           can&apos;t see them automatically. Adding them reveals your true savings rate and a
           sharper path to financial independence. All optional, monthly.
@@ -275,7 +275,7 @@ function MoneyInput({
   return (
     <>
       <div className="relative">
-        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
         <input
           id={id}
           name={name}
@@ -291,7 +291,7 @@ function MoneyInput({
           className={`${error ? inputErrCls : inputCls} pl-7`}
         />
       </div>
-      <p id={hintId} className="text-xs text-slate-400 mt-1">{hint}</p>
+      <p id={hintId} className="text-xs text-gray-400 mt-1">{hint}</p>
       {error && <p id={`${id}-err`} className={errCls} role="alert">{error}</p>}
     </>
   );

@@ -86,12 +86,12 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
     <div>
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-center gap-3">
-          <div className={`w-2 h-2 rounded-full mt-1 flex-shrink-0 ${enrolled ? "bg-brand-green" : "bg-slate-300"}`} />
+          <div className={`w-2 h-2 rounded-full mt-1 flex-shrink-0 ${enrolled ? "bg-brand-green" : "bg-gray-300"}`} />
           <div>
             <p className="text-sm font-semibold text-brand-black dark:text-white">
               Authenticator app
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
               {enrolled
                 ? "Two-factor authentication is active."
                 : "Not set up. Add an authenticator app for extra security."}
@@ -137,7 +137,7 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
             <p className="text-sm font-semibold text-brand-black dark:text-white">
               Recovery codes
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
               {unusedRecoveryCount > 0
                 ? `${unusedRecoveryCount} unused code${unusedRecoveryCount === 1 ? "" : "s"} remaining.`
                 : "No recovery codes saved. Generate a set in case you lose your device."}
@@ -181,7 +181,7 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
             <h2 id="regen-dialog-title" className="text-lg font-bold text-brand-black dark:text-white mb-2">
               Regenerate recovery codes?
             </h2>
-            <p className="text-sm text-slate-500 mb-6">
+            <p className="text-sm text-gray-500 mb-6">
               Your existing unused codes will stop working immediately. You&apos;ll
               get 8 new codes — save them somewhere safe.
             </p>
@@ -189,7 +189,7 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
               <button
                 type="button"
                 onClick={() => setConfirmRegen(false)}
-                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
+                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 text-sm font-semibold text-gray-600 dark:text-gray-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
               >
                 Cancel
               </button>
@@ -220,14 +220,14 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
             <h2 id="mfa-dialog-title" className="text-lg font-bold text-brand-black dark:text-white mb-2">
               Replace authenticator?
             </h2>
-            <p id="mfa-dialog-desc" className="text-sm text-slate-500 mb-6">
+            <p id="mfa-dialog-desc" className="text-sm text-gray-500 mb-6">
               Two-factor authentication is required on your account. We&apos;ll remove your current authenticator and take you straight to setting up a new one — have your new device ready. You&apos;ll get a fresh set of recovery codes too.
             </p>
             <div className="flex gap-3">
               <button
                 type="button"
                 onClick={() => { setConfirmReplace(false); triggerRef.current?.focus(); }}
-                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 text-sm font-semibold text-slate-600 dark:text-slate-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
+                className="flex-1 px-4 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 text-sm font-semibold text-gray-600 dark:text-gray-300 hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
               >
                 Cancel
               </button>

@@ -111,10 +111,10 @@ export default function ClientTransactions({ transactions, categories }: Props) 
 
       <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm overflow-x-auto">
         {visible.length === 0 ? (
-          <p className="px-6 py-8 text-sm text-slate-500 text-center">No transactions match this filter.</p>
+          <p className="px-6 py-8 text-sm text-gray-500 text-center">No transactions match this filter.</p>
         ) : (
           <table className="w-full min-w-[480px] text-sm">
-            <thead className="bg-stone-50 dark:bg-gray-800 text-xs text-slate-500 uppercase tracking-wider">
+            <thead className="bg-stone-50 dark:bg-gray-800 text-xs text-gray-500 uppercase tracking-wider">
               <tr>
                 <th className="text-left px-6 py-3">Date</th>
                 <th className="text-left px-6 py-3">Merchant</th>
@@ -125,12 +125,12 @@ export default function ClientTransactions({ transactions, categories }: Props) 
             <tbody>
               {paged.map((t) => (
                 <tr key={t.id} className="border-t border-stone-100 dark:border-gray-800">
-                  <td className="px-6 py-3 text-slate-500">{t.date}</td>
+                  <td className="px-6 py-3 text-gray-500">{t.date}</td>
                   <td className="px-6 py-3 text-brand-black dark:text-white">{t.merchant_name ?? t.name}</td>
-                  <td className="px-6 py-3 text-slate-500">
+                  <td className="px-6 py-3 text-gray-500">
                     {(t.splits ?? []).length > 0 ? (
                       <span className="flex flex-col gap-0.5">
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">⇄ Split</span>
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400">⇄ Split</span>
                         {t.splits!.map((s, i) => (
                           <span key={i} className="text-xs">
                             {(s.category_name ?? "Uncategorized")} · {fmt(Math.abs(s.amount_cents))}
@@ -150,7 +150,7 @@ export default function ClientTransactions({ transactions, categories }: Props) 
       </div>
 
       {visible.length > 0 && (
-        <div className="flex items-center justify-between gap-3 mt-3 text-xs text-slate-500">
+        <div className="flex items-center justify-between gap-3 mt-3 text-xs text-gray-500">
           <span className="tabular-nums">
             {safePage * PAGE_SIZE + 1}–{Math.min((safePage + 1) * PAGE_SIZE, visible.length)} of {visible.length}
           </span>
@@ -179,7 +179,7 @@ export default function ClientTransactions({ transactions, categories }: Props) 
       )}
 
       {transactions.length === 300 && (
-        <p className="text-xs text-slate-400 mt-2 text-right">Showing the most recent 300 transactions.</p>
+        <p className="text-xs text-gray-400 mt-2 text-right">Showing the most recent 300 transactions.</p>
       )}
     </section>
   );

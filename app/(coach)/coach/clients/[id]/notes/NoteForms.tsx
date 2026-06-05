@@ -16,7 +16,7 @@ export function AddNoteForm({ clientId, today }: { clientId: string; today: stri
     <form action={action} className="space-y-3" key={state?.ok ? "reset" : "draft"}>
       <input type="hidden" name="clientId" value={clientId} />
       <label className="block">
-        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Session date</span>
+        <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Session date</span>
         <input
           name="sessionDate"
           type="date"
@@ -26,7 +26,7 @@ export function AddNoteForm({ clientId, today }: { clientId: string; today: stri
         />
       </label>
       <label className="block">
-        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Note</span>
+        <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Note</span>
         <textarea
           name="note"
           required
@@ -116,7 +116,7 @@ function DeleteButton() {
     <button
       type="submit"
       disabled={pending}
-      className="text-xs text-slate-400 hover:text-rose-600 disabled:opacity-60"
+      className="text-xs text-gray-400 hover:text-rose-600 disabled:opacity-60"
     >
       {pending ? "Deleting…" : "Delete"}
     </button>

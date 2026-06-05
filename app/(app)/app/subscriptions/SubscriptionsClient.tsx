@@ -135,11 +135,11 @@ function AmountEditor({
   return (
     <div className="w-full mt-2 p-3 bg-stone-50 dark:bg-gray-800 rounded-lg flex flex-wrap items-end gap-3">
       <div>
-        <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+        <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
           Expected amount
         </label>
         <div className="flex items-center">
-          <span className="text-sm text-slate-500 dark:text-slate-400 mr-1">$</span>
+          <span className="text-sm text-gray-500 dark:text-gray-400 mr-1">$</span>
           <input
             type="number"
             min="0.01"
@@ -154,7 +154,7 @@ function AmountEditor({
         </div>
       </div>
       <div>
-        <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+        <label className="block text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-1">
           Tolerance ±
         </label>
         <select
@@ -175,7 +175,7 @@ function AmountEditor({
             type="button"
             onClick={onClear}
             disabled={busy}
-            className="text-xs font-medium text-slate-500 hover:text-rose-600 dark:hover:text-rose-400 px-2 py-1 rounded-md hover:bg-white dark:hover:bg-gray-900 disabled:opacity-50"
+            className="text-xs font-medium text-gray-500 hover:text-rose-600 dark:hover:text-rose-400 px-2 py-1 rounded-md hover:bg-white dark:hover:bg-gray-900 disabled:opacity-50"
             title="Remove the expected-amount override"
           >
             Clear
@@ -185,7 +185,7 @@ function AmountEditor({
           type="button"
           onClick={onCancel}
           disabled={busy}
-          className="text-xs font-medium text-slate-500 px-2 py-1 rounded-md hover:bg-white dark:hover:bg-gray-900 disabled:opacity-50"
+          className="text-xs font-medium text-gray-500 px-2 py-1 rounded-md hover:bg-white dark:hover:bg-gray-900 disabled:opacity-50"
         >
           Cancel
         </button>
@@ -198,7 +198,7 @@ function AmountEditor({
           {busy ? "Saving…" : "Save"}
         </button>
       </div>
-      <p className="w-full text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+      <p className="w-full text-[11px] text-gray-500 dark:text-gray-400 leading-snug">
         We&apos;ll flag any charge outside <strong>{fmt(Math.max(0, Math.round((Number.parseFloat(dollars) || 0) * 100 * (1 - tolerance / 100))))}</strong> – <strong>{fmt(Math.round((Number.parseFloat(dollars) || 0) * 100 * (1 + tolerance / 100)))}</strong>.
       </p>
     </div>
@@ -324,12 +324,12 @@ export default function SubscriptionsClient({
       <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-8 text-center">
         <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🔁</div>
         <p className="text-base font-semibold text-brand-black dark:text-white mb-1">Nothing to show yet</p>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mb-4 max-w-md mx-auto leading-relaxed">
+        <p className="text-sm text-gray-500 dark:text-gray-400 mb-4 max-w-md mx-auto leading-relaxed">
           Compound looks for charges that repeat — monthly streaming, quarterly insurance,
           annual domains — and groups them here. It needs at least 3 months of transaction
           history to spot a pattern.
         </p>
-        <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 max-w-md mx-auto">
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-4 max-w-md mx-auto">
           Connect a bank account to start your history, or wait a few weeks if you just
           connected — subscriptions will appear here as soon as a rhythm emerges.
         </p>
@@ -367,7 +367,7 @@ export default function SubscriptionsClient({
             { label: "Est. annual total",   value: fmt(totalMonthly * 12) },
           ].map(({ label, value }) => (
             <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm px-5 py-4">
-              <p className="text-xs text-slate-500 dark:text-slate-400 mb-1">{label}</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{label}</p>
               <p className="text-xl font-bold text-brand-black dark:text-white">{value}</p>
             </div>
           ))}
@@ -385,7 +385,7 @@ export default function SubscriptionsClient({
               <p className="text-sm font-semibold text-brand-black dark:text-white">
                 {priceUpSubs.length} subscription{priceUpSubs.length === 1 ? "" : "s"} went up — {fmt(priceUpDelta)}/mo more
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 mb-3">
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-3">
                 Call or chat to negotiate — companies often discount rather than lose a customer.
               </p>
               <div className="space-y-1.5">
@@ -400,7 +400,7 @@ export default function SubscriptionsClient({
                   </div>
                 ))}
               </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-3 border-t border-rose-200 dark:border-rose-900/40 pt-2">
+              <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-3 border-t border-rose-200 dark:border-rose-900/40 pt-2">
                 Script: &ldquo;I noticed my price went up. I&apos;m considering cancelling — is there a loyalty rate available?&rdquo;
               </p>
             </div>
@@ -411,7 +411,7 @@ export default function SubscriptionsClient({
               <p className="text-sm font-semibold text-brand-black dark:text-white">
                 {staleSubs.length} subscription{staleSubs.length === 1 ? "" : "s"} haven&apos;t charged recently — {fmt(staleMonthlyOpp)}/mo
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
                 Still paying? Hit <strong>STILL ACTIVE</strong> to dismiss for one cycle. Actually cancelled? Hit <strong>Not a sub</strong> to remove it.
               </p>
             </div>
@@ -449,20 +449,20 @@ export default function SubscriptionsClient({
 
                     {/* Name + meta */}
                     <div className="flex-1 min-w-0">
-                      <p className={`text-sm font-semibold leading-tight truncate ${sub.stale ? "text-slate-500 dark:text-slate-400 line-through decoration-1" : "text-brand-black dark:text-white"}`}>
+                      <p className={`text-sm font-semibold leading-tight truncate ${sub.stale ? "text-gray-500 dark:text-gray-400 line-through decoration-1" : "text-brand-black dark:text-white"}`}>
                         {sub.merchant}
                       </p>
-                      <p className="text-[11px] text-slate-400 leading-tight mt-0.5 truncate">
+                      <p className="text-[11px] text-gray-400 leading-tight mt-0.5 truncate">
                         {sub.category} · Last {new Date(sub.lastDate + "T12:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" })}
                       </p>
                     </div>
 
                     {/* Amount — right-aligned, always visible */}
                     <div className="text-right shrink-0">
-                      <p className={`text-sm font-bold leading-tight ${sub.stale ? "text-slate-500 dark:text-slate-400" : "text-brand-black dark:text-white"}`}>
-                        {fmt(monthlyEquivalent(sub))}<span className="text-[11px] font-normal text-slate-400">/mo</span>
+                      <p className={`text-sm font-bold leading-tight ${sub.stale ? "text-gray-500 dark:text-gray-400" : "text-brand-black dark:text-white"}`}>
+                        {fmt(monthlyEquivalent(sub))}<span className="text-[11px] font-normal text-gray-400">/mo</span>
                       </p>
-                      <p className="text-[11px] text-slate-400 leading-tight mt-0.5">
+                      <p className="text-[11px] text-gray-400 leading-tight mt-0.5">
                         {sub.frequencyDays
                           ? `${fmt(chargeCents(sub))} / ${sub.frequencyDays === 7 ? "wk" : sub.frequencyDays === 14 ? "2wk" : `${sub.frequencyDays}d`}`
                           : sub.frequencyMonths > 1
@@ -477,7 +477,7 @@ export default function SubscriptionsClient({
                     {/* Status badges */}
                     {sub.stale && (
                       <>
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full shrink-0" title="No charge in 1.5x the expected gap — likely cancelled">Possibly cancelled</span>
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full shrink-0" title="No charge in 1.5x the expected gap — likely cancelled">Possibly cancelled</span>
                         <button
                           onClick={() => snoozeStale(sub)}
                           disabled={isBusy}
@@ -492,10 +492,10 @@ export default function SubscriptionsClient({
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-600 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full shrink-0">Due this month</span>
                     )}
                     {isManual && (
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full shrink-0">Added by you</span>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full shrink-0">Added by you</span>
                     )}
                     {(sub.frequencyMonths > 1 || sub.frequencyDays) && (
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full shrink-0">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full shrink-0">
                         {freqLabelFor(sub)}
                       </span>
                     )}
@@ -548,7 +548,7 @@ export default function SubscriptionsClient({
                       value={freqValueFor(sub)}
                       onChange={(e) => changeFrequency(sub.merchant, e.target.value)}
                       disabled={isBusy}
-                      className="text-[11px] px-2 py-0.5 border border-stone-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-slate-600 dark:text-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-30 shrink-0"
+                      className="text-[11px] px-2 py-0.5 border border-stone-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-30 shrink-0"
                       aria-label={`Billing frequency for ${sub.merchant}`}
                       title="Billing frequency"
                     >
@@ -559,7 +559,7 @@ export default function SubscriptionsClient({
                     <button
                       onClick={() => setEditingAmount((m) => m === sub.merchant ? null : sub.merchant)}
                       disabled={isBusy}
-                      className="text-[11px] font-medium text-slate-400 hover:text-brand-green px-2 py-0.5 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 shrink-0 min-h-[28px]"
+                      className="text-[11px] font-medium text-gray-400 hover:text-brand-green px-2 py-0.5 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 shrink-0 min-h-[28px]"
                       title="Set expected charge amount"
                       aria-expanded={editingAmount === sub.merchant}
                     >
@@ -568,7 +568,7 @@ export default function SubscriptionsClient({
                     <button
                       onClick={() => isManual ? clearOverride(sub.merchant) : exclude(sub.merchant)}
                       disabled={isBusy}
-                      className="text-[11px] font-medium text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 px-2 py-0.5 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 shrink-0 min-h-[28px]"
+                      className="text-[11px] font-medium text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 px-2 py-0.5 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 shrink-0 min-h-[28px]"
                       title={isManual ? "Undo — let auto detection handle this merchant" : "Hide — this is not a subscription"}
                     >
                       {isBusy ? "…" : isManual ? "Undo" : "Not a sub"}
@@ -595,7 +595,7 @@ export default function SubscriptionsClient({
         <div className="px-4 sm:px-6 py-4 border-b border-stone-100 dark:border-gray-800 flex items-center justify-between gap-3">
           <div>
             <p className="text-sm font-semibold text-brand-black dark:text-white">Missing a subscription?</p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Add a merchant we didn&apos;t catch. Future charges will be tracked automatically.</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Add a merchant we didn&apos;t catch. Future charges will be tracked automatically.</p>
           </div>
           <button
             onClick={() => setPickerOpen((o) => !o)}
@@ -615,7 +615,7 @@ export default function SubscriptionsClient({
               autoFocus
             />
             {filteredCandidates.length === 0 ? (
-              <p className="text-xs text-slate-400 px-1">No matching merchants in your recent transactions.</p>
+              <p className="text-xs text-gray-400 px-1">No matching merchants in your recent transactions.</p>
             ) : (
               <ul className="max-h-72 overflow-y-auto divide-y divide-stone-100 dark:divide-gray-800 -mx-1">
                 {filteredCandidates.map((c) => (
@@ -628,7 +628,7 @@ export default function SubscriptionsClient({
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm text-brand-black dark:text-white truncate">{c.merchant}</p>
-                      <p className="text-xs text-slate-400">Last charge {fmt(c.lastCents)}</p>
+                      <p className="text-xs text-gray-400">Last charge {fmt(c.lastCents)}</p>
                     </div>
                     <button
                       onClick={() => forceInclude(c.merchant)}
@@ -650,14 +650,14 @@ export default function SubscriptionsClient({
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
           <div className="px-4 sm:px-6 py-3 border-b border-stone-100 dark:border-gray-800">
             <p className="text-sm font-semibold text-brand-black dark:text-white">Hidden from this list</p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Merchants you&apos;ve marked as &ldquo;not a subscription.&rdquo;</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Merchants you&apos;ve marked as &ldquo;not a subscription.&rdquo;</p>
           </div>
           <ul className="divide-y divide-stone-100 dark:divide-gray-800">
             {excludedMerchants.map((m) => {
               const isBusy = busyMerchant === m && pending;
               return (
                 <li key={m} className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3">
-                  <span className="text-sm text-slate-600 dark:text-slate-300 truncate">{m}</span>
+                  <span className="text-sm text-gray-600 dark:text-gray-300 truncate">{m}</span>
                   <button
                     onClick={() => clearOverride(m)}
                     disabled={isBusy}
@@ -672,7 +672,7 @@ export default function SubscriptionsClient({
         </div>
       )}
 
-      <p className="text-xs text-slate-400 text-center">
+      <p className="text-xs text-gray-400 text-center">
         Based on average transaction amount over detected occurrences. Link your accounts via Plaid for automatic sync.
       </p>
     </>

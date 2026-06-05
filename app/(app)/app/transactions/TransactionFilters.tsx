@@ -137,7 +137,7 @@ export default function TransactionFilters({
       {/* Search bar */}
       <div className="px-4 pt-4 pb-3">
         <div className="relative">
-          <svg className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 dark:text-slate-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <svg className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500 dark:text-gray-400 pointer-events-none" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
           <input
@@ -165,7 +165,7 @@ export default function TransactionFilters({
               if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
               if (search !== activeSearch) navigate({ q: search });
             }}
-            className="w-full pl-10 pr-14 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 bg-stone-50 dark:bg-gray-800 text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent transition"
+            className="w-full pl-10 pr-14 py-2.5 rounded-xl border border-stone-200 dark:border-gray-700 bg-stone-50 dark:bg-gray-800 text-sm text-brand-black dark:text-white placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent transition"
           />
         </div>
       </div>
@@ -186,7 +186,7 @@ export default function TransactionFilters({
               onBlur={applyDateRange}
               className="text-sm border border-stone-200 dark:border-gray-600 rounded-lg px-3 py-1.5 bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
             />
-            <span className="text-xs text-slate-400">to</span>
+            <span className="text-xs text-gray-400">to</span>
             <input
               type="date"
               value={dateTo}
@@ -198,7 +198,7 @@ export default function TransactionFilters({
             <button
               type="button"
               onClick={clearDateRange}
-              className="text-xs text-slate-400 hover:text-rose-500 transition-colors p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg"
+              className="text-xs text-gray-400 hover:text-rose-500 transition-colors p-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg"
               aria-label="Clear date range"
             >
               ✕
@@ -223,7 +223,7 @@ export default function TransactionFilters({
                 type="button"
                 onClick={() => setShowDateRange(true)}
                 title="Custom date range"
-                className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold border bg-white dark:bg-gray-800 border-stone-200 dark:border-gray-600 text-slate-500 dark:text-slate-400 hover:border-brand-green hover:text-brand-green transition-colors"
+                className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold border bg-white dark:bg-gray-800 border-stone-200 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:border-brand-green hover:text-brand-green transition-colors"
               >
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
@@ -273,7 +273,7 @@ export default function TransactionFilters({
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
               crossMonth
                 ? "bg-brand-green text-white border-brand-green"
-                : "bg-white dark:bg-gray-800 border-stone-200 dark:border-gray-600 text-slate-500 dark:text-slate-400 hover:border-brand-green hover:text-brand-green"
+                : "bg-white dark:bg-gray-800 border-stone-200 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:border-brand-green hover:text-brand-green"
             }`}
           >
             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -296,7 +296,7 @@ export default function TransactionFilters({
             )}
             {totalSpend > 0 && (
               <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-stone-50 dark:bg-gray-800 border border-stone-200 dark:border-gray-700">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Out</span>
+                <span className="text-[11px] text-gray-500 dark:text-gray-400 font-medium">Out</span>
                 <span className="text-xs font-bold text-brand-black dark:text-white">{fmt(totalSpend)}</span>
               </div>
             )}
@@ -319,7 +319,7 @@ export default function TransactionFilters({
               );
             })()}
             {(crossMonth || hasCustomRange) && (
-              <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+              <span className="text-[11px] text-gray-500 dark:text-gray-400 font-medium">
                 {hasCustomRange ? `${activeFrom} – ${activeTo}` : "All months"}
               </span>
             )}
@@ -333,23 +333,23 @@ export default function TransactionFilters({
         <>
           <div className="border-t border-stone-100 dark:border-gray-800" />
           <div className="px-4 py-2.5 flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500 mr-0.5">Filters</span>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500 mr-0.5">Filters</span>
             {chips.map((c) => (
               <button
                 key={c.key}
                 type="button"
                 onClick={c.onRemove}
                 aria-label={`Remove filter ${c.label}`}
-                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-stone-100 dark:bg-gray-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-stone-200 dark:hover:bg-gray-700 transition-colors max-w-[12rem]"
+                className="flex items-center gap-1 px-2 py-1 rounded-lg bg-stone-100 dark:bg-gray-800 text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-stone-200 dark:hover:bg-gray-700 transition-colors max-w-[12rem]"
               >
                 <span className="truncate">{c.label}</span>
-                <span className="text-slate-400 shrink-0" aria-hidden="true">✕</span>
+                <span className="text-gray-400 shrink-0" aria-hidden="true">✕</span>
               </button>
             ))}
             <button
               type="button"
               onClick={clearAll}
-              className="text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-rose-500 transition-colors ml-1"
+              className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-rose-500 transition-colors ml-1"
             >
               Clear all
             </button>

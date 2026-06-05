@@ -23,7 +23,7 @@ export default function HelpIndex() {
             ← Make It Compound
           </Link>
           <h1 className="text-3xl font-bold text-brand-black">Help Center</h1>
-          <p className="text-slate-500 text-sm mt-2">
+          <p className="text-gray-500 text-sm mt-2">
             {ARTICLES.length} articles covering the most common questions. Can&apos;t find an answer?{" "}
             <Link href="/contact" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
               Get in touch
@@ -54,11 +54,11 @@ export default function HelpIndex() {
                           <span className="text-base font-semibold text-brand-black group-hover:text-brand-green transition-colors">
                             {article.title}
                           </span>
-                          <span className="text-xs text-slate-400 group-hover:text-brand-green transition-colors flex-shrink-0">
+                          <span className="text-xs text-gray-400 group-hover:text-brand-green transition-colors flex-shrink-0">
                             Read →
                           </span>
                         </div>
-                        <p className="text-sm text-slate-500 mt-1 leading-relaxed">
+                        <p className="text-sm text-gray-500 mt-1 leading-relaxed">
                           {article.summary}
                         </p>
                       </Link>

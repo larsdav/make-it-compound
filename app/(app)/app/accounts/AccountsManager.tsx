@@ -74,9 +74,9 @@ function capitalize(s: string) {
   return s.replace(/\b\w/g, c => c.toUpperCase());
 }
 
-const inputCls = "w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-gray-800";
-const inputErrCls = "w-full px-3 py-2 border border-rose-400 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-rose-400 bg-white dark:bg-gray-800";
-const labelCls = "block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1";
+const inputCls = "w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-gray-800";
+const inputErrCls = "w-full px-3 py-2 border border-rose-400 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-rose-400 bg-white dark:bg-gray-800";
+const labelCls = "block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1";
 const errCls = "text-xs text-rose-600 mt-1";
 
 const SUBTYPE_COLOR: Record<string, string> = {
@@ -187,7 +187,7 @@ function AccountForm({
           aria-invalid={!!fieldErrors.mask}
           className={fieldErrors.mask ? inputErrCls : inputCls}
         />
-        <p id={`${formId}-mask-hint`} className="text-xs text-slate-400 mt-1">Optional, 4 digits only</p>
+        <p id={`${formId}-mask-hint`} className="text-xs text-gray-400 mt-1">Optional, 4 digits only</p>
         {fieldErrors.mask && <p id={`${formId}-mask-err`} className={errCls} role="alert">{fieldErrors.mask}</p>}
       </div>
       <div>
@@ -219,7 +219,7 @@ function AccountForm({
           Current balance <span className="text-rose-500" aria-hidden="true">*</span>
         </label>
         <div className="relative">
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
           <input
             id={`${formId}-current-balance`}
             name="current_balance"
@@ -237,13 +237,13 @@ function AccountForm({
             className={`${fieldErrors.current_balance ? inputErrCls : inputCls} pl-6`}
           />
         </div>
-        <p id={`${formId}-balance-hint`} className="text-xs text-slate-400 mt-1">Use negative for credit/loan balances owed</p>
+        <p id={`${formId}-balance-hint`} className="text-xs text-gray-400 mt-1">Use negative for credit/loan balances owed</p>
         {fieldErrors.current_balance && <p id={`${formId}-balance-err`} className={errCls} role="alert">{fieldErrors.current_balance}</p>}
       </div>
       <div>
         <label htmlFor={`${formId}-available-balance`} className={labelCls}>Available balance</label>
         <div className="relative">
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
           <input
             id={`${formId}-available-balance`}
             name="available_balance"
@@ -266,7 +266,7 @@ function AccountForm({
         <button
           type="button"
           onClick={onCancel}
-          className="px-4 py-2 text-sm text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-700 transition-colors"
+          className="px-4 py-2 text-sm text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-700 transition-colors"
         >
           Cancel
         </button>
@@ -513,7 +513,7 @@ export default function AccountsManager({
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-10 text-center">
           <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🏦</div>
           <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No accounts yet</p>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mb-5 max-w-xs mx-auto">
+          <p className="text-xs text-gray-500 dark:text-gray-400 mb-5 max-w-xs mx-auto">
             Connect your bank in seconds with Plaid, or add accounts manually.
           </p>
           <div className="flex flex-col sm:flex-row gap-2 justify-center">
@@ -587,7 +587,7 @@ export default function AccountsManager({
             }
             return (
               <div className="mt-3 bg-stone-50 dark:bg-gray-800/60 rounded-2xl p-4">
-                <p className="text-xs text-slate-500 dark:text-slate-400 mb-3">
+                <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
                   Track 401(k), IRA, brokerage, or HSA accounts so net worth stays complete. Multiple IRAs / HSAs are supported — we&apos;ll suffix the name (#2, #3) so they&apos;re easy to tell apart.
                 </p>
                 <div className="flex flex-wrap gap-2">
@@ -637,7 +637,7 @@ export default function AccountsManager({
       {/* Grouping toggle */}
       {accounts.length > 0 && !formOpen && (
         <div className="flex items-center justify-end gap-2">
-          <span className="text-xs text-slate-500 dark:text-slate-400">Group by</span>
+          <span className="text-xs text-gray-500 dark:text-gray-400">Group by</span>
           <div className="inline-flex rounded-xl border border-stone-200 dark:border-gray-700 p-0.5 bg-white dark:bg-gray-900">
             {([["institution", "Bank"], ["type", "Type"]] as const).map(([val, label]) => (
               <button
@@ -647,7 +647,7 @@ export default function AccountsManager({
                 className={`px-3 py-1 text-xs font-semibold rounded-lg transition-colors ${
                   groupBy === val
                     ? "bg-brand-green text-white"
-                    : "text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white"
+                    : "text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white"
                 }`}
               >
                 {label}
@@ -684,10 +684,10 @@ export default function AccountsManager({
                 <div className="min-w-0">
                   <p className="font-semibold text-brand-black dark:text-white truncate">
                     {groupKey}
-                    {groupBy === "type" && <span className="ml-1.5 text-xs font-normal text-slate-400">({accts.length})</span>}
+                    {groupBy === "type" && <span className="ml-1.5 text-xs font-normal text-gray-400">({accts.length})</span>}
                   </p>
                   {groupBy === "institution" && groupItems.length > 0 && (
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
                       {groupNeedsReauth ? (
                         <span className="text-amber-600 font-medium">Needs re-auth</span>
                       ) : lastSynced ? (
@@ -721,7 +721,7 @@ export default function AccountsManager({
             {/* Credit-card utilization coaching — only in the Type lens, once
                 per group, where it reads as a tip rather than per-row noise. */}
             {groupBy === "type" && groupKey === "Credit Cards" && (
-              <p className="px-6 py-2 text-xs text-slate-500 dark:text-slate-400 bg-stone-50/60 dark:bg-gray-800/40 border-b border-stone-100 dark:border-gray-800">
+              <p className="px-6 py-2 text-xs text-gray-500 dark:text-gray-400 bg-stone-50/60 dark:bg-gray-800/40 border-b border-stone-100 dark:border-gray-800">
                 💡 Tip: keeping each card under <strong>30%</strong> of its limit helps your credit score.
               </p>
             )}
@@ -779,7 +779,7 @@ export default function AccountsManager({
                                 type="button"
                                 onClick={() => setRenameId(null)}
                                 disabled={renaming}
-                                className="text-xs font-semibold text-slate-400 hover:text-slate-600 px-2 py-1 rounded disabled:opacity-50"
+                                className="text-xs font-semibold text-gray-400 hover:text-gray-600 px-2 py-1 rounded disabled:opacity-50"
                               >
                                 Cancel
                               </button>
@@ -791,7 +791,7 @@ export default function AccountsManager({
                                 <button
                                   onClick={() => { setRenameId(a.id); setRenameValue(a.name); }}
                                   disabled={deletingId === a.id}
-                                  className="p-1 text-slate-500 dark:text-slate-400 hover:text-brand-green rounded opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity disabled:opacity-30"
+                                  className="p-1 text-gray-500 dark:text-gray-400 hover:text-brand-green rounded opacity-0 group-hover:opacity-100 focus:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity disabled:opacity-30"
                                   aria-label={`Rename ${a.name}`}
                                   title="Rename"
                                 >
@@ -800,7 +800,7 @@ export default function AccountsManager({
                               )}
                             </>
                           )}
-                          {renameId !== a.id && a.mask && <p className="text-xs text-slate-500 dark:text-slate-400">····{a.mask}</p>}
+                          {renameId !== a.id && a.mask && <p className="text-xs text-gray-500 dark:text-gray-400">····{a.mask}</p>}
                           {a.name.toLowerCase().includes("hsa") && (
                             <span
                               className="text-xs bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-400 font-medium px-1.5 py-0.5 rounded"
@@ -815,14 +815,14 @@ export default function AccountsManager({
                           {groupBy === "type" && !a.is_manual && <span className="text-xs bg-blue-50 text-blue-600 font-medium px-1.5 py-0.5 rounded">Plaid</span>}
                           {a.user_id !== currentUserId && (
                             <span
-                              className="text-xs bg-stone-100 dark:bg-gray-800 text-slate-600 dark:text-slate-300 font-medium px-1.5 py-0.5 rounded"
+                              className="text-xs bg-stone-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 font-medium px-1.5 py-0.5 rounded"
                               title="Shared from another household member — read-only for you"
                             >
                               {memberNames[a.user_id] ?? "Family member"}
                             </span>
                           )}
                         </div>
-                        <span className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full mt-1 capitalize ${SUBTYPE_COLOR[a.subtype] ?? "bg-stone-100 dark:bg-gray-800 text-slate-600 dark:text-slate-300"}`}>
+                        <span className={`inline-block text-xs font-medium px-2 py-0.5 rounded-full mt-1 capitalize ${SUBTYPE_COLOR[a.subtype] ?? "bg-stone-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300"}`}>
                           {a.subtype}
                         </span>
                       </div>
@@ -844,7 +844,7 @@ export default function AccountsManager({
                         const tooltip = `30-day balance trend — ${directionLabel} ${fmt(Math.abs(deltaCents))} over the last 30 days. Reconstructed from this account's transactions.`;
                         return (
                           <div
-                            className="hidden sm:block shrink-0 text-slate-400 cursor-help"
+                            className="hidden sm:block shrink-0 text-gray-400 cursor-help"
                             role="img"
                             aria-label={`30-day balance trend for ${a.name}: ${directionLabel} ${fmt(Math.abs(deltaCents))}`}
                             title={tooltip}
@@ -866,7 +866,7 @@ export default function AccountsManager({
                         </p>
                         {a.available_balance_cents != null && a.available_balance_cents !== a.current_balance_cents && (
                           <p
-                            className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums cursor-help"
+                            className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 tabular-nums cursor-help"
                             title="Available reflects pending transactions and holds. Current is your full balance."
                           >
                             {fmt(a.available_balance_cents)} available
@@ -875,7 +875,7 @@ export default function AccountsManager({
                         {/* Per-row sync stamp only in the Type lens — in the
                             Bank lens the group header already shows it. */}
                         {groupBy === "type" && a.last_synced_at && (
-                          <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          <p className="text-[10px] text-gray-500 dark:text-gray-400 mt-0.5">
                             <ClientTimestamp iso={a.last_synced_at} mode="relative" prefix="Synced" />
                           </p>
                         )}
@@ -888,7 +888,7 @@ export default function AccountsManager({
                           <button
                             onClick={() => { setEditId(a.id); setEditFieldErrors({ name: null, mask: null, current_balance: null, available_balance: null }); }}
                             disabled={deletingId === a.id}
-                            className="p-2 text-slate-500 dark:text-slate-400 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
+                            className="p-2 text-gray-500 dark:text-gray-400 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                             aria-label={`Edit ${a.name}`}
                           >
                             <EditIcon />
@@ -896,7 +896,7 @@ export default function AccountsManager({
                           <button
                             onClick={() => handleDelete(a.id, a.name)}
                             disabled={deletingId === a.id}
-                            className="p-2 text-slate-500 dark:text-slate-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
+                            className="p-2 text-gray-500 dark:text-gray-400 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                             aria-label={`Delete ${a.name}`}
                           >
                             {deletingId === a.id
@@ -916,7 +916,7 @@ export default function AccountsManager({
 
       {/* In the Type lens, disconnect lives in the Bank lens — point users there. */}
       {groupBy === "type" && hasPlaidAccounts && !formOpen && (
-        <p className="text-xs text-slate-400 text-center">
+        <p className="text-xs text-gray-400 text-center">
           Switch to <strong>Bank</strong> grouping to manage or disconnect connected banks.
         </p>
       )}

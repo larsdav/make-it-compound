@@ -101,7 +101,7 @@ export default function Cookies() {
             ← Make It Compound
           </Link>
           <h1 className="text-3xl font-bold text-brand-black">Cookie Policy</h1>
-          <p className="text-slate-500 text-sm mt-2">Last updated: {LAST_UPDATED}</p>
+          <p className="text-gray-500 text-sm mt-2">Last updated: {LAST_UPDATED}</p>
         </div>
       </div>
 
@@ -197,13 +197,13 @@ export default function Cookies() {
                     <td className="px-4 py-3 font-mono text-xs text-brand-black whitespace-nowrap">
                       {name}
                     </td>
-                    <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
+                    <td className="px-4 py-3 text-gray-700 whitespace-nowrap">
                       {provider}
                     </td>
-                    <td className="px-4 py-3 text-slate-600 min-w-[200px]">
+                    <td className="px-4 py-3 text-gray-600 min-w-[200px]">
                       {purpose}
                     </td>
-                    <td className="px-4 py-3 text-slate-500 whitespace-nowrap">
+                    <td className="px-4 py-3 text-gray-500 whitespace-nowrap">
                       {duration}
                     </td>
                   </tr>
@@ -314,7 +314,7 @@ export default function Cookies() {
         </div>
 
         {/* Bottom nav */}
-        <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm text-slate-500">
+        <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-sm text-gray-500">
           <Link href="/" className="hover:text-brand-green transition-colors">
             ← Back to Make It Compound
           </Link>

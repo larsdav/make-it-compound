@@ -57,16 +57,16 @@ export default function DeletionScheduledClient({ email, daysLeft, formattedDate
         <h1 className="text-2xl font-bold text-brand-black dark:text-white mb-3">
           Account scheduled for deletion
         </h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mb-2 leading-relaxed">
+        <p className="text-sm text-gray-500 dark:text-gray-400 mb-2 leading-relaxed">
           Hi {email},
         </p>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mb-2 leading-relaxed">
+        <p className="text-sm text-gray-500 dark:text-gray-400 mb-2 leading-relaxed">
           Your account will be permanently deleted on
         </p>
         <p className="text-base font-semibold text-brand-black dark:text-white mb-2">
           {formattedDate}
         </p>
-        <p className="text-xs text-slate-400 mb-6">
+        <p className="text-xs text-gray-400 mb-6">
           ({daysLeft} day{daysLeft === 1 ? "" : "s"} remaining)
         </p>
 
@@ -90,13 +90,13 @@ export default function DeletionScheduledClient({ email, daysLeft, formattedDate
             type="button"
             onClick={signOut}
             disabled={busy !== null}
-            className="w-full py-2.5 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-slate-500 dark:text-slate-400 hover:border-stone-300 dark:hover:border-gray-600 transition-colors disabled:opacity-50"
+            className="w-full py-2.5 border border-stone-200 dark:border-gray-700 rounded-xl text-sm font-medium text-gray-500 dark:text-gray-400 hover:border-stone-300 dark:hover:border-gray-600 transition-colors disabled:opacity-50"
           >
             {busy === "signout" ? "Signing out…" : "Sign out and continue with deletion"}
           </button>
         </div>
 
-        <p className="text-xs text-slate-400 mt-6 leading-relaxed">
+        <p className="text-xs text-gray-400 mt-6 leading-relaxed">
           After {formattedDate}, your transactions, accounts, budgets, goals, and
           any linked bank connections will be permanently erased. This cannot be undone.
         </p>

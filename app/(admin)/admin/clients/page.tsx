@@ -46,11 +46,11 @@ export default async function AdminClientsPage() {
       <header className="mb-10">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
         <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">My Clients</h1>
-        <p className="text-sm text-slate-500 mt-2">
+        <p className="text-sm text-gray-500 mt-2">
           Customers who connected to you using your coach code. These are your personal coaching clients.
         </p>
         {profile?.coach_connection_code && (
-          <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
             Your code:{" "}
             <code className="px-2 py-1 bg-stone-100 dark:bg-gray-800 rounded font-mono text-brand-green">
               {profile.coach_connection_code}
@@ -61,7 +61,7 @@ export default async function AdminClientsPage() {
 
       {customers.length === 0 ? (
         <div className="bg-white dark:bg-gray-900 rounded-2xl p-10 text-center">
-          <p className="text-slate-500 dark:text-slate-400">
+          <p className="text-gray-500 dark:text-gray-400">
             No clients yet. Share your code so a customer can connect via their settings page.
           </p>
         </div>
@@ -71,18 +71,18 @@ export default async function AdminClientsPage() {
           <table className="w-full min-w-[520px]">
             <thead className="bg-stone-50 dark:bg-gray-800">
               <tr>
-                <th className="text-left text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3">Client</th>
-                <th className="text-left text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3">Email</th>
-                <th className="text-left text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3">Connected</th>
-                <th className="text-right text-xs font-semibold text-slate-500 uppercase tracking-wider px-6 py-3"></th>
+                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Client</th>
+                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Email</th>
+                <th className="text-left text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3">Connected</th>
+                <th className="text-right text-xs font-semibold text-gray-500 uppercase tracking-wider px-6 py-3"></th>
               </tr>
             </thead>
             <tbody>
               {customers.map((c) => (
                 <tr key={c.connectionId} className="border-t border-stone-100 dark:border-gray-800">
                   <td className="px-6 py-4 text-sm text-brand-black dark:text-white">{c.fullName ?? "(no name set)"}</td>
-                  <td className="px-6 py-4 text-sm text-slate-500">{emailMap.get(c.customerId) ?? "—"}</td>
-                  <td className="px-6 py-4 text-sm text-slate-500">{formatDate(c.connectedAt)}</td>
+                  <td className="px-6 py-4 text-sm text-gray-500">{emailMap.get(c.customerId) ?? "—"}</td>
+                  <td className="px-6 py-4 text-sm text-gray-500">{formatDate(c.connectedAt)}</td>
                   <td className="px-6 py-4 text-right">
                     <Link
                       href={`/admin/clients/${c.customerId}`}
@@ -99,7 +99,7 @@ export default async function AdminClientsPage() {
         </div>
       )}
 
-      <p className="mt-6 text-xs text-slate-400">
+      <p className="mt-6 text-xs text-gray-400">
         Looking for a customer who hasn&apos;t connected with you? Visit{" "}
         <Link href="/admin/users" className="text-brand-green hover:underline">/admin/users</Link>
         {" "}to see every account on the platform; admin can view any user&apos;s data even without an explicit connection.

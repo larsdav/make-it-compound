@@ -109,9 +109,9 @@ function monthsUntil(iso: string) {
   return Math.max(0, (t.getFullYear() - n.getFullYear()) * 12 + (t.getMonth() - n.getMonth()));
 }
 
-const inputCls = "w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-gray-800";
-const inputErrCls = "w-full px-3 py-2 border border-rose-400 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-rose-400 bg-white dark:bg-gray-800";
-const labelCls = "block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1";
+const inputCls = "w-full px-3 py-2 border border-stone-200 dark:border-gray-600 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-gray-800";
+const inputErrCls = "w-full px-3 py-2 border border-rose-400 rounded-xl text-sm text-brand-black dark:text-white placeholder:text-gray-400 dark:placeholder:text-gray-500 focus:outline-none focus:ring-2 focus:ring-rose-400 bg-white dark:bg-gray-800";
+const labelCls = "block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1";
 const errCls = "text-xs text-rose-600 mt-1";
 
 function calcPayoff(balanceCents: number, aprBp: number, minPaymentCents: number) {
@@ -202,7 +202,7 @@ function GoalFormCard({
             Target amount <span className="text-rose-500" aria-hidden="true">*</span>
           </label>
           <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
             <input
               id={`${formId}-target`}
               name="target_amount"
@@ -225,7 +225,7 @@ function GoalFormCard({
         <div>
           <label htmlFor={`${formId}-current`} className={labelCls}>Current amount saved</label>
           <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
             <input
               id={`${formId}-current`}
               name="current_amount"
@@ -257,12 +257,12 @@ function GoalFormCard({
             onChange={() => onFieldChange("target_date")}
             className={fieldErrors.target_date ? inputErrCls : inputCls}
           />
-          <p id={`${formId}-date-hint`} className="text-xs text-slate-400 mt-1">Leave blank for no target date</p>
+          <p id={`${formId}-date-hint`} className="text-xs text-gray-400 mt-1">Leave blank for no target date</p>
           {fieldErrors.target_date && <p id={`${formId}-date-err`} className={errCls} role="alert">{fieldErrors.target_date}</p>}
         </div>
       </div>
       <div className="flex justify-end gap-2 pt-1">
-        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-700 transition-colors">Cancel</button>
+        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-700 transition-colors">Cancel</button>
         <button
           type="submit"
           form={formId}
@@ -348,7 +348,7 @@ function DebtFormCard({
             Current balance <span className="text-rose-500" aria-hidden="true">*</span>
           </label>
           <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
             <input
               id={`${formId}-balance`}
               name="balance"
@@ -371,7 +371,7 @@ function DebtFormCard({
         <div>
           <label htmlFor={`${formId}-original`} className={labelCls}>Original balance</label>
           <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
             <input
               id={`${formId}-original`}
               name="original_balance"
@@ -407,13 +407,13 @@ function DebtFormCard({
             onChange={() => onFieldChange("apr")}
             className={fieldErrors.apr ? inputErrCls : inputCls}
           />
-          <p id={`${formId}-apr-hint`} className="text-xs text-slate-400 mt-1">Annual percentage rate, 0–100</p>
+          <p id={`${formId}-apr-hint`} className="text-xs text-gray-400 mt-1">Annual percentage rate, 0–100</p>
           {fieldErrors.apr && <p id={`${formId}-apr-err`} className={errCls} role="alert">{fieldErrors.apr}</p>}
         </div>
         <div>
           <label htmlFor={`${formId}-payment`} className={labelCls}>Min monthly payment</label>
           <div className="relative">
-            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
             <input
               id={`${formId}-payment`}
               name="min_payment"
@@ -446,11 +446,11 @@ function DebtFormCard({
             <option value="payoff">Crush it (debt-free countdown)</option>
             <option value="strategic">Good debt (carry it)</option>
           </select>
-          <p className="text-xs text-slate-400 mt-1">How your freedom date treats this debt. Default classifies high-rate debt as &ldquo;crush it&rdquo; and mortgages as &ldquo;good debt.&rdquo;</p>
+          <p className="text-xs text-gray-400 mt-1">How your freedom date treats this debt. Default classifies high-rate debt as &ldquo;crush it&rdquo; and mortgages as &ldquo;good debt.&rdquo;</p>
         </div>
       </div>
       <div className="flex justify-end gap-2 pt-1">
-        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-700 transition-colors">Cancel</button>
+        <button type="button" onClick={onCancel} className="px-4 py-2 text-sm text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white rounded-xl hover:bg-stone-100 dark:hover:bg-gray-700 transition-colors">Cancel</button>
         <button
           type="submit"
           form={formId}
@@ -767,7 +767,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
           <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-10 text-center">
             <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🎯</div>
             <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No goals yet</p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-5 max-w-xs mx-auto">
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-5 max-w-xs mx-auto">
               Set a savings target — emergency fund, vacation, home down payment — and track your progress month by month.
             </p>
             <button
@@ -818,16 +818,16 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                   <div className="flex items-start justify-between">
                     <div>
                       <p className="font-bold text-brand-black dark:text-white">{g.name}</p>
-                      {g.accounts && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{g.accounts.name}</p>}
+                      {g.accounts && <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">{g.accounts.name}</p>}
                     </div>
                     <div className="flex items-center gap-1">
-                      <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${GOAL_TYPE_COLOR[g.type] ?? "bg-stone-100 dark:bg-gray-800 text-slate-600 dark:text-slate-300"}`}>
+                      <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${GOAL_TYPE_COLOR[g.type] ?? "bg-stone-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300"}`}>
                         {GOAL_TYPE_LABEL[g.type] ?? g.type}
                       </span>
                       <button
                         onClick={() => { setEditGoalId(g.id); setShowAddGoal(false); setEditGoalErrors(BLANK_GOAL_ERRORS); }}
                         disabled={deletingGoalId === g.id}
-                        className="p-2 text-slate-300 dark:text-slate-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors ml-1 disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
+                        className="p-2 text-gray-300 dark:text-gray-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors ml-1 disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                         aria-label={`Edit goal ${g.name}`}
                       >
                         <EditIcon />
@@ -835,7 +835,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       <button
                         onClick={() => handleDeleteGoal(g.id, g.name)}
                         disabled={deletingGoalId === g.id}
-                        className="p-2 text-slate-300 dark:text-slate-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
+                        className="p-2 text-gray-300 dark:text-gray-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                         aria-label={`Delete goal ${g.name}`}
                       >
                         {deletingGoalId === g.id
@@ -847,24 +847,24 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                   <div>
                     <div className="flex justify-between items-end mb-2">
                       <span className="text-2xl font-bold text-brand-black dark:text-white">{fmt(currentCents)}</span>
-                      <span className="text-sm text-slate-500 dark:text-slate-400">of {fmt(g.target_amount_cents)}</span>
+                      <span className="text-sm text-gray-500 dark:text-gray-400">of {fmt(g.target_amount_cents)}</span>
                     </div>
                     <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-2.5" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`${g.name} progress`}>
                       <div className="h-2.5 rounded-full bg-brand-green" style={{ width: `${progress}%` }} />
                     </div>
-                    <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mt-1.5">
+                    <div className="flex justify-between text-xs text-gray-500 dark:text-gray-400 mt-1.5">
                       <span>{progress}% funded</span>
                       <span>{fmt(needed)} to go</span>
                     </div>
                   </div>
                   {g.account_id ? (
-                    <p className="text-xs text-slate-400 dark:text-slate-500 -mt-1">
+                    <p className="text-xs text-gray-400 dark:text-gray-500 -mt-1">
                       Synced from {g.accounts?.name || "linked account"} — progress updates automatically.
                     </p>
                   ) : (
                     <div className="flex items-center gap-2">
                       <div className="relative flex-1">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
                         <input
                           type="number"
                           min="0.01"
@@ -901,11 +901,11 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                   )}
                   {g.target_date && (
                     <div className="bg-brand-green/5 border border-brand-green/10 rounded-xl px-4 py-3 text-xs space-y-1">
-                      <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                      <div className="flex justify-between text-gray-600 dark:text-gray-300">
                         <span>Target date</span>
                         <span className="font-medium">{new Date(g.target_date + "T12:00:00").toLocaleDateString("en-US", { month: "long", year: "numeric" })}</span>
                       </div>
-                      {mos !== null && <div className="flex justify-between text-slate-600 dark:text-slate-300"><span>Time remaining</span><span className="font-medium">{mos} month{mos !== 1 ? "s" : ""}</span></div>}
+                      {mos !== null && <div className="flex justify-between text-gray-600 dark:text-gray-300"><span>Time remaining</span><span className="font-medium">{mos} month{mos !== 1 ? "s" : ""}</span></div>}
                       {monthlyAmt && monthlyAmt > 0 && (
                         <div className="flex justify-between text-brand-green font-semibold pt-0.5 border-t border-brand-green/10">
                           <span>Save per month</span><span>{fmt(monthlyAmt)}</span>
@@ -926,7 +926,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
           <div>
             <h2 className="text-lg font-bold text-brand-black dark:text-white">Debt Payoff</h2>
             {debts.length > 0 && (
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                 Total: <span className="font-semibold text-rose-600">{fmt(totalDebt)}</span>
                 {" · "}Min payments: <span className="font-semibold dark:text-white">{fmt(totalMinPayment)}/mo</span>
               </p>
@@ -959,7 +959,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
           <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-10 text-center">
             <div className="w-14 h-14 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">💳</div>
             <p className="text-sm font-semibold text-brand-black dark:text-white mb-1">No debts tracked</p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-5 max-w-xs mx-auto">
+            <p className="text-xs text-gray-500 dark:text-gray-400 mb-5 max-w-xs mx-auto">
               Add your credit cards, loans, and other debts to see your payoff timeline and choose the best strategy.
             </p>
             <button
@@ -1016,19 +1016,19 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                     <div>
                       <p className="font-semibold text-brand-black dark:text-white">{d.name}</p>
                       <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-xs text-slate-500 dark:text-slate-400">{d.type.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</span>
+                        <span className="text-xs text-gray-500 dark:text-gray-400">{d.type.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())}</span>
                         {d.apr_basis_points > 0 && (
-                          <><span className="text-slate-200 dark:text-slate-700" aria-hidden="true">·</span>
-                          <span className={`text-xs font-semibold ${d.apr_basis_points > 1500 ? "text-rose-600" : "text-slate-500 dark:text-slate-400"}`}>{apr}% APR</span></>
+                          <><span className="text-gray-200 dark:text-gray-700" aria-hidden="true">·</span>
+                          <span className={`text-xs font-semibold ${d.apr_basis_points > 1500 ? "text-rose-600" : "text-gray-500 dark:text-gray-400"}`}>{apr}% APR</span></>
                         )}
-                        <span className="text-slate-200 dark:text-slate-700" aria-hidden="true">·</span>
-                        <span className="text-xs px-1.5 py-0.5 rounded bg-stone-100 dark:bg-gray-800 text-slate-500 dark:text-slate-400">{d.payoff_strategy.charAt(0).toUpperCase() + d.payoff_strategy.slice(1)}</span>
+                        <span className="text-gray-200 dark:text-gray-700" aria-hidden="true">·</span>
+                        <span className="text-xs px-1.5 py-0.5 rounded bg-stone-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400">{d.payoff_strategy.charAt(0).toUpperCase() + d.payoff_strategy.slice(1)}</span>
                         {d.treatment === "payoff" && (
-                          <><span className="text-slate-200 dark:text-slate-700" aria-hidden="true">·</span>
+                          <><span className="text-gray-200 dark:text-gray-700" aria-hidden="true">·</span>
                           <span className="text-xs px-1.5 py-0.5 rounded bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400" title="Forced into your debt-free countdown">Crush it</span></>
                         )}
                         {d.treatment === "strategic" && (
-                          <><span className="text-slate-200 dark:text-slate-700" aria-hidden="true">·</span>
+                          <><span className="text-gray-200 dark:text-gray-700" aria-hidden="true">·</span>
                           <span className="text-xs px-1.5 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400" title="Carried on purpose — excluded from your debt-free countdown">Good debt</span></>
                         )}
                       </div>
@@ -1036,12 +1036,12 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                     <div className="flex items-start gap-1">
                       <div className="text-right mr-2">
                         <p className="font-bold text-rose-600">{fmt(displayBalance)}</p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Min: {fmt(d.min_payment_cents)}/mo</p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Min: {fmt(d.min_payment_cents)}/mo</p>
                       </div>
                       <button
                         onClick={() => { setEditDebtId(d.id); setShowAddDebt(false); setEditDebtErrors(BLANK_DEBT_ERRORS); }}
                         disabled={deletingDebtId === d.id}
-                        className="p-2 text-slate-300 dark:text-slate-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
+                        className="p-2 text-gray-300 dark:text-gray-600 hover:text-brand-green rounded-lg hover:bg-stone-100 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                         aria-label={`Edit debt ${d.name}`}
                       >
                         <EditIcon />
@@ -1049,7 +1049,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                       <button
                         onClick={() => handleDeleteDebt(d.id, d.name)}
                         disabled={deletingDebtId === d.id}
-                        className="p-2 text-slate-300 dark:text-slate-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
+                        className="p-2 text-gray-300 dark:text-gray-600 hover:text-rose-500 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors disabled:opacity-30 min-w-[44px] min-h-[44px] flex items-center justify-center"
                         aria-label={`Delete debt ${d.name}`}
                       >
                         {deletingDebtId === d.id
@@ -1061,19 +1061,19 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                   <div className="w-full bg-stone-100 dark:bg-gray-800 rounded-full h-2" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`${d.name} payoff progress`}>
                     <div className="h-2 rounded-full bg-rose-400" style={{ width: `${progress}%` }} />
                   </div>
-                  <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400 mt-1.5">
+                  <div className="flex justify-between text-xs text-gray-500 dark:text-gray-400 mt-1.5">
                     <span>{progress}% paid off</span>
                     <span>{fmt(Math.max(0, paid))} of {fmt(d.original_balance_cents)} paid</span>
                   </div>
 
                   {d.account_id ? (
-                    <p className="mt-3 text-xs text-slate-400 dark:text-slate-500">
+                    <p className="mt-3 text-xs text-gray-400 dark:text-gray-500">
                       Synced from {d.accounts?.name || "linked account"} — balance updates automatically.
                     </p>
                   ) : (
                     <div className="mt-3 flex items-center gap-2">
                       <div className="relative flex-1">
-                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm" aria-hidden="true">$</span>
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm" aria-hidden="true">$</span>
                         <input
                           type="number"
                           min="0.01"
@@ -1118,7 +1118,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                   {projection && (
                     <div className="mt-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-100 dark:border-rose-900/40 rounded-xl px-4 py-3 text-xs space-y-1.5">
                       <p className="font-semibold text-rose-700 dark:text-rose-400 mb-1">Payoff projection · min payments only</p>
-                      <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                      <div className="flex justify-between text-gray-600 dark:text-gray-300">
                         <span>Paid off in</span>
                         <span className="font-medium">
                           {projection.months >= 12
@@ -1126,7 +1126,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                             : `${projection.months} month${projection.months !== 1 ? "s" : ""}`}
                         </span>
                       </div>
-                      <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                      <div className="flex justify-between text-gray-600 dark:text-gray-300">
                         <span>Payoff date</span>
                         <span className="font-medium">
                           {new Date(new Date().getFullYear(), new Date().getMonth() + projection.months, 1)
@@ -1142,9 +1142,9 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
 
                   {/* Extra payment simulator */}
                   <div className="mt-3 border border-stone-200 dark:border-gray-700 rounded-xl px-4 py-3">
-                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400 mb-2" id={`extra-label-${d.id}`}>Extra payment simulator</p>
+                    <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 mb-2" id={`extra-label-${d.id}`}>Extra payment simulator</p>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs text-slate-500 dark:text-slate-400" aria-hidden="true">+$</span>
+                      <span className="text-xs text-gray-500 dark:text-gray-400" aria-hidden="true">+$</span>
                       <input
                         type="number"
                         min="0"
@@ -1157,12 +1157,12 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                         aria-label={`Extra monthly payment for ${d.name}`}
                         className="w-24 px-2 py-1 border border-stone-200 dark:border-gray-600 rounded-lg text-xs text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green bg-white dark:bg-gray-800"
                       />
-                      <span className="text-xs text-slate-500 dark:text-slate-400">extra/mo</span>
+                      <span className="text-xs text-gray-500 dark:text-gray-400">extra/mo</span>
                     </div>
                     {projectionExtra && monthsSaved !== null && interestSaved !== null && (
                       <div className="mt-2 space-y-1">
                         <div className="flex justify-between text-xs">
-                          <span className="text-slate-500 dark:text-slate-400">New payoff</span>
+                          <span className="text-gray-500 dark:text-gray-400">New payoff</span>
                           <span className="font-medium text-brand-green">
                             {projectionExtra.months >= 12
                               ? `${Math.floor(projectionExtra.months / 12)}y ${projectionExtra.months % 12}mo`
@@ -1170,7 +1170,7 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                           </span>
                         </div>
                         <div className="flex justify-between text-xs">
-                          <span className="text-slate-500 dark:text-slate-400">Time saved</span>
+                          <span className="text-gray-500 dark:text-gray-400">Time saved</span>
                           <span className="font-semibold text-brand-green">
                             {monthsSaved >= 12
                               ? `${Math.floor(monthsSaved / 12)}y ${monthsSaved % 12}mo`
@@ -1178,14 +1178,14 @@ export default function GoalsDebtsManager({ goals: initialGoals, debts: initialD
                           </span>
                         </div>
                         <div className="flex justify-between text-xs pt-1 border-t border-stone-100 dark:border-gray-700">
-                          <span className="text-slate-500 dark:text-slate-400">Interest saved</span>
+                          <span className="text-gray-500 dark:text-gray-400">Interest saved</span>
                           <span className="font-semibold text-brand-green">{fmt(interestSaved)}</span>
                         </div>
                       </div>
                     )}
                   </div>
                   {projection && (
-                    <p className="mt-2 text-[10px] leading-snug text-slate-400 dark:text-slate-500">
+                    <p className="mt-2 text-[10px] leading-snug text-gray-400 dark:text-gray-500">
                       Estimate only — assumes a fixed APR and that you keep paying at least the minimum each month. Not financial advice.
                     </p>
                   )}

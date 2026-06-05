@@ -76,7 +76,7 @@ export default function ProactiveHint({ hintKey, title, children, learnMoreHref,
         <span aria-hidden="true" className="text-xl shrink-0 leading-none mt-0.5">{toneStyles.icon}</span>
         <div className="flex-1 min-w-0">
           <p className={`text-sm font-bold ${toneStyles.accent}`}>{title}</p>
-          <div className="text-sm text-brand-black dark:text-slate-200 mt-1 leading-relaxed">
+          <div className="text-sm text-brand-black dark:text-gray-200 mt-1 leading-relaxed">
             {children}
           </div>
           <div className="flex items-center gap-4 mt-3">
@@ -92,7 +92,7 @@ export default function ProactiveHint({ hintKey, title, children, learnMoreHref,
               type="button"
               onClick={handleDismiss}
               disabled={pending}
-              className="text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-brand-black dark:hover:text-white transition-colors disabled:opacity-50"
+              className="text-xs font-semibold text-gray-500 dark:text-gray-400 hover:text-brand-black dark:hover:text-white transition-colors disabled:opacity-50"
             >
               Got it
             </button>
@@ -103,7 +103,7 @@ export default function ProactiveHint({ hintKey, title, children, learnMoreHref,
           onClick={handleDismiss}
           disabled={pending}
           aria-label="Dismiss hint"
-          className="p-1 text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-300 transition-colors shrink-0 -mt-0.5 -mr-1"
+          className="p-1 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 transition-colors shrink-0 -mt-0.5 -mr-1"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />

@@ -65,7 +65,7 @@ export default function AcceptInviteForm({
           </svg>
         </div>
         <h1 className="text-xl font-bold text-brand-black mb-2">Check Your Inbox</h1>
-        <p className="text-sm text-slate-600 leading-relaxed">
+        <p className="text-sm text-gray-600 leading-relaxed">
           We sent a sign-in link to <strong>{invite.email}</strong>. Click it to
           finish setting up your account.
         </p>
@@ -76,7 +76,7 @@ export default function AcceptInviteForm({
   return (
     <>
       <h1 className="text-2xl font-bold text-brand-black mb-2">You&apos;re invited</h1>
-      <p className="text-sm text-slate-600 leading-relaxed mb-8">
+      <p className="text-sm text-gray-600 leading-relaxed mb-8">
         Welcome! Click below and we&apos;ll send a sign-in link to{" "}
         <strong className="text-brand-black">{invite.email}</strong> so you can
         finish setting up your client portal.
@@ -106,7 +106,7 @@ export default function AcceptInviteForm({
               aria-describedby={tosError ? "tos-error" : undefined}
               aria-invalid={tosError}
             />
-            <span className="text-xs text-slate-600 leading-relaxed">
+            <span className="text-xs text-gray-600 leading-relaxed">
               I agree to the{" "}
               <a href="/terms" target="_blank" rel="noopener noreferrer" className="text-brand-green hover:text-brand-gold transition-colors font-medium">
                 Terms &amp; Conditions

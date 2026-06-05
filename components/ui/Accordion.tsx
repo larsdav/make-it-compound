@@ -51,7 +51,7 @@ function AccordionRow({
           open ? "max-h-96 pb-5" : "max-h-0"
         }`}
       >
-        <p className="text-slate-600 leading-relaxed text-sm lg:text-base">{answer}</p>
+        <p className="text-gray-600 leading-relaxed text-sm lg:text-base">{answer}</p>
       </div>
     </div>
   );

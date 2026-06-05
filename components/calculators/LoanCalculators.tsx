@@ -219,8 +219,8 @@ function ApyCalculator() {
         />
         <div>
           <Tooltip content="How often interest is added to your balance. More frequent compounding = higher APY for the same APR. Daily compounding is most common for savings accounts." side="top">
-            <label className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1.5 block inline-flex items-center gap-1.5 cursor-default">
-              Compounding frequency <InfoIcon className="text-slate-400" />
+            <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5 block inline-flex items-center gap-1.5 cursor-default">
+              Compounding frequency <InfoIcon className="text-gray-400" />
             </label>
           </Tooltip>
           <div className="grid grid-cols-1 gap-1.5">
@@ -231,11 +231,11 @@ function ApyCalculator() {
                 className={`flex items-center justify-between px-3 py-2 rounded-xl border text-sm transition-colors text-left ${
                   periods === p.value
                     ? 'border-brand-green bg-brand-green-light text-brand-green font-semibold'
-                    : 'border-slate-200 text-slate-600 hover:border-slate-300'
+                    : 'border-gray-200 text-gray-600 hover:border-gray-300'
                 }`}
               >
                 <span>{p.label}</span>
-                <span className="text-xs text-slate-400">{p.note}</span>
+                <span className="text-xs text-gray-400">{p.note}</span>
               </button>
             ))}
           </div>
@@ -254,14 +254,14 @@ function ApyCalculator() {
             <div className="bg-brand-cream rounded-2xl p-4 space-y-2">
               <div className="flex justify-between items-baseline">
                 <Tooltip content="Annual Percentage Yield — your actual return after compounding is factored in. This is what you truly earn." side="top">
-                  <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide inline-flex items-center gap-1 cursor-default">
-                    APY <InfoIcon className="text-slate-400" />
+                  <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide inline-flex items-center gap-1 cursor-default">
+                    APY <InfoIcon className="text-gray-400" />
                   </span>
                 </Tooltip>
                 <span className="text-2xl font-bold text-brand-green">{fmtPct(results.apy, 4)}</span>
               </div>
               {results.apyVsApr > 0.0001 && (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-gray-500">
                   +{fmtPct(results.apyVsApr, 4)} above stated APR from compounding
                 </p>
               )}
@@ -359,7 +359,7 @@ function CostOfDebtCalculator() {
     <div className="space-y-6">
       {/* Presets */}
       <div>
-        <p className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Quick presets</p>
+        <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Quick presets</p>
         <div className="flex flex-wrap gap-2">
           {LOAN_PRESETS.map(p => (
             <button
@@ -368,7 +368,7 @@ function CostOfDebtCalculator() {
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors ${
                 preset === p.type
                   ? 'border-brand-green bg-brand-green-light text-brand-green'
-                  : 'border-slate-200 text-slate-600 hover:border-slate-300'
+                  : 'border-gray-200 text-gray-600 hover:border-gray-300'
               }`}
             >
               {p.icon} {p.label}
@@ -455,18 +455,18 @@ function CostOfDebtCalculator() {
           <div>
             <Tooltip content="Amortisation shows how each payment is split between paying off principal (reducing what you owe) and paying interest (the lender's fee). Early payments are mostly interest — this is why paying extra early saves so much." side="top">
               <p className="text-sm font-bold text-brand-black mb-3 inline-flex items-center gap-1.5 cursor-default">
-                Payment breakdown <InfoIcon className="text-slate-400" />
+                Payment breakdown <InfoIcon className="text-gray-400" />
               </p>
             </Tooltip>
-            <div className="overflow-x-auto rounded-xl border border-slate-100">
+            <div className="overflow-x-auto rounded-xl border border-gray-100">
               <table className="w-full text-xs">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-100">
-                    <th className="text-left px-4 py-2.5 font-semibold text-slate-500 uppercase tracking-wide">Month</th>
-                    <th className="text-right px-4 py-2.5 font-semibold text-slate-500 uppercase tracking-wide">Payment</th>
-                    <th className="text-right px-4 py-2.5 font-semibold text-slate-500 uppercase tracking-wide">Principal</th>
-                    <th className="text-right px-4 py-2.5 font-semibold text-slate-500 uppercase tracking-wide">Interest</th>
-                    <th className="text-right px-4 py-2.5 font-semibold text-slate-500 uppercase tracking-wide">Balance</th>
+                  <tr className="bg-gray-50 border-b border-gray-100">
+                    <th className="text-left px-4 py-2.5 font-semibold text-gray-500 uppercase tracking-wide">Month</th>
+                    <th className="text-right px-4 py-2.5 font-semibold text-gray-500 uppercase tracking-wide">Payment</th>
+                    <th className="text-right px-4 py-2.5 font-semibold text-gray-500 uppercase tracking-wide">Principal</th>
+                    <th className="text-right px-4 py-2.5 font-semibold text-gray-500 uppercase tracking-wide">Interest</th>
+                    <th className="text-right px-4 py-2.5 font-semibold text-gray-500 uppercase tracking-wide">Balance</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -474,22 +474,22 @@ function CostOfDebtCalculator() {
                     <React.Fragment key={row.month}>
                       {i === 3 && results.schedule.length > 4 && (
                         <tr className="bg-white">
-                          <td colSpan={5} className="px-4 py-2 text-slate-400 text-center">· · ·</td>
+                          <td colSpan={5} className="px-4 py-2 text-gray-400 text-center">· · ·</td>
                         </tr>
                       )}
-                      <tr className={`border-b border-slate-50 ${i === results.schedule.length - 1 ? 'bg-brand-green-light/30' : 'bg-white'}`}>
-                        <td className="px-4 py-2.5 text-slate-600">{row.month === parseNum(term) ? `${row.month} (final)` : row.month}</td>
-                        <td className="px-4 py-2.5 text-right text-slate-700">{fmt(row.payment)}</td>
+                      <tr className={`border-b border-gray-50 ${i === results.schedule.length - 1 ? 'bg-brand-green-light/30' : 'bg-white'}`}>
+                        <td className="px-4 py-2.5 text-gray-600">{row.month === parseNum(term) ? `${row.month} (final)` : row.month}</td>
+                        <td className="px-4 py-2.5 text-right text-gray-700">{fmt(row.payment)}</td>
                         <td className="px-4 py-2.5 text-right text-brand-green font-medium">{fmt(row.principal)}</td>
                         <td className="px-4 py-2.5 text-right text-red-500">{fmt(row.interest)}</td>
-                        <td className="px-4 py-2.5 text-right text-slate-700">{fmt(row.balance)}</td>
+                        <td className="px-4 py-2.5 text-right text-gray-700">{fmt(row.balance)}</td>
                       </tr>
                     </React.Fragment>
                   ))}
                 </tbody>
               </table>
             </div>
-            <p className="text-xs text-slate-400 mt-2">Showing first 3 and final payments. Principal column is green; interest is what you pay to borrow.</p>
+            <p className="text-xs text-gray-400 mt-2">Showing first 3 and final payments. Principal column is green; interest is what you pay to borrow.</p>
           </div>
         </>
       )}
@@ -511,8 +511,8 @@ function Field({
   step?: string; max?: string; tooltip?: string;
 }) {
   const labelEl = (
-    <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide mb-1.5 block inline-flex items-center gap-1.5 cursor-default">
-      {label} {tooltip && <InfoIcon className="text-slate-400" />}
+    <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5 block inline-flex items-center gap-1.5 cursor-default">
+      {label} {tooltip && <InfoIcon className="text-gray-400" />}
     </span>
   );
 
@@ -523,7 +523,7 @@ function Field({
       ) : labelEl}
       <div className="relative">
         {prefix && (
-          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm pointer-events-none">{prefix}</span>
+          <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">{prefix}</span>
         )}
         <input
           type="number"
@@ -534,10 +534,10 @@ function Field({
           placeholder={placeholder}
           value={value}
           onChange={e => onChange(e.target.value)}
-          className={`w-full py-2.5 rounded-xl border border-slate-200 text-sm text-brand-black placeholder:text-slate-300 focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent bg-white ${prefix ? 'pl-6 pr-3' : suffix ? 'pl-3 pr-12' : 'px-3'}`}
+          className={`w-full py-2.5 rounded-xl border border-gray-200 text-sm text-brand-black placeholder:text-gray-300 focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent bg-white ${prefix ? 'pl-6 pr-3' : suffix ? 'pl-3 pr-12' : 'px-3'}`}
         />
         {suffix && (
-          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm pointer-events-none">{suffix}</span>
+          <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm pointer-events-none">{suffix}</span>
         )}
       </div>
     </div>
@@ -561,12 +561,12 @@ function ResultCard({
     <div className={`bg-brand-cream rounded-2xl p-4 ${className}`}>
       {tooltip ? (
         <Tooltip content={tooltip} side="top">
-          <p className="text-xs text-slate-500 uppercase tracking-wide mb-1 inline-flex items-center gap-1 cursor-default">
-            {label} <InfoIcon className="text-slate-300" />
+          <p className="text-xs text-gray-500 uppercase tracking-wide mb-1 inline-flex items-center gap-1 cursor-default">
+            {label} <InfoIcon className="text-gray-300" />
           </p>
         </Tooltip>
       ) : (
-        <p className="text-xs text-slate-500 uppercase tracking-wide mb-1">{label}</p>
+        <p className="text-xs text-gray-500 uppercase tracking-wide mb-1">{label}</p>
       )}
       <p className={`text-xl font-bold ${highlight ? 'text-brand-green' : 'text-brand-black'}`}>
         {value}
@@ -577,7 +577,7 @@ function ResultCard({
 
 function Callout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="bg-white border border-slate-100 rounded-2xl px-5 py-4 text-sm text-slate-600 leading-relaxed">
+    <div className="bg-white border border-gray-100 rounded-2xl px-5 py-4 text-sm text-gray-600 leading-relaxed">
       {children}
     </div>
   );
@@ -625,7 +625,7 @@ export default function LoanCalculators() {
             className={`flex-1 px-4 py-3 rounded-xl text-sm font-semibold transition-colors text-center ${
               activeTab === tab.id
                 ? 'bg-brand-green text-white shadow-sm'
-                : 'text-slate-500 hover:text-brand-black hover:bg-slate-50'
+                : 'text-gray-500 hover:text-brand-black hover:bg-gray-50'
             }`}
           >
             <span className="sm:hidden">{tab.shortLabel}</span>
@@ -638,7 +638,7 @@ export default function LoanCalculators() {
       <div className="bg-white rounded-2xl shadow-sm p-6 lg:p-8">
         <div className="mb-6">
           <h2 className="text-lg font-bold text-brand-black">{active.label}</h2>
-          <p className="text-sm text-slate-500 mt-0.5">{active.desc}</p>
+          <p className="text-sm text-gray-500 mt-0.5">{active.desc}</p>
         </div>
 
         {activeTab === 'apr' && <AprCalculator />}

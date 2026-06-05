@@ -22,7 +22,7 @@ export default function BudgetError({
       <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
         Couldn&apos;t load your budget
       </h2>
-      <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">
+      <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">
         There was a problem loading your budget. Your data is safe — please try again.
       </p>
       <button
