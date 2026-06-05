@@ -8,7 +8,7 @@ export const metadata: Metadata = {
     "How Make It Compound collects, uses, and protects your personal information — including financial data in the client portal.",
 };
 
-const LAST_UPDATED = "May 29, 2026";
+const LAST_UPDATED = "June 5, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Privacy() {

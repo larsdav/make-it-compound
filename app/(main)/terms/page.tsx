@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 
 import { TERMS_VERSION, COACH_AGREEMENT_VERSION } from "@/lib/legal/versions";
 
-const LAST_UPDATED = "May 29, 2026";
+const LAST_UPDATED = "June 5, 2026";
 const CONTACT_EMAIL = "hello@makeitcompound.com";
 
 export default function Terms() {
