@@ -4,6 +4,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
 
 const SHARE_TTL_MS    = 30 * 24 * 60 * 60 * 1000;
 export const MAX_ACTIVE_LINKS_PER_USER = 3;
@@ -93,7 +94,7 @@ export async function buildSharedSummary(
   const monthEndStr   = monthEnd.toISOString().slice(0, 10);
 
   const [{ results }, totalRow] = await Promise.all([
-    env.DB_LEDGER
+    ledgerForUser(link.user_id, env)
       .prepare(
         `SELECT category_id, SUM(amount_cents) AS total_cents
          FROM transactions
@@ -106,7 +107,7 @@ export async function buildSharedSummary(
       .all<{ category_id: string | null; total_cents: number }>(),
     // Total spend across ALL categories (not just the top 5) — otherwise
     // `remainingBudget` is overstated for users with >5 spending categories.
-    env.DB_LEDGER
+    ledgerForUser(link.user_id, env)
       .prepare(
         `SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
          FROM transactions

@@ -196,6 +196,12 @@ function FullReportBody({ report }: { report: FullReport }) {
         <h3 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1">Next month</h3>
         <p className="text-sm text-brand-black dark:text-white">{report.nextMonthPreview}</p>
       </section>
+
+      <p className="text-xs text-slate-400 dark:text-slate-500 leading-relaxed border-t border-slate-200 dark:border-gray-700 pt-3">
+        The insights and observations in this report are for informational purposes only and are
+        not financial, investment, tax, or legal advice. Make It Compound is not a financial
+        advisor. Consider consulting a qualified professional before making financial decisions.
+      </p>
     </div>
   );
 }

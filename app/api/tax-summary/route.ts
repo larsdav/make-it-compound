@@ -25,6 +25,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { unauthorized, serverError, apiError } from "@/lib/api-error";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import {
@@ -106,7 +107,7 @@ export async function GET(req: NextRequest): Promise<Response> {
         )
         .bind(...sc.binds)
         .all<{ id: string; tax_line: string }>(),
-      env.DB_LEDGER
+      ledgerForUser(user.id, env)
         .prepare(
           `SELECT amount_cents, category_id FROM transactions
             WHERE ${sc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0

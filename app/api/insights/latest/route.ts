@@ -15,6 +15,7 @@
 import { NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { unauthorized, rateLimited } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
 import { generateInsight, fallbackInsight } from "@/lib/ai/insights";
@@ -74,7 +75,7 @@ export async function GET() {
       )
       .bind(user.id)
       .first<{ monthly_take_home: number; biggest_stress: BiggestStress }>(),
-    env.DB_LEDGER
+    ledgerForUser(user.id, env)
       .prepare(
         `SELECT category_id, SUM(amount_cents) AS total_cents
          FROM transactions

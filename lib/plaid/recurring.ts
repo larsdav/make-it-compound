@@ -23,6 +23,7 @@
 import { getEnvAsync } from "@/lib/cf-context";
 import { logger } from "@/lib/log";
 import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
 import { decryptPlaidAccessToken } from "@/lib/encryption";
 import { resolvePfc } from "@/lib/categories/pfc-mapping";
@@ -111,7 +112,7 @@ async function mapTxnIdsToEntity(
   for (let i = 0; i < unique.length; i += CHUNK) {
     const batch = unique.slice(i, i + CHUNK);
     const ph = batch.map(() => "?").join(",");
-    const { results } = await env.DB_LEDGER
+    const { results } = await ledgerForUser(userId, env)
       .prepare(
         `SELECT plaid_transaction_id, merchant_entity_id
          FROM transactions
@@ -171,7 +172,7 @@ async function categorizeStreamTransactions(
   for (let i = 0; i < txnIds.length; i += CHUNK) {
     const batch = txnIds.slice(i, i + CHUNK);
     const ph = batch.map(() => "?").join(",");
-    await env.DB_LEDGER
+    await ledgerForUser(userId, env)
       .prepare(
         `UPDATE transactions
            SET category_id = ?, category_source = 'pfc',
@@ -258,6 +259,8 @@ export async function syncRecurringStreams(
   // Enrich. Mapping plaid_transaction_id → merchant_entity_id lets us store
   // the dominant entity per stream for jitter-immune matching downstream.
   const allStreams = [...response.inflow_streams, ...response.outflow_streams];
+  // Ledger seam — recurring_streams reads/writes target the item owner's ledger.
+  const ledger = ledgerForUser(item.user_id, env);
   const txnIdToEntity = await mapTxnIdsToEntity(
     env,
     item.user_id,
@@ -278,7 +281,7 @@ export async function syncRecurringStreams(
   const existingStreamIds = new Set<string>();
   if (itemAccountIds.length > 0) {
     const ph = itemAccountIds.map(() => "?").join(",");
-    const ex = await env.DB_LEDGER
+    const ex = await ledger
       .prepare(`SELECT plaid_stream_id FROM recurring_streams WHERE user_id = ? AND account_id IN (${ph})`)
       .bind(item.user_id, ...itemAccountIds)
       .all<{ plaid_stream_id: string }>();
@@ -303,7 +306,7 @@ export async function syncRecurringStreams(
       const lastCents = toCents(stream.last_amount?.amount);
       const entityId  = dominantEntityId(stream.transaction_ids ?? [], txnIdToEntity);
 
-      await env.DB_LEDGER
+      await ledger
         .prepare(
           `INSERT INTO recurring_streams
              (user_id, account_id, plaid_stream_id, stream_type,

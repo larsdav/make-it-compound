@@ -56,6 +56,22 @@ them safe and cheap.
   — NOT the deleted `spending-summary.ts`. Don't confuse them.
 - **`/app/taxes` uses local `TAX_LINES` constants + manual routes**, never an AI
   suggester. No coach save path ever calls a session-note summarizer.
+- **All user-facing AI copy addresses the reader in the second person**
+  ("you"/"your"), never the third person ("they"/"their"). The prompts pass the
+  user's data in third person internally, so each one must explicitly instruct
+  second-person output — weekly insight ([lib/ai/insights.ts](../lib/ai/insights.ts)),
+  health narrative ([lib/ai/health-narrative.ts](../lib/ai/health-narrative.ts)),
+  anomaly alert ([lib/ai/anomaly-narration.ts](../lib/ai/anomaly-narration.ts)),
+  re-engagement email ([lib/ai/reengage.ts](../lib/ai/reengage.ts)), the
+  monthly-report headline/insight/preview ([lib/reports/monthly.ts](../lib/reports/monthly.ts)),
+  and the teen household summary ([lib/ai/teen-summary.ts](../lib/ai/teen-summary.ts),
+  spoken directly to the teen as "you"/"your family").
+- **Monthly-report "Coach insight" is observational, not advice.** The AI-generated
+  fallback (`lib/reports/monthly.ts`) is prompted to state a neutral observation
+  about spending — no recommendations or directives. (A coach's own `session_notes`
+  summary, when present, takes precedence and may be advice.) Every report surface
+  (`/app/reports` `ReportsList`, HTML + text monthly-report emails) MUST render the
+  "not financial advice" disclaimer at the bottom — keep all three in sync.
 - **If Financial Q&A is reintroduced, cache the classify step separately** — it
   depends only on question text + category names (highly cacheable), unlike the
   per-user narrate step.

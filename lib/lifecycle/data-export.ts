@@ -8,6 +8,7 @@
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { sendDataExportEmail } from "@/lib/email";
 import { auditAction } from "@/lib/audit";
 import type { DataExport, DataExportFormat } from "@/lib/types/db";
@@ -232,7 +233,7 @@ export async function generateExport(userId: string, format: DataExportFormat): 
 
   for (const spec of TABLES) {
     const filterCol = filterColumnFor(spec);
-    const db = spec.db === "core" ? env.DB_CORE : env.DB_LEDGER;
+    const db = spec.db === "core" ? env.DB_CORE : ledgerForUser(userId, env);
     try {
       const { results } = await db
         .prepare(

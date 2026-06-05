@@ -148,6 +148,9 @@ export function renderMonthlyReportHtml(input: RenderInput): string {
       </table>
 
       <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="max-width:600px; width:100%;">
+        <tr><td align="center" style="padding:16px 28px 0; color:#9ca3af; font-size:11px; line-height:1.5;">
+          The insights and observations in this report are for informational purposes only and are not financial, investment, tax, or legal advice. Make It Compound is not a financial advisor. Consider consulting a qualified professional before making financial decisions.
+        </td></tr>
         <tr><td align="center" style="padding:20px 12px; color:#6b7280; font-size:12px; line-height:1.5;">
           You're getting this because monthly reports are enabled in your settings, ${firstName}.<br/>
           <a href="${unsubUrl}" style="color:#6b7280; text-decoration:underline;">Unsubscribe from monthly reports</a> &middot;
@@ -186,5 +189,10 @@ export function renderMonthlyReportText(report: MonthlyReport, firstName: string
   lines.push("", `Coach insight: ${report.coachInsight ?? ""}`);
   lines.push("", `Next month: ${report.nextMonthPreview}`);
   lines.push("", `Open your dashboard → ${dash}`);
+  lines.push(
+    "",
+    "—",
+    "The insights and observations in this report are for informational purposes only and are not financial, investment, tax, or legal advice. Make It Compound is not a financial advisor. Consider consulting a qualified professional before making financial decisions.",
+  );
   return lines.join("\n");
 }

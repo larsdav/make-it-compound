@@ -1,5 +1,6 @@
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { decryptAccountMask } from "@/lib/encryption";
 import { detectReadRateBurst } from "@/lib/anomaly";
 import { NextRequest, NextResponse } from "next/server";
@@ -110,7 +111,7 @@ export async function GET(req: NextRequest) {
     // because archive files are stamped per user id at write time — we
     // merge across all members in the household.
     const txnSc = householdScopeSql(scope, "user_id");
-    const res = await env.DB_LEDGER
+    const res = await ledgerForUser(user.id, env)
       .prepare(
         `SELECT id, date, name, merchant_name, amount_cents, pending, notes,
                 category_id, account_id

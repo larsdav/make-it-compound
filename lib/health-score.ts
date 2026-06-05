@@ -56,10 +56,13 @@ export interface ScoreResult {
 function scoreSpending(spent: number, budgeted: number): number {
   if (budgeted <= 0) return 12; // unknown — neutral
   const overshoot = (spent - budgeted) / budgeted; // signed
-  if (overshoot <= 0.05) return 25;
-  if (overshoot >= 0.30) return 0;
-  // Linear scale 5%→25, 30%→0
-  return Math.round(25 - ((overshoot - 0.05) / 0.25) * 25);
+  // Forgiving curve: a 10% overshoot still earns full marks (budgets are
+  // estimates, not tripwires), and even a heavy overshoot keeps a 5-pt floor
+  // rather than cratering to zero — staying engaged is still worth something.
+  if (overshoot <= 0.10) return 25;
+  if (overshoot >= 0.40) return 5;
+  // Linear scale 10%→25, 40%→5
+  return Math.round(25 - ((overshoot - 0.10) / 0.30) * 20);
 }
 
 /**
@@ -89,19 +92,24 @@ function scoreSavings(input: ScoreInputs): number {
 function scoreCategory(
   cats: ScoreInputs["topCategories"],
 ): number {
-  if (cats.length === 0) return 12;
+  const top = cats.slice(0, 3).filter((c) => c.budgeted > 0);
+  if (top.length === 0) return 12; // unknown — neutral
   let pts = 0;
-  for (const c of cats.slice(0, 3)) {
-    if (c.budgeted <= 0) continue;
-    if (c.spent <= c.budgeted) pts += 8;
+  for (const c of top) {
+    // Partial credit instead of all-or-nothing: under budget earns full marks,
+    // a narrow overshoot still earns most of them, and even a clear overshoot
+    // keeps a small floor so one bad category doesn't zero the whole factor.
+    if (c.spent <= c.budgeted)            pts += 8;
+    else if (c.spent <= c.budgeted * 1.15) pts += 5;
+    else                                   pts += 2;
   }
-  // Top-out at 25 (3 cats × 8 = 24, so a tiny bonus for hitting all three).
-  return cats.length >= 3 && pts === 24 ? 25 : pts;
+  // Top-out at 25 (3 cats all under = 24, so a tiny bonus for hitting all three).
+  return top.length >= 3 && pts >= 24 ? 25 : pts;
 }
 
 function scoreEngagement(loggedIn: boolean, manual: boolean): number {
   if (manual) return 25;
-  if (loggedIn) return 15;
+  if (loggedIn) return 20;
   return 0;
 }
 
@@ -126,19 +134,19 @@ export function computeHealthScore(input: ScoreInputs): ScoreResult {
 }
 
 export function narrativeBand(score: number): "excellent" | "solid" | "mixed" | "tough" {
-  if (score >= 80) return "excellent";
-  if (score >= 60) return "solid";
-  if (score >= 40) return "mixed";
+  if (score >= 75) return "excellent";
+  if (score >= 55) return "solid";
+  if (score >= 35) return "mixed";
   return "tough";
 }
 
-/** Deterministic fallback when AI narrative generation fails. */
+/** Deterministic fallback when AI narrative generation fails. Warm + encouraging. */
 export function fallbackNarrative(score: number): string {
   switch (narrativeBand(score)) {
-    case "excellent": return "You crushed it this week — you stayed under budget in every major category.";
-    case "solid":     return "Solid week overall, though there's a category or two to keep an eye on.";
-    case "mixed":     return "A mixed week — you nailed some areas but went over in others.";
-    case "tough":     return "Tough week, but that's what we're here for. Let's look at what happened.";
+    case "excellent": return "You crushed it this week — you stayed on top of your budget across the board. Keep it rolling!";
+    case "solid":     return "Great week — you're building real momentum, with just one area to keep an eye on.";
+    case "mixed":     return "Nice progress this week — you nailed some areas, and the rest are easy wins waiting for next week.";
+    case "tough":     return "Every week is a fresh start, and showing up is the biggest step — next week is yours.";
   }
 }
 

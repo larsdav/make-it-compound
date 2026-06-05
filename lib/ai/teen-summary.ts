@@ -51,7 +51,7 @@ export async function generateTeenSummary(
     .join(", ");
 
   const prompt =
-`A family budget app is showing a teenager how their household money is doing this month. Write ONE friendly sentence (no markdown, no bullets, no preamble, no emoji) that explains: income $${Math.round(ctx.totalIncome)}, spent $${Math.round(ctx.totalSpent)}, top categories: ${topLine}. Use everyday language a 14-year-old understands. Don't lecture.`;
+`A family budget app is showing a teenager how their household's money is doing this month. Write ONE friendly sentence (no markdown, no bullets, no preamble, no emoji) spoken directly to the teen — address them in the second person ("you"/"your family"), never the third person ("they"/"their") — that explains: income $${Math.round(ctx.totalIncome)}, spent $${Math.round(ctx.totalSpent)}, top categories: ${topLine}. Use everyday language a 14-year-old understands. Don't lecture.`;
 
   try {
     const out = await withAiBudget(

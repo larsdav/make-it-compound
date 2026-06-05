@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getRequestProfile } from "@/lib/auth/request-profile";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { getRecurringForUser } from "@/lib/recurring";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
@@ -95,7 +96,7 @@ export default async function AppDashboard() {
             ))`,
   ).bind(...acctSc.binds, ...piSc.binds).all<{ type: string; current_balance_cents: number }>();
 
-  const currentMonthTxnsP = env.DB_LEDGER.prepare(
+  const currentMonthTxnsP = ledgerForUser(userId, env).prepare(
     `SELECT amount_cents, category_id FROM transactions
      WHERE ${txnSc.whereClause} AND date >= ? AND date <= ?${xSc.sql}`,
   ).bind(...txnSc.binds, monthStart, monthEnd, ...xSc.binds).all<{ amount_cents: number; category_id: string | null }>();
@@ -113,13 +114,13 @@ export default async function AppDashboard() {
      WHERE ${goalSc.whereClause.replace(/\buser_id\b/g, "g.user_id").replace(/\bhousehold_id\b/g, "g.household_id")} AND g.status = 'active' AND g.archived_at IS NULL`,
   ).bind(...goalSc.binds).all<{ id: string; name: string; type: string; emoji: string | null; target_amount_cents: number; current_amount_cents: number; target_date: string | null; account_id: string | null; starting_balance_cents: number | null; account_balance_cents: number | null }>();
 
-  const recentTxnsRawP = env.DB_LEDGER.prepare(
+  const recentTxnsRawP = ledgerForUser(userId, env).prepare(
     `SELECT id, date, name, merchant_name, merchant_name_normalized, amount_cents, category_id
      FROM transactions WHERE ${recentSc.whereClause}
      ORDER BY date DESC, created_at DESC LIMIT 5`,
   ).bind(...recentSc.binds).all<{ id: string; date: string; name: string; merchant_name: string | null; merchant_name_normalized: string | null; amount_cents: number; category_id: string | null }>();
 
-  const cashFlowAggP = env.DB_LEDGER.prepare(
+  const cashFlowAggP = ledgerForUser(userId, env).prepare(
     `SELECT substr(date,1,7) AS month,
             COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
             COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END), 0) AS expense
@@ -144,7 +145,7 @@ export default async function AppDashboard() {
 
   const upcomingRecurringP = getRecurringForUser(userId, env, timezone);
 
-  const prevAggRawP = env.DB_LEDGER.prepare(
+  const prevAggRawP = ledgerForUser(userId, env).prepare(
     `SELECT category_id,
             substr(date,1,7) AS month,
             SUM(amount_cents) AS spent
@@ -153,7 +154,7 @@ export default async function AppDashboard() {
      GROUP BY category_id, substr(date,1,7)`,
   ).bind(...prevSc.binds, threeMonthsBackStart, monthStart, ...xSc.binds).all<{ category_id: string | null; month: string; spent: number }>();
 
-  const roundupWindowTxnsP = env.DB_LEDGER.prepare(
+  const roundupWindowTxnsP = ledgerForUser(userId, env).prepare(
     `SELECT amount_cents, date FROM transactions
      WHERE ${recentSc.whereClause} AND date >= ? AND amount_cents > 0`,
   ).bind(...recentSc.binds, sevenDaysAgoIso).all<{ amount_cents: number; date: string }>();

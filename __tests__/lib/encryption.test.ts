@@ -10,6 +10,7 @@ import {
   decryptAccountMask,
   encryptNote,
   decryptNote,
+  decryptStoredPlaidAccessToken,
 } from "@/lib/encryption";
 
 const PLAINTEXT = "super-secret-value-123";
@@ -156,5 +157,36 @@ describe("domain-specific convenience wrappers", () => {
   it("encryptNote / decryptNote", () => {
     const ct = encryptNote("client has 3 kids and $40k in CC debt");
     expect(decryptNote(ct)).toBe("client has 3 kids and $40k in CC debt");
+  });
+});
+
+describe("decryptStoredPlaidAccessToken", () => {
+  const TOKEN = "access-sandbox-11111111-2222-3333-4444-555555555555";
+
+  it("decrypts a directly-stored enc:v<N>: token (current format)", () => {
+    const stored = encryptPlaidAccessToken(TOKEN);
+    expect(stored.startsWith("enc:v1:")).toBe(true);
+    expect(decryptStoredPlaidAccessToken(stored)).toBe(TOKEN);
+  });
+
+  it("decrypts a legacy hex-wrapped enc:v<N>: token", () => {
+    const stored = encryptPlaidAccessToken(TOKEN);
+    const legacy = Buffer.from(stored, "utf8").toString("hex");
+    expect(decryptStoredPlaidAccessToken(legacy)).toBe(TOKEN);
+  });
+
+  it("passes a plaintext access- token through untouched (no hex-mangling)", () => {
+    // The regression this guards: when no key was configured at exchange time
+    // the token is stored as plaintext. The old code ran Buffer.from(_, "hex")
+    // on it and corrupted it into garbage -> Plaid INVALID_ACCESS_TOKEN.
+    expect(decryptStoredPlaidAccessToken(TOKEN)).toBe(TOKEN);
+  });
+
+  it("returns a non-hex, non-enc value as-is rather than mangling it", () => {
+    expect(decryptStoredPlaidAccessToken("not hex! @#$")).toBe("not hex! @#$");
+  });
+
+  it("returns empty string for empty input", () => {
+    expect(decryptStoredPlaidAccessToken("")).toBe("");
   });
 });

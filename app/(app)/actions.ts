@@ -24,6 +24,7 @@ import { invalidateProfileCache } from "@/lib/subscription";
 import { uuid as uuidSchema } from "@/schemas/primitives";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
+import { ledgerForUser } from "@/lib/db/ledger";
 import {
   dbCreateAccount, dbRenameAccount, dbUpdateAccount, dbDeleteAccount,
   dbUpdateTransactionCategory, dbUpdateTransactionNote,
@@ -42,9 +43,12 @@ const log = logger.child({ module: "app.actions" });
 // write lands on the primary and the bookmark can be flushed to the cookie.
 async function getDbs() {
   const env = await getEnvAsync();
+  // core + audit are unsharded (they stay on D1 per docs/scale-roadmap.md), so
+  // they're wrapped here up-front. The ledger is the one store that shards, so
+  // its write-session must be opened per-user via the seam — callers that write
+  // to the ledger resolve it locally: openWriteSession(ledgerForUser(userId, env)).
   return {
     core:   openWriteSession(env.DB_CORE),
-    ledger: openWriteSession(env.DB_LEDGER),
     audit:  openWriteSession(env.DB_AUDIT),
     env,
   };
@@ -930,7 +934,8 @@ export async function updateTransactionCategory(
   if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
   if (category_id !== null && !uuidSchema.safeParse(category_id).success) return { error: "Invalid category" };
   const user = await requireRequestUser();
-  const { ledger, core, env } = await getDbs();
+  const { core, env } = await getDbs();
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
 
   let rawMerchant = "";
   let amountCents = 0;
@@ -1168,7 +1173,8 @@ export async function updateTransactionNote(id: string, notes: string) {
   if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
   if (!z.string().max(500).safeParse(notes).success) return { error: "Note too long" };
   const user = await requireRequestUser();
-  const { ledger } = await getDbs();
+  const { env } = await getDbs();
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
 
   try {
     await ledger
@@ -1199,7 +1205,8 @@ export async function updateTransactionNote(id: string, notes: string) {
 export async function setTransactionExcludedFromRate(id: string, excluded: boolean) {
   if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
   const user = await requireRequestUser();
-  const { ledger } = await getDbs();
+  const { env } = await getDbs();
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
 
   let res;
   try {
@@ -1463,7 +1470,8 @@ export async function upsertHolding(input: HoldingInput) {
   if (!(shares > 0)) return { error: "Shares must be greater than zero" };
 
   const user = await requireRequestUser();
-  const { core, ledger, env } = await getDbs();
+  const { core, env } = await getDbs();
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
 
   // Confirm account belongs to user.
   const acct = await core
@@ -1532,7 +1540,8 @@ export async function upsertHolding(input: HoldingInput) {
 export async function deleteHolding(id: string) {
   if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
   const user = await requireRequestUser();
-  const { ledger, env } = await getDbs();
+  const { env } = await getDbs();
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
   // Capture account_id BEFORE delete so we can recompute its balance after.
   const row = await ledger
     .prepare("SELECT account_id FROM account_holdings WHERE id = ? AND user_id = ? LIMIT 1")
@@ -1570,7 +1579,7 @@ async function recomputeInvestmentBalance(
   env: Awaited<ReturnType<typeof getEnvAsync>>,
 ): Promise<void> {
   type Row = { symbol: string; shares: number; cost_basis_cents: number | null };
-  const { results } = await env.DB_LEDGER
+  const { results } = await ledgerForUser(userId, env)
     .prepare(
       `SELECT symbol, shares, cost_basis_cents
        FROM account_holdings
@@ -1863,7 +1872,8 @@ const transactionInputSchema = z.object({
 export async function createTransaction(input: TransactionInput) {
   if (!transactionInputSchema.safeParse(input).success) return { error: "Invalid input" };
   const user = await requireRequestUser();
-  const { ledger, env } = await getDbs();
+  const { env } = await getDbs();
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
 
   if (!input.account_id || !uuidSchema.safeParse(input.account_id).success) {
     return { error: "Pick an account before saving the transaction." };
@@ -1925,7 +1935,8 @@ export async function createTransaction(input: TransactionInput) {
 export async function deleteTransaction(id: string) {
   if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
   const user = await requireRequestUser();
-  const { ledger } = await getDbs();
+  const { env } = await getDbs();
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
 
   let res;
   try {
@@ -1965,7 +1976,8 @@ export async function deleteTransaction(id: string) {
 export async function confirmAiCategoryAsRule(id: string): Promise<{ ok: true } | { error: string }> {
   if (!uuidSchema.safeParse(id).success) return { error: "Invalid id" };
   const user = await requireRequestUser();
-  const { ledger } = await getDbs();
+  const { env } = await getDbs();
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
   const txn = await ledger
     .prepare("SELECT category_id, merchant_name, name FROM transactions WHERE id = ? AND user_id = ? LIMIT 1")
     .bind(id, user.id)
@@ -1982,7 +1994,8 @@ export async function bulkUpdateTransactionCategory(ids: string[], category_id: 
   if (!z.array(z.string().uuid()).min(1).safeParse(ids).success) return { error: "Invalid ids" };
   if (category_id !== null && !uuidSchema.safeParse(category_id).success) return { error: "Invalid category" };
   const user = await requireRequestUser();
-  const { ledger, core, env } = await getDbs();
+  const { core, env } = await getDbs();
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
 
   // Scope matches the read scope used by /app/transactions (household-
   // expanded). The page lets a household member see partner-owned rows
@@ -2095,7 +2108,8 @@ export async function bulkUpdateTransactionCategory(ids: string[], category_id: 
 export async function bulkDeleteTransactions(ids: string[]) {
   if (!z.array(z.string().uuid()).min(1).safeParse(ids).success) return { error: "Invalid ids" };
   const user = await requireRequestUser();
-  const { ledger } = await getDbs();
+  const { env } = await getDbs();
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
 
   const placeholders = ids.map(() => "?").join(",");
   try {
@@ -2128,7 +2142,8 @@ export async function bulkDeleteTransactions(ids: string[]) {
 export async function bulkSetExcludedFromRate(ids: string[], excluded: boolean) {
   if (!z.array(z.string().uuid()).min(1).safeParse(ids).success) return { error: "Invalid ids" };
   const user = await requireRequestUser();
-  const { ledger } = await getDbs();
+  const { env } = await getDbs();
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
 
   const placeholders = ids.map(() => "?").join(",");
   let res;
@@ -2195,7 +2210,8 @@ export async function sendSummaryEmail(clientId: string) {
   if (!uuidSchema.safeParse(clientId).success) return { error: "Invalid id" };
 
   const user = await requireRequestUser();
-  const { core, ledger } = await getDbs();
+  const { core, env } = await getDbs();
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
 
   const adminProfile = await core
     .prepare("SELECT role FROM profiles WHERE id = ? LIMIT 1")
@@ -2508,7 +2524,8 @@ export async function deleteCategoryRule(id: string) {
 
 export async function applyCategorizationRules() {
   const user = await requireRequestUser();
-  const { core, ledger, env } = await getDbs();
+  const { env } = await getDbs();
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
 
   const { householdId } = await getHouseholdKey(user.id, env);
   const scope = await getHouseholdReadScope(user.id, env);
@@ -2706,7 +2723,8 @@ export async function splitTransaction(transactionId: string, splits: SplitInput
   if (!z.array(splitSchema).min(2).safeParse(splits).success) return { error: "Invalid splits" };
 
   const user = await requireRequestUser();
-  const { core, ledger } = await getDbs();
+  const { core, env } = await getDbs();
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
 
   const txn = await ledger
     .prepare("SELECT amount_cents FROM transactions WHERE id = ? AND user_id = ? LIMIT 1")
@@ -2790,8 +2808,8 @@ export async function importTransactions(rows: CsvRow[]) {
   if (!parsed.success) return { error: "Invalid import data" };
 
   const user = await requireRequestUser();
-  const { core, ledger } = await getDbs();
-  const env = await getEnvAsync();
+  const { core, env } = await getDbs();
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
 
   const rulesRes = await core
     .prepare("SELECT id, pattern, match_type, category_id FROM category_rules WHERE user_id = ?")
@@ -3176,7 +3194,7 @@ export async function getBudgetCategoryTransactions(
   const scope = await getHouseholdReadScope(user.id, env);
   const sc = householdScopeSql(scope, "user_id");
   try {
-    const rows = await env.DB_LEDGER
+    const rows = await ledgerForUser(user.id, env)
       .prepare(
         `SELECT id, date, name, merchant_name, amount_cents
          FROM transactions

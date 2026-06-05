@@ -4,6 +4,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/auth/server";
 import { getRequestProfile } from "@/lib/auth/request-profile";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getRecurringOverridesForUser } from "@/lib/recurring-overrides";
 import { getRecurringBillsForUser } from "@/lib/recurring";
@@ -115,7 +116,7 @@ export default async function SubscriptionsPage() {
   const txnSc = householdScopeSql(scope, "user_id");
 
   interface CandTxn { date: string; amount_cents: number; merchant_name: string | null; name: string; category_id: string | null }
-  const txnsRes = await env.DB_LEDGER
+  const txnsRes = await ledgerForUser(user.id, env)
     .prepare(
       `SELECT date, amount_cents, merchant_name, name, category_id
        FROM transactions

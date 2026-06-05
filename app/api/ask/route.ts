@@ -14,6 +14,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { unauthorized, badRequest } from "@/lib/api-error";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
@@ -64,7 +65,7 @@ export async function POST(req: NextRequest) {
     if (incomeIds.length === 0) {
       answer = formatAnswer({ intent, range, valueCents: 0 });
     } else {
-      const row = await env.DB_LEDGER
+      const row = await ledgerForUser(user.id, env)
         .prepare(
           `SELECT COALESCE(SUM(-amount_cents),0) AS total FROM transactions
            WHERE ${tSc.whereClause} AND date >= ? AND date <= ? AND amount_cents < 0
@@ -75,7 +76,7 @@ export async function POST(req: NextRequest) {
       answer = formatAnswer({ intent, range, valueCents: Math.max(0, row?.total ?? 0) });
     }
   } else if (intent.metric === "top_category") {
-    const row = await env.DB_LEDGER
+    const row = await ledgerForUser(user.id, env)
       .prepare(
         `SELECT category_id, SUM(amount_cents) AS total FROM transactions
          WHERE ${tSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0${xSc.sql}
@@ -97,7 +98,7 @@ export async function POST(req: NextRequest) {
         .prepare(`SELECT COALESCE(SUM(amount_cents),0) AS total FROM budgets WHERE ${bScope.sql} AND month = ?`)
         .bind(...bScope.binds, monthStart)
         .first<{ total: number }>(),
-      env.DB_LEDGER
+      ledgerForUser(user.id, env)
         .prepare(
           `SELECT COALESCE(SUM(amount_cents),0) AS total FROM transactions
            WHERE ${tSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0${xSc.sql}`,
@@ -108,7 +109,7 @@ export async function POST(req: NextRequest) {
     answer = formatAnswer({ intent, range, valueCents: (budgetRow?.total ?? 0) - (spendRow?.total ?? 0) });
   } else {
     // spend (optionally filtered by category)
-    const row = await env.DB_LEDGER
+    const row = await ledgerForUser(user.id, env)
       .prepare(
         `SELECT COALESCE(SUM(amount_cents),0) AS total, COUNT(*) AS n FROM transactions
          WHERE ${tSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0${xSc.sql}${catClause}`,

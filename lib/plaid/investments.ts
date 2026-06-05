@@ -32,6 +32,7 @@ import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "plaid.investments" });
 import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { createPlaidClient, callPlaid, classifyPlaidError } from "@/lib/plaid";
 import { decryptPlaidAccessToken } from "@/lib/encryption";
 
@@ -142,6 +143,9 @@ export async function syncInvestmentHoldings(
 
   const now = new Date().toISOString();
 
+  // Ledger seam — account_holdings reads/writes target the item owner's ledger.
+  const ledger = ledgerForUser(item.user_id, env);
+
   // 4. Upsert each holding.
   for (const h of response.holdings) {
     const accountId = accountIdByPlaidId.get(h.account_id);
@@ -172,7 +176,7 @@ export async function syncInvestmentHoldings(
     // change (ticker renames are rare but real) while security_id stays
     // stable. Symbol changes upgrade the existing row instead of
     // creating a duplicate.
-    const existing = await env.DB_LEDGER
+    const existing = await ledger
       .prepare(
         `SELECT id FROM account_holdings
          WHERE account_id = ? AND plaid_security_id = ?
@@ -182,7 +186,7 @@ export async function syncInvestmentHoldings(
       .first<{ id: string }>();
 
     if (existing) {
-      await env.DB_LEDGER
+      await ledger
         .prepare(
           `UPDATE account_holdings SET
              symbol                   = ?,
@@ -201,7 +205,7 @@ export async function syncInvestmentHoldings(
       const { householdId } = await import("@/lib/household").then((m) =>
         m.getHouseholdKey(item.user_id, env),
       );
-      await env.DB_LEDGER
+      await ledger
         .prepare(
           `INSERT INTO account_holdings
              (id, user_id, household_id, account_id, symbol, shares,

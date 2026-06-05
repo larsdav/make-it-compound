@@ -13,6 +13,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "ai.reengage" });
@@ -66,7 +67,7 @@ async function snapshot(userId: string, env: CompoundEnv): Promise<UserSnapshot>
     // categories) — the legacy `category` text column on transactions is
     // a stale AI-derived guess that diverges from the user's real
     // category once they correct it. Joining gives us the canonical name.
-    const topRow = await env.DB_LEDGER
+    const topRow = await ledgerForUser(userId, env)
       .prepare(
         `SELECT category_id, SUM(amount_cents) AS total_cents
          FROM transactions
@@ -94,7 +95,7 @@ async function snapshot(userId: string, env: CompoundEnv): Promise<UserSnapshot>
       .all<{ category_id: string; amount_cents: number }>();
     let overCount = 0;
     for (const b of budgets.results ?? []) {
-      const spent = await env.DB_LEDGER
+      const spent = await ledgerForUser(userId, env)
         .prepare(
           `SELECT COALESCE(SUM(amount_cents), 0) AS spent
            FROM transactions
@@ -148,7 +149,7 @@ export async function generateReengagementEmail(
   if (contextParts.length === 0) return FALLBACK;
 
   const prompt =
-`Generate a re-engagement email for a budgeting app user who hasn't logged in recently. Use their real financial data so it feels personal.
+`Generate a re-engagement email for a budgeting app user who hasn't logged in recently. Use their real financial data so it feels personal. Address the reader directly in the second person ("you"/"your") in all copy — never the third person ("they"/"their").
 
 User's financial snapshot:
 ${contextParts.join("\n")}

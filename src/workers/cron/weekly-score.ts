@@ -19,6 +19,7 @@ import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResour
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { loadHouseholdPretax } from "@/lib/savings/pretax";
 import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { scanAndEnqueue } from "./fanout-producer";
 import { recordCronRun } from "./heartbeat";
 import { logger } from "@/lib/log";
@@ -85,7 +86,7 @@ export async function scoreOneUser(
   // — a genuine emergency-fund spend the user flagged shouldn't tank either.
   // The per-category `catSpendRes` below intentionally omits the filter so the
   // top-categories breakdown still reflects real spending.
-  const spendRow = await env.DB_LEDGER
+  const spendRow = await ledgerForUser(userId, env)
     .prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS total_cents
        FROM transactions
@@ -122,7 +123,7 @@ export async function scoreOneUser(
   const monthlyBudgeted = (budgetsRes.results ?? []).reduce((s, r) => s + r.amount_cents, 0);
   const budgetedCents = Math.round(monthlyBudgeted / 4);
 
-  const catSpendRes = await env.DB_LEDGER
+  const catSpendRes = await ledgerForUser(userId, env)
     .prepare(
       `SELECT category_id, SUM(amount_cents) AS spent_cents
        FROM transactions

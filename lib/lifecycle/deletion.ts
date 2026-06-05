@@ -12,6 +12,7 @@
  */
 
 import { createAdminClient } from "@/lib/auth/admin";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { getEnvAsync } from "@/lib/cf-context";
 import { revokeAllUserPlaidItems } from "@/lib/plaid/revoke";
 import { sendDeletionScheduledEmail, sendDeletionCompletedEmail } from "@/lib/email";
@@ -191,7 +192,7 @@ export async function deleteUserD1Rows(userId: string): Promise<void> {
   const env = await getEnvAsync();
   const ops: Array<{ label: string; run: () => Promise<unknown> }> = [
     { label: "core.profiles",            run: () => env.DB_CORE.prepare("DELETE FROM profiles WHERE id = ?").bind(userId).run() },
-    { label: "ledger.transactions",      run: () => env.DB_LEDGER.prepare("DELETE FROM transactions WHERE user_id = ?").bind(userId).run() },
+    { label: "ledger.transactions",      run: () => ledgerForUser(userId, env).prepare("DELETE FROM transactions WHERE user_id = ?").bind(userId).run() },
     { label: "sessions.session_notes",   run: () => env.DB_SESSIONS.prepare("DELETE FROM session_notes WHERE coach_id = ? OR client_id = ?").bind(userId, userId).run() },
     { label: "sessions.client_invitations", run: () => env.DB_SESSIONS.prepare("DELETE FROM client_invitations WHERE coach_id = ? OR accepted_by_user_id = ?").bind(userId, userId).run() },
   ];

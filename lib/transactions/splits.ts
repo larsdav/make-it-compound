@@ -14,6 +14,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
 
 export interface SplitRow {
   category_id: string | null;
@@ -46,7 +47,10 @@ export async function loadSplitsInRange(
   // that have been split (category_id IS NULL is the marker). The cap
   // matches the budget/analytics query caps so we never blow context
   // on a heavy user.
-  const { results: parents } = await env.DB_LEDGER
+  // Ledger seam — `userIds` is a household set; route via the first member's
+  // store. Correct under the chosen Postgres path (all members co-locate);
+  // a per-user D1-shard fallback would need per-member fan-out.
+  const { results: parents } = await ledgerForUser(userIds[0]!, env)
     .prepare(
       `SELECT id, date FROM transactions
        WHERE user_id IN (${userPh})

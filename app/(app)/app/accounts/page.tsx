@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { decryptAccountMask } from "@/lib/encryption";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import AccountsManager from "./AccountsManager";
@@ -103,7 +104,7 @@ export default async function AccountsPage() {
       )
       .bind(...plaidItemsScope.binds)
       .all<PlaidItemRow>(),
-    env.DB_LEDGER
+    ledgerForUser(user.id, env)
       .prepare(
         `SELECT account_id, date, SUM(amount_cents) AS amt
          FROM transactions

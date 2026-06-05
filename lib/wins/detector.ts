@@ -16,6 +16,7 @@
  */
 
 import type { D1Database } from "@cloudflare/workers-types";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouseholdKey } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
@@ -39,7 +40,7 @@ async function resolveScope(userId: string, env: WinDetectorDeps) {
   const idsPh = readScope.userIds.map(() => "?").join(",");
   const transferIds = await getTransferCategoryIds(userId, cfEnv);
   const xSc = transferExclusionClause(transferIds);
-  return { readScope, txnSc, budgetSc, contribSc, idsPh, xSc };
+  return { readScope, householdId, txnSc, budgetSc, contribSc, idsPh, xSc };
 }
 
 export type WinType =
@@ -72,10 +73,10 @@ function mondayOfThisWeek(now = new Date()): string {
 // ── win 1: category ─────────────────────────────────────────────────────────
 async function categoryWin(userId: string, env: WinDetectorDeps): Promise<DetectedWin | null> {
   const weekStart = mondayOfThisWeek();
-  const { txnSc, budgetSc, xSc } = await resolveScope(userId, env);
+  const { txnSc, budgetSc, householdId, xSc } = await resolveScope(userId, env);
 
-  // Household's #1 spend category this week
-  const topRow = await env.DB_LEDGER
+  // Household's #1 spend category this week — ledger seam, primary user's store (one shard today).
+  const topRow = await ledgerForUser(userId, env)
     .prepare(
       `SELECT category_id, SUM(amount_cents) AS spent
        FROM transactions
@@ -88,11 +89,21 @@ async function categoryWin(userId: string, env: WinDetectorDeps): Promise<Detect
   if (!topRow?.category_id) return null;
 
   // The household-shared budget for that category, weekly-pro-rated.
+  // The JOIN on `categories` pulls a second `household_id` / `user_id` into
+  // scope, so the un-aliased columns from sharedResourceWhere's clause would be
+  // ambiguous (D1_ERROR: ambiguous column name: household_id — fired from the
+  // wins cron for a household user on 2026-06-05; same class as the weekly-score
+  // fix of 2026-05-25). Inline a `b.`-prefixed version of the same clause rather
+  // than feeding the unqualified helper output through the JOIN. budgetSc.binds
+  // still match: [householdId, userId] when in a household, [userId] otherwise.
+  const budgetWhereSql = householdId
+    ? "(b.household_id = ? OR (b.household_id IS NULL AND b.user_id = ?))"
+    : "b.user_id = ?";
   const budgetRow = await env.DB_CORE
     .prepare(
       `SELECT SUM(b.amount_cents) AS amount_cents, MAX(c.name) AS name
        FROM budgets b JOIN categories c ON c.id = b.category_id
-       WHERE ${budgetSc.sql} AND b.category_id = ?`,
+       WHERE ${budgetWhereSql} AND b.category_id = ?`,
     )
     .bind(...budgetSc.binds, topRow.category_id)
     .first<{ amount_cents: number; name: string }>();
@@ -119,12 +130,14 @@ async function savingsWin(userId: string, env: WinDetectorDeps): Promise<Detecte
     .toISOString().slice(0, 10);
 
   const { txnSc, xSc } = await resolveScope(userId, env);
+  // Ledger seam — household-scoped reads via the primary user's store (one shard today).
+  const ledger = ledgerForUser(userId, env);
   const [thisMonth, lastSame] = await Promise.all([
-    env.DB_LEDGER
+    ledger
       .prepare(`SELECT COALESCE(SUM(amount_cents),0) AS spent FROM transactions
                 WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0${xSc.sql}`)
       .bind(...txnSc.binds, monthStart, ...xSc.binds).first<{ spent: number }>(),
-    env.DB_LEDGER
+    ledger
       .prepare(`SELECT COALESCE(SUM(amount_cents),0) AS spent FROM transactions
                 WHERE ${txnSc.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0${xSc.sql}`)
       .bind(...txnSc.binds, lastMonthStart, sameDayLastMonth, ...xSc.binds).first<{ spent: number }>(),
@@ -205,7 +218,8 @@ async function goalContributionWin(
 async function noSpendWin(userId: string, env: WinDetectorDeps): Promise<DetectedWin | null> {
   const since = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
   const { txnSc, xSc } = await resolveScope(userId, env);
-  const { results } = await env.DB_LEDGER
+  // Ledger seam — household-scoped read via the primary user's store (one shard today).
+  const { results } = await ledgerForUser(userId, env)
     .prepare(
       `SELECT DISTINCT date FROM transactions
        WHERE ${txnSc.whereClause} AND date >= ? AND amount_cents > 0${xSc.sql}

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause, getRewardCategoryIds } from "@/lib/categories/system";
@@ -82,7 +83,7 @@ export default async function BudgetPage({
       )
       .bind(...budgetScope.binds, monthStart)
       .all<RawBudget>(),
-    env.DB_LEDGER
+    ledgerForUser(user.id, env)
       .prepare(
         `SELECT category_id, amount_cents FROM transactions
          WHERE ${tSc.whereClause} AND date >= ? AND date <= ?${xSc.sql}`,
@@ -90,7 +91,7 @@ export default async function BudgetPage({
       .bind(...tSc.binds, monthStart, monthEnd, ...xSc.binds)
       .all<SpendRow>(),
     getCategoriesForScope(scope.userIds, env),
-    env.DB_LEDGER
+    ledgerForUser(user.id, env)
       .prepare(
         // No amount_cents > 0 filter — refunds (negative rows in expense
         // categories) need to come back so the JS aggregation can net

@@ -19,6 +19,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 
 export interface ResolvedIncome {
@@ -94,7 +95,9 @@ export async function getDerivedMonthlyIncomeCents(
   const scope = await getHouseholdReadScope(userId, env);
   const sc = householdScopeSql(scope, "user_id");
 
-  const row = await env.DB_LEDGER
+  // Ledger seam — household-scoped read via the primary user's store (one shard today).
+  const ledger = ledgerForUser(userId, env);
+  const row = await ledger
     .prepare(
       `SELECT COALESCE(SUM(-amount_cents), 0) AS total
        FROM transactions

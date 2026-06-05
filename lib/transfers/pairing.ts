@@ -25,6 +25,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
 
 export type DetectionMethod = "plaid" | "heuristic" | "manual";
 export type PairConfidence  = "high" | "medium" | "low";
@@ -83,7 +84,7 @@ export async function recordPair(opts: {
   const id = crypto.randomUUID();
   const confirmedAt = opts.status === "confirmed" ? new Date().toISOString() : null;
   try {
-    await opts.env.DB_LEDGER
+    await ledgerForUser(opts.userId, opts.env)
       .prepare(
         `INSERT INTO transfer_pairs
            (id, user_id, outflow_txn_id, inflow_txn_id, amount_cents,
@@ -143,7 +144,7 @@ export async function findHeuristicPairs(
   // Pull unpaired, untagged candidates. We do the join in JS rather than SQL
   // because the cross-account equality + window match needs careful filtering
   // and the candidate set is small (anything from a single user's last 14 days).
-  const { results: rows } = await env.DB_LEDGER
+  const { results: rows } = await ledgerForUser(userId, env)
     .prepare(
       `SELECT t.id, t.account_id, t.amount_cents, t.date, t.name, t.merchant_name,
               t.merchant_entity_id, t.counterparty_entity_id
@@ -313,7 +314,7 @@ export async function pairPlaidTaggedTransfers(
   const since = opts.sinceDate ?? defaultSinceDate(14);
   const limit = opts.limit ?? 50;
   const placeholders = ids.map(() => "?").join(",");
-  const { results: rows } = await env.DB_LEDGER
+  const { results: rows } = await ledgerForUser(userId, env)
     .prepare(
       `SELECT t.id, t.account_id, t.amount_cents, t.date, t.name, t.merchant_name,
               t.merchant_entity_id, t.counterparty_entity_id
@@ -377,7 +378,8 @@ export async function confirmPair(
   accountTransferId: string,
   env:               CompoundEnv,
 ): Promise<{ outflow_txn_id: string | null; inflow_txn_id: string | null } | null> {
-  const pair = await env.DB_LEDGER
+  const ledger = ledgerForUser(userId, env);
+  const pair = await ledger
     .prepare(
       `SELECT id, outflow_txn_id, inflow_txn_id
        FROM transfer_pairs
@@ -390,7 +392,7 @@ export async function confirmPair(
 
   const now = new Date().toISOString();
   const stmts = [
-    env.DB_LEDGER
+    ledger
       .prepare(
         `UPDATE transfer_pairs
          SET status = 'confirmed', confirmed_at = ?
@@ -400,7 +402,7 @@ export async function confirmPair(
   ];
   if (pair.outflow_txn_id) {
     stmts.push(
-      env.DB_LEDGER
+      ledger
         .prepare(
           `UPDATE transactions SET category_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
            WHERE id = ? AND user_id = ?`,
@@ -410,7 +412,7 @@ export async function confirmPair(
   }
   if (pair.inflow_txn_id) {
     stmts.push(
-      env.DB_LEDGER
+      ledger
         .prepare(
           `UPDATE transactions SET category_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
            WHERE id = ? AND user_id = ?`,
@@ -418,7 +420,7 @@ export async function confirmPair(
         .bind(accountTransferId, pair.inflow_txn_id, userId),
     );
   }
-  await env.DB_LEDGER.batch(stmts);
+  await ledger.batch(stmts);
   return { outflow_txn_id: pair.outflow_txn_id, inflow_txn_id: pair.inflow_txn_id };
 }
 
@@ -431,7 +433,8 @@ export async function rejectPair(
   userId: string,
   env:    CompoundEnv,
 ): Promise<{ outflow_txn_id: string | null; inflow_txn_id: string | null } | null> {
-  const pair = await env.DB_LEDGER
+  const ledger = ledgerForUser(userId, env);
+  const pair = await ledger
     .prepare(
       `SELECT id, outflow_txn_id, inflow_txn_id
        FROM transfer_pairs
@@ -442,7 +445,7 @@ export async function rejectPair(
     .first<{ id: string; outflow_txn_id: string | null; inflow_txn_id: string | null }>();
   if (!pair) return null;
 
-  await env.DB_LEDGER
+  await ledger
     .prepare(
       `UPDATE transfer_pairs
        SET status = 'rejected'
@@ -463,7 +466,8 @@ export async function unlinkPair(
   userId: string,
   env:    CompoundEnv,
 ): Promise<{ outflow_txn_id: string | null; inflow_txn_id: string | null } | null> {
-  const pair = await env.DB_LEDGER
+  const ledger = ledgerForUser(userId, env);
+  const pair = await ledger
     .prepare(
       `SELECT id, outflow_txn_id, inflow_txn_id
        FROM transfer_pairs
@@ -475,11 +479,11 @@ export async function unlinkPair(
   if (!pair) return null;
 
   const stmts = [
-    env.DB_LEDGER.prepare(`DELETE FROM transfer_pairs WHERE id = ? AND user_id = ?`).bind(pairId, userId),
+    ledger.prepare(`DELETE FROM transfer_pairs WHERE id = ? AND user_id = ?`).bind(pairId, userId),
   ];
   if (pair.outflow_txn_id) {
     stmts.push(
-      env.DB_LEDGER
+      ledger
         .prepare(
           `UPDATE transactions SET category_id = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
            WHERE id = ? AND user_id = ?`,
@@ -489,7 +493,7 @@ export async function unlinkPair(
   }
   if (pair.inflow_txn_id) {
     stmts.push(
-      env.DB_LEDGER
+      ledger
         .prepare(
           `UPDATE transactions SET category_id = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
            WHERE id = ? AND user_id = ?`,
@@ -497,7 +501,7 @@ export async function unlinkPair(
         .bind(pair.inflow_txn_id, userId),
     );
   }
-  await env.DB_LEDGER.batch(stmts);
+  await ledger.batch(stmts);
   return { outflow_txn_id: pair.outflow_txn_id, inflow_txn_id: pair.inflow_txn_id };
 }
 
@@ -513,7 +517,8 @@ export async function markAsTransferManual(
   accountTransferId: string,
   env:               CompoundEnv,
 ): Promise<string | null> {
-  const txn = await env.DB_LEDGER
+  const ledger = ledgerForUser(userId, env);
+  const txn = await ledger
     .prepare(
       `SELECT id, amount_cents FROM transactions
        WHERE id = ? AND user_id = ? LIMIT 1`,
@@ -525,8 +530,8 @@ export async function markAsTransferManual(
   const pairId = crypto.randomUUID();
   const isOutflow = txn.amount_cents > 0;
   const now = new Date().toISOString();
-  await env.DB_LEDGER.batch([
-    env.DB_LEDGER
+  await ledger.batch([
+    ledger
       .prepare(
         `INSERT INTO transfer_pairs
            (id, user_id, outflow_txn_id, inflow_txn_id, amount_cents,
@@ -541,7 +546,7 @@ export async function markAsTransferManual(
         Math.abs(txn.amount_cents),
         now,
       ),
-    env.DB_LEDGER
+    ledger
       .prepare(
         `UPDATE transactions SET category_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
          WHERE id = ? AND user_id = ?`,
@@ -564,7 +569,8 @@ export async function listSuggestedPairs(
   outflow: { id: string; date: string; name: string; account_id: string; amount_cents: number } | null;
   inflow:  { id: string; date: string; name: string; account_id: string; amount_cents: number } | null;
 }>> {
-  const { results: pairs } = await env.DB_LEDGER
+  const ledger = ledgerForUser(userId, env);
+  const { results: pairs } = await ledger
     .prepare(
       `SELECT id, user_id, outflow_txn_id, inflow_txn_id, amount_cents,
               detected_via, confidence, status, created_at, confirmed_at
@@ -585,7 +591,7 @@ export async function listSuggestedPairs(
 
   const ids = Array.from(allIds);
   const ph = ids.map(() => "?").join(",");
-  const { results: txns } = await env.DB_LEDGER
+  const { results: txns } = await ledger
     .prepare(
       `SELECT id, date, name, account_id, amount_cents FROM transactions
        WHERE user_id = ? AND id IN (${ph})`,

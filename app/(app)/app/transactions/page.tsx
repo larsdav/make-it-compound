@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { getAccountsLiteForScope } from "@/lib/accounts-cache";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
@@ -145,7 +146,7 @@ export default async function TransactionsPage({
     : Promise.resolve({ results: [] as { id: string; full_name: string | null }[] });
 
   const transferPairsPromise = scope.userIds.length > 0
-    ? env.DB_LEDGER
+    ? ledgerForUser(userId, env)
         .prepare(
           `SELECT outflow_txn_id, inflow_txn_id FROM transfer_pairs
            WHERE user_id IN (${scope.userIds.map(() => "?").join(",")}) AND status = 'suggested'`,
@@ -154,7 +155,7 @@ export default async function TransactionsPage({
         .all<{ outflow_txn_id: string | null; inflow_txn_id: string | null }>()
     : Promise.resolve({ results: [] as { outflow_txn_id: string | null; inflow_txn_id: string | null }[] });
 
-  const monthsPromise = env.DB_LEDGER
+  const monthsPromise = ledgerForUser(userId, env)
     .prepare(
       `SELECT DISTINCT substr(date, 1, 7) AS month
        FROM transactions WHERE ${txnScope.whereClause}
@@ -172,7 +173,7 @@ export default async function TransactionsPage({
   if (dateFrom) { uncatFilters.push("date >= ?"); uncatParams.push(dateFrom); }
   if (dateTo)   { uncatFilters.push("date <= ?"); uncatParams.push(dateTo); }
   if (account)  { uncatFilters.push("account_id = ?"); uncatParams.push(account); }
-  const uncatCountPromise = env.DB_LEDGER
+  const uncatCountPromise = ledgerForUser(userId, env)
     .prepare(`SELECT COUNT(*) AS c FROM transactions WHERE ${uncatFilters.join(" AND ")}`)
     .bind(...uncatParams)
     .first<{ c: number }>();
@@ -190,7 +191,7 @@ export default async function TransactionsPage({
   ] = await Promise.all([
     getAccountsLiteForScope(scope.userIds, env),
     getCategoriesForScope(scope.userIds, env),
-    env.DB_LEDGER
+    ledgerForUser(userId, env)
       .prepare(
         `SELECT id, user_id, date, name, merchant_name, merchant_name_normalized, amount_cents, pending, notes,
                 category_id, account_id, is_manual, ai_confidence, merchant_logo_url, excluded_from_rate
@@ -200,7 +201,7 @@ export default async function TransactionsPage({
       )
       .bind(...params, PAGE_SIZE)
       .all<RawTxn>(),
-    env.DB_LEDGER
+    ledgerForUser(userId, env)
       .prepare(
         // LIMIT 1000 to defend against blow-up on large users — the recurring
         // detector only needs distinct merchant×month tuples and a few

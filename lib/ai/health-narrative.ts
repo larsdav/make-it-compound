@@ -25,16 +25,28 @@ const log = logger.child({ module: "ai.health-narrative" });
 // cron used was overkill for a single templated sentence.
 const MODEL = "@cf/meta/llama-3.2-3b-instruct";
 
-/** The weakest sub-score area, used to focus the narrative. */
+/** The weakest sub-score area, framed as an opportunity (not a failing). */
 function weakestArea(c: ScoreComponents): string {
   const areas: Array<[keyof ScoreComponents, string]> = [
-    ["spendingVsBudget", "spending ran over budget"],
-    ["savingsRate", "not much was left to save"],
-    ["categoryConsistency", "a few categories slipped over"],
-    ["engagement", "they were quiet in the app"],
+    ["spendingVsBudget", "staying a little closer to budget"],
+    ["savingsRate", "setting a bit more aside"],
+    ["categoryConsistency", "tightening up one or two categories"],
+    ["engagement", "checking in a little more often"],
   ];
   const worst = areas.reduce((min, a) => (c[a[0]] < c[min[0]] ? a : min), areas[0]!);
   return worst[1];
+}
+
+/** The strongest sub-score area, used to open the narrative on a win. */
+function strongestArea(c: ScoreComponents): string {
+  const areas: Array<[keyof ScoreComponents, string]> = [
+    ["spendingVsBudget", "you kept spending close to budget"],
+    ["savingsRate", "you saved a healthy share of your income"],
+    ["categoryConsistency", "you held the line in your top categories"],
+    ["engagement", "you stayed engaged and on top of things"],
+  ];
+  const best = areas.reduce((max, a) => (c[a[0]] > c[max[0]] ? a : max), areas[0]!);
+  return best[1];
 }
 
 /**
@@ -50,12 +62,19 @@ export async function generateHealthNarrative(
   const band = narrativeBand(score);
   const tone: Record<typeof band, string> = {
     excellent: "celebratory and brief",
-    solid:     "encouraging but honest",
-    mixed:     "balanced, mention the wins first",
-    tough:     "kind, not preachy — frame next week as the move",
+    solid:     "warm and encouraging — this is a good week",
+    mixed:     "upbeat and supportive — lead with what went well",
+    tough:     "kind and motivating — frame next week as an opportunity, never scold",
   };
-  const focus = band === "excellent" ? "none" : weakestArea(components);
-  const prompt = `You are a friendly financial coach. Write ONE sentence (no markdown, no preamble, no bullets) summarizing this user's week. Score: ${score}/100. Tone: ${tone[band]}. Area to gently note: ${focus}.`;
+  const strength = strongestArea(components);
+  // Only the lower bands get an optional forward-looking nudge, and even then
+  // it's framed as an opportunity rather than a criticism.
+  const focus = band === "excellent" || band === "solid" ? "none" : weakestArea(components);
+  const nudge =
+    focus === "none"
+      ? "Do not mention anything negative — keep it entirely positive."
+      : `You may add one gentle, optional, forward-looking nudge about ${focus}, framed as an easy win for next week (never as a criticism).`;
+  const prompt = `You are a warm, encouraging financial coach speaking directly to the user. Write ONE sentence (no markdown, no preamble, no bullets) summarizing your week. Address the user in the second person ("you"/"your") — never the third person ("they"/"their"). Score: ${score}/100. Tone: ${tone[band]}. Open by celebrating this strength: ${strength}. ${nudge}`;
 
   try {
     // Global AI-budget guard — serves the deterministic fallback without a

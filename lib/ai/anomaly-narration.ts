@@ -35,7 +35,7 @@ export async function narrateAnomaly(
 
   try {
     const prompt =
-`A user's spending in ${ctx.category} is ${ctx.percentAbove}% above their 3-month average this month ($${cur} vs $${avg} avg). In one sentence, write a friendly in-app alert that describes what the data shows. Do not be alarmist. Do not give advice, recommendations, or tell them what to do. No emoji.`;
+`Your spending in ${ctx.category} is ${ctx.percentAbove}% above your 3-month average this month ($${cur} vs $${avg} avg). In one sentence, write a friendly in-app alert that describes what the data shows, addressing the user directly in the second person ("you"/"your") — never the third person ("they"/"their"). Do not be alarmist. Do not give advice, recommendations, or tell you what to do. No emoji.`;
 
     const out = await withAiBudget(
       env,

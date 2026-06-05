@@ -30,7 +30,10 @@ to avoid coordination risk.
 ## Still TODO
 
 ### Plaid Enrich follow-ups
-1. Admin dashboard tile: count of `merchant_intelligence` rows by status + last 7 days of enrich audit
+1. ✅ Admin dashboard tile: `merchant_intelligence` counts by status, cache
+   hit-rate, and last-7-days enrich audit (calls + cost). Lives in the
+   "Merchant Enrichment Cache" section of `/admin`; metric in
+   `lib/admin/metrics.ts fetchEnrichMetrics()`.
 
 ### `notifications` cutover (compound-core → compound-notifs)
 Goal: shrink compound-core's growth and put notifications next to R2-archive lifecycle infra.

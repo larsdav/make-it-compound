@@ -13,6 +13,7 @@
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { getCashflowExcludedCategoryIdsForUsers, transferExclusionClause } from "@/lib/categories/system";
 
 const CACHE_TTL_SECONDS = 15 * 60;
@@ -196,7 +197,10 @@ async function computeCoachInsights(coachId: string): Promise<CoachInsights> {
     ).bind(...clientIds, ...clientIds).all<{ type: string; sum_cents: number }>(),
 
     // Current month cash flow combined.
-    env.DB_LEDGER.prepare(
+    // CROSS-TENANT roster read (user_id IN clientIds). Route via the first
+    // client's store — correct under the chosen Postgres path (all co-locate);
+    // a per-user D1-shard fallback would need per-client fan-out.
+    ledgerForUser(clientIds[0]!, env).prepare(
       `SELECT COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END),0) AS income,
               COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END),0) AS expense
        FROM transactions
@@ -216,7 +220,7 @@ async function computeCoachInsights(coachId: string): Promise<CoachInsights> {
        WHERE id IN (${placeholders}) AND last_active_at >= ?`,
     ).bind(...clientIds, sevenDaysAgo).first<{ n: number }>(),
 
-    env.DB_LEDGER.prepare(
+    ledgerForUser(clientIds[0]!, env).prepare(
       `SELECT merchant_name_normalized AS merchant, COUNT(*) AS n,
               COALESCE(SUM(amount_cents),0) AS total
        FROM transactions

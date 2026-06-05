@@ -64,7 +64,7 @@ retention policy.
 
 | Section | Item | Status | Fix Applied |
 |---|---|---|---|
-| **3a** Sentry | @sentry/nextjs + @sentry/cloudflare initialized | ⚠️ DEFERRED | User previously categorized as 🟢 nice-to-have. Cloudflare Workers logs + tail are primary observability for now. Revisit before paid-user GA. |
+| **3a** Sentry | @sentry/nextjs + @sentry/cloudflare initialized | ✅ DONE | Consumer worker wrapped in `withSentry`; main worker forwards warn/error via the CONSUMER service binding (`/__sentry-forward`); client/browser init in `instrumentation-client.ts`. PII scrubbed via `lib/sentry-config.ts beforeSend`. Set `NEXT_PUBLIC_SENTRY_DSN` to enable. |
 | **3b** global-error.tsx | Top-level crash boundary exists | ✅ | `app/global-error.tsx` present |
 | **3c** Route error boundaries | `error.tsx` per route group | ✅ FIX | Added `app/(coach)/error.tsx` + `app/(admin)/error.tsx`. `(app)` group already had one. |
 | **3c** Route loading boundaries | `loading.tsx` per route group | ✅ FIX | Added `app/(coach)/loading.tsx`. `(app)` + `(admin)` already had them. |
@@ -81,15 +81,19 @@ retention policy.
 
 ## Findings worth highlighting (Part 2)
 
-### Sentry deferred — Workers tail is the interim plan
+### Sentry — now live across server, worker, and browser
 
-The audit prompt requires Sentry across edge + node + browser, but adding
-`@sentry/nextjs` (~200 KB to the client bundle) before the first paid
-user is premature. Cloudflare Workers `wrangler tail` + the Workers
-dashboard logs cover error surfacing for the consumer worker today, and
-the `error.tsx` digests cover client crashes. Action item before GA:
-install Sentry edge + browser SDKs and wire the existing
-`instrumentation.ts`.
+Originally deferred, now wired. The main worker can't bundle `@sentry/nextjs`
+(its `@sentry/node` + `@opentelemetry/*` deps don't resolve under OpenNext's
+esbuild), so instead: the consumer worker is wrapped in `@sentry/cloudflare`'s
+`withSentry`, and the main worker forwards warn/error through `lib/log.ts` over
+the CONSUMER service binding to `/__sentry-forward`. Client/browser errors init
+directly in `instrumentation-client.ts` (browser bundle is separate from the
+worker bundle, so no esbuild conflict). All paths share the hardened,
+PII-scrubbing options in `lib/sentry-config.ts` (tracing off, logs off,
+`sendDefaultPii: false`, `beforeSend` redaction). Empty `NEXT_PUBLIC_SENTRY_DSN`
+disables it; `error.tsx` digests remain a browser fallback. Workers `wrangler
+tail` + the Workers dashboard stay the primary live-tail surface.
 
 ### `apiError()` helper now the standard
 
@@ -192,7 +196,7 @@ reachable URL. Re-run on staging before GA.
 ### Standing decisions (record in CLAUDE.md)
 
 - **No cookie consent banner.** Compound uses only auth/session cookies (essential) + Cloudflare Web Analytics (cookieless). Disclosed on `/cookies`.
-- **Sentry deferred.** Cloudflare Workers tail + `error.tsx` digests are the interim observability. Install before paid-user GA.
+- **Sentry live** across server (logger-forward), consumer worker (`withSentry`), and browser (`instrumentation-client.ts`). Set `NEXT_PUBLIC_SENTRY_DSN` to turn it on; Workers tail + `error.tsx` digests remain complementary surfaces.
 - **`apiError()` migration is incremental.** All new `/api/*` routes use the helper; existing 22 routes migrate when touched.
 - **Subscription-status KV cache deferred.** D1 PK reads are fast enough at current scale; revisit at 1k+ MAU.
 

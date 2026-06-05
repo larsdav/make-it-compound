@@ -16,6 +16,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql, type HouseholdReadScope } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
@@ -98,7 +99,8 @@ export async function computeDiscretionary(
   const transferIds = await getTransferCategoryIds(userId, env);
   const excl = transferExclusionClause(transferIds);
 
-  const rows = await env.DB_LEDGER.prepare(
+  // Ledger seam — household-scoped read via the primary user's store (one shard today).
+  const rows = await ledgerForUser(userId, env).prepare(
     `SELECT date, name, merchant_name, amount_cents
        FROM transactions
       WHERE ${txSc.whereClause}
@@ -292,7 +294,8 @@ export async function getRecurringWealthContributions(
   const cutoff = new Date(Date.now() - 90 * 86_400_000).toISOString().slice(0, 10);
   const txSc = householdScopeSql(useScope, "user_id");
   const idPh = [...roleById.keys()].map(() => "?").join(",");
-  const sums = await env.DB_LEDGER.prepare(
+  // Ledger seam — household-scoped read via the primary user's store (one shard today).
+  const sums = await ledgerForUser(userId, env).prepare(
     `SELECT category_id, SUM(amount_cents) AS cents
        FROM transactions
       WHERE ${txSc.whereClause}

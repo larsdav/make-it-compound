@@ -12,6 +12,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { lookupMany } from "@/lib/funds/intelligence";
 import { RetirementClient, type AccountWithHoldings, type HoldingRow } from "./RetirementClient";
@@ -59,7 +60,7 @@ export default async function RetirementPage() {
       )
       .bind(...acctSc.binds)
       .all<InvestmentAccountRow>(),
-    env.DB_LEDGER
+    ledgerForUser(user.id, env)
       .prepare(
         `SELECT id, account_id, symbol, shares, cost_basis_cents
          FROM account_holdings

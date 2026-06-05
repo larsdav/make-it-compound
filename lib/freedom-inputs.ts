@@ -10,12 +10,16 @@
  * Deliberate v1 choices (documented so the UI can caveat them):
  *   • extraDebtPaymentCents = 0 → the debt-free date shown is the minimum-
  *     payment trajectory. A future "what if I add $X/mo" slider feeds this.
- *   • monthlyWealthContribution = max(0, income − spend) + declared pre-tax
- *     contributions → the natural monthly surplus available to compound toward
- *     FI, plus any pre-paycheck saving (401k/HSA/match) the user declared.
- *     Income is NET (what lands in the bank), so pre-tax deferrals never show
- *     up in (income − spend); the declared figure adds them back. NULL/absent
- *     → behaves exactly as before. See [[lib/income]].
+ *   • monthlyWealthContribution = `grossSavingsBreakdown.totalSavedCents` from
+ *     [[lib/savings/rate]] → post-tax cash surplus + earmarked saving/investing
+ *     transfers + declared pre-tax (401k/match/HSA), monthly-averaged. Sourced
+ *     from the SAME breakdown as the savings-rate badge so the FI date and the
+ *     rate can't contradict (a 21% saver previously showed a 45-yr FI date
+ *     because the old `max(0, income − spend) + pretax` dropped earmarked
+ *     transfers — they wash out of income−spend). See [[lib/savings/rate]].
+ *   • monthlySpending (the FI-number base) excludes user-flagged one-offs
+ *     (`excluded_from_rate`), same as the savings rate — a one-off emergency
+ *     must not define 25× recurring spend.
  *   • investableNetWorth = depository + investment balances only. Excludes
  *     primary-residence / 'other' assets (a home doesn't fund the 4% rule).
  *   • treatment override (debts.treatment, migration 0074) wins when set to
@@ -23,6 +27,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { computeFreedom, type FreedomResult, type FreedomDebt, type DebtType, type FreedomInput } from "@/lib/freedom";
 import { resolveMonthlyIncome, type ResolvedIncome } from "@/lib/income";
 import { resolveDebtBalanceCents } from "@/lib/debts";
@@ -30,7 +35,7 @@ import {
   getHouseholdReadScope, householdScopeSql, getHouseholdKey, sharedResourceWhere,
 } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
-import { loadHouseholdPretax } from "@/lib/savings/pretax";
+import { resolveGrossSavings } from "@/lib/savings/rate";
 
 /** The exact, serializable inputs the snapshot was computed from, so the client
  *  can re-run `computeFreedom` live (e.g. the "what if I pay $X/mo extra" slider)
@@ -41,6 +46,10 @@ export interface FreedomSnapshot {
   freedom:      FreedomResult;
   income:       ResolvedIncome;
   monthlySpendingCents: number;
+  /** Gross (true) savings rate, whole percent or null — the badge value. Carried
+   *  here (not re-resolved by the page) so the rate shown next to the FI date is
+   *  literally the same breakdown the FI contribution was sourced from. */
+  savingsRatePct: number | null;
   /** True when there isn't enough data to render the FI side meaningfully. */
   insufficientData: boolean;
   /** Raw inputs for client-side what-if recomputation. See above. */
@@ -137,16 +146,22 @@ async function trailingMonthlySpendCents(userId: string, env: CompoundEnv, month
   // Per-month spend across the window + the household's earliest transaction
   // date (to know which months are complete). One round-trip each, in parallel.
   const [perMonthRes, firstRow] = await Promise.all([
-    env.DB_LEDGER
+    ledgerForUser(userId, env)
       .prepare(
+        // `excluded_from_rate = 0` drops user-flagged one-offs (an emergency car
+        // repair, an annual premium) so a true one-off doesn't define the
+        // recurring spend baseline — which both shrinks the FI surplus AND
+        // inflates the FI number (25x annual). Same filter the savings rate uses
+        // ([[lib/savings/rate]]); keeping them aligned is what lets the FI
+        // contribution be sourced from the same gross-savings breakdown.
         `SELECT substr(date, 1, 7) AS month, COALESCE(SUM(amount_cents), 0) AS spend_cents
          FROM transactions
-         WHERE ${sc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0${excl.sql}
+         WHERE ${sc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0 AND excluded_from_rate = 0${excl.sql}
          GROUP BY month`,
       )
       .bind(...sc.binds, windowStart, windowEnd, ...excl.binds)
       .all<{ month: string; spend_cents: number }>(),
-    env.DB_LEDGER
+    ledgerForUser(userId, env)
       .prepare(`SELECT MIN(date) AS first_date FROM transactions WHERE ${sc.whereClause}`)
       .bind(...sc.binds)
       .first<{ first_date: string | null }>(),
@@ -203,9 +218,9 @@ export async function getFreedomSnapshot(userId: string, env: CompoundEnv): Prom
     ? (declaredIncomeRow?.total ?? 0)
     : null;
 
-  const [income, pretax] = await Promise.all([
+  const [income, gross] = await Promise.all([
     resolveMonthlyIncome(userId, env, householdDeclaredCents),
-    loadHouseholdPretax(userId, env),
+    resolveGrossSavings(userId, env),
   ]);
 
   const debts: FreedomDebt[] = (debtRows.results ?? []).map((d) => ({
@@ -225,11 +240,16 @@ export async function getFreedomSnapshot(userId: string, env: CompoundEnv): Prom
     .filter((a) => a.type === "depository" || a.type === "investment")
     .reduce((s, a) => s + a.bal, 0);
 
-  // Surplus from visible cash flow, plus any pre-paycheck saving (401k + match
-  // + HSA) the household declared — income is NET, so pre-tax deferrals never
-  // appear in (income − spend) and must be added back. See [[lib/savings/pretax]].
-  const monthlyWealthContributionCents =
-    Math.max(0, income.monthlyIncomeCents - spendCents) + pretax.totalCents;
+  // The monthly money flowing toward net worth — sourced from the SAME gross-
+  // savings breakdown that powers the savings-rate badge ([[lib/savings/rate]]),
+  // so the two can't contradict each other (a 21% saver showing a 45-yr FI date
+  // was the bug). `totalSavedCents` = post-tax cash surplus + earmarked saving/
+  // investing transfers + pre-tax (401k/match/HSA), monthly-averaged. The earlier
+  // `max(0, income − spend) + pretax` saw ONLY pre-tax + leftover cash, dropping
+  // deliberate saving/investing transfers entirely (they wash out of income−spend
+  // because transfers are excluded from both), which understated the contribution
+  // and stretched the FI date by ~15 years for transfer-based savers.
+  const monthlyWealthContributionCents = gross.breakdown.totalSavedCents;
 
   const recompute: FreedomRecomputeInput = {
     debts,
@@ -243,5 +263,12 @@ export async function getFreedomSnapshot(userId: string, env: CompoundEnv): Prom
 
   const insufficientData = income.monthlyIncomeCents <= 0 || spendCents <= 0;
 
-  return { freedom, income, monthlySpendingCents: spendCents, insufficientData, recompute };
+  return {
+    freedom,
+    income,
+    monthlySpendingCents: spendCents,
+    savingsRatePct: gross.breakdown.grossRatePct,
+    insufficientData,
+    recompute,
+  };
 }

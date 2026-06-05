@@ -60,12 +60,14 @@ export default async function AppLayout({
   const coachBranding = await getBrandingForClient(user.id).catch(() => null);
   const coachLogoUrl = coachBranding?.logoR2Key ? r2Url(coachBranding.logoR2Key) : null;
 
-  // Override the `--color-brand-green` design token at the portal root so every
-  // `bg-brand-green` / `text-brand-green` utility (Tailwind v4 `@theme inline`
-  // compiles these to `var(--color-brand-green)`) repaints to the coach's
-  // color without touching individual classnames. Validated #RRGGBB upstream.
+  // Override `--brand-accent` at the portal root so every `bg-brand-green` /
+  // `text-brand-green` utility repaints to the coach's color without touching
+  // individual classnames. The `brand-green` theme token resolves to
+  // `var(--brand-accent)` (see app/globals.css) precisely so this cascade
+  // works under Tailwind v4 `@theme inline`, which otherwise bakes literals
+  // into utilities. Validated #RRGGBB upstream.
   const brandStyle = coachBranding?.brandColor
-    ? ({ "--color-brand-green": coachBranding.brandColor } as React.CSSProperties)
+    ? ({ "--brand-accent": coachBranding.brandColor } as React.CSSProperties)
     : undefined;
 
   return (

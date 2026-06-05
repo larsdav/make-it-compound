@@ -10,6 +10,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { lookupMany } from "@/lib/funds/intelligence";
 import { unauthorized, badRequest } from "@/lib/api-error";
 
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
     cost_basis_cents: number | null;
     notes: string | null;
   };
-  const { results } = await env.DB_LEDGER
+  const { results } = await ledgerForUser(user.id, env)
     .prepare(
       `SELECT id, symbol, shares, cost_basis_cents, notes
        FROM account_holdings

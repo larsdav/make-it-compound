@@ -4,9 +4,19 @@
 /* Class-based dark mode */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Runtime-overridable accent. `@theme inline` (below) bakes literal values
+   into every utility, so to let coach white-label repaint `brand-green` at
+   runtime we point the theme token at this variable instead of a literal.
+   Utilities then compile to `var(--brand-accent)`, which a wrapper override
+   (app/(app)/layout.tsx, set from the connected coach's branding) cascades
+   into. The default keeps the canonical brand green everywhere else. */
+:root {
+  --brand-accent: #085041;
+}
+
 @theme inline {
   --font-sans: var(--font-inter);
-  --color-brand-green: #085041;
+  --color-brand-green: var(--brand-accent);
   --color-brand-gold: #EF9F27;
   --color-brand-cream: #FAF8F4;
   --color-brand-black: #1A1A18;

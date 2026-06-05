@@ -13,6 +13,7 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { enrichBatch, type EnrichRequestItem } from "@/lib/plaid/enrich";
 import type { CompoundEnv } from "@/lib/db/env";
+import { allLedgerShards } from "@/lib/db/ledger";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.enrich-drain" });
@@ -62,19 +63,26 @@ export async function runEnrichDrainCron(env: CompoundEnv): Promise<void> {
     // Pull the most recent matching transaction per description. We
     // overfetch slightly (many rows can share a description) and dedup
     // in code — keeping the SQL simple beats a windowing function on D1.
-    const { results: txRows } = await env.DB_LEDGER
-      .prepare(
-        `SELECT merchant_name, name, amount_cents, date
-         FROM transactions
-         WHERE (merchant_name IN (${ph}) OR name IN (${ph}))
-         ORDER BY date DESC LIMIT ?`,
-      )
-      .bind(...descs, ...descs, rows.length * 5)
-      .all<{ merchant_name: string | null; name: string; amount_cents: number; date: string }>();
-    for (const tx of txRows ?? []) {
-      const key = tx.merchant_name ?? tx.name;
-      if (sampleByDesc.has(key)) continue;
-      sampleByDesc.set(key, { amount: tx.amount_cents / 100, date: tx.date });
+    // Cross-user lookup — matches by merchant_name/name with no user_id
+    // filter, so it must scan every ledger shard (one today). Per shard the
+    // rows arrive date-DESC; merging across shards we keep the latest date so
+    // the sampled direction reflects the freshest matching transaction.
+    for (const ledger of allLedgerShards(env)) {
+      const { results: txRows } = await ledger
+        .prepare(
+          `SELECT merchant_name, name, amount_cents, date
+           FROM transactions
+           WHERE (merchant_name IN (${ph}) OR name IN (${ph}))
+           ORDER BY date DESC LIMIT ?`,
+        )
+        .bind(...descs, ...descs, rows.length * 5)
+        .all<{ merchant_name: string | null; name: string; amount_cents: number; date: string }>();
+      for (const tx of txRows ?? []) {
+        const key = tx.merchant_name ?? tx.name;
+        const existing = sampleByDesc.get(key);
+        if (existing && existing.date >= tx.date) continue;
+        sampleByDesc.set(key, { amount: tx.amount_cents / 100, date: tx.date });
+      }
     }
   }
 
@@ -188,7 +196,7 @@ export async function runEnrichDrainCron(env: CompoundEnv): Promise<void> {
   // the enrich, gated by `merchant_entity_id IS NULL` so we don't churn
   // already-populated rows. Equality match keeps the UPDATE cheap (no
   // LIKE scans).
-  const ledger: D1Database = env.DB_LEDGER;
+  const shards = allLedgerShards(env);
   const okResponses = responses.filter(
     (r): r is typeof r & { data: NonNullable<typeof r.data> } => r.ok && !!r.data,
   );
@@ -208,27 +216,32 @@ export async function runEnrichDrainCron(env: CompoundEnv): Promise<void> {
       // overwrites the prior value when we have a clean name to write —
       // a user who later overrides the display name (future feature)
       // still wins because that'd be a separate column.
-      const res = await ledger
-        .prepare(
-          `UPDATE transactions SET
-             merchant_entity_id        = COALESCE(merchant_entity_id, ?),
-             counterparty_entity_id    = COALESCE(counterparty_entity_id, ?),
-             merchant_logo_url         = COALESCE(merchant_logo_url, ?),
-             merchant_name_normalized  = COALESCE(?, merchant_name_normalized),
-             updated_at                = strftime('%Y-%m-%dT%H:%M:%fZ','now')
-           WHERE merchant_entity_id IS NULL
-             AND (merchant_name = ? OR (merchant_name IS NULL AND name = ?))`,
-        )
-        .bind(
-          d.entityId             ?? null,
-          d.counterpartyEntityId ?? null,
-          logoUrl,
-          d.cleanMerchantName    ?? null,
-          row.raw_description,
-          row.raw_description,
-        )
-        .run();
-      propagated += res.meta?.changes ?? 0;
+      //
+      // Cross-user backfill (matched by merchant_name, no user_id) — the
+      // matching transactions can live on any shard, so run on every one.
+      for (const ledger of shards) {
+        const res = await ledger
+          .prepare(
+            `UPDATE transactions SET
+               merchant_entity_id        = COALESCE(merchant_entity_id, ?),
+               counterparty_entity_id    = COALESCE(counterparty_entity_id, ?),
+               merchant_logo_url         = COALESCE(merchant_logo_url, ?),
+               merchant_name_normalized  = COALESCE(?, merchant_name_normalized),
+               updated_at                = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+             WHERE merchant_entity_id IS NULL
+               AND (merchant_name = ? OR (merchant_name IS NULL AND name = ?))`,
+          )
+          .bind(
+            d.entityId             ?? null,
+            d.counterpartyEntityId ?? null,
+            logoUrl,
+            d.cleanMerchantName    ?? null,
+            row.raw_description,
+            row.raw_description,
+          )
+          .run();
+        propagated += res.meta?.changes ?? 0;
+      }
     }
     if (propagated > 0) {
       log.info("entity_ids_propagated", { rows: propagated });

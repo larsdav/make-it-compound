@@ -28,12 +28,13 @@ const eslintConfig = defineConfig([
       // transactions ledger is the one store that has to move at scale, so all
       // access must funnel through lib/db/ledger.ts (ledgerForUser /
       // allLedgerShards) — the single swap point for sharding / migrating off
-      // a single D1. WARN, not error: the existing ~140 direct `env.DB_LEDGER`
-      // reads are the known migration backlog (resolver-only landing — they
-      // drain over time); this just stops NEW direct accesses from being added
-      // silently. Matches property access only, so the binding's TYPE
-      // declarations (DB_LEDGER: D1Database) and DB_LEDGER_ID are unaffected.
-      "no-restricted-syntax": ["warn", {
+      // a single D1. ERROR as of 2026-06-05: the ~150-call-site backlog has been
+      // fully drained onto the seam, so the "swap is one file" promise now holds.
+      // Any NEW direct `env.DB_LEDGER` access is a regression that would silently
+      // bypass BUCKET_MAP. Matches property access only, so the binding's TYPE
+      // declarations (DB_LEDGER: D1Database) and DB_LEDGER_ID are unaffected;
+      // lib/db/ledger.ts, ledger-router.ts, and tests are exempt (overrides below).
+      "no-restricted-syntax": ["error", {
         selector: "MemberExpression[property.name='DB_LEDGER']",
         message:
           "Reach the transactions ledger via ledgerForUser(userId, env) or allLedgerShards(env) from lib/db/ledger.ts — not env.DB_LEDGER directly. It's the single swap point for future ledger sharding/migration (docs/scale-roadmap.md).",

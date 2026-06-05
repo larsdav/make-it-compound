@@ -17,6 +17,10 @@
  * Files already recorded in schema_migrations are skipped. Apply order is
  * ascending by filename.
  *
+ * Safety: if the tracking table can't be created or READ (transient D1 /
+ * auth failure), the run ABORTS rather than assuming nothing is applied —
+ * the latter would re-run every migration. Retry once connectivity is back.
+ *
  * --seed is for brownfield databases that already have all migrations applied
  * but no tracking table yet. It creates schema_migrations and INSERTs every
  * known file without executing the SQL again.
@@ -268,11 +272,28 @@ for (const [baseDb, dbFiles] of Object.entries(byDb)) {
   const db = dbName(baseDb);
   console.log(`── ${db}`);
 
-  if (!DRY_RUN) {
-    ensureMigrationsTable(db);
+  if (!DRY_RUN && !ensureMigrationsTable(db)) {
+    // Couldn't even create/confirm the tracking table — the DB is
+    // unreachable. Abort rather than guess at its applied set.
+    fail(`Could not ensure schema_migrations on ${db} — aborting (check wrangler auth / D1 connectivity).`);
   }
 
-  const alreadyApplied = DRY_RUN ? new Set() : (getApplied(db) ?? new Set());
+  // CRITICAL: a failed READ of schema_migrations returns null. Treating that
+  // as "nothing applied" (the old `?? new Set()`) re-runs EVERY migration for
+  // this DB — harmless for idempotent files, but catastrophic for any data
+  // migration that isn't (double-applied UPDATE/INSERT). A transient D1 read
+  // blip on 2026-06-05 did exactly this (20 re-applied, 30 errored on
+  // duplicate-column). Abort on an unreadable tracking table; migrations are
+  // idempotent overall, so retrying after the blip clears is safe.
+  let alreadyApplied;
+  if (DRY_RUN) {
+    alreadyApplied = new Set();
+  } else {
+    alreadyApplied = getApplied(db);
+    if (alreadyApplied === null) {
+      fail(`Could not read schema_migrations from ${db} — aborting before any migration runs (would otherwise re-run all of them). Check wrangler auth / D1 connectivity and retry.`);
+    }
+  }
 
   for (const file of dbFiles) {
     if (alreadyApplied.has(file)) {

@@ -18,6 +18,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { loadHouseholdPretax } from "@/lib/savings/pretax";
@@ -85,6 +86,8 @@ export async function resolveGrossSavings(
   const scope = await getHouseholdReadScope(userId, env);
   const transferIds = await getTransferCategoryIds(userId, env);
   const xSc = transferExclusionClause(transferIds);
+  // Ledger seam — household-scoped reads via the primary user's store (one shard today).
+  const ledger = ledgerForUser(userId, env);
 
   // Per-month, transfer-excluded cash flow over the window (unless supplied).
   // Rows stay month-labeled so we can drop the in-progress current month below.
@@ -93,7 +96,7 @@ export async function resolveGrossSavings(
     windowRows = opts.monthlyRows;
   } else {
     const sc = householdScopeSql(scope, "user_id");
-    const rows = await env.DB_LEDGER
+    const rows = await ledger
       .prepare(
         // `excluded_from_rate = 0` drops user-marked one-offs (e.g. an
         // emergency-fund car repair) so a true one-off doesn't drag the
@@ -140,7 +143,7 @@ export async function resolveGrossSavings(
     const roleById = new Map(ewbCats.map((c) => [c.id, c.flow_role]));
     const scLed = householdScopeSql(scope, "user_id");
     const ph = ewbCats.map(() => "?").join(",");
-    const ewbSums = await env.DB_LEDGER
+    const ewbSums = await ledger
       .prepare(
         // Count only the funding OUTFLOW leg (positive cents in Plaid convention =
         // money leaving an account). When both sides of an internal transfer are

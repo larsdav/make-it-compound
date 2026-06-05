@@ -64,13 +64,29 @@ runs off the request path so user requests never block.
   (`lib/log.ts`, tagged `source_worker:"main"`); `instrumentation.ts#onRequestError`
   routes Next server errors through that path. Direct `@sentry/nextjs` init is OFF
   (pulls `@sentry/node` + OpenTelemetry, which OpenNext can't bundle).
+- **Error detail is preserved end-to-end.** `lib/log.ts#emit` captures the
+  ORIGINAL thrown value before `redact()` runs (redaction flattens an `Error`
+  to `{ name, msg }` and strips the stack in prod — fine for the tail line, but
+  it must NOT be what reaches Sentry). The raw error is threaded to
+  `forwardToSentry`/`forwardViaConsumer`, so every `error` produces a Sentry
+  **Issue** titled with the real message and carrying the real stack — on BOTH
+  workers. A non-`Error` thrown value still yields an Issue, titled
+  `"<event>: <stringified value>"` rather than the bare event slug. The
+  caller's `userId` field (id only — no PII) is attached as Sentry `user.id`
+  for grouping/filtering. The redacted copy is still sent as `fields` so the
+  Logs tab shows the error inline. Do not revert to reading `err` off the
+  post-redaction `fields` — that was the bug where main-worker errors created
+  no Issue at all and consumer Issues were titled with the event slug.
 
 ## Edge cases & rationale
 
 - **"item not found" dead-letters** are skipped, not retried — orphaned Items from
   a failed initial link. See [plaid-integration.md](plaid-integration.md).
-- **Client-side Sentry is a no-op by design** — browser crashes surface via
-  `app/global-error.tsx` + per-segment `error.tsx` digests.
+- **Client-side Sentry is live** — `instrumentation-client.ts` calls
+  `Sentry.init(sharedSentryOptions)` (browser bundle is separate from the worker
+  bundle, so no OpenNext esbuild conflict). Empty `NEXT_PUBLIC_SENTRY_DSN` makes
+  it a no-op; `app/global-error.tsx` + per-segment `error.tsx` digests remain a
+  fallback surface.
 - **The 0xC0000409 prod deploy crash** during static gen is transient memory
   pressure — retry once with a clean `.open-next` (CLAUDE.md).
 

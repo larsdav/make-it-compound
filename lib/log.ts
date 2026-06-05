@@ -61,6 +61,18 @@ function redact(value: unknown, seen: WeakSet<object> = new WeakSet()): unknown 
 }
 
 function emit(level: LogLevel, base: LogFields, event: string, fields?: LogFields): void {
+  // Capture the ORIGINAL thrown value (call-site `err` wins over a base/child
+  // `err`) BEFORE redaction runs. redact() turns an Error into a plain
+  // { name, msg } object and strips the stack in production — great for keeping
+  // the tail line terse, but it destroys the two things Sentry needs most:
+  // the real message and the stack trace. We pass this raw reference straight
+  // to forwardToSentry so Issues get a proper title + stack, while the console
+  // line below still uses the fully-redacted copy.
+  const rawErr =
+    fields && "err" in fields ? fields.err
+    : base   && "err" in base ? base.err
+    : undefined;
+
   const merged: LogFields = {
     ...redact(base)   as LogFields,
     ...(fields ? (redact(fields) as LogFields) : {}),
@@ -83,7 +95,7 @@ function emit(level: LogLevel, base: LogFields, event: string, fields?: LogField
   // `enabled` flag (set from DSN presence at withSentry init time) is the
   // authoritative dev/CI gate.
   if (level === "info" || level === "warn" || level === "error") {
-    forwardToSentry(level, event, merged);
+    forwardToSentry(level, event, merged, rawErr);
   }
 }
 
@@ -105,14 +117,28 @@ function emit(level: LogLevel, base: LogFields, event: string, fields?: LogField
  * the structured JSON line is already on the console via emit() above so
  * the signal is never lost.
  */
-function forwardToSentry(level: "info" | "warn" | "error", event: string, fields: LogFields): void {
+function forwardToSentry(
+  level: "info" | "warn" | "error",
+  event: string,
+  fields: LogFields,
+  rawErr?: unknown,
+): void {
   // Browser: no SDK, nothing to do. Client errors will land in tail via
   // console.error and (if re-enabled) in @sentry/nextjs's client bundle.
   if (typeof window !== "undefined") return;
 
-  const { err, module: mod, ...rest } = fields as { err?: unknown; module?: string } & LogFields;
+  // `fields` is already redacted; we keep its `err` ({ name, msg }) in `rest`
+  // so the Logs-tab entry still shows the error inline. `rawErr` is the
+  // un-redacted original used to build the Issue (real message + stack).
+  const { module: mod, ...rest } = fields as { module?: string } & LogFields;
   const tags: Record<string, string> = { evt: event };
   if (typeof mod === "string") tags.module = mod;
+  // Attach the user id (if the caller supplied one) so Sentry can group and
+  // filter Issues/Logs by affected user — no PII, id only.
+  const userId = typeof rest.userId === "string" ? rest.userId
+    : typeof rest.userId === "number" ? String(rest.userId)
+    : undefined;
+  const user = userId ? { id: userId } : undefined;
 
   const work = (async () => {
     try {
@@ -144,16 +170,18 @@ function forwardToSentry(level: "info" | "warn" | "error", event: string, fields
           ...(typeof mod === "string" ? { module: mod } : {}),
           source_worker: "consumer",
         };
-        // Real Error instances fingerprint as Issues for grouping.
-        // For non-Error errors (strings, objects) also create a synthetic
-        // Error so the event surfaces in the Issues tab, not just Logs.
+        // Real Error instances fingerprint as Issues for grouping, carrying
+        // the original message + stack. For non-Error errors (strings,
+        // objects) build a synthetic Error whose message is the actual thrown
+        // value (not the bare event slug) so the Issue is self-describing.
         if (level === "error") {
-          if (err instanceof Error) {
-            Sentry.captureException(err, { level: "error", tags, extra: rest });
-          } else if (err !== undefined && err !== null) {
-            const synth = new Error(typeof err === "string" ? err : event);
+          if (rawErr instanceof Error) {
+            Sentry.captureException(rawErr, { level: "error", tags, extra: rest, user });
+          } else if (rawErr !== undefined && rawErr !== null) {
+            const detail = stringifyErr(rawErr);
+            const synth = new Error(`${event}: ${detail}`);
             synth.name = "LoggedError";
-            Sentry.captureException(synth, { level: "error", tags, extra: { ...rest, originalErr: stringifyErr(err) } });
+            Sentry.captureException(synth, { level: "error", tags, extra: { ...rest, originalErr: detail }, user });
           }
         }
         switch (level) {
@@ -177,7 +205,7 @@ function forwardToSentry(level: "info" | "warn" | "error", event: string, fields
       }
 
       // Path 2: main worker — forward to the consumer via service binding.
-      await forwardViaConsumer(level, event, fields);
+      await forwardViaConsumer(level, event, fields, rawErr);
     } catch {
       // Never let logging itself throw.
     }
@@ -214,6 +242,7 @@ async function forwardViaConsumer(
   level: "info" | "warn" | "error",
   event: string,
   fields: LogFields,
+  rawErr?: unknown,
 ): Promise<void> {
   // Static import of the OpenNext context helper. Safe to bundle on the
   // main worker; on test runs without Cloudflare bindings, getEnvAsync
@@ -233,13 +262,19 @@ async function forwardViaConsumer(
     return;
   }
 
-  // Serialise an Error into the wire shape the consumer's
-  // /__sentry-forward handler expects, so the receiver can rebuild a
-  // synthetic Error for fingerprinting + grouping in Sentry.
-  const { err, ...rest } = fields as { err?: unknown } & LogFields;
-  const serialisedErr = err instanceof Error
-    ? { name: err.name, msg: err.message, stack: err.stack }
-    : undefined;
+  // Serialise the ORIGINAL error (rawErr — not the redacted copy in `fields`)
+  // into the wire shape the consumer's /__sentry-forward handler expects, so
+  // the receiver can rebuild an Error WITH its real message + stack for
+  // fingerprinting + grouping in Sentry. A non-Error thrown value still
+  // produces an Issue, titled with the stringified value rather than nothing.
+  //
+  // The redacted `fields` (which keeps `err: { name, msg }`) is forwarded as
+  // `fields` so the consumer's Logs-tab entry shows the error inline too.
+  const serialisedErr = rawErr instanceof Error
+    ? { name: rawErr.name, msg: rawErr.message, stack: rawErr.stack }
+    : rawErr !== undefined && rawErr !== null
+      ? { name: "LoggedError", msg: stringifyErr(rawErr) }
+      : undefined;
 
   const res = await env.CONSUMER.fetch("https://consumer/__sentry-forward", {
     method: "POST",
@@ -250,7 +285,7 @@ async function forwardViaConsumer(
     body: JSON.stringify({
       level,
       event,
-      fields: rest,
+      fields,
       err: serialisedErr,
     }),
   }).catch((err: unknown) => {

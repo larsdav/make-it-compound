@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
@@ -126,7 +127,7 @@ export default async function AnalyticsPage({
   }
 
   const [cashFlowAgg, yoyCashFlowAgg, catSpendRes, trendRes, accountsRes, cachedCategories, merchantRowsRes, merchantPrevRes] = await Promise.all([
-    env.DB_LEDGER
+    ledgerForUser(userId, env)
       .prepare(
         `SELECT substr(date,1,7) AS month,
                 COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
@@ -137,7 +138,7 @@ export default async function AnalyticsPage({
       )
       .bind(...sc1.binds, sixMonthsAgo, months[months.length - 1]!.end, ...xSc.binds)
       .all<CashFlowRow>(),
-    env.DB_LEDGER
+    ledgerForUser(userId, env)
       .prepare(
         `SELECT substr(date,1,7) AS month,
                 COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
@@ -148,14 +149,14 @@ export default async function AnalyticsPage({
       )
       .bind(...sc2.binds, yoySixMonthsAgo, yoySixMonthsEnd, ...xSc.binds)
       .all<CashFlowRow>(),
-    env.DB_LEDGER
+    ledgerForUser(userId, env)
       .prepare(
         `SELECT amount_cents, category_id FROM transactions
          WHERE ${sc3.whereClause} AND date >= ? AND date <= ? AND amount_cents > 0${xSc.sql}`,
       )
       .bind(...sc3.binds, currentMonthStart, currentMonthEnd, ...xSc.binds)
       .all<CatSpendRaw>(),
-    env.DB_LEDGER
+    ledgerForUser(userId, env)
       .prepare(
         `SELECT date, amount_cents, category_id FROM transactions
          WHERE ${sc4.whereClause} AND date >= ? AND amount_cents > 0${xSc.sql}
@@ -184,7 +185,7 @@ export default async function AnalyticsPage({
     // automatically without needing the JS-side normalize pass below.
     // The display string is the cleaned name when we have it, else the
     // raw — same precedence as the transactions page.
-    env.DB_LEDGER
+    ledgerForUser(userId, env)
       .prepare(
         `SELECT COALESCE(merchant_entity_id, COALESCE(NULLIF(merchant_name, ''), name)) AS group_key,
                 COALESCE(MAX(merchant_name_normalized),
@@ -203,7 +204,7 @@ export default async function AnalyticsPage({
     // Same aggregation for the prior period — feeds the MoM/PoP delta
     // chip on each top-merchant row. Same group_key shape so deltas
     // align correctly across periods.
-    env.DB_LEDGER
+    ledgerForUser(userId, env)
       .prepare(
         `SELECT COALESCE(merchant_entity_id, COALESCE(NULLIF(merchant_name, ''), name)) AS group_key,
                 COALESCE(MAX(merchant_name_normalized),

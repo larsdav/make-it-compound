@@ -14,6 +14,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { getRecurringOverridesForUser } from "@/lib/recurring-overrides";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { normalizeMerchant } from "@/lib/merchants/normalize";
@@ -45,7 +46,7 @@ export interface PlaidRecurringStream {
  */
 async function loadPlaidStreams(userId: string, env: CompoundEnv): Promise<PlaidRecurringStream[]> {
   try {
-    const { results } = await env.DB_LEDGER
+    const { results } = await ledgerForUser(userId, env)
       .prepare(
         `SELECT plaid_stream_id, stream_type, merchant_name, description,
                 status, frequency, average_amount_cents, last_amount_cents,
@@ -339,7 +340,7 @@ export async function computeRecurring(
   const scope = await getHouseholdReadScope(userId, env);
   const sc = householdScopeSql(scope, "user_id");
 
-  const { results: txns } = await env.DB_LEDGER
+  const { results: txns } = await ledgerForUser(userId, env)
     .prepare(
       // LIMIT defends against a runaway scan for power users.
       // merchant_entity_id is preferred for grouping (stable across Plaid
@@ -592,7 +593,7 @@ export async function computeAllRecurring(
   const scope = await getHouseholdReadScope(userId, env);
   const sc = householdScopeSql(scope, "user_id");
 
-  const { results: txns } = await env.DB_LEDGER
+  const { results: txns } = await ledgerForUser(userId, env)
     .prepare(
       // merchant_entity_id is the canonical grouping key when Enrich has
       // classified the row; legacy rows fall back to normalized name.
@@ -1094,7 +1095,7 @@ export async function computeRecurringIncome(
   const scope = await getHouseholdReadScope(userId, env);
   const sc = householdScopeSql(scope, "user_id");
 
-  const { results: txns } = await env.DB_LEDGER
+  const { results: txns } = await ledgerForUser(userId, env)
     .prepare(
       `SELECT date, name, merchant_name, merchant_entity_id, amount_cents, category_id
        FROM transactions

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { listConnectedCustomers } from "@/lib/coach/access";
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import { getClientLimitState } from "@/lib/coach/limits";
@@ -91,7 +92,10 @@ export default async function CoachDashboardPage() {
         .prepare(`SELECT user_id, COALESCE(SUM(amount_cents),0) AS budgeted FROM budgets WHERE user_id IN (${placeholders}) AND month = ? GROUP BY user_id`)
         .bind(...customerIds, monthStart)
         .all<BudgetSumRow>(),
-      env.DB_LEDGER
+      // CROSS-TENANT roster read (user_id IN customerIds). Route via the first
+      // client's store — correct under Postgres (all co-locate); a per-user
+      // D1-shard fallback would need per-client fan-out.
+      ledgerForUser(customerIds[0]!, env)
         .prepare(
           `SELECT user_id, COALESCE(SUM(amount_cents),0) AS spent FROM transactions WHERE user_id IN (${placeholders}) AND date >= ? AND amount_cents > 0${cashExcl.sql} GROUP BY user_id`,
         )

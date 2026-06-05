@@ -17,6 +17,7 @@ import { getHouseholdReadScope, householdScopeSql, sharedResourceWhere, getHouse
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { resolveGoalCurrentCents } from "@/lib/goals";
 import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
@@ -120,7 +121,9 @@ export async function assembleMonthlyReport(
   const transferIds = await getTransferCategoryIds(userId, env as unknown as CompoundEnv);
   const xSc = transferExclusionClause(transferIds);
 
-  const spendRow = await env.DB_LEDGER
+  // Ledger seam — whole-household report read via the primary user's store (one shard today).
+  const ledger = ledgerForUser(userId, env);
+  const spendRow = await ledger
     .prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS total
        FROM transactions
@@ -131,7 +134,7 @@ export async function assembleMonthlyReport(
   const totalSavedCents = Math.max(totalIncomeCents - totalSpentCents, 0);
 
   // ── Top 3 categories vs budget ─────────────────────────────────────────
-  const catSpend = await env.DB_LEDGER
+  const catSpend = await ledger
     .prepare(
       `SELECT category_id, SUM(amount_cents) AS spent
        FROM transactions
@@ -230,8 +233,8 @@ export async function assembleMonthlyReport(
   if (!coachInsight) {
     coachInsight = await aiOneSentence(
       env.AI,
-      `Write ONE actionable financial tip (one sentence, no markdown) for someone whose top category last month was ${topCategories[0]?.name ?? "general spending"}.`,
-      "Spend ten minutes this week reviewing one recurring subscription you haven't touched in 90 days.",
+      `Write ONE neutral observation (one sentence, no markdown) about your spending, addressing the user directly in the second person ("you"/"your") — never the third person ("they"/"their"). Your top category last month was ${topCategories[0]?.name ?? "general spending"}. Describe what the numbers show — do NOT give advice, recommendations, or tell you what to do.`,
+      `Your spending last month was concentrated in ${topCategories[0]?.name ?? "a few categories"}.`,
       useAi,
     );
   }
@@ -240,13 +243,13 @@ export async function assembleMonthlyReport(
   const overCats = topCategories.filter((c) => c.deltaCents > 0).map((c) => c.name).join(", ") || "none";
   const headline = await aiOneSentence(
     env.AI,
-    `Write ONE punchy email headline (under 90 chars, no preamble, no quotes) summarizing this user's month. They had ${biggestWin ? `a win: ${biggestWin.title}.` : "no specific win."} Top spending: ${topCategories[0]?.name ?? "n/a"}. Saved: $${Math.round(totalSavedCents / 100)}.`,
+    `Write ONE punchy email headline (under 90 chars, no preamble, no quotes) summarizing your month, addressing the user in the second person ("you"/"your") — never the third person ("they"/"their"). You had ${biggestWin ? `a win: ${biggestWin.title}.` : "no specific win."} Top spending: ${topCategories[0]?.name ?? "n/a"}. Saved: $${Math.round(totalSavedCents / 100)}.`,
     `${label} — your month in numbers.`,
     useAi,
   );
   const nextMonthPreview = await aiOneSentence(
     env.AI,
-    `In ONE sentence (no markdown, no preamble), suggest one focus area for the user's next month. Over-budget categories were: ${overCats}. Most recent win: ${biggestWin?.title ?? "none"}.`,
+    `In ONE sentence (no markdown, no preamble), suggest one focus area for your next month, addressing the user in the second person ("you"/"your") — never the third person ("they"/"their"). Over-budget categories were: ${overCats}. Most recent win: ${biggestWin?.title ?? "none"}.`,
     `Aim to keep your top category 10% under last month — small wins compound.`,
     useAi,
   );

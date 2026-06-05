@@ -460,6 +460,106 @@ export async function fetchCostMetrics(): Promise<CostMetrics> {
   };
 }
 
+// ── Merchant-enrichment cache metrics ─────────────────────────────────────────
+
+/**
+ * Plaid Enrich cache health, read from compound-cache (`DB_CACHE`).
+ *
+ * Surfaces the two things the scale roadmap cares about (docs/scale-roadmap.md,
+ * docs/db-split-plan.md "Still TODO"): the merchant_intelligence backlog by
+ * status, and the cache hit-rate — the lever that keeps per-transaction enrich
+ * spend sublinear as users grow. A high hit-rate means most lookups are free
+ * D1 reads instead of $0.002 Plaid calls.
+ */
+export interface EnrichMetrics {
+  /** merchant_intelligence row counts by enrich_status. */
+  statusCounts: { ok: number; pending: number; failed: number; disabled: number };
+  /** Total cached merchant rows (= cumulative cache misses ever paid for). */
+  totalMerchants: number;
+  /** Sum of hit_count across all rows — cumulative free cache reads served. */
+  totalCacheHits: number;
+  /**
+   * Fraction of merchant lookups served from cache vs. needing an enrich call:
+   * hits / (hits + uniqueMerchants). null until the cache has any rows. Each
+   * merchant costs exactly one enrich (the miss that created its row); every
+   * later lookup is a hit, so this is the share of lookups that were free.
+   */
+  cacheHitRate: number | null;
+  /** Enrich calls in the last 7 days, from the audit table. */
+  enrich7dOk: number;
+  enrich7dFailed: number;
+  /** Estimated enrich spend over the last 7 days, in USD. */
+  enrich7dCostUsd: number;
+}
+
+export async function fetchEnrichMetrics(): Promise<EnrichMetrics> {
+  const env = await getEnvAsync();
+  const empty: EnrichMetrics = {
+    statusCounts: { ok: 0, pending: 0, failed: 0, disabled: 0 },
+    totalMerchants: 0,
+    totalCacheHits: 0,
+    cacheHitRate: null,
+    enrich7dOk: 0,
+    enrich7dFailed: 0,
+    enrich7dCostUsd: 0,
+  };
+
+  // DB_CACHE is wipeable and may be empty before enrich is enabled in an env;
+  // never let a cache-read hiccup take down the admin overview.
+  try {
+    const sevenDaysAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
+    const [statusRes, auditRes] = await Promise.all([
+      env.DB_CACHE
+        .prepare(
+          `SELECT enrich_status, COUNT(*) AS n, COALESCE(SUM(hit_count), 0) AS hits
+           FROM merchant_intelligence GROUP BY enrich_status`,
+        )
+        .all<{ enrich_status: string; n: number; hits: number }>(),
+      env.DB_CACHE
+        .prepare(
+          `SELECT outcome, COUNT(*) AS n, COALESCE(SUM(cost_cents), 0) AS cost
+           FROM merchant_intelligence_audit WHERE called_at >= ? GROUP BY outcome`,
+        )
+        .bind(sevenDaysAgo)
+        .all<{ outcome: string; n: number; cost: number }>(),
+    ]);
+
+    const statusCounts = { ok: 0, pending: 0, failed: 0, disabled: 0 };
+    let totalMerchants = 0;
+    let totalCacheHits = 0;
+    for (const r of statusRes.results ?? []) {
+      if (r.enrich_status === "ok" || r.enrich_status === "pending" || r.enrich_status === "failed" || r.enrich_status === "disabled") {
+        statusCounts[r.enrich_status] = r.n;
+      }
+      totalMerchants += r.n;
+      totalCacheHits += Number(r.hits) || 0;
+    }
+    const denom = totalCacheHits + totalMerchants;
+    const cacheHitRate = denom > 0 ? totalCacheHits / denom : null;
+
+    let enrich7dOk = 0;
+    let enrich7dFailed = 0;
+    let enrich7dCostCents = 0;
+    for (const r of auditRes.results ?? []) {
+      if (r.outcome === "ok") enrich7dOk = r.n;
+      else if (r.outcome === "failed") enrich7dFailed = r.n;
+      enrich7dCostCents += Number(r.cost) || 0;
+    }
+
+    return {
+      statusCounts,
+      totalMerchants,
+      totalCacheHits,
+      cacheHitRate,
+      enrich7dOk,
+      enrich7dFailed,
+      enrich7dCostUsd: enrich7dCostCents / 100,
+    };
+  } catch {
+    return empty;
+  }
+}
+
 // ── Formatters (display only) ─────────────────────────────────────────────────
 
 export function formatUsd(n: number): string {

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { loadSplitsInRange } from "@/lib/transactions/splits";
 import ClientSnapshotPdfButton from "./ClientSnapshotPdfButton";
@@ -144,7 +145,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
       )
       .bind(customerId, customerId)
       .all<AccountRow>(),
-    env.DB_LEDGER
+    ledgerForUser(customerId, env)
       .prepare(
         `SELECT id, date, name, merchant_name, amount_cents, category_id
          FROM transactions
@@ -158,7 +159,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
       .prepare("SELECT category_id, amount_cents FROM budgets WHERE user_id = ? AND month = ?")
       .bind(customerId, monthStart)
       .all<{ category_id: string; amount_cents: number }>(),
-    env.DB_LEDGER
+    ledgerForUser(customerId, env)
       .prepare(
         `SELECT
            COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
@@ -182,7 +183,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
       .all<GoalRow>(),
     // Per-category spend this month (expense rows only, transfers excluded) so
     // the coach can coach the line items, not just a single total.
-    env.DB_LEDGER
+    ledgerForUser(customerId, env)
       .prepare(
         `SELECT category_id, COALESCE(SUM(amount_cents),0) AS spent
          FROM transactions
@@ -192,7 +193,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
       .bind(customerId, monthStart, ...cashExcl.binds)
       .all<{ category_id: string | null; spent: number }>(),
     // 6-month income vs expense trend.
-    env.DB_LEDGER
+    ledgerForUser(customerId, env)
       .prepare(
         `SELECT substr(date,1,7) AS month,
                 COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END),0) AS income,

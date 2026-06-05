@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import TaxCategoryEditor from "./TaxCategoryEditor";
 import TaxInputsForm from "./TaxInputsForm";
 import YearPicker from "./YearPicker";
@@ -85,7 +86,7 @@ export default async function TaxesPage({
       )
       .bind(...catSc.binds)
       .all<CatRow>(),
-    env.DB_LEDGER
+    ledgerForUser(user.id, env)
       .prepare(
         `SELECT category_id, SUM(amount_cents) AS total
          FROM transactions
@@ -95,7 +96,7 @@ export default async function TaxesPage({
       .bind(...txnSc.binds, yearStart, yearEnd)
       .all<{ category_id: string | null; total: number }>(),
     getTaxInputs(user.id, taxYear, env),
-    env.DB_LEDGER
+    ledgerForUser(user.id, env)
       .prepare(
         `SELECT account_id, SUM(amount_cents) AS total
          FROM transactions
@@ -224,7 +225,7 @@ export default async function TaxesPage({
       if (ids.length === 0) continue;
       const ph = ids.map(() => "?").join(",");
       const drSc = householdScopeSql(scope, "user_id");
-      const { results } = await env.DB_LEDGER
+      const { results } = await ledgerForUser(user.id, env)
         .prepare(
           `SELECT date, merchant_name, name, amount_cents
              FROM transactions

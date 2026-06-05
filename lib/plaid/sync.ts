@@ -12,6 +12,7 @@
 
 import { getEnvAsync } from "@/lib/cf-context";
 import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { createAdminClient } from "@/lib/auth/admin";
 import {
   createPlaidClient,
@@ -441,7 +442,9 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   const datesInBatch = usable.map((t) => t.date);
   const minDate = datesInBatch.reduce((a, b) => (a < b ? a : b));
   const maxDate = datesInBatch.reduce((a, b) => (a > b ? a : b));
-  const existingRes = await env.DB_LEDGER
+  // Ledger seam — this whole function reads/writes the syncing user's ledger.
+  const ledger = ledgerForUser(userId, env);
+  const existingRes = await ledger
     .prepare(
       `SELECT id, plaid_transaction_id, date, amount_cents, pending,
               LOWER(IFNULL(merchant_name, name)) AS merchant_lower
@@ -516,8 +519,12 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
             .map((a) => a.id);
           if (sibAcctIds.length > 0) {
             // Pull sibling transactions in this batch's date window.
+            // CROSS-TENANT read: sibAcctIds belong to OTHER household members.
+            // Under the chosen Postgres store they co-locate with the syncing
+            // user, so `ledger` is correct; under a per-user D1-shard fallback
+            // these rows could live on another shard and would need fan-out.
             const sibPh = sibAcctIds.map(() => "?").join(",");
-            const { results: sibTxns } = await env.DB_LEDGER
+            const { results: sibTxns } = await ledger
               .prepare(
                 `SELECT date, amount_cents,
                         LOWER(IFNULL(merchant_name, name)) AS merchant_lower
@@ -582,9 +589,9 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   // single D1 batch — a 500-page sync was previously serialising 500 D1
   // round-trips here (≈2-5s of avoidable wall time on the hot path).
   if (pendingPromotions.length > 0) {
-    await env.DB_LEDGER.batch(
+    await ledger.batch(
       pendingPromotions.map((p) =>
-        env.DB_LEDGER
+        ledger
           .prepare(
             `UPDATE transactions
                SET pending = 0,
@@ -607,7 +614,7 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
   // so the rule + PFC paths could use Enrich's entity_ids. Reuse the same
   // map here for the INSERT — no duplicate D1 round-trip.
 
-  await env.DB_LEDGER.batch(
+  await ledger.batch(
     dedupedUsable.map((t, i) => {
       const cat = categorized.get(t.transaction_id);
       const systemCategoryId = systemHits.get(t.transaction_id) ?? null;
@@ -636,7 +643,7 @@ async function upsertTransactions(userId: string, txs: PlaidTx[], envArg?: Compo
         systemCategoryId ? "system"
         : cat?.category   ? cat.source
         : null;
-      return env.DB_LEDGER
+      return ledger
         .prepare(
           `INSERT INTO transactions
              (id, user_id, account_id, amount_cents, date, name, merchant_name,
@@ -725,7 +732,7 @@ async function deleteTransactions(userId: string, plaidTxIds: string[], envArg?:
   const env = await resolveEnv(envArg);
   const ph = plaidTxIds.map(() => "?").join(",");
 
-  const res = await env.DB_LEDGER
+  const res = await ledgerForUser(userId, env)
     .prepare(
       `DELETE FROM transactions
        WHERE user_id = ? AND plaid_transaction_id IN (${ph})`,

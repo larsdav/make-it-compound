@@ -31,6 +31,7 @@ import { unauthorized, badRequest, serverError } from "@/lib/api-error";
 import { logger } from "@/lib/log";
 import type { TransactionsResponse } from "@/schemas/api/responses";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
+import { ledgerForUser } from "@/lib/db/ledger";
 
 const log = logger.child({ module: "api.transactions" });
 
@@ -132,7 +133,7 @@ export async function GET(req: NextRequest) {
   const env = await getEnvAsync();
   let rows: TransactionRow[];
   try {
-    const res = await env.DB_LEDGER
+    const res = await ledgerForUser(user.id, env)
       .prepare(
         `SELECT id, date, merchant_name, name, amount_cents, category_id,
                 account_id, notes, pending, merchant_logo_url, created_at, excluded_from_rate
@@ -210,7 +211,7 @@ export async function POST(req: NextRequest) {
   const id     = crypto.randomUUID();
 
   const env    = await getEnvAsync();
-  const ledger = openWriteSession(env.DB_LEDGER);
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
   try {
     await ledger
       .prepare(

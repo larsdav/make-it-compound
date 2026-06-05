@@ -168,10 +168,27 @@ export const decryptPlaidAccessToken = (v: string) => decrypt(v, "plaid_access_t
  * lib/plaid/revoke.ts. If a new storage format is added, update here once.
  */
 export function decryptStoredPlaidAccessToken(raw: string): string {
-  const encrypted = PREFIX_RE.test(raw)
-    ? raw
-    : Buffer.from(raw, "hex").toString("utf8");
-  return decryptPlaidAccessToken(encrypted);
+  if (!raw) return raw;
+
+  // New format: `enc:v<N>:...` stored directly.
+  if (PREFIX_RE.test(raw)) return decryptPlaidAccessToken(raw);
+
+  // A real, UNencrypted Plaid token — dev/CI plaintext passthrough (encrypt()
+  // returns plaintext when no key is configured), or a value that was never
+  // encrypted — must NOT be fed to Buffer.from(_, "hex"). Hex-decoding
+  // "access-sandbox-..." silently truncates at the first non-hex char and
+  // mangles the token into garbage, surfacing downstream as Plaid
+  // INVALID_ACCESS_TOKEN "invalid format". Pass it through untouched.
+  if (raw.startsWith("access-")) return raw;
+
+  // Legacy format: hex-encoded UTF-8 wrapping of an `enc:v<N>:...` string.
+  // Only treat the value as legacy-hex if decoding actually yields that
+  // prefix; otherwise it isn't legacy-wrapped, so return it as-is rather than
+  // handing Plaid a mangled string.
+  const decoded = Buffer.from(raw, "hex").toString("utf8");
+  if (PREFIX_RE.test(decoded)) return decryptPlaidAccessToken(decoded);
+
+  return raw;
 }
 
 export const encryptPlaidCursor = (v: string) => encrypt(v, "plaid_cursor");

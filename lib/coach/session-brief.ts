@@ -10,6 +10,7 @@
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { resolveGoalCurrentCents } from "@/lib/goals";
 import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { withAiBudget } from "@/lib/ai/budget";
 
@@ -87,7 +88,7 @@ export async function buildSessionBrief(clientId: string, env: CompoundEnv): Pro
     .toISOString().slice(0, 10);
   const transferIds = await getTransferCategoryIds(clientId, env);
   const xSc = transferExclusionClause(transferIds);
-  const spend = await env.DB_LEDGER
+  const spend = await ledgerForUser(clientId, env)
     .prepare(
       `SELECT category_id, SUM(amount_cents) AS spent
        FROM transactions

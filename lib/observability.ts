@@ -4,23 +4,20 @@
  *   captureException(err, context?)   structured error capture
  *   captureMessage(msg, level?, ctx?) structured info/warn capture
  *
- * Today: writes to console with consistent shape.
- * Tomorrow: swap the body of `captureException` / `captureMessage` for
- *           `Sentry.captureException(...)` after `npm i @sentry/nextjs`
- *           and adding `Sentry.init({ dsn: process.env.SENTRY_DSN })`
- *           to `instrumentation.ts`. One file changes.
+ * Both route through the structured `logger` (lib/log.ts), which already
+ * forwards warn/error events to Sentry — directly on the consumer worker
+ * (wrapped in @sentry/cloudflare's withSentry) and over the CONSUMER service
+ * binding from the main worker. So a call here lands in Sentry today; the
+ * payload shape below just keeps every capture consistent for grouping.
  *
- * Why not @sentry/nextjs right now?
- *   • Adds ~80 KB to every client bundle even on routes that never throw.
- *   • The official wrapper plugin mutates next.config.ts and currently
- *     conflicts with our `withBundleAnalyzer` wrapper.
- *   • For a pre-launch project the highest-ROI move is *consistent error
- *     shape* (so a future Sentry hook-up captures useful payloads). That's
- *     what this module enforces.
+ * Why this shim still exists rather than calling Sentry directly: the main
+ * worker can't bundle @sentry/nextjs (its @sentry/node + @opentelemetry/*
+ * deps don't resolve under OpenNext's esbuild — see instrumentation.ts), so
+ * the logger-forward path is the only main-worker route to Sentry. Going
+ * through `logger` keeps callers off the SDK and on one seam.
  *
- * Convention: callers should use these instead of bare `console.error`
- * for anything that would benefit from being on a future dashboard.
- * `console.log` for everyday tracing remains fine.
+ * Convention: use these instead of bare `console.error` for anything that
+ * should land on the dashboard. `console.log` for everyday tracing is fine.
  */
 
 import { logger } from "@/lib/log";
@@ -77,28 +74,3 @@ export function captureMessage(message: string, level: LogLevel = "info", contex
   fn("capture_message", { payload: safeStringify(payload) });
 }
 
-/**
- * Future hook-up: when you install @sentry/nextjs and want this module to
- * route through Sentry, replace the two function bodies above with:
- *
- *   import * as Sentry from "@sentry/nextjs";
- *
- *   export function captureException(err, ctx = {}) {
- *     Sentry.captureException(err, { contexts: { app: ctx }, user: { id: ctx.userId } });
- *   }
- *   export function captureMessage(msg, level = "info", ctx = {}) {
- *     Sentry.captureMessage(msg, { level, contexts: { app: ctx }, user: { id: ctx.userId } });
- *   }
- *
- * Then add `instrumentation.ts` at the project root:
- *
- *   export async function register() {
- *     if (process.env.NEXT_RUNTIME === "nodejs" && process.env.SENTRY_DSN) {
- *       const Sentry = await import("@sentry/nextjs");
- *       Sentry.init({ dsn: process.env.SENTRY_DSN, tracesSampleRate: 0.1 });
- *     }
- *   }
- *
- * The env schema already accepts SENTRY_DSN, so no further config plumbing
- * is required. Total change once you're ready: ~20 lines.
- */

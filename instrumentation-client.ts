@@ -1,13 +1,22 @@
-// Client-side Sentry init — intentionally a no-op for now.
+// Client-side (browser) Sentry init.
 //
-// Bringing @sentry/nextjs into the build pulled @sentry/node and
-// @opentelemetry/* into OpenNext's worker bundle (esbuild "Could not
-// resolve 'util'", etc.) — see sentry.server.config.ts. Until the main
-// worker is wrapped with @sentry/cloudflare's withSentry at the worker
-// entry, we keep the build clean by skipping client init too.
+// This file is compiled into the CLIENT bundle only — it is never part of
+// the OpenNext worker bundle, so the esbuild "Could not resolve 'util'"
+// problem that blocks @sentry/nextjs on the server worker (see next.config.ts
+// and instrumentation.ts) does not apply here. @sentry/nextjs's browser entry
+// is browser-safe.
 //
-// Browser-side error visibility comes from app/global-error.tsx and the
-// per-segment error.tsx boundaries (rendered with the error digest).
+// Shares the hardened init options (PII scrubbing via beforeSend, tracing off,
+// log-forwarding off) with the consumer worker — see lib/sentry-config.ts.
+// Empty NEXT_PUBLIC_SENTRY_DSN makes init a no-op (`enabled: false`), so CI and
+// dev stay silent. Browser errors still also surface via app/global-error.tsx
+// and the per-segment error.tsx boundaries.
 
-export const onRouterTransitionStart = (() => undefined) as unknown as
-  (...args: never[]) => void;
+import * as Sentry from "@sentry/nextjs";
+import { sharedSentryOptions } from "@/lib/sentry-config";
+
+Sentry.init(sharedSentryOptions);
+
+// Required by Next.js App Router so Sentry can instrument client-side
+// navigations (router transitions). No-op when Sentry is disabled.
+export const onRouterTransitionStart = Sentry.captureRouterTransitionStart;

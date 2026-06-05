@@ -20,6 +20,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { validateBody } from "@/lib/validate";
 import { rateLimit, rateLimitKv } from "@/lib/rate-limit";
 import { syncRecurringStreams } from "@/lib/plaid/recurring";
@@ -100,7 +101,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Read back the stored streams so the caller can inspect what Plaid found.
-  const { results: streams } = await env.DB_LEDGER
+  const { results: streams } = await ledgerForUser(user.id, env)
     .prepare(
       `SELECT plaid_stream_id, stream_type, merchant_name, description,
               status, frequency, average_amount_cents, last_amount_cents,

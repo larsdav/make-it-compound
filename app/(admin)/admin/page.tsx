@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import {
   fetchCostMetrics,
+  fetchEnrichMetrics,
   formatUsd,
   formatBytes,
   formatPct,
@@ -44,7 +45,7 @@ function timeAgo(iso: string): string {
 export default async function AdminOverviewPage() {
   const env     = await getEnvAsync();
   const admin   = createAdminClient();
-  const metrics = await fetchCostMetrics();
+  const [metrics, enrich] = await Promise.all([fetchCostMetrics(), fetchEnrichMetrics()]);
 
   interface RecentProfileRow {
     id: string;
@@ -266,6 +267,44 @@ export default async function AdminOverviewPage() {
             <Link href="/admin/orphaned-items" className="underline">Review</Link>
           </p>
         )}
+      </section>
+
+      {/* ── Merchant enrichment cache ───────────────────────────────────────── */}
+      <section className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6 mb-6">
+        <div className="flex items-baseline justify-between mb-4">
+          <h2 className="text-sm font-bold text-brand-black dark:text-white">Merchant Enrichment Cache</h2>
+          <p className="text-xs text-slate-400">
+            Plaid Enrich · global cross-user cache — higher hit rate keeps per-txn cost sublinear
+          </p>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <Stat
+            label="Cache hit rate"
+            value={formatPct(enrich.cacheHitRate)}
+            sub={`${enrich.totalCacheHits.toLocaleString()} hits · ${enrich.totalMerchants.toLocaleString()} merchants`}
+            tone={
+              enrich.cacheHitRate === null ? undefined
+              : enrich.cacheHitRate < 0.7 ? "warn"
+              : undefined
+            }
+          />
+          <Stat
+            label="Enriched (ok)"
+            value={enrich.statusCounts.ok.toLocaleString()}
+            sub={`${enrich.statusCounts.disabled.toLocaleString()} disabled`}
+          />
+          <Stat
+            label="Pending / failed"
+            value={`${enrich.statusCounts.pending.toLocaleString()} / ${enrich.statusCounts.failed.toLocaleString()}`}
+            sub="queued · errored"
+            tone={enrich.statusCounts.failed > 0 ? "warn" : undefined}
+          />
+          <Stat
+            label="Enrich · last 7d"
+            value={`${enrich.enrich7dOk.toLocaleString()} calls`}
+            sub={`${formatUsd(enrich.enrich7dCostUsd)} · ${enrich.enrich7dFailed.toLocaleString()} failed`}
+          />
+        </div>
       </section>
 
       {/* ── Unit economics + infra ──────────────────────────────────────────── */}

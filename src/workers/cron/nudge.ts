@@ -13,6 +13,7 @@ import type { D1Database, Queue, Ai, KVNamespace } from "@cloudflare/workers-typ
 import { signUnsubToken } from "@/lib/unsub-token";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { aiRunGatewayOpts } from "@/lib/ai/gateway";
 import { scanAndEnqueue } from "./fanout-producer";
 import { recordCronRun } from "./heartbeat";
@@ -87,7 +88,7 @@ async function budgetStatus(userId: string, env: NudgeEnv): Promise<BudgetStatus
   const transferIds = await getTransferCategoryIds(userId, env as unknown as CompoundEnv);
   const xSc = transferExclusionClause(transferIds);
   const [spendRow, budgetRow] = await Promise.all([
-    env.DB_LEDGER
+    ledgerForUser(userId, env)
       .prepare(
         `SELECT COALESCE(SUM(amount_cents), 0) AS total
          FROM transactions

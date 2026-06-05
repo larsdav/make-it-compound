@@ -13,6 +13,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
@@ -76,7 +77,7 @@ export async function GET(
   if (!idSchema.safeParse(id).success) return badRequest("Invalid id");
 
   const env = await getEnvAsync();
-  const row = await env.DB_LEDGER
+  const row = await ledgerForUser(user.id, env)
     .prepare(
       `SELECT ${TXN_COLUMNS}
        FROM transactions
@@ -122,7 +123,7 @@ export async function PATCH(
   args.push(id, user.id);
 
   try {
-    const res = await env.DB_LEDGER
+    const res = await ledgerForUser(user.id, env)
       .prepare(`UPDATE transactions SET ${sets.join(", ")} WHERE id = ? AND user_id = ?`)
       .bind(...args)
       .run();
@@ -147,7 +148,7 @@ export async function PATCH(
   });
 
   // Return the updated row so the client doesn't need a follow-up GET.
-  const fresh = await env.DB_LEDGER
+  const fresh = await ledgerForUser(user.id, env)
     .prepare(
       `SELECT ${TXN_COLUMNS}
        FROM transactions WHERE id = ? AND user_id = ? LIMIT 1`,
@@ -175,7 +176,7 @@ export async function DELETE(
   const env = await getEnvAsync();
   let res;
   try {
-    res = await env.DB_LEDGER
+    res = await ledgerForUser(user.id, env)
       .prepare(
         "DELETE FROM transactions WHERE id = ? AND user_id = ? AND is_manual = 1",
       )

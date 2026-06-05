@@ -10,6 +10,7 @@
 import { NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { unauthorized, rateLimited } from "@/lib/api-error";
 import { rateLimit } from "@/lib/rate-limit";
 import { generateInsight, fallbackInsight } from "@/lib/ai/insights";
@@ -41,7 +42,7 @@ export async function POST() {
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const transferIds = await getTransferCategoryIds(user.id, env);
   const xSc = transferExclusionClause(transferIds);
-  const { results } = await env.DB_LEDGER
+  const { results } = await ledgerForUser(user.id, env)
     .prepare(
       `SELECT category_id, SUM(amount_cents) AS total_cents
        FROM transactions

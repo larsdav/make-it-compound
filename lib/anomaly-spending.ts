@@ -11,6 +11,7 @@
  */
 
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { narrateAnomaly } from "@/lib/ai/anomaly-narration";
 import { notify, notificationExists } from "@/lib/notifications";
 import { getNotificationPrefs } from "@/lib/notification-prefs";
@@ -71,7 +72,7 @@ export async function detectAndNotifySpendingAnomalies(userId: string): Promise<
 
     // Aggregate by category_id in DB_LEDGER. D1 has no cross-DB joins, so
     // category names are fetched from DB_CORE in a second query below.
-    const { results } = await env.DB_LEDGER
+    const { results } = await ledgerForUser(userId, env)
       .prepare(
         `SELECT
            t.category_id,

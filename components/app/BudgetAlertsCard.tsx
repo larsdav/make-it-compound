@@ -63,11 +63,11 @@ export default function BudgetAlertsCard({
               {c.icon} {c.name}
             </span>
             <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${
-              c.pct >= 1
+              c.pct > 1
                 ? "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-400"
                 : "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400"
             }`}>
-              {c.pct >= 1 ? "Over" : `${Math.round(c.pct * 100)}%`} · {fmt(c.spent)} / {fmt(c.limit)}
+              {c.pct > 1 ? "Over" : `${Math.round(c.pct * 100)}%`} · {fmt(c.spent)} / {fmt(c.limit)}
             </span>
           </div>
         ))}

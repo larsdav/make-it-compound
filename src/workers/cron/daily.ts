@@ -24,6 +24,7 @@ import { sendFanoutBatch } from "./fanout-producer";
 import { checkAuditChainIntegrity } from "./audit-integrity";
 import { runEnrichDrainCron } from "./enrich-drain";
 import type { AuditAction } from "@/lib/audit";
+import { allLedgerShards, ledgerForUser } from "@/lib/db/ledger";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "cron.daily" });
@@ -209,9 +210,14 @@ async function refreshD1QueryPlanner(env: DailyCronEnv): Promise<void> {
   const today = new Date();
   if (today.getUTCDay() !== 0) return; // Sundays only
 
+  const ledgerShards = allLedgerShards(env);
   const targets: Array<{ name: string; db: D1Database }> = [
     { name: "core",     db: env.DB_CORE },
-    { name: "ledger",   db: env.DB_LEDGER },
+    // ANALYZE every ledger shard (one today).
+    ...ledgerShards.map((db, i) => ({
+      name: ledgerShards.length === 1 ? "ledger" : `ledger-${i}`,
+      db,
+    })),
     { name: "audit",    db: env.DB_AUDIT },
     { name: "sessions", db: env.DB_SESSIONS },
     { name: "cache",    db: env.DB_CACHE },
@@ -250,17 +256,23 @@ async function retryTransferPairing(env: DailyCronEnv): Promise<void> {
     // outflow can't have a matching transfer pair, so fanning out for
     // those users guarantees the consumer does a 14-day scan that finds
     // nothing. Cuts the daily queue volume by ~60% on a typical day.
-    const { results } = await env.DB_LEDGER
-      .prepare(
-        `SELECT user_id FROM transactions
-         WHERE date >= ?
-         GROUP BY user_id
-         HAVING COUNT(*) >= 2
-         LIMIT 20000`,
-      )
-      .bind(since)
-      .all<{ user_id: string }>();
-    if (!results?.length) return;
+    // Cross-user scan — each ledger shard (one today) holds a disjoint set of
+    // users, so a per-shard GROUP BY user_id is complete; concatenate results.
+    const results: Array<{ user_id: string }> = [];
+    for (const ledger of allLedgerShards(env)) {
+      const { results: shardRows } = await ledger
+        .prepare(
+          `SELECT user_id FROM transactions
+           WHERE date >= ?
+           GROUP BY user_id
+           HAVING COUNT(*) >= 2
+           LIMIT 20000`,
+        )
+        .bind(since)
+        .all<{ user_id: string }>();
+      if (shardRows?.length) results.push(...shardRows);
+    }
+    if (!results.length) return;
 
     const runDate = new Date().toISOString();
     await sendFanoutBatch(env.FANOUT_QUEUE, results.map((r) => ({
@@ -363,18 +375,24 @@ async function notifyUpcomingBills(env: DailyCronEnv): Promise<void> {
     // class of wasted fan-out messages.
     const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000)
       .toISOString().split("T")[0]!;
-    const { results: activeUsers } = await env.DB_LEDGER
-      .prepare(
-        `SELECT user_id FROM transactions
-         WHERE date >= ?
-         GROUP BY user_id
-         HAVING COUNT(*) >= 5
-         LIMIT 20000`,
-      )
-      .bind(thirtyDaysAgo)
-      .all<{ user_id: string }>();
+    // Cross-user scan — disjoint users per shard (one today), so per-shard
+    // GROUP BY is complete; concatenate.
+    const activeUsers: Array<{ user_id: string }> = [];
+    for (const ledger of allLedgerShards(env)) {
+      const { results: shardRows } = await ledger
+        .prepare(
+          `SELECT user_id FROM transactions
+           WHERE date >= ?
+           GROUP BY user_id
+           HAVING COUNT(*) >= 5
+           LIMIT 20000`,
+        )
+        .bind(thirtyDaysAgo)
+        .all<{ user_id: string }>();
+      if (shardRows?.length) activeUsers.push(...shardRows);
+    }
 
-    if (!activeUsers || activeUsers.length === 0) return;
+    if (activeUsers.length === 0) return;
 
     const runDate = new Date().toISOString();
     await sendFanoutBatch(env.FANOUT_QUEUE, activeUsers.map((u) => ({
@@ -440,6 +458,10 @@ interface SizedDb {
 async function checkD1Sizes(env: DailyCronEnv): Promise<void> {
   if (!env.CLOUDFLARE_API_TOKEN) return; // optional — skip silently
 
+  // NOTE: size monitoring keys off CF database IDs, not D1 handles, so it
+  // can't go through allLedgerShards() (which returns handles only). When the
+  // ledger shards, add each shard's *_ID here so every shard is size-checked —
+  // otherwise a new shard would grow unmonitored toward the 10 GB cap.
   const dbs: SizedDb[] = [
     { binding: "DB_CORE",     name: "compound-core",     id: env.DB_CORE_ID },
     { binding: "DB_LEDGER",   name: "compound-ledger",   id: env.DB_LEDGER_ID },
@@ -729,19 +751,29 @@ async function archiveOldTransactions(env: DailyCronEnv): Promise<void> {
   try {
     // Find candidate (user_id, month) groups. Outer LIMIT bounds work;
     // the user_id-leading index makes this cheap even at scale.
-    const { results: groups } = await env.DB_LEDGER
-      .prepare(
-        `SELECT user_id, substr(date, 1, 7) AS month
-         FROM transactions
-         WHERE date < ?
-         GROUP BY user_id, substr(date, 1, 7)
-         ORDER BY month ASC
-         LIMIT ?`,
-      )
-      .bind(cutoffDate, TRANSACTION_ARCHIVE_MAX_GROUPS)
-      .all<ArchiveGroup>();
+    // Cross-user scan — candidate (user_id, month) groups live across all
+    // ledger shards (one today). Pull up to the cap per shard, then merge and
+    // re-apply month-ASC + the overall cap so the batch stays bounded.
+    const groupRows: ArchiveGroup[] = [];
+    for (const ledger of allLedgerShards(env)) {
+      const { results } = await ledger
+        .prepare(
+          `SELECT user_id, substr(date, 1, 7) AS month
+           FROM transactions
+           WHERE date < ?
+           GROUP BY user_id, substr(date, 1, 7)
+           ORDER BY month ASC
+           LIMIT ?`,
+        )
+        .bind(cutoffDate, TRANSACTION_ARCHIVE_MAX_GROUPS)
+        .all<ArchiveGroup>();
+      if (results?.length) groupRows.push(...results);
+    }
+    const groups = groupRows
+      .sort((a, b) => a.month.localeCompare(b.month))
+      .slice(0, TRANSACTION_ARCHIVE_MAX_GROUPS);
 
-    if (!groups || groups.length === 0) return;
+    if (groups.length === 0) return;
 
     for (const g of groups) {
       try {
@@ -757,17 +789,20 @@ async function archiveOldTransactions(env: DailyCronEnv): Promise<void> {
 
     // Visibility for backlog drift — if groupsRemaining stays > 0 for many
     // days in a row, raise TRANSACTION_ARCHIVE_MAX_GROUPS or move to a queue.
-    const backlogRow = await env.DB_LEDGER
-      .prepare(
-        `SELECT COUNT(*) AS n FROM (
-           SELECT 1 FROM transactions
-           WHERE date < ?
-           GROUP BY user_id, substr(date, 1, 7)
-         )`,
-      )
-      .bind(cutoffDate)
-      .first<{ n: number }>();
-    const groupsRemaining = backlogRow?.n ?? 0;
+    let groupsRemaining = 0;
+    for (const ledger of allLedgerShards(env)) {
+      const backlogRow = await ledger
+        .prepare(
+          `SELECT COUNT(*) AS n FROM (
+             SELECT 1 FROM transactions
+             WHERE date < ?
+             GROUP BY user_id, substr(date, 1, 7)
+           )`,
+        )
+        .bind(cutoffDate)
+        .first<{ n: number }>();
+      groupsRemaining += backlogRow?.n ?? 0;
+    }
     await env.KV_CACHE.put(
       "metrics:archiveBacklogGroups",
       JSON.stringify({ groupsRemaining, at: new Date().toISOString() }),
@@ -796,7 +831,10 @@ async function archiveOneUserMonth(
   const [y, m] = month.split("-").map(Number) as [number, number];
   const next = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
 
-  const { results: rows } = await env.DB_LEDGER
+  // Per-user operation — every read/write below targets this user's ledger.
+  const ledger = ledgerForUser(userId, env);
+
+  const { results: rows } = await ledger
     .prepare(
       `SELECT id, user_id, account_id, category_id, date, amount_cents,
               merchant_name, category, name, pending, notes,
@@ -846,7 +884,7 @@ async function archiveOneUserMonth(
   // 3. Upsert summary rows. INSERT OR REPLACE because a re-run after
   //    partial failure must converge on the same final state.
   const summaryStmts = Array.from(buckets.entries()).map(([categoryKey, b]) =>
-    env.DB_LEDGER
+    ledger
       .prepare(
         `INSERT OR REPLACE INTO transaction_monthly_summary
            (user_id, month, category_key, txn_count, total_cents, spend_cents, income_cents)
@@ -855,11 +893,11 @@ async function archiveOneUserMonth(
       .bind(userId, month, categoryKey, b.txn_count, b.total_cents, b.spend_cents, b.income_cents),
   );
   if (summaryStmts.length > 0) {
-    await env.DB_LEDGER.batch(summaryStmts);
+    await ledger.batch(summaryStmts);
   }
 
   // 4. Delete the raw rows. FTS5 triggers cascade the index automatically.
-  await deleteByIdsChunked(env.DB_LEDGER, "transactions", rows.map((r) => r.id));
+  await deleteByIdsChunked(ledger, "transactions", rows.map((r) => r.id));
 
   return rows.length;
 }

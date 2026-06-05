@@ -57,21 +57,21 @@ function buildPrompt(input: InsightInput): string {
     .join(", ") || "no transaction data yet";
 
   const stressBlurb: Record<BiggestStress, string> = {
-    not_enough_month:  "they feel like there's not enough month at the end of the money",
-    credit_card_debt:  "they're carrying credit card debt they want to pay down",
-    no_emergency_fund: "they don't yet have an emergency fund",
-    partner_conflict:  "they and their partner argue about money",
-    just_curious:      "they just want to see where the money is going",
+    not_enough_month:  "you feel like there's not enough month at the end of the money",
+    credit_card_debt:  "you're carrying credit card debt you want to pay down",
+    no_emergency_fund: "you don't yet have an emergency fund",
+    partner_conflict:  "you and your partner argue about money",
+    just_curious:      "you just want to see where the money is going",
   };
   const stressLine = input.biggestStress
-    ? `Their biggest stress: ${stressBlurb[input.biggestStress]}.`
+    ? `Your biggest stress: ${stressBlurb[input.biggestStress]}.`
     : "";
 
   const tone = input.variant === "onboarding"
-    ? "This is their first session — be warm and motivating."
-    : "This is their weekly check-in — be direct and practical.";
+    ? "This is your first session — be warm and motivating."
+    : "This is your weekly check-in — be direct and practical.";
 
-  return `You are a friendly financial data observer. Write TWO observation sentences (no markdown, no bullets, no preamble): the first notes a specific pattern in their spending with a number, the second adds context or a related trend. Be specific with numbers. Be encouraging but never give financial advice, recommendations, or tell them what to do — only observe what the data shows.
+  return `You are a friendly financial data observer speaking directly to the user. Write TWO observation sentences (no markdown, no bullets, no preamble): the first notes a specific pattern in your spending with a number, the second adds context or a related trend. Address the user in the second person ("you"/"your") — never refer to them in the third person ("they"/"their"). Be specific with numbers. Be encouraging but never give financial advice, recommendations, or tell you what to do — only observe what the data shows.
 
 User context:
 - Monthly take-home: ${income}

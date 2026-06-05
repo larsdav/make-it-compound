@@ -25,6 +25,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { invalidateRecurringCaches } from "@/lib/recurring";
 import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
@@ -59,7 +60,7 @@ export async function POST(req: NextRequest) {
   const data = parsed.data;
 
   const env    = await getEnvAsync();
-  const ledger = openWriteSession(env.DB_LEDGER);
+  const ledger = openWriteSession(ledgerForUser(user.id, env));
   const placeholders = data.ids.map(() => "?").join(",");
 
   try {

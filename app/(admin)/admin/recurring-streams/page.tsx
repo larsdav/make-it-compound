@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { getEnvAsync } from "@/lib/cf-context";
+import { allLedgerShards } from "@/lib/db/ledger";
 import { fmtCents } from "@/lib/format";
 import SyncButton from "./SyncButton";
 
@@ -53,18 +54,27 @@ function statusBadge(status: string): { label: string; cls: string } {
 export default async function RecurringStreamsPage() {
   const env = await getEnvAsync();
 
-  const { results: rows } = await env.DB_LEDGER
-    .prepare(
-      `SELECT user_id, stream_type, merchant_name, description, status, frequency,
-              average_amount_cents, last_amount_cents, pfc_primary, pfc_detailed,
-              merchant_entity_id, first_date, last_date, updated_at
-       FROM recurring_streams
-       ORDER BY updated_at DESC
-       LIMIT 500`,
-    )
-    .all<StreamRow>();
+  // Cross-user debug view — recurring_streams spans every user, so query each
+  // ledger shard (one today), then merge + re-sort + cap to the global top 500.
+  const shardResults = await Promise.all(
+    allLedgerShards(env).map((ledger) =>
+      ledger
+        .prepare(
+          `SELECT user_id, stream_type, merchant_name, description, status, frequency,
+                  average_amount_cents, last_amount_cents, pfc_primary, pfc_detailed,
+                  merchant_entity_id, first_date, last_date, updated_at
+           FROM recurring_streams
+           ORDER BY updated_at DESC
+           LIMIT 500`,
+        )
+        .all<StreamRow>(),
+    ),
+  );
 
-  const streams = rows ?? [];
+  const streams = shardResults
+    .flatMap((r) => r.results ?? [])
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+    .slice(0, 500);
   const counts = {
     total:   streams.length,
     mature:  streams.filter((s) => s.status === "MATURE").length,

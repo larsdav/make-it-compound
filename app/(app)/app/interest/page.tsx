@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getRequestUser } from "@/lib/auth/request-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { ensureSystemCategories } from "@/lib/categories/system";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getTaxInputs } from "@/lib/tax/inputs";
@@ -95,23 +96,23 @@ export default async function InterestPage() {
   const idsPh = scope.userIds.map(() => "?").join(",");
 
   const [ytdRow, lastYearRow, monthlyRes, txnsRes, perAccountRes, lifetimeRow, perKindMonthlyRes, profileAgg, taxInputs] = await Promise.all([
-    env.DB_LEDGER.prepare(
+    ledgerForUser(user.id, env).prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS total
        FROM transactions
        WHERE ${sc1.whereClause} AND category_id = ? AND date >= ? AND date <= ?`,
     ).bind(...sc1.binds, interestId, yearStart, yearEnd).first<{ total: number }>(),
-    env.DB_LEDGER.prepare(
+    ledgerForUser(user.id, env).prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS total
        FROM transactions
        WHERE ${sc2.whereClause} AND category_id = ? AND date >= ? AND date <= ?`,
     ).bind(...sc2.binds, interestId, lastYearStart, lastYearEnd).first<{ total: number }>(),
-    env.DB_LEDGER.prepare(
+    ledgerForUser(user.id, env).prepare(
       `SELECT substr(date, 1, 7) AS ym, SUM(amount_cents) AS total
        FROM transactions
        WHERE ${sc3.whereClause} AND category_id = ? AND date >= ?
        GROUP BY ym ORDER BY ym ASC`,
     ).bind(...sc3.binds, interestId, trailingStart).all<{ ym: string; total: number }>(),
-    env.DB_LEDGER.prepare(
+    ledgerForUser(user.id, env).prepare(
       `SELECT date, merchant_name, name, amount_cents, account_id
        FROM transactions
        WHERE ${sc4.whereClause} AND category_id = ?
@@ -121,7 +122,7 @@ export default async function InterestPage() {
       amount_cents: number; account_id: string | null;
     }>(),
     // Per-account YTD totals — drives the breakdown card.
-    env.DB_LEDGER.prepare(
+    ledgerForUser(user.id, env).prepare(
       `SELECT account_id, SUM(amount_cents) AS total
        FROM transactions
        WHERE ${sc5.whereClause} AND category_id = ? AND date >= ? AND date <= ?
@@ -129,14 +130,14 @@ export default async function InterestPage() {
     ).bind(...sc5.binds, interestId, yearStart, yearEnd).all<{ account_id: string | null; total: number }>(),
     // Lifetime — every interest charge ever recorded. Combined with profile
     // created_at this becomes the "since you joined Compound" number.
-    env.DB_LEDGER.prepare(
+    ledgerForUser(user.id, env).prepare(
       `SELECT COALESCE(SUM(amount_cents), 0) AS total
        FROM transactions
        WHERE ${sc6.whereClause} AND category_id = ?`,
     ).bind(...sc6.binds, interestId).first<{ total: number }>(),
     // Per-(kind, month) totals — drives the stacked monthly bars. We compute
     // kind in app code (cross-DB) so the SQL just groups by month + account.
-    env.DB_LEDGER.prepare(
+    ledgerForUser(user.id, env).prepare(
       `SELECT substr(date, 1, 7) AS ym, account_id, SUM(amount_cents) AS total
        FROM transactions
        WHERE ${sc7.whereClause} AND category_id = ? AND date >= ?

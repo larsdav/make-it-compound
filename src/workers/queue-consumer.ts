@@ -1061,16 +1061,21 @@ async function handleSentryForward(request: Request, env: ConsumerEnv): Promise<
       source_worker: "main",
     };
 
-    // Real Error instances also fingerprint as an Issue for grouping.
+    // Real Error instances also fingerprint as an Issue for grouping, now
+    // carrying the original message + stack forwarded from the main worker.
     if (body.level === "error" && body.err) {
       const tags: Record<string, string> = { evt: body.event, source_worker: "main" };
       const mod = body.fields && typeof body.fields.module === "string" ? body.fields.module : undefined;
       if (mod) tags.module = mod;
 
+      // Attach the affected user id (id only — no PII) for grouping/filtering.
+      const uid = body.fields && typeof body.fields.userId === "string" ? body.fields.userId : undefined;
+      const user = uid ? { id: uid } : undefined;
+
       const synth = new Error(body.err.msg ?? body.event);
       synth.name  = body.err.name ?? "Error";
       if (body.err.stack) synth.stack = body.err.stack;
-      Sentry.captureException(synth, { level: "error", tags, extra: body.fields ?? {} });
+      Sentry.captureException(synth, { level: "error", tags, extra: body.fields ?? {}, user });
     }
 
     // Always also ship the log line so it appears in the Logs tab —

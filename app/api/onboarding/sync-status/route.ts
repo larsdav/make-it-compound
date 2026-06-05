@@ -12,6 +12,7 @@
 import { NextResponse } from "next/server";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { unauthorized } from "@/lib/api-error";
 
 export async function GET() {
@@ -26,7 +27,7 @@ export async function GET() {
       .prepare("SELECT COUNT(*) AS n FROM plaid_items WHERE user_id = ? AND status = 'active'")
       .bind(user.id)
       .first<{ n: number }>(),
-    env.DB_LEDGER
+    ledgerForUser(user.id, env)
       .prepare("SELECT COUNT(*) AS n FROM transactions WHERE user_id = ?")
       .bind(user.id)
       .first<{ n: number }>(),

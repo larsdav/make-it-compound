@@ -18,6 +18,7 @@
  */
 
 import type { CompoundEnv } from "@/lib/db/env";
+import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql, type HouseholdReadScope } from "@/lib/household";
 import { WEALTH_BUILDING_ROLES } from "@/lib/categories/flow-role";
 
@@ -76,7 +77,8 @@ export async function getWealthBuildingTotals(
     .toISOString().slice(0, 10);
   const txSc = householdScopeSql(useScope, "user_id");
   const idPh = [...roleById.keys()].map(() => "?").join(",");
-  const { results: sums } = await env.DB_LEDGER.prepare(
+  // Ledger seam — household-scoped read via the primary user's store (one shard today).
+  const { results: sums } = await ledgerForUser(userId, env).prepare(
     `SELECT category_id, SUM(amount_cents) AS cents
        FROM transactions
       WHERE ${txSc.whereClause}

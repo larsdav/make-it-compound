@@ -69,7 +69,7 @@ app, `(coach)` coach platform, `(admin)` admin. The full route inventory is in
 | Payments | Stripe |
 | Email | Resend |
 | AI | Cloudflare Workers AI via AI Gateway + Vectorize |
-| Error tracking | Sentry (server/worker live; client-side deferred) |
+| Error tracking | Sentry (server, consumer worker, and client/browser all live) |
 | Courses / booking / video | Teachable / Calendly / YouTube (all external embeds) |
 
 ## Repo layout (orientation)
