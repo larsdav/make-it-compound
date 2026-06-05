@@ -65,11 +65,10 @@ test.describe("Webhook endpoints — signature enforcement", () => {
 });
 
 test.describe("Route enumeration protection", () => {
-  // Middleware auth-redirects unauthenticated users to sign-in before role checks run.
-  // The 404-guard (hiding route existence) fires for authenticated wrong-role users —
-  // that requires a live session + D1, so it lives in the CF-runtime suite.
-  // Here we verify that unauthenticated access to these sensitive routes does NOT
-  // return 200 or expose content, and never leaks stack traces or internal detail.
+  // Middleware returns 404 for unauthenticated /coach/* and /admin/* requests —
+  // hiding route existence from anonymous callers (non-enumerable design).
+  // /app/* redirects to /login instead (its existence is intentionally public).
+  // Either way, sensitive routes must never return 200 to unauthenticated visitors.
   const SENSITIVE_ROUTES = [
     "/admin",
     "/admin/users",
@@ -84,10 +83,10 @@ test.describe("Route enumeration protection", () => {
   ];
 
   for (const route of SENSITIVE_ROUTES) {
-    test(`${route} does not return 200 to unauthenticated callers`, async ({ page }) => {
-      await page.goto(route);
-      // Must redirect to login — never serve content to unauthenticated visitors
-      await expect(page).toHaveURL(/login/);
+    test(`${route} does not return 200 to unauthenticated callers`, async ({ request }) => {
+      const res = await request.get(route, { maxRedirects: 0 });
+      // 404 (non-enumerable) or 3xx (redirect to login) — never 200.
+      expect(res.status()).not.toBe(200);
     });
   }
 });

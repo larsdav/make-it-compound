@@ -73,13 +73,12 @@ test.describe("Protected PUT endpoints — auth enforcement", () => {
   });
 });
 
-// ── Admin page routes — redirect for unauthenticated visitors ────────────────
-// Unauthenticated requests are redirected to sign-in by middleware before the
-// 404-guard (which hides route existence for wrong-role authenticated users) runs.
-// The 404 for unauthorized access is tested separately in the CF-runtime suite
-// using authenticated fixtures with incorrect roles.
+// ── Admin page routes — 404 for unauthenticated visitors ─────────────────────
+// Middleware returns 404 (not a login redirect) for /admin/* when unauthenticated.
+// This is intentional: hiding route existence prevents enumeration by anonymous
+// callers. Authenticated users with the wrong role also get 404 (not 403).
 
-test.describe("Admin page routes — redirect unauthenticated visitors", () => {
+test.describe("Admin page routes — 404 for unauthenticated visitors", () => {
   const ADMIN_PAGES = [
     "/admin",
     "/admin/users",
@@ -89,9 +88,10 @@ test.describe("Admin page routes — redirect unauthenticated visitors", () => {
   ];
 
   for (const path of ADMIN_PAGES) {
-    test(`page ${path} → sign-in redirect`, async ({ page }) => {
-      await page.goto(path);
-      await expect(page).toHaveURL(/login/);
+    test(`page ${path} → 404 (non-enumerable)`, async ({ page }) => {
+      const res = await page.goto(path);
+      expect(res?.status()).toBe(404);
+      await expect(page).not.toHaveURL(/login/);
     });
   }
 });

@@ -75,18 +75,18 @@ test.describe("Marketing pages", () => {
 });
 
 test.describe("Auth pages", () => {
-  test("/auth/sign-in shows the magic-link form", async ({ page }) => {
-    await page.goto("/auth/sign-in");
-    await expect(page).toHaveURL(/sign-in/);
+  // The sign-in form lives at /login. /auth/sign-in redirects there.
+  test("/login shows the magic-link form", async ({ page }) => {
+    await page.goto("/login");
+    await expect(page).toHaveURL(/login/);
     await expect(page.locator("input[type=email]")).toBeVisible();
     // Submit button
     await expect(page.getByRole("button", { name: /send|sign in|magic/i })).toBeVisible();
   });
 
-  test("/auth/sign-in does not redirect authenticated-looking requests", async ({ page }) => {
-    // Just confirm the page itself renders (not a loop or 500)
+  test("/auth/sign-in redirects to /login", async ({ page }) => {
     await page.goto("/auth/sign-in");
-    await expect(page).not.toHaveURL(/500|error/i);
+    await expect(page).toHaveURL(/login/);
     await expect(page.locator("input[type=email]")).toBeVisible();
   });
 });

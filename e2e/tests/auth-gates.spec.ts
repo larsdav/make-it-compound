@@ -5,6 +5,13 @@
  * correctly blocks and redirects requests to protected zones.  All tests run
  * against next dev (no CF bindings needed — middleware redirects unauthenticated
  * requests before any D1 access occurs).
+ *
+ * Middleware gate rules (from middleware.ts):
+ *   /app/*   — redirect to /login (sign-in flow; route existence is public)
+ *   /coach/* — 404 (non-enumerable; hides route existence from anonymous callers)
+ *   /admin/* — 404 (non-enumerable; same reason)
+ *
+ * The sign-in form lives at /login (not /auth/sign-in which redirects there).
  */
 
 import { test, expect } from "@playwright/test";
@@ -48,54 +55,50 @@ test.describe("Unauthenticated /app/* access", () => {
   });
 });
 
-test.describe("Unauthenticated /coach/* access", () => {
-  // Middleware redirects unauthenticated users to sign-in before role checks run.
-  // The 404 behaviour (hiding route existence) applies only to authenticated
-  // users whose role doesn't grant access — not to unauthenticated visitors.
-  test("/coach redirects to sign-in for unauthenticated visitors", async ({ page }) => {
-    await page.goto("/coach");
-    await expect(page).toHaveURL(/login/);
-  });
+test.describe("Unauthenticated /coach/* access — 404 (non-enumerable)", () => {
+  // Middleware returns 404 for unauthenticated /coach/* requests so anonymous
+  // callers cannot confirm these routes exist (same behaviour as authenticated
+  // users with the wrong role). This is intentional security design.
+  const COACH_ROUTES = ["/coach", "/coach/settings", "/coach/invite"];
 
-  test("/coach/settings redirects to sign-in", async ({ page }) => {
-    await page.goto("/coach/settings");
-    await expect(page).toHaveURL(/login/);
-  });
-
-  test("/coach/invite redirects to sign-in", async ({ page }) => {
-    await page.goto("/coach/invite");
-    await expect(page).toHaveURL(/login/);
-  });
+  for (const route of COACH_ROUTES) {
+    test(`${route} returns 404 for unauthenticated visitors`, async ({ page }) => {
+      const res = await page.goto(route);
+      expect(res?.status()).toBe(404);
+      // Must NOT redirect to login (that would reveal route existence)
+      await expect(page).not.toHaveURL(/login/);
+    });
+  }
 });
 
-test.describe("Unauthenticated /admin/* access", () => {
-  // Same as /coach — unauthenticated requests hit the auth redirect in middleware
-  // before the 404-guard logic runs.
-  test("/admin redirects to sign-in for unauthenticated visitors", async ({ page }) => {
-    await page.goto("/admin");
-    await expect(page).toHaveURL(/login/);
-  });
+test.describe("Unauthenticated /admin/* access — 404 (non-enumerable)", () => {
+  // Same policy as /coach — admin routes are non-enumerable.
+  const ADMIN_ROUTES = ["/admin", "/admin/users", "/admin/coaches"];
 
-  test("/admin/users redirects to sign-in", async ({ page }) => {
-    await page.goto("/admin/users");
-    await expect(page).toHaveURL(/login/);
-  });
-
-  test("/admin/coaches redirects to sign-in", async ({ page }) => {
-    await page.goto("/admin/coaches");
-    await expect(page).toHaveURL(/login/);
-  });
+  for (const route of ADMIN_ROUTES) {
+    test(`${route} returns 404 for unauthenticated visitors`, async ({ page }) => {
+      const res = await page.goto(route);
+      expect(res?.status()).toBe(404);
+      await expect(page).not.toHaveURL(/login/);
+    });
+  }
 });
 
 test.describe("Sign-in page", () => {
   test("renders the magic-link form without error", async ({ page }) => {
-    await page.goto("/auth/sign-in");
-    await expect(page).toHaveURL(/sign-in/);
+    // The sign-in form lives at /login. /auth/sign-in redirects there.
+    await page.goto("/login");
+    await expect(page).toHaveURL(/login/);
     await expect(page.locator("input[type=email]")).toBeVisible();
   });
 
-  test("shows an error hint for an invalid email attempt", async ({ page }) => {
+  test("/auth/sign-in redirects to /login", async ({ page }) => {
     await page.goto("/auth/sign-in");
+    await expect(page).toHaveURL(/login/);
+  });
+
+  test("shows an error hint for an invalid email attempt", async ({ page }) => {
+    await page.goto("/login");
     await page.locator("input[type=email]").fill("not-an-email");
     await page.getByRole("button", { name: /send|sign in|magic/i }).click();
     // Browser or app validation should flag the email

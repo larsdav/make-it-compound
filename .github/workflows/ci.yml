@@ -162,51 +162,101 @@ jobs:
           # remediate the history or allowlist a confirmed false-positive in a
           # committed `.gitleaks.toml` / `.gitleaksignore`.
 
-  # ── E2E tests (Playwright against next dev) ──────────────────────────────
-  # Targets http://localhost:3000 (next dev, auto-started by webServer config).
-  # Tests that need D1/KV/CF bindings skip themselves via requiresCfRuntime().
-  # Auth fixtures are created from SUPABASE_SERVICE_ROLE_KEY_E2E when present;
-  # if the secret is absent or a placeholder, global-setup writes stub files
-  # and only unauthenticated tests run — all 88 are in that category.
-  # TEMPORARILY COMMENTED OUT
-  # test_e2e:
-  #   name: E2E tests (Playwright / next dev)
-  #   needs: setup
-  #   runs-on: ubuntu-latest
-  #   timeout-minutes: 15
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - uses: actions/setup-node@v4
-  #       with: { node-version: 22 }
-  #     - uses: actions/cache@v4
-  #       with:
-  #         path: node_modules
-  #         key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+  # ── E2E tests (Playwright against dev.makeitcompound.com) ────────────────
+  # Runs AFTER the dev deploy so it tests the actual deployed worker — all
+  # 246 tests run including the 91 that need D1/KV/CF bindings.
   #
-  #     - name: Install Playwright browsers
-  #       run: npx playwright install --with-deps chromium
+  # Job flow:
+  #   1. Create / reuse Supabase test users + write storageState cookie files
+  #      (global-setup.ts, runs via `npx playwright test --list` dry-run)
+  #   2. Seed matching D1 rows in compound-core-dev via wrangler d1 execute
+  #      --remote so middleware can look up profile + subscription
+  #   3. Run the full Playwright suite against https://dev.makeitcompound.com
   #
-  #     - name: Run E2E tests
-  #       env:
-  #         # Real Supabase creds for auth fixture creation (optional).
-  #         # Without this secret the 88 unauthenticated tests still run; auth-
-  #         # dependent tests are skipped (requiresCfRuntime guard).
-  #         SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY_E2E }}
-  #         NEXT_PUBLIC_SUPABASE_URL:  ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-  #         NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-  #         SUPABASE_JWT_SECRET:       ${{ secrets.SUPABASE_JWT_SECRET }}
-  #         # Force fresh auth-file creation every CI run (no stale cookies).
-  #         PLAYWRIGHT_FORCE_SETUP: "1"
-  #         CI: "true"
-  #       run: npm run test:e2e
+  # Required secrets (set in repo Settings → Secrets):
+  #   NEXT_PUBLIC_SUPABASE_URL        dev Supabase project URL
+  #   NEXT_PUBLIC_SUPABASE_ANON_KEY   dev Supabase anon key
+  #   SUPABASE_SERVICE_ROLE_KEY_E2E   dev Supabase service-role key
+  #                                   (separate from prod — named _E2E)
+  #   CLOUDFLARE_API_TOKEN            already set (deploy uses it)
+  #   CLOUDFLARE_ACCOUNT_ID           already set (deploy uses it)
   #
-  #     - name: Upload Playwright report on failure
-  #       if: failure()
-  #       uses: actions/upload-artifact@v4
-  #       with:
-  #         name: playwright-report-${{ github.sha }}
-  #         path: playwright-report/
-  #         retention-days: 7
+  # Tradeoff vs option 2 (wrangler dev --remote):
+  #   Tests run on the deployed worker, not the PR branch directly. The
+  #   deploy-dev job runs first, so by the time E2E runs the worker IS
+  #   the current commit. Lag is ~2 min (deploy time) not code divergence.
+  test_e2e:
+    name: E2E tests (Playwright / dev worker)
+    needs: [deploy-dev]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/cache@v4
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright (chromium only)
+        run: npx playwright install --with-deps chromium
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      # global-setup.ts creates test users in Supabase and writes
+      # storageState cookie files to e2e/.auth/. Running `--list` triggers
+      # the global setup without executing any tests.
+      - name: Create Supabase test users + auth fixtures
+        env:
+          PLAYWRIGHT_BASE_URL:          https://dev.makeitcompound.com
+          PLAYWRIGHT_SUPABASE_URL:      ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          PLAYWRIGHT_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          PLAYWRIGHT_SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY_E2E }}
+          PLAYWRIGHT_FORCE_SETUP: "1"
+          CI: "true"
+        run: npx playwright test --list --project=chromium
+
+      # Seed the D1 profile + subscription rows for the three test users so
+      # the middleware can look up their role and subscription status.
+      # seed-d1.ts reads e2e/.auth/test-users.json (written by global-setup).
+      - name: Seed D1 test data (compound-core-dev)
+        env:
+          CLOUDFLARE_API_TOKEN:  ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx tsx e2e/seed-d1.ts --env dev
+
+      # Give the worker a moment after seeding — D1 remote writes can take
+      # a second to be visible on all replicas.
+      - name: Wait for D1 replication (5s)
+        run: sleep 5
+
+      - name: Run full E2E suite against dev worker
+        env:
+          PLAYWRIGHT_BASE_URL: https://dev.makeitcompound.com
+          # Supabase creds needed by global-setup (already ran above, but
+          # Playwright re-invokes it unless auth files exist — they do).
+          PLAYWRIGHT_SUPABASE_URL:      ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          PLAYWRIGHT_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          PLAYWRIGHT_SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY_E2E }}
+          HEALTH_CHECK_SECRET: ${{ secrets.HEALTH_CHECK_SECRET }}
+          CI: "true"
+        run: npx playwright test --project=chromium
+
+      - name: Upload Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ github.sha }}
+          path: playwright-report/
+          retention-days: 14
 
   # ── Build + bundle ───────────────────────────────────────────────────────
   # On push (any branch): full OpenNext bundle → artifact for the deploy job.

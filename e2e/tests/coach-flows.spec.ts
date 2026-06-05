@@ -89,7 +89,8 @@ test.describe("Coach role boundary", () => {
   });
 });
 
-test.describe("Coach page routes — unauthenticated redirect", () => {
+test.describe("Coach page routes — 404 for unauthenticated visitors", () => {
+  // Middleware returns 404 for unauthenticated /coach/* — hiding route existence.
   const COACH_ROUTES = [
     "/coach",
     "/coach/settings",
@@ -99,9 +100,10 @@ test.describe("Coach page routes — unauthenticated redirect", () => {
   ];
 
   for (const route of COACH_ROUTES) {
-    test(`${route} redirects unauthenticated visitors to login`, async ({ page }) => {
-      await page.goto(route);
-      await expect(page).toHaveURL(/login/);
+    test(`${route} returns 404 for unauthenticated visitors (non-enumerable)`, async ({ page }) => {
+      const res = await page.goto(route);
+      expect(res?.status()).toBe(404);
+      await expect(page).not.toHaveURL(/login/);
     });
   }
 });

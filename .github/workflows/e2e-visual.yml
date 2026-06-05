@@ -67,7 +67,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  contents: write
   # Needed to post a PR comment with the diff summary.
   pull-requests: write
 
@@ -119,26 +119,49 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
-      # Diff mode: fail on any unexpected pixel change.
+      # Check whether linux baselines already exist in the repo.
+      - name: Check for existing linux snapshots
+        id: baseline
+        run: |
+          count=$(find e2e/tests/visual.spec.ts-snapshots -name '*-linux.png' 2>/dev/null | wc -l)
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+
+      # Diff mode — runs when linux baselines exist and update_snapshots is false.
+      # Fails on any unexpected pixel change.
       - name: Run visual regression tests (diff)
-        if: ${{ github.event.inputs.update_snapshots != 'true' }}
+        if: ${{ github.event.inputs.update_snapshots != 'true' && steps.baseline.outputs.count != '0' }}
         run: npx playwright test --project=visual --reporter=html
         env:
           CI: "true"
 
-      # Update mode: regenerate baselines and upload them as an artifact.
-      - name: Regenerate baseline screenshots
-        if: ${{ github.event.inputs.update_snapshots == 'true' }}
+      # Seed mode — runs when no linux baselines exist yet, or update_snapshots=true.
+      # Writes new baselines; the commit step below persists them.
+      - name: Regenerate / seed baseline screenshots
+        if: ${{ github.event.inputs.update_snapshots == 'true' || steps.baseline.outputs.count == '0' }}
         run: npx playwright test --project=visual --update-snapshots --reporter=html
         env:
           CI: "true"
+
+      # Commit any new or updated linux snapshots back to the branch.
+      - name: Commit updated linux snapshots
+        if: ${{ github.event.inputs.update_snapshots == 'true' || steps.baseline.outputs.count == '0' }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add e2e/tests/visual.spec.ts-snapshots/*-linux.png
+          if git diff --cached --quiet; then
+            echo "No new linux snapshots to commit."
+          else
+            git commit -m "chore: update linux visual snapshots [skip ci]"
+            git push origin HEAD:${{ github.head_ref || github.ref_name }}
+          fi
 
       - name: Upload updated snapshots artifact
         if: ${{ github.event.inputs.update_snapshots == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: visual-snapshots
-          path: e2e/tests/__snapshots__/
+          path: e2e/tests/visual.spec.ts-snapshots/
           retention-days: 7
 
       # Always upload the HTML report so diffs are inspectable without a local repro.
@@ -168,7 +191,7 @@ jobs:
               '**If the change is intentional** (design update, copy change):',
               '1. Run this workflow with **update_snapshots = true** via the Actions tab.',
               '2. Download the `visual-snapshots` artifact.',
-              '3. Replace `e2e/tests/__snapshots__/` in your branch and commit.',
+              '3. Replace `e2e/tests/visual.spec.ts-snapshots/` in your branch and commit.',
               '',
               '_Or locally: `npm run e2e:update-snapshots`, then commit the new PNGs._',
             ].join('\n');

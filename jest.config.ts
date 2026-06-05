@@ -31,13 +31,14 @@ const config: Config = {
     "!**/*.d.ts",
     "!**/node_modules/**",
   ],
-  // Measured 2026-06-05 after third test pass (DB-bound + AI unit tests added):
-  //   lib/ + middleware.ts: 60.35% stmts | 81.62% branches | 62.07% funcs
-  // Branches above 80%. Remaining gaps:
-  //   - lib/reports/monthly.ts (40%) — assembleMonthlyReport needs full household+AI harness
-  //   - lib/wins/detector.ts (25%) — detector sub-functions hit partially; remaining paths need
-  //     per-detector mock sequences that are complex but achievable
-  //   - lib/ai/categorize.ts etc — Workers AI call chains partially covered
+  // Measured 2026-06-05 after fourth test pass (mutations + mfa/step-up + plaid/error-classifier):
+  //   lib/ + middleware.ts: 62.27% stmts | 81.86% branches | 64.36% funcs
+  // Branches well above 80%. Remaining gaps (all have D1/AI dependencies):
+  //   - lib/plaid/sync.ts (15%)      — 1060 uncovered stmts; full sync logic needs Workers harness
+  //   - lib/ai/categorize.ts (33%)   — Workers AI; covered by budget.ts guard tests but body untested
+  //   - lib/sessions.ts (0%)         — Supabase session management; needs full auth harness
+  //   - lib/auth/jwt-fast.ts (0%)    — JWT fast-path; requires crafted JWT tokens + JWKS mock
+  //   - lib/reports/monthly.ts (40%) — assembleMonthlyReport needs multi-DB + AI harness
   // Thresholds set to measured reality — raise incrementally, never lower.
   coverageThreshold: {
     global: {
