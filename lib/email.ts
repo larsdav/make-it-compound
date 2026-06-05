@@ -524,6 +524,101 @@ export async function sendCoachApprovedEmail(input: {
 }
 
 /**
+ * Sent to the applicant immediately after they submit a coach application.
+ * Confirms receipt and sets the expectation of a 2-business-day review.
+ * Deliberately contains NO connection code — that only ships in the approval email.
+ */
+export async function sendCoachApplicationReceivedEmail(input: {
+  email:     string;
+  coachName: string;
+}): Promise<void> {
+  await billingEmail(
+    input.email,
+    `We received your coaching application`,
+    `Application received, ${input.coachName.split(" ")[0]}`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Thanks for applying to Compound for Coaches. We review every application to confirm credentials before granting access to client financial data.</p>
+     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">You'll hear back from us within <strong>2 business days</strong>. In the meantime there's nothing else you need to do.</p>
+     <p style="margin:0;font-size:14px;color:#94a3b8;line-height:1.6">Questions? Reply to this email and we'll help.</p>`,
+    `${SITE_URL}/coaches/apply`,
+    "Back to the site",
+    `coach-application-received/${input.email}`,
+  );
+}
+
+/**
+ * Sent to the applicant when an admin rejects their coach application.
+ * Includes the admin's stated reason and invites them to reapply in future.
+ */
+export async function sendCoachApplicationRejectedEmail(input: {
+  email:     string;
+  coachName: string;
+  reason:    string;
+}): Promise<void> {
+  const reasonBlock = input.reason
+    ? `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6"><strong>Reason:</strong> ${escapeHtml(input.reason)}</p>`
+    : "";
+  await billingEmail(
+    input.email,
+    `Update on your Compound for Coaches application`,
+    `Application update`,
+    `<p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">Thank you for your interest in Compound for Coaches. After reviewing your application, we're unable to approve it at this time.</p>
+     ${reasonBlock}
+     <p style="margin:0 0 16px;font-size:15px;color:#475569;line-height:1.6">If your circumstances change or you'd like to discuss this, please reply to this email — we're happy to help.</p>`,
+    `${SITE_URL}/coaches`,
+    "Learn more about Compound",
+    `coach-application-rejected/${input.email}/${new Date().toISOString().slice(0, 10)}`,
+  );
+}
+
+/**
+ * Sent to ADMIN_ALERT_EMAIL when a new coach application is submitted.
+ * Includes credential type and a direct link to the admin review queue.
+ */
+export async function sendAdminCoachApplicationEmail(input: {
+  applicantName:       string;
+  applicantEmail:      string;
+  practiceDescription: string;
+}): Promise<void> {
+  const env = await getEnvAsync();
+  const adminEmail = (env as unknown as { ADMIN_ALERT_EMAIL?: string }).ADMIN_ALERT_EMAIL;
+  if (!adminEmail) return;
+
+  await trackedSend({
+    to:      adminEmail,
+    subject: `New coach application — ${input.applicantName}`,
+    idempotencyKey: `admin-coach-application/${input.applicantEmail}/${new Date().toISOString().slice(0, 10)}`,
+    html: `
+<!DOCTYPE html><html><body style="font-family:sans-serif;background:#FAF8F4;margin:0;padding:40px 16px">
+  <div style="max-width:520px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 1px 4px rgba(0,0,0,.08)">
+    <div style="background:#085041;padding:28px 32px;text-align:center">
+      <span style="font-size:20px;font-weight:700;color:#fff;letter-spacing:-.3px">Make It <span style="color:#EF9F27">Compound</span></span>
+    </div>
+    <div style="padding:40px 32px">
+      <h1 style="margin:0 0 12px;font-size:22px;font-weight:700;color:#1A1A18">New coach application</h1>
+      <table style="width:100%;font-size:14px;color:#475569;border-collapse:collapse;margin:0 0 24px">
+        <tr><td style="padding:6px 0;font-weight:600;color:#1A1A18;width:140px">Name</td><td>${escapeHtml(input.applicantName)}</td></tr>
+        <tr><td style="padding:6px 0;font-weight:600;color:#1A1A18">Email</td><td>${escapeHtml(input.applicantEmail)}</td></tr>
+      </table>
+      <p style="font-size:13px;font-weight:600;color:#1A1A18;margin:0 0 6px">How they currently help people with money:</p>
+      <blockquote style="margin:0 0 24px;padding:12px 16px;border-left:3px solid #EF9F27;background:#FAF8F4;font-size:14px;color:#475569;line-height:1.6">
+        ${escapeHtml(input.practiceDescription)}
+      </blockquote>
+      <div style="text-align:center;margin:32px 0 8px">
+        <a href="${SITE_URL}/admin/coaches/applications"
+           style="display:inline-block;background:#085041;color:#fff;font-weight:600;font-size:14px;padding:12px 28px;border-radius:12px;text-decoration:none">
+          Review application →
+        </a>
+      </div>
+    </div>
+    <div style="background:#f8fafc;padding:20px 32px;text-align:center;border-top:1px solid #f1f5f9">
+      <p style="margin:0;font-size:12px;color:#94a3b8">© ${new Date().getFullYear()} ${SITE_NAME}</p>
+    </div>
+  </div>
+</body></html>`.trim(),
+  });
+}
+
+/**
  * Sent by the daily cron to coaches who were approved 7+ days ago but never
  * picked a plan at /coach/onboarding. One-shot per coach — dedup is enforced
  * by the caller via KV (`coach:activation_reminder:<coachId>`).

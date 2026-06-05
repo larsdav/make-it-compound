@@ -138,7 +138,7 @@ async function globalSetup() {
     });
 
     if (createErr) {
-      if (!createErr.message.toLowerCase().includes("already registered")) {
+      if (!/already.*(registered|exists)/i.test(createErr.message)) {
         throw new Error(`Failed to create ${role} user: ${createErr.message}`);
       }
       // User already exists — look them up

@@ -177,12 +177,23 @@ CREATE TABLE IF NOT EXISTS coach_profiles (
   -- future migration once any external readers (analytics dumps, exports)
   -- are updated to read from coach_subscriptions instead.
   client_limit          INTEGER NOT NULL DEFAULT 10,
+  -- Application review infrastructure (migration 0079 + 0080).
+  -- 0079 added credential columns; 0080 dropped them and replaced with
+  -- practice_description — "financial coach" is an unregulated title so no
+  -- credential is legally required. Accountability comes from identity, the
+  -- Coach Agreement, and admin review.
+  practice_description        TEXT,  -- "How do you currently help people with money?" ≥20 chars
+  admin_review_note           TEXT,  -- note written by admin on approve/reject
+  submitted_at                TEXT,  -- when application was submitted (≠ created_at)
   created_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at            TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
 CREATE INDEX IF NOT EXISTS idx_coach_profiles_status   ON coach_profiles(application_status);
 CREATE INDEX IF NOT EXISTS idx_coach_profiles_accepting ON coach_profiles(is_accepting_clients)
   WHERE application_status = 'approved';
+CREATE INDEX IF NOT EXISTS idx_coach_profiles_pending_submitted
+  ON coach_profiles(submitted_at)
+  WHERE application_status = 'pending';
 
 -- ── coach_subscriptions ─────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS coach_subscriptions (

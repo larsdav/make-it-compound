@@ -136,9 +136,13 @@ export default async function PublicCoachLandingPage({
             <h2 className="text-xl font-bold text-brand-black dark:text-white mb-2">
               Ready to work with {coach.displayName.split(" ")[0]}?
             </h2>
-            <p className="text-sm text-gray-600 dark:text-gray-300 mb-5 leading-relaxed">
+            <p className="text-sm text-gray-600 dark:text-gray-300 mb-3 leading-relaxed">
               Sign up for Compound and your coach will be connected automatically — no codes to copy,
               no extra steps. Free 7-day trial, $12/month after.
+            </p>
+            <p className="text-xs text-gray-400 mb-5 leading-relaxed">
+              Connecting gives your coach <strong>read-only</strong> access to your budgets, transactions, and accounts. They cannot make changes to your data. You can disconnect at any time from your settings.
+              Make It Compound does not verify coach credentials. Coaches are not acting as fiduciaries — financial coaching is not regulated investment advice.
             </p>
             <div className="flex flex-col sm:flex-row gap-3">
               <Link
@@ -212,11 +216,6 @@ export default async function PublicCoachLandingPage({
         </Link>
       </p>
 
-      <p className="text-xs text-gray-400 text-center mt-3 max-w-xl mx-auto leading-relaxed">
-        Make It Compound does not verify coach credentials or professional licenses.
-        Coaches on this platform are not acting as fiduciaries. Financial coaching is not
-        regulated investment advice. Verify a coach&apos;s qualifications independently before engaging.
-      </p>
     </article>
   );
 }

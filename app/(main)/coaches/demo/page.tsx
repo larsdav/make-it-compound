@@ -106,7 +106,7 @@ export default function CoachDemoPage() {
             href="/coaches/apply"
             className="shrink-0 inline-block px-4 py-2 rounded-lg bg-white text-brand-green text-sm font-bold hover:bg-white/90"
           >
-            Start your 30-day free trial →
+            Apply Now →
           </Link>
         </div>
       </div>

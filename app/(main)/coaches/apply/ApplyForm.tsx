@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { Turnstile } from "@marsidev/react-turnstile";
 import { submitCoachApplyForm, type CoachApplyResult } from "./actions";
 import { logClientError } from "@/lib/log-client";
@@ -71,8 +72,6 @@ export default function ApplyForm() {
       if (result.ok) setStatus("submitted");
       else { setError(result.error); setStatus("error"); }
     } catch (e) {
-      // Server action threw (dropped connection / aborted RPC) — reset out of
-      // the submitting state so the user isn't stuck on a disabled button.
       logClientError("coach.apply_submit_failed", e, { module: "coach.apply" });
       setError("Couldn't reach the server. Check your connection and try again.");
       setStatus("error");
@@ -82,17 +81,16 @@ export default function ApplyForm() {
   if (status === "submitted") {
     return (
       <div className="bg-brand-green-light border border-brand-green/30 rounded-2xl p-8 text-center">
-        <h2 className="text-2xl font-bold text-brand-black mb-3">You&apos;re in.</h2>
+        <h2 className="text-2xl font-bold text-brand-black mb-3">Application submitted.</h2>
         <p className="text-gray-700 leading-relaxed max-w-md mx-auto mb-5">
-          Check your email — we sent your coach code and a link to pick a plan. You can sign in any time at{" "}
-          <a href="/login" className="text-brand-green font-semibold underline">/login</a> with that email.
+          We&apos;ll review your application and email you within 2 business days. No action needed on your end.
         </p>
-        <a
-          href="/login"
+        <Link
+          href="/"
           className="inline-block px-6 py-3 rounded-xl bg-brand-green text-white font-bold text-sm hover:bg-brand-green/85"
         >
-          Sign in to continue
-        </a>
+          Back to home
+        </Link>
       </div>
     );
   }
@@ -101,6 +99,22 @@ export default function ApplyForm() {
     <form onSubmit={handleSubmit} className="space-y-6">
       <Field label="Your name" name="fullName" type="text"  required maxLength={120} placeholder="Pat Diaz" autoComplete="name" />
       <Field label="Email"     name="email"    type="email" required placeholder="you@example.com" autoComplete="email" inputMode="email" />
+
+      <label className="block">
+        <span className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">
+          How do you currently help people with money? <span className="text-rose-500">*</span>
+        </span>
+        <textarea
+          name="practiceDescription"
+          required
+          minLength={20}
+          maxLength={1000}
+          rows={4}
+          placeholder="Tell us about your coaching practice, who you help, and how you work with clients. There's no right or wrong answer — we just want to know who you are."
+          className="w-full px-4 py-3 rounded-xl border border-stone-200 bg-white text-brand-black placeholder:text-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-brand-green focus:border-transparent resize-none"
+        />
+        <span className="text-xs text-gray-400 mt-1 block">At least 20 characters.</span>
+      </label>
 
       <fieldset className="space-y-3 rounded-xl border border-stone-200 bg-stone-50 p-4">
         <legend className="px-2 text-xs font-semibold text-brand-black uppercase tracking-wider">
@@ -158,8 +172,6 @@ export default function ApplyForm() {
           siteKey={siteKey}
           onSuccess={(token) => setCaptchaToken(token)}
           onExpire={() => setCaptchaToken(null)}
-          // Without onError a failed challenge leaves the token null and the
-          // submit button permanently disabled with no message.
           onError={() => {
             setCaptchaToken(null);
             setError("Couldn't load the verification challenge. Refresh the page and try again.");
@@ -174,11 +186,10 @@ export default function ApplyForm() {
         disabled={status === "submitting" || !captchaToken}
         className="w-full px-6 py-4 rounded-xl bg-brand-green text-white font-bold text-sm hover:bg-brand-green/85 disabled:opacity-60"
       >
-        {status === "submitting" ? "Creating account…" : "Create My Coach Account"}
+        {status === "submitting" ? "Submitting application…" : "Submit Application"}
       </button>
       <p className="text-xs text-gray-500 text-center">
-        Instant access. You&apos;ll get a magic-link sign-in to{" "}
-        <a href="/coach/onboarding" className="underline">/coach/onboarding</a> within seconds.
+        We review every application and respond within 2 business days.
       </p>
     </form>
   );

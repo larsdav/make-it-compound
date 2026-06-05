@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { createAdminClient } from "@/lib/auth/admin";
-import { listAllCoaches } from "@/lib/coach/access";
+import { listAllCoaches, pendingApplicationCount } from "@/lib/coach/access";
 
 export const metadata: Metadata = {
   title: "Admin · Coaches",
@@ -22,9 +22,10 @@ function formatDate(iso: string | null): string {
  */
 export default async function AdminCoachesPage() {
   const admin = createAdminClient();
-  const [coaches, { data: authUsers }] = await Promise.all([
+  const [coaches, { data: authUsers }, pendingCount] = await Promise.all([
     listAllCoaches(),
     admin.auth.admin.listUsers({ perPage: 1000 }),
+    pendingApplicationCount(),
   ]);
 
   const emailMap = new Map((authUsers?.users ?? []).map((u) => [u.id, u.email ?? null]));
@@ -35,6 +36,15 @@ export default async function AdminCoachesPage() {
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
         <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Coaches</h1>
         <p className="text-sm text-gray-500 mt-2">{coaches.length} coach{coaches.length === 1 ? "" : "es"} on the platform</p>
+        {pendingCount > 0 && (
+          <Link
+            href="/admin/coaches/applications"
+            className="inline-flex items-center gap-2 mt-3 px-4 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-sm font-semibold hover:bg-amber-100 transition-colors"
+          >
+            <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-amber-500 text-white text-xs font-bold">{pendingCount}</span>
+            pending application{pendingCount === 1 ? "" : "s"} awaiting review →
+          </Link>
+        )}
       </header>
 
       <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">

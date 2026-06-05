@@ -34,7 +34,7 @@ export default function ForCoachesPage() {
               href="/coaches/apply"
               className="px-8 py-4 rounded-xl bg-brand-green text-white font-bold text-sm hover:bg-brand-green/85"
             >
-              Start Free Trial
+              Apply Now
             </Link>
             <Link
               href="#pricing"
@@ -43,7 +43,7 @@ export default function ForCoachesPage() {
               See Pricing
             </Link>
           </div>
-          <p className="mt-4 text-xs text-gray-500">30-day free trial · no credit card required · cancel any time</p>
+          <p className="mt-4 text-xs text-gray-500">We review every application · 30 days free once approved · no credit card required</p>
           <p className="mt-6 text-sm">
             <Link href="/coaches/demo" className="text-brand-green font-semibold underline underline-offset-4 hover:text-brand-green/80">
               Or take a 2-minute tour of a sample client dashboard — no signup →
@@ -181,7 +181,7 @@ export default function ForCoachesPage() {
               { q: "What happens to my clients if I cancel?",
                 a: "Their data is untouched. They keep their Compound account. The coach connection stays in our records but you lose dashboard access until you resubscribe." },
               { q: "Who can sign up?",
-                a: "Any financial coach, advisor, or planner. Sign-up takes just your name and email — self-serve, no approval window. You add your bio, photo, specialties, and booking link from your coach settings afterward to populate your directory card." },
+                a: "Any financial coach, advisor, or planner — no certification required. Tell us about your practice, agree to the Coach Agreement, and we'll review your application within 2 business days. You add your bio, photo, specialties, and booking link from your coach settings once you're approved." },
             ].map((item) => (
               <details key={item.q} className="bg-white rounded-2xl p-6 group">
                 <summary className="font-bold cursor-pointer list-none flex items-center justify-between">
@@ -203,9 +203,9 @@ export default function ForCoachesPage() {
             href="/coaches/apply"
             className="inline-block px-10 py-5 rounded-xl bg-brand-green text-white font-bold text-base hover:bg-brand-green/85"
           >
-            Start Your Free Trial
+            Apply to Join
           </Link>
-          <p className="mt-4 text-xs text-gray-500">30 days free · no credit card required</p>
+          <p className="mt-4 text-xs text-gray-500">We review every application within 2 business days · 30 days free once approved · no credit card required</p>
         </div>
       </section>
     </main>

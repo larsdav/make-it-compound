@@ -2,11 +2,11 @@
 
 ## Purpose
 
-The B2B coach platform is the second product on this codebase. Coaches apply
-(auto-approved), pick a plan, invite clients, and get read-only access to
-connected clients' financial data plus encrypted private session notes. It shares
-auth/Stripe/Plaid/DB infrastructure with the consumer app but runs separate
-billing, RLS surfaces, and role logic.
+The B2B coach platform is the second product on this codebase. Coaches apply,
+pass a credential review by the platform admin, then pick a plan, invite clients,
+and get read-only access to connected clients' financial data plus encrypted
+private session notes. It shares auth/Stripe/Plaid/DB infrastructure with the
+consumer app but runs separate billing, RLS surfaces, and role logic.
 
 ## Invariants
 
@@ -38,9 +38,14 @@ billing, RLS surfaces, and role logic.
 
 ## Data model (migration 0028 + extensions)
 
-- `coach_profiles` — public-facing coach record; drives apply→approve.
-  `application_status`, `application_data`, slug (0029), branding (0033),
-  email (0048). Status/limit columns frozen from owner writes.
+- `coach_profiles` — public-facing coach record; drives apply→review→approve.
+  `application_status` (`pending` | `approved` | `rejected` | `withdrawn`),
+  `application_data` (JSON blob of submitted fields), slug (0029), branding (0033),
+  email (0048). Migration 0079 added review infrastructure; migration 0080 replaced
+  the credential gate with `practice_description` (free-text, min 20 chars — "How
+  do you currently help people with money?"). No credential is legally required for
+  financial coaching. Also present: `submitted_at`, `admin_review_note`.
+  Status/limit columns frozen from owner writes.
 - `coach_subscriptions` — B2B billing (see
   [subscriptions-and-billing.md](subscriptions-and-billing.md)). Service-role write.
 - `session_notes` — encrypted coach-private notes.
@@ -63,21 +68,42 @@ billing, RLS surfaces, and role logic.
 
 ## Flows
 
-### Apply → approve (self-serve, auto-approved)
-1. Public submits `/coaches/apply` (rate-limited 3/IP/day).
+### Apply → review → approve
+1. Public submits `/coaches/apply` (rate-limited 3/IP/day). Form collects name,
+   email, and a free-text `practiceDescription` ("How do you currently help people
+   with money?", min 20 chars). No credential required — financial coaching is an
+   unregulated title.
 2. `submitCoachApplication` creates the Supabase user (if absent) + inserts
-   `coach_profiles` row `application_status='pending'` with background/motivation
-   in `application_data`.
-3. **Immediately auto-approved** — `approveCoachApplication(userId, userId)` flips
-   status→`approved`, bumps `profiles.role`→`coach`, generates
-   `profiles.coach_connection_code`.
-4. `sendCoachApprovedEmail` to the coach (code + `/coach/onboarding` link); admin
-   gets an informational email.
-5. Coach signs in → `/coach/onboarding` → picks plan → Stripe Checkout.
-6. Stripe webhook upserts `coach_subscriptions`; layout unblocks `/coach/*`.
-7. **Activation reminder cron** (`notifyCoachesWithoutSubscription`) emails coaches
-   once if 7+ days approved with no active sub. Dedup via KV
-   `coach:activation_reminder:<coachId>` (1-year TTL — one reminder ever).
+   `coach_profiles` row with `application_status='pending'`, storing
+   `practice_description` and `submitted_at`. `application_data` holds a JSON blob
+   of the submitted fields.
+3. `sendCoachApplicationReceivedEmail` confirms receipt to the applicant (no
+   connection code — that ships only on approval). `sendAdminCoachApplicationEmail`
+   notifies `ADMIN_ALERT_EMAIL` with a link to `/admin/coaches/applications`.
+4. **Admin reviews** at `/admin/coaches/applications`. The queue shows pending
+   applications sorted oldest-first with the applicant's practice description and
+   approve/reject actions.
+5. On **approve**: `adminApproveCoach` calls `approveCoachApplication(coachId,
+   adminId)` — **self-approval is blocked** (`applicantId === approvedById` returns
+   an error). This flips `profiles.role`→`coach`, generates
+   `profiles.coach_connection_code`, provisions a 30-day trial
+   `coach_subscriptions` row, and sends `sendCoachApprovedEmail` (code +
+   `/coach/onboarding` link). Audit: `coach.application_approved`.
+6. On **reject**: `adminRejectCoach` calls `rejectCoachApplication(coachId,
+   adminId, reason)` — sets `application_status='rejected'`, records reason and
+   `admin_review_note`, sends `sendCoachApplicationRejectedEmail`. `profiles.role`
+   stays `'customer'`. Audit: `coach.application_rejected`.
+7. Coach signs in → `/coach/onboarding` → picks plan → Stripe Checkout.
+8. Stripe webhook upserts `coach_subscriptions`; layout unblocks `/coach/*`.
+9. **Activation reminder cron** (`notifyCoachesWithoutSubscription`) emails coaches
+   once if 7+ days approved with no active sub. Queries `WHERE
+   application_status='approved'` — pending applicants are never targeted. Dedup via
+   KV `coach:activation_reminder:<coachId>` (1-year TTL — one reminder ever).
+
+**Self-approval guard:** `approveCoachApplication` returns an error if
+`applicantId === approvedById`. This is enforced in `lib/coach/applications.ts` as
+defense-in-depth — the public apply flow no longer calls it with self as approver,
+but the guard prevents any future code path from silently re-introducing it.
 
 ### Client invitation
 1. Coach at `/coach/invite` enters client email + optional message.
@@ -105,9 +131,10 @@ billing, RLS surfaces, and role logic.
 
 ## Edge cases & rationale
 
-- **Applications no longer require approval action** — `/admin/applications` is
-  ops visibility; admins can suspend/revoke, and `approve/rejectCoachApplication`
-  remain so suspended/rejected coaches can be flipped back.
+- **Applications require admin review before a coach can access the platform.**
+  The queue is at `/admin/coaches/applications`. `approveCoachApplication` and
+  `rejectCoachApplication` in `lib/coach/applications.ts` are the only paths
+  that change `application_status`; rejected coaches can be re-approved by admin.
 - **Plaid cost scales with coach clients.** Growth's 30-client cap × ~4 accounts ×
   $0.30 ≈ $36 Plaid cost vs $99 revenue (~64% margin). See
   [plaid-integration.md](plaid-integration.md).

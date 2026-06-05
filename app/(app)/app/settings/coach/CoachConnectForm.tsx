@@ -82,6 +82,13 @@ export default function CoachConnectForm() {
         />
       )}
 
+      <p className="text-xs text-gray-400 leading-relaxed">
+        By connecting, you grant your coach <strong>read-only</strong> access to your budgets, transactions, accounts, and goals. They cannot make changes to your data. You can disconnect at any time from this page.
+      </p>
+      <p className="text-xs text-gray-400 leading-relaxed">
+        Coaches on this platform are not verified fiduciaries. Financial coaching is not regulated investment advice.
+      </p>
+
       <button
         type="submit"
         disabled={busy || !code.trim() || !captchaToken}

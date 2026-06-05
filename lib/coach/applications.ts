@@ -5,6 +5,12 @@ import { invalidateProfileCache } from "@/lib/subscription";
 export interface CoachApplicationInput {
   email:    string;
   fullName: string;
+  /**
+   * Free-text answer to "How do you currently help people with money?"
+   * Min 20 chars, max 1000 chars — enforced at the server-action layer.
+   * Stored on coach_profiles.practice_description for admin review.
+   */
+  practiceDescription: string;
   /** Legal acceptance — recorded onto profiles + audit_log by the caller. */
   acceptance: {
     termsVersion:          string;
@@ -29,7 +35,9 @@ export interface CoachApplicationInput {
 export interface ApplicationResult {
   ok: boolean;
   userId?: string;
+  /** Existing row found — returns its current status so the caller can respond accordingly. */
   alreadyExists?: boolean;
+  existingStatus?: string;
   error?: string;
 }
 
@@ -125,24 +133,41 @@ export async function submitCoachApplication(
     )
     .run();
 
-  // Idempotent coach_profiles record — insert directly as approved so the
-  // subsequent approveCoachApplication call just fills in the connection code.
+  // Check for an existing coach_profiles row and return its status so the
+  // server action can show the right message ("under review" vs "rejected").
   const existing = await env.DB_CORE
     .prepare("SELECT application_status FROM coach_profiles WHERE id = ? LIMIT 1")
     .bind(userId)
     .first<{ application_status: string }>();
 
   if (existing) {
-    return { ok: true, userId, alreadyExists };
+    return { ok: true, userId, alreadyExists, existingStatus: existing.application_status };
   }
+
+  const submittedAt = new Date().toISOString();
+  const applicationData = JSON.stringify({
+    practiceDescription: input.practiceDescription,
+    submittedAt,
+  });
 
   try {
     await env.DB_CORE
       .prepare(
-        `INSERT INTO coach_profiles (id, display_name, application_status, email)
-         VALUES (?, ?, 'approved', ?)`,
+        `INSERT INTO coach_profiles (
+           id, display_name, email,
+           application_status, application_data,
+           practice_description, submitted_at
+         )
+         VALUES (?, ?, ?, 'pending', ?, ?, ?)`,
       )
-      .bind(userId, input.fullName, input.email.toLowerCase())
+      .bind(
+        userId,
+        input.fullName,
+        wantedEmail,
+        applicationData,
+        input.practiceDescription,
+        submittedAt,
+      )
       .run();
   } catch (err) {
     return { ok: false, error: `Account insert failed: ${err instanceof Error ? err.message : String(err)}` };
@@ -155,6 +180,13 @@ export async function approveCoachApplication(
   approvedById: string,
 ): Promise<{ ok: boolean; connectionCode?: string; alreadyApproved?: boolean; error?: string }> {
   const env = await getEnvAsync();
+
+  // Defense-in-depth: never allow self-approval. The public apply flow no
+  // longer calls this with applicantId === approvedById, but guard it here
+  // so any future caller can't accidentally re-introduce it.
+  if (applicantId === approvedById) {
+    return { ok: false, error: "Self-approval is not permitted. An admin must approve coach applications." };
+  }
 
   const existing = await env.DB_CORE
     .prepare(
@@ -240,6 +272,38 @@ export async function approveCoachApplication(
   return { ok: true, connectionCode: code };
 }
 
+export async function rejectCoachApplication(
+  applicantId: string,
+  rejectedById: string,
+  reason: string,
+): Promise<{ ok: boolean; error?: string }> {
+  const env = await getEnvAsync();
+
+  const now = new Date().toISOString();
+  try {
+    await env.DB_CORE
+      .prepare(
+        `UPDATE coach_profiles SET
+           application_status = 'rejected',
+           rejected_at        = ?,
+           rejection_reason   = ?,
+           admin_review_note  = ?,
+           approved_at        = NULL,
+           approved_by        = NULL,
+           updated_at         = strftime('%Y-%m-%dT%H:%M:%fZ','now')
+         WHERE id = ? AND application_status = 'pending'`,
+      )
+      .bind(now, reason, reason, applicantId)
+      .run();
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : "reject failed" };
+  }
+
+  // profiles.role stays 'customer' — no KV bust needed, no role change occurred.
+  void rejectedById; // recorded in audit_log by the caller
+  return { ok: true };
+}
+
 const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 function generateCandidate(): string {
@@ -275,4 +339,3 @@ async function ensureConnectionCode(userId: string): Promise<string> {
       "Investigate code-space exhaustion or DB connectivity.",
   );
 }
-

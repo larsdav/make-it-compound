@@ -237,7 +237,7 @@ function HowItWorksSection() {
     {
       number: "01",
       title: "Sign up in two minutes",
-      body:  "Tell us about your practice and you’re in. Coaches, advisors, and planners welcome — no waitlist, no approval window.",
+      body:  "Tell us about your practice and agree to the Coach Agreement. We review every application and respond within 2 business days — no certification required.",
     },
     {
       number: "02",
@@ -430,7 +430,7 @@ function PricingSection() {
               </p>
               <p className="text-xs text-gray-500 mb-6">{tier.description}</p>
               <Button href="/coaches/apply" variant={tier.featured ? "primary" : "secondary"} size="md" className="w-full mt-auto">
-                Sign Up as a Coach
+                Apply Now
               </Button>
             </div>
           ))}
@@ -486,7 +486,7 @@ const FAQ_ITEMS = [
     {
       question: "Who is Compound for Coaches built for?",
       answer:
-        "Financial coaches, advisors, planners, and anyone who runs a money-coaching practice with a book of clients. Self-serve sign-up at /coaches/apply — you’re in inside a minute.",
+        "Financial coaches, advisors, planners, and anyone who runs a money-coaching practice with a book of clients. No certification required — apply at /coaches/apply and we’ll review your application within 2 business days.",
     },
     {
       question: "What do my clients see vs. what I see?",
@@ -519,9 +519,9 @@ const FAQ_ITEMS = [
         `Yes. Compound is a complete budgeting app on its own — start a ${TRIAL_DAYS}-day free trial at $${PRICE_MONTHLY_USD}/month. The coach features are entirely separate.`,
     },
     {
-      question: "Do I need to be a Make It Compound certified coach?",
+      question: "Do I need a certification or credential?",
       answer:
-        "No. Anyone running a coaching practice can sign up self-serve. We collect a brief profile when you sign up to populate your directory card.",
+        "No. There's no legal requirement for a financial coaching credential and we don't require one. Anyone running a coaching practice is welcome — we review every application to understand your practice before granting client data access.",
     },
 ];
 
@@ -555,11 +555,11 @@ function FinalCtaSection() {
           Stop coaching from spreadsheets.
         </h2>
         <p className="text-white/90 text-lg mb-10 leading-relaxed">
-          Sign up for Compound for Coaches. Two minutes to your dashboard. 30 days free.
+          Apply for Compound for Coaches. Tell us about your practice — we review every application within 2 business days. 30 days free once approved.
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <Button href="/coaches/apply" variant="primary" size="lg">
-            Start Free Trial
+            Apply Now
           </Button>
           <Button href="/signup" variant="ghost" size="lg" className="!text-white !border-white/30 hover:!bg-white/10">
             Try It as an Individual

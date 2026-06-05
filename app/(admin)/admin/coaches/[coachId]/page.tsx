@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { listConnectedCustomers } from "@/lib/coach/access";
+import { adminApproveCoach, adminRejectCoach } from "../applications/actions";
 import { COACH_PLAN_DISPLAY } from "@/lib/coach/billing";
 import type { CoachSubscriptionPlan, SubscriptionStatus } from "@/lib/types/db";
 
@@ -66,7 +68,8 @@ export default async function AdminCoachDetailPage({
     env.DB_CORE
       .prepare(
         `SELECT display_name, bio, specialties, website, application_status,
-                is_accepting_clients, client_limit, approved_at
+                is_accepting_clients, client_limit, approved_at,
+                practice_description, submitted_at, rejection_reason
          FROM coach_profiles WHERE id = ? LIMIT 1`,
       )
       .bind(coachId)
@@ -79,6 +82,9 @@ export default async function AdminCoachDetailPage({
         is_accepting_clients: number;
         client_limit: number;
         approved_at: string | null;
+        practice_description: string | null;
+        submitted_at: string | null;
+        rejection_reason: string | null;
       }>(),
     env.DB_CORE
       .prepare(
@@ -118,13 +124,20 @@ export default async function AdminCoachDetailPage({
     is_accepting_clients: rawCoachProfile.is_accepting_clients === 1,
     client_limit: rawCoachProfile.client_limit,
     approved_at: rawCoachProfile.approved_at,
+    practice_description: rawCoachProfile.practice_description,
+    submitted_at: rawCoachProfile.submitted_at,
+    rejection_reason: rawCoachProfile.rejection_reason,
   };
   const sessionNoteCount = sessionNoteCountRow?.n ?? 0;
   const invitations = invitationRows.results ?? [];
 
-  if (!profile || (profile.role !== "coach" && profile.role !== "admin")) {
+  // Allow pending applicants (role='customer') to be viewed so admin can
+  // approve/reject from here — they won't have a session-note count yet.
+  if (!profile || (!rawCoachProfile && profile.role !== "coach" && profile.role !== "admin")) {
     notFound();
   }
+  // Non-coach profiles with no coach_profiles row are not reviewable.
+  if (!rawCoachProfile) notFound();
 
   const email = authUserRes?.user?.email ?? "—";
 
@@ -161,7 +174,9 @@ export default async function AdminCoachDetailPage({
             <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${
               coachProfile.application_status === "approved"
                 ? "bg-emerald-100 text-emerald-700"
-                : "bg-rose-100 text-rose-700"
+                : coachProfile.application_status === "pending"
+                  ? "bg-amber-100 text-amber-700"
+                  : "bg-rose-100 text-rose-700"
             }`}>
               {coachProfile.application_status}
             </span>
@@ -173,6 +188,72 @@ export default async function AdminCoachDetailPage({
           </div>
         )}
       </header>
+
+      {/* Credential + review actions for pending/rejected applicants */}
+      {coachProfile && (coachProfile.application_status === "pending" || coachProfile.application_status === "rejected") && (
+        <section className="mb-8 bg-white dark:bg-gray-900 rounded-2xl shadow-sm p-6">
+          <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Application &amp; Review</h2>
+          <dl className="text-sm mb-6 space-y-4">
+            <div>
+              <dt className="text-xs uppercase tracking-wider font-semibold text-gray-500 mb-1">Submitted</dt>
+              <dd className="text-gray-700 dark:text-gray-300">{formatDate(coachProfile.submitted_at)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs uppercase tracking-wider font-semibold text-gray-500 mb-1">How they help people with money</dt>
+              <dd className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-wrap">
+                {coachProfile.practice_description ?? <span className="text-gray-400 italic">Not provided</span>}
+              </dd>
+            </div>
+            {coachProfile.rejection_reason && (
+              <div>
+                <dt className="text-xs uppercase tracking-wider font-semibold text-gray-500 mb-1">Rejection reason</dt>
+                <dd className="text-sm text-rose-700">{coachProfile.rejection_reason}</dd>
+              </div>
+            )}
+          </dl>
+
+          {coachProfile.application_status === "pending" && (
+            <div className="flex flex-col sm:flex-row gap-3">
+              <form action={async () => {
+                "use server";
+                await adminApproveCoach(coachId);
+                revalidatePath(`/admin/coaches/${coachId}`);
+                revalidatePath("/admin/coaches/applications");
+                revalidatePath("/admin");
+              }}>
+                <button type="submit" className="px-5 py-2 rounded-xl bg-brand-green text-white text-sm font-bold hover:bg-brand-green/85">
+                  Approve
+                </button>
+              </form>
+              <details className="group">
+                <summary className="cursor-pointer px-5 py-2 rounded-xl border border-rose-200 text-rose-700 text-sm font-bold text-center hover:bg-rose-50 list-none select-none">
+                  Reject
+                </summary>
+                <form action={async (fd: FormData) => {
+                  "use server";
+                  const reason = String(fd.get("reason") ?? "").trim();
+                  if (!reason) return;
+                  await adminRejectCoach(coachId, reason);
+                  revalidatePath(`/admin/coaches/${coachId}`);
+                  revalidatePath("/admin/coaches/applications");
+                  revalidatePath("/admin");
+                }} className="mt-2 space-y-2">
+                  <textarea
+                    name="reason"
+                    required
+                    rows={2}
+                    placeholder="Reason for rejection (required, sent to applicant)"
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white text-sm text-brand-black focus:outline-none focus:ring-2 focus:ring-rose-300 resize-none"
+                  />
+                  <button type="submit" className="px-5 py-2 rounded-xl bg-rose-600 text-white text-sm font-bold hover:bg-rose-700">
+                    Confirm rejection
+                  </button>
+                </form>
+              </details>
+            </div>
+          )}
+        </section>
+      )}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10">
         <Stat label="Active clients" value={`${customers.length} / ${effectiveLimit}`} sub={`${Math.round(utilisationPct * 100)}% of limit`} />

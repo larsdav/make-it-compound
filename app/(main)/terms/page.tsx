@@ -699,13 +699,14 @@ export default function Terms() {
             </p>
             <p>
               Compound for Coaches is our paid B2B platform for financial
-              coaches, advisors, and planners. Account creation is self-serve;
-              we may suspend or revoke a coach&apos;s access at any time for
-              cause, including but not limited to: violating these Terms,
-              misusing client data, providing financial advice outside the
-              scope of coaching as defined below, or any conduct that creates
-              a security or compliance risk to our platform or other coaches&apos;
-              clients.
+              coaches, advisors, and planners. Access is granted following an
+              application review by our team; we may decline any application
+              at our sole discretion. Once approved, we may suspend or revoke
+              a coach&apos;s access at any time for cause, including but not
+              limited to: violating these Terms, misusing client data,
+              providing financial advice outside the scope of coaching as
+              defined below, or any conduct that creates a security or
+              compliance risk to our platform or other coaches&apos; clients.
             </p>
 
             <h3>13.1 Coach responsibilities and warranties</h3>
@@ -863,7 +864,11 @@ export default function Terms() {
               session notes are retained for a minimum of 90 days after
               cancellation (so a returning coach can resume their work) and
               are then permanently deleted unless we have a legal obligation
-              to retain them longer. We may immediately suspend an account on
+              to retain them longer. If a <strong>client</strong> disconnects
+              from a coach, the coach&apos;s private session notes about that
+              client are not automatically deleted — they are the coach&apos;s
+              own professional records. The coach retains those notes subject
+              to the confidentiality obligations in Section 13.1. We may immediately suspend an account on
               reasonable suspicion of a breach of Section 13.1 pending
               investigation.
             </p>

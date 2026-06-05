@@ -145,6 +145,9 @@ export type AuditAction =
   | "cron.daily.failed"
   // Compound for Coaches
   | "coach.signup"
+  | "coach.application_submitted"
+  | "coach.application_approved"
+  | "coach.application_rejected"
   | "coach.invitation_sent"
   | "coach.invitation_resent"
   | "coach.invitation_accepted"

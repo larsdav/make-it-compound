@@ -168,3 +168,51 @@ export async function listAllCoaches(): Promise<CoachSummary[]> {
     clientCount: c.client_count,
   }));
 }
+
+// ── Pending applications (admin-only) ────────────────────────────────────────
+
+export interface PendingApplication {
+  id: string;
+  displayName: string;
+  email: string | null;
+  practiceDescription: string | null;
+  submittedAt: string | null;
+  applicationStatus: string;
+}
+
+export async function listPendingApplications(): Promise<PendingApplication[]> {
+  const env = await getEnvAsync();
+  const { results } = await env.DB_CORE
+    .prepare(
+      `SELECT cp.id, cp.display_name, cp.email,
+              cp.practice_description, cp.submitted_at, cp.application_status
+       FROM coach_profiles cp
+       WHERE cp.application_status IN ('pending','rejected')
+       ORDER BY cp.submitted_at ASC`,
+    )
+    .all<{
+      id: string;
+      display_name: string;
+      email: string | null;
+      practice_description: string | null;
+      submitted_at: string | null;
+      application_status: string;
+    }>();
+
+  return (results ?? []).map((r) => ({
+    id: r.id,
+    displayName: r.display_name,
+    email: r.email,
+    practiceDescription: r.practice_description,
+    submittedAt: r.submitted_at,
+    applicationStatus: r.application_status,
+  }));
+}
+
+export async function pendingApplicationCount(): Promise<number> {
+  const env = await getEnvAsync();
+  const row = await env.DB_CORE
+    .prepare("SELECT COUNT(*) AS n FROM coach_profiles WHERE application_status = 'pending'")
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+}

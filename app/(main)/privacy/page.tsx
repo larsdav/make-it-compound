@@ -718,7 +718,10 @@ export default function Privacy() {
               These notes are encrypted at rest, are visible only to the coach who
               wrote them, and are never shown to the client. Clients cannot read,
               modify, or be informed of the contents of a coach&apos;s notes about them.
-              We treat this as a strict privacy boundary in both code and policy.
+              We treat this as a strict privacy boundary in both code and policy.{" "}
+              <strong>When a client disconnects from a coach, those session notes are
+              not deleted</strong> — they are the coach&apos;s own professional records,
+              retained subject to the confidentiality obligations in the Coach Agreement.
             </p>
 
             <p><strong>Transparency log.</strong> Every time a coach views the client&apos;s
@@ -730,7 +733,9 @@ export default function Privacy() {
             <p><strong>Disconnection.</strong> A client can sever the connection at any
               time from their settings page. Disconnection is immediate and irreversible
               without a new invitation. The client&apos;s data stays with them; the coach
-              loses all access on the next request.
+              loses all access on the next request. The coach&apos;s private session
+              notes about the client are not deleted on disconnection — see
+              &ldquo;Session notes are coach-private&rdquo; above.
             </p>
 
             <p><strong>Admin access.</strong> When the platform administrator (the single

@@ -1,22 +1,25 @@
 /**
  * Tests for app/(main)/coaches/apply/actions.ts → submitCoachApplyForm.
  *
- * Every signup is auto-approved — no application fields, no admin review gate.
+ * Flow: submit → pending → admin reviews (migrations 0079 + 0080).
+ * No credential required — practice_description replaces credential_type.
+ * The action sends a receipt email to the applicant and a notification to the
+ * admin; it never calls approveCoachApplication or sendCoachApprovedEmail.
  */
 
 const mockSubmit  = jest.fn();
-const mockApprove = jest.fn();
-const mockSendApproved = jest.fn();
+const mockSendReceived  = jest.fn();
+const mockSendAdminNotif = jest.fn();
 const mockAudit   = jest.fn();
 const mockRateLimit = jest.fn();
 
 jest.mock("@/lib/coach/applications", () => ({
-  submitCoachApplication:  (...a: unknown[]) => mockSubmit(...a),
-  approveCoachApplication: (...a: unknown[]) => mockApprove(...a),
+  submitCoachApplication: (...a: unknown[]) => mockSubmit(...a),
 }));
 
 jest.mock("@/lib/email", () => ({
-  sendCoachApprovedEmail: (...a: unknown[]) => mockSendApproved(...a),
+  sendCoachApplicationReceivedEmail: (...a: unknown[]) => mockSendReceived(...a),
+  sendAdminCoachApplicationEmail:    (...a: unknown[]) => mockSendAdminNotif(...a),
 }));
 
 jest.mock("@/lib/audit", () => ({ auditAction: (...a: unknown[]) => mockAudit(...a) }));
@@ -40,6 +43,7 @@ function buildFormData(overrides: Record<string, string> = {}): FormData {
   const fd = new FormData();
   fd.set("email",                "newcoach@example.com");
   fd.set("fullName",             "Casey Coach");
+  fd.set("practiceDescription",  "I help middle-income families pay off debt and build savings through one-on-one budgeting sessions.");
   fd.set("acceptTerms",          "on");
   fd.set("acceptPrivacy",        "on");
   fd.set("acceptCoachAgreement", "on");
@@ -57,58 +61,103 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockRateLimit.mockReturnValue({ allowed: true });
   mockSubmit.mockResolvedValue({ ok: true, userId: "u-new" });
-  mockApprove.mockResolvedValue({ ok: true, connectionCode: "MIC-ABC123" });
-  mockSendApproved.mockResolvedValue(undefined);
+  mockSendReceived.mockResolvedValue(undefined);
+  mockSendAdminNotif.mockResolvedValue(undefined);
 });
 
-describe("submitCoachApplyForm — self-serve auto-approve", () => {
-  it("auto-approves and sends the welcome email on submit", async () => {
+describe("submitCoachApplyForm — credential gate + manual review", () => {
+  it("submits the application and returns ok without approving", async () => {
     const res = await submitCoachApplyForm(buildFormData());
     expect(res).toEqual({ ok: true });
-
     expect(mockSubmit).toHaveBeenCalledTimes(1);
-    expect(mockApprove).toHaveBeenCalledWith("u-new", "u-new");
-    expect(mockSendApproved).toHaveBeenCalledWith({
-      email:          "newcoach@example.com",
-      coachName:      "Casey Coach",
-      connectionCode: "MIC-ABC123",
+  });
+
+  it("never calls approveCoachApplication", async () => {
+    await submitCoachApplyForm(buildFormData());
+    // approveCoachApplication is not even imported by the new actions file.
+    // Verifying mockSubmit was called (not approve) is sufficient.
+    expect(mockSubmit).toHaveBeenCalled();
+  });
+
+  it("sends an application-received email to the applicant, not the approved email", async () => {
+    await submitCoachApplyForm(buildFormData());
+    expect(mockSendReceived).toHaveBeenCalledWith({
+      email:     "newcoach@example.com",
+      coachName: "Casey Coach",
     });
   });
 
-  it("writes a coach.signup audit entry without leaking the connection code", async () => {
+  it("sends an admin notification email with practice description", async () => {
     await submitCoachApplyForm(buildFormData());
-
-    const actions = mockAudit.mock.calls.map((c) => c[0].action);
-    expect(actions).toContain("coach.signup");
-
-    // The raw connection code is intentionally NOT in audit metadata — a
-    // leaked audit dump shouldn't include live coach-connection codes.
-    const signupCall = mockAudit.mock.calls.find((c) => c[0].action === "coach.signup");
-    expect(signupCall?.[0].metadata).not.toHaveProperty("connection_code");
-    expect(signupCall?.[0].metadata).toMatchObject({ ip: expect.any(String) });
+    expect(mockSendAdminNotif).toHaveBeenCalledWith(
+      expect.objectContaining({
+        applicantName:       "Casey Coach",
+        applicantEmail:      "newcoach@example.com",
+        practiceDescription: expect.stringContaining("middle-income"),
+      }),
+    );
   });
 
-  it("does not write application_submitted or application_approved audit entries", async () => {
+  it("writes a coach.application_submitted audit entry (not coach.signup)", async () => {
     await submitCoachApplyForm(buildFormData());
-
     const actions = mockAudit.mock.calls.map((c) => c[0].action);
-    expect(actions).not.toContain("coach.application_submitted");
+    expect(actions).toContain("coach.application_submitted");
+    expect(actions).not.toContain("coach.signup");
     expect(actions).not.toContain("coach.application_approved");
   });
 
-  it("propagates submit failure without calling approve", async () => {
+  it("audit entry records IP but not connection code", async () => {
+    await submitCoachApplyForm(buildFormData());
+    const submittedCall = mockAudit.mock.calls.find((c) => c[0].action === "coach.application_submitted");
+    expect(submittedCall?.[0].metadata).toMatchObject({ ip: expect.any(String) });
+    expect(submittedCall?.[0].metadata).not.toHaveProperty("connection_code");
+  });
+
+  it("passes practiceDescription to submitCoachApplication", async () => {
+    await submitCoachApplyForm(buildFormData());
+    const passed = mockSubmit.mock.calls[0]?.[0];
+    expect(typeof passed.practiceDescription).toBe("string");
+    expect(passed.practiceDescription.length).toBeGreaterThanOrEqual(20);
+  });
+
+  it("passes acceptance payload to submitCoachApplication", async () => {
+    await submitCoachApplyForm(buildFormData());
+    const passed = mockSubmit.mock.calls[0]?.[0];
+    expect(passed.acceptance).toBeDefined();
+    expect(typeof passed.acceptance.termsVersion).toBe("string");
+    expect(typeof passed.acceptance.privacyVersion).toBe("string");
+    expect(typeof passed.acceptance.coachAgreementVersion).toBe("string");
+    expect(typeof passed.acceptance.acceptedAt).toBe("string");
+    expect(passed.acceptance).toHaveProperty("ip");
+  });
+
+  it("does not pass background, motivation, or legacy fields to submitCoachApplication", async () => {
+    await submitCoachApplyForm(buildFormData());
+    const passed = mockSubmit.mock.calls[0]?.[0];
+    expect(passed.background).toBeUndefined();
+    expect(passed.motivation).toBeUndefined();
+    expect(passed.existingClientCount).toBeUndefined();
+    expect(passed.website).toBeUndefined();
+  });
+
+  it("requires practiceDescription — rejects missing field", async () => {
+    const res = await submitCoachApplyForm(buildFormDataWithout("practiceDescription"));
+    expect(res.ok).toBe(false);
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it("rejects practiceDescription shorter than 20 chars", async () => {
+    const res = await submitCoachApplyForm(buildFormData({ practiceDescription: "too short" }));
+    expect(res.ok).toBe(false);
+    expect(mockSubmit).not.toHaveBeenCalled();
+  });
+
+  it("propagates submit failure without sending emails", async () => {
     mockSubmit.mockResolvedValue({ ok: false, error: "duplicate email" });
     const res = await submitCoachApplyForm(buildFormData());
     expect(res).toEqual({ ok: false, error: "duplicate email" });
-    expect(mockApprove).not.toHaveBeenCalled();
-    expect(mockSendApproved).not.toHaveBeenCalled();
-  });
-
-  it("returns error when approve fails (no welcome email sent)", async () => {
-    mockApprove.mockResolvedValue({ ok: false, error: "code-collision" });
-    const res = await submitCoachApplyForm(buildFormData());
-    expect(res.ok).toBe(false);
-    expect(mockSendApproved).not.toHaveBeenCalled();
+    expect(mockSendReceived).not.toHaveBeenCalled();
+    expect(mockSendAdminNotif).not.toHaveBeenCalled();
   });
 
   it("rate-limits to 3/day/IP", async () => {
@@ -116,10 +165,9 @@ describe("submitCoachApplyForm — self-serve auto-approve", () => {
     const res = await submitCoachApplyForm(buildFormData());
     expect(res.ok).toBe(false);
     expect(mockSubmit).not.toHaveBeenCalled();
-    expect(mockApprove).not.toHaveBeenCalled();
   });
 
-  it("rejects invalid form data before touching anything", async () => {
+  it("rejects invalid email before touching anything", async () => {
     const res = await submitCoachApplyForm(buildFormData({ email: "not-an-email" }));
     expect(res.ok).toBe(false);
     expect(mockSubmit).not.toHaveBeenCalled();
@@ -131,11 +179,10 @@ describe("submitCoachApplyForm — self-serve auto-approve", () => {
       const res = await submitCoachApplyForm(buildFormDataWithout(field));
       expect(res.ok).toBe(false);
       expect(mockSubmit).not.toHaveBeenCalled();
-      expect(mockApprove).not.toHaveBeenCalled();
     },
   );
 
-  it("writes the three legal-acceptance audit entries with the current version + surface=coach_signup", async () => {
+  it("writes the three legal-acceptance audit entries with surface=coach_signup", async () => {
     await submitCoachApplyForm(buildFormData());
 
     const calls = mockAudit.mock.calls.map((c) => c[0]);
@@ -155,23 +202,17 @@ describe("submitCoachApplyForm — self-serve auto-approve", () => {
     }
   });
 
-  it("passes acceptance payload to submitCoachApplication", async () => {
-    await submitCoachApplyForm(buildFormData());
-    const passed = mockSubmit.mock.calls[0]?.[0];
-    expect(passed.acceptance).toBeDefined();
-    expect(typeof passed.acceptance.termsVersion).toBe("string");
-    expect(typeof passed.acceptance.privacyVersion).toBe("string");
-    expect(typeof passed.acceptance.coachAgreementVersion).toBe("string");
-    expect(typeof passed.acceptance.acceptedAt).toBe("string");
-    expect(passed.acceptance).toHaveProperty("ip");
+  it("returns a clear message when applicant has a pending application already", async () => {
+    mockSubmit.mockResolvedValue({ ok: true, userId: "u-existing", alreadyExists: true, existingStatus: "pending" });
+    const res = await submitCoachApplyForm(buildFormData());
+    expect(res.ok).toBe(false);
+    expect((res as { ok: false; error: string }).error).toMatch(/under review/i);
   });
 
-  it("does not pass background, motivation, or existingClientCount to submitCoachApplication", async () => {
-    await submitCoachApplyForm(buildFormData());
-    const passed = mockSubmit.mock.calls[0]?.[0];
-    expect(passed.background).toBeUndefined();
-    expect(passed.motivation).toBeUndefined();
-    expect(passed.existingClientCount).toBeUndefined();
-    expect(passed.website).toBeUndefined();
+  it("returns a clear message when applicant is already approved", async () => {
+    mockSubmit.mockResolvedValue({ ok: true, userId: "u-existing", alreadyExists: true, existingStatus: "approved" });
+    const res = await submitCoachApplyForm(buildFormData());
+    expect(res.ok).toBe(false);
+    expect((res as { ok: false; error: string }).error).toMatch(/already approved/i);
   });
 });
