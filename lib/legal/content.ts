@@ -40,9 +40,9 @@ export const PRIVACY_SOURCE_FILE = "app/(main)/privacy/page.tsx";
 
 /** SHA-256 (hex) of the rendering source file, line endings normalised to "\n". */
 export const TERMS_CONTENT_HASH =
-  "cb7d2058c9dc429343863c5b9d1cc59e4907eec61b0b413434c609471f319e66";
+  "e7789d2685d3b16dff964e3b6fa7e2084794a0780289cb3a27a5ff7e2b09f19e";
 export const PRIVACY_CONTENT_HASH =
-  "48d67e78f597ca03e1e9a23d455d94a9a63e7065800013be654e7b42439bd3ee";
+  "4d58d9b782d7529d238f8dce0178ad9c7b0438675967ee85a1fc3a601a54cf4f";
 /** Coach Agreement lives in the Terms page (Section 13) → same file, same hash. */
 export const COACH_AGREEMENT_CONTENT_HASH = TERMS_CONTENT_HASH;
 
