@@ -77,7 +77,7 @@ export default function ForCoachesPage() {
           <h2 className="text-3xl lg:text-4xl font-bold text-center mb-12">How Compound Works for Coaches</h2>
           <ol className="grid grid-cols-1 md:grid-cols-4 gap-6">
             {[
-              { n: 1, title: "Sign up in two minutes",      body: "Tell us about your practice and you’re in. Two minutes to your dashboard." },
+              { n: 1, title: "Apply in two minutes",        body: "Tell us about your practice and agree to the Coach Agreement. Every application is reviewed before we grant access to client financial data — you’ll hear back within 2 business days." },
               { n: 2, title: "Invite your clients",          body: "Send an email — they set up their free Compound account in minutes." },
               { n: 3, title: "See every client's live data", body: "Budgets, accounts, transactions — read-only, updated in real time." },
               { n: 4, title: "Walk into every session ready", body: "Start every conversation already knowing where they stand." },
@@ -141,7 +141,7 @@ export default function ForCoachesPage() {
       <section id="pricing" className="bg-white">
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20">
           <h2 className="text-3xl lg:text-4xl font-bold text-center mb-2">Coach Plans</h2>
-          <p className="text-sm text-gray-500 text-center mb-12">30-day free trial on every plan · cancel any time · all plans include unlimited sessions and notes</p>
+          <p className="text-sm text-gray-500 text-center mb-12">30-day free trial once approved · cancel any time · all plans include unlimited sessions and notes</p>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {COACH_TIERS.map((tier) => (
               <div

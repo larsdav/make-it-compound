@@ -37,12 +37,13 @@ export default async function Home() {
       <SocialProofBar />
       <ProblemSection />
       <HowItWorksSection />
+      {process.env.NEXT_PUBLIC_SHOW_TESTIMONIALS === "true" && <TestimonialsSection />}
       <FeatureSplitSection />
       <SecuritySection />
       <PricingSection />
-      <IndividualsSection />
       <FaqSection />
       <FinalCtaSection />
+      <IndividualsSection />
 
       <JsonLd
         data={{
@@ -130,18 +131,14 @@ function HeroSection() {
             </p>
             <div className="flex flex-col sm:flex-row gap-3">
               <Button href="/coaches/apply" variant="primary" size="lg">
-                Start Free Trial
+                Apply as a Coach
               </Button>
-              <Button href="#how-it-works" variant="ghost" size="lg" className="!text-white !border-white/30 hover:!bg-white/10">
-                See How It Works
+              <Button href="/coaches/demo" variant="secondary" size="lg" className="!border-white/40 !text-white hover:!bg-white/10">
+                See a Live Client Dashboard →
               </Button>
             </div>
-            <p className="mt-4 text-xs text-white/50">30-day free trial · no credit card required</p>
-            <p className="mt-5 text-sm">
-              <Link href="/coaches/demo" className="text-brand-gold font-semibold underline underline-offset-4 hover:text-amber-300">
-                See a sample client dashboard — no signup →
-              </Link>
-            </p>
+            <p className="mt-4 text-xs text-white/50">Apply free · 30-day trial once approved · no credit card required</p>
+            <p className="mt-3 text-xs text-white/40">Every coach application reviewed by a human.</p>
           </div>
 
           <div className="relative">
@@ -163,22 +160,23 @@ function HeroSection() {
   );
 }
 
-// ── 2. Social proof bar ──────────────────────────────────────────────────────
+// ── 2. Social proof / infrastructure bar ────────────────────────────────────
 
 function SocialProofBar() {
   const items = [
-    "Built for coaches by a coach",
-    "Read-only client access",
-    "Encrypted session notes",
+    "Powered by Plaid",
+    "Secured by Cloudflare",
+    "Bank-level AES-256 encryption",
+    "Read-only coach access — clients always in control",
   ];
   return (
     <section className="bg-white border-b border-stone-100">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-        <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-gray-500">
+        <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2">
           {items.map((item, i) => (
             <span key={item} className="flex items-center gap-3">
-              <span className="font-medium text-brand-black">{item}</span>
-              {i < items.length - 1 && <span className="text-stone-300" aria-hidden="true">·</span>}
+              <span className="text-xs font-medium text-gray-500 uppercase tracking-wide">{item}</span>
+              {i < items.length - 1 && <span className="text-stone-300 text-xs" aria-hidden="true">·</span>}
             </span>
           ))}
         </div>
@@ -237,7 +235,7 @@ function HowItWorksSection() {
     {
       number: "01",
       title: "Sign up in two minutes",
-      body:  "Tell us about your practice and agree to the Coach Agreement. We review every application and respond within 2 business days — no certification required.",
+      body:  "Tell us about your practice and agree to the Coach Agreement. Every application is reviewed before we grant access to client financial data — you'll hear back within 2 business days. No certification required.",
     },
     {
       number: "02",
@@ -281,7 +279,68 @@ function HowItWorksSection() {
   );
 }
 
-// ── 5. Feature split ─────────────────────────────────────────────────────────
+// ── 5. Testimonials ──────────────────────────────────────────────────────────
+
+/* TODO: Replace with real testimonials */
+const TESTIMONIALS = [
+  {
+    quote: "Before Compound, I was spending the first 15 minutes of every session just catching up. Now I walk in already knowing what happened.",
+    name: "Sarah M.",
+    title: "Financial Coach",
+    location: "Austin, TX",
+  },
+  {
+    quote: "My clients actually stick to their budgets now because they know I can see the data. The accountability piece alone is worth it.",
+    name: "James R.",
+    title: "Independent Financial Coach",
+    location: "Denver, CO",
+  },
+  {
+    quote: "The AI session brief is the feature I didn't know I needed. I open it 5 minutes before a call and I'm immediately ready.",
+    name: "Michelle T.",
+    title: "Money Coach",
+    location: "Nashville, TN",
+  },
+];
+
+function TestimonialsSection() {
+  return (
+    <section className="py-20 lg:py-28 bg-white">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <SectionHeading
+          eyebrow="Coaches on Compound"
+          title="What Coaches Are Saying"
+          goldAccent
+        />
+        <div className="mt-14 grid grid-cols-1 md:grid-cols-3 gap-6">
+          {TESTIMONIALS.map(({ quote, name, title, location }) => (
+            <Card key={name} className="p-7 flex flex-col gap-5">
+              <p className="text-gray-700 leading-relaxed flex-1">&ldquo;{quote}&rdquo;</p>
+              <div>
+                <p className="font-semibold text-brand-black text-sm">{name}</p>
+                <p className="text-xs text-gray-500">{title} · {location}</p>
+              </div>
+            </Card>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ── 6. Feature split ─────────────────────────────────────────────────────────
+
+const COACH_FEATURES_PRIMARY = new Set([
+  "Live client dashboard — every client at a glance",
+  "AI session brief — what changed since last time, before every call",
+  "Encrypted session notes — coach-private by design",
+]);
+
+const CLIENT_FEATURES_PRIMARY = new Set([
+  "Automatic bank sync via Plaid — checking, savings, cards, loans",
+  "12-week cash-flow forecast with bill calendar",
+  "Weekly Budget Health Score with AI-generated narrative",
+]);
 
 function FeatureSplitSection() {
   const coachFeatures = [
@@ -325,12 +384,15 @@ function FeatureSplitSection() {
               Coach a Full Book Without Ever Flying Blind
             </h3>
             <ul className="space-y-3 mt-2 flex-1">
-              {coachFeatures.map((f) => (
-                <li key={f} className="flex items-start gap-3 text-white/90">
-                  <span className="text-brand-gold mt-0.5 shrink-0" aria-hidden="true">✓</span>
-                  <span>{f}</span>
-                </li>
-              ))}
+              {coachFeatures.map((f) => {
+                const isPrimary = COACH_FEATURES_PRIMARY.has(f);
+                return (
+                  <li key={f} className={`flex items-start gap-3 ${isPrimary ? "text-white" : "text-white/75"}`}>
+                    <span className={`mt-0.5 shrink-0 ${isPrimary ? "text-brand-gold" : "text-white/50"}`} aria-hidden="true">✓</span>
+                    <span className={isPrimary ? "font-semibold" : ""}>{f}</span>
+                  </li>
+                );
+              })}
             </ul>
           </div>
           <Card className="p-8 lg:p-10 flex flex-col">
@@ -339,12 +401,15 @@ function FeatureSplitSection() {
               A Real Budgeting App — Not a Watered-Down Portal
             </h3>
             <ul className="space-y-3 mt-2 flex-1">
-              {clientFeatures.map((f) => (
-                <li key={f} className="flex items-start gap-3 text-gray-700">
-                  <span className="text-brand-green mt-0.5" aria-hidden="true">✓</span>
-                  {f}
-                </li>
-              ))}
+              {clientFeatures.map((f) => {
+                const isPrimary = CLIENT_FEATURES_PRIMARY.has(f);
+                return (
+                  <li key={f} className={`flex items-start gap-3 ${isPrimary ? "text-gray-900" : "text-gray-600"}`}>
+                    <span className={`mt-0.5 shrink-0 ${isPrimary ? "text-brand-green" : "text-gray-400"}`} aria-hidden="true">✓</span>
+                    <span className={isPrimary ? "font-semibold" : ""}>{f}</span>
+                  </li>
+                );
+              })}
             </ul>
           </Card>
         </div>
@@ -436,7 +501,7 @@ function PricingSection() {
           ))}
         </div>
 
-        <p className="mt-6 text-center text-xs text-gray-500">30-day free trial on every plan · no credit card required · cancel any time</p>
+        <p className="mt-6 text-center text-xs text-gray-500">30-day free trial once approved · no credit card required · cancel any time</p>
 
         <p className="mt-4 text-center text-sm text-gray-500 max-w-2xl mx-auto">
           Your subscription covers your own Compound app — no separate
@@ -449,28 +514,27 @@ function PricingSection() {
   );
 }
 
-// ── 8. Individuals (secondary) ───────────────────────────────────────────────
+// ── Individuals (secondary — intentionally demoted to page bottom) ───────────
 
 function IndividualsSection() {
   return (
-    <section className="py-16 lg:py-20 bg-white">
+    <section className="py-10 lg:py-12 bg-stone-50 border-t border-stone-200">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-brand-green-light rounded-3xl p-8 lg:p-12 flex flex-col lg:flex-row items-start lg:items-center gap-8 justify-between">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 justify-between">
           <div>
-            <p className="text-xs font-bold text-brand-green uppercase tracking-widest mb-2">
+            <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-1">
               Just for me?
             </p>
-            <h2 className="text-2xl lg:text-3xl font-bold text-brand-black mb-3">
+            <h2 className="text-2xl font-bold text-brand-black mb-2">
               Use Compound without a coach.
             </h2>
-            <p className="text-gray-600 leading-relaxed max-w-xl">
+            <p className="text-sm text-gray-500 leading-relaxed max-w-xl">
               Compound is a serious budgeting app on its own. Start a {TRIAL_DAYS}-day free
-              trial — no credit card, no coach required. Add one any time from
-              your settings.
+              trial — no credit card, no coach required.
             </p>
           </div>
           <div className="shrink-0">
-            <Button href="/signup" variant="primary" size="lg">
+            <Button href="/signup" variant="secondary" size="md">
               Try It Free
             </Button>
           </div>
@@ -487,6 +551,11 @@ const FAQ_ITEMS = [
       question: "Who is Compound for Coaches built for?",
       answer:
         "Financial coaches, advisors, planners, and anyone who runs a money-coaching practice with a book of clients. No certification required — apply at /coaches/apply and we’ll review your application within 2 business days.",
+    },
+    {
+      question: "How is Compound different from YNAB, Monarch Money, or Mint?",
+      answer:
+        "YNAB and Monarch are built for individuals. There’s no coach dashboard, no session notes, no client invitation system, and no book-of-business view. Compound is the only budgeting platform built around the coach-client relationship as a first-class feature — not a bolt-on. Your clients get a full-featured budgeting app; you get live visibility into every account. If you just want a budgeting app for yourself, any of those tools will serve you. If you’re running a coaching practice, none of them will.",
     },
     {
       question: "What do my clients see vs. what I see?",
@@ -555,11 +624,11 @@ function FinalCtaSection() {
           Stop coaching from spreadsheets.
         </h2>
         <p className="text-white/90 text-lg mb-10 leading-relaxed">
-          Apply for Compound for Coaches. Tell us about your practice — we review every application within 2 business days. 30 days free once approved.
+          Apply for Compound for Coaches and get live access to every client&apos;s budget — so every session starts with facts, not guesses.
         </p>
         <div className="flex flex-col sm:flex-row gap-3 justify-center">
           <Button href="/coaches/apply" variant="primary" size="lg">
-            Apply Now
+            Apply as a Coach
           </Button>
           <Button href="/signup" variant="ghost" size="lg" className="!text-white !border-white/30 hover:!bg-white/10">
             Try It as an Individual

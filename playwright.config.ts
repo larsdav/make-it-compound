@@ -44,7 +44,7 @@ loadEnv({ path: ".env.development", quiet: true }); // ENVIRONMENT=development (
  *   npx playwright test --project=visual --update-snapshots
  */
 
-const BASE_URL = process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:3000";
+const BASE_URL = process.env.PLAYWRIGHT_BASE_URL || "http://localhost:3000";
 
 // Tests that need D1/KV bindings skip themselves when the target is next dev.
 // Export so test files can import and call test.skip(needsCfRuntime(…), …).

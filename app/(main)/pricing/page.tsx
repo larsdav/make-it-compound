@@ -41,7 +41,7 @@ const CLIENT_FEATURES = [
 const FAQ = [
   {
     q: "Who is the coach plan for?",
-    a: "Financial coaches, advisors, planners — anyone running a money-coaching practice with a book of clients. Self-serve sign-up — two minutes to your dashboard.",
+    a: "Financial coaches, advisors, planners — anyone running a money-coaching practice with a book of clients. Apply at /coaches/apply — every application is reviewed before we grant access to client financial data. You'll hear back within 2 business days.",
   },
   {
     q: "Does my coach plan include my own Compound app?",
@@ -75,7 +75,7 @@ export default function PricingPage() {
           Pricing built around your client load.
         </h1>
         <p className="text-lg text-gray-600 max-w-xl mx-auto">
-          30-day free trial, no credit card required. Cancel any time. Your subscription covers your own Compound app too.
+          Apply to join — we review every application within 2 business days. 30-day free trial once approved, no credit card required.
         </p>
         <p className="mt-5 text-sm">
           <Link href="/coaches/demo" className="text-brand-green font-semibold underline underline-offset-4 hover:text-brand-green/80">
@@ -114,7 +114,7 @@ export default function PricingPage() {
                     : "bg-stone-100 text-brand-black hover:bg-stone-200"
                 }`}
               >
-                Sign Up as a Coach
+                Apply as a Coach
               </Link>
             </div>
           ))}
