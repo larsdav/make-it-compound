@@ -50,7 +50,7 @@ export default function About() {
         headline="We built the tool we wished existed."
         subtitle="Compound is the budgeting app built for financial coaches. The version of this product we'd want if we were on either side of the table."
         ctas={[
-          { label: "Sign Up as a Coach", href: "/coaches/apply", variant: "primary" },
+          { label: "Apply as a Coach", href: "/coaches/apply", variant: "primary" },
           { label: "See Pricing", href: "/pricing", variant: "light" },
         ]}
       />
@@ -145,12 +145,12 @@ export default function About() {
         <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
           <SectionHeading
             title="Ready to Upgrade Your Practice?"
-            subtitle="Sign up for Compound for Coaches in two minutes. Pick a plan, invite clients, get to work."
+            subtitle="Apply for Compound for Coaches — every application reviewed before we grant access to client financial data. 30 days free once approved."
             goldAccent
           />
           <div className="flex flex-col sm:flex-row gap-4 justify-center mt-10">
             <Button href="/coaches/apply" variant="primary" size="lg">
-              Sign Up as a Coach
+              Apply as a Coach
             </Button>
             <Button href="/signup" variant="secondary" size="lg">
               Try It as an Individual

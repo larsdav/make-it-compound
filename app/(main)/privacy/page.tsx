@@ -858,7 +858,7 @@ export default function Privacy() {
               Contact
             </Link>
             <Link href="/coaches/apply" className="hover:text-brand-green transition-colors">
-              Sign Up as a Coach
+              Apply as a Coach
             </Link>
           </div>
         </div>

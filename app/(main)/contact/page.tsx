@@ -20,9 +20,9 @@ const contactOptions = [
         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
       </svg>
     ),
-    label: "Sign Up as a Coach",
-    description: "Run a money-coaching practice? Sign up to bring your clients onto Compound.",
-    action: <Button href="/coaches/apply" variant="primary" size="sm">Sign Up as a Coach</Button>,
+    label: "Apply as a Coach",
+    description: "Run a money-coaching practice? Apply to bring your clients onto Compound.",
+    action: <Button href="/coaches/apply" variant="primary" size="sm">Apply as a Coach</Button>,
   },
   {
     icon: (
@@ -119,9 +119,9 @@ const faqs = [
       "Compound is the budgeting app built for financial coaches, advisors, and planners — and the clients they work with. Individuals can use it on their own, too.",
   },
   {
-    question: "How do I sign up as a coach?",
+    question: "How do I apply as a coach?",
     answer:
-      "Head to /coaches/apply, fill out a short form (your background + how you work with clients), and you’re in. No approval window — pick a plan and start inviting clients right away.",
+      "Head to /coaches/apply and fill out a short form — your background and how you work with clients. Every application is reviewed before we grant access to client financial data. You’ll hear back within 2 business days.",
   },
   {
     question: "What do my clients see vs. what I see?",

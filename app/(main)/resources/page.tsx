@@ -376,7 +376,7 @@ function YouTubeBand() {
                 href="/coaches/apply"
                 className="inline-flex items-center justify-center gap-2 bg-white text-brand-black font-bold px-6 py-3 rounded-xl hover:bg-stone-100 transition-colors text-sm min-h-[44px]"
               >
-                Sign Up as a Coach →
+                Apply as a Coach →
               </Link>
             </div>
           </div>
@@ -402,13 +402,13 @@ function DualCtaBand() {
             <p className="text-brand-gold text-xs font-bold uppercase tracking-widest mb-2">For coaches</p>
             <h3 className="text-xl font-bold text-white mb-3">Run Your Practice on Compound</h3>
             <p className="text-white/75 text-sm leading-relaxed mb-6">
-              See every client&apos;s budget and transactions live. Sign up self-serve — two minutes to your dashboard.
+              See every client&apos;s budget and transactions live. Apply free — 30-day trial once approved.
             </p>
             <Link
               href="/coaches/apply"
               className="inline-block bg-brand-gold text-brand-black font-bold px-6 py-3 rounded-xl hover:bg-amber-400 transition-colors text-sm min-h-[44px]"
             >
-              Sign Up as a Coach →
+              Apply as a Coach →
             </Link>
           </div>
 

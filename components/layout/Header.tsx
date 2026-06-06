@@ -56,7 +56,7 @@ export default function Header() {
             <div className="flex items-center gap-3">
               <div className="hidden lg:block">
                 <Button href="/coaches/apply" variant="primary" size="sm">
-                  Sign Up as a Coach
+                  Apply as a Coach
                 </Button>
               </div>
               <div className="hidden lg:block">
@@ -110,7 +110,7 @@ export default function Header() {
                 className="w-full"
                 onClick={() => setMobileOpen(false)}
               >
-                Sign Up as a Coach
+                Apply as a Coach
               </Button>
               <Button
                 href="/signup"

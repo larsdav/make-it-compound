@@ -138,7 +138,7 @@ export default function Footer() {
               href="/coaches/apply"
               className="inline-block bg-brand-gold text-brand-black text-sm font-semibold px-5 py-2.5 rounded-2xl hover:bg-amber-400 transition-colors"
             >
-              Sign Up as a Coach →
+              Apply as a Coach →
             </Link>
           </div>
         </div>
