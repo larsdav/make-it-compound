@@ -32,7 +32,7 @@ Plus the email plan-limit gate ([src/workers/queue-consumer.ts](../src/workers/q
 
 | # | Feature | File | Model | Where | Cache |
 |---|---|---|---|---|---|
-| 1 | Transaction auto-categorization | [lib/ai/categorize.ts](../lib/ai/categorize.ts) | `llama-3.1-8b-instruct-fast` | Plaid queue consumer | Gateway 7d (low hit — batches unique). Per-sync cap + budget guard. |
+| 1 | Transaction auto-categorization | [lib/ai/categorize.ts](../lib/ai/categorize.ts) | `llama-3.1-8b-instruct-fast` (guided JSON via `response_format`) | Plaid queue consumer | Gateway 7d (low hit — batches unique). Per-sync cap + budget guard. |
 | 2 | Weekly spending insight | [lib/ai/insights.ts](../lib/ai/insights.ts) | `llama-3.1-8b-instruct-fast` | `GET /api/insights/latest` → dashboard | KV per ISO-week, household-scoped |
 | 3 | Forecast low-week narrative | [lib/ai/forecast-narrative.ts](../lib/ai/forecast-narrative.ts) | `llama-3.1-8b-instruct-fast` | `/app/forecast` negative weeks | KV per (user, week, bill-fingerprint) 7d |
 | 4 | Spending anomaly narration | [lib/ai/anomaly-narration.ts](../lib/ai/anomaly-narration.ts) | `llama-3.1-8b-instruct-fast` | Plaid queue → notification + email | None (one-shot) |

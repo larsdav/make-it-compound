@@ -36,7 +36,7 @@ them safe and cheap.
 
 | Feature | Model | Where | Cached? |
 |---|---|---|---|
-| Transaction auto-categorization | `llama-3.2-3b-instruct` | Plaid queue consumer | No |
+| Transaction auto-categorization | `llama-3.1-8b-instruct-fast` (guided JSON via `response_format`) | Plaid queue consumer | Gateway 7d |
 | Weekly spending insight | `llama-3.1-8b-instruct-fast` | Dashboard (`lib/ai/insights.ts`) | KV 7d |
 | Forecast narrative | `llama-3.1-8b-instruct-fast` | `/app/forecast` low weeks | KV 7d |
 | Anomaly narration | `llama-3.1-8b-instruct-fast` | Notification + email | No |

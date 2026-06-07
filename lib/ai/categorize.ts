@@ -70,6 +70,32 @@ const DEFAULT_MAX_PER_SYNC = 400;
 // classification + summarization tasks (see docs/ai-usage.md).
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
+/**
+ * Guided-JSON schema passed as `response_format` so Workers AI constrains
+ * decoding to a valid array of result objects. This is what fixes the
+ * "no parseable JSON in response" batch failures: previously the model
+ * could (a) emit a markdown/prose preamble or (b) run past `max_tokens`
+ * and leave a truncated array with no closing `]`, both of which defeated
+ * the string-scraping fallbacks in `tryExtractJsonArray`. With the schema,
+ * `out.response` comes back already parsed into this shape.
+ */
+const RESPONSE_FORMAT = {
+  type: "json_schema",
+  json_schema: {
+    type: "array",
+    items: {
+      type: "object",
+      properties: {
+        id:         { type: "string" },
+        category:   { type: "string" },
+        merchant:   { type: "string" },
+        confidence: { type: "string", enum: ["high", "medium", "low"] },
+      },
+      required: ["id", "category", "merchant", "confidence"],
+    },
+  },
+} as const;
+
 function chunk<T>(arr: T[], size: number): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
@@ -104,8 +130,10 @@ ${examples.slice(0, MAX_EXAMPLES).map((e) => `${e.merchant} → ${e.category}`).
 
 `;
 
-  // Mistral 7B is unreliable at long JSON. Keep the prompt compact and ask
-  // for one object per line in JSON-array form. Forbid prose explicitly.
+  // The decode is constrained server-side by RESPONSE_FORMAT (guided JSON),
+  // so the model can't emit prose or a truncated-unparseable array. We still
+  // describe the shape here to anchor the *content* (exact category names,
+  // short merchant strings) — the schema only guarantees the structure.
   return `Categorize each transaction below. Use ONLY these category names: ${cats}.
 ${examplesBlock}
 For each transaction, output one JSON object on one line of the form:
@@ -254,8 +282,12 @@ async function runBatch(
   let rawResponse: ModelResponse["response"] = "";
   try {
     const out = (await env.AI.run(MODEL, {
-      messages:   [{ role: "user", content: buildPrompt(batch, validCategories, safeExamples) }],
-      max_tokens: 600,
+      messages:        [{ role: "user", content: buildPrompt(batch, validCategories, safeExamples) }],
+      // A full BATCH_SIZE batch is ~20 objects × ~40-60 tokens ≈ 1,000-1,200
+      // tokens of JSON; the old 600 cap truncated mid-array and produced the
+      // "no parseable JSON" failures. 1,400 leaves headroom for the longest batch.
+      max_tokens:      1400,
+      response_format: RESPONSE_FORMAT,
     }, aiRunGatewayOpts("categorize", 60 * 60 * 24 * 7))) as ModelResponse;
     rawResponse = out.response ?? "";
 

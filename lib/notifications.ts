@@ -169,16 +169,28 @@ export async function notify(input: NotifyInput): Promise<string | null> {
   }
 }
 
+interface ConsumerBinding {
+  fetch: (input: Request | string, init?: RequestInit) => Promise<Response>;
+}
+
 /**
  * POST to the consumer worker so the NotificationHub DO can fan out to
  * any live WebSockets the user has open. Auth is the same shared secret
  * used by the cron jobs (`JOBS_TRIGGER_SECRET`).
+ *
+ * Transport mirrors `lib/realtime.ts pushInvalidate`: prefer the CONSUMER
+ * service binding (direct in-process RPC), fall back to a public-domain
+ * fetch on `CONSUMER_WORKER_URL`. The binding is the correct path — the
+ * public `consumer.makeitcompound.com` custom domain sits behind the
+ * Cloudflare edge (Access/WAF), which returns a 403 to programmatic
+ * server-to-server POSTs *before* they reach the worker (the worker itself
+ * answers a bad secret with 404, never 403). Hitting the edge was the cause
+ * of the "push returned 403" Sentry errors.
  */
 async function pushToConsumer(payload: { userId: string; notification: Notification }): Promise<void> {
   const env = await getEnvAsync();
-  const consumerUrl = env.CONSUMER_WORKER_URL;
   const secret = env.JOBS_TRIGGER_SECRET;
-  if (!consumerUrl || !secret) {
+  if (!secret) {
     // process.env was unreliable on Workers — we now read from the CF binding env.
     // Loud-once warn so a missing var is visible without spamming logs.
     if (!warnedMissingConsumerConfig) {
@@ -188,13 +200,41 @@ async function pushToConsumer(payload: { userId: string; notification: Notificat
     return;
   }
 
+  const headers = {
+    "content-type": "application/json",
+    "x-jobs-secret": secret,
+  };
+  const body = JSON.stringify(payload);
+
+  // Prefer the service binding — single in-process RPC into the consumer
+  // worker, no DNS / TLS / edge hop (so no Access/WAF 403).
+  const consumer = (env as unknown as { CONSUMER?: ConsumerBinding }).CONSUMER;
+  if (consumer) {
+    const res = await consumer.fetch("https://internal/__notify-internal", {
+      method: "POST",
+      headers,
+      body,
+    });
+    if (!res.ok && res.status !== 404) {
+      throw new Error(`push returned ${res.status}`);
+    }
+    return;
+  }
+
+  // Fallback: public fetch — for callers running before the binding is
+  // deployed (or in tests with no env). Same payload, same auth header.
+  const consumerUrl = env.CONSUMER_WORKER_URL;
+  if (!consumerUrl) {
+    if (!warnedMissingConsumerConfig) {
+      warnedMissingConsumerConfig = true;
+      log.warn("consumer_config_missing");
+    }
+    return;
+  }
   const res = await fetch(`${consumerUrl.replace(/\/$/, "")}/__notify-internal`, {
     method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-jobs-secret": secret,
-    },
-    body: JSON.stringify(payload),
+    headers,
+    body,
   });
   if (!res.ok && res.status !== 404) {
     throw new Error(`push returned ${res.status}`);

@@ -7,6 +7,7 @@
 // worker entry point — see worker-entry.mjs.
 import type { NextConfig } from "next";
 import bundleAnalyzer from "@next/bundle-analyzer";
+import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 
 /**
  * Security headers applied to every route.
@@ -151,24 +152,13 @@ const nextConfig: NextConfig = {
   },
 };
 
-// Required by @opennextjs/cloudflare for `next dev` ONLY.
-// Calling this during `next build` triggers wrangler's remote-bindings
-// proxy (getPlatformProxy), which is dev-only behaviour. Gate strictly on
-// dev mode. `experimental.remoteBindings: true` makes local dev resolve
-// D1 / KV / Vectorize / AI / Queues against the REAL production bindings
-// instead of empty local stubs — required because we never seed local D1.
-// In dev, kick off OpenNext's Cloudflare binding init. This is fire-and-
-// forget — the first request or two after server start may race with init
-// completion. Middleware + library code that calls getCloudflareContext
-// gracefully degrades when init isn't ready (try/catch + soft skip), so
-// the worst case is one degraded request, not a 500.
-//
-// `remoteBindings: true` + `"remote": true` per binding in wrangler.jsonc
-// makes local dev hit the REAL production D1/KV/Queues/Vectorize/AI.
+// Required by @opennextjs/cloudflare for `next dev` ONLY — must be called
+// synchronously at module load so it runs before any getCloudflareContext
+// call. `remoteBindings: true` + `"remote": true` per binding in
+// wrangler.jsonc makes local dev hit the REAL production D1/KV/Queues/
+// Vectorize/AI instead of empty local stubs.
 if (process.env.NODE_ENV !== "production") {
-  import("@opennextjs/cloudflare").then((m) =>
-    m.initOpenNextCloudflareForDev({ remoteBindings: true }),
-  );
+  initOpenNextCloudflareForDev({ remoteBindings: true });
 }
 
 // Bundle analysis — `ANALYZE=true npm run build` writes an interactive

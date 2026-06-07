@@ -23,6 +23,16 @@ isolation is enforced at the routing layer by a Durable Object keyed on user id.
   fire-and-forget push dispatch after the in-app row insert + WebSocket fanout.
   It no-ops for users with no `device_tokens` — safe to call for web-only users.
   There is NO feature flag gating push (the old flag system was removed).
+- **Consumer pushes go over the `CONSUMER` service binding, not the public
+  domain.** Both consumer-bound POSTs from the main worker — `lib/realtime.pushInvalidate`
+  AND `notify()`'s WebSocket fanout (`pushToConsumer` in `lib/notifications.ts`) —
+  MUST prefer the `CONSUMER` service binding (in-process RPC) and only fall back to
+  a public `fetch` on `CONSUMER_WORKER_URL` when the binding is absent. The public
+  `consumer.makeitcompound.com` domain sits behind the Cloudflare edge, which
+  answers programmatic server-to-server POSTs with **403** *before* they reach the
+  worker (the worker itself returns **404** for a bad secret, never 403). Calling
+  the public URL directly was the cause of the "push returned 403" Sentry errors.
+  `/__sentry-forward` (`lib/log.ts`) is binding-only for the same reason.
 - **Out-of-band sends MUST use `waitUntil`, never a bare `void`.** On Workers a
   bare `void promise` (or a fire-and-forget `void (async () => …)()` IIFE) is
   killed at response teardown, silently dropping the work. Both the WebSocket
