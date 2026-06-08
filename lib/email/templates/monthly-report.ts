@@ -78,7 +78,7 @@ export function renderMonthlyReportHtml(input: RenderInput): string {
   const winBlock = report.biggestWin
     ? `<tr><td style="padding-top:24px;">
          <div style="background:${PRIMARY}; color:#ffffff; padding:18px; border-radius:12px;">
-           <div style="font-size:12px; text-transform:uppercase; letter-spacing:1px; opacity:0.85; margin-bottom:6px;">🎉 Biggest win of the month</div>
+           <div style="font-size:12px; text-transform:uppercase; letter-spacing:1px; opacity:0.85; margin-bottom:6px;">🎉 Biggest Win of the Month</div>
            <div style="font-size:16px; font-weight:700; margin-bottom:4px;">${report.biggestWin.title}</div>
            <div style="font-size:14px; opacity:0.92;">${report.biggestWin.narrative}</div>
          </div>

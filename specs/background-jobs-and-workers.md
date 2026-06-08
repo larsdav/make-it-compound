@@ -44,7 +44,7 @@ runs off the request path so user requests never block.
 - `src/workers/fanout.ts` + `src/workers/cron/fanout-producer.ts` — fanout queue.
 - `src/workers/workflows/account-deletion.ts`,
   `src/workers/workflows/plaid-onboarding.ts` — Cloudflare Workflows (durable,
-  multi-step).
+  multi-step). **Per-step rundown:** [docs/workflows.md](../docs/workflows.md).
 
 ### Crons (`src/workers/cron/`)
 - `daily.ts` — `runDailyCron` at **02:00 UTC**: `archiveOldTransactions`,

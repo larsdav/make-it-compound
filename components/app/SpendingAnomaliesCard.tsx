@@ -41,7 +41,7 @@ export default function SpendingAnomaliesCard({
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <span className="text-lg">📈</span>
-          <p className="font-semibold text-amber-800 dark:text-amber-400">Where it added up this month</p>
+          <p className="font-semibold text-amber-800 dark:text-amber-400">Where It Added Up This Month</p>
         </div>
         <button
           type="button"

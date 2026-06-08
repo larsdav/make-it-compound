@@ -81,7 +81,7 @@ export default function ApplyForm() {
   if (status === "submitted") {
     return (
       <div className="bg-brand-green-light border border-brand-green/30 rounded-2xl p-8 text-center">
-        <h2 className="text-2xl font-bold text-brand-black mb-3">Application submitted.</h2>
+        <h2 className="text-2xl font-bold text-brand-black mb-3">Application Submitted.</h2>
         <p className="text-gray-700 leading-relaxed max-w-md mx-auto mb-5">
           We&apos;ll review your application and email you within 2 business days. No action needed on your end.
         </p>
@@ -97,12 +97,12 @@ export default function ApplyForm() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
-      <Field label="Your name" name="fullName" type="text"  required maxLength={120} placeholder="Pat Diaz" autoComplete="name" />
+      <Field label="Your Name" name="fullName" type="text"  required maxLength={120} placeholder="Pat Diaz" autoComplete="name" />
       <Field label="Email"     name="email"    type="email" required placeholder="you@example.com" autoComplete="email" inputMode="email" />
 
       <label className="block">
         <span className="block text-xs font-semibold text-brand-black uppercase tracking-wider mb-1.5">
-          How do you currently help people with money? <span className="text-rose-500">*</span>
+          How Do You Currently Help People with Money? <span className="text-rose-500">*</span>
         </span>
         <textarea
           name="practiceDescription"

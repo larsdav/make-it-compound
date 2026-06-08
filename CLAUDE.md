@@ -43,8 +43,10 @@ reverted/deleted/regressed.
 Operational/architectural references also live under `docs/` (ai-usage, api,
 background-jobs, cold-start-and-worker-split, data-retention, db-split-plan,
 health-check, infrastructure, ledger-sharding-runbook, production-audit,
-scale-roadmap, test-coverage-analysis), plus `README.md`, `RUNBOOK.md`,
-`SECURITY.md`.
+scale-roadmap, test-coverage-analysis, workflows), plus `README.md`, `RUNBOOK.md`,
+`SECURITY.md`. **New devs start with [docs/app-overview.md](docs/app-overview.md)**
+— the whole-app front door (zones, every UI surface, flows) that links into the
+specs.
 
 ---
 

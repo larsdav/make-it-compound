@@ -82,7 +82,7 @@ export default async function BillingPage({
       <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
         <div>
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-white">Billing &amp; subscription</h1>
+          <h1 className="text-2xl font-bold text-brand-black dark:text-white">Billing &amp; Subscription</h1>
         </div>
 
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
@@ -146,7 +146,7 @@ export default async function BillingPage({
       <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
         <div>
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-          <h1 className="text-2xl font-bold text-brand-black dark:text-white">Billing &amp; subscription</h1>
+          <h1 className="text-2xl font-bold text-brand-black dark:text-white">Billing &amp; Subscription</h1>
         </div>
 
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
@@ -248,7 +248,7 @@ export default async function BillingPage({
     <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Settings</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Billing &amp; subscription</h1>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Billing &amp; Subscription</h1>
       </div>
 
       {showAnnualUpsell && (

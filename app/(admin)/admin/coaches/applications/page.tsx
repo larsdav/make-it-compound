@@ -55,7 +55,7 @@ export default async function CoachApplicationsPage() {
 
       {/* Pending queue */}
       <section className="mb-14">
-        <h2 className="text-lg font-bold text-brand-black dark:text-white mb-4">Pending review</h2>
+        <h2 className="text-lg font-bold text-brand-black dark:text-white mb-4">Pending Review</h2>
         {pending.length === 0 ? (
           <div className="bg-white dark:bg-gray-900 rounded-2xl shadow-sm px-6 py-10 text-center text-sm text-gray-500">
             No pending applications.
@@ -68,7 +68,7 @@ export default async function CoachApplicationsPage() {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 mb-1">
                       <span className="text-base font-bold text-brand-black dark:text-white">{app.displayName}</span>
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">pending</span>
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold">Pending</span>
                     </div>
                     <p className="text-sm text-gray-500 mb-3">{app.email ?? "—"}</p>
                     <dl className="gap-y-2 text-sm mb-3">
@@ -77,7 +77,7 @@ export default async function CoachApplicationsPage() {
                         <dd className="text-gray-700 dark:text-gray-300">{formatDate(app.submittedAt)}</dd>
                       </div>
                       <div>
-                        <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">How they help people with money</dt>
+                        <dt className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">How They Help People with Money</dt>
                         <dd className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-wrap">
                           {app.practiceDescription ?? <span className="text-gray-400 italic">Not provided</span>}
                         </dd>
@@ -137,7 +137,7 @@ export default async function CoachApplicationsPage() {
       {/* Rejected (reference) */}
       {rejected.length > 0 && (
         <section>
-          <h2 className="text-lg font-bold text-brand-black dark:text-white mb-4">Previously rejected</h2>
+          <h2 className="text-lg font-bold text-brand-black dark:text-white mb-4">Previously Rejected</h2>
           <div className="bg-white dark:bg-gray-900 rounded-2xl overflow-hidden shadow-sm">
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] text-sm">

@@ -473,7 +473,7 @@ function DashboardStatStrip({
               {safeToSpend >= 0 ? "Safe to Spend" : "Over Your Plan"}
               <span
                 className="ml-1.5 inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-current/20 text-[9px] font-bold cursor-help align-middle"
-                title="Estimate based on this month's detected income minus budgeted categories and spending so far. Depends on accurate account sync and correct transaction categorisation. Not a guarantee of available funds."
+                title="Estimate based on this month's detected income minus budgeted categories and spending so far. Depends on accurate account sync and correct transaction categorization. Not a guarantee of available funds."
                 aria-label="How Safe to Spend is calculated"
               >?</span>
             </p>

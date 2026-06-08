@@ -70,7 +70,7 @@ export default async function AdminUsersPage() {
                 <td className="px-6 py-3 text-brand-black dark:text-white">{p.full_name ?? "—"}</td>
                 <td className="px-6 py-3 text-gray-500">{emailMap.get(p.id) ?? "—"}</td>
                 <td className="px-6 py-3">
-                  <span className="text-xs px-2 py-0.5 rounded-full bg-stone-100 dark:bg-gray-800">{p.role}</span>
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-stone-100 dark:bg-gray-800 capitalize">{p.role}</span>
                 </td>
                 <td className="px-6 py-3 text-gray-500">{new Date(p.created_at).toLocaleDateString("en-US", { timeZone: "UTC" })}</td>
                 <td className="px-6 py-3 text-gray-500">{p.onboarding_completed_at ? "✓" : "—"}</td>

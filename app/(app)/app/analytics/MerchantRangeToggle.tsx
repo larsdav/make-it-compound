@@ -4,9 +4,9 @@ import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { useTransition } from "react";
 
 const OPTIONS: Array<{ value: "month" | "90d" | "year"; label: string }> = [
-  { value: "month", label: "This month" },
-  { value: "90d",   label: "90 days" },
-  { value: "year",  label: "This year" },
+  { value: "month", label: "This Month" },
+  { value: "90d",   label: "90 Days" },
+  { value: "year",  label: "This Year" },
 ];
 
 export default function MerchantRangeToggle({ value }: { value: "month" | "90d" | "year" }) {

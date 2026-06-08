@@ -102,19 +102,19 @@ export default async function AdminOverviewPage() {
       {/* ── KPIs with 30-day growth deltas ─────────────────────────────────── */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
         <Stat
-          label="Total users"
+          label="Total Users"
           value={String(metrics.totalUsers)}
           delta={metrics.userGrowth}
           deltaLabel="vs 30d"
         />
         <Stat
-          label="Active subs"
+          label="Active Subs"
           value={String(metrics.activeSubsTotal)}
           sub={`${metrics.activeSubsMonthly} mo · ${metrics.activeSubsAnnual} yr`}
           delta={metrics.subGrowth}
           deltaLabel="vs 30d"
         />
-        <Stat label="In trial" value={String(metrics.trialingSubs)} />
+        <Stat label="In Trial" value={String(metrics.trialingSubs)} />
         <Stat
           label="Combined MRR"
           value={formatUsd(metrics.combinedMrrUsd)}
@@ -126,7 +126,7 @@ export default async function AdminOverviewPage() {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10">
-        <SubStat label="Past due"       value={pastDueCount}   tone="warn" />
+        <SubStat label="Past Due"       value={pastDueCount}   tone="warn" />
         <SubStat label="Cancelled"      value={cancelledCount} tone="bad"  />
         <Stat
           label="Est. profit margin"
@@ -179,13 +179,13 @@ export default async function AdminOverviewPage() {
           <Stat label="Started"   value={String(metrics.trialsStartedThisMonth)} />
           <Stat label="Converted" value={String(metrics.trialsConvertedThisMonth)} tone={metrics.trialsConvertedThisMonth > 0 ? undefined : undefined} />
           <Stat
-            label="Conversion rate"
+            label="Conversion Rate"
             value={metrics.trialsStartedThisMonth > 0
               ? formatPct(metrics.trialsConvertedThisMonth / metrics.trialsStartedThisMonth)
               : "—"}
           />
           <Stat
-            label="Still in trial"
+            label="Still in Trial"
             value={String(metrics.trialsStartedThisMonth - metrics.trialsConvertedThisMonth > 0
               ? metrics.trialsStartedThisMonth - metrics.trialsConvertedThisMonth
               : 0)}
@@ -203,17 +203,17 @@ export default async function AdminOverviewPage() {
           </p>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <Stat label="Active items"      value={String(metrics.activeItems)} />
-          <Stat label="Needs reauth"      value={String(metrics.needsReauthItems)} />
+          <Stat label="Active Items"      value={String(metrics.activeItems)} />
+          <Stat label="Needs Reauth"      value={String(metrics.needsReauthItems)} />
           <Stat label="Est. monthly cost" value={formatUsd(metrics.plaidMonthlyCost)} />
           <Stat
-            label="Avg items / user"
+            label="Avg Items / User"
             value={metrics.avgItemsPerUser > 0 ? metrics.avgItemsPerUser.toFixed(2) : "—"}
           />
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
           <Stat
-            label="Per paying user"
+            label="Per Paying User"
             value={metrics.plaidPerPayingUser === null ? "—" : formatUsd(metrics.plaidPerPayingUser)}
           />
           <Stat
@@ -252,7 +252,7 @@ export default async function AdminOverviewPage() {
                 {metrics.needsReauthItems > metrics.needsReauthUserIds.length && (
                   <p className="text-xs text-gray-400 pt-1">
                     + {metrics.needsReauthItems - metrics.needsReauthUserIds.length} more —{" "}
-                    <Link href="/admin/users" className="underline">view all users</Link>
+                    <Link href="/admin/users" className="underline">View All Users</Link>
                   </p>
                 )}
               </div>
@@ -279,7 +279,7 @@ export default async function AdminOverviewPage() {
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <Stat
-            label="Cache hit rate"
+            label="Cache Hit Rate"
             value={formatPct(enrich.cacheHitRate)}
             sub={`${enrich.totalCacheHits.toLocaleString()} hits · ${enrich.totalMerchants.toLocaleString()} merchants`}
             tone={
@@ -317,7 +317,7 @@ export default async function AdminOverviewPage() {
             sub={`2.9% + $0.30 × ${metrics.activeSubsMonthly} monthly`}
           />
           <Stat
-            label="Emails this month"
+            label="Emails This Month"
             value={`${metrics.emailSendsThisMonth.toLocaleString()} / ${metrics.emailPlanLimit.toLocaleString()}`}
             sub={formatPct(metrics.emailUsagePct)}
             tone={emailWarn ? "warn" : undefined}
@@ -355,7 +355,7 @@ export default async function AdminOverviewPage() {
                   </div>
                 </details>
               ) : (
-                <p className="text-xs text-gray-400 mt-1">no outliers</p>
+                <p className="text-xs text-gray-400 mt-1">No Outliers</p>
               )}
             </div>
           </div>
@@ -369,7 +369,7 @@ export default async function AdminOverviewPage() {
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-          <Stat label="Approved coaches"  value={String(metrics.coachesApproved)} />
+          <Stat label="Approved Coaches"  value={String(metrics.coachesApproved)} />
           <Stat
             label="Revenue / coach"
             value={metrics.revenuePerCoach !== null ? formatUsd(metrics.revenuePerCoach) : "—"}
@@ -377,7 +377,7 @@ export default async function AdminOverviewPage() {
           />
           <Stat label="Coach MRR"         value={formatUsd(metrics.coachMrrUsd)} />
           <Stat
-            label="Coaches at limit"
+            label="Coaches at Limit"
             value={String(metrics.coachesAtClientLimit)}
             tone={metrics.coachesAtClientLimit > 0 ? "warn" : undefined}
             sub={metrics.coachesAtClientLimit > 0 ? "upgrade opportunity" : undefined}
@@ -396,7 +396,7 @@ export default async function AdminOverviewPage() {
 
         {/* Client distribution histogram */}
         <div>
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">Client count distribution</p>
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">Client Count Distribution</p>
           <div className="space-y-2">
             {COACH_DISTRIBUTION_BUCKETS.map((bucket: CoachBucket) => {
               const count = metrics.coachDistribution[bucket];
@@ -421,9 +421,9 @@ export default async function AdminOverviewPage() {
       </section>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-10">
-        <QuickLink href="/admin/clients" label="My clients" description="Customers connected via your coach code" />
+        <QuickLink href="/admin/clients" label="My Clients" description="Customers connected via your coach code" />
         <QuickLink href="/admin/coaches" label="Coaches"    description="All coaches on the platform" />
-        <QuickLink href="/admin/recurring-streams" label="Recurring streams" description="Plaid-detected recurring streams (debug)" />
+        <QuickLink href="/admin/recurring-streams" label="Recurring Streams" description="Plaid-detected recurring streams (debug)" />
       </div>
 
       <section>
@@ -448,7 +448,7 @@ export default async function AdminOverviewPage() {
                   <td className="px-6 py-3 text-gray-500">{formatDate(p.created_at)}</td>
                   <td className="px-6 py-3 text-gray-500">{p.onboarding_completed_at ? "✓" : "—"}</td>
                   <td className="px-6 py-3">
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-stone-100 dark:bg-gray-800">{p.role}</span>
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-stone-100 dark:bg-gray-800 capitalize">{p.role}</span>
                   </td>
                 </tr>
               ))}
@@ -467,7 +467,7 @@ export default async function AdminOverviewPage() {
 // ── Sub-components ─────────────────────────────────────────────────────────────
 
 function Delta({ value, prefix = "" }: { value: number; prefix?: string }) {
-  if (value === 0) return <span className="text-xs text-gray-400">no change</span>;
+  if (value === 0) return <span className="text-xs text-gray-400">No Change</span>;
   const positive = value > 0;
   return (
     <span className={`text-xs font-semibold ${positive ? "text-emerald-600" : "text-rose-600"}`}>

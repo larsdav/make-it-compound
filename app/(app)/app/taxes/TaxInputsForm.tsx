@@ -89,7 +89,7 @@ export default function TaxInputsForm(initial: Props) {
       {open && (
         <div className="border-t border-stone-100 dark:border-gray-800 px-4 sm:px-5 py-5 space-y-5">
           {/* Filing status */}
-          <Field label="Filing status" hint="Drives standard-deduction comparison + SALT cap.">
+          <Field label="Filing Status" hint="Drives standard-deduction comparison + SALT cap.">
             <select
               value={filingStatus}
               onChange={(e) => setFilingStatus(e.target.value as FilingStatus | "")}
@@ -104,17 +104,17 @@ export default function TaxInputsForm(initial: Props) {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
             <DollarField
-              label="Adjusted gross income (AGI)"
+              label="Adjusted Gross Income (AGI)"
               hint="Form 1040, line 11. Needed for the medical 7.5% floor."
               value={agi} onChange={setAgi}
             />
             <DollarField
-              label="Mortgage interest (1098 Box 1)"
+              label="Mortgage Interest (1098 Box 1)"
               hint="Use the exact lender figure — bank-feed estimates over-count."
               value={mortgage1098} onChange={setMortgage}
             />
             <DollarField
-              label="Student loan interest (1098-E)"
+              label="Student Loan Interest (1098-E)"
               hint="Above-the-line, capped at $2,500."
               value={studentLoan} onChange={setStudent}
             />
@@ -124,12 +124,12 @@ export default function TaxInputsForm(initial: Props) {
               value={scheduleC} onChange={setScheduleC}
             />
             <DollarField
-              label="Quarterly estimated taxes paid"
+              label="Quarterly Estimated Taxes Paid"
               hint="Sum of Q1–Q4 1040-ES payments for this year."
               value={quarterly} onChange={setQuarterly}
             />
             <DollarField
-              label="Additional charitable (non-bank)"
+              label="Additional Charitable (Non-Bank)"
               hint="Cash, non-cash (FMV), and donations missed by your feed."
               value={charitable} onChange={setCharitable}
             />

@@ -105,12 +105,12 @@ export default async function CoachInvitePage() {
       )}
 
       <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6 mb-6">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Invite one client</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-4">Invite One Client</h2>
         <InviteForm />
       </section>
 
       <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6 mb-10">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-1">Invite your whole book at once</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-1">Invite Your Whole Book at Once</h2>
         <p className="text-xs text-gray-500 mb-4 leading-relaxed">
           Migrating existing clients? Paste a list of emails or upload a CSV export from your old tool —
           we&apos;ll send each one an invitation. Up to {/* cap surfaced inside the form */}50 per batch.

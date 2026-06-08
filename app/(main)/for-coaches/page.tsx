@@ -22,8 +22,8 @@ export default function ForCoachesPage() {
         <div className="max-w-5xl mx-auto px-6 lg:px-10 py-20 lg:py-28 text-center">
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-3">Compound for Coaches</p>
           <h1 className="text-4xl lg:text-6xl font-bold leading-tight">
-            Your clients&apos; real numbers.<br />
-            <span className="text-brand-green">Right in your corner.</span>
+            Your Clients&apos; Real Numbers.<br />
+            <span className="text-brand-green">Right in Your Corner.</span>
           </h1>
           <p className="mt-6 text-lg lg:text-xl text-gray-700 max-w-2xl mx-auto leading-relaxed">
             Compound for Coaches gives you a read-only view of every client&apos;s budget and transactions, updated throughout the day — so every
@@ -77,10 +77,10 @@ export default function ForCoachesPage() {
           <h2 className="text-3xl lg:text-4xl font-bold text-center mb-12">How Compound Works for Coaches</h2>
           <ol className="grid grid-cols-1 md:grid-cols-4 gap-6">
             {[
-              { n: 1, title: "Apply in two minutes",        body: "Tell us about your practice and agree to the Coach Agreement. Every application is reviewed before we grant access to client financial data — you’ll hear back within 2 business days." },
-              { n: 2, title: "Invite your clients",          body: "Send an email — they set up their free Compound account in minutes." },
-              { n: 3, title: "See every client's live data", body: "Budgets, accounts, transactions — read-only, updated in real time." },
-              { n: 4, title: "Walk into every session ready", body: "Start every conversation already knowing where they stand." },
+              { n: 1, title: "Apply in Two Minutes",        body: "Tell us about your practice and agree to the Coach Agreement. Every application is reviewed before we grant access to client financial data — you’ll hear back within 2 business days." },
+              { n: 2, title: "Invite Your Clients",          body: "Send an email — they set up their free Compound account in minutes." },
+              { n: 3, title: "See Every Client's Live Data", body: "Budgets, accounts, transactions — read-only, updated in real time." },
+              { n: 4, title: "Walk into Every Session Ready", body: "Start every conversation already knowing where they stand." },
             ].map((step) => (
               <li key={step.n} className="bg-white rounded-2xl p-6">
                 <div className="w-10 h-10 rounded-full bg-brand-green text-white flex items-center justify-center font-bold mb-4">
@@ -100,18 +100,18 @@ export default function ForCoachesPage() {
           <h2 className="text-3xl lg:text-4xl font-bold text-center mb-12">What You Get</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {[
-              { title: "Live client dashboard",          body: "Every client at a glance — connection status, budget health, savings rate, and last activity. Filter to who needs attention." },
-              { title: "Real transaction data",          body: "Not self-reported estimates. Actual bank transactions, categorised and updated throughout the day via Plaid." },
-              { title: "Book-of-business insights",      body: "Combined net worth, aggregate savings rate, budget-health histogram, and top merchants across your whole roster." },
-              { title: "Encrypted session notes",        body: "Private notes attached to each client. Encrypted at rest. Clients never see them — a hard privacy boundary." },
-              { title: "Action items & goal proposals",  body: "Assign follow-ups and propose savings goals your client can accept in one tap. Coaching that continues between sessions." },
-              { title: "Two-way client messaging",       body: "A private thread with each client, right next to their numbers. No more chasing context over email." },
-              { title: "AI session brief",               body: "A one-glance summary of what changed since last session, generated automatically before every call." },
-              { title: "Meeting cadence tracking",       body: "Set a rhythm per client and see at a glance who's overdue for their next check-in." },
-              { title: "Compliance-ready exports",       body: "One-click PDF of a client's snapshot or your session-notes history — for your records or a compliance file." },
-              { title: "Bulk client outreach",           body: "Message a whole cohort (inactive, over budget, new) at once, AI-personalised per recipient." },
-              { title: "Your own public coach profile",  body: "A directory card and shareable link so prospective clients can find you and book an intro call." },
-              { title: "Read-only on their money",       body: "You can never move money or change a client's data. They keep full control and can disconnect any time." },
+              { title: "Live Client Dashboard",          body: "Every client at a glance — connection status, budget health, savings rate, and last activity. Filter to who needs attention." },
+              { title: "Real Transaction Data",          body: "Not self-reported estimates. Actual bank transactions, categorized and updated throughout the day via Plaid." },
+              { title: "Book-of-Business Insights",      body: "Combined net worth, aggregate savings rate, budget-health histogram, and top merchants across your whole roster." },
+              { title: "Encrypted Session Notes",        body: "Private notes attached to each client. Encrypted at rest. Clients never see them — a hard privacy boundary." },
+              { title: "Action Items & Goal Proposals",  body: "Assign follow-ups and propose savings goals your client can accept in one tap. Coaching that continues between sessions." },
+              { title: "Two-Way Client Messaging",       body: "A private thread with each client, right next to their numbers. No more chasing context over email." },
+              { title: "AI Session Brief",               body: "A one-glance summary of what changed since last session, generated automatically before every call." },
+              { title: "Meeting Cadence Tracking",       body: "Set a rhythm per client and see at a glance who's overdue for their next check-in." },
+              { title: "Compliance-Ready Exports",       body: "One-click PDF of a client's snapshot or your session-notes history — for your records or a compliance file." },
+              { title: "Bulk Client Outreach",           body: "Message a whole cohort (inactive, over budget, new) at once, AI-personalized per recipient." },
+              { title: "Your Own Public Coach Profile",  body: "A directory card and shareable link so prospective clients can find you and book an intro call." },
+              { title: "Read-Only on Their Money",       body: "You can never move money or change a client's data. They keep full control and can disconnect any time." },
             ].map((f) => (
               <div key={f.title} className="bg-stone-50 rounded-2xl p-6">
                 <h3 className="font-bold text-lg mb-2 text-brand-green">{f.title}</h3>

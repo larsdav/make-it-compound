@@ -4,7 +4,38 @@
  * priorMonthRange is the date-window helper used by the monthly report cron.
  */
 
-import { priorMonthRange } from "@/lib/reports/monthly";
+import { priorMonthRange, monthlyReportSchema } from "@/lib/reports/monthly";
+
+describe("monthlyReportSchema backward compatibility", () => {
+  // A report payload as written by the cron BEFORE safeToSpendCents existed
+  // (added 2026-06-08). Every field the schema requires, minus safeToSpendCents.
+  const legacyReport = {
+    month: "2026-05",
+    label: "May 2026",
+    headline: "Your May in numbers.",
+    totalIncomeCents: 500000,
+    totalSpentCents: 320000,
+    totalSavedCents: 180000,
+    topCategories: [],
+    biggestWin: null,
+    goalProgress: [],
+    healthScore: 72,
+    prevHealthScore: 68,
+    coachInsight: null,
+    nextMonthPreview: "Keep it up.",
+    generatedAt: "2026-06-01T07:00:00.000Z",
+  };
+
+  it("parses a pre-safeToSpendCents report and defaults the field to null", () => {
+    // Regression: a newly-added REQUIRED field must not silently drop every
+    // report written before it existed (listMonthlyReports / the [month] route
+    // skip any payload that fails safeParse). safeToSpendCents is .default(null)
+    // so legacy reports still surface. Any future field MUST be optional/default.
+    const parsed = monthlyReportSchema.safeParse(legacyReport);
+    expect(parsed.success).toBe(true);
+    if (parsed.success) expect(parsed.data.safeToSpendCents).toBeNull();
+  });
+});
 
 describe("priorMonthRange", () => {
   it("returns from/to/key/label fields", () => {

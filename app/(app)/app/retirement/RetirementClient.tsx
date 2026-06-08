@@ -73,7 +73,7 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-4 py-8 space-y-6">
       <div>
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Planning</p>
-        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Retirement projection</h1>
+        <h1 className="text-2xl font-bold text-brand-black dark:text-white">Retirement Projection</h1>
         <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
           We model what your investments could be worth using each fund&apos;s 10-year CAGR.
           The shaded range reflects historical volatility — actual returns will land somewhere inside that band roughly two-thirds of the time.
@@ -87,7 +87,7 @@ export function RetirementClient({ accounts }: { accounts: AccountWithHoldings[]
           {/* Aggregate projection */}
           <section className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-5">
             <div className="flex items-baseline justify-between mb-4">
-              <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wide">Combined projection</h2>
+              <h2 className="text-sm font-bold text-brand-black dark:text-white uppercase tracking-wide">Combined Projection</h2>
               <p className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">
                 Current value <span className="font-semibold text-brand-black dark:text-white">{fmtCents(totalCurrentCents)}</span>
               </p>

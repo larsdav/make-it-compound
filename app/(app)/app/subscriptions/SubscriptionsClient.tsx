@@ -336,7 +336,7 @@ export default function SubscriptionsClient({
     return (
       <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-8 text-center">
         <div className="w-14 h-14 rounded-2xl bg-brand-green/10 text-brand-green flex items-center justify-center mx-auto mb-4 text-2xl" aria-hidden="true">🔁</div>
-        <p className="text-base font-semibold text-brand-black dark:text-white mb-1">Nothing to show yet</p>
+        <p className="text-base font-semibold text-brand-black dark:text-white mb-1">Nothing to Show Yet</p>
         <p className="text-sm text-gray-500 dark:text-gray-400 mb-4 max-w-md mx-auto leading-relaxed">
           Compound looks for charges that repeat — monthly streaming, quarterly insurance,
           annual domains — and groups them here. It needs at least 3 months of transaction
@@ -510,7 +510,7 @@ export default function SubscriptionsClient({
                     {/* Status badges */}
                     {sub.stale && (
                       <>
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full shrink-0" title="No charge in 1.5x the expected gap — likely cancelled">Possibly cancelled</span>
+                        <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full shrink-0" title="No charge in 1.5x the expected gap — likely cancelled">Possibly Cancelled</span>
                         <button
                           onClick={() => snoozeStale(sub)}
                           disabled={isBusy}
@@ -522,10 +522,10 @@ export default function SubscriptionsClient({
                       </>
                     )}
                     {!sub.stale && !sub.seenThisMonth && sub.frequencyMonths === 1 && !sub.frequencyDays && (
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-600 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full shrink-0">Due this month</span>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-600 bg-amber-50 dark:bg-amber-950/30 px-2 py-0.5 rounded-full shrink-0">Due This Month</span>
                     )}
                     {isManual && (
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full shrink-0">Added by you</span>
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full shrink-0">Added By You</span>
                     )}
                     {(sub.frequencyMonths > 1 || sub.frequencyDays) && (
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 bg-stone-100 dark:bg-gray-800 px-2 py-0.5 rounded-full shrink-0">
@@ -583,7 +583,7 @@ export default function SubscriptionsClient({
                       disabled={isBusy}
                       className="text-[11px] px-2 py-0.5 border border-stone-200 dark:border-gray-700 rounded-md bg-white dark:bg-gray-900 text-gray-600 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-brand-green disabled:opacity-30 shrink-0"
                       aria-label={`Billing frequency for ${sub.merchant}`}
-                      title="Billing frequency"
+                      title="Billing Frequency"
                     >
                       {FREQUENCY_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -593,7 +593,7 @@ export default function SubscriptionsClient({
                       onClick={() => setEditingAmount((m) => m === sub.merchant ? null : sub.merchant)}
                       disabled={isBusy}
                       className="text-[11px] font-medium text-gray-400 hover:text-brand-green px-2 py-0.5 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 shrink-0 min-h-[28px]"
-                      title="Set expected charge amount"
+                      title="Set Expected Charge Amount"
                       aria-expanded={editingAmount === sub.merchant}
                     >
                       Edit $
@@ -627,7 +627,7 @@ export default function SubscriptionsClient({
       <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
         <div className="px-4 sm:px-6 py-4 border-b border-stone-100 dark:border-gray-800 flex items-center justify-between gap-3">
           <div>
-            <p className="text-sm font-semibold text-brand-black dark:text-white">Missing a subscription?</p>
+            <p className="text-sm font-semibold text-brand-black dark:text-white">Missing a Subscription?</p>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Add a merchant we didn&apos;t catch. Future charges will be tracked automatically.</p>
           </div>
           <button
@@ -682,7 +682,7 @@ export default function SubscriptionsClient({
       {excludedMerchants.length > 0 && (
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
           <div className="px-4 sm:px-6 py-3 border-b border-stone-100 dark:border-gray-800">
-            <p className="text-sm font-semibold text-brand-black dark:text-white">Hidden from this list</p>
+            <p className="text-sm font-semibold text-brand-black dark:text-white">Hidden From This List</p>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Merchants you&apos;ve marked as &ldquo;not a subscription.&rdquo;</p>
           </div>
           <ul className="divide-y divide-stone-100 dark:divide-gray-800">

@@ -98,7 +98,7 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
             onClick={() => setConfirmAll(true)}
             className="flex-shrink-0 text-xs font-semibold text-rose-600 hover:text-rose-700 transition-colors"
           >
-            Sign out everywhere else
+            Sign Out Everywhere Else
           </button>
         )}
       </div>
@@ -159,7 +159,7 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
             className="bg-white dark:bg-gray-900 rounded-2xl p-6 max-w-sm w-full shadow-xl"
           >
             <h2 className="text-lg font-bold text-brand-black dark:text-white mb-2">
-              Sign out everywhere else?
+              Sign Out Everywhere Else?
             </h2>
             <p className="text-sm text-gray-500 mb-6">
               Every other browser or device you&apos;ve signed in from will need
@@ -179,7 +179,7 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
                 disabled={isPending}
                 className="flex-1 px-4 py-2.5 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 transition-colors disabled:opacity-50"
               >
-                {isPending ? "Signing out…" : "Sign out everywhere"}
+                {isPending ? "Signing out…" : "Sign Out Everywhere"}
               </button>
             </div>
           </div>

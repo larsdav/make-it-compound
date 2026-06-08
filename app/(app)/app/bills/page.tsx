@@ -345,7 +345,7 @@ export default async function BillsPage() {
         >
           <div className="flex items-center justify-between gap-4">
             <div>
-              <p className="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-widest">Possibly cancelled</p>
+              <p className="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-widest">Possibly Cancelled</p>
               <p className="text-sm text-amber-900 dark:text-amber-200 mt-0.5">
                 <span className="font-bold">{staleBills.length}</span> recurring charge{staleBills.length === 1 ? " hasn't" : "s haven't"} hit the expected window — hidden from the calendar. Review →
               </p>
@@ -369,7 +369,7 @@ export default async function BillsPage() {
           {next7DueCents > 0 && (
             <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-2xl px-5 py-4 flex items-center justify-between gap-4">
               <div>
-                <p className="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-widest">Coming up</p>
+                <p className="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-widest">Coming Up</p>
                 <p className="text-sm text-amber-900 dark:text-amber-200 mt-0.5">
                   <span className="font-bold tabular-nums">{fmtCents(next7DueCents)}</span> in bills expected in the next 7 days.
                 </p>

@@ -35,7 +35,11 @@ export const monthlyReportSchema = z.object({
    *  report lands in: declared monthly income minus detected recurring bills
    *  (the fixed costs). Floored at 0. null when income isn't known. Folded into
    *  the report (no separate notification) — see the monthly-report cron. */
-  safeToSpendCents: z.number().int().nullable(),
+  // .default(null) (not bare .nullable()) so reports written before this field
+  // existed (pre 2026-06-08) still parse — otherwise listMonthlyReports + the
+  // [month] route silently drop every legacy report. New fields MUST follow
+  // suit: .optional() or .default() so old R2 payloads keep validating.
+  safeToSpendCents: z.number().int().nullable().default(null),
   topCategories:    z.array(z.object({
     name:          z.string(),
     spentCents:    z.number().int(),

@@ -29,7 +29,7 @@ const COACH_FEATURES = [
 
 const CLIENT_FEATURES = [
   "Connect unlimited bank accounts via Plaid",
-  "Auto-categorise transactions with AI",
+  "Auto-categorize transactions with AI",
   "Monthly budgets with rollover and cover-from-category",
   "Savings goals, debt payoff, sinking funds",
   "12-week cash-flow forecast",
@@ -72,7 +72,7 @@ export default function PricingPage() {
       <section className="px-6 pt-16 pb-12 text-center">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-3">Coach plans</p>
         <h1 className="text-4xl lg:text-5xl font-bold text-brand-black mb-4 max-w-2xl mx-auto leading-tight">
-          Pricing built around your client load.
+          Pricing Built Around Your Client Load.
         </h1>
         <p className="text-lg text-gray-600 max-w-xl mx-auto">
           Apply to join — we review every application within 2 business days. 30-day free trial once approved, no credit card required.
@@ -121,7 +121,7 @@ export default function PricingPage() {
         </div>
 
         <div className="max-w-2xl mx-auto mt-10 bg-white rounded-2xl p-8 shadow-sm">
-          <h3 className="text-sm font-bold text-brand-black uppercase tracking-wider mb-4">Every coach plan includes</h3>
+          <h3 className="text-sm font-bold text-brand-black uppercase tracking-wider mb-4">Every Coach Plan Includes</h3>
           <ul className="space-y-2.5">
             {COACH_FEATURES.map((f) => (
               <li key={f} className="flex items-start gap-3 text-sm text-gray-700">
@@ -138,9 +138,9 @@ export default function PricingPage() {
         <div className="max-w-4xl mx-auto bg-brand-green-light rounded-3xl p-8 lg:p-12">
           <div className="flex flex-col lg:flex-row gap-10 items-start">
             <div className="flex-1">
-              <p className="text-xs font-bold text-brand-green uppercase tracking-widest mb-3">For individuals</p>
+              <p className="text-xs font-bold text-brand-green uppercase tracking-widest mb-3">For Individuals</p>
               <h2 className="text-2xl lg:text-3xl font-bold text-brand-black mb-4">
-                Just want the app for yourself?
+                Just Want the App for Yourself?
               </h2>
               <p className="text-gray-600 leading-relaxed mb-6">
                 Compound is a serious budgeting app on its own. Start a {TRIAL_DAYS}-day

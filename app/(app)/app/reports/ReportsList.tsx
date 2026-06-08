@@ -182,7 +182,7 @@ function FullReportBody({ report }: { report: FullReport }) {
     <div className="space-y-5">
       {report.topCategories.length > 0 && (
         <section>
-          <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Top categories</h3>
+          <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Top Categories</h3>
           <ul className="divide-y divide-stone-100 dark:divide-gray-800">
             {report.topCategories.map((c) => {
               const delta = c.deltaCents > 0
@@ -204,7 +204,7 @@ function FullReportBody({ report }: { report: FullReport }) {
 
       {report.biggestWin && (
         <section className="rounded-xl bg-brand-green text-white p-4">
-          <p className="text-xs font-semibold uppercase tracking-wider opacity-85 mb-1">🎉 Win of the month</p>
+          <p className="text-xs font-semibold uppercase tracking-wider opacity-85 mb-1">🎉 Win of the Month</p>
           <p className="text-sm font-bold mb-1">{report.biggestWin.title}</p>
           <p className="text-sm opacity-95">{report.biggestWin.narrative}</p>
         </section>
@@ -212,7 +212,7 @@ function FullReportBody({ report }: { report: FullReport }) {
 
       {report.goalProgress.length > 0 && (
         <section>
-          <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Goal progress</h3>
+          <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">Goal Progress</h3>
           <ul className="space-y-3">
             {report.goalProgress.map((g) => (
               <li key={g.title}>
@@ -230,13 +230,13 @@ function FullReportBody({ report }: { report: FullReport }) {
 
       {report.coachInsight && (
         <section className="rounded-xl border-l-4 border-brand-gold bg-stone-50 dark:bg-gray-800 px-4 py-3">
-          <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">Coach insight</p>
+          <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">Coach Insight</p>
           <p className="text-sm text-brand-black dark:text-white">{report.coachInsight}</p>
         </section>
       )}
 
       <section>
-        <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">Next month</h3>
+        <h3 className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">Next Month</h3>
         <p className="text-sm text-brand-black dark:text-white">{report.nextMonthPreview}</p>
       </section>
 

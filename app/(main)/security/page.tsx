@@ -20,27 +20,27 @@ interface Pillar {
 
 const PILLARS: Pillar[] = [
   {
-    title: "Field-level encryption",
+    title: "Field-Level Encryption",
     body: "Bank access tokens, Plaid item identifiers, account masks, and coach-private session notes are encrypted with AES-256-GCM at the application layer before they are ever written to storage — on top of encryption in transit (TLS) and at rest. Decrypted values are never logged or returned raw to the browser.",
   },
   {
-    title: "Per-user data isolation",
+    title: "Per-User Data Isolation",
     body: "Every query that touches financial data is scoped to a single user id taken from the server-verified session — never from a URL or request body. A request that tries to read another user's records returns a 404 and is recorded as an anomaly.",
   },
   {
-    title: "Magic-link authentication",
+    title: "Magic-Link Authentication",
     body: "No passwords to phish or reuse. Sign-in is by magic link, with refresh-token rotation, sliding idle timeouts, and a hard session lifetime cap. Optional TOTP-based MFA is supported.",
   },
   {
-    title: "Read-only coach access",
+    title: "Read-Only Coach Access",
     body: "A connected coach can read a client's financial data but can never move money or edit it. Access is opt-in, granted by the client, and revocable by the client in one click. Coaching tools like notes and goal proposals are additive and never overwrite client data.",
   },
   {
-    title: "Audit logging & a client-visible access log",
+    title: "Audit Logging & a Client-Visible Access Log",
     body: "Sensitive events — sign-in, financial-data access, bank connect/disconnect, settings changes, account deletion — are written to an append-only audit log. Separately, every time a coach views a client's data it is recorded in a transparency log the client can read themselves.",
   },
   {
-    title: "Least-data by design",
+    title: "Least-Data by Design",
     body: "We request only the Plaid products a feature actually needs and store only the fields we use — no hoarding of raw bank responses. Card numbers are handled entirely by Stripe and never touch our servers.",
   },
 ];
@@ -52,10 +52,10 @@ interface Provider {
 }
 
 const PROVIDERS: Provider[] = [
-  { name: "Cloudflare", role: "Hosting, edge network, and primary encrypted storage", certs: "SOC 2 Type II, ISO 27001, PCI DSS" },
-  { name: "Supabase",   role: "Authentication & identity",                            certs: "SOC 2 Type II" },
-  { name: "Plaid",      role: "Bank connectivity & transaction data",                 certs: "SOC 2 Type II, ISO 27001" },
-  { name: "Stripe",     role: "Subscription billing & payments",                      certs: "PCI DSS Level 1, SOC 2" },
+  { name: "Cloudflare", role: "Hosting, Edge Network, and Primary Encrypted Storage", certs: "SOC 2 Type II, ISO 27001, PCI DSS" },
+  { name: "Supabase",   role: "Authentication & Identity",                            certs: "SOC 2 Type II" },
+  { name: "Plaid",      role: "Bank Connectivity & Transaction Data",                 certs: "SOC 2 Type II, ISO 27001" },
+  { name: "Stripe",     role: "Subscription Billing & Payments",                      certs: "PCI DSS Level 1, SOC 2" },
 ];
 
 export default function SecurityPage() {
@@ -65,7 +65,7 @@ export default function SecurityPage() {
       <section className="bg-brand-green text-white">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-20 text-center">
           <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-3">Security &amp; Trust</p>
-          <h1 className="text-4xl lg:text-5xl font-bold leading-tight">Your clients&apos; data, treated like our own.</h1>
+          <h1 className="text-4xl lg:text-5xl font-bold leading-tight">Your Clients&apos; Data, Treated Like Our Own.</h1>
           <p className="mt-5 text-lg text-white/90 max-w-2xl mx-auto leading-relaxed">
             Compound handles real bank data for coaches and the families they work with. Here&apos;s exactly how we protect it —
             in plain language, so you can put it in front of a client or a compliance reviewer.
@@ -86,7 +86,7 @@ export default function SecurityPage() {
 
         {/* Infrastructure */}
         <section className="mt-12 bg-white rounded-2xl p-8 shadow-sm">
-          <h2 className="text-xl font-bold text-brand-black mb-2">Built on certified infrastructure</h2>
+          <h2 className="text-xl font-bold text-brand-black mb-2">Built on Certified Infrastructure</h2>
           <p className="text-sm text-gray-600 leading-relaxed mb-6">
             We don&apos;t run our own data centres. Compound is built on a small set of providers whose security
             programs are independently audited. Their current certifications are summarised below; the full,
@@ -121,7 +121,7 @@ export default function SecurityPage() {
 
         {/* Retention & deletion */}
         <section className="mt-8 bg-white rounded-2xl p-8 shadow-sm">
-          <h2 className="text-xl font-bold text-brand-black mb-3">Data retention &amp; deletion</h2>
+          <h2 className="text-xl font-bold text-brand-black mb-3">Data Retention &amp; Deletion</h2>
           <ul className="space-y-2.5 text-sm text-gray-600 leading-relaxed list-disc pl-5">
             <li>Clients own their data. They can export it any time and delete their account self-serve, which permanently erases their records after a short grace period.</li>
             <li>When a bank is disconnected or a subscription is cancelled, the associated Plaid access tokens are revoked.</li>
@@ -132,7 +132,7 @@ export default function SecurityPage() {
 
         {/* For business customers */}
         <section className="mt-8 bg-brand-green-light rounded-2xl p-8">
-          <h2 className="text-xl font-bold text-brand-black mb-3">For coaches &amp; business customers</h2>
+          <h2 className="text-xl font-bold text-brand-black mb-3">For Coaches &amp; Business Customers</h2>
           <p className="text-sm text-gray-700 leading-relaxed mb-4">
             When you connect clients to your dashboard, you act as the controller of their personal data and
             Make It Compound acts as your processor. We offer a Data Processing Agreement that sets out each
@@ -143,14 +143,14 @@ export default function SecurityPage() {
               Read the Data Processing Agreement →
             </Link>
             <a href={`mailto:${SECURITY_EMAIL}`} className="inline-block px-5 py-2.5 rounded-xl bg-white text-brand-black text-sm font-bold hover:bg-stone-50">
-              Request a signed copy
+              Request a Signed Copy
             </a>
           </div>
         </section>
 
-        {/* Responsible disclosure */}
+        {/* Responsible Disclosure */}
         <section className="mt-8 bg-white rounded-2xl p-8 shadow-sm">
-          <h2 className="text-xl font-bold text-brand-black mb-3">Responsible disclosure</h2>
+          <h2 className="text-xl font-bold text-brand-black mb-3">Responsible Disclosure</h2>
           <p className="text-sm text-gray-600 leading-relaxed">
             Found a vulnerability? We want to hear about it. Email{" "}
             <a href={`mailto:${SECURITY_EMAIL}`} className="text-brand-green hover:underline">{SECURITY_EMAIL}</a>{" "}

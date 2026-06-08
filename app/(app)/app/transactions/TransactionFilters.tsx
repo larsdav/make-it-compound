@@ -118,7 +118,7 @@ export default function TransactionFilters({
   if (activeAccount && accountName) chips.push({ key: "account", label: accountName, onRemove: () => navigate({ account: "" }) });
   if (activeCategory && categoryName) chips.push({ key: "category", label: categoryName, onRemove: () => navigate({ category: "" }) });
   if (hasCustomRange) chips.push({ key: "range", label: `${activeFrom} – ${activeTo}`, onRemove: clearDateRange });
-  if (crossMonth) chips.push({ key: "all", label: "All time", onRemove: () => navigate({ all: "" }) });
+  if (crossMonth) chips.push({ key: "all", label: "All Time", onRemove: () => navigate({ all: "" }) });
 
   return (
     <div
@@ -222,7 +222,7 @@ export default function TransactionFilters({
               <button
                 type="button"
                 onClick={() => setShowDateRange(true)}
-                title="Custom date range"
+                title="Custom Date Range"
                 className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold border bg-white dark:bg-gray-800 border-stone-200 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:border-brand-green hover:text-brand-green transition-colors"
               >
                 <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -242,7 +242,7 @@ export default function TransactionFilters({
             aria-label="Filter by account"
             className="text-sm border border-stone-200 dark:border-gray-600 rounded-lg px-3 py-1.5 bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
           >
-            <option value="">All accounts</option>
+            <option value="">All Accounts</option>
             {accounts.map(a => (
               <option key={a.id} value={a.id}>{a.name}{a.mask ? ` ····${a.mask}` : ""}</option>
             ))}
@@ -258,7 +258,7 @@ export default function TransactionFilters({
             aria-label="Filter by category"
             className="text-sm border border-stone-200 dark:border-gray-600 rounded-lg px-3 py-1.5 bg-white dark:bg-gray-800 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
           >
-            <option value="">All categories</option>
+            <option value="">All Categories</option>
             <option value="uncategorized">Uncategorized</option>
             <CategoryOptions categories={categories} />
           </select>
@@ -279,7 +279,7 @@ export default function TransactionFilters({
             <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
-            {crossMonth ? "All time" : "All months"}
+            {crossMonth ? "All Time" : "All Months"}
           </button>
         )}
 
@@ -320,7 +320,7 @@ export default function TransactionFilters({
             })()}
             {(crossMonth || hasCustomRange) && (
               <span className="text-[11px] text-gray-500 dark:text-gray-400 font-medium">
-                {hasCustomRange ? `${activeFrom} – ${activeTo}` : "All months"}
+                {hasCustomRange ? `${activeFrom} – ${activeTo}` : "All Months"}
               </span>
             )}
           </div>

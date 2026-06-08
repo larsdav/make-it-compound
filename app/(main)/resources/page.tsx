@@ -270,7 +270,7 @@ function CoachesPanel() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="mb-10">
             <SectionHeading
-              eyebrow="Practice tools"
+              eyebrow="Practice Tools"
               title="Templates and Playbooks for Your Coaching Practice"
               subtitle="Battle-tested forms, scripts, and guides for running a coaching practice on Compound. All free, all PDF."
               goldAccent
@@ -289,7 +289,7 @@ function CoachesPanel() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="mb-10">
             <SectionHeading
-              eyebrow="For your clients"
+              eyebrow="For Your Clients"
               title="Calculators and Guides You Can Send to Clients"
               subtitle="The same calculators + PDFs that work for individuals also slot into coaching engagements. Use them as discovery prompts, homework assignments, or beginner education so you don't burn a session on the basics."
               goldAccent

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Sinking funds — per-category savings targets with a suggested monthly
+ * Sinking Funds — per-category savings targets with a suggested monthly
  * set-aside. Self-contained card rendered below the budget editor (the editor
  * itself is left untouched). Progress is computed server-side and passed in;
  * this component only renders + drives the add/edit/remove server actions.
@@ -105,7 +105,7 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
     <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
       <div className="flex items-center justify-between px-6 py-3.5 bg-stone-50 dark:bg-gray-800 border-b border-stone-100 dark:border-gray-700">
         <div>
-          <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Sinking funds</p>
+          <p className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">Sinking Funds</p>
           <p className="text-[11px] text-gray-400 dark:text-gray-500 mt-0.5">Save toward irregular costs — gifts, car repairs, annual bills.</p>
         </div>
         {!open && availableCategories.length > 0 && (
@@ -149,7 +149,7 @@ export default function CategoryTargetsPanel({ items, availableCategories }: Pro
               <div className="flex items-center justify-between mt-1.5 gap-2 flex-wrap">
                 <p className="text-xs text-gray-500 dark:text-gray-400">
                   <span className="font-semibold text-brand-black dark:text-white">{fmt(it.progress.savedCents)}</span> of {fmt(it.targetCents)}
-                  {it.targetDate ? ` by ${fmtDate(it.targetDate)}` : " · no deadline"}
+                  {it.targetDate ? ` by ${fmtDate(it.targetDate)}` : " · No deadline"}
                 </p>
                 {p.suggestedMonthlyCents !== null && (
                   <p className={`text-xs font-medium ${monthlyShort ? "text-amber-700 dark:text-amber-400" : "text-brand-green"}`}>

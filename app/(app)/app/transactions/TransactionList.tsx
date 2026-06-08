@@ -302,7 +302,7 @@ export default function TransactionList({ grouped, dates, allCategories, recurri
       {/* Add Transaction form */}
       {showAddForm && accounts.length === 0 && (
         <div className="bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-2xl p-5 mb-4 text-sm text-amber-900 dark:text-amber-200">
-          <p className="font-semibold mb-1">Add an account first</p>
+          <p className="font-semibold mb-1">Add an Account First</p>
           <p className="leading-relaxed">
             Transactions have to live inside an account. Open{" "}
             <Link href="/app/accounts" className="underline font-medium hover:text-amber-700">Accounts</Link>{" "}

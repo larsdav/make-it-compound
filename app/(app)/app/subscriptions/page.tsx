@@ -221,7 +221,7 @@ export default async function SubscriptionsPage() {
         title={
           <>
             Recurring Expenses
-            <HelpHint label="How recurring detection works" learnMoreHref="/help/recurring-detection">
+            <HelpHint label="How Recurring Detection Works" learnMoreHref="/help/recurring-detection">
               Compound watches your transaction history for charges that repeat on a rhythm
               — monthly streaming, quarterly insurance, annual domains — and groups them so
               you can see your true fixed costs. We flag price hikes and merchants that

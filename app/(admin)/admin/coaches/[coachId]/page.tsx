@@ -178,12 +178,12 @@ export default async function AdminCoachDetailPage({
                   ? "bg-amber-100 text-amber-700"
                   : "bg-rose-100 text-rose-700"
             }`}>
-              {coachProfile.application_status}
+              <span className="capitalize">{coachProfile.application_status}</span>
             </span>
             {coachProfile.is_accepting_clients ? (
-              <span className="text-xs text-emerald-700">accepting new clients</span>
+              <span className="text-xs text-emerald-700">Accepting New Clients</span>
             ) : (
-              <span className="text-xs text-gray-500">not accepting</span>
+              <span className="text-xs text-gray-500">Not Accepting</span>
             )}
           </div>
         )}
@@ -199,14 +199,14 @@ export default async function AdminCoachDetailPage({
               <dd className="text-gray-700 dark:text-gray-300">{formatDate(coachProfile.submitted_at)}</dd>
             </div>
             <div>
-              <dt className="text-xs uppercase tracking-wider font-semibold text-gray-500 mb-1">How they help people with money</dt>
+              <dt className="text-xs uppercase tracking-wider font-semibold text-gray-500 mb-1">How They Help People with Money</dt>
               <dd className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-wrap">
                 {coachProfile.practice_description ?? <span className="text-gray-400 italic">Not provided</span>}
               </dd>
             </div>
             {coachProfile.rejection_reason && (
               <div>
-                <dt className="text-xs uppercase tracking-wider font-semibold text-gray-500 mb-1">Rejection reason</dt>
+                <dt className="text-xs uppercase tracking-wider font-semibold text-gray-500 mb-1">Rejection Reason</dt>
                 <dd className="text-sm text-rose-700">{coachProfile.rejection_reason}</dd>
               </div>
             )}
@@ -256,9 +256,9 @@ export default async function AdminCoachDetailPage({
       )}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-10">
-        <Stat label="Active clients" value={`${customers.length} / ${effectiveLimit}`} sub={`${Math.round(utilisationPct * 100)}% of limit`} />
+        <Stat label="Active Clients" value={`${customers.length} / ${effectiveLimit}`} sub={`${Math.round(utilisationPct * 100)}% of limit`} />
         <Stat label="Subscription"   value={subscription?.plan ? COACH_PLAN_DISPLAY[subscription.plan].name : "—"} sub={subscription?.status ?? "no plan"} />
-        <Stat label="Session notes"  value={String(sessionNoteCount)} sub="content hidden — privacy" />
+        <Stat label="Session Notes"  value={String(sessionNoteCount)} sub="content hidden — privacy" />
         <Stat label="Invitations"     value={String(invitations.length)} sub={`${inviteStatus.pending ?? 0} pending`} />
       </div>
 
@@ -287,9 +287,9 @@ export default async function AdminCoachDetailPage({
           <dl className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
             <KV label="Plan"           value={subscription.plan ? `${COACH_PLAN_DISPLAY[subscription.plan].name} · $${COACH_PLAN_DISPLAY[subscription.plan].priceUsd}/mo` : "—"} />
             <KV label="Status"         value={subscription.status} />
-            <KV label="Client limit"   value={String(subscription.client_limit)} />
-            <KV label="Period end"     value={formatDate(subscription.current_period_ends_at)} />
-            <KV label="Covers clients" value={subscription.covers_client_subscriptions ? "yes" : "no"} />
+            <KV label="Client Limit"   value={String(subscription.client_limit)} />
+            <KV label="Period End"     value={formatDate(subscription.current_period_ends_at)} />
+            <KV label="Covers Clients" value={subscription.covers_client_subscriptions ? "yes" : "no"} />
             <KV label="Started"        value={formatDate(subscription.created_at)} />
           </dl>
         </section>

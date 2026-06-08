@@ -95,7 +95,7 @@ export default function ShareReportButton(props: Props) {
               </div>
               {props.safeToSpendCents !== null && (
                 <div className="rounded-xl bg-white/10 px-3 py-2">
-                  <p className="text-[10px] uppercase tracking-wider opacity-75">Safe to spend</p>
+                  <p className="text-[10px] uppercase tracking-wider opacity-75">Safe to Spend</p>
                   <p className="font-bold tabular-nums">{usd(props.safeToSpendCents)}</p>
                 </div>
               )}

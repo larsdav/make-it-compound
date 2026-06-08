@@ -361,12 +361,12 @@ export default async function InterestPage() {
             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5">
               <p className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">Projected full year</p>
               <p className="text-2xl font-bold text-brand-black dark:text-white">{fmt(projectedYearCents)}</p>
-              <p className="text-xs text-gray-400 mt-1">at current monthly pace</p>
+              <p className="text-xs text-gray-400 mt-1">At Current Monthly Pace</p>
             </div>
             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-5">
-              <p className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">Opportunity cost</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-1">Opportunity Cost</p>
               <p className="text-2xl font-bold text-brand-green">{fmt(oppCostCents)}</p>
-              <p className="text-xs text-gray-400 mt-1">if invested 10yr @ 7%</p>
+              <p className="text-xs text-gray-400 mt-1">If Invested 10yr @ 7%</p>
             </div>
           </div>
 
@@ -381,7 +381,7 @@ export default async function InterestPage() {
               <div>
                 <span className="text-xs text-gray-500 dark:text-gray-400 uppercase tracking-wider mr-2">% of take-home</span>
                 <span className="text-lg font-bold text-rose-700 dark:text-rose-300">{interestIncomePct.toFixed(1)}%</span>
-                <span className="text-xs text-gray-400 ml-2">going to interest</span>
+                <span className="text-xs text-gray-400 ml-2">Going to Interest</span>
               </div>
             )}
           </div>
@@ -624,7 +624,7 @@ export default async function InterestPage() {
           {/* Action CTA — turn awareness into action */}
           <div className="bg-brand-green/5 dark:bg-brand-green/10 border border-brand-green/20 rounded-2xl p-5 flex items-center justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-sm font-bold text-brand-black dark:text-white">Build a plan to eliminate this</p>
+              <p className="text-sm font-bold text-brand-black dark:text-white">Build a Plan to Eliminate This</p>
               <p className="text-xs text-gray-600 dark:text-gray-400 mt-0.5">
                 Run avalanche or snowball payoff scenarios against your tracked debts.
               </p>

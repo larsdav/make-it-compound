@@ -161,7 +161,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
             </div>
 
             <div className="bg-stone-50 dark:bg-gray-800 rounded-xl p-4 border border-stone-200 dark:border-gray-700 space-y-3">
-              <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Before we begin</p>
+              <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider">Before We Begin</p>
               <label className="flex items-start gap-3 cursor-pointer">
                 <input
                   type="checkbox"
@@ -459,7 +459,7 @@ export default function OnboardingWizard({ email, profile, hasAccounts, initialS
               ) : (
                 <>
                   <PlaidLinkButton
-                    label="Connect a bank →"
+                    label="Connect a Bank →"
                     className="w-full py-2.5 bg-brand-green text-white rounded-xl text-sm font-semibold text-center hover:bg-brand-green/90 transition-colors disabled:opacity-50"
                     onLinked={() => goToStep(3)}
                   />

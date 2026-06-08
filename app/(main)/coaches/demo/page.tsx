@@ -129,7 +129,7 @@ export default function CoachDemoPage() {
               <button
                 type="button"
                 disabled
-                title="Available in the live product"
+                title="Available in the Live Product"
                 className="shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-stone-200 bg-white text-sm font-semibold text-gray-400 cursor-not-allowed"
               >
                 Download snapshot PDF
@@ -147,16 +147,16 @@ export default function CoachDemoPage() {
                 sub={`${fmtWhole(leftCents)} left`}
               />
               <Stat
-                label="Savings rate"
+                label="Savings Rate"
                 value={`${STATS.savingsRatePct}%`}
                 valueClass="text-amber-600"
-                sub="this month"
+                sub="This Month"
               />
             </div>
 
             {/* Cash-flow trend */}
             <section className="mb-10" aria-label="Six-month cash flow">
-              <h2 className="text-sm font-bold text-brand-black mb-3">Cash flow — last 6 months</h2>
+              <h2 className="text-sm font-bold text-brand-black mb-3">Cash Flow — Last 6 Months</h2>
               <div className="bg-white rounded-2xl p-6 shadow-sm">
                 <div className="flex items-end gap-3" role="img" aria-label="Monthly income versus spending for the last six months">
                   {TREND.map((t) => (
@@ -178,7 +178,7 @@ export default function CoachDemoPage() {
 
             {/* Budget vs actual */}
             <section className="mb-10" aria-label="Budget versus actual">
-              <h2 className="text-sm font-bold text-brand-black mb-3">Budget vs. actual — June</h2>
+              <h2 className="text-sm font-bold text-brand-black mb-3">Budget vs. Actual — June</h2>
               <div className="bg-white rounded-2xl p-6 shadow-sm">
                 <ul className="space-y-3">
                   {BUDGET_LINES.map((b) => {
@@ -227,7 +227,7 @@ export default function CoachDemoPage() {
                           <div className={`h-full ${tone}`} style={{ width: `${g.pct}%` }} aria-hidden="true" />
                         </div>
                         <p className="text-xs text-gray-400 mt-2">
-                          {g.months} month{g.months === 1 ? "" : "s"} left · needs {fmt(g.monthlyNeeded)}/mo to finish
+                          {g.months} month{g.months === 1 ? "" : "s"} left · Needs {fmt(g.monthlyNeeded)}/mo to finish
                         </p>
                       </li>
                     );
@@ -248,7 +248,7 @@ export default function CoachDemoPage() {
                     {ACCOUNTS.map((a) => (
                       <tr key={a.name} className="border-t border-stone-100">
                         <td className="px-6 py-3 text-brand-black">{a.name}</td>
-                        <td className="px-6 py-3 text-gray-500">{a.subtype}</td>
+                        <td className="px-6 py-3 text-gray-500 capitalize">{a.subtype}</td>
                         <td className="px-6 py-3 text-right font-medium tabular-nums">{fmt(a.balanceCents)}</td>
                       </tr>
                     ))}
@@ -260,7 +260,7 @@ export default function CoachDemoPage() {
             {/* Transactions — mirrors ClientTransactions (filter row + table) */}
             <section>
               <div className="flex flex-wrap items-center gap-3 mb-3">
-                <h2 className="text-sm font-bold text-brand-black">Recent transactions</h2>
+                <h2 className="text-sm font-bold text-brand-black">Recent Transactions</h2>
                 <div className="flex flex-wrap gap-2 sm:ml-auto">
                   <input type="search" disabled placeholder="Search merchant or category…" aria-label="Search transactions"
                     className="rounded-lg border border-stone-200 px-3 py-1.5 text-xs bg-white text-gray-400 min-w-[180px]" />
@@ -297,16 +297,16 @@ export default function CoachDemoPage() {
         {/* ── Sidebar — mirrors the real coach working panels ───────────── */}
         <aside className="lg:sticky lg:top-20 self-start space-y-4">
           {/* Action items */}
-          <Panel title="Action items" badge="2 open" action="+ Add" helper="Visible to the client in their Compound dashboard.">
+          <Panel title="Action Items" badge="2 Open" action="+ Add" helper="Visible to the client in their Compound dashboard.">
             <ul className="space-y-2">
               <ActionItem label="Set up auto-transfer to savings" done />
-              <ActionItem label="Cap dining-out at $300 for July" due="due in 3d" dueTone="soon" />
+              <ActionItem label="Cap dining-out at $300 for July" due="Due in 3d" dueTone="soon" />
               <ActionItem label="Cancel one unused subscription" due="Jul 5" dueTone="later" />
             </ul>
           </Panel>
 
           {/* Goal proposals */}
-          <Panel title="Goal proposals" badge="1 open" badgeTone="amber" action="Propose">
+          <Panel title="Goal Proposals" badge="1 Open" badgeTone="amber" action="Propose">
             <ul className="space-y-2">
               <li className="py-2 border-t border-stone-100 first:border-t-0">
                 <div className="flex items-baseline justify-between gap-3">
@@ -319,7 +319,7 @@ export default function CoachDemoPage() {
           </Panel>
 
           {/* Meeting cadence */}
-          <Panel title="Meeting cadence" helper="We email you the pre-session brief 24h before the next session.">
+          <Panel title="Meeting Cadence" helper="We email you the pre-session brief 24h before the next session.">
             <div className="space-y-2 text-sm">
               <div className="flex items-center justify-between">
                 <span className="text-gray-500">Cadence</span>
@@ -354,7 +354,7 @@ export default function CoachDemoPage() {
           </Panel>
 
           {/* Session notes */}
-          <Panel title="Session notes" action="Add / edit" helper="Coach-private · encrypted">
+          <Panel title="Session Notes" action="Edit" helper="Coach-private · encrypted">
             <ul className="space-y-3">
               <li className="text-sm">
                 <p className="text-xs font-semibold text-gray-500 mb-1">Jun 6, 2026</p>
@@ -367,7 +367,7 @@ export default function CoachDemoPage() {
 
           <div className="flex items-center justify-between gap-3 text-xs">
             <span className="text-brand-green underline">Open full notes →</span>
-            <button type="button" disabled title="Available in the live product"
+            <button type="button" disabled title="Available in the Live Product"
               className="px-3 py-1.5 rounded-lg border border-stone-200 bg-white text-gray-400 font-semibold cursor-not-allowed">
               Export compliance PDF
             </button>
@@ -378,7 +378,7 @@ export default function CoachDemoPage() {
       {/* Bottom CTA */}
       <section className="bg-brand-green text-white">
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-16 text-center">
-          <h2 className="text-3xl font-bold mb-4">Like what you see? Bring your own clients.</h2>
+          <h2 className="text-3xl font-bold mb-4">Like What You See? Bring Your Own Clients.</h2>
           <p className="text-white/90 mb-8 leading-relaxed">
             Every client gets a view exactly like this — live, read-only, updated throughout the day.
             Apply free — 30-day trial once approved, no credit card required.

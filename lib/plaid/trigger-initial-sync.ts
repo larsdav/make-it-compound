@@ -30,8 +30,10 @@ export async function triggerInitialSync(
     try {
       // Unique instance id per trigger so a re-link genuinely re-syncs (a
       // stable id would dedupe and skip the second link's fresh pull).
+      // userId is prefixed (pseudonymous UUID, same as we log) so instances
+      // are greppable by user in the Workflows dashboard — no PII in the id.
       await env.WORKFLOW_PLAID_ONBOARDING.create({
-        id: `plaid-onboard-${itemId}-${Date.now()}`,
+        id: `plaid-onboard-${userId}-${itemId}-${Date.now()}`,
         params: { itemId, userId },
       });
       log.info("plaid_onboarding_workflow_started", { itemId, userId });

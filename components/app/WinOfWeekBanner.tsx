@@ -40,7 +40,7 @@ export function WinOfWeekBanner({ initialWin, initialDismissed }: Props) {
       <div className="flex items-start gap-3">
         <span className="text-3xl shrink-0" aria-hidden="true">🎉</span>
         <div className="flex-1 min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wider opacity-80 mb-1">Win of the week</p>
+          <p className="text-xs font-semibold uppercase tracking-wider opacity-80 mb-1">Win of the Week</p>
           <h3 className="text-base font-bold mb-1">{w.winTitle}</h3>
           <p className="text-sm leading-relaxed opacity-95">{w.winNarrative}</p>
         </div>

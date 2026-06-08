@@ -114,7 +114,7 @@ export default function CoverFromCategoryModal({
       >
         <div className="flex items-start justify-between mb-4">
           <div>
-            <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Rebalance budget</p>
+            <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-1">Rebalance Budget</p>
             <h2 id="cover-modal-title" className="text-lg font-bold text-brand-black dark:text-white">
               Cover {toRow.categories?.icon} {toRow.categories?.name ?? "Category"}
             </h2>

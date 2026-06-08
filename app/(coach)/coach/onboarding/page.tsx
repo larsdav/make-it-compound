@@ -44,14 +44,14 @@ export default async function CoachOnboardingPage() {
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-3">Compound for Coaches</p>
         {trialExpired ? (
           <>
-            <h1 className="text-3xl lg:text-5xl font-bold text-brand-black dark:text-white">Your free trial has ended.</h1>
+            <h1 className="text-3xl lg:text-5xl font-bold text-brand-black dark:text-white">Your Free Trial Has Ended.</h1>
             <p className="mt-4 text-base text-gray-600 leading-relaxed max-w-xl mx-auto">
               Choose a plan to get back into your dashboard and keep working with your clients.
             </p>
           </>
         ) : (
           <>
-            <h1 className="text-3xl lg:text-5xl font-bold text-brand-black dark:text-white">Choose a plan to get started.</h1>
+            <h1 className="text-3xl lg:text-5xl font-bold text-brand-black dark:text-white">Choose a Plan to Get Started.</h1>
             <p className="mt-4 text-base text-gray-600 leading-relaxed max-w-xl mx-auto">
               Pick a plan to unlock your dashboard, invite your clients, and start every session with their real numbers in front of you.
             </p>

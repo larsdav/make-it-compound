@@ -162,14 +162,14 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
         </div>
       )}
 
-      {/* ── Savings rate by month ── */}
+      {/* ── Savings Rate by month ── */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-6">
         <div className="flex items-start justify-between mb-5">
           <h2
             className="text-sm font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest cursor-help"
             title="Headline = blended savings rate across the window (total saved ÷ total earned), which smooths one-off months like a big home repair. Per-month bars show (income − expenses) ÷ income for that month alone. Bands: 20%+ great, 10-19% good, 1-9% low, negative means you spent more than you earned. ‘—’ means no income recorded that month."
           >
-            Savings rate · Last 6 months <span aria-hidden="true" className="text-gray-300 dark:text-gray-600 ml-1">ⓘ</span>
+            Savings Rate · Last 6 Months <span aria-hidden="true" className="text-gray-300 dark:text-gray-600 ml-1">ⓘ</span>
           </h2>
           <div className="text-right">
             {trailingRate !== null ? (
@@ -182,7 +182,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
                 </p>
                 {savingsRate.length > 0 && savingsRate[savingsRate.length - 1]!.rate !== null && (
                   <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
-                    this month {savingsRate[savingsRate.length - 1]!.rate}%
+                    This Month {savingsRate[savingsRate.length - 1]!.rate}%
                   </p>
                 )}
               </>
@@ -191,7 +191,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
                 <p className={`text-2xl font-bold ${(savingsRate[savingsRate.length - 1]!.rate ?? 0) >= 0 ? "text-brand-green" : "text-rose-600"}`}>
                   {savingsRate[savingsRate.length - 1]!.rate}%
                 </p>
-                <p className="text-xs text-gray-500 dark:text-gray-400">this month</p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">This Month</p>
               </>
             )}
           </div>
@@ -209,7 +209,7 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
                 {m.rate === null ? "—" : `${m.rate}%`}
               </p>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                {m.rate === null ? "no income" : m.rate >= 20 ? "great" : m.rate >= 10 ? "good" : m.rate >= 0 ? "low" : "negative"}
+                {m.rate === null ? "No Income" : m.rate >= 20 ? "Great" : m.rate >= 10 ? "Good" : m.rate >= 0 ? "Low" : "Negative"}
               </p>
             </div>
           ))}
@@ -228,11 +228,11 @@ export default function SpendingCharts({ cashFlow, yoyCashFlow, topCategories, t
                   label={{ value: `${trailingMonths > 1 ? `${trailingMonths}-mo ` : ""}avg ${trailingRate}%`, position: "insideBottomRight", fontSize: 10, fill: "#EF9F27" }} />
               )}
               <Tooltip
-                formatter={(val) => [`${val}%`, "Savings rate"]}
+                formatter={(val) => [`${val}%`, "Savings Rate"]}
                 labelStyle={{ fontWeight: 600, color: "#1a1a18" }}
                 contentStyle={{ borderRadius: 12, border: "1px solid #e7e5e4", fontSize: 13 }}
               />
-              <Line type="monotone" dataKey="rate" name="Savings rate"
+              <Line type="monotone" dataKey="rate" name="Savings Rate"
                 stroke={BRAND_GREEN} strokeWidth={2.5}
                 dot={{ r: 4, fill: BRAND_GREEN }} activeDot={{ r: 6 }} connectNulls={false} />
             </LineChart>

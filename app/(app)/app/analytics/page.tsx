@@ -123,7 +123,7 @@ export default async function AnalyticsPage({
     const prevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     merchantPrevStart = `${prevMonth.getFullYear()}-${pad(prevMonth.getMonth() + 1)}-01`;
     merchantPrevEnd   = iso(new Date(now.getFullYear(), now.getMonth(), 0));
-    merchantRangeLabel = "This month";
+    merchantRangeLabel = "This Month";
   }
 
   const [cashFlowAgg, yoyCashFlowAgg, catSpendRes, trendRes, accountsRes, cachedCategories, merchantRowsRes, merchantPrevRes] = await Promise.all([
@@ -353,7 +353,7 @@ export default async function AnalyticsPage({
   // Only need the linked-account nudge when there's nothing declared yet.
   const pretaxNudge = pretaxHasData ? null : await suggestPretaxAccounts(userId, env);
 
-  // ── Top merchants (selected range) ──────────────────────────────
+  // ── Top Merchants (selected range) ──────────────────────────────
   // SQL already grouped by the raw merchant descriptor; this pass
   // collapses Plaid jitter (`AMZN MKTP US*1A2B3` vs `*9X8Y7`) via the
   // shared normalizer. Recurring badges flag rows the detector also
@@ -484,7 +484,7 @@ export default async function AnalyticsPage({
         trailingMonths={trailingMonths}
       />
 
-      {/* ── Top merchants ──
+      {/* ── Top Merchants ──
           Aggregated by normalized merchant key so "AMZN MKTP US*1A2B3"
           and "*9X8Y7" collapse into one Amazon row. Each row links into
           /app/transactions with a merchant search pre-applied. Delta vs
@@ -492,7 +492,7 @@ export default async function AnalyticsPage({
       <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-5 sm:p-6">
         <div className="flex items-start justify-between gap-3 flex-wrap mb-4">
           <div>
-            <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">Top merchants</p>
+            <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">Top Merchants</p>
             <h2 className="text-base font-bold text-brand-black dark:text-white">{merchantRangeLabel}</h2>
           </div>
           <MerchantRangeToggle value={merchantRange} />

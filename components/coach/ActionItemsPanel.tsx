@@ -25,12 +25,12 @@ interface Props {
 }
 
 function fmtDue(d: string | null): { label: string; tone: "overdue" | "soon" | "later" | "none" } {
-  if (!d) return { label: "no due date", tone: "none" };
+  if (!d) return { label: "No Due Date", tone: "none" };
   const today = new Date().toISOString().slice(0, 10);
   const days = Math.floor((Date.parse(d) - Date.parse(today)) / 86_400_000);
   if (days < 0)  return { label: `${-days}d overdue`, tone: "overdue" };
-  if (days === 0) return { label: "due today",       tone: "soon" };
-  if (days <= 3)  return { label: `due in ${days}d`, tone: "soon" };
+  if (days === 0) return { label: "Due Today",       tone: "soon" };
+  if (days <= 3)  return { label: `Due in ${days}d`, tone: "soon" };
   return { label: new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }), tone: "later" };
 }
 

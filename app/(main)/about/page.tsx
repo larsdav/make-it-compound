@@ -13,30 +13,30 @@ export const metadata: Metadata = {
 
 const beliefs = [
   {
-    title: "Coaches need real data",
+    title: "Coaches Need Real Data",
     desc: "You can't coach what you can't see. Self-reported spreadsheets go stale. Compound gives every coach a live, read-only view of every client.",
   },
   {
-    title: "Clients should always own their data",
+    title: "Clients Should Always Own Their Data",
     desc: "Coaches see everything. Coaches change nothing. The client can revoke access in one click and walk away with every record intact.",
   },
   {
-    title: "Sessions should be about decisions",
+    title: "Sessions Should Be About Decisions",
     desc: "The first ten minutes of every coaching session shouldn't be \"what happened since last time?\" Compound surfaces the activity so you can skip to the work.",
   },
 ];
 
 const audience = [
   {
-    title: "Financial coaches",
+    title: "Financial Coaches",
     desc: "Solo practitioners running a book of personal-finance clients — debt payoff, savings, cash-flow. You need to see real numbers, not what your client meant to do.",
   },
   {
-    title: "Advisors & planners",
+    title: "Advisors & Planners",
     desc: "Add a live cash-flow lens to a relationship you already own. Light-touch enough to recommend to every client; deep enough to use on your top-tier engagements.",
   },
   {
-    title: "Practice teams",
+    title: "Practice Teams",
     desc: "Built for the way coaches actually work — encrypted private session notes, per-client activity feeds, client-onboarding email invites that take seconds.",
   },
 ];
@@ -47,7 +47,7 @@ export default function About() {
       {/* ── Hero ── */}
       <PageHero
         eyebrow="About"
-        headline="We built the tool we wished existed."
+        headline="We Built the Tool We Wished Existed."
         subtitle="Compound is the budgeting app built for financial coaches. The version of this product we'd want if we were on either side of the table."
         ctas={[
           { label: "Apply as a Coach", href: "/coaches/apply", variant: "primary" },
@@ -60,10 +60,10 @@ export default function About() {
         <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="space-y-5 text-gray-600 leading-relaxed text-lg">
             <p className="text-brand-green font-semibold text-sm uppercase tracking-wider">
-              Why Compound exists
+              Why Compound Exists
             </p>
             <h2 className="text-3xl lg:text-4xl font-bold text-brand-black leading-tight">
-              Money coaching runs on data the coach can&apos;t see.
+              Money Coaching Runs on Data the Coach Can&apos;t See.
             </h2>
             <p>
               Most financial coaches today work with one of two flawed setups: a
@@ -79,13 +79,13 @@ export default function About() {
             <p>
               Compound puts the data and the coaching on the same surface.
               Clients get a real budgeting app — automatic bank sync, AI
-              categorisation, goals, forecasts, the works. Coaches get a
+              categorization, goals, forecasts, the works. Coaches get a
               live, read-only view of every client, plus encrypted session
               notes only they can see.
             </p>
             <p>
               <span className="text-brand-black font-semibold">
-                One tool. Real numbers. Both sides of the table.
+                One Tool. Real Numbers. Both Sides of the Table.
               </span>
             </p>
           </div>
@@ -97,8 +97,8 @@ export default function About() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="mb-14">
             <SectionHeading
-              eyebrow="What we believe"
-              title="A few principles, applied everywhere."
+              eyebrow="What We Believe"
+              title="A Few Principles, Applied Everywhere."
               goldAccent
             />
           </div>
@@ -121,7 +121,7 @@ export default function About() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="mb-14">
             <SectionHeading
-              eyebrow="Who we serve"
+              eyebrow="Who We Serve"
               title="Built for the Way Coaches Actually Work."
               goldAccent
             />

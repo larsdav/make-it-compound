@@ -590,7 +590,7 @@ export default function AccountsManager({
           </p>
           <div className="flex flex-col sm:flex-row gap-2 justify-center">
             <PlaidLinkButton
-              label="Connect a bank →"
+              label="Connect a Bank →"
               className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
             />
             <button
@@ -610,7 +610,7 @@ export default function AccountsManager({
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-4">
           <div className="flex flex-wrap items-center gap-2">
             <PlaidLinkButton
-              label="Connect a bank"
+              label="Connect a Bank"
               className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-brand-green/90 transition-colors disabled:opacity-50"
             />
             <button
@@ -786,7 +786,7 @@ export default function AccountsManager({
                       <PlaidLinkButton
                         mode="manage"
                         itemId={it.id}
-                        label="Manage accounts"
+                        label="Manage Accounts"
                         onManaged={handleManaged}
                         className="px-2.5 py-1 text-xs font-semibold text-brand-green border border-brand-green/30 rounded-lg hover:bg-brand-green/5 disabled:opacity-50 transition-colors"
                       />

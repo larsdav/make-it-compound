@@ -400,7 +400,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
           )}
         </div>
         <div className="bg-white dark:bg-gray-900 rounded-2xl p-5 shadow-sm">
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Savings rate</p>
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Savings Rate</p>
           <p className={`text-2xl font-bold tabular-nums ${
             savingsRatePct === null ? "text-gray-400" :
             savingsRatePct >= 20   ? "text-emerald-600" :
@@ -408,13 +408,13 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
           }`}>
             {savingsRatePct === null ? "—" : `${savingsRatePct}%`}
           </p>
-          <p className="text-xs text-gray-400 mt-1">this month</p>
+          <p className="text-xs text-gray-400 mt-1">This Month</p>
         </div>
       </div>
 
       {/* ── Cash-flow trend (6 months) ── */}
       <section className="mb-10" aria-label="Six-month cash flow">
-        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Cash flow — last 6 months</h2>
+        <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">Cash Flow — Last 6 Months</h2>
         <div className="bg-white dark:bg-gray-900 rounded-2xl p-6 shadow-sm">
           {!hasTrend ? (
             <p className="text-sm text-gray-500 text-center py-4">Not enough history yet — check back once a few weeks of transactions have synced.</p>
@@ -449,7 +449,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
       {/* ── Budget vs. actual (per category, current month) ── */}
       <section className="mb-10" aria-label="Budget versus actual">
         <h2 className="text-sm font-bold text-brand-black dark:text-white mb-3">
-          Budget vs. actual — {now.toLocaleDateString("en-US", { month: "long" })}
+          Budget vs. Actual — {now.toLocaleDateString("en-US", { month: "long" })}
         </h2>
         <div className="bg-white dark:bg-gray-900 rounded-2xl p-6 shadow-sm">
           {budgetVsActual.length === 0 ? (
@@ -468,8 +468,8 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
                       <span className="font-medium text-brand-black dark:text-white truncate">{r.name}</span>
                       <span className={`tabular-nums shrink-0 ${over ? "text-rose-600 font-semibold" : "text-gray-500"}`}>
                         {fmt(r.spentCents)}
-                        {hasBudget ? <> / {fmt(r.budgetedCents)}</> : <span className="text-gray-400"> · no budget</span>}
-                        {over && <span className="ml-2 text-xs">over</span>}
+                        {hasBudget ? <> / {fmt(r.budgetedCents)}</> : <span className="text-gray-400"> · No Budget</span>}
+                        {over && <span className="ml-2 text-xs">Over</span>}
                       </span>
                     </div>
                     <div className="h-2 bg-stone-100 dark:bg-gray-800 rounded-full overflow-hidden">
@@ -506,10 +506,10 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
                   : g.onTrack === false ? "bg-rose-500"
                   : "bg-brand-green";
                 const statusBadge =
-                  g.pct >= 100        ? { label: "achieved",    cls: "bg-emerald-100 text-emerald-700" }
-                  : g.onTrack === false ? { label: "off track", cls: "bg-rose-100 text-rose-700" }
-                  : g.onTrack === true  ? { label: "on track",  cls: "bg-emerald-100 text-emerald-700" }
-                  : { label: "active", cls: "bg-stone-100 text-gray-500" };
+                  g.pct >= 100        ? { label: "Achieved",    cls: "bg-emerald-100 text-emerald-700" }
+                  : g.onTrack === false ? { label: "Off Track", cls: "bg-rose-100 text-rose-700" }
+                  : g.onTrack === true  ? { label: "On Track",  cls: "bg-emerald-100 text-emerald-700" }
+                  : { label: "Active", cls: "bg-stone-100 text-gray-500" };
                 return (
                   <li key={g.id} className="px-5 py-4">
                     <div className="flex items-baseline justify-between gap-3 mb-2">
@@ -540,11 +540,11 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
                     {g.target_date && g.monthsRemaining !== null && g.pct < 100 && (
                       <p className="text-xs text-gray-400 mt-2">
                         {g.monthsRemaining === 0
-                          ? `Target date ${new Date(g.target_date + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })} — overdue`
+                          ? `Target date ${new Date(g.target_date + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })} — Overdue`
                           : `${g.monthsRemaining} month${g.monthsRemaining === 1 ? "" : "s"} left`}
                         {g.monthlyNeeded !== null && g.pct < 100 && (
                           <span className="ml-2">
-                            · needs {fmt(g.monthlyNeeded)}/mo to finish
+                            · Needs {fmt(g.monthlyNeeded)}/mo to finish
                           </span>
                         )}
                       </p>
@@ -571,7 +571,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
                 {accounts.map((a) => (
                   <tr key={a.id} className="border-t border-stone-100 dark:border-gray-800">
                     <td className="px-6 py-3 text-brand-black dark:text-white">{a.name}</td>
-                    <td className="px-6 py-3 text-gray-500">{a.subtype}</td>
+                    <td className="px-6 py-3 text-gray-500 capitalize">{a.subtype}</td>
                     <td className="px-6 py-3 text-right font-medium">{fmt(a.current_balance_cents)}</td>
                   </tr>
                 ))}

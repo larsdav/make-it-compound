@@ -110,7 +110,7 @@ export default async function CoachSettingsPage() {
         <>
           {/* Current connection */}
           <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Connected coach</p>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Connected Coach</p>
             <p className="text-lg font-bold text-brand-black dark:text-white">{coachName ?? "(no name set)"}</p>
             <p className="text-xs text-gray-400 mt-1">
               Connected on {new Date(connection.accepted_at ?? connection.created_at).toLocaleDateString("en-US", { timeZone: viewerTz })}
@@ -172,7 +172,7 @@ export default async function CoachSettingsPage() {
           <CoachConnectForm />
 
           <div className="mt-5 pt-5 border-t border-stone-100 dark:border-gray-800">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">What a coach can see</p>
+            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">What a Coach Can See</p>
             <ul className="space-y-1 text-xs">
               {ACCESS_ITEMS.map((item) => (
                 <li key={item.label} className="flex items-center gap-2">

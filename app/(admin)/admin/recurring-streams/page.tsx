@@ -108,7 +108,7 @@ export default async function RecurringStreamsPage() {
     <div className="max-w-6xl mx-auto px-6 lg:px-10 py-10 lg:py-14">
       <header className="mb-8">
         <p className="text-xs font-bold text-brand-gold uppercase tracking-widest mb-2">Admin</p>
-        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Recurring streams</h1>
+        <h1 className="text-3xl lg:text-4xl font-bold text-brand-black dark:text-white">Recurring Streams</h1>
         <p className="text-sm text-gray-600 dark:text-gray-400 mt-2 max-w-3xl">
           Plaid-detected recurring streams across all users (most recently updated first, capped at 500).
           Read-only debug view for the Recurring Transactions rollout — compares Plaid&apos;s detection

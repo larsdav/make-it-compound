@@ -83,7 +83,7 @@ export default async function AdminSubscriptionsPage() {
                 <td className="px-6 py-3 text-brand-black dark:text-white">{emailMap.get(s.user_id) ?? s.user_id.slice(0, 8)}</td>
                 <td className="px-6 py-3 text-gray-500">{s.plan}</td>
                 <td className="px-6 py-3">
-                  <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS_COLORS[s.status] ?? "bg-stone-100"}`}>{s.status}</span>
+                  <span className={`text-xs px-2 py-0.5 rounded-full capitalize ${STATUS_COLORS[s.status] ?? "bg-stone-100"}`}>{s.status}</span>
                 </td>
                 <td className="px-6 py-3 text-gray-500">
                   {s.trial_ends_at ? new Date(s.trial_ends_at).toLocaleDateString("en-US", { timeZone: "UTC" }) : "—"}

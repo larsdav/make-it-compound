@@ -242,11 +242,11 @@ export default async function DashboardBelowFold({
 
   // Getting-started checklist
   const checklistItems = [
-    { key: "bank",      label: "Connect a bank account",            done: accountsCount > 0,        href: "/app/accounts",      hint: "Pulls your last 90 days of transactions automatically." },
-    { key: "budget",    label: "Set up your first budget category", done: budgetRows.length > 0,    href: "/app/budget",        hint: "Start with rent, groceries, and one fun category." },
-    { key: "goal",      label: "Create a savings goal",             done: goals.length > 0,         href: "/app/goals",         hint: "Even a $500 emergency fund counts." },
-    { key: "categorize",label: "Categorize a transaction",          done: !!hasCategoryRuleRow,     href: "/app/transactions",  hint: "Compound learns from corrections and applies them next time." },
-    { key: "subs",      label: "Review your subscriptions",         done: false,                    href: "/app/subscriptions", hint: "We flag price hikes and ones you may have forgotten." },
+    { key: "bank",      label: "Connect a Bank Account",            done: accountsCount > 0,        href: "/app/accounts",      hint: "Pulls your last 90 days of transactions automatically." },
+    { key: "budget",    label: "Set Up Your First Budget Category", done: budgetRows.length > 0,    href: "/app/budget",        hint: "Start with rent, groceries, and one fun category." },
+    { key: "goal",      label: "Create a Savings Goal",             done: goals.length > 0,         href: "/app/goals",         hint: "Even a $500 emergency fund counts." },
+    { key: "categorize",label: "Categorize a Transaction",          done: !!hasCategoryRuleRow,     href: "/app/transactions",  hint: "Compound learns from corrections and applies them next time." },
+    { key: "subs",      label: "Review Your Subscriptions",         done: false,                    href: "/app/subscriptions", hint: "We flag price hikes and ones you may have forgotten." },
   ];
   const checklistDismissed = getStartedRow?.getting_started_dismissed === 1;
 
@@ -450,8 +450,8 @@ export default async function DashboardBelowFold({
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none overflow-hidden">
           <div className="flex items-center justify-between px-6 py-4 border-b border-stone-100 dark:border-gray-800">
             <div>
-              <p className="font-semibold text-brand-black dark:text-white">Due this month</p>
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Recurring bills not yet seen in {monthLabel}</p>
+              <p className="font-semibold text-brand-black dark:text-white">Due This Month</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Recurring Bills Not Yet Seen in {monthLabel}</p>
             </div>
             <Link href="/app/transactions" className="text-xs text-brand-green font-medium hover:text-brand-gold transition-colors">
               Transactions →
@@ -542,7 +542,7 @@ function StartAGoalCard({
   return (
     <div className="bg-gradient-to-br from-brand-green to-emerald-800 dark:from-emerald-900 dark:to-emerald-950 rounded-2xl px-6 py-5 text-white flex flex-col">
       <div className="flex items-center justify-between mb-4">
-        <p className="font-semibold text-white">Start a savings goal</p>
+        <p className="font-semibold text-white">Start a Savings Goal</p>
         <Link href="/app/goals" className="text-xs text-brand-gold font-semibold hover:text-amber-300 transition-colors">
           Set one up →
         </Link>
@@ -562,9 +562,9 @@ function StartAGoalCard({
       )}
 
       <div className="grid grid-cols-3 gap-2 mb-4 text-center text-xs">
-        <GoalChip emoji="🛟" label="Emergency fund" amount="$1,000" />
-        <GoalChip emoji="🚗" label="Car repair"     amount="$2,000" />
-        <GoalChip emoji="✈️" label="Family trip"     amount="$3,500" />
+        <GoalChip emoji="🛟" label="Emergency Fund" amount="$1,000" />
+        <GoalChip emoji="🚗" label="Car Repair"     amount="$2,000" />
+        <GoalChip emoji="✈️" label="Family Trip"     amount="$3,500" />
       </div>
 
       <p className="text-[11px] text-white/50 mt-auto">
@@ -614,7 +614,7 @@ function MonthAtGlanceCard({
           <p className="text-lg font-bold text-brand-black dark:text-white">{fmt(totalSpent)}</p>
         </div>
         <div>
-          <p className="text-xs text-gray-500 dark:text-gray-400">Net so far</p>
+          <p className="text-xs text-gray-500 dark:text-gray-400">Net So Far</p>
           <p className={`text-lg font-bold ${net >= 0 ? "text-brand-green" : "text-rose-600"}`}>{fmt(net)}</p>
         </div>
         <div>

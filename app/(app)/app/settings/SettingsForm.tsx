@@ -258,7 +258,7 @@ export default function SettingsForm({
           aria-disabled={saving}
           className="bg-brand-green text-white font-semibold text-sm px-6 py-2.5 rounded-xl hover:bg-emerald-800 transition-colors disabled:opacity-50"
         >
-          {saving ? "Saving…" : "Save changes"}
+          {saving ? "Saving…" : "Save Changes"}
         </button>
         {saved && (
           <span className="text-sm text-brand-green font-medium" role="status" aria-live="polite">

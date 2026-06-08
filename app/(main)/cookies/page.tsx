@@ -155,7 +155,7 @@ export default function Cookies() {
               .
             </p>
 
-            <h3>Third-party cookies</h3>
+            <h3>Third-Party Cookies</h3>
             <p>
               When you interact with embedded tools on our Site — such as the Calendly
               booking widget, ConvertKit email forms, or Teachable course pages — those

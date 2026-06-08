@@ -175,9 +175,9 @@ export default function CashflowSankey({
     // become unreadable. The same income/category data is shown legibly in the
     // SpendingCharts breakdown right below, so dropping it on mobile loses nothing.
     <div className="hidden sm:block bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-5 sm:p-6">
-      <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">Money flow</p>
+      <p className="text-xs font-bold uppercase tracking-widest text-brand-gold mb-1">Money Flow</p>
       <h2 className="text-base font-bold text-brand-black dark:text-white mb-4">
-        Where this month&apos;s money went
+        Where This Month&apos;s Money Went
       </h2>
       <svg
         viewBox={`0 0 ${W} ${H}`}

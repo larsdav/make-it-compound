@@ -16,7 +16,7 @@ export function AddNoteForm({ clientId, today }: { clientId: string; today: stri
     <form action={action} className="space-y-3" key={state?.ok ? "reset" : "draft"}>
       <input type="hidden" name="clientId" value={clientId} />
       <label className="block">
-        <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Session date</span>
+        <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Session Date</span>
         <input
           name="sessionDate"
           type="date"
@@ -70,7 +70,7 @@ export function EditNoteForm({
       {error && <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{error}</p>}
       <div className="flex justify-end items-center gap-3">
         {state?.ok && <span role="status" className="text-xs text-emerald-600 dark:text-emerald-400">Saved.</span>}
-        <SubmitButton label="Save changes" pendingLabel="Saving…" tone="ghost" />
+        <SubmitButton label="Save Changes" pendingLabel="Saving…" tone="ghost" />
       </div>
     </form>
   );

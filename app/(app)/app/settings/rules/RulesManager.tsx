@@ -138,7 +138,7 @@ export default function RulesManager({
 
       {/* Add rule form */}
       <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm p-6">
-        <h2 className="text-sm font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-4">New rule</h2>
+        <h2 className="text-sm font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest mb-4">New Rule</h2>
         <form onSubmit={handleAdd} className="flex flex-wrap gap-3 items-end" noValidate aria-label="New categorization rule">
           <div className="flex-1 min-w-40">
             <label htmlFor="rule-pattern" className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">

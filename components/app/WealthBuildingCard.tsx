@@ -23,7 +23,7 @@ function fmt(cents: number) {
 export default function WealthBuildingCard({ totals, monthsBack }: Props) {
   if (totals.totalCents <= 0) return null;
 
-  const windowLabel = monthsBack <= 1 ? "this month" : `over the last ${monthsBack} months`;
+  const windowLabel = monthsBack <= 1 ? "This Month" : `Over the Last ${monthsBack} Months`;
   const hasSplit = totals.savingCents > 0 && totals.investingCents > 0;
 
   return (
@@ -38,7 +38,7 @@ export default function WealthBuildingCard({ totals, monthsBack }: Props) {
             id="wealth-building-heading"
             className="text-sm font-medium text-emerald-800 dark:text-emerald-200"
           >
-            Toward your future {windowLabel}
+            Toward Your Future {windowLabel}
           </p>
           <p className="mt-1 text-3xl font-bold tabular-nums text-emerald-900 dark:text-emerald-50">
             {fmt(totals.totalCents)}
