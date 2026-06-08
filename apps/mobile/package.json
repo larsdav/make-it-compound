@@ -24,7 +24,7 @@
     "expo": "~52.0.0",
     "expo-application": "~6.0.1",
     "expo-constants": "~17.0.3",
-    "expo-dev-client": "~5.0.4",
+    "expo-dev-client": "~56.0.19",
     "expo-device": "~7.0.1",
     "expo-file-system": "~18.0.4",
     "expo-font": "~13.0.4",
