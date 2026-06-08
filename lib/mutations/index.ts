@@ -51,3 +51,9 @@ export {
   dbDeletePaySchedule,
 } from "./pay-schedules";
 export type { PayScheduleRow } from "./pay-schedules";
+
+export {
+  dbSendCoachMessage,
+  dbMarkThreadRead,
+} from "./coach-messages";
+export type { SendCoachMessageInput, SendCoachMessageResult } from "./coach-messages";

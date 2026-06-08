@@ -5,6 +5,7 @@ import { createClient } from "@/lib/auth/server";
 import { getEnvAsync } from "@/lib/cf-context";
 import { listThread } from "@/lib/coach/messages";
 import MessageThread from "@/components/coach/MessageThread";
+import RealtimeMount from "@/components/portal/RealtimeMount";
 
 export const metadata: Metadata = {
   title: "Coach · Messages",
@@ -56,6 +57,7 @@ export default async function ClientCoachThreadPage() {
         counterpartyName={connection.coach_name}
         initialMessages={messages}
       />
+      <RealtimeMount tables={["coach_messages"]} />
     </div>
   );
 }

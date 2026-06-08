@@ -140,6 +140,7 @@ export default function AppLayout() {
       <Tabs.Screen name="reports"   options={{ href: null }} />
       <Tabs.Screen name="settings"  options={{ href: null, headerShown: false }} />
       <Tabs.Screen name="notifications" options={{ href: null }} />
+      <Tabs.Screen name="coach-messages" options={{ href: null }} />
       <Tabs.Screen name="tx"        options={{ href: null, headerShown: false }} />
       <Tabs.Screen name="connect"   options={{ href: null }} />
       <Tabs.Screen name="billing"   options={{ href: null }} />

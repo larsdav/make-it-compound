@@ -32,6 +32,12 @@ interface GoalRow {
   onTrack: boolean | null;
 }
 
+interface TrendPoint {
+  month:   string; // YYYY-MM
+  income:  number; // cents
+  expense: number; // cents
+}
+
 interface Props {
   clientName:    string;
   totalAssets:   number;
@@ -39,6 +45,9 @@ interface Props {
   totalBudgeted: number;
   accounts:      AccountRow[];
   goals:         GoalRow[];
+  /** Last 6 calendar months of income vs expense (oldest → newest). Empty
+   *  when there's no activity to chart. Mirrors the on-screen trend. */
+  spendingTrend: TrendPoint[];
 }
 
 export default function ClientSnapshotPdfButton(props: Props) {
@@ -70,6 +79,7 @@ export default function ClientSnapshotPdfButton(props: Props) {
             pct:          g.pct,
             onTrack:      g.onTrack,
           })),
+          spendingTrend:      props.spendingTrend,
         }),
       });
       if (!res.ok) {

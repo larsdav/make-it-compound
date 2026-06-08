@@ -17,6 +17,7 @@ function baseReport(overrides: Partial<MonthlyReport> = {}): MonthlyReport {
     totalIncomeCents: 800000,
     totalSpentCents:  520000,
     totalSavedCents:  280000,
+    safeToSpendCents: 150000,
     topCategories: [
       { name: "Groceries", spentCents: 60000, budgetedCents: 50000, deltaCents: 10000 },
       { name: "Dining",    spentCents: 30000, budgetedCents: 40000, deltaCents: -10000 },

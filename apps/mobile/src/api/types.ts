@@ -44,6 +44,10 @@ import type {
   MonthlyReportResponse as SharedMonthlyReportResponse,
   MonthlyReportListItem as SharedMonthlyReportListItem,
   MonthlyReportsListResponse as SharedMonthlyReportsListResponse,
+  NetWorthMilestoneResponse as SharedNetWorthMilestoneResponse,
+  CoachMessageResponse,
+  CoachMessagesResponse as SharedCoachMessagesResponse,
+  CoachMessageSendResponse as SharedCoachMessageSendResponse,
 } from "@shared/api/responses";
 
 // ── Mobile-only ───────────────────────────────────────────────────────────────
@@ -204,6 +208,13 @@ export type HouseholdResponse = SharedHouseholdResponse;
 export type MonthlyReport            = SharedMonthlyReportResponse;
 export type MonthlyReportListItem    = SharedMonthlyReportListItem;
 export type MonthlyReportsResponse   = SharedMonthlyReportsListResponse;
+export type NetWorthMilestoneResponse = SharedNetWorthMilestoneResponse;
+
+// ── Coach messages ────────────────────────────────────────────────────────────
+
+export type CoachMessage             = CoachMessageResponse;
+export type CoachMessagesResponse    = SharedCoachMessagesResponse;
+export type CoachMessageSendResponse = SharedCoachMessageSendResponse;
 
 // ── Plaid ──────────────────────────────────────────────────────────────────
 

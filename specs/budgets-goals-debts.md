@@ -36,6 +36,39 @@ score, and coach views.
   `{ completed, newTotal }`. Contributions cannot overshoot the target.
 - **Net-worth snapshot month is computed server-side.** `POST /api/net-worth/
   snapshot` derives the month on the server, never from the client body.
+- **Subscription creep is derived from the existing scan, never a new query.**
+  The subscriptions page's "recurring costs are up $X/mo vs 3 months ago" banner
+  is computed by the pure `computeSubscriptionCreep`
+  ([lib/subscriptions/creep.ts](../lib/subscriptions/creep.ts)) over the SAME
+  6-month transaction window the page already loads for candidate detection —
+  the baseline is each non-stale subscription's charge in the month ~3 months
+  back, re-priced through the same `monthlyEquivalentCents` cadence math, with
+  no-baseline subscriptions counted as new spend. It only renders on a positive
+  delta. Display-only (not a REST contract); mobile parity deferred per
+  `apps/mobile/README.md`.
+- **Single-debt payoff math has one home.** The per-debt payoff projection AND
+  the extra-payment "what if" simulator on the goals/debts page both call
+  `calcDebtPayoff(balanceCents, aprBasisPoints, monthlyPaymentCents)` in
+  [lib/debts.ts](../lib/debts.ts) — a pure month-by-month amortization (APR in
+  basis points → monthly rate, 600-month non-convergence guard, returns null
+  when the payment can't outrun the interest). The simulator is the same call
+  with `minPayment + extra`. This is distinct from the WHOLE-portfolio
+  avalanche/snowball `simulatePayoff` in [lib/freedom.ts](../lib/freedom.ts)
+  (the debt-free countdown); do NOT re-implement single-debt amortization inline
+  in a component again (it previously lived untested in `GoalsDebtsManager`).
+- **Net-worth milestone is derived, never stored.** The celebration banner
+  (round-number ladder — $1k/$5k/$10k/$25k/$50k/$100k, then every additional
+  $100k — plus a strict all-time high) is computed by the pure detector in
+  [lib/milestones/net-worth.ts](../lib/milestones/net-worth.ts) from the
+  household's `net_worth_snapshots` rows the dashboard already loads — no new
+  table or column. A crossed ladder rung outranks a bare all-time high. The
+  detector measures crossings against PRIOR snapshots (excluding the current
+  month) so a snapshot upsert can't make the user re-cross a rung. Dismissal is
+  per-milestone in KV (`nw_milestone_dismissed:<userId>:<key>`, key = crossed
+  cents or `ath`), so a future, higher milestone still surfaces. Web seeds the
+  banner from the server render; mobile + the dismiss persistence use
+  `GET`/`DELETE /api/milestones/net-worth` (shape:
+  `netWorthMilestoneResponseSchema`).
 - **The Freedom (FI) projection's monthly contribution MUST come from the same
   gross-savings breakdown as the savings-rate badge.** `getFreedomSnapshot`
   ([lib/freedom-inputs.ts](../lib/freedom-inputs.ts)) sets the FI monthly
@@ -138,7 +171,12 @@ score, and coach views.
 - **Reports** — monthly report (`/app/reports`, `/api/reports/monthly`) with AI
   narrative; health score (`/api/health-score/*`). The monthly cron also stores a
   downloadable PDF per report (`/api/reports/monthly/[month]/pdf`, linked from the
-  page + email); list items carry `hasPdf`.
+  page + email); list items carry `hasPdf`. Each expanded report also offers a
+  **Share snapshot** action (`components/app/ShareReportButton`): a branded
+  screenshot-friendly card + Web Share / clipboard of a caption built by the pure
+  `buildShareSummary` ([lib/reports/share-summary.ts](../lib/reports/share-summary.ts)).
+  The caption is privacy-light by design — it leads with the savings rate + win,
+  not raw income — so a casual share doesn't leak exact balances.
 - **Freedom hero card** (`/app/reports`, `FreedomHeroCard`) — one unified "when
   are you free?" date spanning debt payoff → $0 → financial independence
   ([lib/freedom.ts](../lib/freedom.ts) pure engine, `getFreedomSnapshot` for the

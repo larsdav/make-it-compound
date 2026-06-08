@@ -280,30 +280,22 @@ function HowItWorksSection() {
 }
 
 // ── 5. Testimonials ──────────────────────────────────────────────────────────
+// Gated by NEXT_PUBLIC_SHOW_TESTIMONIALS=true. Replace TESTIMONIALS with real
+// quotes before enabling — the placeholder data below must never go live.
 
-/* TODO: Replace with real testimonials */
-const TESTIMONIALS = [
-  {
-    quote: "Before Compound, I was spending the first 15 minutes of every session just catching up. Now I walk in already knowing what happened.",
-    name: "Sarah M.",
-    title: "Financial Coach",
-    location: "Austin, TX",
-  },
-  {
-    quote: "My clients actually stick to their budgets now because they know I can see the data. The accountability piece alone is worth it.",
-    name: "James R.",
-    title: "Independent Financial Coach",
-    location: "Denver, CO",
-  },
-  {
-    quote: "The AI session brief is the feature I didn't know I needed. I open it 5 minutes before a call and I'm immediately ready.",
-    name: "Michelle T.",
-    title: "Money Coach",
-    location: "Nashville, TN",
-  },
+interface Testimonial {
+  quote:    string;
+  name:     string;
+  title:    string;
+  location: string;
+}
+
+const TESTIMONIALS: Testimonial[] = [
+  // Replace with real coach quotes before setting NEXT_PUBLIC_SHOW_TESTIMONIALS=true
 ];
 
 function TestimonialsSection() {
+  if (TESTIMONIALS.length === 0) return null;
   return (
     <section className="py-20 lg:py-28 bg-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

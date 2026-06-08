@@ -114,6 +114,15 @@ export function renderMonthlyReportHtml(input: RenderInput): string {
           </table>
         </td></tr>
 
+        ${report.safeToSpendCents !== null ? `
+        <tr><td style="padding:8px 28px 4px;">
+          <div style="background:#ecfdf5; border:1px solid #a7f3d0; border-radius:12px; padding:14px 16px;">
+            <div style="color:${PRIMARY}; font-size:11px; text-transform:uppercase; letter-spacing:1px; font-weight:700;">Safe to spend this month</div>
+            <div style="color:${BLACK}; font-size:22px; font-weight:800;">${usd(report.safeToSpendCents)}</div>
+            <div style="color:#6b7280; font-size:11px; margin-top:2px;">Your income minus your recurring bills — what's free for everything else.</div>
+          </div>
+        </td></tr>` : ""}
+
         <tr><td style="padding:20px 28px 4px;">
           <div style="color:${BLACK}; font-size:14px; font-weight:700; text-transform:uppercase; letter-spacing:1px; margin-bottom:8px;">Top categories</div>
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${catRows}</table>
@@ -173,6 +182,9 @@ export function renderMonthlyReportText(report: MonthlyReport, firstName: string
     `Income: ${usd(report.totalIncomeCents)}`,
     `Spent:  ${usd(report.totalSpentCents)}`,
     `Saved:  ${usd(report.totalSavedCents)}`,
+    ...(report.safeToSpendCents !== null
+      ? [``, `Safe to spend this month: ${usd(report.safeToSpendCents)} (income minus recurring bills)`]
+      : []),
     ``,
     `Top categories:`,
     ...report.topCategories.map((c) => `  · ${c.name}: ${usd(c.spentCents)} (${c.deltaCents > 0 ? `${usd(c.deltaCents)} over` : `${usd(-c.deltaCents)} under`})`),

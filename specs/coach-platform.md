@@ -35,6 +35,14 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
   `/coach/clients/[id]/notes` privacy boundary.
 - **Coach tables live in `compound-sessions`**, not core — to preserve core's
   10 GB runway for coach↔client interaction tables.
+- **The client snapshot PDF mirrors the on-screen view — it never re-queries.**
+  `POST /api/coach/clients/[clientId]/snapshot-pdf` (re-checking `assertCoachAccess`)
+  renders `renderClientSnapshotHtml` from the payload `ClientView` already
+  computed for the screen — balance sheet (assets/debt/budget/net worth),
+  goals with on-track status, accounts, AND a 6-month income-vs-expense +
+  net-saved trend (`spendingTrend`, the progress story). `spendingTrend` is
+  optional (older callers/empty activity omit the section). Do NOT add a
+  separate "progress report" export — extend this snapshot.
 
 ## Data model (migration 0028 + extensions)
 
@@ -57,6 +65,11 @@ consumer app but runs separate billing, RLS surfaces, and role logic.
   their own.
 - Extensions: `coach_action_items` (0028b), `coach_messages` (0030),
   `coach_goal_proposals` (0031), `meeting_cadence` (0032), `coach_branding` (0033).
+- `coach_messages` — lightweight threaded coach↔client chat (see Messaging
+  flow below). Plaintext on purpose (routine check-ins; anything sensitive
+  belongs in the encrypted `session_notes`). `(coach_id, client_id,
+  sender_role, body, read_at, created_at)`, indexed for unread counts both
+  directions.
 - Helper SQL fns: `coach_active_client_count(uuid)`,
   `coach_has_active_subscription(uuid)`, `expire_stale_client_invitations()`.
 
@@ -119,6 +132,32 @@ but the guard prevents any future code path from silently re-introducing it.
 - `/coach/clients/[id]` asserts an active connection on every render and writes to
   `coach_access_log`. Full notes editor at `/coach/clients/[id]/notes`.
 
+### Messaging (coach ↔ client chat)
+- Two-way plaintext thread per coach↔client pair. Coach reads/writes at
+  `/coach/clients/[id]`; client reads/writes at `/app/coach-thread` (web) and
+  the `coach-messages` screen (mobile).
+- **Every send + read is scoped to an active `coach_connections` row.** The
+  coach path gates on `assertCoachAccess(coachId, clientId)`; the client path
+  resolves its coach id server-side from its own active connection and NEVER
+  trusts a coach id from the request. The `lib/coach/messages` data layer
+  double-scopes every query by `(coach_id, client_id)` so a missing param
+  can't widen results.
+- **Admin bypass is read-only for messaging.** An admin viewing a client can
+  read the thread but `sendCoachMessage` / the coach POST mirror refuse
+  (`isAdminBypass` → forbidden), consistent with the read-only coach boundary.
+- **Rate limit:** 60 messages / minute per pair (coach side keyed
+  `coach-msg:<coachId>:<clientId>`, client side `client-msg:<userId>`),
+  enforced in the action + REST layers (NOT the data layer). Body cap 4000
+  chars.
+- **Side effects on send** (shared `lib/mutations/coach-messages.dbSendCoachMessage`):
+  `notify()` the recipient (`coach_message` type — always-on, no pref gate) +
+  `pushInvalidate(recipientId, ["coach_messages"])` for live refetch. See
+  [notifications-and-realtime.md](notifications-and-realtime.md).
+- **Parity:** web Server Actions
+  (`messages.actions.ts`, `coach-messages.actions.ts`) and the REST mirrors
+  (`/api/coach/clients/[clientId]/messages`, `/api/coach/messages`) call the
+  same shared helpers; response shapes live in `schemas/api/responses.ts`.
+
 ## Coach route gating cheat-sheet
 
 | Route | Auth | Role | `coach_profiles` approved | `coach_subscriptions` active |
@@ -147,6 +186,14 @@ but the guard prevents any future code path from silently re-introducing it.
 - `lib/coach/plans.ts` / `lib/coach/billing.ts` — plan source of truth
 - `lib/coach/slug.ts` — coach slug
 - `lib/encryption.ts` — `encryptSessionNote` / `decryptSessionNote`
+- `lib/coach/messages.ts` — message data layer (double-scoped reads, send,
+  unread counts, mark-read); `lib/mutations/coach-messages.ts` — shared send
+  mutation (notify + pushInvalidate) behind both web actions + REST mirrors
+- `components/coach/MessageThread.tsx` — shared web thread UI (both viewers);
+  `app/(coach)/coach/clients/[id]/messages.actions.ts` +
+  `app/(app)/app/coach-messages.actions.ts` — Server Actions;
+  `app/api/coach/clients/[clientId]/messages` + `app/api/coach/messages` —
+  REST mirrors; `apps/mobile/app/(app)/coach-messages.tsx` — mobile screen
 - `app/(coach)/*` — coach pages; `app/(coach)/layout.tsx` — gating
 - `app/api/coach/*` — connect, disconnect, stripe, avatar, client briefs/exports
 - `app/api/coaches/directory/route.ts` — public directory (avatar fallback).

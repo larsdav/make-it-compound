@@ -11,7 +11,7 @@ import {
 import { validateRequired, validateAmount, validateApr, hasErrors } from "@/lib/form-validation";
 import { logClientError } from "@/lib/log-client";
 import { resolveGoalCurrentCents } from "@/lib/goals";
-import { resolveDebtBalanceCents } from "@/lib/debts";
+import { resolveDebtBalanceCents, calcDebtPayoff } from "@/lib/debts";
 import LedgerHistory from "@/components/app/LedgerHistory";
 import AutoLinkPanel from "@/components/app/AutoLinkPanel";
 import type { TransactionLink } from "@/lib/transaction-links";
@@ -115,22 +115,9 @@ const inputErrCls = "w-full px-3 py-2 border border-rose-400 rounded-xl text-sm 
 const labelCls = "block text-xs font-semibold text-gray-500 dark:text-gray-400 mb-1";
 const errCls = "text-xs text-rose-600 mt-1";
 
-function calcPayoff(balanceCents: number, aprBp: number, minPaymentCents: number) {
-  if (balanceCents <= 0 || minPaymentCents <= 0) return null;
-  const monthlyRate = aprBp > 0 ? (aprBp / 100 / 100) / 12 : 0;
-  let balance = balanceCents;
-  let months = 0;
-  let totalInterest = 0;
-  while (balance > 0 && months < 600) {
-    const interest = Math.round(balance * monthlyRate);
-    const payment  = Math.min(minPaymentCents, balance + interest);
-    totalInterest += interest;
-    balance = balance + interest - payment;
-    months++;
-  }
-  if (months >= 600) return null;
-  return { months, totalInterestCents: totalInterest };
-}
+// Payoff math lives in lib/debts.ts (calcDebtPayoff) so the on-screen
+// projection and the extra-payment simulator share ONE tested implementation.
+const calcPayoff = calcDebtPayoff;
 
 function GoalFormCard({
   formId, initial, accounts, onCancel, saving, fieldErrors, onFieldChange,

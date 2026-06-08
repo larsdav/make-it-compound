@@ -87,6 +87,7 @@ async function reconcileStaleItems(): Promise<number> {
       .prepare(
         `SELECT item_id, user_id, last_synced_at FROM plaid_items
          WHERE status = 'active'
+           AND item_id NOT LIKE 'demo-%'
            AND (last_synced_at IS NULL OR last_synced_at < ?)
          LIMIT 100`,
       )

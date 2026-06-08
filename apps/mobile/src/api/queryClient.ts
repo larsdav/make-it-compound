@@ -79,4 +79,6 @@ export const qk = {
   insights:   ["insights"] as const,
   netWorth:   ["net-worth"] as const,
   wealthBuilding: ["wealth-building"] as const,
+  netWorthMilestone: ["net-worth-milestone"] as const,
+  coachMessages: ["coach-messages"] as const,
 } as const;

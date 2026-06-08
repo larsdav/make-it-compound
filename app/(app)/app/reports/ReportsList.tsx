@@ -13,6 +13,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { fetchJson } from "@/lib/fetch-json";
 import { logClientError } from "@/lib/log-client";
+import ShareReportButton from "@/components/app/ShareReportButton";
 import type { MonthlyReportListItem } from "@/schemas/api/responses";
 
 type ListItem = MonthlyReportListItem;
@@ -24,6 +25,7 @@ interface FullReport {
   totalIncomeCents: number;
   totalSpentCents:  number;
   totalSavedCents:  number;
+  safeToSpendCents: number | null;
   topCategories: Array<{ name: string; spentCents: number; budgetedCents: number; deltaCents: number }>;
   biggestWin:    { title: string; narrative: string } | null;
   goalProgress:  Array<{ title: string; currentCents: number; targetCents: number; percent: number }>;
@@ -144,18 +146,29 @@ function ReportCard({ item }: { item: ListItem }) {
             </p>
           )}
           {!loading && !full && !loadError && <p className="text-sm text-gray-400">Could not load this report.</p>}
-          {item.hasPdf && (
-            <div className="mt-5 pt-4 border-t border-stone-100 dark:border-gray-800">
-              <a
-                href={`/api/reports/monthly/${item.month}/pdf`}
-                className="inline-flex items-center gap-2 text-sm font-semibold text-brand-green hover:underline"
-                download
-              >
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16" />
-                </svg>
-                Download PDF
-              </a>
+          {(item.hasPdf || full) && (
+            <div className="mt-5 pt-4 border-t border-stone-100 dark:border-gray-800 flex flex-wrap items-center gap-x-6 gap-y-3">
+              {item.hasPdf && (
+                <a
+                  href={`/api/reports/monthly/${item.month}/pdf`}
+                  className="inline-flex items-center gap-2 text-sm font-semibold text-brand-green hover:underline"
+                  download
+                >
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v12m0 0l-4-4m4 4l4-4M4 20h16" />
+                  </svg>
+                  Download PDF
+                </a>
+              )}
+              {full && (
+                <ShareReportButton
+                  label={full.label}
+                  totalSavedCents={full.totalSavedCents}
+                  totalIncomeCents={full.totalIncomeCents}
+                  safeToSpendCents={full.safeToSpendCents}
+                  biggestWinTitle={full.biggestWin?.title ?? null}
+                />
+              )}
             </div>
           )}
         </div>

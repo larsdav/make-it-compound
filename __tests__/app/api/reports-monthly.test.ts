@@ -36,6 +36,7 @@ function reportFor(month: string) {
     totalIncomeCents: 800000,
     totalSpentCents:  520000,
     totalSavedCents:  280000,
+    safeToSpendCents: 150000,
     topCategories:    [],
     biggestWin:       null,
     goalProgress:     [],

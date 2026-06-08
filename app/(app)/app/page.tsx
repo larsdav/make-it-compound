@@ -14,6 +14,8 @@ import { getDashboardCashflowAgg, getDashboardPrevAgg } from "@/lib/dashboard-ag
 import { computeEarmarked } from "@/lib/budget/earmarked";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
 import { WinOfWeekBanner } from "@/components/app/WinOfWeekBanner";
+import { NetWorthMilestoneBanner } from "@/components/app/NetWorthMilestoneBanner";
+import { detectNetWorthMilestone } from "@/lib/milestones/net-worth";
 import { mondayOfThisWeek } from "@/lib/wins/detector";
 import { BudgetHealthScore } from "@/components/app/BudgetHealthScore";
 import { SpendingInsightCard } from "@/components/app/SpendingInsightCard";
@@ -255,6 +257,22 @@ export default async function AppDashboard() {
     ? (netWorthMoMDelta! / Math.abs(prevSnap.net_worth_cents)) * 100
     : null;
 
+  // ── Net-worth milestone (round-number ladder + all-time high) ──
+  // Reuses the snapshots already loaded — `priorSnaps` excludes the current
+  // month so a crossing is measured against history, not this month's own
+  // upsert. `netWorth` is the live current value (the snapshot for this month
+  // may still be in flight from the fire-and-forget upsert above). The dismiss
+  // flag is a single KV point read, only when a milestone actually qualifies.
+  const priorSnaps = (latestSnap?.month === monthStart ? snapshots.slice(1) : snapshots);
+  const milestone = detectNetWorthMilestone(
+    netWorth,
+    priorSnaps.reduce((mx, s) => Math.max(mx, s.net_worth_cents), 0),
+    priorSnaps[0]?.net_worth_cents ?? 0,
+  );
+  const milestoneDismissed = milestone
+    ? (await env.KV_CACHE.get(`nw_milestone_dismissed:${userId}:${milestone.key}`).catch(() => null)) === "1"
+    : false;
+
   if (!hasData) {
     return (
       <div className="max-w-2xl mx-auto px-6 py-20 text-center">
@@ -308,6 +326,12 @@ export default async function AppDashboard() {
           weekStart:    winRow.week_start,
         } : null}
         initialDismissed={winDismissedRaw === "1"}
+      />
+
+      {/* ── Net-worth milestone (round-number ladder + all-time high) ── */}
+      <NetWorthMilestoneBanner
+        milestone={milestone ? { key: milestone.key, title: milestone.title, narrative: milestone.narrative } : null}
+        initialDismissed={milestoneDismissed}
       />
 
       {/* ── Budget health score + this-week insight (seeded, self-fetch) ── */}

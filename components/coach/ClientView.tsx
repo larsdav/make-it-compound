@@ -367,6 +367,7 @@ export default async function ClientView({ customerId, backHref, backLabel, isAd
             monthlyNeeded: g.monthlyNeeded,
             onTrack: g.onTrack,
           }))}
+          spendingTrend={hasTrend ? trend : []}
         />
       </header>
 

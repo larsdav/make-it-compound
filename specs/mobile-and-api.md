@@ -63,13 +63,16 @@ action has a parallel REST mirror backed by the same shared SQL helper.
 | `bulkDeleteTransactions` | `POST /api/transactions/bulk` `{op:"delete",ids}` |
 | `createCategory` | `POST /api/categories` (`flowRole` sets the wealth-building tag; server forces `kind='transfer'` when set — lib/categories/flow-role) |
 | `updateCategory` / `archiveCategory` | `PATCH /api/categories/[categoryId]` (`archived` field folds both; `flowRole` editable, same kind='transfer' enforcement) |
-| `upsertBudgets` | `PUT /api/budget` |
+| `getBudgets` | `GET /api/budget?month=YYYY-MM-01` — household-scoped read (uses `sharedResourceWhere`; returns shared budget rows for all household members) |
+| `upsertBudgets` | `PUT /api/budget` — user-scoped write (`ON CONFLICT(user_id, category_id, month)`; deliberate simple path — each member owns their own budget rows) |
 | `copyLastMonthBudget` | `POST /api/budget/copy-last-month` |
 | `coverFromCategory` | `POST /api/budget/cover` (stable error codes) |
 | `deleteBudget` | `DELETE /api/budget/[id]` |
 | `applyRoundupToGoal` | `POST /api/goals/[goalId]/roundup` (clamps to target) |
 | `upsertNetWorthSnapshot` | `POST /api/net-worth/snapshot` (month computed server-side) |
 | `getPaySchedule` / `savePaySchedule` / `deletePaySchedule` | `GET` / `PUT` / `DELETE /api/pay-schedule` (shape `payScheduleResponseSchema`) |
+| `sendClientMessage` / `markClientThreadRead` (client→coach chat) | `GET` / `POST` / `PATCH /api/coach/messages` — coach id resolved server-side from the active connection; shapes `coachMessagesResponseSchema` / `coachMessageSendResponseSchema`. Mobile screen: `apps/mobile/app/(app)/coach-messages.tsx`. |
+| `sendCoachMessage` / `markCoachThreadRead` (coach→client chat) | `GET` / `POST` / `PATCH /api/coach/clients/[clientId]/messages` — `assertCoachAccess` gate; admin bypass can read but not send. (Coach-facing; no mobile coach client yet.) |
 
 **Read-only card mirrors** (server-rendered web cards exposed as GET for the
 mobile dashboard, no Server Action behind them):

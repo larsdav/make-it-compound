@@ -371,7 +371,7 @@ SENTRY_AUTH_TOKEN=
 - [ ] Anomaly detection alerts confirmed sending to admin email
 - [ ] robots.txt configured — `/app/*` routes set to noindex
 - [ ] Privacy Policy and Terms of Service live and linked from footer and login page
-- [ ] All `[PLACEHOLDER]` markers resolved — `grep -rn "\[PLACEHOLDER" app/ components/`
+- [ ] All `[PLACEHOLDER]` markers resolved — `grep -rn "\[PLACEHOLDER" app/ components/ public/`
 - [ ] Pricing constants in `app/(main)/_home/pricing-constants.ts` + `lib/coach/plans.ts` match the Stripe Dashboard products
 - [ ] **Mobile parity confirmed** — any new/changed web behavior is mirrored in the REST surface + `apps/mobile/` (or explicitly deferred in `apps/mobile/README.md`)
 - [x] Better Stack uptime monitors configured (health probe prod + dev; functional monitors homepage/login/pricing)

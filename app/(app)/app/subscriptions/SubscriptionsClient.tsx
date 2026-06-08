@@ -206,13 +206,21 @@ function AmountEditor({
 }
 
 export default function SubscriptionsClient({
-  subscriptions, totalMonthly, candidates, excludedMerchants, forceIncludedMerchants,
+  subscriptions, totalMonthly, candidates, excludedMerchants, forceIncludedMerchants, creep,
 }: {
   subscriptions:           Subscription[];
   totalMonthly:            number;
   candidates:              Candidate[];
   excludedMerchants:       string[];
   forceIncludedMerchants:  string[];
+  /** Recurring-cost trend vs ~3 months ago (lib/subscriptions/creep). null when
+   *  there's nothing meaningful to show. */
+  creep?: {
+    deltaCents:     number;
+    pctChange:      number | null;
+    newCount:       number;
+    increasedCount: number;
+  } | null;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -376,6 +384,26 @@ export default function SubscriptionsClient({
               <p className="text-xl font-bold text-brand-black dark:text-white">{value}</p>
             </div>
           ))}
+        </div>
+      )}
+
+      {/* Subscription creep: total recurring cost vs ~3 months ago. Only shows
+          a banner when costs CREPT UP (positive delta) — a flat or falling
+          total isn't a nag-worthy moment. */}
+      {creep && creep.deltaCents > 0 && (
+        <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 rounded-2xl p-4">
+          <p className="text-xs font-bold uppercase tracking-widest text-amber-600 dark:text-amber-400 mb-1">📈 Subscription creep</p>
+          <p className="text-sm font-semibold text-brand-black dark:text-white">
+            Your recurring costs are up {fmt(creep.deltaCents)}/mo
+            {creep.pctChange !== null && Number.isFinite(creep.pctChange) ? <> ({creep.pctChange > 0 ? "+" : ""}{Math.round(creep.pctChange)}%)</> : null}
+            {" "}vs 3 months ago
+          </p>
+          <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            {[
+              creep.newCount > 0 ? `${creep.newCount} new subscription${creep.newCount === 1 ? "" : "s"}` : null,
+              creep.increasedCount > 0 ? `${creep.increasedCount} price increase${creep.increasedCount === 1 ? "" : "s"}` : null,
+            ].filter(Boolean).join(" · ") || "Small charges add up — a quick review usually finds something to trim."}
+          </p>
         </div>
       )}
 

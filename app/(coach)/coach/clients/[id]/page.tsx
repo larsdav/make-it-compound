@@ -15,6 +15,7 @@ import ActionItemsPanel from "@/components/coach/ActionItemsPanel";
 import SessionBriefCard from "@/components/coach/SessionBriefCard";
 import ComplianceExportButton from "@/components/coach/ComplianceExportButton";
 import MessageThread from "@/components/coach/MessageThread";
+import RealtimeMount from "@/components/portal/RealtimeMount";
 import GoalProposalsPanel from "@/components/coach/GoalProposalsPanel";
 import CadencePanel from "@/components/coach/CadencePanel";
 
@@ -103,12 +104,15 @@ export default async function CoachClientPage({
         />
 
         {!access.isAdminBypass && (
-          <MessageThread
-            viewer="coach"
-            customerId={customerId}
-            counterpartyName={clientProfile?.full_name ?? null}
-            initialMessages={messages}
-          />
+          <>
+            <MessageThread
+              viewer="coach"
+              customerId={customerId}
+              counterpartyName={clientProfile?.full_name ?? null}
+              initialMessages={messages}
+            />
+            <RealtimeMount tables={["coach_messages"]} />
+          </>
         )}
 
         {access.isAdminBypass ? (
