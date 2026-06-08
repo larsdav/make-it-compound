@@ -80,7 +80,7 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
     void (async () => {
       const persistedBg = await readPersistedBgAt();
       const coldStartShouldLock = persistedBg != null && (Date.now() - persistedBg) >= LOCK_AFTER_BACKGROUND_MS;
-      // eslint-disable-next-line react-hooks/set-state-in-effect
+       
       await prompt(coldStartShouldLock);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -112,7 +112,7 @@ export function AppLockProvider({ children }: { children: React.ReactNode }) {
   if (status === "signed-in" && effectiveLockState !== "unlocked") {
     return (
       <View style={styles.lockScreen} testID="app-lock-screen">
-        <Text style={[typography.display, styles.title]}>Compound is locked</Text>
+        <Text style={[typography.display, styles.title]}>Compound Is Locked</Text>
         <Text style={[typography.body, styles.body]}>
           Verify to continue. Compound locks itself when you switch away to keep your finances private.
         </Text>

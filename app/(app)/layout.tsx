@@ -66,20 +66,11 @@ export default async function AppLayout({
   }
 
   // Pro-tier coach white-label — surfaces in the client sidebar (logo + name +
-  // tagline) and recolors the portal accent. Null for everyone whose coach
-  // isn't on Pro (or isn't connected).
+  // tagline). Null for everyone whose coach isn't on Pro (or isn't connected).
+  // The full-app accent repaint was removed in migration 0081 — too much blast
+  // radius (a bad color turned a client's whole portal off-brand).
   const coachBranding = await getBrandingForClient(user.id).catch(() => null);
   const coachLogoUrl = coachBranding?.logoR2Key ? r2Url(coachBranding.logoR2Key) : null;
-
-  // Override `--brand-accent` at the portal root so every `bg-brand-green` /
-  // `text-brand-green` utility repaints to the coach's color without touching
-  // individual classnames. The `brand-green` theme token resolves to
-  // `var(--brand-accent)` (see app/globals.css) precisely so this cascade
-  // works under Tailwind v4 `@theme inline`, which otherwise bakes literals
-  // into utilities. Validated #RRGGBB upstream.
-  const brandStyle = coachBranding?.brandColor
-    ? ({ "--brand-accent": coachBranding.brandColor } as React.CSSProperties)
-    : undefined;
 
   return (
     <ThemeProvider initialTheme={initialTheme}>
@@ -93,7 +84,7 @@ export default async function AppLayout({
       <TimezoneSync storedTimezone={profile?.preferredTimezone ?? null} />
       <ServiceWorkerRegister />
       <InstallPrompt />
-      <div className="min-h-screen flex bg-brand-cream dark:bg-gray-950" style={brandStyle}>
+      <div className="min-h-screen flex bg-brand-cream dark:bg-gray-950">
         <PortalSidebar
           isAdmin={profile?.role === "admin"}
           isCoach={profile?.role === "coach" || profile?.role === "admin"}

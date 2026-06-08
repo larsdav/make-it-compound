@@ -120,9 +120,9 @@ export default function GoalDetailScreen() {
 
         <Card>
           <Row label="Status"        value={done ? "Completed 🎉" : "Active"} />
-          <Row label="To go"         value={formatCurrency(remain)} divider />
-          {g.targetDate ? <Row label="Target date" value={formatDate(g.targetDate)} divider /> : null}
-          <Row label="Shared with household" value={g.isFamilyVisible ? "Yes" : "No"} divider />
+          <Row label="To Go"         value={formatCurrency(remain)} divider />
+          {g.targetDate ? <Row label="Target Date" value={formatDate(g.targetDate)} divider /> : null}
+          <Row label="Shared with Household" value={g.isFamilyVisible ? "Yes" : "No"} divider />
           {linked ? <Row label="Tracking" value="Auto from linked account" divider /> : null}
         </Card>
 
@@ -136,16 +136,16 @@ export default function GoalDetailScreen() {
             </View>
           </Card>
         ) : !done ? (
-          <Button label="Add a contribution" onPress={() => setSheetOpen(true)} testID="goal-contribute" />
+          <Button label="Add a Contribution" onPress={() => setSheetOpen(true)} testID="goal-contribute" />
         ) : null}
         <Button
-          label="Edit goal"
+          label="Edit Goal"
           variant="secondary"
           onPress={() => router.push({ pathname: "/(app)/goals/[id]/edit", params: { id: g.id } })}
           testID="goal-edit"
         />
         <Button
-          label="Delete goal"
+          label="Delete Goal"
           variant="ghost"
           loading={deleteMut.isPending}
           onPress={() => Alert.alert("Delete this goal?", "Contributions are kept in your history but the goal disappears.", [
@@ -157,7 +157,7 @@ export default function GoalDetailScreen() {
       </ScrollView>
 
       <Sheet visible={sheetOpen} onClose={() => setSheetOpen(false)}>
-        <Text style={[typography.h2, { color: colors.text.primary, marginBottom: 16 }]}>Add contribution</Text>
+        <Text style={[typography.h2, { color: colors.text.primary, marginBottom: 16 }]}>Add Contribution</Text>
         <Text style={styles.label}>Amount</Text>
         <TextInput
           testID="goal-contribute-amount"

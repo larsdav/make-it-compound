@@ -78,7 +78,7 @@ export default function NotificationsScreen() {
       ) : items.length === 0 ? (
         <EmptyState
           icon="checkmark-done-outline"
-          title="No notifications"
+          title="No Notifications"
           body="You're caught up — we'll let you know if anything needs your attention."
         />
       ) : (

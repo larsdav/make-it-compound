@@ -42,7 +42,7 @@ export default function EditAccountScreen() {
   if (!account) {
     return (
       <ScreenContainer>
-        <Stack.Screen options={{ headerShown: true, title: "Edit account" }} />
+        <Stack.Screen options={{ headerShown: true, title: "Edit Account" }} />
         <SkeletonCard lines={3} />
       </ScreenContainer>
     );
@@ -50,7 +50,7 @@ export default function EditAccountScreen() {
 
   return (
     <ScreenContainer>
-      <Stack.Screen options={{ headerShown: true, title: "Edit account" }} />
+      <Stack.Screen options={{ headerShown: true, title: "Edit Account" }} />
       <AccountForm
         submitting={mut.isPending}
         submitLabel="Save changes"

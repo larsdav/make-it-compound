@@ -1,8 +1,10 @@
 import Link from "next/link";
+import ForceLightTheme from "@/components/layout/ForceLightTheme";
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col bg-brand-cream">
+      <ForceLightTheme />
       <div className="bg-brand-green py-4 px-4 text-center">
         <Link
           href="/"

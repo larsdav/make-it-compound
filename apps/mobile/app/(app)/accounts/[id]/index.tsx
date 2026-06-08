@@ -106,7 +106,7 @@ export default function AccountDetailScreen() {
           {account.balanceUpdatedAt ? (
             <ListRow
               icon="time-outline"
-              title="Last balance update"
+              title="Last Balance Update"
               subtitle={formatRelativeTime(account.balanceUpdatedAt)}
               divider
             />
@@ -116,14 +116,14 @@ export default function AccountDetailScreen() {
         {account.isManual ? (
           <>
             <Button
-              label="Edit account"
+              label="Edit Account"
               variant="secondary"
               icon="create-outline"
               onPress={() => router.push({ pathname: "/(app)/accounts/[id]/edit", params: { id: account.id } })}
               testID="account-edit"
             />
             <Button
-              label="Delete account"
+              label="Delete Account"
               variant="ghost"
               loading={deleteMut.isPending}
               onPress={() => Alert.alert(

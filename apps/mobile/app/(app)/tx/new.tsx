@@ -74,7 +74,7 @@ export default function NewTransactionScreen() {
 
   return (
     <ScreenContainer>
-      <Stack.Screen options={{ headerShown: true, title: "Add transaction" }} />
+      <Stack.Screen options={{ headerShown: true, title: "Add Transaction" }} />
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={styles.content}>
           <Card style={styles.card}>
@@ -142,7 +142,7 @@ export default function NewTransactionScreen() {
       </KeyboardAvoidingView>
 
       <Sheet visible={acctOpen} onClose={() => setAcctOpen(false)}>
-        <Text style={[typography.h2, { color: colors.brand.green, marginBottom: 12 }]}>Choose account</Text>
+        <Text style={[typography.h2, { color: colors.brand.green, marginBottom: 12 }]}>Choose Account</Text>
         {(accounts ?? []).map((a) => (
           <Pressable
             key={a.id}

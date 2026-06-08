@@ -104,11 +104,11 @@ function ProfileForm({ data }: { data: ProfileData }) {
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={styles.content}>
           <Card style={styles.card}>
-            <Field label="Full name" value={fullName} onChange={setFullName} placeholder="Your name" testID="profile-name" />
+            <Field label="Full Name" value={fullName} onChange={setFullName} placeholder="Your name" testID="profile-name" />
             <Divider />
-            <Field label="Household size" value={household} onChange={(v) => setHousehold(v.replace(/\D/g, "").slice(0, 2))} keyboardType="number-pad" placeholder="2" testID="profile-household" />
+            <Field label="Household Size" value={household} onChange={(v) => setHousehold(v.replace(/\D/g, "").slice(0, 2))} keyboardType="number-pad" placeholder="2" testID="profile-household" />
             <Divider />
-            <Field label="Monthly take-home income (USD)" value={income} onChange={(v) => setIncome(money(v))} keyboardType="decimal-pad" placeholder="6500" testID="profile-income" />
+            <Field label="Monthly Take-Home Income (USD)" value={income} onChange={(v) => setIncome(money(v))} keyboardType="decimal-pad" placeholder="6500" testID="profile-income" />
           </Card>
 
           <Text style={[typography.overline, styles.sectionLabel]}>Complete your paycheck</Text>
@@ -119,11 +119,11 @@ function ProfileForm({ data }: { data: ProfileData }) {
           <Card style={styles.card}>
             <Field label="401(k) / 403(b) (USD)" value={k401} onChange={(v) => setK401(money(v))} keyboardType="decimal-pad" placeholder="600" testID="profile-401k" />
             <Divider />
-            <Field label="Employer match (USD)" value={match} onChange={(v) => setMatch(money(v))} keyboardType="decimal-pad" placeholder="300" testID="profile-match" />
+            <Field label="Employer Match (USD)" value={match} onChange={(v) => setMatch(money(v))} keyboardType="decimal-pad" placeholder="300" testID="profile-match" />
             <Divider />
             <Field label="HSA (USD)" value={hsa} onChange={(v) => setHsa(money(v))} keyboardType="decimal-pad" placeholder="200" testID="profile-hsa" />
             <Divider />
-            <Field label="Gross monthly income (USD)" value={gross} onChange={(v) => setGross(money(v))} keyboardType="decimal-pad" placeholder="7500" testID="profile-gross" />
+            <Field label="Gross Monthly Income (USD)" value={gross} onChange={(v) => setGross(money(v))} keyboardType="decimal-pad" placeholder="7500" testID="profile-gross" />
           </Card>
 
           <Button label="Save" loading={mut.isPending} onPress={() => mut.mutate()} testID="profile-save" />

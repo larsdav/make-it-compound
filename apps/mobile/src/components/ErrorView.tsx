@@ -22,7 +22,7 @@ export function ErrorView({ title = "Something went wrong", message, onRetry }: 
       <Text style={[typography.body, { color: colors.text.secondary, marginTop: 6, textAlign: "center" }]}>{message}</Text>
       {onRetry ? (
         <View style={{ marginTop: 16, alignSelf: "stretch" }}>
-          <Button variant="secondary" label="Try again" icon="refresh" onPress={onRetry} testID="error-retry" />
+          <Button variant="secondary" label="Try Again" icon="refresh" onPress={onRetry} testID="error-retry" />
         </View>
       ) : null}
     </View>

@@ -172,7 +172,6 @@ export default async function CoachSettingsPage({
           <PublicSlugCard initialSlug={publicSlug} siteUrl={siteUrl} />
           <BrandingCard
             isPro={sub.hasActive && sub.plan === "pro"}
-            initialColor={branding?.brandColor ?? null}
             initialTagline={branding?.brandTagline ?? null}
             initialLogoKey={branding?.logoR2Key ?? null}
           />

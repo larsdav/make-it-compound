@@ -5,10 +5,9 @@
  *
  *   • Visible to all coaches, but inputs disabled with an upsell when
  *     the caller isn't on the Pro plan.
- *   • Live preview swatch so coaches see what their brand color
- *     looks like before saving.
- *   • Logo, color, and name/tagline all render inside connected clients'
- *     in-app portal (sidebar header + accent color).
+ *   • Logo + name/tagline render inside connected clients' in-app portal
+ *     (sidebar header). The brand-color repaint was removed in migration 0081 —
+ *     it turned a client's whole portal off-brand.
  */
 
 import { useState, useTransition } from "react";
@@ -20,29 +19,20 @@ import BrandLogoUpload from "@/components/coach/BrandLogoUpload";
 
 interface Props {
   isPro:          boolean;
-  initialColor:   string | null;
   initialTagline: string | null;
   initialLogoKey: string | null;
 }
 
-const DEFAULT_GREEN = "#085041";
-const HEX_RE = /^#[0-9a-fA-F]{6}$/;
-
-export default function BrandingCard({ isPro, initialColor, initialTagline, initialLogoKey }: Props) {
+export default function BrandingCard({ isPro, initialTagline, initialLogoKey }: Props) {
   const router = useRouter();
-  const [color, setColor] = useState(initialColor ?? "");
   const [tagline, setTagline] = useState(initialTagline ?? "");
   const [pending, startTransition] = useTransition();
-
-  const colorValid = !color || HEX_RE.test(color);
-  const previewColor = colorValid && color ? color : DEFAULT_GREEN;
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!isPro) return;
-    if (!colorValid) { toast.error("Color must be #RRGGBB"); return; }
     startTransition(async () => {
-      const res = await updateBranding({ brandColor: color, brandTagline: tagline });
+      const res = await updateBranding({ brandTagline: tagline });
       if (!res.ok) toast.error(res.error);
       else {
         toast.success("Branding saved");
@@ -63,10 +53,10 @@ export default function BrandingCard({ isPro, initialColor, initialTagline, init
       </header>
       <p
         className="text-xs text-gray-500 mb-4 leading-relaxed"
-        title="Renders in your connected clients' in-app portal: your logo in the sidebar header, your name/tagline beneath it, and your color on accents and buttons."
+        title="Renders in your connected clients' in-app portal: your logo in the sidebar header, with your name/tagline beneath it."
       >
-        Your logo, name, and color render inside the Compound app for your connected clients —
-        the sidebar header shows your logo, and your color accents buttons and highlights throughout.
+        Your logo, name, and tagline render inside the Compound app for your connected clients —
+        the sidebar header shows your logo with your tagline beneath it.
       </p>
 
       {!isPro && (
@@ -89,33 +79,6 @@ export default function BrandingCard({ isPro, initialColor, initialTagline, init
 
       <form onSubmit={submit} className={`space-y-4 ${!isPro ? "opacity-60 pointer-events-none" : ""}`}>
         <label className="block">
-          <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Brand color (hex)</span>
-          <div className="mt-1 flex items-center gap-2">
-            <input
-              type="color"
-              value={previewColor}
-              onChange={(e) => setColor(e.target.value)}
-              disabled={!isPro}
-              className="h-10 w-12 rounded-lg cursor-pointer border border-stone-200 dark:border-gray-700"
-              aria-label="Brand color picker"
-            />
-            <input
-              type="text"
-              value={color}
-              onChange={(e) => setColor(e.target.value)}
-              placeholder="#085041"
-              disabled={!isPro}
-              maxLength={7}
-              aria-invalid={!colorValid}
-              className="flex-1 rounded-lg border border-stone-200 dark:border-gray-700 px-3 py-2 text-sm font-mono bg-white dark:bg-gray-950 text-brand-black dark:text-white focus:outline-none focus:ring-2 focus:ring-brand-green"
-            />
-          </div>
-          {!colorValid && (
-            <p className="text-xs text-rose-600 mt-1">Must be #RRGGBB (e.g. #085041)</p>
-          )}
-        </label>
-
-        <label className="block">
           <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Tagline (≤80 chars)</span>
           <input
             type="text"
@@ -132,7 +95,7 @@ export default function BrandingCard({ isPro, initialColor, initialTagline, init
           <div className="text-right">
             <button
               type="submit"
-              disabled={pending || !colorValid}
+              disabled={pending}
               className="min-h-[36px] px-4 py-2 rounded-lg bg-brand-green text-white text-sm font-semibold hover:bg-brand-green/85 disabled:opacity-50"
             >
               {pending ? "Saving…" : "Save branding"}

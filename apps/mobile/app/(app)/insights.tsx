@@ -84,7 +84,7 @@ export default function InsightsScreen() {
           ) : (
             <EmptyState
               icon="bulb-outline"
-              title="Insights are warming up"
+              title="Insights Are Warming Up"
               body="We need a few weeks of transactions to spot patterns. Check back next Monday."
             />
           )}

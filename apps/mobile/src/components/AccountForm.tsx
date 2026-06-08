@@ -95,7 +95,7 @@ export function AccountForm({ initial, submitting, onSubmit, submitLabel = "Save
 
         <Card style={styles.card}>
           <Field
-            label="Current balance *"
+            label="Current Balance *"
             value={values.currentBalance}
             onChangeText={(v) => set("currentBalance", v.replace(/[^\d.-]/g, ""))}
             keyboardType="decimal-pad"
@@ -104,7 +104,7 @@ export function AccountForm({ initial, submitting, onSubmit, submitLabel = "Save
           />
           <Divider />
           <Field
-            label="Available (optional)"
+            label="Available (Optional)"
             value={values.availableBalance}
             onChangeText={(v) => set("availableBalance", v.replace(/[^\d.-]/g, ""))}
             keyboardType="decimal-pad"

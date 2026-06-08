@@ -197,7 +197,7 @@ export default function DashboardScreen() {
             <View style={styles.emptyHeroIcon}>
               <Ionicons name="link" size={22} color={colors.brand.green} />
             </View>
-            <Text style={[typography.h2, { color: colors.brand.green }]}>Connect your first account</Text>
+            <Text style={[typography.h2, { color: colors.brand.green }]}>Connect Your First Account</Text>
             <Text style={[typography.body, { color: colors.text.secondary, marginTop: 6 }]}>
               Plaid keeps your transactions in sync. Open Accounts to get started.
             </Text>

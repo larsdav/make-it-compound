@@ -84,7 +84,7 @@ export default function AccountsScreen() {
       ) : (query.data?.length ?? 0) === 0 ? (
         <EmptyState
           icon="wallet-outline"
-          title="No accounts yet"
+          title="No Accounts Yet"
           body="Connect a bank with Plaid or add one manually to start tracking."
           ctaLabel="Add account"
           onCtaPress={() => router.push("/(app)/accounts/new")}

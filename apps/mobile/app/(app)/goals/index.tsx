@@ -60,7 +60,7 @@ export default function GoalsScreen() {
       ) : (query.data?.length ?? 0) === 0 ? (
         <EmptyState
           icon="flag-outline"
-          title="No goals yet"
+          title="No Goals Yet"
           body="Set a goal — emergency fund, vacation, big purchase — and track contributions."
           ctaLabel="Create your first goal"
           onCtaPress={() => router.push("/(app)/goals/new")}

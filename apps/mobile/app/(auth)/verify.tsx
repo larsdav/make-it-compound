@@ -65,7 +65,7 @@ export default function VerifyScreen() {
           <View style={styles.iconCircle}>
             <Ionicons name="mail-open-outline" size={28} color={colors.brand.green} />
           </View>
-          <Text style={[typography.h1, { color: colors.text.primary, marginTop: 16 }]}>Enter your code</Text>
+          <Text style={[typography.h1, { color: colors.text.primary, marginTop: 16 }]}>Enter Your Code</Text>
           <Text style={[typography.body, { color: colors.text.secondary, marginTop: 6, textAlign: "center" }]}>
             We sent a 6-digit code to <Text style={typography.bodyEmphasised}>{email}</Text>.
           </Text>
@@ -101,7 +101,7 @@ export default function VerifyScreen() {
           onPress={onSubmit}
         />
 
-        <Button label="Use a different email" variant="ghost" onPress={() => router.back()} />
+        <Button label="Use a Different Email" variant="ghost" onPress={() => router.back()} />
       </KeyboardAvoidingView>
     </ScreenContainer>
   );

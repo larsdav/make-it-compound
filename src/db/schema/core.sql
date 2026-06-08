@@ -838,8 +838,9 @@ CREATE INDEX IF NOT EXISTS idx_goal_contributions_user
 -- ── coach_profiles: Pro-tier white-label branding ──────────────────────────
 -- Applied via src/db/migrations/0033_coach_branding.sql.
 -- ALTER TABLE coach_profiles ADD COLUMN brand_logo_r2_key TEXT;
--- ALTER TABLE coach_profiles ADD COLUMN brand_color       TEXT;    -- "#RRGGBB"
 -- ALTER TABLE coach_profiles ADD COLUMN brand_tagline     TEXT;    -- ≤80 chars
+-- brand_color was added in 0033 and dropped in 0081 (it repainted a connected
+-- client's whole portal off-brand — too much blast radius). Logo + tagline only.
 
 -- ── mfa_recovery_codes ────────────────────────────────────────────────────
 -- Added in migration 0007. PBKDF2-hashed one-time-use codes for MFA fallback

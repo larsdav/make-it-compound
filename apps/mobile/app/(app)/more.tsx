@@ -115,7 +115,7 @@ export default function MoreScreen() {
         <Card style={styles.card}>
           <ListRow
             icon="chatbubbles-outline"
-            title="Coach messages"
+            title="Coach Messages"
             subtitle="Chat with your coach"
             onPress={() => router.push("/(app)/coach-messages")}
             chevron
@@ -126,7 +126,7 @@ export default function MoreScreen() {
         <Card style={styles.card}>
           <ListRow
             icon="download-outline"
-            title="Export transactions (this month)"
+            title="Export Transactions (This Month)"
             subtitle={exporting ? "Preparing CSV…" : "Share or save a CSV"}
             onPress={exportCsv}
             chevron

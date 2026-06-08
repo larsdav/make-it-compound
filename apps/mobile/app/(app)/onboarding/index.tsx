@@ -109,12 +109,12 @@ function Welcome({ onNext }: { onNext: () => void }) {
         We turn everyday dollars into lasting wealth. Three steps to get set up.
       </Text>
       <View style={{ gap: 12, marginTop: 16 }}>
-        <Bullet emoji="🔒" title="Bank-grade security" body="Read-only access via Plaid; AES-256 encrypted at rest." />
-        <Bullet emoji="📊" title="Auto-categorized"   body="Transactions tag themselves; recurring charges surface in days." />
-        <Bullet emoji="🎯" title="Goal-driven"        body="Track savings goals, debts, and budgets in one place." />
+        <Bullet emoji="🔒" title="Bank-Grade Security" body="Read-only access via Plaid; AES-256 encrypted at rest." />
+        <Bullet emoji="📊" title="Auto-Categorized"   body="Transactions tag themselves; recurring charges surface in days." />
+        <Bullet emoji="🎯" title="Goal-Driven"        body="Track savings goals, debts, and budgets in one place." />
       </View>
       <View style={{ marginTop: 12 }}>
-        <Button label="Get started" onPress={onNext} testID="onboarding-start" />
+        <Button label="Get Started" onPress={onNext} testID="onboarding-start" />
       </View>
     </View>
   );
@@ -151,11 +151,11 @@ function Profile({
       </Text>
 
       <Card style={styles.card}>
-        <Field label="Your name" value={name} onChange={setName} placeholder="Alex Park" testID="onboarding-name" />
+        <Field label="Your Name" value={name} onChange={setName} placeholder="Alex Park" testID="onboarding-name" />
         <Divider />
-        <Field label="Household size" value={household} onChange={(v) => setHousehold(v.replace(/\D/g, "").slice(0, 2))} keyboardType="number-pad" placeholder="2" testID="onboarding-household" />
+        <Field label="Household Size" value={household} onChange={(v) => setHousehold(v.replace(/\D/g, "").slice(0, 2))} keyboardType="number-pad" placeholder="2" testID="onboarding-household" />
         <Divider />
-        <Field label="Monthly income (USD)" value={income} onChange={(v) => setIncome(v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="6500" testID="onboarding-income" />
+        <Field label="Monthly Income (USD)" value={income} onChange={(v) => setIncome(v.replace(/[^\d.]/g, ""))} keyboardType="decimal-pad" placeholder="6500" testID="onboarding-income" />
       </Card>
 
       <Button label="Continue" loading={saving} onPress={onNext} testID="onboarding-profile-next" />
@@ -169,7 +169,7 @@ function Connect({ onSkip, onConnected, finishing, onBack }: {
 }) {
   return (
     <View style={{ gap: 16 }}>
-      <Text style={[typography.h1, { color: colors.brand.green }]}>Connect a bank</Text>
+      <Text style={[typography.h1, { color: colors.brand.green }]}>Connect a Bank</Text>
       <Text style={[typography.body, styles.lead]}>
         Plaid pulls in your transactions read-only. You can skip and add accounts manually later.
       </Text>
@@ -178,7 +178,7 @@ function Connect({ onSkip, onConnected, finishing, onBack }: {
         testID="onboarding-plaid"
         onConnected={onConnected}
       />
-      <Button label="I'll do this later" variant="ghost" loading={finishing} onPress={onSkip} testID="onboarding-skip" />
+      <Button label="I'll Do This Later" variant="ghost" loading={finishing} onPress={onSkip} testID="onboarding-skip" />
       <Button label="Back"               variant="ghost" onPress={onBack} />
     </View>
   );

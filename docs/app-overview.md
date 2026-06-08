@@ -8,6 +8,37 @@ and inventories every UI surface. Where a flow has an exact contract (error code
 invariants, edge cases), this doc points you at the spec rather than restating it
 (so it can't drift).
 
+## At a glance
+
+```
+                          makeitcompound.com  (one Next.js app, OpenNext → Cloudflare Workers)
+                                        │
+        ┌───────────────┬───────────────┼───────────────┬────────────────┐
+        ▼               ▼               ▼               ▼                ▼
+   (main)          (auth)          (app)            (coach)          (admin)
+   Marketing       Login/MFA/      Customer app     Coach platform   Platform admin
+   PUBLIC          invite          /app/*           /coach/*         /admin/*
+   coach-first     PUBLIC          consumer OR      role coach/admin role admin +
+   pitch                           coach sub        + approved +     ADMIN_EMAIL
+                                                     coach sub
+        └───────────────┴───────────────┬───────────────┴────────────────┘
+                                         │  middleware.ts = session + zone gating (KV profile cache, 30s)
+                                         ▼
+   ┌─────────────────────────────── MAIN WORKER (wrangler.jsonc) ───────────────────────────────┐
+   │  RSC pages · Server Actions · /api/* (mobile mirrors) → lib/<domain> → D1 (filter by user_id)│
+   └───────────────┬───────────────────────────────────────────────────────────┬────────────────┘
+                   │ enqueue (PLAID_QUEUE · email · fanout)                      │ service binding
+                   ▼                                                             ▼
+   ┌──────────── CONSUMER WORKER (wrangler.consumer.jsonc) ────────────┐   ┌──── external ────┐
+   │  queues · crons (daily 02:00 UTC…) · Durable Objects ·            │   │ Supabase (auth)  │
+   │  Workflows (Plaid onboarding, account deletion)                   │   │ Plaid · Stripe   │
+   │  → lib/plaid/sync, notifications, retention, AI narratives        │   │ Resend · Sanity  │
+   └───────────────────────────────────┬──────────────────────────────┘   └──────────────────┘
+                                        ▼
+        D1 ×6:  core (profiles/accounts/categories/subs) · ledger (transactions, shardable) ·
+                audit (hash-chained log) · sessions (coach↔client)        — NO RLS, NO cross-DB cascade
+```
+
 ---
 
 ## 1. What the product is

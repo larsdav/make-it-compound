@@ -59,7 +59,7 @@ export default function DebtsScreen() {
       ) : (query.data?.length ?? 0) === 0 ? (
         <EmptyState
           icon="trending-down-outline"
-          title="No debts tracked"
+          title="No Debts Tracked"
           body="Add credit cards, loans, or anything you owe so payoff math stays accurate."
           ctaLabel="Add a debt"
           onCtaPress={() => router.push("/(app)/debts/new")}

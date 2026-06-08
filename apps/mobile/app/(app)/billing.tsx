@@ -81,7 +81,7 @@ export default function BillingScreen() {
 
         {onPaid || onIssue ? (
           <Button
-            label="Manage billing"
+            label="Manage Billing"
             loading={portalMut.isPending}
             onPress={() => portalMut.mutate()}
             testID="billing-portal"
@@ -89,13 +89,13 @@ export default function BillingScreen() {
         ) : (
           <>
             <Button
-              label="Continue on monthly"
+              label="Continue on Monthly"
               loading={checkoutMut.isPending && checkoutMut.variables === "monthly"}
               onPress={() => checkoutMut.mutate("monthly")}
               testID="billing-monthly"
             />
             <Button
-              label="Save with annual"
+              label="Save with Annual"
               variant="secondary"
               loading={checkoutMut.isPending && checkoutMut.variables === "annual"}
               onPress={() => checkoutMut.mutate("annual")}

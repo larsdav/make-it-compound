@@ -75,7 +75,7 @@ export default function CoachMessagesScreen() {
         <Stack.Screen options={{ headerShown: true, title: "Coach" }} />
         <EmptyState
           icon="chatbubbles-outline"
-          title="No coach connected"
+          title="No Coach Connected"
           body="Connect with a coach to start messaging. You can find one from your dashboard."
         />
       </ScreenContainer>

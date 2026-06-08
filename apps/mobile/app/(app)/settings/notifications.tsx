@@ -61,7 +61,7 @@ export default function NotificationPrefsScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <Card style={styles.card}>
           <ToggleRow
-            label="Weekly nudges"
+            label="Weekly Nudges"
             description="Tap-friendly reminders to check budgets + safe-to-spend."
             value={p.nudgesEnabled}
             onChange={(v) => mut.mutate({ nudgesEnabled: v })}
@@ -69,7 +69,7 @@ export default function NotificationPrefsScreen() {
           />
           <Divider />
           <ToggleRow
-            label="Win emails"
+            label="Win Emails"
             description="When you hit a goal or close out a great week."
             value={p.emailWinsEnabled}
             onChange={(v) => mut.mutate({ emailWinsEnabled: v })}
@@ -77,7 +77,7 @@ export default function NotificationPrefsScreen() {
           />
           <Divider />
           <ToggleRow
-            label="Monthly report email"
+            label="Monthly Report Email"
             description="A summary on the 1st of every month."
             value={p.emailMonthlyReportEnabled}
             onChange={(v) => mut.mutate({ emailMonthlyReportEnabled: v })}

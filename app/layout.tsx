@@ -72,11 +72,24 @@ export default async function RootLayout({
   // marketing pages, first visit before the cookie exists).
   const h = await headers();
   const themeCookie = h.get("x-mic-theme");
+  // Dark mode is a portal-only feature: only /app, /admin, and /coach mount the
+  // ThemeProvider + theme toggle. The mic-theme cookie is path=/ so it rides
+  // along to the marketing (`(main)`) and auth (`(auth)`) pages too, but those
+  // are styled light-first with no way to toggle back — so we scope the `dark`
+  // class to the portal paths via the middleware-stamped x-pathname header.
+  const pathname = h.get("x-pathname") ?? "";
+  const isPortalPath =
+    pathname === "/app" ||
+    pathname.startsWith("/app/") ||
+    pathname === "/admin" ||
+    pathname.startsWith("/admin/") ||
+    pathname === "/coach" ||
+    pathname.startsWith("/coach/");
   // "system" means "let the OS decide" — we can't know the OS preference
   // server-side, so we omit the class and let ThemeProvider resolve it
   // client-side on mount. The OS-default case is light, so omitting `dark`
   // is the correct server-side default.
-  const darkClass = themeCookie === "dark" ? "dark" : "";
+  const darkClass = isPortalPath && themeCookie === "dark" ? "dark" : "";
 
   return (
     <html lang="en" className={`${inter.variable} h-full ${darkClass}`.trim()} suppressHydrationWarning>

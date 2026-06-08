@@ -29,15 +29,9 @@ beforeEach(() => {
 describe("saveBranding", () => {
   it("blocks non-Pro coaches at the server", async () => {
     getCoachSubscriptionState.mockResolvedValue({ hasActive: true, plan: "growth" });
-    const res = await saveBranding({ coachId: "c", brandColor: "#085041" });
+    const res = await saveBranding({ coachId: "c", brandTagline: "Confidence with cash" });
     expect(res.ok).toBe(false);
     expect(env.DB_CORE._stmt.run).not.toHaveBeenCalled();
-  });
-
-  it("rejects malformed hex color even for Pro coaches", async () => {
-    getCoachSubscriptionState.mockResolvedValue({ hasActive: true, plan: "pro" });
-    const res = await saveBranding({ coachId: "c", brandColor: "green" });
-    expect(res.ok).toBe(false);
   });
 
   it("rejects taglines past max length", async () => {
@@ -48,7 +42,7 @@ describe("saveBranding", () => {
 
   it("writes for Pro coaches with a valid payload", async () => {
     getCoachSubscriptionState.mockResolvedValue({ hasActive: true, plan: "pro" });
-    const res = await saveBranding({ coachId: "c", brandColor: "#085041", brandTagline: "Confidence with cash" });
+    const res = await saveBranding({ coachId: "c", brandTagline: "Confidence with cash" });
     expect(res.ok).toBe(true);
     expect(env.DB_CORE._stmt.run).toHaveBeenCalled();
   });
@@ -71,9 +65,9 @@ describe("getBrandingForClient", () => {
   it("returns branding for clients of Pro coaches", async () => {
     env.DB_CORE._stmt.first
       .mockResolvedValueOnce({ coach_id: "c" })
-      .mockResolvedValueOnce({ display_name: "Pat", brand_logo_r2_key: null, brand_color: "#085041", brand_tagline: "Build wealth" });
+      .mockResolvedValueOnce({ display_name: "Pat", brand_logo_r2_key: null, brand_tagline: "Build wealth" });
     getCoachSubscriptionState.mockResolvedValue({ hasActive: true, plan: "pro" });
     const res = await getBrandingForClient("u");
-    expect(res?.brandColor).toBe("#085041");
+    expect(res?.brandTagline).toBe("Build wealth");
   });
 });

@@ -34,7 +34,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
     if (!this.state.hasError) return this.props.children;
     return (
       <View style={styles.wrap} testID="error-boundary-screen">
-        <Text style={[typography.h1, styles.title]}>Compound hit a snag</Text>
+        <Text style={[typography.h1, styles.title]}>Compound Hit a Snag</Text>
         <Text style={[typography.body, styles.body]}>
           We&apos;ve logged it and will fix the issue. Pull the app down to try again, or close
           and re-open.
@@ -44,7 +44,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
         ) : null}
         <View style={{ marginTop: 24, minWidth: 200 }}>
           <Button
-            label="Try again"
+            label="Try Again"
             onPress={() => this.setState({ hasError: false, message: null })}
             testID="error-boundary-retry"
           />

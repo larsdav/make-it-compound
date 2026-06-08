@@ -77,7 +77,7 @@ export default function HouseholdScreen() {
         ) : (query.data?.members.length ?? 0) === 0 && (query.data?.pendingInvites.length ?? 0) === 0 ? (
           <EmptyState
             icon="people-outline"
-            title="Just you, for now"
+            title="Just You, for Now"
             body="Invite a partner to share budgets and goals. They'll get an email with a sign-up link."
           />
         ) : (
@@ -126,7 +126,7 @@ export default function HouseholdScreen() {
           />
           <View style={{ height: 12 }} />
           <Button
-            label="Send invite"
+            label="Send Invite"
             loading={inviteMut.isPending}
             disabled={!validEmail}
             onPress={() => inviteMut.mutate()}

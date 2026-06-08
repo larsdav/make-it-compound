@@ -48,7 +48,7 @@ export default function SecurityScreen() {
 
   return (
     <ScreenContainer>
-      <Stack.Screen options={{ headerShown: true, title: "Security & lock" }} />
+      <Stack.Screen options={{ headerShown: true, title: "Security & Lock" }} />
       <ScrollView contentContainerStyle={styles.content}>
         <Card style={styles.card}>
           <View style={styles.row}>
@@ -77,7 +77,7 @@ export default function SecurityScreen() {
               You can still set a passcode in the device Settings — the app will use it as a fallback once enrolled.
             </Text>
             <View style={{ marginTop: 12 }}>
-              <Button label="Open device settings" variant="secondary" onPress={() => Linking.openSettings()} />
+              <Button label="Open Device Settings" variant="secondary" onPress={() => Linking.openSettings()} />
             </View>
           </Card>
         ) : null}

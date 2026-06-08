@@ -95,7 +95,7 @@ export default function SignInScreen() {
 
         <Button
           testID="signin-submit"
-          label="Send code"
+          label="Send Code"
           loading={loading}
           disabled={!looksLikeEmail}
           onPress={onSubmit}

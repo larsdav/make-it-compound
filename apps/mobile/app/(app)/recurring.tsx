@@ -50,7 +50,7 @@ export default function RecurringScreen() {
         <View style={styles.skel}><SkeletonList rows={5} /></View>
       ) : merchants.length === 0 ? (
         <EmptyState
-          title="No subscriptions detected"
+          title="No Subscriptions Detected"
           body="Recurring charges show up here automatically as transactions sync. Give it a few weeks."
         />
       ) : (
