@@ -86,7 +86,7 @@ export default function SessionsPanel({ sessions }: { sessions: SessionRow[] }) 
       <div className="flex items-start justify-between gap-4 mb-4">
         <div>
           <p className="text-sm font-semibold text-brand-black dark:text-white">
-            Active sessions
+            Active Sessions
           </p>
           <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
             Where you&apos;re currently signed in. Revoke anything you don&apos;t recognize.

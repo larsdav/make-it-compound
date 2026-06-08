@@ -119,7 +119,7 @@ export default function TaxInputsForm(initial: Props) {
               value={studentLoan} onChange={setStudent}
             />
             <DollarField
-              label="Schedule C gross receipts"
+              label="Schedule C Gross Receipts"
               hint="Self-employment income (1099-NEC + cash)."
               value={scheduleC} onChange={setScheduleC}
             />

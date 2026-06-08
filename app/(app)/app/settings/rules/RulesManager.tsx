@@ -156,7 +156,7 @@ export default function RulesManager({
             />
           </div>
           <div>
-            <label htmlFor="rule-match-type" className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Match type</label>
+            <label htmlFor="rule-match-type" className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Match Type</label>
             <select id="rule-match-type" value={matchType} onChange={e => setMatchType(e.target.value)} className={inputCls}>
               <option value="contains">contains</option>
               <option value="startsWith">starts with</option>
@@ -200,7 +200,7 @@ export default function RulesManager({
             aria-disabled={saving}
             className="px-5 py-2 bg-brand-green text-white rounded-xl text-sm font-semibold hover:bg-emerald-800 transition-colors disabled:opacity-50"
           >
-            {saving ? "Adding…" : "Add rule"}
+            {saving ? "Adding…" : "Add Rule"}
           </button>
         </form>
         <p id="rule-amount-hint" className="text-xs text-gray-400 mt-2">
@@ -222,7 +222,7 @@ export default function RulesManager({
             disabled={isPending || totalRules === 0}
             className="px-3 py-1.5 text-xs font-semibold bg-brand-green/10 text-brand-green rounded-xl hover:bg-brand-green/20 transition-colors disabled:opacity-50"
           >
-            {isPending ? "Applying…" : "Apply rules to uncategorized"}
+            {isPending ? "Applying…" : "Apply Rules to Uncategorized"}
           </button>
         </div>
 
@@ -268,7 +268,7 @@ export default function RulesManager({
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
           <div className="px-6 py-4 border-b border-stone-100 dark:border-gray-800">
             <h2 className="text-sm font-bold text-gray-500 dark:text-gray-400 uppercase tracking-widest">
-              Smart rules ({analysis.smartRules.length})
+              Smart Rules ({analysis.smartRules.length})
             </h2>
             <p className="text-xs text-gray-400 mt-1">
               Learned automatically when you re-categorize a transaction. These match by merchant identity, so they keep working even when the name changes slightly. No amount or conflict issues apply.

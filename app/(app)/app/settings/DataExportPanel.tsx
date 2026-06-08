@@ -108,7 +108,7 @@ export default function DataExportPanel({ email, recentExports }: Props) {
       {recentExports.length > 0 && (
         <div>
           <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
-            Recent exports
+            Recent Exports
           </p>
           <ul className="space-y-1.5">
             {recentExports.map((e) => {

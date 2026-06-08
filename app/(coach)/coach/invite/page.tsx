@@ -13,7 +13,7 @@ import PageShell from "@/components/app/PageShell";
 import PageHeader from "@/components/app/PageHeader";
 
 export const metadata: Metadata = {
-  title: "Invite a client",
+  title: "Invite a Client",
   robots: { index: false, follow: false },
 };
 

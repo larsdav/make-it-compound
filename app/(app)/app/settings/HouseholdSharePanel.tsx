@@ -142,7 +142,7 @@ export function HouseholdSharePanel({ initialLinks, maxLinks }: Props) {
       {!atCap ? (
         <div className="border-t border-stone-100 dark:border-gray-800 pt-5">
           <label htmlFor="share-label" className="block text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-2">
-            Create new link
+            Create New Link
           </label>
           <div className="flex gap-2">
             <input

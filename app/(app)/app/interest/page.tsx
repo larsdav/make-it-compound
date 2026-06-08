@@ -442,7 +442,7 @@ export default async function InterestPage() {
           {perAccountByDollars.length > 0 && (
             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
               <h2 className="text-sm font-bold text-brand-black dark:text-white px-5 py-4 border-b border-stone-100 dark:border-gray-800">
-                By account ({thisYear})
+                By Account ({thisYear})
               </h2>
               <div className="divide-y divide-stone-50 dark:divide-gray-800">
                 {perAccountByDollars.map((p) => {
@@ -496,7 +496,7 @@ export default async function InterestPage() {
           {perAccountByApr.length > 0 && (
             <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm overflow-hidden">
               <h2 className="text-sm font-bold text-brand-black dark:text-white px-5 py-4 border-b border-stone-100 dark:border-gray-800">
-                Pay off in this order (highest APR first)
+                Pay Off in This Order (Highest APR First)
               </h2>
               <div className="divide-y divide-stone-50 dark:divide-gray-800">
                 {perAccountByApr.slice(0, 5).map((p, idx) => {

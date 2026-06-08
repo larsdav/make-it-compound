@@ -56,30 +56,30 @@ interface Section {
 
 const SECTIONS: Section[] = [
   {
-    title: "Coaching & summaries",
+    title: "Coaching & Summaries",
     toggles: [
-      { key: "emailWinsEnabled",          label: "Weekly win (email)",       description: "A Friday celebration email when you hit a real milestone. No win, no email." },
-      { key: "emailMonthlyReportEnabled", label: "Monthly report (email)",   description: "Your month in numbers, delivered on the 1st." },
-      { key: "inappMonthlyReportEnabled", label: "Monthly report (in-app)",  description: "A bell notification on the 1st when your previous month's report is ready." },
+      { key: "emailWinsEnabled",          label: "Weekly Win (Email)",       description: "A Friday celebration email when you hit a real milestone. No win, no email." },
+      { key: "emailMonthlyReportEnabled", label: "Monthly Report (Email)",   description: "Your month in numbers, delivered on the 1st." },
+      { key: "inappMonthlyReportEnabled", label: "Monthly Report (In-App)",  description: "A bell notification on the 1st when your previous month's report is ready." },
     ],
   },
   {
     title: "Alerts",
     blurb: "How you hear about things that need a look. In-app shows in the bell; email lands in your inbox.",
     toggles: [
-      { key: "inappBudgetAlertsEnabled",  label: "Budget alerts (in-app + push)", description: "A bell + push the moment a category crosses your chosen share of its budget. Threshold is set below." },
-      { key: "emailAnomalyEnabled",       label: "Spending alerts (email)",      description: "Heads-up email when a category runs well above your 3-month average." },
-      { key: "inappAnomalyEnabled",       label: "Spending alerts (in-app)",     description: "The same spending heads-up in the notification bell." },
-      { key: "emailReauthEnabled",        label: "Bank reconnect (email)",       description: "Email when a bank connection expires and needs reconnecting." },
-      { key: "inappPlaidEnabled",         label: "Bank-connection alerts (in-app)", description: "Reconnect prompts and sync failures in the bell. Recommended to keep on." },
-      { key: "emailBillRemindersEnabled", label: "Bill reminders",               description: "A nudge a few days before a recurring bill typically charges." },
+      { key: "inappBudgetAlertsEnabled",  label: "Budget Alerts (In-App + Push)", description: "A bell + push the moment a category crosses your chosen share of its budget. Threshold is set below." },
+      { key: "emailAnomalyEnabled",       label: "Spending Alerts (Email)",      description: "Heads-up email when a category runs well above your 3-month average." },
+      { key: "inappAnomalyEnabled",       label: "Spending Alerts (In-App)",     description: "The same spending heads-up in the notification bell." },
+      { key: "emailReauthEnabled",        label: "Bank Reconnect (Email)",       description: "Email when a bank connection expires and needs reconnecting." },
+      { key: "inappPlaidEnabled",         label: "Bank-Connection Alerts (In-App)", description: "Reconnect prompts and sync failures in the bell. Recommended to keep on." },
+      { key: "emailBillRemindersEnabled", label: "Bill Reminders",               description: "A nudge a few days before a recurring bill typically charges." },
     ],
   },
   {
     title: "Marketing",
     toggles: [
       { key: "newsletterEnabled",     label: "Newsletter",      description: "Monthly recap of new features, tips, and stories from coaches." },
-      { key: "productUpdatesEnabled", label: "Product updates", description: "Heads-up when we ship something significant — usually < 1 email a month." },
+      { key: "productUpdatesEnabled", label: "Product Updates", description: "Heads-up when we ship something significant — usually < 1 email a month." },
     ],
   },
 ];
@@ -143,11 +143,11 @@ export default function NotificationPrefsPanel({ initial }: Props) {
       {/* Mid-month nudge — frequency select rather than a single toggle. */}
       <div>
         <h3 className="text-xs font-bold uppercase tracking-wide text-gray-400 dark:text-gray-500 mb-3">
-          Mid-month check-in
+          Mid-Month Check-In
         </h3>
         <div className="flex items-start gap-3">
           <span className="block flex-1">
-            <span className="block text-sm font-semibold text-brand-black dark:text-white">Budget nudge</span>
+            <span className="block text-sm font-semibold text-brand-black dark:text-white">Budget Nudge</span>
             <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">
               A warm, coach-toned check-in partway through the month.
             </span>
@@ -205,11 +205,11 @@ export default function NotificationPrefsPanel({ initial }: Props) {
           quietest setting. */}
       <div>
         <h3 className="text-xs font-bold uppercase tracking-wide text-gray-400 dark:text-gray-500 mb-3">
-          Budget alert threshold
+          Budget Alert Threshold
         </h3>
         <div className="flex items-start gap-3">
           <span className="block flex-1">
-            <span className="block text-sm font-semibold text-brand-black dark:text-white">Warn me when a category reaches</span>
+            <span className="block text-sm font-semibold text-brand-black dark:text-white">Warn Me When a Category Reaches</span>
             <span className="block text-xs text-gray-500 dark:text-gray-400 mt-0.5">
               {prefs.inappBudgetAlertsEnabled
                 ? "We'll alert you once per category each month at this point, and again if it goes over."

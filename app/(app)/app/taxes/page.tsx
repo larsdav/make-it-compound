@@ -369,7 +369,7 @@ export default async function TaxesPage({
           )}
 
           <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm px-4 sm:px-5 py-3.5 flex items-center justify-between">
-            <span className="text-sm font-bold text-brand-black dark:text-white">Total itemized</span>
+            <span className="text-sm font-bold text-brand-black dark:text-white">Total Itemized</span>
             <span className="text-base font-bold text-brand-black dark:text-white">{fmt(itemizedTotal)}</span>
           </div>
         </div>
@@ -399,7 +399,7 @@ export default async function TaxesPage({
           <h3 className="text-sm font-bold text-brand-black dark:text-white">Self-employed</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {inputs.scheduleCGrossCents !== null && (
-              <Stat label="Schedule C gross receipts" cents={inputs.scheduleCGrossCents} />
+              <Stat label="Schedule C Gross Receipts" cents={inputs.scheduleCGrossCents} />
             )}
             {byTaxLine.business_expense && (
               <Stat label="Tracked Business Expenses" cents={byTaxLine.business_expense.totalCents} />

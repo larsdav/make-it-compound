@@ -375,9 +375,9 @@ export default function SubscriptionsClient({
       {optimisticSubs.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
           {[
-            { label: "Subscriptions found", value: optimisticSubs.length.toString() },
-            { label: "Est. monthly total",  value: fmt(totalMonthly) },
-            { label: "Est. annual total",   value: fmt(totalMonthly * 12) },
+            { label: "Subscriptions Found", value: optimisticSubs.length.toString() },
+            { label: "Est. Monthly Total",  value: fmt(totalMonthly) },
+            { label: "Est. Annual Total",   value: fmt(totalMonthly * 12) },
           ].map(({ label, value }) => (
             <div key={label} className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm px-5 py-4">
               <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">{label}</p>
@@ -445,7 +445,7 @@ export default function SubscriptionsClient({
                 {staleSubs.length} subscription{staleSubs.length === 1 ? "" : "s"} haven&apos;t charged recently — {fmt(staleMonthlyOpp)}/mo
               </p>
               <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                Still paying? Hit <strong>STILL ACTIVE</strong> to dismiss for one cycle. Actually cancelled? Hit <strong>Not a sub</strong> to remove it.
+                Still paying? Hit <strong>STILL ACTIVE</strong> to dismiss for one cycle. Actually cancelled? Hit <strong>Not a Sub</strong> to remove it.
               </p>
             </div>
           )}
@@ -545,7 +545,7 @@ export default function SubscriptionsClient({
                         className="text-[10px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-300 bg-sky-50 dark:bg-sky-950/40 px-2 py-0.5 rounded-full shrink-0"
                         title="Recently detected by Plaid — confidence grows with more history"
                       >
-                        Newly detected
+                        Newly Detected
                       </span>
                     )}
                     {sub.priceChange && !sub.stale && (
@@ -553,7 +553,7 @@ export default function SubscriptionsClient({
                         className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/30 px-2 py-0.5 rounded-full shrink-0"
                         title={`Was ${fmt(sub.priceChange.prevCents)} → now ${fmt(sub.priceChange.newCents)} (+${Math.round(sub.priceChange.pctUp * 100)}%)`}
                       >
-                        ▲ Price up {fmt(sub.priceChange.deltaCents)}
+                        ▲ Price Up {fmt(sub.priceChange.deltaCents)}
                       </span>
                     )}
                     {sub.expectedCents !== null && (
@@ -604,7 +604,7 @@ export default function SubscriptionsClient({
                       className="text-[11px] font-medium text-gray-400 hover:text-rose-600 dark:hover:text-rose-400 px-2 py-0.5 rounded-lg hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors disabled:opacity-30 shrink-0 min-h-[28px]"
                       title={isManual ? "Undo — let auto detection handle this merchant" : "Hide — this is not a subscription"}
                     >
-                      {isBusy ? "…" : isManual ? "Undo" : "Not a sub"}
+                      {isBusy ? "…" : isManual ? "Undo" : "Not a Sub"}
                     </button>
                   </div>}
                   {editingAmount === sub.merchant && (

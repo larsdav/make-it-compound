@@ -65,7 +65,7 @@ export default function DeleteAccountPanel() {
           onClick={() => setOpen(true)}
           className="px-4 py-2 text-sm font-semibold text-rose-600 border border-rose-200 dark:border-rose-800 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors"
         >
-          Delete my account
+          Delete My Account
         </button>
       ) : (
         <div className="border border-rose-200 dark:border-rose-800 rounded-xl p-5 space-y-4 bg-rose-50/40 dark:bg-rose-950/30">

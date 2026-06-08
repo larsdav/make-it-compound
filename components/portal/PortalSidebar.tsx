@@ -52,9 +52,9 @@ const NAV: NavItem[] = [
   { label: "Subscriptions",href: "/app/subscriptions",icon: RepeatIcon,   section: "planning" },
 
   { label: "Tax Summary",  href: "/app/taxes",        icon: TaxIcon,      section: "taxes" },
-  { label: "Interest paid",href: "/app/interest",     icon: InterestIcon, section: "taxes" },
+  { label: "Interest Paid",href: "/app/interest",     icon: InterestIcon, section: "taxes" },
 
-  { label: "Find a coach", href: "/app/find-a-coach", icon: CoachIcon,    section: "account" },
+  { label: "Find a Coach",        href: "/app/find-a-coach", icon: CoachIcon,    section: "account" },
   { label: "Coach Messages", href: "/app/coach-thread", icon: CoachIcon,  section: "account" },
   { label: "Settings",     href: "/app/settings",     icon: GearIcon,     section: "account" },
   { label: "Help",         href: "/help",             icon: HelpIcon,     section: "account" },

@@ -597,7 +597,7 @@ export default function AccountsManager({
               onClick={() => setShowAdd(true)}
               className="inline-flex items-center justify-center gap-1.5 px-4 py-2 border border-stone-200 dark:border-gray-600 text-brand-black dark:text-white rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
             >
-              <span className="text-lg leading-none" aria-hidden="true">+</span> Add manually
+              <span className="text-lg leading-none" aria-hidden="true">+</span> Add Manually
             </button>
           </div>
         </div>
@@ -617,7 +617,7 @@ export default function AccountsManager({
               onClick={() => { setAddInitial(undefined); setShowInvestPicker(false); setShowAdd(true); }}
               className="inline-flex items-center gap-1.5 px-4 py-2 border border-stone-200 dark:border-gray-600 text-brand-black dark:text-white rounded-xl text-sm font-semibold hover:bg-stone-50 dark:hover:bg-gray-800 transition-colors"
             >
-              <span className="text-lg leading-none" aria-hidden="true">+</span> Add manually
+              <span className="text-lg leading-none" aria-hidden="true">+</span> Add Manually
             </button>
             <button
               onClick={() => setShowInvestPicker(v => !v)}
@@ -628,7 +628,7 @@ export default function AccountsManager({
                   : "border-stone-200 dark:border-gray-600 text-brand-black dark:text-white hover:bg-stone-50 dark:hover:bg-gray-800"
               }`}
             >
-              <span className="text-lg leading-none" aria-hidden="true">+</span> Add investment
+              <span className="text-lg leading-none" aria-hidden="true">+</span> Add Investment
             </button>
           </div>
 
@@ -688,7 +688,7 @@ export default function AccountsManager({
       {showAdd && (
         <div className="bg-white dark:bg-gray-900 rounded-2xl border border-stone-200/70 dark:border-gray-800 shadow-sm dark:shadow-none p-4">
           <p className="text-sm font-semibold text-brand-black dark:text-white mb-3">
-            {addInitial?.type === "investment" ? "Add investment account" : "Add manual account"}
+            {addInitial?.type === "investment" ? "Add Investment Account" : "Add Manual Account"}
           </p>
           <form id="add-acct-form" onSubmit={handleCreate} noValidate aria-label="Add new account" />
           <AccountForm

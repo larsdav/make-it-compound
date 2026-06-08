@@ -331,7 +331,7 @@ export default function CategoriesManager({ categories }: { categories: Category
             onClick={startNew}
             className="flex items-center gap-1.5 text-xs font-semibold text-brand-green hover:text-brand-green/80 transition-colors"
           >
-            <span className="text-base leading-none">+</span> Add category
+            <span className="text-base leading-none">+</span> Add Category
           </button>
         </div>
 

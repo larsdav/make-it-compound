@@ -94,11 +94,11 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
           <div className={`w-2 h-2 rounded-full mt-1 flex-shrink-0 ${enrolled ? "bg-brand-green" : "bg-gray-300"}`} />
           <div>
             <p className="text-sm font-semibold text-brand-black dark:text-white">
-              Authenticator app
+              Authenticator App
             </p>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
               {enrolled
-                ? "Two-factor authentication is active."
+                ? "Two-Factor Authentication Is Active."
                 : "Not set up. Add an authenticator app for extra security."}
             </p>
           </div>
@@ -140,7 +140,7 @@ export default function MfaPanel({ enrolled, unusedRecoveryCount = 0 }: Props) {
         <div className="mt-4 pt-4 border-t border-stone-100 dark:border-gray-800 flex items-start justify-between gap-4">
           <div>
             <p className="text-sm font-semibold text-brand-black dark:text-white">
-              Recovery codes
+              Recovery Codes
             </p>
             <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
               {unusedRecoveryCount > 0

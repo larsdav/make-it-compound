@@ -110,7 +110,7 @@ export default function ClientsTable({ rows }: { rows: ClientRow[] }) {
   const filters: { id: Filter; label: string; count: number }[] = [
     { id: "all",             label: "All",              count: c.all },
     { id: "active",          label: "Active 7d",        count: c.active },
-    { id: "needs_attention", label: "Needs attention",  count: c.needs_attention },
+    { id: "needs_attention", label: "Needs Attention",  count: c.needs_attention },
     { id: "inactive",        label: "Inactive 30+",     count: c.inactive },
   ];
 
