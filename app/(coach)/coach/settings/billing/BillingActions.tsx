@@ -6,7 +6,7 @@ import type { CoachSubscriptionPlan } from "@/lib/types/db";
 const PLANS: Array<{ id: CoachSubscriptionPlan; name: string; price: number; cap: string }> = [
   { id: "starter", name: "Starter", price: 49,  cap: "up to 10 clients" },
   { id: "growth",  name: "Growth",  price: 99,  cap: "up to 30 clients" },
-  { id: "pro",     name: "Pro",     price: 199, cap: "unlimited clients" },
+  { id: "pro",     name: "Pro",     price: 199, cap: "Unlimited Clients" },
 ];
 
 interface Props {

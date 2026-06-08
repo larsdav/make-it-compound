@@ -41,7 +41,7 @@ export interface CoachPlan {
 export const COACH_PLANS: CoachPlan[] = [
   { plan: "starter", name: "Starter", priceUsd: 49,  clientLimit: 10,      clients: "up to 10 clients", cap: "Up to 10 clients", description: "Solo practitioners getting started." },
   { plan: "growth",  name: "Growth",  priceUsd: 99,  clientLimit: 30,      clients: "up to 30 clients", cap: "Up to 30 clients", description: "A growing book of business.", featured: true },
-  { plan: "pro",     name: "Pro",     priceUsd: 199, clientLimit: 100_000, clients: "unlimited clients", cap: "Unlimited clients", description: "Full practice with a team or large roster." },
+  { plan: "pro",     name: "Pro",     priceUsd: 199, clientLimit: 100_000, clients: "unlimited clients", cap: "Unlimited Clients", description: "Full practice with a team or large roster." },
 ];
 
 /** Keyed lookup by plan enum. */
