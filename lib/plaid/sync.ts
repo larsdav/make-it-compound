@@ -31,6 +31,7 @@ import { applyTransactionLinks, type PostedTxnForLink } from "@/lib/transaction-
 import { resolvePfc, INCOME_CATEGORY_NAMES } from "@/lib/categories/pfc-mapping";
 import { pairPlaidTaggedTransfers, runHeuristicPairingPass } from "@/lib/transfers/pairing";
 import { checkBudgetThresholds } from "@/lib/budget/threshold-alerts";
+import { invalidateRecurringCaches } from "@/lib/recurring";
 import { logger } from "@/lib/log";
 import { writeMetric } from "@/lib/analytics/metric";
 
@@ -831,6 +832,14 @@ export async function initialSync(plaidItemId: string, envArg?: CompoundEnv): Pr
       log.error("initial_sync_pairing_failed", { userId: item.user_id, plaidItemId, err }),
     );
 
+    // A backfill (e.g. adding a second bank) lands 24 months of rows into
+    // closed months while an existing user's dashboard aggregate cache may be
+    // warm — bust it so the next render reflects the new history. New-user
+    // first link has a cold cache, so this is a cheap no-op there.
+    void invalidateRecurringCaches(item.user_id, env).catch((err) =>
+      log.error("initial_cache_invalidation_failed", { userId: item.user_id, plaidItemId, err }),
+    );
+
     writeMetric(await resolveEnv(envArg), "plaid.sync.completed", {
       value:  stats.added,
       value2: stats.modified,
@@ -957,6 +966,16 @@ export async function incrementalSync(plaidItemId: string, envArg?: CompoundEnv)
     if (stats.added + stats.modified > 0) {
       void checkBudgetThresholds(item.user_id, env).catch((err) =>
         log.error("incremental_budget_alerts_failed", { userId: item.user_id, plaidItemId, err }),
+      );
+    }
+
+    // Any txn add/modify/remove (incl. a backfill landing rows into a closed
+    // month) invalidates the cached dashboard cash-flow / prev-3-month
+    // aggregates + recurring caches. Eager bust so the next dashboard render
+    // reflects the sync instead of waiting out the 6h/25h TTL. Fire-and-forget.
+    if (stats.added + stats.modified + stats.removed > 0) {
+      void invalidateRecurringCaches(item.user_id, env).catch((err) =>
+        log.error("incremental_cache_invalidation_failed", { userId: item.user_id, plaidItemId, err }),
       );
     }
 
@@ -1134,6 +1153,20 @@ export async function finalizeSync(plaidItemId: string, notReady: boolean, envAr
     )
     .bind(new Date().toISOString(), plaidItemId)
     .run();
+
+  // Workflow-driven backfill complete — bust the user's dashboard aggregate +
+  // recurring caches (the per-page upserts may have landed rows into closed
+  // months). One cheap lookup for the owner; fire-and-forget invalidation.
+  const owner = await env.DB_CORE
+    .prepare("SELECT user_id FROM plaid_items WHERE item_id = ? LIMIT 1")
+    .bind(plaidItemId)
+    .first<{ user_id: string }>()
+    .catch(() => null);
+  if (owner?.user_id) {
+    void invalidateRecurringCaches(owner.user_id, env).catch((err) =>
+      log.error("finalize_cache_invalidation_failed", { userId: owner.user_id, plaidItemId, err }),
+    );
+  }
 }
 
 /**

@@ -53,9 +53,13 @@ score, and coach views.
   `incrementalSync` lands new/changed spend, `checkBudgetThresholds`
   ([lib/budget/threshold-alerts.ts](../lib/budget/threshold-alerts.ts)) re-evaluates
   the live-month envelopes and `notify()`s any category that crossed the user's
-  configured warning % or 100%. The tier decision (`budgetAlertTier`) and dedup id
-  (`budgetAlertDedupeId`, `budget-<tier>-<categoryId>-<YYYY-MM>`) are pure + pinned
-  by `__tests__/lib/budget/threshold-alerts.test.ts`. The envelope MUST be
+  configured warning % or went over. The tier decision (`budgetAlertTier`) and
+  dedup id (`budgetAlertDedupeId`, `budget-<tier>-<categoryId>-<YYYY-MM>`) are pure
+  + pinned by `__tests__/lib/budget/threshold-alerts.test.ts`. The `over` tier
+  fires only when spend is **strictly over** the envelope (`ratio > 1`), matching
+  the budget page's `spent > budgetAmt` row math — spend landing exactly on the
+  limit is at 100%, not over, so the bell never says "over budget" for a row the
+  page shows as on-budget. The envelope MUST be
   `amount_cents + rollover_cents` with the same transfer-exclusion + refund-netting
   as the budget page, or the alert contradicts the row. Gating + the configurable
   threshold live in `notification_preferences`

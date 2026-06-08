@@ -21,6 +21,26 @@ import type { CompoundEnv } from "@/lib/db/env";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { getHouseholdReadScope, householdScopeSql, type HouseholdReadScope } from "@/lib/household";
 import { WEALTH_BUILDING_ROLES } from "@/lib/categories/flow-role";
+import { CacheService } from "@/lib/db/cache-service";
+
+// 1h KV backstop. The result is a rolling `monthsBack×30`-day window, so it
+// drifts slowly day-to-day; the short TTL bounds that drift, and explicit busts
+// (invalidateWealthBuildingCaches, folded into invalidateRecurringCaches) give
+// immediacy after a recategorization into a saving/investing category.
+const CACHE_TTL_SECONDS = 60 * 60;
+const CACHE_PREFIX = "wealth:";
+
+function scopeDiscriminator(scope: HouseholdReadScope): string {
+  return scope.householdId ? `hh:${scope.householdId}` : scope.userIds[0]!;
+}
+
+function todayUtc(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function wealthCacheKey(scope: HouseholdReadScope, monthsBack: number): string {
+  return `${CACHE_PREFIX}${scopeDiscriminator(scope)}:${monthsBack}:${todayUtc()}`;
+}
 
 export interface WealthBuildingTotals {
   savingCents:    number;
@@ -53,6 +73,17 @@ export async function getWealthBuildingTotals(
 ): Promise<WealthBuildingTotals> {
   const useScope = scope ?? (await getHouseholdReadScope(userId, env));
 
+  // Read-through KV cache — both the dashboard render (months=1, household-
+  // scoped) and the /api/wealth-building mirror hit this, so the two saving +
+  // investing scans collapse to one KV read on the warm path. Keyed by scope +
+  // monthsBack + UTC day so the rolling window rolls daily; 1h TTL + explicit
+  // bust on transaction writes. Cache failures fall through to a live compute.
+  const cacheKey = wealthCacheKey(useScope, monthsBack);
+  const cached = await env.KV_CACHE.get(cacheKey).catch(() => null);
+  if (cached) {
+    try { return JSON.parse(cached) as WealthBuildingTotals; } catch { /* recompute */ }
+  }
+
   // 1. Resolve the household's saving/investing category IDs, keeping which
   //    role each belongs to so the sum can split the headline.
   const catSc = householdScopeSql(useScope, "user_id");
@@ -63,7 +94,12 @@ export async function getWealthBuildingTotals(
   ).bind(...catSc.binds, ...WEALTH_BUILDING_ROLES).all<{ id: string; flow_role: string }>();
 
   const roleById = new Map((cats ?? []).map((c) => [c.id, c.flow_role]));
-  if (roleById.size === 0) return EMPTY;
+  if (roleById.size === 0) {
+    // Cache the empty result too — a user with no wealth-building categories
+    // would otherwise re-run the categories query on every dashboard load.
+    await env.KV_CACHE.put(cacheKey, JSON.stringify(EMPTY), { expirationTtl: CACHE_TTL_SECONDS }).catch(() => undefined);
+    return EMPTY;
+  }
 
   // 2. Sum the funding OUTFLOW leg (positive amount_cents = money leaving an
   //    account, Plaid convention) into those categories over the window, bucketed
@@ -96,5 +132,25 @@ export async function getWealthBuildingTotals(
     if (role === "investing") investingCents += row.cents;
     else if (role === "saving") savingCents += row.cents;
   }
-  return { savingCents, investingCents, totalCents: savingCents + investingCents };
+  const totals: WealthBuildingTotals = { savingCents, investingCents, totalCents: savingCents + investingCents };
+  await env.KV_CACHE.put(cacheKey, JSON.stringify(totals), { expirationTtl: CACHE_TTL_SECONDS }).catch(() => undefined);
+  return totals;
+}
+
+/**
+ * Drop every cached wealth-building total for the user's scope (all monthsBack
+ * windows + days). Called from invalidateRecurringCaches() so transaction
+ * writes refresh the card, and from the category flow_role update path so
+ * tagging a category as saving/investing reflects immediately. Cheap —
+ * bounded by KV list page size; at most a handful of keys per scope.
+ */
+export async function invalidateWealthBuildingCaches(
+  userId: string,
+  env:    CompoundEnv,
+  scope?: HouseholdReadScope,
+): Promise<void> {
+  const useScope = scope ?? (await getHouseholdReadScope(userId, env));
+  await new CacheService(env.KV_CACHE)
+    .deletePrefix(`${CACHE_PREFIX}${scopeDiscriminator(useScope)}:`)
+    .catch(() => undefined);
 }

@@ -203,8 +203,9 @@ async function writeCronAudit(
 // Running ANALYZE rewrites the stats; queries against the largest tables
 // (transactions, audit_log, webhook_events) speed up measurably.
 //
-// Runs only on Sundays to keep the daily cron CPU budget free, and uses
-// PRAGMA analysis_limit to bound work on big tables.
+// Runs only on Sundays to keep the daily cron CPU budget free. D1 won't
+// authorize PRAGMA analysis_limit (SQLITE_AUTH), so ANALYZE runs unbounded
+// and is best-effort per shard (failures are logged, not fatal).
 
 async function refreshD1QueryPlanner(env: DailyCronEnv): Promise<void> {
   const today = new Date();
@@ -225,14 +226,13 @@ async function refreshD1QueryPlanner(env: DailyCronEnv): Promise<void> {
   ];
   for (const { name, db } of targets) {
     try {
-      // analysis_limit caps per-index sampling so ANALYZE on a multi-GB
-      // ledger doesn't blow the worker CPU budget.
-      //
-      // D1's exec() splits a multi-statement string on "\n" — both statements
-      // must be on their own line. A single-line "PRAGMA ...; ANALYZE;" is
-      // parsed as ONE statement and throws. Keep them in one exec() call (one
-      // connection) so analysis_limit actually scopes the ANALYZE.
-      await db.exec("PRAGMA analysis_limit=1000;\nANALYZE;");
+      // D1 only authorizes a fixed allowlist of PRAGMAs; "PRAGMA analysis_limit"
+      // is NOT on it and is rejected with SQLITE_AUTH ("not authorized"), which
+      // killed the whole call before ANALYZE ever ran. There is no way to cap
+      // per-index sampling on D1, so we run a plain ANALYZE. If a shard's table
+      // is large enough that ANALYZE exceeds the exec time budget, the catch
+      // below logs analyze_failed and we move on — stats just stay stale for it.
+      await db.exec("ANALYZE;");
       log.info("analyze_ok", { db: name });
     } catch (err) {
       log.error("analyze_failed", { db: name, err });

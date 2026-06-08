@@ -149,7 +149,11 @@ but the guard prevents any future code path from silently re-introducing it.
 - `lib/encryption.ts` — `encryptSessionNote` / `decryptSessionNote`
 - `app/(coach)/*` — coach pages; `app/(coach)/layout.tsx` — gating
 - `app/api/coach/*` — connect, disconnect, stripe, avatar, client briefs/exports
-- `app/api/coaches/directory/route.ts` — public directory (avatar fallback)
+- `app/api/coaches/directory/route.ts` — public directory (avatar fallback).
+  Non-personalized payload → results KV-cached shared across users (~10min, keyed
+  by specialty/cursor/limit) via `lib/coach/directory-cache.ts`; busted by
+  `invalidateCoachDirectoryCache(env)` on application approval +
+  `is_accepting_clients` toggle.
 
 ## Tests
 

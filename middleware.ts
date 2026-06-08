@@ -12,6 +12,13 @@ import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "middleware" });
 
+// Per-isolate flag: once we've confirmed maintenance mode is OFF, skip the KV
+// round-trip on every subsequent request in this isolate's lifetime. Flips back
+// to false when maintenance IS active (so the 503 page is served immediately on
+// all requests until the isolate recycles). Reset to false on isolate boot, so
+// a new isolate always does one KV check before short-circuiting.
+let maintenanceClearInIsolate = false;
+
 /**
  * Runs on every request matched by `config.matcher` below.
  *
@@ -25,11 +32,10 @@ const log = logger.child({ module: "middleware" });
  */
 const AUTH_PATHS = ["/auth/callback", "/auth/confirm", "/auth/mfa", "/api/auth/"];
 
-/** Sets the CSP response header (plus the nonce for server components) and the
- *  Reporting-Endpoints header that maps the CSP `report-to` group to our
- *  same-origin violation collector. */
-function applyNonceCsp(response: NextResponse, nonce: string): NextResponse {
-  response.headers.set("Content-Security-Policy", buildCsp(nonce));
+/** Sets the CSP response header and the Reporting-Endpoints header that maps
+ *  the CSP `report-to` group to our same-origin violation collector. */
+function applyCsp(response: NextResponse): NextResponse {
+  response.headers.set("Content-Security-Policy", buildCsp());
   response.headers.set("Reporting-Endpoints", 'csp-endpoint="/api/csp-report"');
   return response;
 }
@@ -73,11 +79,6 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  // Generate a per-request nonce for the Content-Security-Policy.
-  // Must be set on the request headers BEFORE any NextResponse.next({ request })
-  // call so server components can read it via headers().get('x-nonce').
-  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
-  request.headers.set("x-nonce", nonce);
   // Expose the request pathname to Server Components via headers(). Next 16
   // no longer surfaces x-invoke-path on the CF Workers runtime, so layouts
   // that need to whitelist specific paths (e.g. app/(coach)/layout.tsx)
@@ -154,7 +155,7 @@ export async function middleware(request: NextRequest) {
       // But because the existing flow re-creates `response` on auth paths,
       // we need to copy these cookies onto the final response. Simpler
       // path: just return now since /signup has no auth requirements.
-      return applyNonceCsp(res, nonce);
+      return applyCsp(res);
     }
   }
 
@@ -179,14 +180,24 @@ export async function middleware(request: NextRequest) {
 
   // Skip the KV read entirely for marketing pages — they're never gated by
   // maintenance mode. Saves ~5-10ms per marketing request.
-  if (!isHealthProbe && isAppOrPortalForMaintenance) {
+  // Additionally, once this isolate has confirmed maintenance is OFF, skip the
+  // KV round-trip entirely for subsequent requests (saves ~10ms/req on the hot
+  // path). The flag resets to false when maintenance is active so all requests
+  // in a live-maintenance window immediately see the 503 page.
+  if (!isHealthProbe && isAppOrPortalForMaintenance && !maintenanceClearInIsolate) {
     try {
       const { getCloudflareContext } = await import("@opennextjs/cloudflare");
       const ctx = await getCloudflareContext({ async: true });
       const kv = (ctx.env as unknown as { KV_CACHE?: { get: (k: string) => Promise<string | null> } }).KV_CACHE;
       const flag = kv ? await kv.get("app:maintenance:active") : null;
 
+      if (!flag) {
+        // Confirmed off — skip this KV read for the rest of the isolate lifetime.
+        maintenanceClearInIsolate = true;
+      }
+
       if (flag) {
+        maintenanceClearInIsolate = false; // reset so every request checks while active
         // Bypass via query param — validate against the server-side secret,
         // then set the cookie so subsequent requests pass through silently.
         const expected = process.env.MAINTENANCE_BYPASS_TOKEN;
@@ -280,7 +291,7 @@ export async function middleware(request: NextRequest) {
   const isAuthArea =
     pathname === "/login" || pathname.startsWith("/auth/") || isAuthEndpoint;
   if (!isAppRoute && !isAdminRoute && !isCoachRoute && !isAuthArea) {
-    return applyNonceCsp(NextResponse.next({ request }), nonce);
+    return applyCsp(NextResponse.next({ request }));
   }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -364,6 +375,16 @@ export async function middleware(request: NextRequest) {
     // call. Only set when the fast path produced it; the slow path
     // (token refresh) leaves it unset and the page falls back.
     if (fast) request.headers.set("x-mic-aal", fast.aal);
+
+    // Stamp the mic-theme cookie value as a request header so the root layout
+    // can read it server-side and render the correct `dark` class on <html>
+    // without a pre-paint inline script. Validated against the allowed set so
+    // a tampered cookie value is never forwarded.
+    const rawTheme = request.cookies.get("mic-theme")?.value;
+    if (rawTheme === "dark" || rawTheme === "light" || rawTheme === "system") {
+      request.headers.set("x-mic-theme", rawTheme);
+    }
+
     response = NextResponse.next({ request });
 
     // Refresh active_sessions.last_active_at for this device. The helper
@@ -395,7 +416,7 @@ export async function middleware(request: NextRequest) {
     // refresh above — they need the live session flow, so unlike the
     // marketing short-circuit earlier they are NOT edge-cached. Pure
     // marketing/public routes already returned before the Supabase work.
-    return applyNonceCsp(response, nonce);
+    return applyCsp(response);
   }
 
   if (!user) {
@@ -811,7 +832,7 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  return applyNonceCsp(response, nonce);
+  return applyCsp(response);
 }
 
 export const config = {

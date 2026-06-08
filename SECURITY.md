@@ -114,6 +114,24 @@ timeline, root cause, what detection worked / didn't, customer impact, and
 **action items with owners + due dates**. File remediations as tracked issues.
 This document is audit evidence — keep it.
 
+### 4.8 Incident log
+
+**2026-06-08-audit-purge** (SEV-1, resolved). The daily audit-integrity cron
+flagged 5 of 467 `compound-audit` rows as failing the hash chain. Root cause: on
+2026-06-04 a manual `DELETE FROM audit_log WHERE user_id IN (...)` was run against
+prod for 7 users processed through the 7-day deletion flow, to "also" scrub their
+audit rows. The product deletion flow (`deleteUserD1Rows`) intentionally does NOT
+delete `audit_log`; the manual purge was an unnecessary extra step that removed
+interior chain rows and orphaned 5 unrelated descendants. **Not a breach — the
+tamper-evident control worked.** Detection: correct. What enabled it: a stale spec
+invariant ("delete all audit logs for the user") that contradicted the code.
+Remediation: (a) corrected the lifecycle spec to mark `audit_log` retained-not-
+erased; (b) the 5 orphans left deleted (honoring erasure) and registered in
+`lib/audit-known-breaks.ts` so the cron is green while staying tamper-evident; (c)
+added the append-only contract to CLAUDE.md + specs/security.md. No data
+re-inserted (would re-create erased PII). The two `*.sql` purge artifacts are
+preserved as evidence.
+
 ---
 
 ## 5. Breach notification

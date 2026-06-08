@@ -10,8 +10,9 @@
  * - `archived: true|false` toggles `is_archived` (the action exposed
  *   this as a separate function; folding it into PATCH keeps the
  *   REST surface tidy).
- * - SQL deliberately duplicates the Server Action's UPDATE shape; both
- *   converge on `invalidateCategoriesForUser` for cache invalidation.
+ * - SQL deliberately duplicates the Server Action's UPDATE shape (including
+ *   the household-aware WHERE), and both converge on the same household-aware
+ *   cache invalidation.
  *
  * The category itself stays — references from transactions / budgets /
  * recurring_overrides are preserved (matches the action; full deletes
@@ -22,7 +23,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
-import { invalidateCategoriesForUser } from "@/lib/categories-cache";
+import { invalidateCategoriesForUser, invalidateCategoriesForHousehold } from "@/lib/categories-cache";
+import { getHouseholdKey } from "@/lib/household";
 import { FLOW_ROLES, transferKindForFlowRole } from "@/lib/categories/flow-role";
 import { auditAction } from "@/lib/audit";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
@@ -79,11 +81,20 @@ export async function PATCH(
   }
 
   const env = await getEnvAsync();
+  // Household-aware scope: mirror the web updateCategory/archiveCategory, which
+  // let any member edit a household-shared category. A user_id-only WHERE meant
+  // a mobile member couldn't touch a category owned by another member — and the
+  // 0-rows path below then fired a spurious unauthorized-access anomaly for a
+  // legitimate edit.
+  const { householdId } = await getHouseholdKey(user.id, env);
   let res;
   try {
     res = await env.DB_CORE
-      .prepare(`UPDATE categories SET ${sets.join(", ")} WHERE id = ? AND user_id = ?`)
-      .bind(...bindings, rawId, user.id)
+      .prepare(
+        `UPDATE categories SET ${sets.join(", ")}
+         WHERE id = ? AND (user_id = ? OR (household_id IS NOT NULL AND household_id = ?))`,
+      )
+      .bind(...bindings, rawId, user.id, householdId)
       .run();
   } catch (err) {
     log.error("patch_failed", { categoryId: rawId, err });
@@ -94,7 +105,11 @@ export async function PATCH(
     return notFound("Category not found");
   }
 
-  await invalidateCategoriesForUser(user.id, env);
+  if (householdId) {
+    await invalidateCategoriesForHousehold(householdId, env);
+  } else {
+    await invalidateCategoriesForUser(user.id, env);
+  }
   void auditAction({
     userId:       user.id,
     action:       "settings.update",

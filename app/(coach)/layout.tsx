@@ -6,7 +6,7 @@ import { getRequestProfile } from "@/lib/auth/request-profile";
 import { getCoachSubscriptionState } from "@/lib/coach/billing";
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
-import { ThemeProvider } from "@/components/portal/ThemeProvider";
+import { ThemeProvider, type Theme } from "@/components/portal/ThemeProvider";
 import IdleWatcher from "@/components/portal/IdleWatcher";
 import { logger } from "@/lib/log";
 
@@ -33,6 +33,13 @@ const SUBSCRIPTION_OPTIONAL_PATHS = [
 ];
 
 export default async function CoachLayout({ children }: { children: React.ReactNode }) {
+  const hdrs = await headers();
+  const rawTheme = hdrs.get("x-mic-theme");
+  const initialTheme: Theme | undefined =
+    rawTheme === "dark" || rawTheme === "light" || rawTheme === "system"
+      ? rawTheme
+      : undefined;
+
   const user = await getRequestUser();
   if (!user) redirect("/login");
 
@@ -83,7 +90,7 @@ export default async function CoachLayout({ children }: { children: React.ReactN
   }
 
   return (
-    <ThemeProvider>
+    <ThemeProvider initialTheme={initialTheme}>
       <IdleWatcher />
       <div className="min-h-screen flex bg-stone-50 dark:bg-gray-950">
         <PortalSidebar

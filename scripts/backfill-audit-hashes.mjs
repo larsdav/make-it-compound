@@ -130,6 +130,18 @@ function executeD1File(sql) {
   }
 }
 
+// Documented, accepted chain breaks (GDPR-erasure registry). Kept in sync with
+// lib/audit-known-breaks.ts — exact (orphanId -> deletedParentHash) pairs that
+// the verifier forgives for rule 2 ONLY. This .mjs can't import the TS module,
+// so the pairs are mirrored here; update both together.
+const KNOWN_BREAKS = new Map([
+  ["74d0dc8b-321a-4ae7-8e1b-b01d52fb6056", "68b00b9a15c29e71f38f97589f63736b4940520eabd7648ee92269828fd83663"],
+  ["c844f620-db71-4432-a878-d28db5dde9ca", "8f1b0c258c6d5887593e3e76d89c3293784bd3b3e6196ea6deb9d346f2d10492"],
+  ["a0b214ee-9461-468b-bda9-9108d88523c5", "a232ebf7f04a3f983ce79015e46b25cd9e85a77c4251ea4b085a37baa750f6a9"],
+  ["1e01e43d-675e-4141-97c0-52d940be39ae", "0664bf97407d3a8a9b9e4755610be51f42caffb4aa20f46d234dd9a4ecf86009"],
+  ["3dac08b8-a6b2-47b4-bbcc-ef5f99270a92", "7dc68a42d2c2434852aa2d3e5c95a69df9937501ba89514f1446bf0e8554206c"],
+]);
+
 // ── Verifier — mirrors lib/audit.verifyAuditChainRows (two-pass membership) ──
 // rows: non-NULL row_hash rows, ordered created_at ASC. Returns broken ids.
 // Order-independent: gather every hash first, then require each prev_hash to
@@ -142,8 +154,8 @@ function verifyChain(rows) {
   for (const row of rows) present.add(row.row_hash);
   for (const row of rows) {
     const recomputed = computeRowHash(row, row.prev_hash);
-    if (recomputed !== row.row_hash) broken.push(row.id);
-    else if (!present.has(row.prev_hash)) broken.push(row.id);
+    if (recomputed !== row.row_hash) broken.push(row.id);              // rule 1 — never forgiven
+    else if (!present.has(row.prev_hash) && KNOWN_BREAKS.get(row.id) !== row.prev_hash) broken.push(row.id);
   }
   return broken;
 }

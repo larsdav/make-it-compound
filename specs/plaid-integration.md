@@ -57,8 +57,34 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
 
 ### Link
 - Link token created server-side only (`/api/plaid/link-token/create`), for
-  authenticated users. Exchange at `/api/plaid/exchange`. Disconnect a single
+  authenticated users. Three modes: `create` (new bank), `reauth` (reconnect a
+  needs-reauth Item), `manage` (update mode + `account_selection_enabled` —
+  Account Select). Exchange at `/api/plaid/exchange`. Disconnect a single
   item at `/api/plaid/items/[itemId]/disconnect`.
+
+### Remove a single account (Account Select, manage mode)
+- **Plaid has NO server-side "remove one account" call.** `/item/remove` is
+  all-or-nothing. The only way to drop one account from a multi-account Item is
+  to relaunch Link in **update mode with `account_selection_enabled`** so the
+  user deselects accounts in Plaid's own UI. Plaid then stops syncing AND
+  billing for the deselected accounts.
+- After Link closes, the client POSTs
+  `/api/plaid/items/[itemId]/reconcile-accounts`. It calls `/accounts/get`,
+  diffs the surviving `account_id`s against our still-linked rows for the Item,
+  and for each removed account **detaches it to a frozen manual account**
+  (`is_manual=1`, `plaid_account_id`/`plaid_item_id` NULL) — history + last-known
+  balance retained, sync stops. The response lists the detached accounts + each
+  one's transaction count.
+- The client then offers a choice: **keep** the transactions (account lives on
+  as a manual account) or **delete** them (delete the now-manual account, which
+  also clears its ledger transactions). Re-adding the account later via Account
+  Select re-points the existing row (by `institution_id`+`mask`) and resets
+  `is_manual=0` (exchange route).
+- **Account deletion clears ledger transactions.** `accounts` (core) and
+  `transactions` (ledger) are in different D1 DBs and cross-DB FKs are NOT
+  enforced — deleting an account row does not cascade. Both the `deleteAccount`
+  Server Action and the `DELETE /api/accounts/[id]` mirror explicitly call
+  `dbDeleteAccountTransactions` against the user's ledger session.
 
 ### Sync (`lib/plaid/sync.ts`)
 - **First time** (cursor IS NULL) → `/transactions/get` for **24 months** → store
@@ -75,6 +101,16 @@ broken items are surfaced for manual re-auth rather than auto-revoked.
 - Other codes → record `last_error`/`last_error_at`, let next sync retry.
 - Nightly: `find_stale_error_items('30 days')` surfaces long-broken items for
   manual follow-up (never auto-revoke).
+
+### Disconnect (whole Item, user-initiated)
+- `POST /api/plaid/items/[itemId]/disconnect` calls `/item/remove`, flips the
+  item to `disconnected`, and **retains all accounts + transactions** by default
+  (only future syncing stops). The response returns the item's `accounts`
+  (id, name, mask, `transactionCount`) so the client can offer an explicit
+  "also delete the transaction history?" prompt. **Delete** = `deleteAccount`
+  per account (removes the account row AND its ledger transactions); **Keep** =
+  the default retain-as-history behavior. Mirrors the per-account
+  reconcile prompt; both reuse the same popup in `AccountsManager`.
 
 ### Revocation (`lib/plaid/revoke.ts` → `revokeAllUserPlaidItems`)
 Called from: Stripe `customer.subscription.deleted` and `hardDeleteUser`. Calls
@@ -116,8 +152,11 @@ Called from: Stripe `customer.subscription.deleted` and `hardDeleteUser`. Calls
 - `lib/plaid/sync.ts` — sync flavours; `lib/plaid/recurring.ts` — recurring
 - `lib/plaid/revoke.ts` — `revokeAllUserPlaidItems`
 - `lib/plaid/investments.ts` — holdings (gated) + investments-txn TODO
-- `app/api/plaid/*` — link-token, exchange, webhook, refresh-balance, disconnect,
-  recurring/sync
+- `app/api/plaid/*` — link-token (create/reauth/manage), exchange, webhook,
+  refresh-balance, disconnect, items/[itemId]/reconcile-accounts, recurring/sync
+- `lib/mutations/accounts.ts` — `dbDeleteAccountTransactions`,
+  `dbDetachPlaidAccountToManual`
+- `components/plaid/PlaidLinkButton.tsx` — `mode="manage"` Account Select launcher
 - `src/workers/queue-consumer.ts` — drains `PLAID_QUEUE`
 - `app/(app)/layout.tsx` — `<ReauthBanner>`
 - `app/(admin)/admin/orphaned-items` — manual revoke UI

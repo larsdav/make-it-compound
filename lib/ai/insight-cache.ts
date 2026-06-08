@@ -77,11 +77,11 @@ export async function getCachedInsight(
       env.KV_CACHE.get(insightDismissedKey(userId, week)),
     ]);
     if (!cachedRaw) {
-      log.info("insight_cache_miss", { userId, scope, week });
+      log.debug("insight_cache_miss", { userId, scope, week });
       return null;
     }
     const cached = JSON.parse(cachedRaw) as CachedInsight;
-    log.info("insight_cache_hit", { userId, scope, week, insightType: cached.insightType, dismissed: dismissedRaw === "1" });
+    log.debug("insight_cache_hit", { userId, scope, week, insightType: cached.insightType, dismissed: dismissedRaw === "1" });
     return { ...cached, dismissed: dismissedRaw === "1" };
   } catch {
     // Any failure (KV hiccup, malformed JSON) → fall back to the client fetch.

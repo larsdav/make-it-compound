@@ -12,10 +12,10 @@ import { initOpenNextCloudflareForDev } from "@opennextjs/cloudflare";
 /**
  * Security headers applied to every route.
  *
- * CSP is intentionally absent here — it is set per-request in middleware.ts
- * using a per-request nonce so `'unsafe-inline'` can be dropped from
- * script-src in favour of `'nonce-{value}' 'strict-dynamic'`.
- * See lib/csp.ts for the CSP builder.
+ * CSP is set per-request in middleware.ts via lib/csp.ts. It uses
+ * 'strict-dynamic' + SRI integrity hashes (experimental.sri below) rather
+ * than a per-request nonce — removing the nonce is what allows PPR to be
+ * enabled (Next.js disables PPR when it detects 'nonce-{value}' in the CSP).
  */
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -69,6 +69,18 @@ const marketingCache = [
 ];
 
 const nextConfig: NextConfig = {
+  // PPR (cacheComponents) is intentionally disabled. Next 16.2.6 enables it
+  // by default but it forbids `export const dynamic = "force-dynamic"` on 9+
+  // routes and requires every out-of-Suspense cookies()/headers()/D1 read to
+  // be wrapped — an app-wide migration tracked separately.
+  cacheComponents: false,
+  experimental: {
+    // SRI: Next.js computes sha384 integrity= hashes for all framework-
+    // generated <script> tags at build time and bakes them into the HTML.
+    // Combined with 'strict-dynamic' in the CSP this replaces the old nonce
+    // approach — no per-request inline script token needed.
+    sri: { algorithm: "sha384" },
+  },
   // Stable Server Action IDs across deploys.
   //
   // Next.js reads `NEXT_SERVER_ACTIONS_ENCRYPTION_KEY` directly from the

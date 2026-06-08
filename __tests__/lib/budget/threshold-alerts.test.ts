@@ -19,8 +19,13 @@ describe("budgetAlertTier", () => {
     it("warns between threshold and 100%", () => {
       expect(budgetAlertTier(9999, 10000, t)).toBe("warning");
     });
-    it("escalates to over at exactly 100%", () => {
-      expect(budgetAlertTier(10000, 10000, t)).toBe("over");
+    it("stays at warning when spend lands exactly on the limit (100% is not over)", () => {
+      // Matches the budget page's `spent > budgetAmt` row math — exactly on the
+      // limit is at 100%, not over, so the bell must not say "over budget".
+      expect(budgetAlertTier(10000, 10000, t)).toBe("warning");
+    });
+    it("escalates to over only past 100%", () => {
+      expect(budgetAlertTier(10001, 10000, t)).toBe("over");
     });
     it("stays over past 100%", () => {
       expect(budgetAlertTier(12500, 10000, t)).toBe("over");
@@ -35,9 +40,10 @@ describe("budgetAlertTier", () => {
   });
 
   describe("threshold = 100 means over-budget only", () => {
-    it("never warns, only fires over at 100%", () => {
+    it("never warns, and only fires over past 100% (exactly on the limit is not over)", () => {
       expect(budgetAlertTier(9999, 10000, 100)).toBeNull();
-      expect(budgetAlertTier(10000, 10000, 100)).toBe("over");
+      expect(budgetAlertTier(10000, 10000, 100)).toBeNull();
+      expect(budgetAlertTier(10001, 10000, 100)).toBe("over");
       expect(budgetAlertTier(20000, 10000, 100)).toBe("over");
     });
   });

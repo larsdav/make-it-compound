@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/auth/admin";
 import { getEnvAsync } from "@/lib/cf-context";
 import { invalidateProfileCache } from "@/lib/subscription";
+import { invalidateCoachDirectoryCache } from "@/lib/coach/directory-cache";
 
 export interface CoachApplicationInput {
   email:    string;
@@ -254,6 +255,8 @@ export async function approveCoachApplication(
   // role just flipped to 'coach' — bust the cached profile so the middleware
   // coach-route gate stops 404ing the new coach within 30s.
   await invalidateProfileCache(env.KV_CACHE, applicantId);
+  // A newly approved coach can now surface in the directory — bust its shared cache.
+  await invalidateCoachDirectoryCache(env);
 
   // Auto-provision a 30-day trial subscription so the coach can access the
   // dashboard immediately without going through Stripe Checkout first.

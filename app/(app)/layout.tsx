@@ -1,10 +1,11 @@
+import { headers } from "next/headers";
 import { getEnvAsync } from "@/lib/cf-context";
 import { requireRequestUser } from "@/lib/auth/request-user";
 import { getRequestProfile, type RequestProfile } from "@/lib/auth/request-profile";
 import PortalSidebar from "@/components/portal/PortalSidebar";
 import { getBrandingForClient } from "@/lib/coach/branding";
 import { r2Url } from "@/lib/r2-public-url";
-import { ThemeProvider } from "@/components/portal/ThemeProvider";
+import { ThemeProvider, type Theme } from "@/components/portal/ThemeProvider";
 import ReauthBanner from "@/components/portal/ReauthBanner";
 import NotificationsBellMount from "@/components/portal/NotificationsBell";
 import IdleWatcher from "@/components/portal/IdleWatcher";
@@ -20,6 +21,16 @@ export default async function AppLayout({
 }: {
   children: React.ReactNode;
 }) {
+  // Read theme from the middleware-stamped header so ThemeProvider can
+  // initialize with the correct value server-side, matching the `dark` class
+  // already applied to <html> by the root layout.
+  const h = await headers();
+  const rawTheme = h.get("x-mic-theme");
+  const initialTheme: Theme | undefined =
+    rawTheme === "dark" || rawTheme === "light" || rawTheme === "system"
+      ? rawTheme
+      : undefined;
+
   // Identity comes from the middleware-verified `x-mic-user-id` header (no
   // Supabase round-trip); redirects to sign-in if absent. Middleware should
   // have redirected already, but this is belt-and-suspenders.
@@ -71,7 +82,7 @@ export default async function AppLayout({
     : undefined;
 
   return (
-    <ThemeProvider>
+    <ThemeProvider initialTheme={initialTheme}>
       {/* Sidebar Link prefetch (Next's default) warms each route's loading
           boundary + shared shell into the router cache, so a click shows the
           loading.tsx skeleton instantly instead of waiting on a server

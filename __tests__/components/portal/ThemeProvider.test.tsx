@@ -31,6 +31,14 @@ Object.defineProperty(window, "matchMedia", {
   })),
 });
 
+// Track cookie writes
+let lastCookieWrite = "";
+Object.defineProperty(document, "cookie", {
+  set(value: string) { lastCookieWrite = value; },
+  get() { return lastCookieWrite; },
+  configurable: true,
+});
+
 function ThemeConsumer() {
   const { theme, resolvedTheme, setTheme, toggle } = useTheme();
   return (
@@ -48,6 +56,7 @@ function ThemeConsumer() {
 describe("ThemeProvider", () => {
   beforeEach(() => {
     localStorageMock.clear();
+    lastCookieWrite = "";
     document.documentElement.classList.remove("dark");
   });
 
@@ -77,6 +86,27 @@ describe("ThemeProvider", () => {
       </ThemeProvider>
     );
     expect(screen.getByTestId("theme").textContent).toBe("dark");
+  });
+
+  it("initialTheme prop seeds state without reading localStorage", () => {
+    // localStorage has no entry — initialTheme should win
+    render(
+      <ThemeProvider initialTheme="dark">
+        <ThemeConsumer />
+      </ThemeProvider>
+    );
+    expect(screen.getByTestId("theme").textContent).toBe("dark");
+    expect(screen.getByTestId("resolved").textContent).toBe("dark");
+  });
+
+  it("initialTheme=light seeds light even when localStorage says dark", () => {
+    localStorageMock.setItem(LS_KEY, "dark");
+    render(
+      <ThemeProvider initialTheme="light">
+        <ThemeConsumer />
+      </ThemeProvider>
+    );
+    expect(screen.getByTestId("theme").textContent).toBe("light");
   });
 
   it("sets dark theme and applies .dark class to documentElement", async () => {
@@ -110,6 +140,23 @@ describe("ThemeProvider", () => {
     );
     await userEvent.click(screen.getByText("Set Dark"));
     expect(localStorageMock.getItem(LS_KEY)).toBe("dark");
+  });
+
+  it("writes mic-theme cookie when theme changes", async () => {
+    render(
+      <ThemeProvider>
+        <ThemeConsumer />
+      </ThemeProvider>
+    );
+    await userEvent.click(screen.getByText("Set Dark"));
+    expect(lastCookieWrite).toContain("mic-theme=dark");
+    expect(lastCookieWrite).toContain("path=/");
+
+    await userEvent.click(screen.getByText("Set Light"));
+    expect(lastCookieWrite).toContain("mic-theme=light");
+
+    await userEvent.click(screen.getByText("Set System"));
+    expect(lastCookieWrite).toContain("mic-theme=system");
   });
 
   it("sets system theme", async () => {

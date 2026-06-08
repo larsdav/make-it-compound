@@ -62,6 +62,19 @@ deletion, settings changes, anomaly detections. Schema: `id, user_id, action,
 resource_type, resource_id, ip_address, user_agent, timestamp, success`. The log is
 hash-chained (migration 0006) and integrity-checked by `audit-integrity` cron.
 
+**The chain is append-only — never delete or edit interior rows.** A deleted
+parent orphans its descendant (rule 2); an in-place edit fails recomputation
+(rule 1). Either trips the daily cron as a SEV-1 tamper signal. `audit_log` is
+therefore RETAINED across account deletion (see
+[data-lifecycle-and-retention.md](data-lifecycle-and-retention.md)) — the product
+deletion flow never touches it, and you must never hand-`DELETE` it to scrub a
+user. A break is **never** "fixed" by recomputing hashes (that launders evidence).
+The only sanctioned way to mark an already-investigated, accepted break (e.g. a
+legally-compelled erasure that removed a parent) is to register the exact
+(orphanId, deletedParentHash) pair in
+[lib/audit-known-breaks.ts](../lib/audit-known-breaks.ts): the verifier forgives
+that pair for rule 2 ONLY, so a NEW deletion or any edit still fires.
+
 ## Anomaly detection
 
 Alerts logged + emailed to `ADMIN_ALERT_EMAIL` when:

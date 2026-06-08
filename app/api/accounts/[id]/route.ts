@@ -23,6 +23,8 @@ import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { auditAction } from "@/lib/audit";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
+import { ledgerForUser } from "@/lib/db/ledger";
+import { dbDeleteAccountTransactions } from "@/lib/mutations";
 import { logger } from "@/lib/log";
 
 const log = logger.child({ module: "api.accounts.id" });
@@ -182,6 +184,18 @@ export async function DELETE(
   if ((res.meta?.changes ?? 0) === 0) {
     void detectUnauthorizedAccess({ requestingUserId: user.id, targetResourceId: rawId, resourceType: "account" });
     return notFound("Account not found");
+  }
+  // Clear the account's transactions in compound-ledger — cross-DB FKs aren't
+  // enforced, so the DELETE above (core) doesn't cascade. Best-effort: the
+  // account is already gone; a ledger failure leaves orphans but must not 500.
+  try {
+    await dbDeleteAccountTransactions(
+      ledgerForUser(user.id, env) as unknown as Parameters<typeof dbDeleteAccountTransactions>[0],
+      user.id,
+      rawId,
+    );
+  } catch (err) {
+    log.error("delete_account_transactions_failed", { accountId: rawId, err });
   }
   void auditAction({
     userId:       user.id,

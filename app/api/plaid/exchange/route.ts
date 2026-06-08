@@ -206,9 +206,14 @@ export async function POST(req: NextRequest) {
       stmts.push(
         env.DB_CORE
           .prepare(
+            // is_manual = 0: a re-linked account may have been DETACHED to a
+            // frozen manual account by a prior Account-Select removal
+            // (reconcile-accounts). Re-pointing it at a live Plaid account
+            // must also clear is_manual so the sync path resumes touching it.
             `UPDATE accounts SET
                plaid_item_id           = ?,
                plaid_account_id        = ?,
+               is_manual               = 0,
                current_balance_cents   = ?,
                available_balance_cents = ?,
                balance_updated_at      = ?,

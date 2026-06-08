@@ -129,3 +129,20 @@ OTA JS-only updates: `npx eas update --branch production`.
   live on the `/api/notifications/preferences` PATCH contract) and routing the
   `/app/budget?cover=<id>` deep-link to the mobile budget screen with the cover
   sheet pre-opened.
+- **Remove a single account from a Plaid connection** — the full REST surface is
+  live and mirrored in `src/api/endpoints.ts`: `createPlaidLinkToken({ mode:
+  "manage", itemId })` opens Plaid's Account Select in update mode, and
+  `reconcilePlaidAccounts(itemId)` detaches the removed accounts (→ frozen manual
+  accounts) and returns them with transaction counts. **Deferred:** the mobile UI
+  — a "Manage accounts" affordance that launches Account Select via
+  `react-native-plaid-link-sdk` update mode, then shows the keep-vs-delete-
+  transactions prompt (delete = `deleteAccount(id)`, which now clears the ledger
+  rows too). Web parity: `components/plaid/PlaidLinkButton.tsx` (`mode="manage"`)
+  + `app/(app)/app/accounts/AccountsManager.tsx`.
+- **Whole-bank Disconnect + delete-transactions prompt** — web-only today
+  (mobile has no Disconnect/account-management screen yet, only marketing copy in
+  `connect.tsx`). The web `POST /api/plaid/items/[itemId]/disconnect` response now
+  includes `accounts: [{ id, name, mask, transactionCount }]` so the client can
+  offer "also delete the transaction history?" (delete = `deleteAccount(id)` per
+  account). **Deferred:** the mobile Accounts → bank-details Disconnect UI +
+  this prompt.

@@ -14,6 +14,7 @@ import { z } from "zod";
 import { getApiUser } from "@/lib/auth/api-user";
 import { getEnvAsync } from "@/lib/cf-context";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { jsonPrivate } from "@/lib/http-cache";
 import { logger } from "@/lib/log";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
 import { dbGetPaySchedule, dbUpsertPaySchedule, dbDeletePaySchedule } from "@/lib/mutations";
@@ -27,7 +28,7 @@ export async function GET() {
 
   const env = await getEnvAsync();
   const schedule = await dbGetPaySchedule(env.DB_CORE, user.id);
-  return NextResponse.json({ schedule } satisfies z.infer<typeof payScheduleResponseSchema>);
+  return jsonPrivate({ schedule } satisfies z.infer<typeof payScheduleResponseSchema>);
 }
 
 const bodySchema = z.object({

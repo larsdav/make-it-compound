@@ -272,7 +272,18 @@ export async function invalidateRecurringCaches(userId: string, env: CompoundEnv
     scopeKey("bills",     userId, env),
     scopeKey("income",    userId, env),
   ]);
-  await Promise.all(keys.map((k) => env.KV_CACHE.delete(k)));
+  // The dashboard cash-flow / prev-3-month aggregates are the same shape of
+  // transaction-derived, household-scoped, month-keyed ledger cache, so every
+  // write path that busts the recurring caches must bust those too. Folded in
+  // here to keep ONE invalidation contract for all transaction-derived
+  // dashboard caches (see lib/dashboard-agg-cache.ts).
+  const { invalidateDashboardAggCaches } = await import("@/lib/dashboard-agg-cache");
+  const { invalidateWealthBuildingCaches } = await import("@/lib/wealth-building");
+  await Promise.all([
+    ...keys.map((k) => env.KV_CACHE.delete(k)),
+    invalidateDashboardAggCaches(userId, env),
+    invalidateWealthBuildingCaches(userId, env),
+  ]);
 }
 
 /**

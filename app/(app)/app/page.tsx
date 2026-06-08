@@ -10,6 +10,7 @@ import { getCategoriesForScope } from "@/lib/categories-cache";
 import { getHouseholdReadScope, householdScopeSql } from "@/lib/household";
 import { getTransferCategoryIds, transferExclusionClause } from "@/lib/categories/system";
 import { getWealthBuildingTotals } from "@/lib/wealth-building";
+import { getDashboardCashflowAgg, getDashboardPrevAgg } from "@/lib/dashboard-agg-cache";
 import { computeEarmarked } from "@/lib/budget/earmarked";
 import { upsertNetWorthSnapshot } from "@/app/(app)/actions";
 import { WinOfWeekBanner } from "@/components/app/WinOfWeekBanner";
@@ -75,9 +76,7 @@ export default async function AppDashboard() {
   const budgetSc = householdScopeSql(scope, "user_id");
   const goalSc   = householdScopeSql(scope, "user_id");
   const nwSc     = householdScopeSql(scope, "user_id");
-  const cashSc   = householdScopeSql(scope, "user_id");
   const recentSc = householdScopeSql(scope, "user_id");
-  const prevSc   = householdScopeSql(scope, "user_id");
 
   // ── Issue every query up front (preserving the original SQL) ──
   // The hero (stat strip + win banner + the two seeded AI cards) awaits only
@@ -120,14 +119,13 @@ export default async function AppDashboard() {
      ORDER BY date DESC, created_at DESC LIMIT 5`,
   ).bind(...recentSc.binds).all<{ id: string; date: string; name: string; merchant_name: string | null; merchant_name_normalized: string | null; amount_cents: number; category_id: string | null }>();
 
-  const cashFlowAggP = ledgerForUser(userId, env).prepare(
-    `SELECT substr(date,1,7) AS month,
-            COALESCE(SUM(CASE WHEN amount_cents < 0 THEN -amount_cents ELSE 0 END), 0) AS income,
-            COALESCE(SUM(CASE WHEN amount_cents > 0 THEN  amount_cents ELSE 0 END), 0) AS expense
-     FROM transactions
-     WHERE ${cashSc.whereClause} AND date >= ?${xSc.sql}
-     GROUP BY substr(date,1,7)`,
-  ).bind(...cashSc.binds, sixMonthsAgo, ...xSc.binds).all<{ month: string; income: number; expense: number }>();
+  // KV-cached (lib/dashboard-agg-cache.ts) — the 6-month cash-flow trend and
+  // the prior-3-month spend aggregate are the two heaviest ledger scans on this
+  // page; both are month-keyed + household-scoped and busted on every txn write
+  // via invalidateRecurringCaches. Wrapped as { results } to preserve the
+  // existing DashboardBelowFold prop contract.
+  const cashFlowAggP = getDashboardCashflowAgg(userId, env, scope, transferIds, sixMonthsAgo)
+    .then((results) => ({ results }));
 
   const snapshotsResP = env.DB_CORE.prepare(
     `SELECT month, net_worth_cents, assets_cents, debts_cents
@@ -145,14 +143,8 @@ export default async function AppDashboard() {
 
   const upcomingRecurringP = getRecurringForUser(userId, env, timezone);
 
-  const prevAggRawP = ledgerForUser(userId, env).prepare(
-    `SELECT category_id,
-            substr(date,1,7) AS month,
-            SUM(amount_cents) AS spent
-     FROM transactions
-     WHERE ${prevSc.whereClause} AND date >= ? AND date < ? AND amount_cents > 0${xSc.sql}
-     GROUP BY category_id, substr(date,1,7)`,
-  ).bind(...prevSc.binds, threeMonthsBackStart, monthStart, ...xSc.binds).all<{ category_id: string | null; month: string; spent: number }>();
+  const prevAggRawP = getDashboardPrevAgg(userId, env, scope, transferIds, threeMonthsBackStart, monthStart)
+    .then((results) => ({ results }));
 
   const roundupWindowTxnsP = ledgerForUser(userId, env).prepare(
     `SELECT amount_cents, date FROM transactions

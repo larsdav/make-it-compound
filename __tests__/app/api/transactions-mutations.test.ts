@@ -125,6 +125,9 @@ describe("POST /api/transactions", () => {
     expect(calls[0]!.bindings[5]).toBe(450);
     expect(calls[0]!.bindings[6]).toBe(CAT);
     expect(calls[0]!.bindings[7]).toBe(ACCT);
+    // Parity with the web Server Action + bulk route: a create busts the
+    // transaction-derived caches (recurring/bills/income + dashboard aggregates).
+    expect(invalidateRecurringMock).toHaveBeenCalledWith(USER_A, env);
   });
 
   it("income is stored as a NEGATIVE amount_cents (sign convention matches Server Action)", async () => {
@@ -177,6 +180,8 @@ describe("DELETE /api/transactions/[id]", () => {
     expect(res.status).toBe(200);
     expect(calls[0]!.sql).toMatch(/DELETE FROM transactions WHERE id = \? AND user_id = \? AND is_manual = 1/);
     expect(calls[0]!.bindings).toEqual([TX, USER_A]);
+    // A successful delete busts the transaction-derived caches (parity fix).
+    expect(invalidateRecurringMock).toHaveBeenCalledWith(USER_A, env);
   });
 
   it("404 + anomaly on no-match (likely Plaid row or wrong user)", async () => {
@@ -192,6 +197,39 @@ describe("DELETE /api/transactions/[id]", () => {
       targetResourceId: TX,
       resourceType:     "transaction",
     }));
+    // No row changed → no cache bust (the bust sits after the changes>0 guard).
+    expect(invalidateRecurringMock).not.toHaveBeenCalled();
+  });
+});
+
+// ── PATCH /api/transactions/[id] ─────────────────────────────────────────
+
+describe("PATCH /api/transactions/[id]", () => {
+  it("401 unauthenticated", async () => {
+    mockGetUser.mockResolvedValue({ data: { user: null } });
+    const { PATCH } = await import("@/app/api/transactions/[id]/route");
+    const res = await PATCH(
+      jsonReq("http://localhost/api/transactions/" + TX, { categoryId: CAT }, "PATCH"),
+      { params: Promise.resolve({ id: TX }) },
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it("recategorize busts the transaction-derived caches (parity fix)", async () => {
+    // Follow-up SELECT must return a row so the handler 200s instead of 404ing.
+    env.DB_LEDGER._stmt.first.mockResolvedValue({
+      id: TX, date: "2026-05-20", merchant_name: "Coffee", name: "Coffee",
+      amount_cents: 450, category_id: CAT, account_id: ACCT, notes: null,
+      pending: 0, merchant_logo_url: null, created_at: "2026-05-20T00:00:00Z",
+      excluded_from_rate: 0,
+    });
+    const { PATCH } = await import("@/app/api/transactions/[id]/route");
+    const res = await PATCH(
+      jsonReq("http://localhost/api/transactions/" + TX, { categoryId: CAT }, "PATCH"),
+      { params: Promise.resolve({ id: TX }) },
+    );
+    expect(res.status).toBe(200);
+    expect(invalidateRecurringMock).toHaveBeenCalledWith(USER_A, env);
   });
 });
 

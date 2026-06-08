@@ -16,6 +16,7 @@ import { getEnvAsync } from "@/lib/cf-context";
 import { ledgerForUser } from "@/lib/db/ledger";
 import { unauthorized, badRequest, notFound, serverError } from "@/lib/api-error";
 import { auditAction } from "@/lib/audit";
+import { invalidateRecurringCaches } from "@/lib/recurring";
 import { detectUnauthorizedAccess } from "@/lib/anomaly";
 import { logger } from "@/lib/log";
 import type { TransactionResponse } from "@/schemas/api/responses";
@@ -158,6 +159,12 @@ export async function PATCH(
     metadata:     { fields: Object.keys(parsed.data) },
   });
 
+  // Mirror the web Server Action: a recategorization, note, or excluded-from-rate
+  // change shifts recurring detection, savings-rate, and the dashboard cashflow/
+  // prev-month aggregates, so bust the transaction-derived caches. Without this,
+  // a mobile edit left those caches stale until their TTL — a web↔mobile parity gap.
+  await invalidateRecurringCaches(user.id, env);
+
   // Return the updated row so the client doesn't need a follow-up GET.
   const fresh = await ledgerForUser(user.id, env)
     .prepare(
@@ -208,5 +215,12 @@ export async function DELETE(
     resourceId:   id,
     success:      true,
   });
+
+  // Deleting a manual transaction changes spend/income totals, so bust the
+  // transaction-derived caches (recurring/bills/income + dashboard aggregates),
+  // matching the web Server Action. Without this a mobile delete left them
+  // stale until their TTL — a web↔mobile parity gap.
+  await invalidateRecurringCaches(user.id, env);
+
   return NextResponse.json({ ok: true });
 }

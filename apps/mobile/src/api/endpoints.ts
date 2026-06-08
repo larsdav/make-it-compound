@@ -322,11 +322,39 @@ export const removeHouseholdMember = (userId: string) =>
 
 // ── Plaid ──────────────────────────────────────────────────────────────────
 
-export const createPlaidLinkToken = (): Promise<PlaidLinkTokenResponse> =>
-  api("/api/plaid/link-token/create", { method: "POST", body: {} });
+export const createPlaidLinkToken = (
+  // mode "reauth" reconnects a broken Item; "manage" opens Account Select so
+  // the user can add/remove individual accounts. Both require `itemId`.
+  opts?: { mode?: "create" | "reauth" | "manage"; itemId?: string },
+): Promise<PlaidLinkTokenResponse> =>
+  api("/api/plaid/link-token/create", {
+    method: "POST",
+    body: opts?.mode && opts.mode !== "create"
+      ? { mode: opts.mode, itemId: opts.itemId }
+      : {},
+  });
 
 export const exchangePlaidPublicToken = (publicToken: string, metadata: unknown) =>
   api("/api/plaid/exchange", { method: "POST", body: { publicToken, metadata } });
+
+/** Account detached by Account Select (manage mode). */
+export interface PlaidRemovedAccount {
+  id: string;
+  name: string;
+  mask: string | null;
+  transactionCount: number;
+}
+
+/**
+ * After the user edits account selection in Plaid Link (manage mode), reconcile
+ * our rows against Plaid. Accounts Plaid no longer reports are detached to
+ * frozen manual accounts and returned here with their transaction counts, so
+ * the caller can offer to delete the transactions (= DELETE /api/accounts/:id).
+ */
+export const reconcilePlaidAccounts = (
+  itemId: string,
+): Promise<{ removed: PlaidRemovedAccount[] }> =>
+  api(`/api/plaid/items/${itemId}/reconcile-accounts`, { method: "POST" });
 
 // ── Stripe ─────────────────────────────────────────────────────────────────
 

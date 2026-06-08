@@ -6,6 +6,8 @@ export {
   dbRenameAccount,
   dbUpdateAccount,
   dbDeleteAccount,
+  dbDeleteAccountTransactions,
+  dbDetachPlaidAccountToManual,
 } from "./accounts";
 export type { AccountData } from "./accounts";
 

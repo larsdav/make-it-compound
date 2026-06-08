@@ -19,6 +19,7 @@ import { decryptAccountMask } from "@/lib/encryption";
 import { invalidateAccountsForUser } from "@/lib/accounts-cache";
 import { auditAction } from "@/lib/audit";
 import { unauthorized, badRequest, serverError } from "@/lib/api-error";
+import { jsonPrivate } from "@/lib/http-cache";
 import { logger } from "@/lib/log";
 import type { AccountsResponse } from "@/schemas/api/responses";
 import { openWriteSession, flushBookmark } from "@/lib/db/server-session";
@@ -96,7 +97,7 @@ export async function GET() {
       createdAt:             a.created_at,
     })),
   } satisfies AccountsResponse;
-  return NextResponse.json(body);
+  return jsonPrivate(body);
 }
 
 // Same shape as the Server Action's accountSchema. Keep in sync.
