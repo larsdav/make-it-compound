@@ -2,23 +2,36 @@
  * Builds a Content-Security-Policy header value.
  *
  * Strategy:
- *  - 'strict-dynamic' lets scripts loaded BY a trusted script (Next.js
- *    framework chunks loaded via SRI integrity= attributes) inherit trust
- *    automatically. Host allowlists are ignored by browsers that honour
- *    strict-dynamic but kept as fallback for older browsers.
- *  - No nonce — the pre-paint inline theme script has been replaced by a
- *    server-rendered `dark` class on <html> (read from the mic-theme cookie
- *    via middleware). This removes the only inline script that required a
- *    nonce, which in turn allows PPR (Partial Prerendering) to be enabled:
- *    Next.js disables PPR whenever it detects 'nonce-{value}' in the CSP.
- *  - SRI (experimental.sri in next.config.ts) bakes integrity= hashes onto
- *    all Next.js-generated <script> tags at build time, replacing nonce-based
- *    trust for framework scripts.
+ *  - 'strict-dynamic' lets a trusted root script transitively trust the
+ *    scripts it loads. Host allowlists are ignored by browsers that honour
+ *    strict-dynamic but kept as a fallback for older browsers.
+ *  - PER-REQUEST NONCE is the trust root for Next.js framework scripts.
+ *    Next reads the nonce out of the `script-src` directive on the INCOMING
+ *    request's CSP header and stamps `nonce="…"` onto every <script> tag it
+ *    renders — on BOTH statically-prerendered and dynamically-rendered pages.
+ *    The nonce MUST therefore be set on `request.headers` in middleware (not
+ *    only the response) — see applyCsp() there.
+ *
+ *    HISTORY: a "no-nonce, rely on SRI" variant was shipped to unlock PPR
+ *    (Next disables PPR when it sees 'nonce-…' in the CSP). It broke the
+ *    entire /app/* surface in prod: `experimental.sri` only emits integrity=
+ *    on STATIC output, so dynamically-rendered pages (all of /app/*) shipped
+ *    script tags with neither nonce nor integrity and 'strict-dynamic' blocked
+ *    every chunk. PPR is off anyway (cacheComponents:false in next.config.ts),
+ *    so the nonce was restored. Do NOT remove the nonce again while any
+ *    /app/* route renders dynamically.
+ *  - SRI (experimental.sri in next.config.ts) is kept as belt-and-suspenders:
+ *    where Next emits integrity= (static output) it adds a second trust path;
+ *    where it doesn't, the nonce covers it.
  *  - 'unsafe-inline' is intentionally absent — removing it is the whole point.
  *  - 'unsafe-eval' is kept: Recharts, some Sanity Studio internals, and
  *    Next.js dev mode all require it. Remove post-GA if audit shows it unused.
+ *
+ * @param nonce Per-request base64 nonce. When provided it is added to
+ *   script-src as 'nonce-<value>'. Omitted only by callers that don't render
+ *   Next scripts (none today) — always pass it for portal/marketing HTML.
  */
-export function buildCsp(): string {
+export function buildCsp(nonce?: string): string {
   // Derive consumer URLs from the same env var the WebSocket client reads, so
   // changing CONSUMER_WORKER_URL in wrangler.jsonc keeps the CSP in sync
   // without a code change. Falls back to the canonical custom domain.
@@ -35,6 +48,9 @@ export function buildCsp(): string {
   const directives: Record<string, string[]> = {
     "default-src": ["'self'"],
     "script-src": [
+      // Per-request nonce is the trust root under strict-dynamic. First so it
+      // reads cleanly; Next.js parses 'nonce-…' out of this directive.
+      ...(nonce ? [`'nonce-${nonce}'`] : []),
       "'strict-dynamic'",
       "'unsafe-eval'",
       // Fallback allowlist for browsers that don't support strict-dynamic.

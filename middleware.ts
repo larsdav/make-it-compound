@@ -33,9 +33,17 @@ let maintenanceClearInIsolate = false;
 const AUTH_PATHS = ["/auth/callback", "/auth/confirm", "/auth/mfa", "/api/auth/"];
 
 /** Sets the CSP response header and the Reporting-Endpoints header that maps
- *  the CSP `report-to` group to our same-origin violation collector. */
-function applyCsp(response: NextResponse): NextResponse {
-  response.headers.set("Content-Security-Policy", buildCsp());
+ *  the CSP `report-to` group to our same-origin violation collector.
+ *
+ *  The CSP carries a per-request `'nonce-<nonce>'` in script-src. Next.js
+ *  reads that nonce off the INCOMING request's CSP header and stamps it onto
+ *  every framework <script> tag — so the SAME nonce MUST also be set on
+ *  `request.headers` upstream (see the top of middleware()) before the
+ *  NextResponse.next({ request }) that forwards those headers to the renderer.
+ *  Without the request-header copy, the response nonce and the script-tag
+ *  nonces diverge and 'strict-dynamic' blocks every chunk. */
+function applyCsp(response: NextResponse, nonce: string): NextResponse {
+  response.headers.set("Content-Security-Policy", buildCsp(nonce));
   response.headers.set("Reporting-Endpoints", 'csp-endpoint="/api/csp-report"');
   return response;
 }
@@ -100,6 +108,19 @@ export async function middleware(request: NextRequest) {
   request.headers.delete("x-mic-user-email");
   request.headers.delete("x-mic-profile");
 
+  // ── Per-request CSP nonce ────────────────────────────────────────────────
+  // Generate one nonce per request and stamp it onto BOTH the forwarded
+  // request CSP header (so Next.js stamps it onto every framework <script>,
+  // static or dynamic) and the response CSP header (so the browser trusts
+  // those tags under 'strict-dynamic'). Setting it here — before any
+  // NextResponse.next({ request }) below — guarantees every code path forwards
+  // the same nonce the response will advertise. crypto.randomUUID() is
+  // available on the Workers runtime; we strip dashes for a compact token.
+  const cspNonce = crypto.randomUUID().replace(/-/g, "");
+  // Forward the full CSP (with nonce) on the request so the App Router
+  // renderer extracts the nonce from the script-src directive.
+  request.headers.set("Content-Security-Policy", buildCsp(cspNonce));
+
   // ── /studio production guard ────────────────────────────────────────────
   // SECURITY: /studio is the embedded Sanity Studio. Dev-only. We return
   // 404 (not 403) in production so the route can't be confirmed to exist.
@@ -134,7 +155,9 @@ export async function middleware(request: NextRequest) {
       (inviteToken    && /^[a-f0-9]{64}$/i.test(inviteToken)) ||
       (householdToken && /^[a-f0-9]{32}$/i.test(householdToken))
     ) {
-      const res = NextResponse.next();
+      // Forward { request } so the nonce-bearing CSP request header set above
+      // reaches the renderer and /signup's scripts get the matching nonce.
+      const res = NextResponse.next({ request });
       const opts = {
         httpOnly: true,
         secure:   true,
@@ -155,7 +178,7 @@ export async function middleware(request: NextRequest) {
       // But because the existing flow re-creates `response` on auth paths,
       // we need to copy these cookies onto the final response. Simpler
       // path: just return now since /signup has no auth requirements.
-      return applyCsp(res);
+      return applyCsp(res, cspNonce);
     }
   }
 
@@ -283,15 +306,18 @@ export async function middleware(request: NextRequest) {
   //     Cloudflare edge cache (see docs/marketing-edge-cache.md for the Cache
   //     Rule that actually enables HTML caching — CF won't cache HTML by
   //     default even with s-maxage). On a cache fill the full response —
-  //     body + its matching CSP nonce — is stored together, so the
-  //     per-window shared nonce stays internally consistent; these pages have
-  //     no injection surface to exploit a predictable nonce.
+  //     body (with its nonce-stamped script tags) + the matching response
+  //     CSP header — is stored together, so a later cache HIT serves a body
+  //     and a CSP whose nonce still agree (both came from the same cached
+  //     entry). Many users then share that one cached nonce, which is fine:
+  //     these pages carry no user data and have no injection surface to
+  //     exploit a shared/known nonce.
   // Auth pages (/login, /auth/*) and the auth rate-limited endpoints are
   // excluded so their existing session flow is untouched.
   const isAuthArea =
     pathname === "/login" || pathname.startsWith("/auth/") || isAuthEndpoint;
   if (!isAppRoute && !isAdminRoute && !isCoachRoute && !isAuthArea) {
-    return applyCsp(NextResponse.next({ request }));
+    return applyCsp(NextResponse.next({ request }), cspNonce);
   }
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -416,7 +442,7 @@ export async function middleware(request: NextRequest) {
     // refresh above — they need the live session flow, so unlike the
     // marketing short-circuit earlier they are NOT edge-cached. Pure
     // marketing/public routes already returned before the Supabase work.
-    return applyCsp(response);
+    return applyCsp(response, cspNonce);
   }
 
   if (!user) {
@@ -832,7 +858,7 @@ export async function middleware(request: NextRequest) {
     }
   }
 
-  return applyCsp(response);
+  return applyCsp(response, cspNonce);
 }
 
 export const config = {

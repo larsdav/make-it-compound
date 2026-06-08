@@ -96,6 +96,20 @@ Strict-Transport-Security, X-Content-Type-Options, X-Frame-Options,
 Content-Security-Policy (violations → `/api/csp-report`), Referrer-Policy,
 Permissions-Policy.
 
+**CSP `script-src` trust model (MUST NOT regress).** `script-src` is
+`'nonce-<per-request>' 'strict-dynamic' 'unsafe-eval' <host-fallback>` — built
+in [lib/csp.ts](../lib/csp.ts), applied per request in
+[middleware.ts](../middleware.ts). The **per-request nonce is the trust root**:
+middleware generates one nonce, sets the CSP carrying it on BOTH `request.headers`
+(so Next.js stamps `nonce="…"` onto every framework `<script>`, static *and*
+dynamic) and the response header. `'unsafe-inline'` is intentionally absent.
+`experimental.sri` (next.config.ts) is belt-and-suspenders only — it emits
+`integrity=` on STATIC output, so it cannot be the sole trust root for the
+dynamically-rendered `/app/*` surface. A prior "no-nonce, SRI-only" variant
+(taken to unlock PPR) blocked every chunk on `/app/*` in prod; PPR is off
+(`cacheComponents:false`) so the nonce stays. **Do not remove the nonce while
+any `/app/*` route renders dynamically.**
+
 ## Health check
 
 `/api/health` is gated by the `x-health-token` header (`HEALTH_CHECK_SECRET`).

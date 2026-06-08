@@ -20,9 +20,10 @@ function readSource(rel: string): string {
 
 // ─────────────────────────────────────────────────────────────────────
 // #1 — Marketing pages must NOT set `Cache-Control: public` in middleware.
-//      (Original bug: a shared cache would let visitors share a nonce;
-//       nonces have since been replaced with SRI hashes, but the no-public-
-//       cache rule on portal routes remains important for auth correctness.)
+//      (Original bug: a shared cache would let visitors share a nonce.
+//       The per-request CSP nonce is back — see lib/csp.ts — but the
+//       no-public-cache rule on PORTAL routes remains important for auth
+//       correctness regardless of the nonce scheme.)
 // ─────────────────────────────────────────────────────────────────────
 describe("#1 middleware never public-caches portal HTML responses", () => {
   it("middleware.ts must not set Cache-Control: public, s-maxage on any route", () => {
